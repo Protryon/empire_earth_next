@@ -115,11 +115,6 @@ fn cptr<T>(v: u64) -> *const T {
 /// Player `p`'s records.
 use crate::world::player_fields::{fields_of as fields, objects_of as objects, saved_of as saved};
 
-/// Complex unit `u`'s record (`u` an `RTSUnit*` address: the complex unit's own).
-fn complex(u: u64) -> *mut crate::world::unit_fields::EeUnitsComplexUnitFields {
-    ptr(u + crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
-}
-
 /// Town `t`'s record (an `EETown*`).
 fn town(t: u64) -> *mut crate::cp::town::EeTownFields {
     crate::astar::objects::town_fields_ptr(t)
@@ -259,13 +254,21 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_EDGE => (*town(a)).mNearMapEdge = b != 0,
             EE_UNITS_PLAYER_BODY_TOWN_CONTINENT => return Some(i64::from((*town(a)).mContinent)),
             EE_UNITS_PLAYER_BODY_TOWN_SET_CONTINENT => (*town(a)).mContinent = b as u16,
-            EE_UNITS_PLAYER_BODY_DETACHED => return Some(i64::from((*complex(a)).mIsDetachedFromAI)),
-            EE_UNITS_PLAYER_BODY_SET_DETACHED => (*complex(a)).mIsDetachedFromAI = b != 0,
-            EE_UNITS_PLAYER_BODY_DISABLED => return Some(i64::from((*complex(a)).mIsDisabled)),
-            EE_UNITS_PLAYER_BODY_CLOAKED => return Some((*complex(a)).mCloaked as i64),
-            EE_UNITS_PLAYER_BODY_SET_CLOAKED => (*complex(a)).mCloaked = b as _,
-            EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => (*complex(a)).mCamouflageTimer = b as _,
-            EE_UNITS_PLAYER_BODY_CLEAR_U32C => (*complex(a)).mU32C = 0,
+            EE_UNITS_PLAYER_BODY_DETACHED => {
+                return Some(i64::from(
+                    crate::units::rec::with_unit(a, |u| u.complex.mIsDetachedFromAI).unwrap_or(false),
+                ));
+            }
+            EE_UNITS_PLAYER_BODY_SET_DETACHED => edit_unit(a, |u| u.complex.mIsDetachedFromAI = b != 0),
+            EE_UNITS_PLAYER_BODY_DISABLED => {
+                return Some(i64::from(crate::units::rec::with_unit(a, |u| u.complex.mIsDisabled).unwrap_or(false)));
+            }
+            EE_UNITS_PLAYER_BODY_CLOAKED => {
+                return Some(crate::units::rec::with_unit(a, |u| u.complex.mCloaked as i64).unwrap_or(0));
+            }
+            EE_UNITS_PLAYER_BODY_SET_CLOAKED => edit_unit(a, |u| u.complex.mCloaked = b as _),
+            EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => edit_unit(a, |u| u.complex.mCamouflageTimer = b as _),
+            EE_UNITS_PLAYER_BODY_CLEAR_U32C => edit_unit(a, |u| u.complex.mU32C = 0),
             EE_UNITS_PLAYER_BODY_NEXT_UNIT
             | EE_UNITS_PLAYER_BODY_COMPLEX_OF
             | EE_UNITS_PLAYER_BODY_TILE_X
@@ -290,7 +293,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_TILE_X => unit()?.tile_xy().0,
                     EE_UNITS_PLAYER_BODY_TILE_Y => unit()?.tile_xy().1,
                     EE_UNITS_PLAYER_BODY_SIGHT_ZERO => {
-                        (*complex(unit()?.complex_unit_handle())).mSight = 0.0;
+                        let cx = unit()?.complex_unit_handle();
+                        edit_unit(cx, |u| u.complex.mSight = 0.0);
                         0
                     }
                     EE_UNITS_PLAYER_BODY_GAME_TIME => crate::world::WorldView::global(&t)?.game_time(),
@@ -556,9 +560,7 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
-                let list = crate::world::game_hooks::with_world(|w| {
-                    w.units().get_by_handle(a).map_or(0, |u| u.waypoints as u64)
-                });
+                let list = crate::units::rec::with_unit(a, |u| u.waypoints as u64).unwrap_or(0);
                 let list = &*cptr::<crate::units::waypoints::EeUnitsWaypoints>(list);
                 return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
                     list.len() as i64
@@ -657,7 +659,9 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF => {
                 unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, complex_of(a), 0, 0);
             }
-            EE_UNITS_PLAYER_BODY_SET_SIGHT => (*complex(complex_of(a))).mSight = f32::from_bits(b as i32 as u32),
+            EE_UNITS_PLAYER_BODY_SET_SIGHT => {
+                edit_unit(complex_of(a), |u| u.complex.mSight = f32::from_bits(b as i32 as u32));
+            }
             EE_UNITS_PLAYER_BODY_SIGHT_ON => {
                 unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, a, 0, 0);
             }
@@ -685,7 +689,11 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             pr::EE_UNITS_PLAYER_BODY_FINISH_LOAD => {
                 unit_call(vc::EE_UNITS_VC_FINISH_LOAD, a, b as i32 as i64, c as i32 as i64);
             }
-            pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => return Some((*complex(a)).mCitizenBuildQueue.mCount as i64),
+            pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => {
+                return Some(
+                    crate::units::rec::with_unit(a, |u| u.complex.mCitizenBuildQueue.mCount as i64).unwrap_or(0),
+                );
+            }
             pr::EE_UNITS_PLAYER_BODY_GROUP_REMOVE => {
                 crate::units::group_host::ee_units_group_do(ptr(a), 1, ptr(b as u64))
             }
@@ -822,8 +830,8 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             EE_UNITS_PLAYER_X_SIGHT_OFF => {
                 unit_call(vc::EE_UNITS_VC_SIGHT_OFF_HERE, a0, 0, 0);
             }
-            EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => (*complex(a0)).mFlightTime = a1 as i32,
-            EE_UNITS_PLAYER_X_SET_POWER => (*complex(a0)).mPower = a1 as i32,
+            EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => edit_unit(a0, |u| u.complex.mFlightTime = a1 as i32),
+            EE_UNITS_PLAYER_X_SET_POWER => edit_unit(a0, |u| u.complex.mPower = a1 as i32),
             EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
                 let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
                 crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as i32 as i64, 0, 0);
@@ -839,7 +847,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             }
             EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => crate::units::player_kind::pay_improvement(p, a0, a1 as i32),
             EE_UNITS_PLAYER_X_PULSE_SIGHT => {
-                let id = (*crate::units::rec::rts(a0)).mUnitID as i32 as i64 as u64;
+                let id = crate::units::rec::with_unit(a0, |u| u.rts.mUnitID as i32 as i64 as u64).unwrap_or(0);
                 game::ee_units_player_body(pv, EE_UNITS_PLAYER_DO_PULSE_SIGHT, id, 1, 0, io.f[0]);
             }
             EE_UNITS_PLAYER_X_POINT_UNPATROL => {
@@ -866,7 +874,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 crate::units::player_stats::player_record(p, what, a0 as i64, a1);
             }
             EE_UNITS_PLAYER_X_LAST_FLOOR_X | EE_UNITS_PLAYER_X_LAST_FLOOR_Y => {
-                let at = (*complex(a0)).mLastMapPosition;
+                let at = crate::units::rec::with_unit(a0, |u| u.complex.mLastMapPosition).unwrap_or_default();
                 let v = if op == EE_UNITS_PLAYER_X_LAST_FLOOR_X { at.x } else { at.y };
                 return Some(ee_base::math::um::floor(v) as i32 as i64);
             }
@@ -926,11 +934,7 @@ unsafe extern "C" fn assign_wide(target: *mut c_void, text: *const std::ffi::c_c
 }
 
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
-            f(u);
-        }
-    });
+    crate::units::rec::with_unit_mut(unit, f);
 }
 
 /// The answer of player host operation `op` (`EEPlayerHost`'s) of player `p` that is a call of another of the
@@ -992,7 +996,7 @@ pub unsafe fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_CLOAKED_CLEAR => {
-                (*complex(a0 as u64)).mCloaked = 0;
+                edit_unit(a0 as u64, |u| u.complex.mCloaked = 0);
                 return Some(0);
             }
             crate::units::player_units::EE_UNITS_PLAYER_NODE_IS_AVAILABLE => {
@@ -1189,7 +1193,7 @@ pub unsafe fn player(
             // unit a[0]'s goal if it is a patrol (EEPatrolGoalCast), goal a[0]'s patrol group, and its set to group a[1]
             // (the goals are Rust objects: goal_obj.rs)
             crate::units::player_split_more::EE_UNITS_PLAYER_X_PATROL_GOAL => {
-                let goal = (*complex(a0 as u64)).mGoalState as usize;
+                let goal = crate::units::rec::with_unit(a0 as u64, |u| u.complex.mGoalState as usize).unwrap_or(0);
                 let patrol = goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == 9; // kGoalPatrol
                 return Some(if patrol { goal as i64 } else { 0 });
             }

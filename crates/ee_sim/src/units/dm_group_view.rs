@@ -71,8 +71,7 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             EE_UNITS_DM_DOPPELGANGER_FACING
             | EE_UNITS_DM_DG_UNIT_ID
             | EE_UNITS_DM_DG_IS_VALID
-            | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::world::game_hooks::with_world(|w| {
-                let units = w.units();
+            | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::with_units(|units| {
                 let u = unit();
                 match op {
                     EE_UNITS_DM_DOPPELGANGER_FACING => {

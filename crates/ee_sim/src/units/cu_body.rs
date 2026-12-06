@@ -1086,10 +1086,15 @@ pub mod game {
                     // Rust-owned array)
                     EE_UNITS_CU_BUILD_QUEUE_FIND => {
                         use crate::world::unit_arrays::RawArray;
-                        let queue = &(*((unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                            as *const crate::world::unit_fields::EeUnitsComplexUnitFields))
-                            .mCitizenBuildQueue;
-                        return queue.as_slice().iter().position(|&t| t as u64 == a).map_or(-1, |i| i as i64);
+                        return crate::units::rec::with_unit(unit, |u| {
+                            u.complex
+                                .mCitizenBuildQueue
+                                .as_slice()
+                                .iter()
+                                .position(|&t| t as u64 == a)
+                                .map_or(-1, |i| i as i64)
+                        })
+                        .unwrap_or(-1);
                     }
                     // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                     EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {

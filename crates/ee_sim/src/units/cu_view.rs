@@ -127,15 +127,8 @@ thread_local! {
     static REPAIR_TURRETS: std::cell::Cell<*mut f32> = const { std::cell::Cell::new(std::ptr::null_mut()) };
 }
 
+use crate::units::rec::{with_unit, with_unit_mut};
 use crate::world::unit_arrays::{turret_angles_free, turret_angles_new};
-
-fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
-}
-
-fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
-}
 
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
@@ -143,13 +136,13 @@ struct U(u64);
 
 impl U {
     fn rts(self) -> *mut EeUnitsRtsUnitFields {
-        at(self.0, crate::world::heads::RTS_UNIT_FIELDS as u64)
+        with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.rts)).unwrap_or(std::ptr::null_mut())
     }
     fn uf(self) -> *mut EeUnitsUnitFields {
-        at(self.0, crate::world::heads::UNIT_FIELDS as u64)
+        with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.unit)).unwrap_or(std::ptr::null_mut())
     }
     fn cx(self) -> *mut EeUnitsComplexUnitFields {
-        at(self.0, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
+        with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.complex)).unwrap_or(std::ptr::null_mut())
     }
     fn class(self) -> *mut EeUnitsUnitClassFields {
         let cls = with_unit(self.0, |u| u.unit.mUnitClass as u64).unwrap_or(0);

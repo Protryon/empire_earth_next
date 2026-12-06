@@ -116,9 +116,7 @@ impl ClsGame {
 
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
 fn tile_of(unit: u64) -> (i32, i32) {
-    crate::world::game_hooks::with_world(|w| {
-        w.units().get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
-    })
+    crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0))
 }
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).

@@ -316,14 +316,11 @@ impl PmHost for Game {
         crate::units::notes::state(kind, id, words)
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
-        // the records' places in the object (the C++ `PMView`'s base casts)
-        let at = |offset: u64| (obj as usize + offset as usize) as *mut u8;
-        EeUnitsPmUnit {
-            obj,
-            rts: at(crate::world::heads::RTS_UNIT_FIELDS as u64).cast(),
-            unit: at(crate::world::heads::UNIT_FIELDS as u64).cast(),
-            cx: at(crate::world::heads::COMPLEX_UNIT_FIELDS as u64).cast(),
-        }
+        let (rts, unit, cx) = crate::units::rec::with_unit_mut(obj, |u| {
+            (std::ptr::addr_of_mut!(u.rts), std::ptr::addr_of_mut!(u.unit), std::ptr::addr_of_mut!(u.complex))
+        })
+        .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()));
+        EeUnitsPmUnit { obj, rts, unit, cx }
     }
     fn class(&mut self, obj: u64) -> EeUnitsPmClass {
         with_unit(obj, |u| {
@@ -832,20 +829,14 @@ impl PmHost for Game {
     }
 }
 
-fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.units()))
-}
+use crate::units::rec::with_units;
 
 fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    with_units(|units| units.get_by_handle(obj).map(f))
+    crate::units::rec::with_unit(obj, f)
 }
 
 fn edit_unit(obj: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
-            f(u);
-        }
-    });
+    crate::units::rec::with_unit_mut(obj, f);
 }
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).

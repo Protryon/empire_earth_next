@@ -25,11 +25,11 @@ use crate::units::eu_body::*;
 use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use crate::units::rec::{with_unit, with_unit_mut, with_units, with_units_mut};
 use crate::units::u12a_small::*;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
-use crate::world::heads::UnitHead;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// `kActionUnderAttack`
@@ -43,50 +43,21 @@ fn at<T>(object: u64, offset: usize) -> *mut T {
     (object as usize + offset) as *mut T
 }
 
-fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.units()))
-}
-
-fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
-}
-
-fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    with_units(|units| units.get_by_handle(unit).map(f))
-}
-
-fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    with_units_mut(|units| units.get_by_handle_mut(unit).map(f))
-}
-
-/// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
-fn count(unit: u64) -> *mut u32 {
-    // SAFETY: only an address: the counter's place in every unit
-    unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
-}
-
 /// `mReferenceCount` of a unit (arena holder count).
 pub(crate) fn reference_count(unit: u64) -> u32 {
     with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
 }
 
-/// `UReferenceCounter::Reference()` on a unit (increments arena holder count + `UnitHead::reference_count`).
+/// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 ///
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_reference(unit: u64) {
-    let handled = with_units_mut(|units| {
+    with_units_mut(|units| {
         if let Some(id) = units.id_of_handle(unit) {
             units.add_holder(id);
-            true
-        } else {
-            false
         }
     });
-    if !handled {
-        // SAFETY: the caller's contract
-        unsafe { *count(unit) += 1 };
-    }
 }
 
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
@@ -100,17 +71,11 @@ pub unsafe fn unit_dereference(unit: u64) {
         let complex = units.get_by_handle(unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT);
         (remaining, complex)
     });
-    if let Some(n) = remaining {
-        if n > 0 {
-            return;
-        }
+    if remaining.is_none_or(|n| n > 0) {
+        return;
     }
     // SAFETY: the caller's contract
     unsafe {
-        if remaining.is_none() && *count(unit) > 1 {
-            *count(unit) -= 1;
-            return;
-        }
         if complex {
             crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
         } else {
@@ -529,15 +494,11 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EUM_RTS_COPY_FROM => 0,
             EE_UNITS_EUM_REFERENCE_COUNT => reference_count(unit) as u64 as i64,
             EE_UNITS_EUM_REFERENCE_ONE => {
-                if !set_arena_holders(unit, 1) {
-                    *count(unit) = 1;
-                }
+                set_arena_holders(unit, 1);
                 0
             }
             EE_UNITS_EUM_ZERO_REFERENCES => {
-                if !set_arena_holders(unit, 0) {
-                    *count(unit) = 0;
-                }
+                set_arena_holders(unit, 0);
                 0
             }
             EE_UNITS_EUM_REFERENCE_OF => {
@@ -823,9 +784,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             EE_UNITS_CU_S_ZERO_REFERENCES => {
-                if !set_arena_holders(unit, 0) {
-                    *count(unit) = 0;
-                }
+                set_arena_holders(unit, 0);
                 0
             }
             EE_UNITS_CU_UNIT_REFERENCE_COUNT => reference_count(a) as u64 as i64,

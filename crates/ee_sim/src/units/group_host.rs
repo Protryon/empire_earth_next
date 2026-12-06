@@ -259,15 +259,11 @@ fn with_player_fields<R>(player: u64, f: impl FnOnce(&mut crate::world::player_f
 }
 
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
+    crate::units::rec::with_unit(unit, f)
 }
 
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
-            f(u);
-        }
-    });
+    crate::units::rec::with_unit_mut(unit, f);
 }
 
 impl GroupHost for GameGroups {

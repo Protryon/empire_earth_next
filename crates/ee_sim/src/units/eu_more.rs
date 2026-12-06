@@ -396,10 +396,8 @@ pub mod game {
     pub unsafe fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
         if what == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
             // the containers' parts are not yet initialized (units round 18: Rust-owned arrays)
-            // SAFETY: the complex unit being made; its record at the complex head's offset
-            crate::world::unit_arrays::init(unsafe {
-                &mut *((unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
-                    as *mut crate::world::unit_fields::EeUnitsComplexUnitFields)
+            crate::units::rec::with_unit_mut(unit as usize as u64, |u| {
+                crate::world::unit_arrays::init(&mut u.complex);
             });
         }
         run(&mut Game, what, unit as usize as u64, a as usize as u64, b, c)
