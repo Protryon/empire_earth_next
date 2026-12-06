@@ -460,10 +460,9 @@ pub unsafe fn make_graph(
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
 ) -> *mut c_void {
-    // SAFETY: zeroed head initialized immediately below
-    let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiGraph> { head: unsafe { core::mem::zeroed() }, rust: None }));
-    // SAFETY: `ctl` is freshly allocated
+    // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
     unsafe {
+        let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiGraph> { head: core::mem::zeroed(), rust: None }));
         init_head::<RustControlObj<EeUiGraph>>(
             ctl.cast(),
             addr_of_mut!((*ctl).head),
@@ -477,8 +476,8 @@ pub unsafe fn make_graph(
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::Graph;
         (*ctl).rust = Some(ee_ui_graph_new(ctl.cast(), Some(ee_ui_graph_host), kind, format));
+        ctl.cast()
     }
-    ctl.cast()
 }
 
 /// Constructs a Rust-allocated `UITriStateCheckBox`.
@@ -495,11 +494,9 @@ pub unsafe fn make_tristate(
     index: c_ulong,
     border: c_ulong,
 ) -> *mut c_void {
-    // SAFETY: zeroed head initialized immediately below
-    let ctl =
-        Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: unsafe { core::mem::zeroed() }, rust: None }));
-    // SAFETY: `ctl` is freshly allocated
+    // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
     unsafe {
+        let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
         let normal = manager_bitmap(form, 11);
         let pressed = manager_bitmap(form, 12);
         let box_rect = ee_ui_button_box_rect(rect, false);
@@ -519,8 +516,8 @@ pub unsafe fn make_tristate(
         if let Some(ref b) = (*ctl).rust {
             ee_ui_button_call(b, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
         }
+        ctl.cast()
     }
-    ctl.cast()
 }
 
 /// Constructs any of the 18 toolkit `UIControl` kinds described by `m` (`TblMake`).

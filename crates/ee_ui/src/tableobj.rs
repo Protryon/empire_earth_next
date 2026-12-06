@@ -1111,12 +1111,10 @@ fn add_control_like(m: isize, l: &EeUiTableLike) -> c_long {
 /// `DeleteAll`: every table deleted (in order), the array emptied.
 fn delete_all() {
     let all = core::mem::take(&mut *tables());
-    for entry in all {
-        if let Some(tbl) = entry {
-            // the host copied out first: the C++ destructor frees the table during the op
-            let h = tbl.with(|s| s.host);
-            h.op(Op::TblDelete, h.obj as isize, 0, 0, 0);
-        }
+    for tbl in all.into_iter().flatten() {
+        // the host copied out first: the C++ destructor frees the table during the op
+        let h = tbl.with(|s| s.host);
+        h.op(Op::TblDelete, h.obj as isize, 0, 0, 0);
     }
 }
 

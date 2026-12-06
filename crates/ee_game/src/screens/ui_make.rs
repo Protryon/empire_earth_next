@@ -170,14 +170,6 @@ pub(crate) struct RustShellData {
     pub over: u64,
 }
 
-/// `EEUIShellButton` / `Radio` / `Check` / `Combo` / `Edit`.
-#[repr(C)]
-pub(crate) struct RustShellPtr<T> {
-    pub head: RustControlHead,
-    pub rust: *mut T,
-    pub shell: RustShellData,
-}
-
 /// `EEUIShellSlider` (and other shell controls holding a typed `Arc<T>`).
 #[repr(C)]
 pub(crate) struct RustShellObj<T> {
@@ -185,8 +177,6 @@ pub(crate) struct RustShellObj<T> {
     pub rust: Option<std::sync::Arc<T>>,
     pub shell: RustShellData,
 }
-
-const _: () = assert!(offset_of!(RustShellObj<EeUiSlider>, shell) == offset_of!(RustShellPtr<c_void>, shell));
 
 /// `EEUIShellList`: `UILBString` + `EEUIShell`.
 #[repr(C)]
@@ -327,7 +317,7 @@ pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
         | EeUiControlKind::ShellCheck
         | EeUiControlKind::ShellCombo
         | EeUiControlKind::ShellEdit
-        | EeUiControlKind::ShellSlider => offset_of!(RustShellPtr<c_void>, shell),
+        | EeUiControlKind::ShellSlider => offset_of!(RustShellObj<EeUiSlider>, shell),
         EeUiControlKind::ShellList => offset_of!(RustShellList, shell),
         EeUiControlKind::ShellControl => offset_of!(RustShellControl, shell),
         _ => return ptr::null_mut(),

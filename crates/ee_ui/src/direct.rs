@@ -379,17 +379,11 @@ pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) ->
 
 /// One of `UIButton`'s (or a subclass's) methods; `None` when `control` is not a button.
 pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Option<isize> {
-    let o = get_ref::<EeUiButton>(Kind::Button, control)?;
-    let mut f = buf();
-    // SAFETY: a live button
-    Some(unsafe { ee_ui_button_call(&o, call, a, b, f.as_mut_ptr()) })
+    button_call_f(control, call, a, b, &mut buf())
 }
 /// One of `UIComboBox`'s methods; `None` when `control` is not a combo box.
 pub fn combo_call(control: Cpp, call: EeUiComboCall, a: isize, b: isize) -> Option<isize> {
-    let o = get_ref::<EeUiCombo>(Kind::Combo, control)?;
-    let mut f = buf();
-    // SAFETY: a live combo box
-    Some(unsafe { ee_ui_combo_call(&o, call, a, b, f.as_mut_ptr()) })
+    combo_call_f(control, call, a, b, &mut buf())
 }
 
 /// One of `UIComboBox`'s methods with the float buffer `f`; `None` when `control` is not a combo box.
@@ -404,13 +398,14 @@ pub fn combo_call_f(control: Cpp, call: EeUiComboCall, a: isize, b: isize, f: &m
 /// # Safety
 /// `out` is writable.
 pub unsafe fn combo_current_selection(control: Cpp, out: *mut c_ulong) -> core::ffi::c_long {
-    match get_ref::<EeUiCombo>(Kind::Combo, control) {
-        // SAFETY: the contract
-        Some(c) => unsafe { crate::comboobj::ee_ui_combo_current_selection(&c, out) },
-        None => {
-            // SAFETY: the contract
-            unsafe { *out = c_ulong::MAX };
-            9
+    // SAFETY: the contract
+    unsafe {
+        match get_ref::<EeUiCombo>(Kind::Combo, control) {
+            Some(c) => crate::comboobj::ee_ui_combo_current_selection(&c, out),
+            None => {
+                *out = c_ulong::MAX;
+                9
+            }
         }
     }
 }
@@ -422,10 +417,7 @@ pub fn combo_ge_text(control: Cpp) -> *mut c_void {
 }
 /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
 pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
-    let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
-    let mut f = buf();
-    // SAFETY: a live label
-    Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
+    label_call_f(control, call, a, b, &mut buf())
 }
 /// One of `UISlider`'s methods; `None` when `control` is not a slider.
 pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
