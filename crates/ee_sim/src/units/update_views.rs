@@ -5,7 +5,7 @@
 //! cover. [`ViewUpdateHost`] wraps the C++ table for both entry points (update.rs, actions.rs).
 
 use crate::units::actions::*;
-use crate::units::rec::{unit_view, with_unit_mut};
+use crate::units::rec::{unit_view, with_unit_mut, with_units_mut};
 use crate::units::update::*;
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
@@ -225,24 +225,38 @@ fn path_act(unit: u64, code: i32) {
     }
 }
 
+fn halt_unit(unit: &mut crate::world::unit::Unit, bc: f32, action: Option<u32>) {
+    let cx = &mut unit.complex;
+    if let Some(a) = action {
+        cx.mCurrentPhysicsAction = a;
+    }
+    // (the setter's "when it differs" test keeps a -0.0)
+    if cx.mVelocity != 0.0 {
+        cx.mVelocity = 0.0;
+    }
+    cx.mF21C = if 0.0 > bc { 0.0 } else { bc };
+    cx.mAngularVelocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
+}
+
+/// [`halt`] operating directly on `w`.
+pub fn halt_in(w: &mut crate::World, u: &UnitView<'_>, action: Option<u32>) {
+    let bc = u.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
+    let Some(id) = u.unit_id() else { return };
+    if let Some(unit) = w.units_mut().get_mut(id) {
+        halt_unit(unit, bc, action);
+    }
+}
+
 /// `mAngularVelocity = GEOrientation(0, 0, 0)` and `SetVelocity(0.0f)` (its `mF21C` the stats' `mBC` when that is
 /// not below 0: `max(0.0f, mBC)`), after `SetCurrentPhysicsAction(action)` when one is given: the unit stopped (the
 /// update host's `STOP`, the goal host's `HALT`).
 pub fn halt(u: &UnitView<'_>, action: Option<u32>) {
     let bc = u.stats().map_or(0.0, |s| s.upgrade().fields.mBC);
     let Some(id) = u.unit_id() else { return };
-    crate::world::game_hooks::with_world_mut(|w| {
-        let Some(unit) = w.units_mut().get_mut(id) else { return };
-        let cx = &mut unit.complex;
-        if let Some(a) = action {
-            cx.mCurrentPhysicsAction = a;
+    with_units_mut(|units| {
+        if let Some(unit) = units.get_mut(id) {
+            halt_unit(unit, bc, action);
         }
-        // (the setter's "when it differs" test keeps a -0.0)
-        if cx.mVelocity != 0.0 {
-            cx.mVelocity = 0.0;
-        }
-        cx.mF21C = if 0.0 > bc { 0.0 } else { bc };
-        cx.mAngularVelocity = ee_base::math::types::GeOrientation { yaw: 0.0, pitch: 0.0, roll: 0.0 };
     });
 }
 
@@ -319,8 +333,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
     crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
     match code {
         EE_UNITS_UPD_SET_PARTS_ROTTING => {
-            crate::world::game_hooks::with_world_mut(|w| {
-                let units = w.units_mut();
+            with_units_mut(|units| {
                 for id in parts {
                     if let Some(part) = units.get_mut(id) {
                         part.complex.mRottingAwayTime = a as i32;

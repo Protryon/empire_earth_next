@@ -601,13 +601,11 @@ impl Store {
         }
     }
 
-    /// A unit entering a player's list: its record replaces any under its id (an object's address names the newest
-    /// record made of it).
-    pub fn insert(&mut self, record: EeUnitRecord) {
+    fn insert_record(&mut self, record: EeUnitRecord) -> Option<(crate::ids::SavedUnitId, u64)> {
         // a unit of no id (a scenario's path points: listed, every one of id 0xffffffff) lives by object
         if record.id == EE_UNIT_ID_UNLISTED {
             self.unlisted.insert(record.object, record);
-            return;
+            return None;
         }
         // listed now: out of the unlisted table
         self.unlisted.remove(&record.object);
@@ -617,35 +615,67 @@ impl Store {
             }
         }
         self.by_object.insert(record.object, record.id);
-        let saved = crate::ids::SavedUnitId::new(record.id);
-        crate::world::game_hooks::with_world_mut(|w| {
+        Some((crate::ids::SavedUnitId::new(record.id), record.object))
+    }
+
+    /// [`insert`](Self::insert) operating directly on `w`.
+    pub fn insert_in(&mut self, w: &mut crate::World, record: EeUnitRecord) {
+        if let Some((saved, object)) = self.insert_record(record) {
             let units = w.units_mut();
-            if let Some(uid) = units.id_of_handle(record.object) {
+            if let Some(uid) = units.id_of_handle(object) {
                 units.register_saved_id(saved, uid);
             }
-        });
+        }
+    }
+
+    /// A unit entering a player's list: its record replaces any under its id (an object's address names the newest
+    /// record made of it).
+    pub fn insert(&mut self, record: EeUnitRecord) {
+        if let Some((saved, object)) = self.insert_record(record) {
+            crate::units::rec::with_units_mut(|units| {
+                if let Some(uid) = units.id_of_handle(object) {
+                    units.register_saved_id(saved, uid);
+                }
+            });
+        }
+    }
+
+    fn remove_record(&mut self, id: u32, object: u64) -> (bool, Option<crate::ids::SavedUnitId>) {
+        if self.records.get(&id).is_some_and(|r| r.object == object) {
+            if let Some(old) = self.records.remove(&id) {
+                self.unindex(&old);
+            }
+            let saved = (id != EE_UNIT_ID_UNLISTED).then(|| crate::ids::SavedUnitId::new(id));
+            (true, saved)
+        } else {
+            (self.unlisted.remove(&object).is_some(), None)
+        }
+    }
+
+    /// [`remove`](Self::remove) operating directly on `w`.
+    pub fn remove_in(&mut self, w: &mut crate::World, id: u32, object: u64) -> bool {
+        let (removed, saved) = self.remove_record(id, object);
+        if let Some(saved) = saved {
+            let units = w.units_mut();
+            if let Some(uid) = units.id_of_handle(object) {
+                units.unregister_saved_id(saved, uid);
+            }
+        }
+        removed
     }
 
     /// A unit leaving its player's list; only the record of that object (else the object's unlisted record: its
     /// destructor). True when there was one.
     pub fn remove(&mut self, id: u32, object: u64) -> bool {
-        if self.records.get(&id).is_some_and(|r| r.object == object) {
-            if let Some(old) = self.records.remove(&id) {
-                self.unindex(&old);
-            }
-            if id != EE_UNIT_ID_UNLISTED {
-                let saved = crate::ids::SavedUnitId::new(id);
-                crate::world::game_hooks::with_world_mut(|w| {
-                    let units = w.units_mut();
-                    if let Some(uid) = units.id_of_handle(object) {
-                        units.unregister_saved_id(saved, uid);
-                    }
-                });
-            }
-            true
-        } else {
-            self.unlisted.remove(&object).is_some()
+        let (removed, saved) = self.remove_record(id, object);
+        if let Some(saved) = saved {
+            crate::units::rec::with_units_mut(|units| {
+                if let Some(uid) = units.id_of_handle(object) {
+                    units.unregister_saved_id(saved, uid);
+                }
+            });
         }
+        removed
     }
 
     /// A unit made out of every list: its record by object (replacing any of that object).
@@ -662,17 +692,36 @@ impl Store {
         self.unlisted.len()
     }
 
-    /// A player object goes: every record of its list goes. The count removed.
-    pub fn clear_player(&mut self, player: u64) -> usize {
+    fn clear_player_records(&mut self, player: u64) -> (usize, Vec<EeUnitRecord>) {
         let before = self.records.len();
         let gone: Vec<EeUnitRecord> = self.records.values().filter(|r| r.player == player).copied().collect();
         for r in &gone {
             self.records.remove(&r.id);
             self.unindex(r);
         }
+        self.unlisted.retain(|_, r| r.player != player);
+        (before - self.records.len(), gone)
+    }
+
+    /// [`clear_player`](Self::clear_player) operating directly on `w`.
+    pub fn clear_player_in(&mut self, w: &mut crate::World, player: u64) -> usize {
+        let (removed, gone) = self.clear_player_records(player);
         if !gone.is_empty() {
-            crate::world::game_hooks::with_world_mut(|w| {
-                let units = w.units_mut();
+            let units = w.units_mut();
+            for r in &gone {
+                if let Some(uid) = units.id_of_handle(r.object) {
+                    units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
+                }
+            }
+        }
+        removed
+    }
+
+    /// A player object goes: every record of its list goes. The count removed.
+    pub fn clear_player(&mut self, player: u64) -> usize {
+        let (removed, gone) = self.clear_player_records(player);
+        if !gone.is_empty() {
+            crate::units::rec::with_units_mut(|units| {
                 for r in &gone {
                     if let Some(uid) = units.id_of_handle(r.object) {
                         units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
@@ -680,16 +729,35 @@ impl Store {
                 }
             });
         }
-        self.unlisted.retain(|_, r| r.player != player);
-        before - self.records.len()
+        removed
+    }
+
+    fn clear_records(&mut self) -> Vec<(u32, u64)> {
+        let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
+        self.records.clear();
+        self.by_object.clear();
+        self.unlisted.clear();
+        gone
+    }
+
+    /// [`clear`](Self::clear) operating directly on `w`.
+    pub fn clear_in(&mut self, w: &mut crate::World) {
+        let gone = self.clear_records();
+        if !gone.is_empty() {
+            let units = w.units_mut();
+            for (id, object) in gone {
+                if let Some(uid) = units.id_of_handle(object) {
+                    units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
+                }
+            }
+        }
     }
 
     /// Everything (the world's teardown).
     pub fn clear(&mut self) {
-        if !self.records.is_empty() {
-            let gone: Vec<(u32, u64)> = self.records.values().map(|r| (r.id, r.object)).collect();
-            crate::world::game_hooks::with_world_mut(|w| {
-                let units = w.units_mut();
+        let gone = self.clear_records();
+        if !gone.is_empty() {
+            crate::units::rec::with_units_mut(|units| {
                 for (id, object) in gone {
                     if let Some(uid) = units.id_of_handle(object) {
                         units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
@@ -697,9 +765,6 @@ impl Store {
                 }
             });
         }
-        self.records.clear();
-        self.by_object.clear();
-        self.unlisted.clear();
     }
 
     /// The record of an object (its `RTSUnit*`'s address), when the store has one of that object.

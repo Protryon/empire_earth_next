@@ -17,14 +17,56 @@ use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsU
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
+/// Runs `f` on the world's [`Units`](crate::world::unit::Units) arena.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_units<R>(f: impl FnOnce(&crate::world::unit::Units) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| f(w.units()))
+}
+
+/// Runs `f` mutably on the world's [`Units`](crate::world::unit::Units) arena.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
+}
+
+/// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
+#[inline]
+pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
+    if handle == 0 {
+        return None;
+    }
+    let id = w.units().id_of_handle(handle)?;
+    UnitView::of_id(t, id)
+}
+
 /// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
     if handle == 0 {
         return None;
     }
-    let id = crate::world::game_hooks::with_world(|w| w.units().id_of_handle(handle))?;
+    let id = with_units(|units| units.id_of_handle(handle))?;
     UnitView::of_id(t, id)
+}
+
+/// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
+#[inline]
+pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
+    if handle == 0 {
+        return None;
+    }
+    w.units().get_by_handle(handle)
+}
+
+/// Looks up the arena [`Unit`] mutably for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
+#[inline]
+pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
+    if handle == 0 {
+        return None;
+    }
+    w.units_mut().get_by_handle_mut(handle)
 }
 
 /// Runs `f` on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -34,7 +76,7 @@ pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R>
     if handle == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(handle).map(f))
+    with_units(|units| units.get_by_handle(handle).map(f))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -44,7 +86,7 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     if handle == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(handle).map(f))
+    with_units_mut(|units| units.get_by_handle_mut(handle).map(f))
 }
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
