@@ -1884,16 +1884,9 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
             0
         }
         O::WindowCreatePopup => {
-            if let Some(p) = gamewin::parts(a) {
+            if let Some(pw) = gamewin::parts(a).and_then(|p| p.plat) {
                 let rect: [i32; 4] = [0, 0, 100, 100];
-                ee_won_gui::platwin::ee_won_plat_win(
-                    p.plat,
-                    ee_won_gui::platwin::EeWonPlatWinCall::Create,
-                    rect.as_ptr() as isize,
-                    0,
-                    0,
-                    0,
-                );
+                pw.call(ee_won_gui::platwin::EeWonPlatWinCall::Create, rect.as_ptr() as isize, 0, 0, 0);
             }
             0
         }

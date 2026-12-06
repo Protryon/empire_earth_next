@@ -846,11 +846,13 @@ static LOBBY_WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// `Fn2F6140(a, 3, root, 0, 0, 0, 0, 0)` and `AddChild(a)` (the lobby screen).
 #[cfg(not(test))]
 fn lobby_window(op: Op, a: isize) -> isize {
-    use ee_won_gui::platwin::{ee_won_plat_win, EeWonPlatWinCall as P};
+    use ee_won_gui::platwin::EeWonPlatWinCall as P;
     use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall as W, EeWonWinField};
     let Some(w) = ee_won_gui::gamewin::parts(LOBBY_WINDOW.load(Ordering::Acquire) as isize) else { return 0 };
     let plat = |c: P, x: isize| {
-        (!w.plat.is_null()).then(|| ee_won_plat_win(w.plat, c, x, 0, 0, 0));
+        if let Some(pw) = &w.plat {
+            pw.call(c, x, 0, 0, 0);
+        }
     };
     let win = |c: W, x: isize, y: isize| ee_won_win_call(w.win, c, x, y);
     match op {
