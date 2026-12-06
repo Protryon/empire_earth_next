@@ -531,16 +531,14 @@ fn release_client(h: &Host, client: isize) {
 mod tests {
     use super::*;
     use crate::lanobj::{EeWonLanCall, LanRef};
-    use crate::modelobj::{ee_won_model_free, ee_won_model_new, EeWonModel, EeWonModelKind, EeWonModelOp};
+    use crate::modelobj::{EeWonModelKind, EeWonModelOp, ModelRef};
     use std::cell::{Cell, RefCell as TestCell};
 
     /// A stand-in C++ shell (the model at its third word), or a counted socket when `model` is NULL.
-    #[repr(C)]
     struct Shell {
         vt: usize,
         rc: i32,
-        pad: i32,
-        model: *mut EeWonModel,
+        model: Option<ModelRef>,
     }
 
     thread_local! {
@@ -549,10 +547,10 @@ mod tests {
     }
 
     fn shell(kind: Option<EeWonModelKind>) -> isize {
-        let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 0, pad: 0, model: null_mut() }));
+        let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 0, model: None }));
         if let Some(k) = kind {
             // SAFETY: a new shell
-            unsafe { (*s).model = ee_won_model_new(s as *mut c_void, k, model_host, empty() as *mut c_void) };
+            unsafe { (*s).model = Some(ModelRef::new(s as *mut c_void, k, model_host, empty() as *mut c_void)) };
         }
         s as isize
     }
@@ -560,7 +558,7 @@ mod tests {
         thread_local!(static E: Cell<isize> = const { Cell::new(0) });
         E.with(|e| {
             if e.get() == 0 {
-                let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 1000, pad: 0, model: null_mut() }));
+                let s = Box::into_raw(Box::new(Shell { vt: 0, rc: 1000, model: None }));
                 e.set(s as isize);
             }
             e.get()
@@ -576,8 +574,8 @@ mod tests {
             let s = p as *mut Shell;
             (*s).rc += n;
             if (*s).rc <= 0 {
-                if !(*s).model.is_null() {
-                    ee_won_model_free((*s).model);
+                if let Some(m) = (*s).model.take() {
+                    m.free();
                 }
                 (*s).vt = 0xdead;
             }

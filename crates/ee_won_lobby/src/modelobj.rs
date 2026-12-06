@@ -20,9 +20,14 @@
 // the C `long`s are 32-bit on Windows and 64-bit elsewhere: their casts to 32 bits are no-ops on one of them
 #![allow(clippy::unnecessary_cast)]
 
-use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ffi::{c_long, c_ulong, c_void};
+use std::ops::Deref;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
+use std::sync::{Arc, Mutex, Weak};
+
+use ee_won_gui::handles::{StateCell as RefCell, SyncCell as Cell};
 
 use crate::model::{self, EeWonMemberReady, EeWonPopulation, SyncStep};
 use crate::staging;
@@ -642,28 +647,98 @@ enum Body {
 
 /// One model object (see the module).
 pub struct EeWonModel {
+    id: usize,
     shell: isize,
     host: EeWonModelHost,
     body: Body,
 }
 
-static MODELS: ee_won_net::shared::SharedTable<EeWonModel> = ee_won_net::shared::SharedTable::new();
+/// Typed shared reference to a lobby model object.
+#[derive(Clone)]
+pub struct ModelRef(Arc<EeWonModel>);
 
-fn model_get(id: usize) -> Option<std::rc::Rc<EeWonModel>> {
-    MODELS.with(|cell| {
-        let v = cell.borrow();
-        id.checked_sub(1).and_then(|i| v.get(i).and_then(|s| s.clone()))
-    })
+impl Deref for ModelRef {
+    type Target = EeWonModel;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+/// Weak back-references by unique id (for `Op::SelfModel` / `get_ee_player_slot`).
+static BY_ID: Mutex<Option<HashMap<usize, Weak<EeWonModel>>>> = Mutex::new(None);
+/// Weak back-references by shell pointer (so `of(shell)` needs no raw pointer dereference).
+static BY_SHELL: Mutex<Option<HashMap<usize, Weak<EeWonModel>>>> = Mutex::new(None);
+/// Live Rust-made model shells mapped to their owned `ModelRef` (freed when the shell drops).
+static MADE_MODELS: Mutex<Option<HashMap<usize, ModelRef>>> = Mutex::new(None);
+
+/// Looks up a live `ModelRef` by its unique id.
+pub fn lookup(id: isize) -> Option<ModelRef> {
+    if id <= 0 {
+        return None;
+    }
+    let weak = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&(id as usize))?.clone();
+    weak.upgrade().map(ModelRef)
 }
 
 /// The model object of a shell (NULL: none).
-fn of(shell: isize) -> Option<std::rc::Rc<EeWonModel>> {
+pub fn of(shell: isize) -> Option<ModelRef> {
     if shell == 0 {
         return None;
     }
-    // SAFETY: the shell's first member (the layout invariant)
-    let id = unsafe { *((shell as usize + SHELL_MODEL) as *const usize) };
-    model_get(id)
+    let weak = BY_SHELL.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&(shell as usize))?.clone();
+    weak.upgrade().map(ModelRef)
+}
+
+impl ModelRef {
+    /// Creates a new model object for `shell`, runs its constructor, and records weak back-references.
+    pub fn new(shell: *mut c_void, kind: EeWonModelKind, host: EeWonModelHost, empty: *mut c_void) -> Self {
+        EMPTY_TEXT.store(empty as isize, AtomicOrd::Relaxed);
+        let m = Arc::new(EeWonModel::new(shell as isize, kind, host, empty as isize));
+        m.construct(empty as isize);
+        let id = m.id;
+        BY_ID.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, Arc::downgrade(&m));
+        if !shell.is_null() {
+            BY_SHELL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(HashMap::new)
+                .insert(shell as usize, Arc::downgrade(&m));
+        }
+        Self(m)
+    }
+
+    /// The unique non-zero id for `isize`-typed bridges (`Op::SelfModel`).
+    pub fn id(&self) -> isize {
+        self.0.id as isize
+    }
+
+    /// Releases every held reference in reverse member order and removes weak back-references.
+    pub fn free(self) {
+        let id = self.0.id;
+        let shell = self.0.shell as usize;
+        let target = Arc::downgrade(&self.0);
+        if let Some(m) = BY_ID.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            m.remove(&id);
+        }
+        if shell != 0 {
+            if let Some(m) = BY_SHELL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                if m.get(&shell).is_some_and(|w| Weak::ptr_eq(w, &target)) {
+                    m.remove(&shell);
+                }
+            }
+        }
+        let held = self.0.held();
+        let host = self.0.host;
+        drop(self);
+        for p in held.into_iter().filter(|p| *p != 0) {
+            if ee_won_gui::compobj::is_game() {
+                crate::hostops::rc(false, p);
+                continue;
+            }
+            host(EeWonModelOp::Release, p, 0, 0);
+        }
+    }
 }
 
 /// Live `LobbyGame` shells mapped to their owned `EeGameRef` (freed when the shell drops).
@@ -704,10 +779,9 @@ pub(crate) fn new_player(shell: isize) -> isize {
     must(shell).op(EeWonModelOp::NewPlayer, 0, 0, 0)
 }
 
-/// A shell's model object (`mModel`, as an integer).
+/// A shell's model unique id (`0` if none).
 pub(crate) fn shell_model(shell: isize) -> isize {
-    // SAFETY: a live shell's first member
-    unsafe { *((shell as usize + SHELL_MODEL) as *const isize) }
+    of(shell).map_or(0, |m| m.id())
 }
 
 fn made_model_host(_op: EeWonModelOp, _a: isize, _b: isize, _c: isize) -> isize {
@@ -715,7 +789,13 @@ fn made_model_host(_op: EeWonModelOp, _a: isize, _b: isize, _c: isize) -> isize 
 }
 
 fn free_made_plain(data: *mut c_void, _extra: *mut c_void) {
-    ee_won_model_free(data as *mut EeWonModel);
+    let m = {
+        let mut g = MADE_MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().and_then(|map| map.remove(&(data as usize)))
+    };
+    if let Some(m) = m {
+        m.free();
+    }
 }
 
 fn free_made_game(data: *mut c_void, extra: *mut c_void) {
@@ -727,7 +807,7 @@ fn free_made_game(data: *mut c_void, extra: *mut c_void) {
     if let Some(ee) = ee {
         ee.free();
     }
-    ee_won_model_free(data as *mut EeWonModel);
+    free_made_plain(data, std::ptr::null_mut());
 }
 
 /// A new Rust-made model shell (`LobbyModelObject`, 0 references).
@@ -735,8 +815,13 @@ pub fn made_new(kind: EeWonModelKind) -> *mut c_void {
     let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as *mut c_void;
     ee_won_net::rckind::boxed_new_extra(
         |shell| {
-            let m = ee_won_model_new(shell, kind, made_model_host, empty);
-            (m as *mut c_void, std::ptr::null_mut())
+            let m = ModelRef::new(shell, kind, made_model_host, empty);
+            MADE_MODELS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(HashMap::new)
+                .insert(shell as usize, m);
+            (shell, std::ptr::null_mut())
         },
         free_made_plain,
     )
@@ -754,14 +839,19 @@ pub fn made_new_game(game_type: isize) -> *mut c_void {
     let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as *mut c_void;
     let shell = ee_won_net::rckind::boxed_new_extra(
         |shell| {
-            let m = ee_won_model_new(shell, EeWonModelKind::Game, made_model_host, empty);
+            let m = ModelRef::new(shell, EeWonModelKind::Game, made_model_host, empty);
+            MADE_MODELS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(HashMap::new)
+                .insert(shell as usize, m);
             let ee = crate::eegame::EeGameRef::new_model(shell, Some(crate::gamelogic::game_ee_game_host));
             GAME_EES
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_with(std::collections::HashMap::new)
                 .insert(shell as usize, ee);
-            (m as *mut c_void, shell)
+            (shell, shell)
         },
         free_made_game,
     );
@@ -840,12 +930,12 @@ fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
 }
 
 /// A shell's member `f` (`MGet(f)`; 0 for NULL).
-pub(crate) fn shell_get(shell: isize, f: EeWonModelField) -> isize {
+pub fn shell_get(shell: isize, f: EeWonModelField) -> isize {
     of(shell).map_or(0, |m| m.get(f))
 }
 
 /// Sets a shell's member `f` (`MSet(f, v)`; nothing for NULL).
-pub(crate) fn shell_set(shell: isize, f: EeWonModelField, v: isize) {
+pub fn shell_set(shell: isize, f: EeWonModelField, v: isize) {
     if let Some(m) = of(shell) {
         // SAFETY: `v` as `EeWonModelField` documents
         unsafe { m.set(f, v) }
@@ -853,7 +943,7 @@ pub(crate) fn shell_set(shell: isize, f: EeWonModelField, v: isize) {
 }
 
 /// Calls a model method on `shell` (0 for NULL).
-pub(crate) fn shell_call(shell: isize, k: EeWonModelCall, a: isize, bb: isize, c: isize) -> isize {
+pub fn shell_call(shell: isize, k: EeWonModelCall, a: isize, bb: isize, c: isize) -> isize {
     if shell == 0 {
         0
     } else {
@@ -863,7 +953,7 @@ pub(crate) fn shell_call(shell: isize, k: EeWonModelCall, a: isize, bb: isize, c
 
 /// Reads the slot of an EELobbyPlayer's model, `None` for another object or 0.
 pub(crate) fn get_ee_player_slot(model: isize) -> Option<u8> {
-    let m = model_get(model as usize)?;
+    let m = lookup(model)?;
     match &m.body {
         Body::Player(p) if p.ee => Some(p.slot.get()),
         _ => None,
@@ -872,7 +962,7 @@ pub(crate) fn get_ee_player_slot(model: isize) -> Option<u8> {
 
 /// Writes the slot of an EELobbyPlayer's model; returns `true` when it was an EELobbyPlayer.
 pub(crate) fn set_ee_player_slot(model: isize, v: u8) -> bool {
-    let Some(m) = model_get(model as usize) else { return false };
+    let Some(m) = lookup(model) else { return false };
     match &m.body {
         Body::Player(p) if p.ee => {
             p.slot.set(v);
@@ -1043,7 +1133,7 @@ impl EeWonModel {
             }),
             EeWonModelKind::ServerList => Body::ServerList(ServerList { servers: AddrMap::default() }),
         };
-        EeWonModel { shell, host, body }
+        EeWonModel { id: NEXT_ID.fetch_add(1, AtomicOrd::Relaxed), shell, host, body }
     }
 
     /// The constructor's references (the empty names) and objects (a group's and a server's client list).
@@ -1121,7 +1211,7 @@ impl EeWonModel {
             (Body::Friend(r), _) => match f {
                 F::FriendName => r.name.get(),
                 F::FriendUserId => r.user_id.get() as isize,
-                F::FriendAddress => r.address.as_ptr() as isize,
+                F::FriendAddress => std::ptr::from_ref(&*r.address.borrow()) as isize,
                 F::FriendLocation => r.location.get(),
                 F::FriendLastSearch => r.last_search.get() as isize,
                 F::FriendFlags => r.flags.get() as isize,
@@ -1159,7 +1249,7 @@ impl EeWonModel {
                 F::GameType => g.game_type.get() as isize,
                 F::GameSkill => g.skill.get() as isize,
                 F::GameClients => g.clients.get(),
-                F::GameAddress => g.address.as_ptr() as isize,
+                F::GameAddress => std::ptr::from_ref(&*g.address.borrow()) as isize,
                 F::GameCaptainId => g.captain.get() as isize,
                 F::GameGroupId => g.group.get() as isize,
                 F::GamePing => g.ping.get() as isize,
@@ -1168,7 +1258,7 @@ impl EeWonModel {
             (Body::GameList(l), F::GameListType) => l.ty.get() as isize,
             (Body::Server(s), _) => match f {
                 F::ServerName => s.name.get(),
-                F::ServerAddress => s.address.as_ptr() as isize,
+                F::ServerAddress => std::ptr::from_ref(&*s.address.borrow()) as isize,
                 F::ServerNumChat => s.num_chat.get() as isize,
                 F::ServerNumClients => s.num_clients.get() as isize,
                 F::ServerLastPing => s.last_ping.get() as isize,
@@ -1184,7 +1274,7 @@ impl EeWonModel {
 
     /// # Safety
     /// An address field's `v` is a live `EeWonIpAddr`.
-    unsafe fn set(&self, f: EeWonModelField, v: isize) {
+    pub(crate) unsafe fn set(&self, f: EeWonModelField, v: isize) {
         use EeWonModelField as F;
         // SAFETY: the caller's contract
         let addr = || unsafe { (*(v as *const EeWonIpAddr)).clone() };
@@ -1375,7 +1465,7 @@ pub(crate) fn server_address(shell: isize) -> EeWonIpAddr {
 }
 
 /// The model object of a shell the original dereferenced (a NULL there was a crash).
-fn must(shell: isize) -> std::rc::Rc<EeWonModel> {
+fn must(shell: isize) -> ModelRef {
     of(shell).expect("lobby model: a NULL object")
 }
 
@@ -1664,7 +1754,7 @@ impl EeWonModel {
     fn group_is_game(&self) -> bool {
         !self.group_kind().chat
     }
-    fn group_clients(&self) -> std::rc::Rc<EeWonModel> {
+    fn group_clients(&self) -> ModelRef {
         must(self.group().clients.get())
     }
     fn group_set_members(&self, ids: &[u16], flags: &[u8]) {
@@ -2004,7 +2094,7 @@ impl EeWonModel {
 
     // ---- LobbyServer
 
-    fn server_clients(&self) -> std::rc::Rc<EeWonModel> {
+    fn server_clients(&self) -> ModelRef {
         must(self.server().clients.get())
     }
     fn server_update_friends(&self) {
@@ -2201,84 +2291,17 @@ impl EeWonModel {
     }
 }
 
-// ---- the C ABI
+// ---- model helpers
 
-/// A new model object for the shell (its constructor's members); `empty` is the empty string's `GUIStringData`.
-///
-/// A new model object.
-pub fn ee_won_model_new(
-    shell: *mut c_void,
-    kind: EeWonModelKind,
-    host: EeWonModelHost,
-    empty: *mut c_void,
-) -> *mut EeWonModel {
-    EMPTY_TEXT.store(empty as isize, std::sync::atomic::Ordering::Relaxed);
-    let m = std::rc::Rc::new(EeWonModel::new(shell as isize, kind, host, empty as isize));
-    m.construct(empty as isize);
-    let id = MODELS.with(|cell| {
-        let mut v = cell.borrow_mut();
-        if let Some(pos) = v.iter().position(|slot| slot.is_none()) {
-            v[pos] = Some(m);
-            pos + 1
-        } else {
-            v.push(Some(m));
-            v.len()
-        }
-    });
-    id as *mut EeWonModel
-}
-
-/// Frees a model object (its references given back in reverse member order, after it is gone).
-pub fn ee_won_model_free(m: *mut EeWonModel) {
-    let id = m as usize;
-    let m = MODELS.with(|cell| {
-        let mut v = cell.borrow_mut();
-        id.checked_sub(1).and_then(|i| v.get_mut(i).and_then(Option::take))
-    });
-    let Some(m) = m else { return };
-    let held = m.held();
-    let host = m.host;
-    drop(m);
-    for p in held.into_iter().filter(|p| *p != 0) {
-        if ee_won_gui::compobj::is_game() {
-            crate::hostops::rc(false, p);
-            continue;
-        }
-        host(EeWonModelOp::Release, p, 0, 0);
-    }
-}
-
-/// A member (see [`EeWonModelField`]).
-pub fn ee_won_model_get(m: *const EeWonModel, f: EeWonModelField) -> isize {
-    model_get(m as usize).map_or(0, |m| m.get(f))
-}
-
-/// Sets a member (see [`EeWonModelField`]).
-///
-/// # Safety
-/// An address value (`v`) must be a live `EeWonIpAddr` pointer.
-pub unsafe fn ee_won_model_set(m: *const EeWonModel, f: EeWonModelField, v: isize) {
-    if let Some(m) = model_get(m as usize) {
+impl EeWonModel {
+    /// Dispatches a model call on this object (`d` is the empty string's data where a method resets a name).
+    ///
+    /// # Safety
+    /// The arguments are what each call says.
+    pub unsafe fn call_with_empty(&self, call: EeWonModelCall, a: isize, b: isize, c: isize, d: isize) -> isize {
         // SAFETY: the caller's contract
-        unsafe { m.set(f, v) };
+        unsafe { dispatch(self, call, a, b, c, d) }
     }
-}
-
-/// A method (see [`EeWonModelCall`]); `empty` (`d`) is the empty string's data where a method resets a name.
-///
-/// # Safety
-/// The arguments are what each call says.
-pub unsafe fn ee_won_model_call(
-    m: *const EeWonModel,
-    call: EeWonModelCall,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-) -> isize {
-    let Some(m) = model_get(m as usize) else { return 0 };
-    // SAFETY: the caller's contract
-    unsafe { dispatch(&m, call, a, b, c, d) }
 }
 
 unsafe fn slice<'a, T>(p: isize, n: usize) -> &'a [T] {
@@ -2827,9 +2850,8 @@ pub(crate) fn route_op(
     let m = || must(a);
     let empty = EMPTY_TEXT.load(std::sync::atomic::Ordering::Relaxed);
     // SAFETY (the calls): the arguments each call takes, live shells (the logic's contract)
-    let call = |x: std::rc::Rc<EeWonModel>, k: EeWonModelCall, p: isize, q: isize, r: isize| unsafe {
-        dispatch(&x, k, p, q, r, empty)
-    };
+    let call =
+        |x: ModelRef, k: EeWonModelCall, p: isize, q: isize, r: isize| unsafe { dispatch(&x, k, p, q, r, empty) };
     Some(match op {
         O::GameCreate => made_new_game_held(2), // LobbyGameType_Internet
         O::ServerNum => match bb {
@@ -3103,7 +3125,7 @@ pub(crate) fn release(shell: isize) {
     }
 }
 /// `SmartPtr<model object>::operator=`: the old one released, then the new one taken.
-pub(crate) fn assign(slot: &Cell<isize>, v: isize) {
+pub(crate) fn assign(slot: &std::cell::Cell<isize>, v: isize) {
     let old = slot.get();
     if old != v {
         release(old);

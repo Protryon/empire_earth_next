@@ -26,7 +26,7 @@ use ee_won_gui::wrapobj::ee_won_wrapt_call;
 use ee_won_lobby::gameprv::{
     ee_won_lobby_game_screen_type, ee_won_lobby_on_lan_screen, ee_won_lobby_on_login_screen, ee_won_lobby_root_window,
 };
-use ee_won_lobby::modelobj::{ee_won_model_call, ee_won_model_get, EeWonModel, EeWonModelCall, EeWonModelField};
+use ee_won_lobby::modelobj::{shell_call, shell_get, EeWonModelCall, EeWonModelField};
 
 use crate::fixture::ffi::ee_fixture_lobby_work;
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
@@ -46,7 +46,6 @@ const INPUT_EVENT_KEY_CHAR: i32 = 10;
 /// `offsetof(WONAPI::WindowManager, mWmObj)` = RefCount(16) + mRust(8) + mEventForward(8).
 const WM_OBJ_AT: usize = 4 * core::mem::size_of::<usize>();
 /// `offsetof(WONAPI::LobbyModelObject, mModel)` = 2 * sizeof(void*) (WONLobbyModelObj.h static_assert).
-const MODEL_OBJ_AT: usize = 2 * core::mem::size_of::<usize>();
 
 /// cbindgen:ignore
 mod sys {
@@ -75,14 +74,6 @@ unsafe fn comp_members(h: u64) -> &'static EeWonCompMembers {
     unsafe { &*((h as usize + EE_WON_COMP_MEMBERS_AT) as *const EeWonCompMembers) }
 }
 
-/// Reads `mModel` from a `WONAPI::LobbyModelObject*`.
-///
-/// # Safety
-/// `h` must be a live `WONAPI::LobbyModelObject*`.
-unsafe fn model_ptr(h: u64) -> *const EeWonModel {
-    unsafe { *((h as usize + MODEL_OBJ_AT) as *const *const EeWonModel) }
-}
-
 /// Reads `mWmObj.p` from a `WONAPI::WindowManager*`.
 ///
 /// # Safety
@@ -91,21 +82,20 @@ unsafe fn wm_ptr(h: u64) -> *const EeWonWm {
     unsafe { *((h as usize + WM_OBJ_AT) as *const *const EeWonWm) }
 }
 
-/// Calls `ee_won_model_get` on a `LobbyModelObject*`.
+/// Calls `shell_get` on a `LobbyModelObject*`.
 ///
 /// # Safety
 /// `h` must be a live `WONAPI::LobbyModelObject*`.
 unsafe fn model_get(h: u64, field: EeWonModelField) -> isize {
-    unsafe { ee_won_model_get(model_ptr(h), field) }
+    shell_get(h as isize, field)
 }
 
-/// Calls `ee_won_model_call` with zero args on a `LobbyModelObject*`.
+/// Calls `shell_call` with zero args on a `LobbyModelObject*`.
 ///
 /// # Safety
 /// `h` must be a live `WONAPI::LobbyModelObject*`.
 unsafe fn model_call(h: u64, call: EeWonModelCall) -> isize {
-    let empty = ee_won_gui::guistrobj::ee_won_gstr_empty() as isize;
-    unsafe { ee_won_model_call(model_ptr(h), call, 0, 0, 0, empty) }
+    shell_call(h as isize, call, 0, 0, 0)
 }
 
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s

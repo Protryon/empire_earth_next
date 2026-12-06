@@ -521,9 +521,7 @@ pub mod game {
     /// `GetMyLobbyClient()->GetName()`'s UTF-8 bytes (empty without a staging client).
     pub fn my_client_name() -> Vec<u8> {
         let Some(c) = crate::lobbyprv::my_client() else { return Vec::new() };
-        let m = crate::modelobj::shell_model(c) as *const crate::modelobj::EeWonModel;
-        // SAFETY: the live client's model; its name is borrowed for the read
-        utf8_of(crate::modelobj::ee_won_model_get(m, crate::modelobj::EeWonModelField::ClientName))
+        utf8_of(crate::modelobj::shell_get(c, crate::modelobj::EeWonModelField::ClientName))
     }
 }
 

@@ -728,11 +728,11 @@ impl EeWonEeGame {
                 if op == Op::TransferHostSetPort {
                     crate::eexfer::with_xfer(p, |x| x.set_address_port(b as u16));
                 } else {
-                    use crate::modelobj::{ee_won_model_get, shell_model, EeWonModel, EeWonModelField as F};
-                    let m = shell_model(self.game as isize) as *const EeWonModel;
+                    use crate::modelobj::{shell_get, EeWonModelField as F};
                     // SAFETY: the live game's model and its address, copied
                     let address = unsafe {
-                        (*(ee_won_model_get(m, F::GameAddress) as *const ee_won_net::ipobj::EeWonIpAddr)).clone()
+                        (*(shell_get(self.game as isize, F::GameAddress) as *const ee_won_net::ipobj::EeWonIpAddr))
+                            .clone()
                     };
                     crate::eexfer::with_xfer(p, |x| x.set_address(address));
                 }
