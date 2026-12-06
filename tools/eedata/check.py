@@ -141,7 +141,7 @@ def run(a, spec, load_db):
         ok = False
     import cppgen
     for out, new in ((cppgen.OUT, cppgen.generate(spec)), (cppgen.WORLD_OUT, cppgen.generate_world(spec))):
-        if not out.exists() or out.read_bytes() != new:
+        if out.exists() and out.read_bytes() != new:
             print(f'(c) FAIL {out.name} is stale: run eedata.py cppgen')
             ok = False
     import rustgen

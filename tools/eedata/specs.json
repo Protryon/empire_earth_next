@@ -1728,7 +1728,7 @@
   "EEAIUnitTargetingRecord": {
    "name": "EEAIUnitTargetingRecord",
    "size": 160,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     160,
     "static_assert"
@@ -1884,7 +1884,7 @@
   "EEAmbientSoundRecord": {
    "name": "EEAmbientSoundRecord",
    "size": 152,
-   "source": "include/ee/EEAmbientSound.h",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     152,
     "static_assert"
@@ -1897,7 +1897,7 @@
      "type": "str",
      "count": 100,
      "cls": "label",
-     "comment": "+0x000 the row name (the game never reads it; the text's label)"
+     "comment": ""
     },
     {
      "name": "mUnusedDatabaseID",
@@ -1906,7 +1906,7 @@
      "type": "raw",
      "count": 4,
      "cls": "unused",
-     "comment": "+0x064 the database row id (not read)"
+     "comment": ""
     },
     {
      "name": "mIndex",
@@ -1915,7 +1915,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x68 (the slot; < 0: unused)"
+     "comment": ""
     },
     {
      "name": "mSoundID",
@@ -1924,7 +1924,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x6c"
+     "comment": ""
     },
     {
      "name": "mMaximumVolume",
@@ -1933,7 +1933,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x70"
+     "comment": ""
     },
     {
      "name": "mStartVolume",
@@ -1942,7 +1942,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x74"
+     "comment": ""
     },
     {
      "name": "mFadeUp",
@@ -1951,7 +1951,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x78 (Init copies it to +0x28 with a plain mov)"
+     "comment": ""
     },
     {
      "name": "mFadeDown",
@@ -1960,7 +1960,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x7c (to +0x2c)"
+     "comment": ""
     },
     {
      "name": "mProbability",
@@ -1969,7 +1969,7 @@
      "type": "f32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x80"
+     "comment": ""
     },
     {
      "name": "_u84",
@@ -1987,7 +1987,7 @@
      "type": "s32",
      "count": 1,
      "cls": "named",
-     "comment": "+0x90"
+     "comment": ""
     },
     {
      "name": "_u94",
@@ -2004,7 +2004,7 @@
   "EEAnimalRecord": {
    "name": "EEAnimalRecord",
    "size": 272,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     272,
     "static_assert"
@@ -2439,7 +2439,7 @@
   "EEAreaEffectData": {
    "name": "EEAreaEffectData",
    "size": 188,
-   "source": "rust/crates/ee_sim/src/tech/area_effect.rs",
+   "source": "crates/ee_sim/src/tech/area_effect.rs",
    "size_check": [
     188,
     "static_assert"
@@ -2685,7 +2685,7 @@
   "EEButtonRecord": {
    "name": "EEButtonRecord",
    "size": 224,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     224,
     "static_assert"
@@ -2760,7 +2760,7 @@
   "EECalamityData": {
    "name": "EECalamityData",
    "size": 236,
-   "source": "rust/crates/ee_sim/src/tech/calamity_class.rs",
+   "source": "crates/ee_sim/src/tech/calamity_class.rs",
    "size_check": [
     236,
     "static_assert"
@@ -3141,7 +3141,7 @@
   "EECivilizationCategoryEntry": {
    "name": "EECivilizationCategoryEntry",
    "size": 600,
-   "source": "rust/crates/ee_sim/src/tech/civ.rs",
+   "source": "crates/ee_sim/src/tech/civ.rs",
    "size_check": [
     600,
     "static_assert"
@@ -3216,7 +3216,7 @@
   "EECivPower": {
    "name": "EECivPower",
    "size": 152,
-   "source": "rust/crates/ee_sim/src/tech/civ.rs",
+   "source": "crates/ee_sim/src/tech/civ.rs",
    "size_check": [
     152,
     "static_assert"
@@ -3354,7 +3354,7 @@
   "EECliffTerrainRecord": {
    "name": "EECliffTerrainRecord",
    "size": 124,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     124,
     "static_assert"
@@ -3429,7 +3429,7 @@
   "EEColorTableRecord": {
    "name": "EEColorTableRecord",
    "size": 168,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     168,
     "static_assert"
@@ -3558,7 +3558,7 @@
   "EECPBehavior": {
    "name": "EECPBehavior",
    "size": 56,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     56,
     "static_assert"
@@ -3705,7 +3705,7 @@
   "EEEventEffect": {
    "name": "EEEventEffect",
    "size": 88,
-   "source": "rust/crates/ee_sim/src/scenario/event.rs",
+   "source": "crates/ee_sim/src/scenario/event.rs",
    "size_check": [
     88,
     "static_assert"
@@ -3960,7 +3960,7 @@
   "EEDamageTableRecord": {
    "name": "EEDamageTableRecord",
    "size": 380,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     380,
     "static_assert"
@@ -4008,7 +4008,7 @@
   "EEGameVariantData": {
    "name": "EEGameVariantData",
    "size": 276,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     276,
     "static_assert"
@@ -4434,7 +4434,7 @@
   "EEGraphicEffectRecord": {
    "name": "EEGraphicEffectRecord",
    "size": 232,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     232,
     "static_assert"
@@ -4788,7 +4788,7 @@
   "EEGraphicObjectRecord": {
    "name": "EEGraphicObjectRecord",
    "size": 716,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     716,
     "static_assert"
@@ -6600,7 +6600,7 @@
   "EEMusicRecord": {
    "name": "EEMusicRecord",
    "size": 196,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     196,
     "static_assert"
@@ -6711,7 +6711,7 @@
   "EEUnitClassRecord": {
    "name": "EEUnitClassRecord",
    "size": 1960,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     1960,
     "static_assert"
@@ -9100,7 +9100,7 @@
   "EECivilizationEntry": {
    "name": "EECivilizationEntry",
    "size": 120,
-   "source": "rust/crates/ee_sim/src/tech/civ.rs",
+   "source": "crates/ee_sim/src/tech/civ.rs",
    "size_check": [
     120,
     "static_assert"
@@ -9166,7 +9166,7 @@
   "EESoundRecord": {
    "name": "EESoundRecord",
    "size": 132,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     132,
     "static_assert"
@@ -9268,7 +9268,7 @@
   "EEStartingResourcesRecord": {
    "name": "EEStartingResourcesRecord",
    "size": 132,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     132,
     "static_assert"
@@ -9361,7 +9361,7 @@
   "EETechTreeRecord": {
    "name": "EETechTreeRecord",
    "size": 268,
-   "source": "rust/crates/ee_sim/src/tech/nodes.rs",
+   "source": "crates/ee_sim/src/tech/nodes.rs",
    "size_check": [
     268,
     "static_assert"
@@ -9805,7 +9805,7 @@
   "EETerrainRecord": {
    "name": "EETerrainRecord",
    "size": 204,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     204,
     "static_assert"
@@ -10024,7 +10024,7 @@
   "EETerrainTypeRecord": {
    "name": "EETerrainTypeRecord",
    "size": 128,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     128,
     "static_assert"
@@ -10117,7 +10117,7 @@
   "UIDbDataBackgrounds": {
    "name": "UIDbDataBackgrounds",
    "size": 308,
-   "source": "rust/crates/ee_ui/src/background_table.rs",
+   "source": "crates/ee_ui/src/background_table.rs",
    "size_check": [
     308,
     "static_assert"
@@ -10426,7 +10426,7 @@
   "UIDbDataEvents": {
    "name": "UIDbDataEvents",
    "size": 116,
-   "source": "rust/crates/ee_ui/src/event.rs",
+   "source": "crates/ee_ui/src/event.rs",
    "size_check": [
     116,
     "static_assert"
@@ -10483,7 +10483,7 @@
   "UIDbControl": {
    "name": "UIDbControl",
    "size": 860,
-   "source": "rust/crates/ee_ui/src/controls_table.rs",
+   "source": "crates/ee_ui/src/controls_table.rs",
    "size_check": [
     860,
     "static_assert"
@@ -11161,7 +11161,7 @@
   "UIDbDataFonts": {
    "name": "UIDbDataFonts",
    "size": 128,
-   "source": "rust/crates/ee_ui/src/font.rs",
+   "source": "crates/ee_ui/src/font.rs",
    "size_check": [
     128,
     "static_assert"
@@ -11263,7 +11263,7 @@
   "UIDbDataForms": {
    "name": "UIDbDataForms",
    "size": 268,
-   "source": "rust/crates/ee_ui/src/formobj.rs",
+   "source": "crates/ee_ui/src/formobj.rs",
    "size_check": [
     268,
     "static_assert"
@@ -11473,7 +11473,7 @@
   "UIDbDataHotKeys": {
    "name": "UIDbDataHotKeys",
    "size": 124,
-   "source": "rust/crates/ee_ui/src/hotkey.rs",
+   "source": "crates/ee_ui/src/hotkey.rs",
    "size_check": [
     124,
     "static_assert"
@@ -11530,7 +11530,7 @@
   "EEUnitBehaviorRecord": {
    "name": "EEUnitBehaviorRecord",
    "size": 124,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     124,
     "static_assert"
@@ -11641,7 +11641,7 @@
   "EEUnitSetRecord": {
    "name": "EEUnitSetRecord",
    "size": 184,
-   "source": "rust/crates/ee_sim/src/app/unit_sets.rs",
+   "source": "crates/ee_sim/src/app/unit_sets.rs",
    "size_check": [
     184,
     "static_assert"
@@ -11725,7 +11725,7 @@
   "EEUCUpgradeRecord": {
    "name": "EEUCUpgradeRecord",
    "size": 240,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     240,
     "static_assert"
@@ -12070,7 +12070,7 @@
   "EEToHitRecord": {
    "name": "EEToHitRecord",
    "size": 132,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     132,
     "static_assert"
@@ -12118,7 +12118,7 @@
   "EEWorldTableEntry": {
    "name": "EEWorldTableEntry",
    "size": 28,
-   "source": "include/ee/EEDatabaseTables.h",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     28,
     "static_assert"
@@ -12193,7 +12193,7 @@
   "EERandomMapRecord": {
    "name": "EERandomMapRecord",
    "size": 132,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     132,
     "static_assert"
@@ -12259,7 +12259,7 @@
   "EETerrainGrayTextureRecord": {
    "name": "EETerrainGrayTextureRecord",
    "size": 120,
-   "source": "rust/crates/ee_data/src/tables.rs",
+   "source": "crates/ee_data/src/tables.rs",
    "size_check": [
     120,
     "static_assert"

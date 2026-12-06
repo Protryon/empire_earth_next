@@ -1,0 +1,52 @@
+//! The active unit lists' C ABI (rust/sim/app.h), called by EEWorld.cpp, EEPWorldHelper.cpp, EEPhysics.cpp and
+//! EESim.cpp: the process's lists ([`Lists::world`]).
+
+use super::active::Lists;
+
+/// `ActivateUnit` after its checks -> true when queued (take a reference).
+pub fn ee_app_active_activate(id: u32) -> bool {
+    Lists::world().activate(id)
+}
+
+/// `DeactivateUnit` for a unit with an id -> true when queued (take a reference; a born unit's reference moves).
+pub fn ee_app_active_deactivate(id: u32) -> bool {
+    Lists::world().deactivate(id)
+}
+
+/// A unit stepped from now (two references taken by the caller).
+pub fn ee_app_active_start(id: u32) {
+    Lists::world().start(id)
+}
+
+/// The list `which` (0 stepped, 1 activation, 2 deactivation) into `out` (at most `cap`) -> its length.
+///
+/// # Safety
+/// `out` holds `cap` ids (NULL with 0).
+pub unsafe fn ee_app_active_list(which: u32, out: *mut u32, cap: usize) -> usize {
+    let ids = Lists::world().list(which);
+    for (k, id) in ids.iter().take(cap).enumerate() {
+        // SAFETY: k < cap
+        unsafe { *out.add(k) = *id };
+    }
+    ids.len()
+}
+
+/// The list `which` replaced by `n` ids.
+///
+/// # Safety
+/// `ids` holds `n` ids (NULL with 0).
+pub unsafe fn ee_app_active_set_list(which: u32, ids: *const u32, n: usize) {
+    // SAFETY: the caller's contract
+    let ids = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ids, n) } };
+    Lists::world().set_list(which, ids)
+}
+
+/// A unit put in the stepped set or taken out of it.
+pub fn ee_app_active_set(id: u32, on: bool) {
+    Lists::world().set_active(id, on)
+}
+
+/// The list `which`'s id at `index` (0xffffffff past its end: the tick's step by index).
+pub fn ee_app_active_at(which: u32, index: usize) -> u32 {
+    Lists::world().at(which, index).unwrap_or(u32::MAX)
+}

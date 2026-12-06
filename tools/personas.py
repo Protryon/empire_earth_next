@@ -37,12 +37,12 @@ one an AI without the retail game's view can honestly say:
     the one text they build;
   * `(...)` around any of those is unwrapped first.
 
-The texts keep their placeholders' intent but not their contents: `{them}` (the player a line is said to), `{me}`,
-`{enemy}`, `{lord}`, `{tribute}`, `{epoch}`, `{slights[them]}` and the like are removed - this engine's chat has no
-per-situation filler - and `{X}'s` becomes "their" ("my" for `{me}'s`). Spacing, punctuation around the hole and a
-sentence's first letter are tidied ("Peace with {enemy}, {them}." -> "Peace."). A line can lose the name it was
-addressing, and a sentence whose subject was a placeholder reads bare ("Come on, lads! {them} is waiting!" ->
-"Come on, lads! Is waiting!"); the words themselves are the personality's.
+The texts keep their placeholders' intent but not their contents: `{me}`, `{enemy}`, `{lord}`, `{tribute}`, `{epoch}`,
+`{slights[them]}` and the like are removed - this engine's chat knows no such filler - and `{X}'s` becomes "their"
+("my" for `{me}'s`). Spacing, punctuation around the hole and a sentence's first letter are tidied ("Peace with
+{enemy}." -> "Peace."). A sentence whose subject was a placeholder reads bare ("Come on, lads! {enemy} is waiting!" ->
+"Come on, lads! Is waiting!"); the words themselves are the personality's. **`{them}` is kept**: it is the player the
+line is said to, and `ageofai/voice.lua` fills it with that player's name (or the human's) when the line is said.
 
 Not read at all: `title`, `color`, the `talk` trait, `style`, `priorities`, `decide` and `prompt`
 records, the file's own names (vars), its event handlers (`on_territory_taken() { ... }`), and `include(...)` - the
@@ -373,6 +373,10 @@ POSSESSIVE = re.compile(r"\{([^{}]*)\}'s\b")
 # which becomes "Peace."
 PREPOSITIONS = frozenset("with to for by at in on of from against about into over".split())
 
+# `{them}` is the player a line is said to: the chat fills it (voice.lua), so it survives the tidy-up; a byte no line
+# has stands in for it while the other placeholders go and the text is tidied
+THEM = "\x00them\x00"
+
 
 def strip_placeholders(text):
     """Remove every `{...}`, and a preposition left hanging in front of one ("Peace with {enemy}." -> "Peace.")."""
@@ -390,8 +394,9 @@ def strip_placeholders(text):
 
 
 def clean_text(text):
-    """A line with its `{placeholders}` taken out, as plain readable text (see the module's docstring)."""
+    """A line with the placeholders the chat cannot fill taken out, `{them}` kept (see the module's docstring)."""
     text = POSSESSIVE.sub(lambda m: " my" if m.group(1).strip() == "me" else " their", text)
+    text = re.sub(r"\{\s*them\s*\}", THEM, text)     # the one placeholder voice.lua fills
     text = strip_placeholders(text)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"([.!?])\s+([.!?])", r"\1", text)     # a sentence's full stop beside the one a hole left
@@ -405,6 +410,7 @@ def clean_text(text):
     # a new sentence's first letter - but not after an ellipsis, which continues one
     text = re.sub(r"(?<![.!?])([.!?])(\s+)([a-z])",
                   lambda m: m.group(1) + m.group(2) + m.group(3).upper(), text)
+    text = text.replace(THEM, "{them}")
     if not re.search(r"[A-Za-z0-9]", text):
         return ""
     return text
@@ -588,9 +594,9 @@ HEADER = """\
 -- `civ` name the mod shows for its civilization, and the lines for the situations the port has. The .eeai
 -- expressions are NOT evaluated: a situation holds the
 -- unconditional lines - the `?? [ ... ]` list that is said when no condition holds, else the last `: ...` branch
--- of a conditional chain - with every {placeholder} stripped from the text (tools/personas.py has the mapping and
--- the tidy-up). A situation a personality has no line for is left out: ageofai/personas.lua falls back to its own
--- table for it.""".splitlines()
+-- of a conditional chain - with the placeholders this engine's chat cannot fill stripped from the text ({them}, the
+-- player a line is said to, stays for voice.lua; tools/personas.py has the mapping and the tidy-up). A situation a
+-- personality has no line for is left out: ageofai/personas.lua falls back to its own table for it.""".splitlines()
 
 def lua_string(text):
     out = []
