@@ -259,8 +259,7 @@ pub(crate) fn land_blocker(u: &Mover, walker: u64, walker_group: u64) -> bool {
 // ---- the reads
 
 pub(crate) fn token() -> WorldRead {
-    // SAFETY: a search runs on a thread that holds the world (the view reads it unlocked)
-    unsafe { WorldRead::begin() }
+    crate::scenario::world_views::token()
 }
 
 fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
@@ -289,25 +288,30 @@ fn tile<'t>(t: &'t WorldRead, v: &EeAStarWorldView, x: i32, y: i32) -> Option<Ti
 
 /// Shared read access to the simulation [`crate::World`] at an `astar` boundary.
 pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world(f)
+    crate::scenario::world_views::read_world(f)
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at an `astar` boundary.
 #[cfg(not(test))]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(f)
+    crate::scenario::world_views::write_world(f)
+}
+
+/// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    crate::scenario::world_views::unit_id_in(w, handle)
 }
 
 /// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
 /// constructing the view).
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = read_world(|w| w.units().id_of_handle(handle))?;
+    let id = read_world(|w| unit_id_in(w, handle))?;
     UnitView::of_id(t, id)
 }
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    read_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units().get(id)).map(f))
+    crate::scenario::world_views::read_unit(handle, f)
 }
 
 fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {

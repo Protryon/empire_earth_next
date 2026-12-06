@@ -291,12 +291,7 @@ pub mod game {
     fn en(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         use crate::world::view::WorldView;
         if op == EE_SCENARIO_EN_UNIT_ID {
-            return crate::scenario::world_views::read_world(|w| {
-                w.units()
-                    .id_of_handle(p as usize as u64)
-                    .and_then(|id| w.units().get(id))
-                    .map_or(0, |u| u.rts.mUnitID as i64)
-            });
+            return crate::scenario::world_views::read_unit(p as usize as u64, |u| u.rts.mUnitID as i64).unwrap_or(0);
         }
         // an element's numbers: the EESM* classes have no vtable (scenario/RTS round 3), so each record is its
         // class's first base, at the object's own address

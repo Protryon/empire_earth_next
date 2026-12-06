@@ -55,30 +55,20 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-use crate::ids::UnitId;
-use crate::scenario::world_views::{read_world, write_world};
-
-fn complex_id_in(w: &crate::World, id: UnitId) -> Option<UnitId> {
-    let ch = w.units().get(id).map_or(0, |u| u.unit.mComplexUnit as usize as u64);
-    w.units().id_of_handle(ch)
-}
+use crate::scenario::world_views::{
+    complex_of_id_in, mutate_complex, mutate_unit, read_world, unit_id_in, write_world,
+};
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
-    w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
+    unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
 }
 
 fn read_unit<R: Default>(h: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
-    read_world(|w| w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or_else(R::default, f))
+    crate::scenario::world_views::read_unit(h, f).unwrap_or_default()
 }
 
 fn read_complex<R: Default>(h: u64, f: impl FnOnce(u64, &crate::world::unit::Unit) -> R) -> R {
-    read_world(|w| {
-        let Some(cid) = w.units().id_of_handle(h).and_then(|id| complex_id_in(w, id)) else {
-            return R::default();
-        };
-        let c = w.units().handle_of(cid).unwrap_or(0);
-        w.units().get(cid).map_or_else(R::default, |u| f(c, u))
-    })
+    crate::scenario::world_views::read_complex(h, f).unwrap_or_default()
 }
 
 fn complex_of(h: u64) -> u64 {
@@ -95,26 +85,6 @@ fn class_of(h: u64) -> u64 {
 
 fn tile_xy_of(h: u64) -> (i64, i64) {
     read_unit(h, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64))
-}
-
-fn mutate_unit(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    write_world(|w| {
-        if let Some(id) = w.units().id_of_handle(h) {
-            if let Some(u) = w.units_mut().get_mut(id) {
-                f(u);
-            }
-        }
-    });
-}
-
-fn mutate_complex(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    write_world(|w| {
-        if let Some(cid) = w.units().id_of_handle(h).and_then(|id| complex_id_in(w, id)) {
-            if let Some(u) = w.units_mut().get_mut(cid) {
-                f(u);
-            }
-        }
-    });
 }
 
 use crate::scenario::world_views::with_read;
@@ -180,7 +150,7 @@ pub unsafe fn world(
                     // `SetResourceAmount(value)` / `SetFlightTime(value)` / unit variables
                     EE_SCENARIO_CU_RESOURCE_AMOUNT | EE_SCENARIO_CU_RESOURCE_TYPE | EE_SCENARIO_CU_FLIGHT_TIME => {
                         write_world(|w| {
-                            let Some(uid) = w.units().id_of_handle(u) else {
+                            let Some(uid) = unit_id_in(w, u) else {
                                 return;
                             };
                             match a[0] {
@@ -195,7 +165,7 @@ pub unsafe fn world(
                                     }
                                 }
                                 _ => {
-                                    if let Some(cid) = complex_id_in(w, uid) {
+                                    if let Some((_, cid)) = complex_of_id_in(w, uid) {
                                         if let Some(unit) = w.units_mut().get_mut(cid) {
                                             unit.complex.mFlightTime = a[1] as i32;
                                         }
@@ -598,9 +568,9 @@ pub unsafe fn world(
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
                 EE_SCENARIO_WX_AIRPORT_REMOVE | EE_SCENARIO_WX_AIRPORT_ADD => {
                     let u = unit(a[0]);
-                    let c = complex_of(u);
+                    let (c, pl) = read_complex(u, |c, cu| (c, cu.rts.mPlayer as usize as u64));
                     let kind = (*crate::units::rec::class(u)).mAirTrafficType as usize;
-                    let atc = (*crate::world::player_fields::objects_of(player_of(c))).mAirTraffic[kind - 1];
+                    let atc = (*crate::world::player_fields::objects_of(pl)).mAirTraffic[kind - 1];
                     if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
                         crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
                     } else {
@@ -610,8 +580,8 @@ pub unsafe fn world(
                 }
                 // the complex unit's off-map record in its player's lists (its reason set to 2)
                 EE_SCENARIO_WX_OFF_MAP_INFO | EE_SCENARIO_WX_OFF_MAP_REASON => {
-                    let c = complex_of(unit(a[0]));
-                    let lists = (*crate::world::player_fields::objects_of(player_of(c))).mLists;
+                    let (c, pl) = read_complex(unit(a[0]), |c, cu| (c, cu.rts.mPlayer as usize as u64));
+                    let lists = (*crate::world::player_fields::objects_of(pl)).mLists;
                     let info = crate::units::player_lists::ee_units_off_map_info(lists, c);
                     if op == EE_SCENARIO_WX_OFF_MAP_INFO {
                         info as i64
@@ -628,7 +598,7 @@ pub unsafe fn world(
                     let is_wx = op == EE_SCENARIO_WX_REFUEL;
                     write_world(|w| {
                         let u = if is_wx { complex_in(w, base) } else { base };
-                        let Some(cid) = w.units().id_of_handle(u).and_then(|id| complex_id_in(w, id)) else {
+                        let Some((_, cid)) = unit_id_in(w, u).and_then(|id| complex_of_id_in(w, id)) else {
                             return;
                         };
                         if op == EE_SCENARIO_WC_SET_POWER {
@@ -650,7 +620,7 @@ pub unsafe fn world(
                     let is_wx = op == EE_SCENARIO_WX_REARM;
                     write_world(|w| {
                         let u = if is_wx { complex_in(w, base) } else { base };
-                        let Some(cid) = w.units().id_of_handle(u).and_then(|id| complex_id_in(w, id)) else {
+                        let Some((_, cid)) = unit_id_in(w, u).and_then(|id| complex_of_id_in(w, id)) else {
                             return;
                         };
                         let ammo = (*crate::units::rec::class(u)).mAmmunition as u32;

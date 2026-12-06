@@ -243,7 +243,7 @@ impl AreaTable {
     /// Allocates a new area of table `table`'s kind, returning its generational [`AreaId`] and handle.
     pub fn alloc(&mut self, table: EeAStarCmTable) -> (AreaId, u64) {
         let area = Area::new(table);
-        let handle = area.as_handle();
+        let handle = area.ptr as u64;
         let id = self.arena.insert(area);
         self.by_handle.insert(handle, id);
         (id, handle)
@@ -254,7 +254,7 @@ impl AreaTable {
         let Some(mut area) = self.arena.remove(id) else {
             return false;
         };
-        self.by_handle.remove(&area.as_handle());
+        self.by_handle.remove(&(area.ptr as u64));
         let subs = area.take_sub_sector_handles();
         drop(area);
         for sub in subs {
@@ -292,7 +292,7 @@ impl AreaTable {
     /// Looks up the transitional `u64` handle for `id`.
     #[inline]
     pub fn handle_of(&self, id: AreaId) -> Option<u64> {
-        self.arena.get(id).map(Area::as_handle)
+        self.arena.get(id).map(|a| a.ptr as u64)
     }
 
     /// Looks up an area by [`AreaId`].

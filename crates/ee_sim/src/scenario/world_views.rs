@@ -52,15 +52,65 @@ pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at a `scenario` boundary.
-#[cfg(not(test))]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::world::game_hooks::with_world_mut(f)
 }
 
+/// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    w.units().id_of_handle(handle)
+}
+
+/// Resolves a unit's complex unit `(handle, UnitId)` from its [`crate::ids::UnitId`] against `w`.
+#[cfg(not(test))]
+pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(u64, crate::ids::UnitId)> {
+    let ch = w.units().get(id)?.unit.mComplexUnit as usize as u64;
+    let cid = unit_id_in(w, ch)?;
+    Some((ch, cid))
+}
+
+/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
+pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    read_world(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
+}
+
+/// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
+#[cfg(not(test))]
+pub(crate) fn mutate_unit(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    write_world(|w| {
+        if let Some(id) = unit_id_in(w, handle) {
+            if let Some(u) = w.units_mut().get_mut(id) {
+                f(u);
+            }
+        }
+    });
+}
+
+/// Reads plain fields of the complex unit of `handle` (passing `(complex_handle, &Unit)`) under a single read lock.
+#[cfg(not(test))]
+pub(crate) fn read_complex<R>(handle: u64, f: impl FnOnce(u64, &crate::world::unit::Unit) -> R) -> Option<R> {
+    read_world(|w| {
+        let id = unit_id_in(w, handle)?;
+        let (c, cid) = complex_of_id_in(w, id)?;
+        w.units().get(cid).map(|u| f(c, u))
+    })
+}
+
+/// Mutates plain fields of the complex unit of `handle` under a single [`crate::World`] write lock.
+#[cfg(not(test))]
+pub(crate) fn mutate_complex(handle: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    write_world(|w| {
+        if let Some((_, cid)) = unit_id_in(w, handle).and_then(|id| complex_of_id_in(w, id)) {
+            if let Some(u) = w.units_mut().get_mut(cid) {
+                f(u);
+            }
+        }
+    });
+}
+
 /// Read a view's `Record` in place (the record is live while its `WorldRead` token lives).
 fn rec<T, R>(record: Record<'_, T>, f: impl FnOnce(&T) -> R) -> R {
-    // SAFETY: a view's record is a live object's while its token lives (the views' contract)
-    f(unsafe { &*record.ptr() })
+    f(record.get())
 }
 
 /// Write a view's `Record` in place on the simulation thread, returning the written value.
@@ -69,10 +119,15 @@ fn put_rec<T, V: Copy>(record: Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V 
     f(unsafe { &mut *record.ptr().cast_mut() })
 }
 
+/// Begins a read token for the simulation thread's world views.
+pub(crate) fn token() -> WorldRead {
+    // SAFETY: simulation-thread read of the live world
+    unsafe { WorldRead::begin() }
+}
+
 /// Begin a read token for the simulation thread's world views.
 pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: simulation-thread read of the live world
-    let t = unsafe { WorldRead::begin() };
+    let t = token();
     f(&t)
 }
 
@@ -934,7 +989,7 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
                 | EE_SCENARIO_CAP_VARIABLE_AT
         ) {
             return read_world(|world| {
-                let id = world.units().id_of_handle(p);
+                let id = unit_id_in(world, p);
                 let u = || id.and_then(|id| UnitView::of_id_in(t, world, id));
                 let c = || u().filter(|u| u.is_complex());
                 Some(match op {
@@ -1059,9 +1114,7 @@ pub fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f3
             EE_SCENARIO_CAP_AREA_RIGHT => area()?.mRect.mRight,
             EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
             EE_SCENARIO_CAP_GAME_SPEED => WorldView::global(t)?.game_speed(),
-            EE_SCENARIO_CAP_SCALE => read_world(|w| {
-                w.units().id_of_handle(p).and_then(|id| w.units().get(id)).map(|u| u.physical_model.scale)
-            })?,
+            EE_SCENARIO_CAP_SCALE => read_unit(p, |u| u.physical_model.scale)?,
             _ => return None,
         })
     })
