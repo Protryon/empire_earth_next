@@ -71,7 +71,7 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 
 /// `dynamic_cast<K*>(control) != NULL` for a toolkit class `kind` (one base chain: the cast moves no pointer).
 fn is(kind: Kind, control: UiCpp) -> bool {
-    !direct::find(kind, control as *const c_void).is_null()
+    direct::is(kind, control as *const c_void)
 }
 
 /// `gUIManager->GetMainGameForm()` (the game manager's Rust record; NULL before the manager is made).

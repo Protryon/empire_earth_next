@@ -69,7 +69,7 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 /// `dynamic_cast<K*>(control)`: the control itself when it is a toolkit object of `kind` (the toolkit's classes
 /// have one base chain, so the cast moves no pointer), else 0.
 fn cast(kind: Kind, control: usize) -> usize {
-    if direct::find(kind, control as *const c_void).is_null() {
+    if !direct::is(kind, control as *const c_void) {
         0
     } else {
         control
