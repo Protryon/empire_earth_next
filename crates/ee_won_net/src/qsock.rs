@@ -22,50 +22,45 @@ use crate::asyncop::{self, QueueCompletion, QueueNext, QueueOpKind};
 use crate::platlock::Held;
 use crate::status::*;
 
-/// A C++ call on one object (an op, a completion or the socket).
+/// A callback on one object (used by [`EeWonLanSocketHooks`]).
 pub type EeWonQueueFn = Option<unsafe extern "C" fn(object: *mut c_void)>;
-/// A C++ call making a new object (its reference not yet taken).
-pub type EeWonQueueNewFn = Option<unsafe extern "C" fn(socket: *mut c_void) -> *mut c_void>;
 
-/// What the queue object calls back in the C++. One static table serves every queue socket.
-#[derive(Clone, Copy)]
-pub struct EeWonQueueSocketHooks {
+/// Host callbacks for [`EeWonQueueSocket`]. Every object is passed as its pointer address (0 for null).
+pub trait QueueSocketHost: Send + Sync {
     /// `completion->AddRef()`, `->Release()`, `->Complete(op)`
-    pub completion_add_ref: EeWonQueueFn,
-    pub completion_release: EeWonQueueFn,
-    pub completion_call: Option<unsafe extern "C" fn(completion: *mut c_void, op: *mut c_void)>,
+    fn completion_add_ref(&self, completion: usize);
+    fn completion_release(&self, completion: usize);
+    fn completion_call(&self, completion: usize, op: usize);
     /// `op->AddRef()`, `->Release()` (any `AsyncOp*`)
-    pub op_add_ref: EeWonQueueFn,
-    pub op_release: EeWonQueueFn,
+    fn op_add_ref(&self, op: usize);
+    fn op_release(&self, op: usize);
     /// `op->GetStatus()`, `->IsKilled()`, `->GetTimeout()`, `->GetCompletion()`
-    pub op_status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
-    pub op_killed: Option<unsafe extern "C" fn(op: *mut c_void) -> bool>,
-    pub op_timeout: Option<unsafe extern "C" fn(op: *mut c_void) -> u32>,
-    pub op_completion: Option<unsafe extern "C" fn(op: *mut c_void) -> *mut c_void>,
-    /// `op->SetCompletion(c)`, `->SetTimeout(t)`, `->RunAsync(t)`, `->Kill(true)`, `->ForceFinish(s)`,
-    /// `->SetRunAsyncImmediately(false)`
-    pub op_set_completion: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
-    pub op_set_timeout: Option<unsafe extern "C" fn(op: *mut c_void, timeout: u32)>,
-    pub op_run_async: Option<unsafe extern "C" fn(op: *mut c_void, timeout: c_long)>,
-    pub op_kill: EeWonQueueFn,
-    pub op_force_finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
-    /// a socket op's `SetSocket(socket)` and the virtual `Duplicate()` (a new op, or null)
-    pub op_set_socket: Option<unsafe extern "C" fn(op: *mut c_void, socket: *mut c_void)>,
-    pub op_duplicate: Option<unsafe extern "C" fn(op: *mut c_void) -> *mut c_void>,
-    /// `dynamic_cast<QueueOpFastCompletion*>(completion)`'s original completion, or null
-    pub fast_original: Option<unsafe extern "C" fn(completion: *mut c_void) -> *mut c_void>,
+    fn op_status(&self, op: usize) -> Status;
+    fn op_killed(&self, op: usize) -> bool;
+    fn op_timeout(&self, op: usize) -> u32;
+    fn op_completion(&self, op: usize) -> usize;
+    /// `op->SetCompletion(c)`, `->SetTimeout(t)`, `->RunAsync(t)`, `->Kill(true)`, `->ForceFinish(s)`
+    fn op_set_completion(&self, op: usize, completion: usize);
+    fn op_set_timeout(&self, op: usize, timeout: u32);
+    fn op_run_async(&self, op: usize, timeout: c_long);
+    fn op_kill(&self, op: usize);
+    fn op_force_finish(&self, op: usize, status: Status);
+    /// a socket op's `SetSocket(socket)` and the virtual `Duplicate()` (a new op, or 0)
+    fn op_set_socket(&self, op: usize, socket: usize);
+    fn op_duplicate(&self, op: usize) -> usize;
+    /// `dynamic_cast<QueueOpFastCompletion*>(completion)`'s original completion, or 0
+    fn fast_original(&self, completion: usize) -> usize;
     /// new objects: `ParamCompletion(StaticOpCallback, socket)`, `QueueOpFastCompletion(StaticOpCallback,
-    /// socket, original)`, a close timer (`AsyncOp` with `ParamCompletion(StaticCloseTimerCallback, socket)`),
-    /// `QueueCloseOp`, `CloseOp(socket)`
-    pub new_op_completion: EeWonQueueNewFn,
-    pub new_fast_completion: Option<unsafe extern "C" fn(socket: *mut c_void, original: *mut c_void) -> *mut c_void>,
-    pub new_close_timer: EeWonQueueNewFn,
-    pub new_queue_close_op: EeWonQueueNewFn,
-    pub new_close_op: EeWonQueueNewFn,
+    /// socket, original)`, a close timer, `QueueCloseOp`, `CloseOp(socket)`
+    fn new_op_completion(&self, socket: usize) -> usize;
+    fn new_fast_completion(&self, socket: usize, original: usize) -> usize;
+    fn new_close_timer(&self, socket: usize) -> usize;
+    fn new_queue_close_op(&self, socket: usize) -> usize;
+    fn new_close_op(&self, socket: usize) -> usize;
     /// the socket's `Close()`, `IsValid()`, `GetType() == UDP`
-    pub socket_close: EeWonQueueFn,
-    pub socket_valid: Option<unsafe extern "C" fn(socket: *mut c_void) -> bool>,
-    pub socket_datagram: Option<unsafe extern "C" fn(socket: *mut c_void) -> bool>,
+    fn socket_close(&self, socket: usize);
+    fn socket_valid(&self, socket: usize) -> bool;
+    fn socket_datagram(&self, socket: usize) -> bool;
 }
 
 #[derive(Default)]
@@ -101,9 +96,9 @@ impl Slot {
 
 /// `QueueSocket`'s state and steps.
 pub struct EeWonQueueSocket {
-    /// the C++ `QueueSocket*` the hooks get
-    socket: *mut c_void,
-    hooks: &'static EeWonQueueSocketHooks,
+    /// the socket's `RefCount*` address passed to host callbacks
+    socket: usize,
+    host: &'static dyn QueueSocketHost,
     /// the socket's lock (`mDataCrit`'s mutex)
     lock: *mut plat::PlatMutex,
     state: UnsafeCell<State>,
@@ -133,8 +128,8 @@ impl Drop for Ref<'_> {
 
 impl EeWonQueueSocket {
     /// `QueueSocket(type)`: nothing queued, no close queued.
-    pub fn new(socket: *mut c_void, hooks: &'static EeWonQueueSocketHooks, lock: *mut plat::PlatMutex) -> Self {
-        EeWonQueueSocket { socket, hooks, lock, state: UnsafeCell::new(State::default()) }
+    pub fn new(socket: *mut c_void, host: &'static dyn QueueSocketHost, lock: *mut plat::PlatMutex) -> Self {
+        EeWonQueueSocket { socket: socket as usize, host, lock, state: UnsafeCell::new(State::default()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -156,21 +151,24 @@ impl EeWonQueueSocket {
         }
     }
 
-    fn call(&self, hook: EeWonQueueFn, object: usize) {
+    fn add_ref(&self, object: usize, op: bool) {
         if object != 0 {
-            if let Some(h) = hook {
-                // SAFETY: the hooks' contract: a live C++ object
-                unsafe { h(object as *mut c_void) };
+            if op {
+                self.host.op_add_ref(object);
+            } else {
+                self.host.completion_add_ref(object);
             }
         }
     }
 
-    fn add_ref(&self, object: usize, op: bool) {
-        self.call(if op { self.hooks.op_add_ref } else { self.hooks.completion_add_ref }, object);
-    }
-
     fn release(&self, object: usize, op: bool) {
-        self.call(if op { self.hooks.op_release } else { self.hooks.completion_release }, object);
+        if object != 0 {
+            if op {
+                self.host.op_release(object);
+            } else {
+                self.host.completion_release(object);
+            }
+        }
     }
 
     /// A `SmartPtr` assignment to a slot: the new reference first, then the old one goes.
@@ -187,51 +185,35 @@ impl EeWonQueueSocket {
         Ref { q: self, ptr, op: s.is_op() }
     }
 
-    /// A new C++ object held for the scope (`SmartPtr<...> a = new ...;`).
-    fn hold(&self, object: *mut c_void, op: bool) -> Ref<'_> {
-        self.add_ref(object as usize, op);
-        Ref { q: self, ptr: object as usize, op }
+    /// A new object held for the scope (`SmartPtr<...> a = new ...;`).
+    fn hold(&self, object: usize, op: bool) -> Ref<'_> {
+        self.add_ref(object, op);
+        Ref { q: self, ptr: object, op }
     }
 
     fn op_status(&self, op: usize) -> Status {
-        // SAFETY: the hooks' contract
-        self.hooks.op_status.map_or(WS_NONE, |h| unsafe { h(op as *mut c_void) } as Status)
+        self.host.op_status(op)
     }
 
     fn op_set_completion(&self, op: usize, completion: usize) {
-        if let Some(h) = self.hooks.op_set_completion {
-            // SAFETY: the hooks' contract (the op takes its own reference)
-            unsafe { h(op as *mut c_void, completion as *mut c_void) };
-        }
+        self.host.op_set_completion(op, completion);
     }
 
     fn op_completion(&self, op: usize) -> usize {
-        // SAFETY: the hooks' contract
-        self.hooks.op_completion.map_or(0, |h| unsafe { h(op as *mut c_void) } as usize)
+        self.host.op_completion(op)
     }
 
     fn op_run_async(&self, op: usize, timeout: c_long) {
-        if let Some(h) = self.hooks.op_run_async {
-            // SAFETY: the hooks' contract
-            unsafe { h(op as *mut c_void, timeout) };
-        }
+        self.host.op_run_async(op, timeout);
     }
 
     fn op_set_socket(&self, op: usize) {
-        if let Some(h) = self.hooks.op_set_socket {
-            // SAFETY: the hooks' contract
-            unsafe { h(op as *mut c_void, self.socket) };
-        }
-    }
-
-    fn new_object(&self, hook: EeWonQueueNewFn) -> *mut c_void {
-        // SAFETY: the hooks' contract
-        hook.map_or(null_mut(), |h| unsafe { h(self.socket) })
+        self.host.op_set_socket(op, self.socket);
     }
 
     /// A new `ParamCompletion(StaticOpCallback, socket)` set on `op` (which takes its reference).
     fn route_to_socket(&self, op: usize) {
-        let c = self.hold(self.new_object(self.hooks.new_op_completion), false);
+        let c = self.hold(self.host.new_op_completion(self.socket), false);
         self.op_set_completion(op, c.ptr);
     }
 
@@ -254,9 +236,9 @@ impl EeWonQueueSocket {
         let _held = Held::new(self.lock);
         self.cancel_close_timer();
         if timeout != 0 {
-            let t = self.new_object(self.hooks.new_close_timer);
-            self.assign(Slot::CloseTimer, t as usize);
-            self.op_run_async(t as usize, timeout);
+            let t = self.host.new_close_timer(self.socket);
+            self.assign(Slot::CloseTimer, t);
+            self.op_run_async(t, timeout);
         }
     }
 
@@ -265,7 +247,9 @@ impl EeWonQueueSocket {
         if *self.slot(Slot::CloseTimer) != 0 {
             let t = self.copy(Slot::CloseTimer);
             self.assign(Slot::CloseTimer, 0);
-            self.call(self.hooks.op_kill, t.ptr);
+            if t.ptr != 0 {
+                self.host.op_kill(t.ptr);
+            }
         }
     }
 
@@ -278,7 +262,9 @@ impl EeWonQueueSocket {
         self.assign(Slot::CloseTimer, 0);
         let close = self.copy(Slot::Close);
         held.take();
-        self.call(self.hooks.socket_close, self.socket as usize);
+        if self.socket != 0 {
+            self.host.socket_close(self.socket);
+        }
         self.report_close(&close, WS_KILLED);
     }
 
@@ -287,12 +273,9 @@ impl EeWonQueueSocket {
         if close.ptr == 0 {
             return;
         }
-        let op = self.hold(self.new_object(self.hooks.new_close_op), true);
+        let op = self.hold(self.host.new_close_op(self.socket), true);
         self.op_set_completion(op.ptr, close.ptr);
-        if let Some(h) = self.hooks.op_force_finish {
-            // SAFETY: the hooks' contract
-            unsafe { h(op.get(), status as c_long) };
-        }
+        self.host.op_force_finish(op.ptr, status);
     }
 
     /// `OpCallback`: a finished op goes to its completion, the next queued op starts or the repeat op reruns, and
@@ -307,12 +290,9 @@ impl EeWonQueueSocket {
         } else {
             QueueOpKind::Other
         };
-        // SAFETY: the hooks' contract
-        let killed = self.hooks.op_killed.is_some_and(|h| unsafe { h(op as *mut c_void) });
-        // SAFETY: the hooks' contract
-        let valid = self.hooks.socket_valid.is_some_and(|h| unsafe { h(self.socket) });
-        // SAFETY: the hooks' contract
-        let datagram = self.hooks.socket_datagram.is_some_and(|h| unsafe { h(self.socket) });
+        let killed = self.host.op_killed(op);
+        let valid = self.host.socket_valid(self.socket);
+        let datagram = self.host.socket_datagram(self.socket);
         let st = self.st();
         let d = asyncop::queue_socket_callback(
             kind,
@@ -329,8 +309,7 @@ impl EeWonQueueSocket {
             QueueCompletion::Repeat => self.copy(Slot::Repeat),
             QueueCompletion::Original => {
                 let c = self.op_completion(op);
-                // SAFETY: the hooks' contract
-                let o = self.hooks.fast_original.map_or(null_mut(), |h| unsafe { h(c as *mut c_void) });
+                let o = self.host.fast_original(c);
                 self.hold(o, false)
             }
         };
@@ -342,9 +321,8 @@ impl EeWonQueueSocket {
             QueueNext::RunQueue => self.run_queue_op(),
             QueueNext::RerunRepeat => {
                 let r = *self.slot(Slot::RepeatOp);
-                // SAFETY: the hooks' contract
-                let dup = self.hooks.op_duplicate.map_or(null_mut(), |h| unsafe { h(r as *mut c_void) });
-                self.assign(Slot::RepeatOp, dup as usize);
+                let dup = self.host.op_duplicate(r);
+                self.assign(Slot::RepeatOp, dup);
                 self.run_repeat_op();
             }
             QueueNext::DropRepeat => self.assign(Slot::RepeatOp, 0),
@@ -355,13 +333,12 @@ impl EeWonQueueSocket {
         // (a Rust-made completion runs here: opobj.rs)
         // SAFETY: the local reference keeps the completion alive
         if completion.ptr != 0 && !unsafe { crate::opobj::run_rust_completion(completion.get(), op as *mut c_void) } {
-            if let Some(h) = self.hooks.completion_call {
-                // SAFETY: the hooks' contract; the local reference keeps the completion alive
-                unsafe { h(completion.get(), op as *mut c_void) };
-            }
+            self.host.completion_call(completion.ptr, op);
         }
         if d.close {
-            self.call(self.hooks.socket_close, self.socket as usize);
+            if self.socket != 0 {
+                self.host.socket_close(self.socket);
+            }
             let s = self.op_status(op);
             self.report_close(&close, s);
         }
@@ -391,10 +368,7 @@ impl EeWonQueueSocket {
         let _held = Held::new(self.lock);
         let o = op as usize;
         self.op_set_socket(o);
-        if let Some(h) = self.hooks.op_set_timeout {
-            // SAFETY: the hooks' contract
-            unsafe { h(o as *mut c_void, timeout as u32) };
-        }
+        self.host.op_set_timeout(o, timeout as u32);
         if self.op_completion(o) == 0 {
             let d = *self.slot(Slot::Default);
             self.op_set_completion(o, d);
@@ -420,8 +394,7 @@ impl EeWonQueueSocket {
         self.assign(Slot::Cur, c);
         self.route_to_socket(next);
         self.op_set_socket(next);
-        // SAFETY: the hooks' contract
-        let t = self.hooks.op_timeout.map_or(u32::MAX, |h| unsafe { h(next as *mut c_void) });
+        let t = self.host.op_timeout(next);
         self.op_run_async(next, t as i32 as c_long);
     }
 
@@ -430,8 +403,10 @@ impl EeWonQueueSocket {
         let _held = Held::new(self.lock);
         self.st().close_queued = true;
         let r = *self.slot(Slot::RepeatOp);
-        self.call(self.hooks.op_kill, r);
-        let op = self.hold(self.new_object(self.hooks.new_queue_close_op), true);
+        if r != 0 {
+            self.host.op_kill(r);
+        }
+        let op = self.hold(self.host.new_queue_close_op(self.socket), true);
         self.queue_op(op.get(), -1);
         if timeout != -1 {
             self.start_close_timer(timeout);
@@ -448,13 +423,11 @@ impl EeWonQueueSocket {
         }
         let o = op as usize;
         self.op_set_socket(o);
-        let mut original = self.hold(self.op_completion(o) as *mut c_void, false);
+        let mut original = self.hold(self.op_completion(o), false);
         if original.ptr == 0 {
             original = self.copy(Slot::Default);
         }
-        // SAFETY: the hooks' contract
-        let fast = self.hooks.new_fast_completion.map_or(null_mut(), |h| unsafe { h(self.socket, original.get()) });
-        let fast = self.hold(fast, false);
+        let fast = self.hold(self.host.new_fast_completion(self.socket, original.ptr), false);
         self.op_set_completion(o, fast.ptr);
         self.op_run_async(o, timeout as i32 as c_long);
         if self.op_status(o) == WS_PENDING {
@@ -476,24 +449,26 @@ impl EeWonQueueSocket {
         if r != 0 {
             let c = *self.slot(Slot::Repeat);
             self.op_set_completion(r, c);
-            self.call(self.hooks.op_kill, r);
+            self.host.op_kill(r);
             self.assign(Slot::RepeatOp, 0);
         }
         let q = *self.slot(Slot::QueueOp);
         if q != 0 {
             let c = *self.slot(Slot::Cur);
             self.op_set_completion(q, c);
-            self.call(self.hooks.op_kill, q);
+            self.host.op_kill(q);
             self.assign(Slot::QueueOp, 0);
             self.assign(Slot::Cur, 0);
         }
         let queued: Vec<usize> = self.st().queue.iter().copied().collect();
         for o in queued {
-            self.call(self.hooks.op_kill, o);
+            if o != 0 {
+                self.host.op_kill(o);
+            }
         }
         let t = *self.slot(Slot::CloseTimer);
         if t != 0 {
-            self.call(self.hooks.op_kill, t);
+            self.host.op_kill(t);
             self.assign(Slot::CloseTimer, 0);
         }
         let all = std::mem::take(&mut self.st().queue);

@@ -25,7 +25,7 @@ use crate::buffer::ee_won_bytes_copy;
 use crate::buffer::{ee_won_bytes_data, ee_won_bytes_length, EeWonByteBuffer};
 use crate::ipobj::{ee_won_ipaddr_free, EeWonIpAddr};
 use crate::opobj::{EeWonAsyncOp, EeWonCompletion, HeldRef};
-use crate::qsock::{EeWonQueueSocket, EeWonQueueSocketHooks};
+use crate::qsock::{EeWonQueueSocket, QueueSocketHost};
 use crate::servconn::{
     ee_won_servconn_connect_callback, ee_won_servconn_keep_alive_callback, EeWonServerConn, EeWonServerConnHooks,
 };
@@ -414,9 +414,6 @@ pub(crate) unsafe extern "C" fn n_op_status(o: *mut c_void) -> c_long {
 pub(crate) unsafe extern "C" fn n_op_killed(o: *mut c_void) -> bool {
     op(o).is_some_and(EeWonAsyncOp::killed)
 }
-unsafe extern "C" fn n_op_timeout(o: *mut c_void) -> u32 {
-    op(o).map_or(0, EeWonAsyncOp::timeout)
-}
 /// `static_cast<long>(op->GetTimeout())`: the unsigned timeout as the platform's `long`
 unsafe extern "C" fn n_op_timeout_long(o: *mut c_void) -> c_long {
     op(o).map_or(0, EeWonAsyncOp::timeout) as c_long
@@ -431,11 +428,6 @@ pub(crate) unsafe extern "C" fn n_op_set_completion(o: *mut c_void, c: *mut c_vo
     if let Some(x) = op(o) {
         // SAFETY: a live completion or null; the op takes its own reference
         unsafe { x.set_completion(c) };
-    }
-}
-unsafe extern "C" fn n_op_set_timeout(o: *mut c_void, t: u32) {
-    if let Some(x) = op(o) {
-        x.set_timeout(t);
     }
 }
 /// `RunAsync(t)`: `Run(OP_MODE_ASYNC, t)` with the `long` taken as the unsigned timeout
@@ -462,17 +454,6 @@ pub(crate) unsafe extern "C" fn n_op_force_finish(o: *mut c_void, s: c_long) {
 unsafe extern "C" fn n_op_time_left(o: *mut c_void) -> u32 {
     op(o).map_or(0, EeWonAsyncOp::time_left)
 }
-unsafe extern "C" fn n_op_set_socket(o: *mut c_void, s: *mut c_void) {
-    let so = socket_op(o);
-    if !so.is_null() {
-        // SAFETY: the op's live Rust object; the socket is live or null
-        unsafe { (*so).set_socket(s) };
-    }
-}
-unsafe extern "C" fn n_op_duplicate(o: *mut c_void) -> *mut c_void {
-    // SAFETY: the table's contract
-    core().and_then(|c| c.socketop_duplicate).map_or(null_mut(), |h| unsafe { h(o) })
-}
 unsafe extern "C" fn n_socket_close(s: *mut c_void) {
     if let Some(x) = socket(s) {
         x.close();
@@ -482,12 +463,6 @@ unsafe extern "C" fn n_socket_kill(s: *mut c_void) {
     if let Some(x) = socket(s) {
         x.kill();
     }
-}
-unsafe extern "C" fn n_socket_valid(s: *mut c_void) -> bool {
-    socket(s).is_some_and(EeWonAsyncSocket::is_valid)
-}
-unsafe extern "C" fn n_socket_datagram(s: *mut c_void) -> bool {
-    socket(s).is_some_and(|x| x.kind() == 1)
 }
 unsafe extern "C" fn n_socket_set_broadcast(s: *mut c_void, on: bool) {
     if let Some(x) = socket(s) {
@@ -547,66 +522,121 @@ fn queue_completion(s: *mut c_void, timer: bool, original: *mut c_void) -> *mut 
     c
 }
 
-unsafe extern "C" fn n_fast_original(c: *mut c_void) -> *mut c_void {
-    FAST.lock().ok().and_then(|f| f.iter().find(|e| e.0 == c as usize).map(|e| e.1)).unwrap_or(0) as *mut c_void
-}
-unsafe extern "C" fn n_new_op_completion(s: *mut c_void) -> *mut c_void {
-    queue_completion(s, false, null_mut())
-}
-unsafe extern "C" fn n_new_fast_completion(s: *mut c_void, original: *mut c_void) -> *mut c_void {
-    if original.is_null() {
-        // a fast completion without an original (no completion and no default): found, with none to call
-        let c = queue_completion(s, false, null_mut());
-        if let Ok(mut f) = FAST.lock() {
-            f.push((c as usize, 0));
-        }
-        return c;
+pub struct NativeQueueHost;
+
+impl QueueSocketHost for NativeQueueHost {
+    fn completion_add_ref(&self, c: usize) {
+        ref_add(c as *mut c_void);
     }
-    queue_completion(s, false, original)
-}
-unsafe extern "C" fn n_new_close_timer(s: *mut c_void) -> *mut c_void {
-    // SAFETY: the table's contract
-    let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
-    let c = queue_completion(s, true, null_mut());
-    // SAFETY: the new op and completion (the op takes its reference)
-    unsafe { n_op_set_completion(t, c) };
-    t
-}
-unsafe extern "C" fn n_new_queue_close_op(_s: *mut c_void) -> *mut c_void {
-    new_socket_op(EeWonCoreSocketOp::QueueClose, null_mut(), null_mut(), std::ptr::null(), 0)
-}
-unsafe extern "C" fn n_new_close_op(s: *mut c_void) -> *mut c_void {
-    new_socket_op(EeWonCoreSocketOp::Close, s, null_mut(), std::ptr::null(), 0)
+    fn completion_release(&self, c: usize) {
+        ref_release(c as *mut c_void);
+    }
+    fn completion_call(&self, c: usize, o: usize) {
+        // SAFETY: the live completion and op
+        unsafe { n_completion_call(c as *mut c_void, o as *mut c_void) };
+    }
+    fn op_add_ref(&self, o: usize) {
+        ref_add(o as *mut c_void);
+    }
+    fn op_release(&self, o: usize) {
+        ref_release(o as *mut c_void);
+    }
+    fn op_status(&self, o: usize) -> Status {
+        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    }
+    fn op_killed(&self, o: usize) -> bool {
+        op(o as *mut c_void).is_some_and(EeWonAsyncOp::killed)
+    }
+    fn op_timeout(&self, o: usize) -> u32 {
+        op(o as *mut c_void).map_or(0, EeWonAsyncOp::timeout)
+    }
+    fn op_completion(&self, o: usize) -> usize {
+        op(o as *mut c_void).map_or(0, |x| x.completion() as usize)
+    }
+    fn op_set_completion(&self, o: usize, c: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            // SAFETY: a live completion or null; the op takes its own reference
+            unsafe { x.set_completion(c as *mut c_void) };
+        }
+    }
+    fn op_set_timeout(&self, o: usize, t: u32) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.set_timeout(t);
+        }
+    }
+    fn op_run_async(&self, o: usize, t: c_long) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.run(1, t as u32);
+        }
+    }
+    fn op_kill(&self, o: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
+    }
+    fn op_force_finish(&self, o: usize, s: Status) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.force_finish(s);
+        }
+    }
+    fn op_set_socket(&self, o: usize, s: usize) {
+        let so = socket_op(o as *mut c_void);
+        if !so.is_null() {
+            // SAFETY: the op's live Rust object; the socket is live or null
+            unsafe { (*so).set_socket(s as *mut c_void) };
+        }
+    }
+    fn op_duplicate(&self, o: usize) -> usize {
+        // SAFETY: the table's contract
+        core().and_then(|c| c.socketop_duplicate).map_or(0, |h| unsafe { h(o as *mut c_void) } as usize)
+    }
+    fn fast_original(&self, c: usize) -> usize {
+        FAST.lock().ok().and_then(|f| f.iter().find(|e| e.0 == c).map(|e| e.1)).unwrap_or(0)
+    }
+    fn new_op_completion(&self, s: usize) -> usize {
+        queue_completion(s as *mut c_void, false, null_mut()) as usize
+    }
+    fn new_fast_completion(&self, s: usize, original: usize) -> usize {
+        let s = s as *mut c_void;
+        if original == 0 {
+            // a fast completion without an original (no completion and no default): found, with none to call
+            let c = queue_completion(s, false, null_mut());
+            if let Ok(mut f) = FAST.lock() {
+                f.push((c as usize, 0));
+            }
+            return c as usize;
+        }
+        queue_completion(s, false, original as *mut c_void) as usize
+    }
+    fn new_close_timer(&self, s: usize) -> usize {
+        // SAFETY: the table's contract
+        let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
+        let c = queue_completion(s as *mut c_void, true, null_mut());
+        // SAFETY: the new op and completion (the op takes its reference)
+        unsafe { n_op_set_completion(t, c) };
+        t as usize
+    }
+    fn new_queue_close_op(&self, _s: usize) -> usize {
+        new_socket_op(EeWonCoreSocketOp::QueueClose, null_mut(), null_mut(), std::ptr::null(), 0) as usize
+    }
+    fn new_close_op(&self, s: usize) -> usize {
+        new_socket_op(EeWonCoreSocketOp::Close, s as *mut c_void, null_mut(), std::ptr::null(), 0) as usize
+    }
+    fn socket_close(&self, s: usize) {
+        if let Some(x) = socket(s as *mut c_void) {
+            x.close();
+        }
+    }
+    fn socket_valid(&self, s: usize) -> bool {
+        socket(s as *mut c_void).is_some_and(EeWonAsyncSocket::is_valid)
+    }
+    fn socket_datagram(&self, s: usize) -> bool {
+        socket(s as *mut c_void).is_some_and(|x| x.kind() == 1)
+    }
 }
 
 /// The queue socket's calls, answered in Rust.
-pub static NATIVE_QUEUE: EeWonQueueSocketHooks = EeWonQueueSocketHooks {
-    completion_add_ref: Some(n_ref_add),
-    completion_release: Some(n_ref_release),
-    completion_call: Some(n_completion_call),
-    op_add_ref: Some(n_ref_add),
-    op_release: Some(n_ref_release),
-    op_status: Some(n_op_status),
-    op_killed: Some(n_op_killed),
-    op_timeout: Some(n_op_timeout),
-    op_completion: Some(n_op_completion),
-    op_set_completion: Some(n_op_set_completion),
-    op_set_timeout: Some(n_op_set_timeout),
-    op_run_async: Some(n_op_run_async),
-    op_kill: Some(n_op_kill),
-    op_force_finish: Some(n_op_force_finish),
-    op_set_socket: Some(n_op_set_socket),
-    op_duplicate: Some(n_op_duplicate),
-    fast_original: Some(n_fast_original),
-    new_op_completion: Some(n_new_op_completion),
-    new_fast_completion: Some(n_new_fast_completion),
-    new_close_timer: Some(n_new_close_timer),
-    new_queue_close_op: Some(n_new_queue_close_op),
-    new_close_op: Some(n_new_close_op),
-    socket_close: Some(n_socket_close),
-    socket_valid: Some(n_socket_valid),
-    socket_datagram: Some(n_socket_datagram),
-};
+pub static NATIVE_QUEUE: NativeQueueHost = NativeQueueHost;
 
 // ---- the UDP manager and its ops
 

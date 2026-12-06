@@ -95,9 +95,9 @@ fn op_calls_on_the_rust_object() {
     OBJECTS.lock().unwrap().push((cpp as usize, &*o as *const EeWonAsyncOp as usize, EeWonCoreObject::Op as i32));
     // SAFETY: the stand-in op and its Rust object
     unsafe {
-        assert_eq!(n_op_timeout(cpp), u32::MAX);
-        n_op_set_timeout(cpp, 250);
-        assert_eq!(n_op_timeout(cpp), 250);
+        assert_eq!(NATIVE_QUEUE.op_timeout(cpp as usize), u32::MAX);
+        NATIVE_QUEUE.op_set_timeout(cpp as usize, 250);
+        assert_eq!(NATIVE_QUEUE.op_timeout(cpp as usize), 250);
         assert_eq!(n_op_timeout_long(cpp), 250);
         assert!(!n_op_killed(cpp));
         assert_eq!(n_op_completion(cpp), null_mut());
@@ -115,9 +115,9 @@ fn op_calls_on_the_rust_object() {
         assert_eq!(n_op_completion(none), null_mut());
         n_op_kill(none);
         n_op_run_async(none, -1);
-        assert!(!n_socket_valid(none));
-        assert!(!n_socket_datagram(none));
-        assert_eq!(n_fast_original(none), null_mut());
+        assert!(!NATIVE_QUEUE.socket_valid(none as usize));
+        assert!(!NATIVE_QUEUE.socket_datagram(none as usize));
+        assert_eq!(NATIVE_QUEUE.fast_original(none as usize), 0);
         // references go to the table, never for null
         n_ref_add(cpp);
         n_ref_release(null_mut());
@@ -137,25 +137,25 @@ fn fast_completions_and_their_references() {
     let op = 0x30usize as *mut c_void;
     // SAFETY: stand-in objects; the completions are their bodies
     unsafe {
-        let fast = n_new_fast_completion(socket, original);
+        let fast = NATIVE_QUEUE.new_fast_completion(socket as usize, original as usize) as *mut c_void;
         assert_eq!(take(), vec!["+16", "+32"], "the socket and the original held");
-        assert_eq!(n_fast_original(fast), original);
-        let plain = n_new_op_completion(socket);
-        assert_eq!(n_fast_original(plain), null_mut());
+        assert_eq!(NATIVE_QUEUE.fast_original(fast as usize), original as usize);
+        let plain = NATIVE_QUEUE.new_op_completion(socket as usize) as *mut c_void;
+        assert_eq!(NATIVE_QUEUE.fast_original(plain as usize), 0);
         assert_eq!(take(), vec!["+16"]);
         // a call holds its parameters (no queue object: nothing else runs)
         ee_won_completion_run(fast as *const EeWonCompletion, op);
         assert_eq!(take(), vec!["+16", "+48", "-48", "-16"]);
         ee_won_completion_free(fast as *mut EeWonCompletion);
-        assert_eq!(n_fast_original(fast), null_mut(), "gone with its completion");
+        assert_eq!(NATIVE_QUEUE.fast_original(fast as usize), 0, "gone with its completion");
         let mut released = take();
         released.sort();
         assert_eq!(released, vec!["-16", "-32"]);
         ee_won_completion_free(plain as *mut EeWonCompletion);
         assert_eq!(take(), vec!["-16"]);
         // without an original: a plain completion
-        let none = n_new_fast_completion(socket, null_mut());
-        assert_eq!(n_fast_original(none), null_mut());
+        let none = NATIVE_QUEUE.new_fast_completion(socket as usize, 0) as *mut c_void;
+        assert_eq!(NATIVE_QUEUE.fast_original(none as usize), 0);
         ee_won_completion_free(none as *mut EeWonCompletion);
         assert_eq!(take(), vec!["+16", "-16"]);
     }

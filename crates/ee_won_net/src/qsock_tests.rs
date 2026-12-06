@@ -51,117 +51,109 @@ fn name(p: usize) -> String {
     }
 }
 
-unsafe extern "C" fn add_ref(p: *mut c_void) {
-    obj(p).refs += 1;
-}
-unsafe extern "C" fn release(p: *mut c_void) {
-    obj(p).refs -= 1;
-}
-unsafe extern "C" fn completion_call(c: *mut c_void, op: *mut c_void) {
-    log(format!("{} completes {} {}", obj(c).name, obj(op).name, obj(op).status));
-}
-unsafe extern "C" fn op_status(op: *mut c_void) -> c_long {
-    obj(op).status as c_long
-}
-unsafe extern "C" fn op_killed(op: *mut c_void) -> bool {
-    obj(op).killed
-}
-unsafe extern "C" fn op_timeout(op: *mut c_void) -> u32 {
-    obj(op).timeout
-}
-unsafe extern "C" fn op_completion(op: *mut c_void) -> *mut c_void {
-    obj(op).completion as *mut c_void
-}
-unsafe extern "C" fn op_set_completion(op: *mut c_void, c: *mut c_void) {
-    if !c.is_null() {
-        obj(c).refs += 1;
+struct FakeQueueHost;
+
+impl QueueSocketHost for FakeQueueHost {
+    fn completion_add_ref(&self, p: usize) {
+        obj(p as *mut c_void).refs += 1;
     }
-    let old = std::mem::replace(&mut obj(op).completion, c as usize);
-    if old != 0 {
-        obj(old as *mut c_void).refs -= 1;
+    fn completion_release(&self, p: usize) {
+        obj(p as *mut c_void).refs -= 1;
     }
-}
-unsafe extern "C" fn op_set_timeout(op: *mut c_void, t: u32) {
-    obj(op).timeout = t;
-}
-unsafe extern "C" fn op_run_async(op: *mut c_void, t: c_long) {
-    log(format!("run {} {} via {}", obj(op).name, t, name(obj(op).completion)));
-    obj(op).status = WS_PENDING;
-}
-unsafe extern "C" fn op_kill(op: *mut c_void) {
-    log(format!("kill {} via {}", obj(op).name, name(obj(op).completion)));
-    obj(op).killed = true;
-    obj(op).status = WS_KILLED;
-}
-unsafe extern "C" fn op_force_finish(op: *mut c_void, s: c_long) {
-    log(format!("force {} {} via {}", obj(op).name, s, name(obj(op).completion)));
-}
-unsafe extern "C" fn op_set_socket(_op: *mut c_void, _s: *mut c_void) {}
-unsafe extern "C" fn op_duplicate(op: *mut c_void) -> *mut c_void {
-    let n = format!("{}'", obj(op).name);
-    log(format!("dup {n}"));
-    new_obj(&n)
-}
-unsafe extern "C" fn fast_original(c: *mut c_void) -> *mut c_void {
-    obj(c).original as *mut c_void
-}
-unsafe extern "C" fn new_op_completion(_s: *mut c_void) -> *mut c_void {
-    new_obj("socket")
-}
-unsafe extern "C" fn new_fast_completion(_s: *mut c_void, original: *mut c_void) -> *mut c_void {
-    let c = new_obj("fast");
-    obj(c).original = original as usize;
-    if !original.is_null() {
-        obj(original).refs += 1;
+    fn completion_call(&self, c: usize, op: usize) {
+        log(format!(
+            "{} completes {} {}",
+            obj(c as *mut c_void).name,
+            obj(op as *mut c_void).name,
+            obj(op as *mut c_void).status
+        ));
     }
-    c
-}
-unsafe extern "C" fn new_close_timer(_s: *mut c_void) -> *mut c_void {
-    new_obj("timer")
-}
-unsafe extern "C" fn new_queue_close_op(_s: *mut c_void) -> *mut c_void {
-    new_obj("queueclose")
-}
-unsafe extern "C" fn new_close_op(_s: *mut c_void) -> *mut c_void {
-    new_obj("closeop")
-}
-unsafe extern "C" fn socket_close(_s: *mut c_void) {
-    log("socket close".into());
-}
-unsafe extern "C" fn socket_valid(_s: *mut c_void) -> bool {
-    true
-}
-unsafe extern "C" fn socket_datagram(_s: *mut c_void) -> bool {
-    false
+    fn op_add_ref(&self, p: usize) {
+        obj(p as *mut c_void).refs += 1;
+    }
+    fn op_release(&self, p: usize) {
+        obj(p as *mut c_void).refs -= 1;
+    }
+    fn op_status(&self, op: usize) -> Status {
+        obj(op as *mut c_void).status
+    }
+    fn op_killed(&self, op: usize) -> bool {
+        obj(op as *mut c_void).killed
+    }
+    fn op_timeout(&self, op: usize) -> u32 {
+        obj(op as *mut c_void).timeout
+    }
+    fn op_completion(&self, op: usize) -> usize {
+        obj(op as *mut c_void).completion
+    }
+    fn op_set_completion(&self, op: usize, c: usize) {
+        if c != 0 {
+            obj(c as *mut c_void).refs += 1;
+        }
+        let old = std::mem::replace(&mut obj(op as *mut c_void).completion, c);
+        if old != 0 {
+            obj(old as *mut c_void).refs -= 1;
+        }
+    }
+    fn op_set_timeout(&self, op: usize, t: u32) {
+        obj(op as *mut c_void).timeout = t;
+    }
+    fn op_run_async(&self, op: usize, t: c_long) {
+        let o = obj(op as *mut c_void);
+        log(format!("run {} {} via {}", o.name, t, name(o.completion)));
+        o.status = WS_PENDING;
+    }
+    fn op_kill(&self, op: usize) {
+        let o = obj(op as *mut c_void);
+        log(format!("kill {} via {}", o.name, name(o.completion)));
+        o.killed = true;
+        o.status = WS_KILLED;
+    }
+    fn op_force_finish(&self, op: usize, s: Status) {
+        let o = obj(op as *mut c_void);
+        log(format!("force {} {} via {}", o.name, s, name(o.completion)));
+    }
+    fn op_set_socket(&self, _op: usize, _s: usize) {}
+    fn op_duplicate(&self, op: usize) -> usize {
+        let n = format!("{}'", obj(op as *mut c_void).name);
+        log(format!("dup {n}"));
+        new_obj(&n) as usize
+    }
+    fn fast_original(&self, c: usize) -> usize {
+        obj(c as *mut c_void).original
+    }
+    fn new_op_completion(&self, _s: usize) -> usize {
+        new_obj("socket") as usize
+    }
+    fn new_fast_completion(&self, _s: usize, original: usize) -> usize {
+        let c = new_obj("fast");
+        obj(c).original = original;
+        if original != 0 {
+            obj(original as *mut c_void).refs += 1;
+        }
+        c as usize
+    }
+    fn new_close_timer(&self, _s: usize) -> usize {
+        new_obj("timer") as usize
+    }
+    fn new_queue_close_op(&self, _s: usize) -> usize {
+        new_obj("queueclose") as usize
+    }
+    fn new_close_op(&self, _s: usize) -> usize {
+        new_obj("closeop") as usize
+    }
+    fn socket_close(&self, _s: usize) {
+        log("socket close".into());
+    }
+    fn socket_valid(&self, _s: usize) -> bool {
+        true
+    }
+    fn socket_datagram(&self, _s: usize) -> bool {
+        false
+    }
 }
 
-static HOOKS: EeWonQueueSocketHooks = EeWonQueueSocketHooks {
-    completion_add_ref: Some(add_ref),
-    completion_release: Some(release),
-    completion_call: Some(completion_call),
-    op_add_ref: Some(add_ref),
-    op_release: Some(release),
-    op_status: Some(op_status),
-    op_killed: Some(op_killed),
-    op_timeout: Some(op_timeout),
-    op_completion: Some(op_completion),
-    op_set_completion: Some(op_set_completion),
-    op_set_timeout: Some(op_set_timeout),
-    op_run_async: Some(op_run_async),
-    op_kill: Some(op_kill),
-    op_force_finish: Some(op_force_finish),
-    op_set_socket: Some(op_set_socket),
-    op_duplicate: Some(op_duplicate),
-    fast_original: Some(fast_original),
-    new_op_completion: Some(new_op_completion),
-    new_fast_completion: Some(new_fast_completion),
-    new_close_timer: Some(new_close_timer),
-    new_queue_close_op: Some(new_queue_close_op),
-    new_close_op: Some(new_close_op),
-    socket_close: Some(socket_close),
-    socket_valid: Some(socket_valid),
-    socket_datagram: Some(socket_datagram),
-};
+static HOOKS: FakeQueueHost = FakeQueueHost;
 
 fn queue() -> EeWonQueueSocket {
     // SAFETY: a plain platform call (leaked with the test)
@@ -179,7 +171,7 @@ fn the_queue_runs_its_ops_in_order() {
     let a = new_obj("a");
     let b = new_obj("b");
     let own = new_obj("own");
-    unsafe { op_set_completion(b, own) };
+    HOOKS.op_set_completion(b as usize, own as usize);
     q.queue_op(a, 100);
     q.queue_op(b, 200);
     assert_eq!(take(), ["run a 100 via socket"]);
@@ -254,16 +246,16 @@ fn a_fast_op_runs_now_and_routes_to_its_original() {
     let q = queue();
     let own = new_obj("own");
     let f = new_obj("f");
-    unsafe { op_set_completion(f, own) };
+    HOOKS.op_set_completion(f as usize, own as usize);
     q.queue_op_fast(f, 70);
     assert_eq!(take(), ["run f 70 via fast"]);
     assert_eq!(*q.slot(Slot::QueueOp), f as usize, "pending: it is the queued op");
     obj(f).status = WS_SUCCESS;
     // an op that is neither the queued nor the repeat op goes to its fast completion's original
     let g = new_obj("g");
-    unsafe { op_set_completion(g, own) };
-    let fast = unsafe { new_fast_completion(null_mut(), own) };
-    unsafe { op_set_completion(g, fast) };
+    HOOKS.op_set_completion(g as usize, own as usize);
+    let fast = HOOKS.new_fast_completion(0, own as usize);
+    HOOKS.op_set_completion(g as usize, fast);
     obj(g).status = WS_SUCCESS;
     q.op_callback(g);
     assert_eq!(take(), ["own completes g 0"]);
@@ -278,9 +270,15 @@ fn a_lan_socket_links_its_client_both_ways() {
     unsafe extern "C" fn link(c: *mut c_void, s: *mut c_void) {
         LINKS.lock().unwrap().push((c as usize, s as usize));
     }
+    unsafe extern "C" fn lan_add_ref(p: *mut c_void) {
+        obj(p).refs += 1;
+    }
+    unsafe extern "C" fn lan_release(p: *mut c_void) {
+        obj(p).refs -= 1;
+    }
     static LAN: EeWonLanSocketHooks = EeWonLanSocketHooks {
-        client_add_ref: Some(add_ref),
-        client_release: Some(release),
+        client_add_ref: Some(lan_add_ref),
+        client_release: Some(lan_release),
         client_set_socket: Some(link),
     };
     let socket = new_obj("lan");
