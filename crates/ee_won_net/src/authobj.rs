@@ -19,7 +19,7 @@ use std::thread::ThreadId;
 use crate::authflow::{EeWonAuthFlow, EeWonAuthFlowHooks, EeWonLightCert};
 use crate::authlogin::{self, EeWonAuthLogin};
 use crate::elgamal::ElGamal;
-use crate::peerobj::{self, unix_now, EeWonAuthObj, PeerData};
+use crate::peerobj::{self, unix_now, PeerData};
 use crate::random::Random;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -170,12 +170,6 @@ impl EeWonAuthCtx {
         self.flow.auto_refresh_callback(op)
     }
 
-    /// `StopAutoRefresh()`.
-    pub(crate) fn stop_auto_refresh(&self) {
-        let _l = self.lock.lock();
-        self.flow.stop_auto_refresh()
-    }
-
     /// `SetDoAutoRefresh(enabled)`.
     pub(crate) fn set_do_auto_refresh(&self, enabled: bool) {
         let _l = self.lock.lock();
@@ -186,12 +180,6 @@ impl EeWonAuthCtx {
     pub(crate) fn kill(&self) {
         let _l = self.lock.lock();
         self.flow.kill()
-    }
-
-    /// `StartAutoRefresh(force)`.
-    pub(crate) fn start_auto_refresh(&self, force: bool) {
-        let _l = self.lock.lock();
-        self.flow.start_auto_refresh(force, unix_now())
     }
 
     /// `GetCertCallback(op)`.
@@ -376,11 +364,6 @@ pub unsafe fn ee_won_authctx_login(c: *const EeWonAuthCtx) -> *const EeWonAuthLo
     unsafe { ctx(c) }.login()
 }
 
-/// `GetPeerData()`: a new reference (`ee_won_authobj_free`), NULL for none.
-pub fn ee_won_authctx_peer_data(c: &EeWonAuthCtx) -> *mut EeWonAuthObj {
-    c.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
-}
-
 /// `GetPeerData()->...`: a number of the context's peer data (`EE_WON_AUTHOBJ_*`, as `ee_won_authobj_num`), 0 without
 /// peer data (the lobby's LAN peer authentication reads the first community: `GetFirstCommunity()`).
 ///
@@ -388,11 +371,6 @@ pub fn ee_won_authctx_peer_data(c: &EeWonAuthCtx) -> *mut EeWonAuthObj {
 /// `c` a live context.
 pub unsafe fn ee_won_authctx_peer_num(c: *const EeWonAuthCtx, which: i32) -> i64 {
     unsafe { ctx(c) }.peer_data().map_or(0, |p| peerobj::peer_num(&p, which, 0, peerobj::unix_now()))
-}
-
-/// `SetPeerData(data)` (none, or anything but peer data: none).
-pub fn ee_won_authctx_set_peer_data(c: &EeWonAuthCtx, peer: Option<&EeWonAuthObj>) {
-    c.set_peer_data(peerobj::peer_of(peer))
 }
 
 /// `IsExpired(extra)`.
@@ -411,11 +389,6 @@ pub unsafe extern "C" fn ee_won_authctx_auto_refresh_callback(c: *const EeWonAut
     unsafe { ctx(c) }.auto_refresh_callback(op)
 }
 
-/// `StopAutoRefresh()`.
-pub fn ee_won_authctx_stop_auto_refresh(c: &EeWonAuthCtx) {
-    c.stop_auto_refresh()
-}
-
 /// `SetDoAutoRefresh(enabled)`.
 ///
 /// # Safety
@@ -432,33 +405,12 @@ pub unsafe fn ee_won_authctx_kill(c: *const EeWonAuthCtx) {
     unsafe { ctx(c) }.kill()
 }
 
-/// `StartAutoRefresh(force)`.
-pub fn ee_won_authctx_start_auto_refresh(c: &EeWonAuthCtx, force: bool) {
-    c.start_auto_refresh(force)
-}
-
 /// `GetCertCallback(op)` (the completing `GetCertOp`'s `RefCount*`).
 ///
 /// # Safety
 /// `c` a live context, `op` a live op.
 pub unsafe extern "C" fn ee_won_authctx_get_cert_callback(c: *const EeWonAuthCtx, op: *mut c_void) {
     unsafe { ctx(c) }.get_cert_callback(op)
-}
-
-/// `RefreshAsync(op, cert, timeout)`: `light` NULL or a waiting op's run, `cert` its member (the set takes a
-/// reference of its own).
-pub fn ee_won_authctx_refresh_async(
-    c: &EeWonAuthCtx,
-    light: *mut c_void,
-    cert: Option<&Arc<EeWonLightCert>>,
-    timeout: u32,
-) {
-    c.refresh_async(light, cert.cloned(), timeout)
-}
-
-/// `RefreshBlock(timeout)`: the status.
-pub fn ee_won_authctx_refresh_block(c: &EeWonAuthCtx, timeout: u32) -> c_long {
-    c.refresh_block(timeout)
 }
 
 /// `SetServerContext(context)` (a `ServerContext`'s `RefCount*`, NULL: none; a reference of its own).
@@ -489,11 +441,6 @@ pub fn ee_won_auth_verifier_init(dir: &[u8]) {
     let mut path = dir.to_vec();
     path.extend_from_slice(b"_wonkver.pub");
     load_verifier(&path);
-}
-
-/// `AuthContext::LoadVerifierKey(filename)`.
-pub fn ee_won_auth_verifier_load(path: &[u8]) -> bool {
-    load_verifier(path)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::peerobj::EeWonAuthObj;
 use std::cell::RefCell;
 use std::ffi::c_ulong;
 

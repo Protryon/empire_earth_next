@@ -25,7 +25,6 @@ use std::ffi::{c_long, c_ulong, c_void};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::authctx;
-use crate::ipobj::EeWonIpAddr;
 use crate::peerobj::{self, EeWonAuthObj, PeerData};
 
 /// The C++ side: `context` is the `AuthContext`; every object is a `RefCount*`.
@@ -452,10 +451,6 @@ impl Drop for EeWonAuthFlow {
 
 // ---- the C ABI (AuthContext.cpp; `f` is from `ee_won_auth_flow_new`)
 
-pub(crate) fn addr_key(a: &EeWonIpAddr) -> [u8; 6] {
-    a.addr().six_bytes()
-}
-
 /// A flow alone (the drivers'; the game's is the auth context's): its sessions are stand-ins held through the hooks
 /// with `session_last_use` as their `GetLastUseTime`, or session handles when it is NULL.
 pub fn ee_won_auth_flow_new(
@@ -463,15 +458,6 @@ pub fn ee_won_auth_flow_new(
     session_last_use: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
 ) -> Box<EeWonAuthFlow> {
     Box::new(EeWonAuthFlow::with_sessions(*hooks, session_last_use))
-}
-
-pub fn ee_won_auth_flow_put_session(f: &EeWonAuthFlow, a: &EeWonIpAddr, session: *mut c_void, now: i64) {
-    f.put_session(addr_key(a), session, now)
-}
-
-/// A reference the caller adopts, or NULL.
-pub fn ee_won_auth_flow_get_session(f: &EeWonAuthFlow, a: &EeWonIpAddr, now: i64) -> *mut c_void {
-    f.get_session(addr_key(a), now)
 }
 
 /// `SetPeerData(data)`: a reference of its own to `peer` (none: none), then the sessions cleared.
@@ -482,47 +468,6 @@ pub fn ee_won_auth_flow_set_peer_data(f: &EeWonAuthFlow, peer: Option<&EeWonAuth
 /// `GetPeerData()`: a new reference the caller frees (`ee_won_authobj_free`), NULL for none.
 pub fn ee_won_auth_flow_peer_data(f: &EeWonAuthFlow) -> *mut EeWonAuthObj {
     f.peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
-}
-
-/// `op` the completing timer's `RefCount*`.
-pub fn ee_won_auth_flow_auto_refresh_callback(f: &EeWonAuthFlow, op: *mut c_void) {
-    f.auto_refresh_callback(op)
-}
-
-pub fn ee_won_auth_flow_stop_auto_refresh(f: &EeWonAuthFlow) {
-    f.stop_auto_refresh()
-}
-
-pub fn ee_won_auth_flow_set_do_auto_refresh(f: &EeWonAuthFlow, enabled: bool, now: i64) {
-    f.set_do_auto_refresh(enabled, now)
-}
-
-pub fn ee_won_auth_flow_kill(f: &EeWonAuthFlow) {
-    f.kill()
-}
-
-pub fn ee_won_auth_flow_start_auto_refresh(f: &EeWonAuthFlow, force: bool, now: i64) {
-    f.start_auto_refresh(force, now)
-}
-
-/// `op` the completing request's `RefCount*`.
-pub fn ee_won_auth_flow_get_cert_callback(f: &EeWonAuthFlow, op: *mut c_void, now: i64) {
-    f.get_cert_callback(op, now)
-}
-
-/// `RefreshAsync(op, timeout)`: `light` the waiting op's run (an `AsyncOp`'s `RefCount*`, or NULL for none),
-/// `cert` its member (the set takes a reference of its own).
-pub fn ee_won_auth_flow_refresh_async(
-    f: &EeWonAuthFlow,
-    light: *mut c_void,
-    cert: Option<&Arc<EeWonLightCert>>,
-    timeout: u32,
-) {
-    f.refresh_async(light, cert.cloned(), timeout)
-}
-
-pub fn ee_won_auth_flow_refresh_block(f: &EeWonAuthFlow, timeout: u32, now: i64) -> c_long {
-    f.refresh_block(timeout, now)
 }
 
 /// A new reference of the caller's to a borrowed light op member.
