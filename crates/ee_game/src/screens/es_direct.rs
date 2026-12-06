@@ -1349,9 +1349,9 @@ pub fn hk_target_y() -> f32 {
 }
 
 /// The last snapshot's complex units (the original's `std::vector<EEComplexUnit*>` scratch).
-static HK_UNITS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+static HK_UNITS: std::sync::Mutex<Vec<Option<ee_sim::ids::UnitId>>> = std::sync::Mutex::new(Vec::new());
 
-fn hk_units<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+fn hk_units<R>(f: impl FnOnce(&mut Vec<Option<ee_sim::ids::UnitId>>) -> R) -> R {
     f(&mut HK_UNITS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -1360,16 +1360,17 @@ pub fn hk_units_clear() {
 }
 
 pub fn hk_units_push(unit: u64) {
-    hk_units(|u| u.push(unit));
+    let id = (unit != 0).then(|| crate::sim_world::with_world(|w| w.units().id_of_handle(unit))).flatten();
+    hk_units(|u| u.push(id));
 }
 
 /// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
 fn hot_key_unit(index: u32) -> [f32; 3] {
-    let Some(unit) = hk_units(|u| u.get(index as usize).copied()) else {
+    let Some(id) = hk_units(|u| u.get(index as usize).copied().flatten()) else {
         return [0.0; 3];
     };
-    ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(unit).map_or([0.0; 3], |u| {
+    crate::sim_world::with_world(|w| {
+        w.units().get(id).map_or([0.0; 3], |u| {
             let m = u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         })

@@ -349,10 +349,15 @@ pub struct Physical {
     pub frame: u32,
 }
 
+/// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
+pub(crate) fn resolve_unit_id(unit: u64) -> Option<ee_sim::ids::UnitId> {
+    (unit != 0).then(|| ee_sim::world::game_hooks::with_world(|w| w.units().id_of_handle(unit))).flatten()
+}
+
 /// The complex unit `c`'s physical model.
 pub fn physical(c: &UnitView<'_>) -> Physical {
-    if let Some(p) = ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(c.handle()).map(|u| Physical {
+    if let Some(p) = ee_sim::world::game_hooks::with_world(|w| {
+        w.units().get_by_handle(c.handle()).map(|u| Physical {
             location: u.physical_model.location,
             scale: u.physical_model.scale,
             frame: u.physical_model.frame,
@@ -473,8 +478,7 @@ impl Ask<'_> {
     }
     /// Opens a read of the effect's unit (resolved via `Units` arena when registered) and current player.
     pub(crate) fn with_views<R>(&self, f: impl FnOnce(Option<UnitView<'_>>, Option<PlayerView<'_>>) -> R) -> R {
-        let unit_id =
-            (self.unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(self.unit))).flatten();
+        let unit_id = resolve_unit_id(self.unit);
         // SAFETY: the effect steps with the world held; its unit and current player are live while referenced
         unsafe {
             let t = WorldRead::begin();
@@ -491,7 +495,7 @@ impl Ask<'_> {
     }
     /// `f` over the view of the unit `handle` (resolved via `Units` arena when registered).
     fn view<R>(&self, handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
-        let unit_id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten();
+        let unit_id = resolve_unit_id(handle);
         // SAFETY: the effect steps with the world held; the unit is live while referenced
         unsafe {
             let t = WorldRead::begin();

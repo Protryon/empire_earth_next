@@ -299,7 +299,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 }
 
 fn resolve_unit_id(unit: u64) -> Option<UnitId> {
-    (unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(unit))).flatten()
+    crate::gfx::effect_reads::resolve_unit_id(unit)
 }
 
 /// Opens a read of `unit` (preferring `UnitView::of_id` via `Units` arena, falling back to `UnitView::of` for

@@ -1291,8 +1291,8 @@ pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
 }
 /// `unit->mGoalQueues[queue].mGoals` (the complex unit's Rust queue; NULL past the queues).
 fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnitsGoalQueue {
-    ee_sim::world::unit::with_units(|units| {
-        units.get_by_handle(complex as u64).and_then(|u| u.goal_queues().get(queue).copied())
+    crate::sim_world::with_world(|w| {
+        w.units().get_by_handle(complex as u64).and_then(|u| u.goal_queues().get(queue).copied())
     })
     .unwrap_or(0) as *mut _
 }

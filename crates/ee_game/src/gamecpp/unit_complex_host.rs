@@ -100,7 +100,8 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         }
         EE_UNITS_CU_T_LEAKED_ZERO_REFERENCES => {
             let leaked_u = CU_LEAKED.with(|v| v.borrow()[b as usize]);
-            let handled = ee_sim::world::unit::with_units(|units| {
+            let handled = crate::sim_world::with_world_mut(|w| {
+                let units = w.units_mut();
                 units.id_of_handle(leaked_u as u64).is_some_and(|id| units.set_holders(id, 0))
             });
             if !handled {

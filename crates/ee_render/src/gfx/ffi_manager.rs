@@ -399,8 +399,8 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
     let detail_ok = u64::from(g.mDetailLevel as u32) <= detail();
     let alive = |unit: u64| {
         unit != 0
-            && ee_sim::world::unit::with_units(|units| {
-                units.get_by_handle(unit).map(|u| !u.unit.mComplexUnit.is_null())
+            && ee_sim::world::game_hooks::with_world(|w| {
+                w.units().get_by_handle(unit).map(|u| !u.unit.mComplexUnit.is_null())
             })
             .unwrap_or_else(|| {
                 // SAFETY: synthetic non-arena test handle

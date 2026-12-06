@@ -165,13 +165,13 @@ fn viewed_unit(pl: P) -> u64 {
 
 /// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
 fn patrol_group(u: P) -> u64 {
-    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.complex.mPatrolGroup as u64))
+    crate::sim_world::with_world(|w| w.units().get_by_handle(u as u64).map_or(0, |v| v.complex.mPatrolGroup as u64))
 }
 
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
-    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.rts.mUnitID as u32))
+    crate::sim_world::with_world(|w| w.units().get_by_handle(u as u64).map_or(0, |v| v.rts.mUnitID as u32))
 }
 
 // ---- the complex units' bodies (ee_sim units cu_body.rs, cu_small.rs: EEComplexUnit's inline members call them)

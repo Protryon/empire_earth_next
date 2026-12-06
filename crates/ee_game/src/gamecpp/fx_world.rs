@@ -30,7 +30,6 @@ use ee_render::gfx::ffi_manager::{
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::raster::EeGfxModel;
-use ee_sim::world::unit::with_units;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
@@ -96,8 +95,8 @@ extern "C" fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 extern "C" fn unit_damaged(u: u64) {
-    let (cls, cx) = with_units(|units| {
-        let unit = units.get_by_handle(u).expect("live damaged unit");
+    let (cls, cx) = crate::sim_world::with_world(|w| {
+        let unit = w.units().get_by_handle(u).expect("live damaged unit");
         (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64)
     });
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
@@ -168,13 +167,13 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 fn ask_complex(ask: *mut c_void) -> P {
     // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
     let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    with_units(|units| units.get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as P)
+    crate::sim_world::with_world(|w| w.units().get_by_handle(unit).expect("live effect unit").unit.mComplexUnit as P)
 }
 
 extern "C" fn farm_set_variant(ask: *mut c_void, variant: i32) {
     let cx = ask_complex(ask) as u64;
-    with_units(|units| {
-        units.get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
+    crate::sim_world::with_world_mut(|w| {
+        w.units_mut().get_by_handle_mut(cx).expect("live complex unit").complex.mCloaked = variant as u32;
     });
 }
 extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
@@ -196,7 +195,9 @@ extern "C" fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u
 }
 extern "C" fn area_effects(ask: *mut c_void) -> i32 {
     let cx = ask_complex(ask) as u64;
-    with_units(|units| units.get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32)
+    crate::sim_world::with_world(|w| {
+        w.units().get_by_handle(cx).expect("live complex unit").complex.mNumAreaEffects as i32
+    })
 }
 extern "C" fn glow_rows(_: *mut c_void) -> u32 {
     h(O::FwGlowRows, 0, &[]) as u32

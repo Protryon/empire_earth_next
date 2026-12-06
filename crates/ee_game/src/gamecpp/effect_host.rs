@@ -41,7 +41,7 @@ use ee_sim::app::capture::{
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
-use ee_sim::world::unit::{with_units, Unit};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
@@ -87,11 +87,11 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 }
 
 fn with_unit<R>(u: P, f: impl FnOnce(&Unit) -> R) -> R {
-    with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
+    crate::sim_world::with_world(|w| f(w.units().get_by_handle(u as u64).expect("live unit")))
 }
 
 fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
-    with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
+    crate::sim_world::with_world_mut(|w| f(w.units_mut().get_by_handle_mut(u as u64).expect("live unit")))
 }
 
 fn unit_complex(u: P) -> P {
