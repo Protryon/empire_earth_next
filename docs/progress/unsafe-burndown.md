@@ -180,3 +180,11 @@ What is left:
 - Converted all 12 `SharedTable`s in `ee_won_lobby` and all 34 raw-pointer `handles::insert` tables in `ee_won_gui` to typed `Arc<T>` newtypes with `Weak` back-references and deleted `handles::insert`.
 - Census (`776ea25d4` -> `fd576a2cc`, `--ratchet 776ea25d4` PASS): `ee_won_gui` `unsafe_total` 1223 -> 1179 (`raw_ptr_fns` 507 -> 383, `c_named_fns` 312 -> 175, `ptr_casts` 1265 -> 1099); `ee_won_lobby` `unsafe_total` 748 -> 734 (`raw_ptr_fns` 362 -> 319, `ptr_casts` 964 -> 899); `ee_game` `unsafe_total` 6420 -> 6404.
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `gates.sh` GATES PASS (including `lan-game`).
+
+## Phase 3 WP-C: Map, tiles and areas (p3-wpc, 2026-12-05)
+
+- Base: rust c479fa542; tip: bd69d21e6 (merged 36cae6bfa).
+- Moved `Map`, `Tile` (with `Vec<u64>` H5 unit lists, per-tile `Vec<u32>` visibility, `Vec<usize>` doppelgangers), and `AreaTable` (`Arena<AreaId, Area>`, H2 `BTreeSet<AreaId>`) into `ee_sim::World` (`world/map.rs`, `astar/objects.rs`).
+- Retired `MapHead`, `EeMapObjects`, `EeTileObj`, `TileUnitNode`/`NODE_POOL`, `#[repr(C)]` on `map_fields.rs`, and 11 map/tile `EeWorldLayout` offsets; re-implemented `MapView`/`TileView` directly over `&Map`/`&Tile`.
+- Census (`c479fa542` -> `bd69d21e6`, `--ratchet c479fa542` PASS): `ee_sim` `unsafe_total` 5777 -> 5757 (`repr_c` 602 -> 594); `ee_game` `unsafe_total` 6372 -> 6334 (`ptr_casts` 5039 -> 5024); `ee_render` `repr_c` 322 -> 319.
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `scenario_check` 28/28 PASS, `sim_editor.py` + `--civbuilder` PASS, `gates.sh` GATES PASS.
