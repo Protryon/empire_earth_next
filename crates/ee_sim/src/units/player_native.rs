@@ -556,8 +556,9 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
-                let list =
-                    crate::world::unit::with_units(|units| units.get_by_handle(a).map_or(0, |u| u.waypoints as u64));
+                let list = crate::world::game_hooks::with_world(|w| {
+                    w.units().get_by_handle(a).map_or(0, |u| u.waypoints as u64)
+                });
                 let list = &*cptr::<crate::units::waypoints::EeUnitsWaypoints>(list);
                 return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
                     list.len() as i64
@@ -994,8 +995,8 @@ pub unsafe fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
-                crate::world::unit::with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(a0 as u64) {
+                crate::world::game_hooks::with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a0 as u64) {
                         u.unit.mResourceAmount = 0;
                     }
                 });
@@ -1004,8 +1005,8 @@ pub unsafe fn player(
             EE_UNITS_PLAYER_X_CLOAKED_NOW => {
                 let t = WorldRead::begin();
                 let gt = WorldView::global(&t)?.game_time() as _;
-                crate::world::unit::with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(a0 as u64) {
+                crate::world::game_hooks::with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(a0 as u64) {
                         u.complex.mCloaked = gt;
                     }
                 });

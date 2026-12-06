@@ -370,8 +370,8 @@ impl PmHost for Game {
         })
     }
     fn location(&mut self, obj: u64) -> GeTransformation {
-        crate::world::unit::with_units(|units| {
-            units.get_by_handle(obj).map_or_else(GeTransformation::default, |u| u.physical_model.location)
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(obj).map_or_else(GeTransformation::default, |u| u.physical_model.location)
         })
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
@@ -403,32 +403,32 @@ impl PmHost for Game {
     }
     fn set_scale(&mut self, obj: u64, s: f32) {
         // `mPhysicalModel.SetScale(s)`
-        crate::world::unit::with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(obj) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
                 u.physical_model.scale = s;
             }
         });
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        crate::world::unit::with_units(|units| {
-            units.get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mAngularVelocity)
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mAngularVelocity)
         })
     }
     fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        crate::world::unit::with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(obj) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
                 u.complex.mAngularVelocity = o;
             }
         });
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        crate::world::unit::with_units(|units| {
-            units.get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mOrientation)
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mOrientation)
         })
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        crate::world::unit::with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(obj) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
                 u.complex.mOrientation = o;
             }
         });
@@ -656,7 +656,7 @@ impl PmHost for Game {
         crate::world::unit::contact_cursor::data(node)
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
-        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0, |u| u.contacts().len() as i32))
+        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0, |u| u.contacts().len() as i32))
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         // 0 none, 1 a gate the unit collides with, 2 a closed gate
@@ -856,21 +856,21 @@ impl FlightHost for Game {
         flat(&PmHost::location(self, obj))
     }
     fn set_contact_location(&mut self, obj: u64, p: [f32; 3]) {
-        crate::world::unit::with_units(|units| {
-            if let Some(u) = units.get_by_handle_mut(obj) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(u) = w.units_mut().get_by_handle_mut(obj) {
                 u.complex.mInitialContactLocation = point(p);
             }
         });
     }
     fn flight_time(&mut self, obj: u64) -> i32 {
-        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0, |u| u.complex.mFlightTime))
+        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0, |u| u.complex.mFlightTime))
     }
     fn class_gravity(&mut self, obj: u64) -> f32 {
         with_unit(obj, |u| u.class().map_or(0.0, |c| c.unit_class().fields.mAcceleration))
     }
     fn orientation(&mut self, obj: u64) -> [f32; 3] {
-        crate::world::unit::with_units(|units| {
-            units.get_by_handle(obj).map_or([0.0; 3], |u| {
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(obj).map_or([0.0; 3], |u| {
                 let o = u.complex.mOrientation;
                 [o.yaw, o.pitch, o.roll]
             })
@@ -895,8 +895,8 @@ impl FlightHost for Game {
         unsafe { crate::world::view::StatsView::of(&t, upgrade) }.map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
-        crate::world::unit::with_units(|units| {
-            units.get_by_handle(obj).map_or([0.0; 3], |u| {
+        crate::world::game_hooks::with_world(|w| {
+            w.units().get_by_handle(obj).map_or([0.0; 3], |u| {
                 let p = u.complex.mProjectileStart;
                 [p.x, p.y, p.z]
             })
@@ -909,7 +909,7 @@ impl FlightHost for Game {
         self.ground_point(point(p)).z
     }
     fn velocity(&mut self, obj: u64) -> f32 {
-        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0.0, |u| u.complex.mVelocity))
+        crate::world::game_hooks::with_world(|w| w.units().get_by_handle(obj).map_or(0.0, |u| u.complex.mVelocity))
     }
     fn stats(&mut self, obj: u64) -> [f32; 3] {
         let s = PmHost::stats(self, obj);
@@ -950,7 +950,8 @@ const HEIGHT_EPSILON: f32 = 0.01;
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
     let m = flat(&PmHost::location(&mut Game, obj));
-    let Some((unit_id, words)) = crate::world::unit::with_units(|units| {
+    let Some((unit_id, words)) = crate::world::game_hooks::with_world(|w| {
+        let units = w.units();
         let u = units.get_by_handle(obj)?;
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;

@@ -68,20 +68,21 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             }
             EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
             EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
-            EE_UNITS_DM_DOPPELGANGER_FACING => crate::world::unit::with_units(|units| {
+            EE_UNITS_DM_DOPPELGANGER_FACING => crate::world::game_hooks::with_world(|w| {
+                let units = w.units();
                 let cx = units.get_by_handle(unit())?.unit.mComplexUnit as u64;
                 units.get_by_handle(cx).map(|u| u.complex.mFacing as i64)
             })
             .unwrap_or(0),
-            EE_UNITS_DM_DG_UNIT_ID => {
-                crate::world::unit::with_units(|units| units.get_by_handle(unit()).map_or(0, |u| u.rts.mUnitID as i64))
-            }
-            EE_UNITS_DM_DG_IS_VALID => crate::world::unit::with_units(|units| {
-                i64::from(units.get_by_handle(unit()).is_some_and(|u| u.rts.mIsValid))
+            EE_UNITS_DM_DG_UNIT_ID => crate::world::game_hooks::with_world(|w| {
+                w.units().get_by_handle(unit()).map_or(0, |u| u.rts.mUnitID as i64)
+            }),
+            EE_UNITS_DM_DG_IS_VALID => crate::world::game_hooks::with_world(|w| {
+                i64::from(w.units().get_by_handle(unit()).is_some_and(|u| u.rts.mIsValid))
             }),
             // `GetPlayer()`: the unit's owner
-            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::world::unit::with_units(|units| {
-                units.get_by_handle(unit()).map_or(0, |u| u.rts.mPlayer as usize as i64)
+            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::world::game_hooks::with_world(|w| {
+                w.units().get_by_handle(unit()).map_or(0, |u| u.rts.mPlayer as usize as i64)
             }),
             _ => return None,
         })

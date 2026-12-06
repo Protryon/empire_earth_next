@@ -40,8 +40,8 @@ fn p(h: u64) -> *mut c_void {
 
 /// The unit's waypoint list (its member's first word, never null).
 fn waypoint_list(unit: u64) -> *const crate::units::waypoints::EeUnitsWaypoints {
-    crate::world::unit::with_units(|units| {
-        units.get_by_handle(unit).map_or(std::ptr::null(), |u| u.waypoints as *const _)
+    crate::world::game_hooks::with_world(|w| {
+        w.units().get_by_handle(unit).map_or(std::ptr::null(), |u| u.waypoints as *const _)
     })
 }
 
@@ -185,8 +185,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
-                let active_group = crate::world::unit::with_units(|units| {
-                    units.get_by_handle(a).map_or(null_mut(), |u| u.complex.mActiveGroup)
+                let active_group = crate::world::game_hooks::with_world(|w| {
+                    w.units().get_by_handle(a).map_or(null_mut(), |u| u.complex.mActiveGroup)
                 });
                 let at = [io.f[0], io.f[1], io.f[2]];
                 crate::units::group_host::ee_units_group_tell(active_group.cast(), a as usize as *mut _, &at);

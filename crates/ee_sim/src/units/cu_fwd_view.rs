@@ -44,11 +44,11 @@ fn at<T>(object: u64, offset: usize) -> *mut T {
 }
 
 fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(unit).map(f))
 }
 
 fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
-    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().get_by_handle_mut(unit).map(f))
 }
 
 /// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
@@ -59,7 +59,11 @@ fn count(unit: u64) -> *mut u32 {
 
 /// `mReferenceCount` of a unit (arena holder count).
 pub(crate) fn reference_count(unit: u64) -> u32 {
-    crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.holders(id))).unwrap_or(0)
+    crate::world::game_hooks::with_world(|w| {
+        let units = w.units();
+        units.id_of_handle(unit).and_then(|id| units.holders(id))
+    })
+    .unwrap_or(0)
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count + `UnitHead::reference_count`).
@@ -67,7 +71,8 @@ pub(crate) fn reference_count(unit: u64) -> u32 {
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_reference(unit: u64) {
-    let handled = crate::world::unit::with_units(|units| {
+    let handled = crate::world::game_hooks::with_world_mut(|w| {
+        let units = w.units_mut();
         if let Some(id) = units.id_of_handle(unit) {
             units.add_holder(id);
             true
@@ -87,8 +92,10 @@ pub unsafe fn unit_reference(unit: u64) {
 /// # Safety
 /// A live unit.
 pub unsafe fn unit_dereference(unit: u64) {
-    let remaining =
-        crate::world::unit::with_units(|units| units.id_of_handle(unit).and_then(|id| units.release_holder(id)));
+    let remaining = crate::world::game_hooks::with_world_mut(|w| {
+        let units = w.units_mut();
+        units.id_of_handle(unit).and_then(|id| units.release_holder(id))
+    });
     if let Some(n) = remaining {
         if n > 0 {
             return;
@@ -110,7 +117,10 @@ pub unsafe fn unit_dereference(unit: u64) {
 
 /// Sets the arena holder count of `unit` to `value`, returning `true` if `unit` is in the arena.
 fn set_arena_holders(unit: u64, value: u32) -> bool {
-    crate::world::unit::with_units(|units| units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value)))
+    crate::world::game_hooks::with_world_mut(|w| {
+        let units = w.units_mut();
+        units.id_of_handle(unit).is_some_and(|id| units.set_holders(id, value))
+    })
 }
 
 fn is_complex(unit: u64) -> bool {
@@ -177,7 +187,8 @@ unsafe fn dispatch(row: usize, unit: u64) -> i64 {
 /// # Safety
 /// A live unit.
 unsafe fn kill(unit: u64, flags: i64) -> i64 {
-    crate::world::unit::with_units(|units| {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let units = w.units_mut();
         if let Some(id) = units.id_of_handle(unit) {
             units.mark_dying(id);
         }
