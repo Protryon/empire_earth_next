@@ -343,9 +343,11 @@ impl OrderWorld for Game<'_> {
     }
     fn makes_unit(&mut self, tech: i64) -> Option<i64> {
         let node = self.player.tech_tree()?.node(tech)?;
-        let d = node.data()?;
-        let makes: bool = crate::world_field!(d, mMakesUnit);
-        let class: i32 = crate::world_field!(d, mUnitClass);
+        let d = node.data()?.ptr();
+        // SAFETY: live tech node data while `WorldRead` token lives
+        let (makes, class) = unsafe {
+            (crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*d).mMakesUnit)) != 0, (*d).mUnitClass)
+        };
         makes.then_some(i64::from(class))
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
@@ -353,7 +355,7 @@ impl OrderWorld for Game<'_> {
         (0..g.len())
             .map(|i| {
                 // SAFETY: a live group's unit
-                let u = unsafe { UnitView::of(self.t, g.unit_handle(i)) }?;
+                let u = crate::units::rec::unit_view(self.t, g.unit_handle(i))?;
                 Some((u.class()?.unit_type() as i64, u64::from(u.id())))
             })
             .collect()

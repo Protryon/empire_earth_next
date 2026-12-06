@@ -123,7 +123,7 @@ fn tile_of(unit: u64) -> (i32, i32) {
 fn player_of(unit: u64) -> i64 {
     // SAFETY: as above
     let t = unsafe { crate::world::WorldRead::begin() };
-    unsafe { crate::world::UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| i64::from(p.id()))
+    crate::units::rec::unit_view(&t, unit).and_then(|u| u.player()).map_or(0, |p| i64::from(p.id()))
 }
 
 fn point(p: [f32; 3]) -> Ge3DPoint {

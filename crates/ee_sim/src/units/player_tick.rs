@@ -367,7 +367,7 @@ impl PlayerTickHost for FnHost {
             // SAFETY: the C++ hands the player's live unit, and holds the world while the tick runs
             let t = unsafe { crate::world::WorldRead::begin() };
             // SAFETY: as above
-            if let Some(u) = unsafe { crate::world::UnitView::of(&t, io.i as u64) } {
+            if let Some(u) = crate::units::rec::unit_view(&t, io.i as u64) {
                 let v = if index == 0 { u.hit_points() } else { u.stats().map_or(0, |s| s.max_hit_points()) };
                 return v as i32;
             }

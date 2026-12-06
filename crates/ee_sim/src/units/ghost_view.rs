@@ -11,8 +11,7 @@ use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
 use crate::units::obj_fields::EeUnitsGhostFields;
-use crate::world::view::{ClassView, UnitView, WorldRead, WorldView};
-use crate::world_field;
+use crate::world::view::{ClassView, WorldRead, WorldView};
 
 /// The ghost's record (its first base, at offset 0: no vtable since units round 19).
 fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
@@ -43,7 +42,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
     // SAFETY: the ghosts are the world's, under its ghost lock or the caller's own; the handles live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    let o = || unsafe { UnitView::of(&t, a) };
+    let o = || crate::units::rec::unit_view(&t, a);
     // SAFETY: as above (a class)
     let oc = || unsafe { ClassView::of(&t, a) };
     let g = || fields(ghost);
@@ -93,7 +92,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_CORNER_AT => (unsafe { *vector_at::<i32>(a, b as usize) }) as i64,
         EE_UNITS_GHOST_CATEGORY => gc()?.category() as i64,
         EE_UNITS_GHOST_TILE_SIZE => gc()?.tile_size(),
-        EE_UNITS_GHOST_IS_COMPLEX => world_field!(gc()?.fields(), mIsComplex) as i64,
+        EE_UNITS_GHOST_IS_COMPLEX => gc()?.unit_class().fields.mIsComplex as i64,
         // SAFETY: as above
         EE_UNITS_GHOST_TILE_X => unsafe { (*g()?).mTileX as i64 },
         // SAFETY: as above
@@ -173,7 +172,7 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             0
         }
         EE_UNITS_GHOST_SET_OVERLAP_SET => {
-            let set = world_field!(oc()?.fields(), mOverlapUnitSet);
+            let set = oc()?.unit_class().fields.mOverlapUnitSet;
             // SAFETY: as above
             unsafe { (*g()?).mUnitSet = set };
             0
@@ -192,11 +191,11 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_GHOST_UNIT_TINTED => {
             let c = o()?.complex_unit();
-            i64::from(c.is_some_and(|c| world_field!(c.complex(), mIsTinted)))
+            i64::from(c.is_some_and(|c| c.complex_fields().mIsTinted))
         }
-        EE_UNITS_GHOST_UNIT_GATE_DIRECTION => world_field!(o()?.complex_unit()?.complex(), mGateDirection) as i64,
+        EE_UNITS_GHOST_UNIT_GATE_DIRECTION => o()?.complex_unit()?.complex_fields().mGateDirection as i64,
         EE_UNITS_GHOST_CLASS_AT => ClassView::by_index(&t, b as usize).map_or(0, |k| k.handle() as i64),
-        EE_UNITS_GHOST_CLASS_FIXED => i64::from(world_field!(oc()?.fields(), mMaxAngularVelocity) == 0.0),
+        EE_UNITS_GHOST_CLASS_FIXED => i64::from(oc()?.unit_class().fields.mMaxAngularVelocity == 0.0),
         EE_UNITS_GHOST_CLASS_TYPE => oc()?.unit_type() as i32 as i64,
         EE_UNITS_GHOST_CLASS_TILE_SIZE => oc()?.tile_size(),
         EE_UNITS_GHOST_CLASS_CATEGORY => oc()?.category() as i64,

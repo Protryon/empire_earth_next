@@ -549,7 +549,7 @@ const UNIT_TYPE_PATH_POINT: usize = 0xdf;
 fn with_view<R: Default>(unit: u64, f: impl FnOnce(&crate::world::UnitView<'_>) -> R) -> R {
     // SAFETY: the patrol group's calls run inside the C++ caller's hold of the world; `unit` is a live unit
     let t = unsafe { crate::world::WorldRead::begin() };
-    unsafe { crate::world::UnitView::of(&t, unit) }.map_or_else(R::default, |u| f(&u))
+    crate::units::rec::unit_view(&t, unit).map_or_else(R::default, |u| f(&u))
 }
 
 /// A route's points (`mPatrolPoints`, unit handles; the dry host's route words, dry.rs).

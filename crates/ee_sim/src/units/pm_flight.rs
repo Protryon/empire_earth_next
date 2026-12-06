@@ -227,16 +227,13 @@ pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUp
 /// The live unit's rate `which` (`EEComplexUnit::GetMaxAngularVelocity` ..: `mActiveGroup`'s record, `mStats`'s).
 #[cfg(not(test))]
 pub fn unit_rate(unit: u64, which: i32) -> f32 {
-    let l = crate::world::layout::layout();
-    let at = unit as usize;
-    // SAFETY: live complex unit handle; the world layout is registered
-    unsafe {
-        let group = std::ptr::read((at + l.complex_active_group as usize) as *const usize);
-        let stats = std::ptr::read((at + l.unit_stats as usize) as *const usize);
-        let stats = &(*(stats as *const crate::world::UnitClassUpgrade)).fields;
-        let group_fields = (group != 0).then(|| crate::units::group_obj::fields_of(group as u64));
-        rate(group_fields.as_ref(), stats, which)
-    }
+    // SAFETY: called on the simulation thread inside the caller's hold of the world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    let Some(u) = crate::units::rec::unit_view(&t, unit) else { return 0.0 };
+    let Some(stats) = u.stats() else { return 0.0 };
+    let group = u.active_group_handle();
+    let group_fields = (group != 0).then(|| crate::units::group_obj::fields_of(group));
+    rate(group_fields.as_ref(), &stats.upgrade().fields, which)
 }
 
 #[cfg(test)]

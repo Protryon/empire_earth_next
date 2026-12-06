@@ -283,7 +283,7 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
         EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH => {
             // SAFETY: the caller holds the world; `a` is a live complex unit
             let t = unsafe { crate::world::WorldRead::begin() };
-            let active = unsafe { crate::world::UnitView::of(&t, a) }.map_or(0, |u| u.active_goal_handle());
+            let active = crate::units::rec::unit_view(&t, a).map_or(0, |u| u.active_goal_handle());
             if active != 0 {
                 goal_set_path_attempts(active, 0);
                 // SAFETY: the unit's live active goal

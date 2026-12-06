@@ -107,15 +107,24 @@ impl EeUnitsGoalQueue {
         if std::ptr::eq(q, other) {
             return;
         }
-        // SAFETY (each access): two live queues
-        unsafe { (*q).unit = (*other).unit };
+        // SAFETY: two live queues
+        let unit = unsafe {
+            let unit = (*other).unit;
+            (*q).unit = unit;
+            unit
+        };
         Self::clear(q, w);
-        let n = unsafe { (*other).goals.len() };
-        unsafe { (*q).goals = vec![0; n] };
+        // SAFETY: two live queues
+        let n = unsafe {
+            let n = (*other).goals.len();
+            (*q).goals = vec![0; n];
+            n
+        };
         for i in (0..n).rev() {
-            let copy = w.clone_goal(unsafe { (&(*other).goals)[i] });
+            let src = unsafe { (&(*other).goals)[i] };
+            let copy = w.clone_goal(src);
             unsafe { (&mut (*q).goals)[i] = copy };
-            w.set_owner(copy, unsafe { (*q).unit });
+            w.set_owner(copy, unit);
         }
         unsafe { (*q).timer = (*other).timer };
     }
@@ -212,12 +221,10 @@ impl EeUnitsGoalQueue {
 
 /// A unit's goal queues in index order (its `mGoalQueues`' queue pointers; none for another unit).
 pub fn unit_queues(unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
-    // SAFETY: the callers hold the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: a live unit handle
-    unsafe { crate::world::UnitView::of(&t, unit) }
-        .map(|u| u.goal_queues().into_iter().map(|q| q as usize as *mut EeUnitsGoalQueue).collect())
-        .unwrap_or_default()
+    crate::units::rec::with_unit(unit, |u| {
+        u.goal_queues().iter().map(|&q| std::ptr::with_exposed_provenance_mut(q)).collect()
+    })
+    .unwrap_or_default()
 }
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
@@ -542,18 +549,16 @@ pub fn ee_units_goal_queues_tick(unit: u64) {
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
 // DropUnsuitedGoals over its queues and its mGoalState and mActiveGoal)
 
-/// A pointer member of the complex unit `unit` at `offset` set to `value`.
-fn set_unit_pointer(unit: u64, offset: u64, value: u64) {
-    // SAFETY: a live complex unit's pointer member (the layout's offset); no reference to it is held
-    unsafe { *((unit as usize + offset as usize) as *mut usize) = value as usize };
-}
-
 fn set_goal_state(unit: u64, goal: u64) {
-    set_unit_pointer(unit, crate::world::layout::layout().complex_goal_state, goal);
+    crate::units::rec::with_unit_mut(unit, |u| {
+        u.complex.mGoalState = goal as usize as *mut _;
+    });
 }
 
 fn set_active_goal(unit: u64, goal: u64) {
-    set_unit_pointer(unit, crate::world::layout::layout().complex_active_goal, goal);
+    crate::units::rec::with_unit_mut(unit, |u| {
+        u.complex.mActiveGoal = goal as usize as *mut _;
+    });
 }
 
 /// Whether a goal is an automatic waypoint (a location goal with `mIsAutoWaypoint`).
@@ -596,7 +601,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
             let front = unsafe { (&(*q).goals)[0] };
             // SAFETY: the world held by the caller
             let t = unsafe { crate::world::WorldRead::begin() };
-            let action = unsafe { crate::world::UnitView::of(&t, unit) }.map_or(0, |u| u.command_type());
+            let action = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
             goal_obj::goal_set_action(front, action);
             goal_obj::goal_set_path_attempts(front, 0);
             unsafe {
@@ -622,13 +627,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
     }
     unsafe { (*q).insert_owned(0, goal, w) };
     // SetIsFiringHigh(false)
-    // SAFETY: as above
-    let t = unsafe { crate::world::WorldRead::begin() };
-    if let Some(u) = unsafe { crate::world::UnitView::of(&t, unit) } {
-        let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-        // SAFETY: the live unit's record
-        unsafe { (*cx).mIsFiringHigh = false };
-    }
+    crate::units::rec::with_unit_mut(unit, |u| u.complex.mIsFiringHigh = false);
     if index != 0 {
         return;
     }
@@ -711,9 +710,7 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 /// the main queue and the next goal starts when it suits the unit (every next one with `start_all`, else the first
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
-    // SAFETY: the caller holds the world
-    let t = unsafe { crate::world::WorldRead::begin() };
-    let current = unsafe { crate::world::UnitView::of(&t, unit) }.map_or(0, |u| u.goal_handle());
+    let current = crate::units::rec::with_unit(unit, |u| u.complex.mGoalState as u64).unwrap_or(0);
     if is_auto_waypoint(current) {
         let queues = unit_queues(unit);
         if let Some(q) = queues.first().copied() {

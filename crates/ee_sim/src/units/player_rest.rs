@@ -830,7 +830,6 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
 pub mod game {
     use super::*;
     use crate::units::patrol_group::{game_dereference, group_is_town_patrol, group_points, reference};
-    use crate::world::layout::layout;
     use crate::world::{PlayerView, UnitView, WorldRead};
     use std::ffi::c_void;
 
@@ -839,7 +838,7 @@ pub mod game {
     fn unit<R>(u: u64, f: impl Fn(&UnitView) -> R, none: R) -> R {
         // SAFETY: the C++ passes a live unit and holds the world for the call
         let t = unsafe { WorldRead::begin() };
-        unsafe { UnitView::of(&t, u) }.map_or(none, |v| f(&v))
+        crate::units::rec::unit_view(&t, u).map_or(none, |v| f(&v))
     }
 
     impl RestHost for Game {
@@ -871,7 +870,7 @@ pub mod game {
             unit(u, |v| (v.tile_xy().0 as i32, v.tile_xy().1 as i32), (0, 0))
         }
         fn influence(&mut self, u: u64) -> i32 {
-            unit(u, |v| v.class().map_or(0, |c| crate::world_field!(c.fields(), mInfluence)), 0)
+            unit(u, |v| v.class().map_or(0, |c| c.unit_class().fields.mInfluence), 0)
         }
         fn pg_reference(&mut self, group: u64) {
             reference(group)
@@ -905,8 +904,7 @@ pub mod game {
         }
         fn herd_units(&mut self, herd: u64) -> Vec<u64> {
             // SAFETY: the player's live herd and its lists
-            let f =
-                unsafe { &*((herd as usize + layout().herd_fields as usize) as *const crate::cp::herd::EeHerdFields) };
+            let f = unsafe { &*crate::astar::objects::herd_fields_ptr(herd) };
             let handles = unsafe { &(*f.mLists).units };
             handles.iter().map(|&id| crate::units::goal_spec::resolve(id)).collect()
         }
@@ -926,16 +924,24 @@ pub mod game {
             }
             ids.iter()
                 .filter_map(|&id| tree.node(id as i64))
-                .filter(|n| crate::world_field!(n.fields(), mIsUnitMediaLoaded))
-                .filter_map(|n| n.data().map(|d| crate::world_field!(d, mUnitClass)))
+                .filter(|n| {
+                    // SAFETY: live tech node fields while `WorldRead` token lives
+                    unsafe {
+                        crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*n.fields().ptr()).mIsUnitMediaLoaded))
+                            != 0
+                    }
+                })
+                // SAFETY: live tech node data while `WorldRead` token lives
+                .filter_map(|n| n.data().map(|d| unsafe { (*d.ptr()).mUnitClass }))
                 .collect()
         }
         fn epoch_range(&mut self, p: u64) -> (i32, i32) {
             // SAFETY: as above
             let t = unsafe { WorldRead::begin() };
             unsafe { PlayerView::of(&t, p) }.and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
-                let f = tree.fields();
-                (crate::world_field!(f, mStartEpoch), crate::world_field!(f, mEndEpoch))
+                let f = tree.fields().ptr();
+                // SAFETY: live tech tree fields while `WorldRead` token lives
+                unsafe { ((*f).mStartEpoch, (*f).mEndEpoch) }
             })
         }
         fn reset_tech_tree(&mut self, p: u64) {
@@ -983,9 +989,9 @@ pub mod game {
     pub fn ee_units_dead_unit_statistic(unit: u64) -> i32 {
         // SAFETY: the C++ passes a live unit and holds the world for the call
         let t = unsafe { WorldRead::begin() };
-        let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return 0 };
+        let Some(u) = crate::units::rec::unit_view(&t, unit) else { return 0 };
         let Some(c) = u.class() else { return 0 };
-        let velocity: f32 = u.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mMaxVelocity));
+        let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
         dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
     }
 

@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
-use crate::world_field;
 use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
@@ -98,7 +97,7 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the manager's bodies run inside the C++ caller's hold of the world; the handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    let u = || unsafe { UnitView::of(&t, a) };
+    let u = || crate::units::rec::unit_view(&t, a);
     // SAFETY: as above
     let pl = || unsafe { PlayerView::of(&t, a) };
     let w = || WorldView::global(&t);
@@ -120,8 +119,8 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_DM_CLASS_FLAG => {
-            let k = u()?.class()?;
-            i64::from(if b == 0 { world_field!(k.fields(), mIsFlare) } else { world_field!(k.fields(), mIsBoobyTrap) })
+            let k = &u()?.class()?.unit_class().fields;
+            i64::from(if b == 0 { k.mIsFlare } else { k.mIsBoobyTrap })
         }
         EE_UNITS_DM_CATEGORY => u()?.class()?.category() as i64,
         EE_UNITS_DM_FAMILY => u()?.class()?.family() as i64,
@@ -131,7 +130,7 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         EE_UNITS_DM_UNIT_COMPLEX => u()?.complex_unit_handle() as i64,
         EE_UNITS_DM_PREVIOUS_PART => u()?.previous_part_handle() as i64,
         EE_UNITS_DM_NEXT_PART => u()?.next_part_handle() as i64,
-        EE_UNITS_DM_HAS_SCALE => i64::from(world_field!(u()?.class()?.fields(), mScale) != 0.0),
+        EE_UNITS_DM_HAS_SCALE => i64::from(u()?.class()?.unit_class().fields.mScale != 0.0),
         EE_UNITS_DM_UNIT_TILE_SIZE => u()?.class()?.tile_size(),
         EE_UNITS_DM_UNIT_TILE_XY => {
             let (x, y) = u()?.tile_xy();
@@ -162,7 +161,7 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     // SAFETY: the active group's bodies run inside the C++ caller's hold of the world; the handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    let u = || unsafe { UnitView::of(&t, a) };
+    let u = || crate::units::rec::unit_view(&t, a);
     Some(match op {
         // units round 15 (fork D): the squadron goals' bodies (a the unit, b the goal)
         EE_UNITS_AG_QUEUE_SQUADRON | EE_UNITS_AG_SET_SQUADRON => {
@@ -240,7 +239,7 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
         }
         EE_UNITS_GROUP_OP_SET_FLIGHT_TIME => {
             // SAFETY: the live unit
-            let u = unsafe { UnitView::of(&t, a) }?;
+            let u = crate::units::rec::unit_view(&t, a)?;
             let cx = crate::units::uc_view::complex_mut(&u);
             // SAFETY: the unit's member
             unsafe { (*cx).mFlightTime = c as i32 };

@@ -245,7 +245,7 @@ mod reads {
         // SAFETY: a body runs inside the C++ call that holds the world; a registered unit is live
         let t = unsafe { WorldRead::begin() };
         // SAFETY: as above
-        let u = unsafe { UnitView::of(&t, object) }?;
+        let u = crate::units::rec::unit_view(&t, object)?;
         Some(f(&u))
     }
 
@@ -266,12 +266,8 @@ mod reads {
     pub(super) fn class(id: u32) -> (i64, i64, bool, bool) {
         unit(id, |u| {
             u.class().map_or((-1, -1, false, false), |c| {
-                (
-                    c.category() as i64,
-                    c.unit_type() as i64,
-                    crate::world_field!(c.fields(), mCanAttackGround),
-                    crate::world_field!(c.fields(), mHasSpecialAttack),
-                )
+                let f = &c.unit_class().fields;
+                (c.category() as i64, c.unit_type() as i64, f.mCanAttackGround, f.mHasSpecialAttack)
             })
         })
         .unwrap_or((-1, -1, false, false))
@@ -279,7 +275,7 @@ mod reads {
 
     /// `mStats->GetMaxVelocity()`
     pub(super) fn max_velocity(id: u32) -> f32 {
-        unit(id, |u| u.stats().map_or(0.0, |s| crate::world_field!(s.fields(), mMaxVelocity))).unwrap_or(0.0)
+        unit(id, |u| u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity)).unwrap_or(0.0)
     }
 
     /// `mGoalState`'s `mKind` (0: none)
@@ -303,7 +299,7 @@ mod reads {
             // SAFETY: as above; a route's points are live units
             let t = unsafe { WorldRead::begin() };
             // SAFETY: as above
-            unsafe { UnitView::of(&t, p) }.map_or(crate::units::host::EE_UNIT_ID_NONE, |u| u.id())
+            crate::units::rec::unit_view(&t, p).map_or(crate::units::host::EE_UNIT_ID_NONE, |u| u.id())
         });
         [points.len() as u32 + 1, first]
     }

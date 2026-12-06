@@ -19,10 +19,8 @@ use crate::units::goal_more::{
 };
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
-use crate::units::uc_view::stats_links;
 use crate::world::unit::with_units;
-use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
-use crate::world_field;
+use crate::world::view::{ClassView, PlayerView, WorldRead, WorldView};
 use std::cell::Cell;
 use std::os::raw::c_void;
 
@@ -91,14 +89,14 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
     // the live objects the C++ dereferenced as such
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    let u = || unsafe { UnitView::of(&t, a) };
+    let u = || crate::units::rec::unit_view(&t, a);
     // SAFETY: as above
-    let o = || unsafe { UnitView::of(&t, b) };
+    let o = || crate::units::rec::unit_view(&t, b);
     let p = |h: u64| h as usize as *mut c_void;
     let i0 = io.i[0];
     Some(match op {
         EE_UNITS_GOAL_HOST_X_UNIT_PLAYER_ID => i64::from(u()?.player()?.id()),
-        EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => i64::from(world_field!(u()?.class()?.fields(), mDomains)),
+        EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => i64::from(u()?.class()?.domains()),
         EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_GOAL_HOST_X_CLASS_TABLE => {
             ClassView::by_index(&t, i0 as i32 as usize).map_or(0, |k| k.handle() as i64)
@@ -114,15 +112,10 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             let w = WorldView::global(&t)?;
             w.player(w.current_player_index() as usize).map_or(0, |q| q.handle() as i64)
         }
-        EE_UNITS_GOAL_HOST_X_CREATION_SOUND => {
-            world_field!(stats_links(&u()?.stats()?), mCreationSound) as usize as i64
-        }
+        EE_UNITS_GOAL_HOST_X_CREATION_SOUND => u()?.stats()?.links().mCreationSound as usize as i64,
         EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
         EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
-        EE_UNITS_GOAL_HOST_X_GATHER_TIME => {
-            let times: [i32; 7] = world_field!(u()?.stats()?.fields(), mGatherTimes);
-            *times.get(i0 as usize)? as i64
-        }
+        EE_UNITS_GOAL_HOST_X_GATHER_TIME => *u()?.stats()?.upgrade().fields.mGatherTimes.get(i0 as usize)? as i64,
         EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => with_units(|units| {
             units.get_by_handle_mut(a).map(|u| {
                 u.complex.mWorkTimer = i0 as i32;
@@ -258,7 +251,7 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     // SAFETY: the gathering runs inside the C++ caller's hold of the world; the handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    let u = || unsafe { UnitView::of(&t, a) };
+    let u = || crate::units::rec::unit_view(&t, a);
     Some(match op {
         EE_UNITS_GT_RESOURCE_AMOUNT => u()?.resource_amount(),
         EE_UNITS_GT_RESOURCE_TYPE => u()?.resource_type() as i64,
@@ -272,7 +265,7 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         EE_UNITS_GT_TILE_Y => u()?.tile_xy().1,
         EE_UNITS_GT_LINE_OF_SIGHT => {
             let u = u()?;
-            let sight: f32 = world_field!(u.stats()?.fields(), mLineOfSight);
+            let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
             i64::from((sight + u.sight()).to_bits())
         }
         EE_UNITS_GT_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
