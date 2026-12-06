@@ -458,7 +458,12 @@ fn media_text_extent(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize,
 #[cfg(not(test))]
 fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: &mut [f32]) -> isize {
     let form = crate::direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-    crate::direct::radio(crate::direct::control(form, a as core::ffi::c_ulong)) as isize
+    let ctl = crate::direct::control(form, a as core::ffi::c_ulong);
+    if crate::direct::is_radio(ctl) {
+        ctl as isize
+    } else {
+        0
+    }
 }
 
 macro_rules! hosts {
@@ -903,10 +908,12 @@ pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
     let control = unsafe { crate::lle_make::make_control(m) } as isize;
     let button = |call: B, i: isize, r: &crate::rect::UiRect| {
         let mut buf = [r.bottom, r.left, r.right, r.top];
-        let o = crate::direct::find(crate::direct::Kind::Button, control as *const c_void);
-        if !o.is_null() {
+        if let Some(o) = crate::direct::get_ref::<crate::buttonobj::EeUiButton>(
+            crate::direct::Kind::Button,
+            control as *const c_void,
+        ) {
             // SAFETY: a live button; buf four floats
-            unsafe { crate::buttonobj::ee_ui_button_call(o as *const _, call, i, 0, buf.as_mut_ptr()) };
+            unsafe { crate::buttonobj::ee_ui_button_call(&o, call, i, 0, buf.as_mut_ptr()) };
         }
     };
     if m.kind == K::ScalableButton {

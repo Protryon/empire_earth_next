@@ -1038,11 +1038,10 @@ fn dlg_color(first: u32) -> [f32; 4] {
     [f(first), f(first + 1), f(first + 2), 0.0]
 }
 fn edit_color(edit: usize, call: ee_ui::editobj::EeUiEditCall, first: u32) {
-    let o = direct::find(direct::Kind::Edit, ui(edit)) as *const ee_ui::editobj::EeUiEdit;
-    if !o.is_null() {
+    if let Some(o) = direct::get_ref::<ee_ui::editobj::EeUiEdit>(direct::Kind::Edit, ui(edit)) {
         let mut f = dlg_color(first);
         // SAFETY: a live edit box; four floats
-        unsafe { ee_ui::editobj::ee_ui_edit_call(o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
+        unsafe { ee_ui::editobj::ee_ui_edit_call(&o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
     }
 }
 pub(crate) fn dlg_edit_selected_color(edit: usize) {

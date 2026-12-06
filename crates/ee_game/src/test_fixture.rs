@@ -1198,9 +1198,11 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             0
         }
         O::EditSetNumber => {
-            let e = ee_ui::direct::find(ee_ui::direct::Kind::Edit, p as *mut c_void) as *const ee_ui::editobj::EeUiEdit;
-            // SAFETY: p is a live UIEditBox*
-            unsafe { ee_ui::editobj::ee_ui_edit_set_number(e, a[0] as c_ulong) };
+            if let Some(e) =
+                ee_ui::direct::get_ref::<ee_ui::editobj::EeUiEdit>(ee_ui::direct::Kind::Edit, p as *mut c_void)
+            {
+                ee_ui::editobj::ee_ui_edit_set_number(&e, a[0] as c_ulong);
+            }
             0
         }
         O::EdgeScrollEdges => {

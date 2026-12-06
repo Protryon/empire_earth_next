@@ -145,7 +145,7 @@ pub(crate) struct RustCommandUnits {
 #[repr(C)]
 pub(crate) struct RustUpgradeHead {
     pub head: RustControlHead,
-    pub rust: *mut EeUiButton,
+    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub upgrade: EeScreensUpgradeFields,
 }
 
@@ -222,7 +222,7 @@ pub(crate) struct RustSelectUnits {
 #[repr(C)]
 pub(crate) struct RustStatusButton {
     pub head: RustControlHead,
-    pub rust: *mut EeUiButton,
+    pub rust: Option<ee_ui::buttonobj::ButtonRef>,
     pub fields: EeScreensStatusButtonFields,
     pub objects: EeScreensStatusButtonObjects,
 }
@@ -406,8 +406,10 @@ unsafe fn init_upgrade_in_place<T>(
             1,
         );
         (*base).head.fields.mRustFree = Some(free_box::<T>);
-        (*base).rust =
-            ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        ptr::write(
+            addr_of_mut!((*base).rust),
+            Some(ee_ui_button_new(ctl, Some(ee_ui_button_host), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())),
+        );
         (*base).upgrade = EeScreensUpgradeFields {
             mAttribute: 0,
             mCostLabel: ptr::null_mut(),
@@ -789,12 +791,15 @@ pub(crate) fn ct_new_status_button(manager: usize, table: usize) -> usize {
             1,
         );
         (*ctl).head.fields.mRustFree = Some(free_box::<RustStatusButton>);
-        (*ctl).rust = ee_ui_button_new(
-            ctl as *mut c_void,
-            Some(ee_ui_button_host),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+        ptr::write(
+            addr_of_mut!((*ctl).rust),
+            Some(ee_ui_button_new(
+                ctl as *mut c_void,
+                Some(ee_ui_button_host),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )),
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::StatusButton;
         ee_screens_status_button_fields(ctl as *mut c_void, addr_of_mut!((*ctl).fields));
@@ -950,8 +955,12 @@ pub(crate) unsafe fn make_shell(
     unsafe {
         match base {
             SH_BUTTON => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
-                init_head::<RustShellPtr<EeUiButton>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -962,23 +971,27 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(
+                (*ctl).rust = Some(ee_ui_button_new(
                     ctl.cast(),
                     Some(ee_ui_button_host),
                     m.normal as *mut c_void,
                     m.focused as *mut c_void,
                     m.pressed as *mut c_void,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Button;
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_RADIO => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
                 let rad_off = manager_bitmap(form, 17);
                 let rad_down = manager_bitmap(form, 18);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_c);
-                init_head::<RustShellPtr<EeUiButton>>(
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -989,7 +1002,7 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), rad_off, ptr::null_mut(), rad_down);
+                let btn = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), rad_off, ptr::null_mut(), rad_down);
                 (*ctl).head.fields.mControlKind = EeUiControlKind::RadioButton;
                 let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
                 let mut f = [
@@ -999,22 +1012,27 @@ pub(crate) unsafe fn make_shell(
                     if m.flag_c { 1.0 } else { 0.0 },
                 ];
                 ee_ui_button_call(
-                    (*ctl).rust,
+                    &btn,
                     EeUiButtonCall::RadioInit,
                     &text as *const CppUWideString as isize,
                     m.font,
                     f.as_mut_ptr(),
                 );
+                (*ctl).rust = Some(btn);
                 ee_uwstring_delete(text.rec);
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_CHECK => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiButton>>()));
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiButton> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
                 let chk_off = manager_bitmap(form, 11);
                 let chk_down = manager_bitmap(form, 12);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_a);
-                init_head::<RustShellPtr<EeUiButton>>(
+                init_head::<RustShellObj<EeUiButton>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeButton,
@@ -1025,17 +1043,18 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     1,
                 );
-                (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), chk_off, ptr::null_mut(), chk_down);
+                let btn = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), chk_off, ptr::null_mut(), chk_down);
                 (*ctl).head.fields.mControlKind = EeUiControlKind::CheckBox;
                 let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
                 let mut f = [rect.height(), if m.flag_a { 1.0 } else { 0.0 }, 0.0, 0.0];
                 ee_ui_button_call(
-                    (*ctl).rust,
+                    &btn,
                     EeUiButtonCall::CheckInit,
                     &text as *const CppUWideString as isize,
                     m.font,
                     f.as_mut_ptr(),
                 );
+                (*ctl).rust = Some(btn);
                 ee_uwstring_delete(text.rec);
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
@@ -1088,8 +1107,12 @@ pub(crate) unsafe fn make_shell(
                 ctl.cast()
             }
             SH_EDIT => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiEdit>>()));
-                init_head::<RustShellPtr<EeUiEdit>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiEdit> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiEdit>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeEditBox,
@@ -1100,14 +1123,14 @@ pub(crate) unsafe fn make_shell(
                     m.border,
                     0,
                 );
-                (*ctl).rust = ee_ui_edit_new(
+                (*ctl).rust = Some(ee_ui_edit_new(
                     ctl.cast(),
                     Some(ee_ui_edit_host),
                     font,
                     m.max_chars as c_ulong,
                     ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
                     m.border,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()

@@ -382,18 +382,24 @@ macro_rules! sub_call {
     };
 }
 
-sub_call!(
-    /// One of `UIButton`'s (or a subclass's) methods; `None` when `control` is not a button.
-    button_call, Kind::Button, EeUiButton, EeUiButtonCall, ee_ui_button_call
-);
+/// One of `UIButton`'s (or a subclass's) methods; `None` when `control` is not a button.
+pub fn button_call(control: Cpp, call: EeUiButtonCall, a: isize, b: isize) -> Option<isize> {
+    let o = get_ref::<EeUiButton>(Kind::Button, control)?;
+    let mut f = buf();
+    // SAFETY: a live button
+    Some(unsafe { ee_ui_button_call(&o, call, a, b, f.as_mut_ptr()) })
+}
 sub_call!(
     /// One of `UIComboBox`'s methods; `None` when `control` is not a combo box.
     combo_call, Kind::Combo, EeUiCombo, EeUiComboCall, ee_ui_combo_call
 );
-sub_call!(
-    /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
-    label_call, Kind::Label, EeUiLabel, EeUiLabelCall, ee_ui_label_call
-);
+/// One of `UITextLabel`'s methods; `None` when `control` is not a label.
+pub fn label_call(control: Cpp, call: EeUiLabelCall, a: isize, b: isize) -> Option<isize> {
+    let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
+    let mut f = buf();
+    // SAFETY: a live label
+    Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
+}
 /// One of `UISlider`'s methods; `None` when `control` is not a slider.
 pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
     let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
@@ -403,12 +409,9 @@ pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Op
 
 /// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
 pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = find(Kind::Button, control) as *const EeUiButton;
-    if o.is_null() {
-        return None;
-    }
+    let o = get_ref::<EeUiButton>(Kind::Button, control)?;
     // SAFETY: a live button
-    Some(unsafe { ee_ui_button_call(o, call, a, b, f.as_mut_ptr()) })
+    Some(unsafe { ee_ui_button_call(&o, call, a, b, f.as_mut_ptr()) })
 }
 
 /// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
@@ -432,12 +435,9 @@ pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
 
 /// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
 pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = find(Kind::Label, control) as *const EeUiLabel;
-    if o.is_null() {
-        return None;
-    }
+    let o = get_ref::<EeUiLabel>(Kind::Label, control)?;
     // SAFETY: a live label
-    Some(unsafe { ee_ui_label_call(o, call, a, b, f.as_mut_ptr()) })
+    Some(unsafe { ee_ui_label_call(&o, call, a, b, f.as_mut_ptr()) })
 }
 
 /// One of `UIStatusBar`'s methods with the float buffer `f`; `None` when `control` is not a status bar.
@@ -448,13 +448,10 @@ pub fn status_call(control: Cpp, call: EeUiStatusBarCall, a: isize, b: isize, f:
 
 /// One of `UIEditBox`'s methods; `None` when `control` is not an edit box.
 pub fn edit_call(control: Cpp, call: EeUiEditCall, a: isize, b: isize) -> Option<isize> {
-    let o = find(Kind::Edit, control) as *const EeUiEdit;
-    if o.is_null() {
-        return None;
-    }
+    let o = get_ref::<EeUiEdit>(Kind::Edit, control)?;
     let mut f = buf();
     // SAFETY: a live edit box
-    Some(unsafe { ee_ui_edit_call(o, call, a, b, 0, 0, f.as_mut_ptr()) })
+    Some(unsafe { ee_ui_edit_call(&o, call, a, b, 0, 0, f.as_mut_ptr()) })
 }
 
 /// One of `UIEntityGroup`'s methods on the group `group`.
@@ -570,19 +567,14 @@ fn peek(kind: Kind, cpp: *const c_void) -> *mut c_void {
     registry().by_cpp.get(&(cpp as usize, kind)).map_or(core::ptr::null_mut(), |&o| o as *mut c_void)
 }
 
-/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else NULL.
-pub fn radio(control: Cpp) -> *const EeUiButton {
-    let o = peek(Kind::Button, control) as *const EeUiButton;
-    if crate::buttonobj::is_radio(o) {
-        o
-    } else {
-        core::ptr::null()
-    }
+/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else `None`.
+pub fn radio(control: Cpp) -> Option<crate::buttonobj::ButtonRef> {
+    peek_ref::<EeUiButton>(Kind::Button, control).filter(|b| b.is_radio())
 }
 
 /// `dynamic_cast<UIRadioButton*>(control) != NULL`.
 pub fn is_radio(control: Cpp) -> bool {
-    !radio(control).is_null()
+    radio(control).is_some()
 }
 
 /// `dynamic_cast<UIBitmap*>(control) != NULL`: the control type only `UIBitmap`'s constructor gives.

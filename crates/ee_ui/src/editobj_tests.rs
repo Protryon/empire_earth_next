@@ -93,7 +93,10 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
         cc = ATTRS[(cc - 0xa000) as usize].as_ptr() as isize;
     }
     // SAFETY: the target is the live edit box; the texts are NUL-terminated
-    let r = unsafe { ee_ui_edit_call(target as *const EeUiEdit, c, a, b, cc, dd, f) };
+    let r = unsafe {
+        let e = &*(target as *const Option<EditRef>);
+        e.as_ref().map_or(0, |e| ee_ui_edit_call(e, c, a, b, cc, dd, f))
+    };
     match c {
         EeUiEditCall::CaretFromMouse => {
             // SAFETY: `f` is four live floats
@@ -121,7 +124,8 @@ fn clipboard(_: &Replay, op: Op, _: isize, r: isize) -> isize {
 fn replay(golden: &str) -> usize {
     let r = Replay::new(golden, dispatch).with_pure_hook(clipboard);
     REPLAY.with(|p| p.set(&r as *const Replay as usize));
-    let mut obj: *mut EeUiEdit = core::ptr::null_mut();
+    let slot: *mut Option<EditRef> = Box::into_raw(Box::new(None));
+    r.target.set(slot as *const c_void);
     r.run(|r, w| match w[0] {
         "new" => {
             let (o, h) = r.host();
@@ -129,17 +133,19 @@ fn replay(golden: &str) -> usize {
             let max: c_ulong = w[2].parse().unwrap();
             let flags: u32 = w[3].parse().unwrap();
             let border: c_ulong = w[4].parse().unwrap();
-            obj = EDITS.insert(EeUiEdit::new(Host::new(o, h), font, max, flags, border));
-            r.target.set(obj as *const c_void);
+            unsafe { *slot = Some(std::sync::Arc::new(EeUiEdit::new(Host::new(o, h), font, max, flags, border))) };
             true
         }
         "free" => {
-            ee_ui_edit_free(obj);
-            obj = core::ptr::null_mut();
+            if let Some(e) = unsafe { (*slot).take() } {
+                ee_ui_edit_free(&e);
+            }
             true
         }
         _ => false,
     });
+    // SAFETY: made above
+    drop(unsafe { Box::from_raw(slot) });
     REPLAY.with(|p| p.set(0));
     r.checked.get()
 }

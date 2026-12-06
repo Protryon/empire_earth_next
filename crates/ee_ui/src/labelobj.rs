@@ -21,7 +21,7 @@ use core::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::sync::OnceLock;
 
 use crate::draw::{label_line, label_line_range, label_one_line_location};
-use crate::handles::{HandleTable, SyncCell};
+use crate::handles::SyncCell;
 use crate::label_fit::{self, LabelHost, SCROLL_BAR_WIDTH};
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
@@ -178,7 +178,8 @@ pub struct EeUiLabel {
     scroll: OnceLock<Scroll>,
 }
 
-static LABELS: HandleTable<EeUiLabel> = HandleTable::new();
+/// Typed shared reference to a [`EeUiLabel`].
+pub type LabelRef = std::sync::Arc<EeUiLabel>;
 
 /// NUL-terminated bytes.
 fn terminated(bytes: &[u8]) -> Vec<u8> {
@@ -937,60 +938,46 @@ impl ScrollHost for Scrolling<'_> {
 ///
 /// # Safety
 /// `f` points at four live floats.
-pub unsafe extern "C" fn ee_ui_label_new(
+pub unsafe fn ee_ui_label_new(
     label: *mut c_void,
     host: EeUiHostFn,
     f: *const f32,
     font: *mut c_void,
     label_type: c_ulong,
     border: c_ulong,
-) -> *mut EeUiLabel {
+) -> LabelRef {
     // SAFETY: the contract
     let r = crate::obj::buf_rect(&unsafe { read_buf(f) });
-    crate::direct::made(
+    crate::direct::made_ref(
         crate::direct::Kind::Label,
         label,
-        LABELS.insert(EeUiLabel::new(Host::new(label, host), r, font as isize, label_type, border)),
+        std::sync::Arc::new(EeUiLabel::new(Host::new(label, host), r, font as isize, label_type, border)),
     )
 }
 
-/// The destructor: deletes the lines, the scroll bar, the texts (and a scrolling label's polls) and frees the
+/// The destructor: deletes the lines, the scroll bar, the texts (and a scrolling label's polls) and unregisters the
 /// object.
-pub fn ee_ui_label_free(label: *mut EeUiLabel) {
-    if label.is_null() {
-        return;
-    }
-    if let Some(l) = LABELS.get(label) {
-        l.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Label, label as *const core::ffi::c_void);
-    LABELS.remove(label);
+pub fn ee_ui_label_free(label: &EeUiLabel) {
+    label.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Label, label.host.obj_ptr());
 }
 
 /// One of UITextLabel's or UITLScrolling's methods ([`EeUiLabelCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats; a text argument is NUL-terminated bytes.
-pub unsafe extern "C" fn ee_ui_label_call(
-    label: *const EeUiLabel,
-    call: EeUiLabelCall,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
+pub unsafe fn ee_ui_label_call(label: &EeUiLabel, call: EeUiLabelCall, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
-    LABELS.get(label).map_or(0, |l| unsafe { l.call(call, a, b, f) })
+    unsafe { label.call(call, a, b, f) }
 }
 
 /// `SetText(value)`: `_itoa(value, 10)`'s decimal (of the value as an `int`), replacing the text.
-pub fn ee_ui_label_set_number(label: *const EeUiLabel, value: c_long) {
+pub fn ee_ui_label_set_number(label: &EeUiLabel, value: c_long) {
     #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
     let mut t = format!("{}", value as i32).into_bytes();
     t.push(0);
-    if let Some(l) = LABELS.get(label) {
-        // SAFETY: NUL-terminated bytes
-        unsafe { l.call(EeUiLabelCall::SetText, t.as_ptr() as isize, 1, core::ptr::null_mut()) };
-    }
+    // SAFETY: NUL-terminated bytes
+    unsafe { label.call(EeUiLabelCall::SetText, t.as_ptr() as isize, 1, core::ptr::null_mut()) };
 }
 
 #[cfg(test)]

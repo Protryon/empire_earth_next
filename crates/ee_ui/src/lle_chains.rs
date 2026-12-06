@@ -666,16 +666,15 @@ pub(crate) unsafe fn control_ime_result(c: usize, text: usize) {
 /// # Safety
 /// `text` is a live `UWideString`, `attributes` a live `UString`.
 pub(crate) unsafe fn control_ime_change(c: usize, text: usize, attributes: usize, cursor: u32) -> core::ffi::c_long {
-    let e = direct::find(Kind::Edit, c as Cpp) as *const crate::editobj::EeUiEdit;
-    if e.is_null() {
+    let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, c as Cpp) else {
         return 9;
-    }
+    };
     // SAFETY: the contract; a live edit box
     unsafe {
         let (t, a) = (cpp_string_text(text), cpp_ustring_text(attributes));
         let mut f = [0.0f32; 4];
         crate::editobj::ee_ui_edit_call(
-            e,
+            &e,
             crate::editobj::EeUiEditCall::ImeChange,
             t,
             cursor as c_ulong as isize,
@@ -1084,10 +1083,14 @@ macro_rules! sub {
         }
     };
 }
-sub!(
-    /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
-    button, Kind::Button, crate::buttonobj::EeUiButton, crate::buttonobj::EeUiButtonCall, crate::buttonobj::ee_ui_button_call
-);
+/// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
+fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
+        return 0;
+    };
+    // SAFETY: a live button
+    unsafe { crate::buttonobj::ee_ui_button_call(&o, call, a, b, v.as_mut_ptr()) }
+}
 sub!(
     /// One of `UIListBox`'s methods with the floats `v`.
     list, Kind::List, crate::listobj::EeUiList, crate::listobj::EeUiListCall, crate::listobj::ee_ui_list_call
@@ -1100,10 +1103,14 @@ fn status(c: Cpp, call: crate::statusobj::EeUiStatusBarCall, a: isize, b: isize,
     // SAFETY: a live status bar
     unsafe { crate::statusobj::ee_ui_status_bar_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-sub!(
-    /// One of `UITextLabel`'s methods with the floats `v`.
-    label, Kind::Label, crate::labelobj::EeUiLabel, crate::labelobj::EeUiLabelCall, crate::labelobj::ee_ui_label_call
-);
+/// One of `UITextLabel`'s methods with the floats `v`.
+fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
+    let Some(o) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, c) else {
+        return 0;
+    };
+    // SAFETY: a live label
+    unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
+}
 sub!(
     /// One of `UIComboBox`'s methods with the floats `v`.
     combo, Kind::Combo, crate::comboobj::EeUiCombo, crate::comboobj::EeUiComboCall, crate::comboobj::ee_ui_combo_call
@@ -1149,16 +1156,14 @@ setters! {
     tbl_set_combo_list_always_dirty => |a, c, d, f| combo(p(a), Cb::SetListBoxAlwaysDirty, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetText((unsigned long)c)` (an edit box: its decimal).
     tbl_set_edit_number => |a, c, d, f| {
-        let e = obj::<crate::editobj::EeUiEdit>(Kind::Edit, p(a));
-        if !e.is_null() {
-            crate::editobj::ee_ui_edit_set_number(e, c as c_ulong);
+        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
+            crate::editobj::ee_ui_edit_set_number(&e, c as c_ulong);
         }
     };
     /// `SetSelectedBgColor(GEColor(f))` (an edit box).
     tbl_set_edit_selected_bg => |a, c, d, f| {
-        let e = obj::<crate::editobj::EeUiEdit>(Kind::Edit, p(a));
-        if !e.is_null() {
-            crate::editobj::ee_ui_edit_call(e, crate::editobj::EeUiEditCall::SetSelectedBgColor, 0, 0, 0, 0, rgb(f).as_mut_ptr());
+        if let Some(e) = direct::get_ref::<crate::editobj::EeUiEdit>(Kind::Edit, p(a)) {
+            crate::editobj::ee_ui_edit_call(&e, crate::editobj::EeUiEditCall::SetSelectedBgColor, 0, 0, 0, 0, rgb(f).as_mut_ptr());
         }
     };
     /// `SetFocusedRectColor(GEColor(f))` (a list box).
@@ -1193,9 +1198,8 @@ setters! {
     tbl_set_status_focused_color => |a, c, d, f| status(p(a), St::SetFocusedTextColor, 0, 0, rgb(f));
     /// `SetText((long)c)` (a label: its decimal).
     tbl_set_label_number => |a, c, d, f| {
-        let l = obj::<crate::labelobj::EeUiLabel>(Kind::Label, p(a));
-        if !l.is_null() {
-            crate::labelobj::ee_ui_label_set_number(l, c as core::ffi::c_long);
+        if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
+            crate::labelobj::ee_ui_label_set_number(&l, c as core::ffi::c_long);
         }
     };
     /// `SetAlignment(c)`.

@@ -274,7 +274,7 @@ unsafe extern "C" fn rust_bitmap_op(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_button_in_place<T>(
-    ctl: *mut RustControlPtr<EeUiButton>,
+    ctl: *mut RustControlObj<EeUiButton>,
     id: c_ulong,
     normal: *mut c_void,
     focused: *mut c_void,
@@ -297,14 +297,14 @@ unsafe fn init_button_in_place<T>(
             border,
             1,
         );
-        (*ctl).rust = ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), normal, focused, pressed);
+        (*ctl).rust = Some(ee_ui_button_new(ctl.cast(), Some(ee_ui_button_host), normal, focused, pressed));
         (*ctl).head.fields.mControlKind = EeUiControlKind::Button;
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn init_label_in_place<T>(
-    ctl: *mut RustControlPtr<EeUiLabel>,
+    ctl: *mut RustControlObj<EeUiLabel>,
     text_cstr: *const c_char,
     font: *mut c_void,
     id: c_ulong,
@@ -329,9 +329,10 @@ unsafe fn init_label_in_place<T>(
             border,
             0,
         );
-        (*ctl).rust = ee_ui_label_new(ctl.cast(), Some(ee_ui_label_host), rf.as_mut_ptr(), font, label_type, border);
+        let label = ee_ui_label_new(ctl.cast(), Some(ee_ui_label_host), rf.as_mut_ptr(), font, label_type, border);
         (*ctl).head.fields.mControlKind = EeUiControlKind::TextLabel;
-        ee_ui_label_call((*ctl).rust, EeUiLabelCall::Init, text_cstr as isize, 0, zero.as_mut_ptr());
+        ee_ui_label_call(&label, EeUiLabelCall::Init, text_cstr as isize, 0, zero.as_mut_ptr());
+        (*ctl).rust = Some(label);
     }
 }
 
@@ -496,14 +497,15 @@ pub unsafe fn make_tristate(
     index: c_ulong,
     border: c_ulong,
 ) -> *mut c_void {
-    // SAFETY: zeroed storage initialized immediately below
-    let ctl = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustControlPtr<EeUiButton>>() }));
+    // SAFETY: zeroed head initialized immediately below
+    let ctl =
+        Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: unsafe { core::mem::zeroed() }, rust: None }));
     // SAFETY: `ctl` is freshly allocated
     unsafe {
         let normal = manager_bitmap(form, 11);
         let pressed = manager_bitmap(form, 12);
         let box_rect = ee_ui_button_box_rect(rect, false);
-        init_button_in_place::<RustControlPtr<EeUiButton>>(
+        init_button_in_place::<RustControlObj<EeUiButton>>(
             ctl,
             id,
             normal,
@@ -516,7 +518,9 @@ pub unsafe fn make_tristate(
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::TriStateCheckBox;
         let mut f = [rect.height(), 0.0, 0.0, 0.0];
-        ee_ui_button_call((*ctl).rust, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
+        if let Some(ref b) = (*ctl).rust {
+            ee_ui_button_call(b, EeUiButtonCall::TriInit, text as isize, font as isize, f.as_mut_ptr());
+        }
     }
     ctl.cast()
 }
@@ -559,35 +563,41 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::Button | K::DualButton => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
-                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
+                init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
                 ctl.cast()
             }
             K::ScalableButton => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
-                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
+                init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, 0,
                 );
                 ctl.cast()
             }
             K::BlinkingButton => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
-                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
+                init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::BlinkingButton;
                 let mut f = [0.0f32; 4];
-                ee_ui_button_call((*ctl).rust, EeUiButtonCall::BlinkInit, m.blink_rate as isize, 0, f.as_mut_ptr());
+                if let Some(ref b) = (*ctl).rust {
+                    ee_ui_button_call(b, EeUiButtonCall::BlinkInit, m.blink_rate as isize, 0, f.as_mut_ptr());
+                }
                 ctl.cast()
             }
             K::CheckBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
                 let chk_off = manager_bitmap(form, 11);
                 let chk_down = manager_bitmap(form, 12);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_a);
-                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl,
                     m.id,
                     chk_off,
@@ -600,15 +610,18 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::CheckBox;
                 let mut f = [rect.height(), if m.flag_a { 1.0 } else { 0.0 }, 0.0, 0.0];
-                ee_ui_button_call((*ctl).rust, EeUiButtonCall::CheckInit, m.text, m.font, f.as_mut_ptr());
+                if let Some(ref b) = (*ctl).rust {
+                    ee_ui_button_call(b, EeUiButtonCall::CheckInit, m.text, m.font, f.as_mut_ptr());
+                }
                 ctl.cast()
             }
             K::RadioButton => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiButton>>()));
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
                 let rad_off = manager_bitmap(form, 17);
                 let rad_down = manager_bitmap(form, 18);
                 let box_rect = ee_ui_button_box_rect(rect, m.flag_c);
-                init_button_in_place::<RustControlPtr<EeUiButton>>(
+                init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl,
                     m.id,
                     rad_off,
@@ -626,7 +639,9 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     if m.flag_b { 1.0 } else { 0.0 },
                     if m.flag_c { 1.0 } else { 0.0 },
                 ];
-                ee_ui_button_call((*ctl).rust, EeUiButtonCall::RadioInit, m.text, m.font, f.as_mut_ptr());
+                if let Some(ref b) = (*ctl).rust {
+                    ee_ui_button_call(b, EeUiButtonCall::RadioInit, m.text, m.font, f.as_mut_ptr());
+                }
                 ctl.cast()
             }
             K::ComboBox => {
@@ -693,8 +708,8 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::EditBox => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiEdit>>()));
-                init_head::<RustControlPtr<EeUiEdit>>(
+                let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiEdit> { head: core::mem::zeroed(), rust: None }));
+                init_head::<RustControlObj<EeUiEdit>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeEditBox,
@@ -705,14 +720,14 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     m.border,
                     0,
                 );
-                (*ctl).rust = ee_ui_edit_new(
+                (*ctl).rust = Some(ee_ui_edit_new(
                     ctl.cast(),
                     Some(ee_ui_edit_host),
                     font,
                     m.max_chars as c_ulong,
                     ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
                     m.border,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
                 ctl.cast()
             }
@@ -780,14 +795,17 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::ScrollingLabel => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiLabel>>()));
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiLabel> { head: core::mem::zeroed(), rust: None }));
                 let cstr = wstr_text(m.text as usize);
-                init_label_in_place::<RustControlPtr<EeUiLabel>>(
+                init_label_in_place::<RustControlObj<EeUiLabel>>(
                     ctl, cstr, font, m.id, rect, form, 1, m.index, m.border,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::TLScrolling;
                 let mut zero = [0.0f32; 4];
-                ee_ui_label_call((*ctl).rust, EeUiLabelCall::ScrollInit, m.font, 0, zero.as_mut_ptr());
+                if let Some(ref l) = (*ctl).rust {
+                    ee_ui_label_call(l, EeUiLabelCall::ScrollInit, m.font, 0, zero.as_mut_ptr());
+                }
                 ctl.cast()
             }
             K::Slider => {
@@ -827,9 +845,10 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::TextLabel => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiLabel>>()));
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiLabel> { head: core::mem::zeroed(), rust: None }));
                 let cstr = if m.text != 0 { wstr_text(m.text as usize) } else { m.chars };
-                init_label_in_place::<RustControlPtr<EeUiLabel>>(
+                init_label_in_place::<RustControlObj<EeUiLabel>>(
                     ctl,
                     cstr,
                     font,

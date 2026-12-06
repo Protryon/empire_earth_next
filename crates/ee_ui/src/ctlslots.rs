@@ -140,10 +140,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 _ => 0,
             }),
             K::Button | K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox => {
-                let o = direct::find(Kind::Button, cpp) as *const EeUiButton;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiButton>(Kind::Button, cpp)?;
                 let call = match (k, slot) {
                     (K::Button, S::CopyData) => B::VirtCopyData,
                     (K::Button, S::DrawPolygons) => B::VirtDrawPolygons,
@@ -186,7 +183,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     (K::TriStateCheckBox, S::ButtonUp) => B::TriButtonUp,
                     _ => return None,
                 };
-                Some(ee_ui_button_call(o, call, 0, 0, f))
+                Some(ee_ui_button_call(&o, call, 0, 0, f))
             }
             K::ComboBox => {
                 let o = direct::find(Kind::Combo, cpp) as *const EeUiCombo;
@@ -211,10 +208,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 Some(ee_ui_combo_call(o, call, a, b, f))
             }
             K::EditBox => {
-                let o = direct::find(Kind::Edit, cpp) as *const EeUiEdit;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiEdit>(Kind::Edit, cpp)?;
                 let (call, a, b) = match slot {
                     S::CopyData => (E::CopyData, 0, 0),
                     S::DrawPolygons => (E::DrawPolygons, 0, 0),
@@ -238,13 +232,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     }
                     _ => return None,
                 };
-                Some(ee_ui_edit_call(o, call, a, b, 0, 0, f))
+                Some(ee_ui_edit_call(&o, call, a, b, 0, 0, f))
             }
             K::TextLabel => {
-                let o = direct::find(Kind::Label, cpp) as *const EeUiLabel;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiLabel>(Kind::Label, cpp)?;
                 let call = match slot {
                     S::CopyData => L::CopyData,
                     S::DrawPolygons => L::DrawPolygons,
@@ -259,7 +250,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     }
                     _ => return None,
                 };
-                Some(ee_ui_label_call(o, call, 0, 0, f))
+                Some(ee_ui_label_call(&o, call, 0, 0, f))
             }
             K::Slider => {
                 let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
@@ -433,15 +424,27 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     let o = |kind: Kind| direct::find(kind, cpp);
     match k {
-        K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
+        K::Button => {
+            if let Some(b) = direct::get_ref::<bo::EeUiButton>(Kind::Button, cpp) {
+                bo::ee_ui_button_free(&b);
+            }
+        }
         K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
         K::FileComboBox | K::FileListBox => {
             if let Some(fl) = direct::get_ref::<fo::EeUiFileList>(Kind::FileList, cpp) {
                 fo::ee_ui_file_list_free(&fl);
             }
         }
-        K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
-        K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
+        K::EditBox => {
+            if let Some(e) = direct::get_ref::<eo::EeUiEdit>(Kind::Edit, cpp) {
+                eo::ee_ui_edit_free(&e);
+            }
+        }
+        K::TextLabel => {
+            if let Some(l) = direct::get_ref::<lo::EeUiLabel>(Kind::Label, cpp) {
+                lo::ee_ui_label_free(&l);
+            }
+        }
         K::Slider => {
             if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
                 sl::ee_ui_slider_free(&s);
