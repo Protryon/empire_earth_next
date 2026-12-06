@@ -225,7 +225,6 @@ pub type EeGeManHostFn =
 
 /// `CreateModel`'s and `CreateSubModel`'s counts (polygons, vertices, materials, tag points, frames, sub-models) and
 /// flags: `EeGeManOp::ModelNew`'s `a`, which the C++ constructor takes.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeModelCreate {
     pub counts: [u32; 6],

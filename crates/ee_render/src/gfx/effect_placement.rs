@@ -16,7 +16,6 @@ use crate::gfx::effect_state::{self, EeGfxEffectRecord};
 /// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `mIntParam2`, the
 /// linked effects 1-3).
 #[derive(Clone, Copy, Debug)]
-#[repr(C)]
 pub struct EeGfxDecalEffect {
     pub param2: f32,
     pub param3: f32,

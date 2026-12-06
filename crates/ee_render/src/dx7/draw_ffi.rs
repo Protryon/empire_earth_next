@@ -72,20 +72,20 @@ impl Host {
     /// `rast` is live; `screen` is one of its screens.
     unsafe fn new(rast: *mut EeDx7Rasterizer, screen: u32) -> Host {
         // SAFETY: the caller's contract
-        Host { rast, screen, state: unsafe { EeDx7Rasterizer::record(rast, screen) } }
+        Host { rast, screen, state: unsafe { (&mut *rast).record(screen) } }
     }
 
     /// The screen's viewport (`GetViewport(screen)`), copied.
     fn viewport(&self) -> GeViewport {
         // SAFETY: the rasterizer is live for the draw call
-        unsafe { (*EeDx7Rasterizer::ge_record(self.rast, self.screen)).viewport }
+        unsafe { (*(&*self.rast).ge_record(self.screen)).viewport }
     }
 
     /// The drawing lock, entered or left.
     fn lock(&mut self, op: EeDx7RastOp) {
         // SAFETY: the rasterizer is live for the draw call; the host's contract
         unsafe {
-            let lock = ee_ge_rast_get(EeDx7Rasterizer::base(self.rast), EeGeRastVal::DrawingAccess) as Handle;
+            let lock = ee_ge_rast_get((&*self.rast).base(), EeGeRastVal::DrawingAccess) as Handle;
             EeDx7Rasterizer::op(self.rast, op, lock, 0, 0);
         }
     }
@@ -108,11 +108,11 @@ impl DrawHost for Host {
     }
     fn set_2d_mode(&mut self) {
         // SAFETY: the rasterizer is live for the draw call
-        unsafe { EeDx7Rasterizer::set_2d_mode(self.rast, self.screen) };
+        unsafe { (&mut *self.rast).set_2d_mode(self.screen) };
     }
     fn set_3d_mode(&mut self) {
         // SAFETY: as above
-        unsafe { EeDx7Rasterizer::set_3d_mode(self.rast, self.screen) };
+        unsafe { (&mut *self.rast).set_3d_mode(self.screen) };
     }
     fn set_texture(&mut self, texture: Handle) {
         // SAFETY: as above
@@ -120,7 +120,7 @@ impl DrawHost for Host {
     }
     fn set_shading_color_source(&mut self, source: u32) {
         // SAFETY: as above
-        unsafe { EeDx7Rasterizer::set_shading_color_source(self.rast, source as u32, self.screen) };
+        unsafe { (&*self.rast).set_shading_color_source(source as u32, self.screen) };
     }
     fn lock_vb(&mut self, count: u32) -> *mut Dx7StdColorVertex {
         // SAFETY: the record is live for the draw call (`LockVB`)
@@ -157,7 +157,7 @@ impl DrawHost for Host {
     fn add_triangles(&mut self, count: u32) {
         // SAFETY: the rasterizer is live for the draw call (`m32C[1] += count`)
         unsafe {
-            let g = &mut *EeDx7Rasterizer::ge_record(self.rast, self.screen);
+            let g = &mut *(&*self.rast).ge_record(self.screen);
             g.counters[1] = g.counters[1].wrapping_add(count as u32);
         }
     }
@@ -245,7 +245,7 @@ impl ModelHost for Host {
         // SAFETY: the rasterizer is live for the draw call; the base's contract (`IsPerspectiveModelVisible` /
         // `IsOrthographicModelVisible` on the screen's viewport)
         unsafe {
-            let base = EeDx7Rasterizer::base(self.rast);
+            let base = (&*self.rast).base();
             ee_ge_rast_model_visible(base, model, scale, &v, &t, orthographic, &mut visible, &mut clipped);
         }
         (visible, clipped)
@@ -253,7 +253,7 @@ impl ModelHost for Host {
     fn pixel_size(&mut self, model: Handle, transform: &Transform, scale: f32, orthographic: bool) -> f32 {
         let (v, t) = (self.viewport(), GeTransformation { m: *transform });
         // SAFETY: as above (`GetPixelSize`)
-        unsafe { ee_ge_rast_pixel_size(EeDx7Rasterizer::base(self.rast), model, &v, &t, scale, orthographic) }
+        unsafe { ee_ge_rast_pixel_size((&*self.rast).base(), model, &v, &t, scale, orthographic) }
     }
     fn view_width(&mut self) -> f32 {
         let r = self.viewport().view_rectangle;
@@ -544,7 +544,7 @@ pub unsafe fn ee_dx7r_light_terrain(rast: *mut EeDx7Rasterizer, screen: u32, mes
     // SAFETY: the caller's contract
     unsafe {
         let view = mesh_view(mesh);
-        let c = *crate::ge::rastobj::ee_ge_rast_color(EeDx7Rasterizer::base(rast), true);
+        let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
         draw_terrain::light_terrain(&mut Host::new(rast, screen), &view, [c.red, c.green, c.blue]);
     }
 }
@@ -562,7 +562,7 @@ pub unsafe fn ee_dx7r_transform_to_camera(
     let (view, terrain, water) = unsafe { (mesh_view(mesh), material_views(mesh, false), material_views(mesh, true)) };
     let mut ripple = [0.0f32; 3];
     // SAFETY: the caller's contract
-    unsafe { ee_ge_rast_ripple(EeDx7Rasterizer::base(rast), &mut ripple, false) };
+    unsafe { ee_ge_rast_ripple((&*rast).base(), &mut ripple, false) };
     let ripple = WaterRipple { time_rate: ripple[0], water_height: ripple[1], terrain_height: ripple[2] };
     // only the mesh and the UM functions are reached: no device or vertex-buffer call
     let mut host = Host { rast, screen: 0, state: core::ptr::null_mut() };

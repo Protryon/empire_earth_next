@@ -327,37 +327,26 @@ impl EeDx7Screen {
     }
 
     /// `GetDesktopRectangle`: 0, 0 to the current mode's size.
-    ///
-    /// # Safety
-    /// `p` is live; its current mode is one of its modes.
-    pub unsafe fn desktop_rectangle(p: *mut Self) -> *const f32 {
-        // SAFETY: the caller's contract
-        let s = unsafe { sc(p) };
-        if s.store {
-            return s.desktop.as_ptr();
+    pub fn desktop_rectangle(&mut self) -> &[f32; 4] {
+        if self.store {
+            return &self.desktop;
         }
-        let mode = s.modes[s.current_mode as usize];
-        s.desktop = [mode.mHeight as f32, 0.0, mode.mWidth as f32, 0.0];
-        s.desktop.as_ptr()
+        let mode = self.modes[self.current_mode as usize];
+        self.desktop = [mode.mHeight as f32, 0.0, mode.mWidth as f32, 0.0];
+        &self.desktop
     }
 
     /// `SetMode`: a full-screen screen's display mode; records the index (even on failure).
-    ///
-    /// # Safety
-    /// `p` is live; `index` is one of its modes.
-    pub unsafe fn set_mode<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: u32) -> i32 {
-        // SAFETY: the caller's contract
-        unsafe {
-            if sc(p).store {
-                return K_OK;
-            }
-            let (dd, full, mode) = (sc(p).dd, sc(p).full_screen, sc(p).modes[index as usize]);
-            let (result, update) = screen::set_mode(gx, host, dd, full, &mode);
-            if update {
-                sc(p).current_mode = index;
-            }
-            result
+    pub fn set_mode<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, index: u32) -> i32 {
+        if self.store {
+            return K_OK;
         }
+        let (dd, full, mode) = (self.dd, self.full_screen, self.modes[index as usize]);
+        let (result, update) = screen::set_mode(gx, host, dd, full, &mode);
+        if update {
+            self.current_mode = index;
+        }
+        result
     }
 }
 
@@ -461,7 +450,7 @@ mod ffi {
 
     /// `GetDesktopRectangle`: a `GERectangle`.
     pub unsafe fn ee_dx7sc_desktop_rectangle(p: *mut EeDx7Screen) -> *const f32 {
-        unsafe { EeDx7Screen::desktop_rectangle(p) }
+        unsafe { (&mut *p).desktop_rectangle().as_ptr() }
     }
 
     pub unsafe fn ee_dx7sc_restore_all(p: *mut EeDx7Screen) -> i32 {
@@ -475,7 +464,7 @@ mod ffi {
     static NO_MODE: VideoMode = VideoMode { mWidth: 0, mHeight: 0, mRefreshRate: 0, mBitCount: 0, mPixelFormat: 0 };
 
     pub unsafe fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: u32) -> i32 {
-        unsafe { EeDx7Screen::set_mode(p, &mut RawGx, &mut RawHost, index) }
+        unsafe { (&mut *p).set_mode(&mut RawGx, &mut RawHost, index) }
     }
 
     /// `&mModes[index]` (unchecked, as the vector's index).

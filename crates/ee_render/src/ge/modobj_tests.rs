@@ -128,7 +128,7 @@ fn rust_of(h: usize) -> *mut EeGeModel {
     })
 }
 
-fn handle_of(serial: &str) -> usize {
+fn serial_addr(serial: &str) -> usize {
     let s = serial.trim_start_matches(['R', 'V', 'P']).parse::<i32>().unwrap();
     with(|w| w.serials[&s])
 }
@@ -583,7 +583,7 @@ fn quoted(line: &str) -> Vec<u8> {
 unsafe fn run(line: &str) {
     emit(line.to_string());
     let w: Vec<&str> = line.split(' ').collect();
-    let model = |i: usize| rust_of(handle_of(w[i]));
+    let model = |i: usize| rust_of(serial_addr(w[i]));
     let num = |i: usize| w[i].parse::<u32>().unwrap();
     // SAFETY: live models named by the golden
     unsafe {
@@ -618,10 +618,10 @@ unsafe fn run(line: &str) {
                 new_model(p, h);
                 emit(format!("= {}", name(h)));
             }
-            "SetSub" => EeGeModel::set_sub_model(model(2), handle_of(w[4]), num(3)),
-            "Deref" => deref(handle_of(w[2])),
+            "SetSub" => EeGeModel::set_sub_model(model(2), serial_addr(w[4]), num(3)),
+            "Deref" => deref(serial_addr(w[2])),
             "Reference" => {
-                let h = handle_of(w[2]);
+                let h = serial_addr(w[2]);
                 set_refs(h, refs(h) + 1);
             }
             "Dereference" => EeGeModel::dereference(model(2)),
@@ -642,7 +642,7 @@ unsafe fn run(line: &str) {
             "SetCurrentFrame" => EeGeModel::set_current_frame(model(2), num(3)),
             "SetNextFrame" => EeGeModel::set_next_frame(model(2), num(3)),
             "SetTexture" => {
-                let t = if w[3] == "0" { 0 } else { handle_of(w[3]) };
+                let t = if w[3] == "0" { 0 } else { serial_addr(w[3]) };
                 EeGeModel::set_texture(model(2), t, num(4));
             }
             "LoadTextures" => {

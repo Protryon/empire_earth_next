@@ -362,12 +362,12 @@ pub(crate) fn resolve_unit_id_in(units: &ee_sim::world::unit::Units, unit: u64) 
 
 /// Resolves a transitional unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub(crate) fn resolve_unit_id(unit: u64) -> Option<ee_sim::ids::UnitId> {
-    (unit != 0).then(|| with_units(|units| units.id_of_handle(unit))).flatten()
+    (unit != 0).then(|| with_units(|units| resolve_unit_id_in(units, unit))).flatten()
 }
 
 /// Reads a complex unit's physical model within an already-held `Units` borrow, if registered.
-pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, handle: u64) -> Option<Physical> {
-    units.get_by_handle(handle).map(|u| Physical {
+pub(crate) fn physical_in(units: &ee_sim::world::unit::Units, id: ee_sim::ids::UnitId) -> Option<Physical> {
+    units.get(id).map(|u| Physical {
         location: u.physical_model.location,
         scale: u.physical_model.scale,
         frame: u.physical_model.frame,
@@ -495,6 +495,10 @@ impl Ask<'_> {
     fn complex_handle(&self) -> u64 {
         self.view(self.unit, |u| u.complex_unit_handle())
     }
+    /// `f` over the view of `self.unit`'s complex unit in a single world read.
+    fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R) -> R {
+        self.view(self.unit, |u| f(u.complex_unit().expect("a live complex unit")))
+    }
     /// `f` over the view of the unit `handle` (resolved via `Units` arena when registered).
     fn view<R>(&self, handle: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
         let unit_id = resolve_unit_id(handle);
@@ -566,7 +570,7 @@ impl Ask<'_> {
     }
     /// `mUnit->mComplexUnit->GetPosition()`
     pub fn complex_position(&self) -> Ge3DPoint {
-        self.view(self.complex_handle(), |c| unit_position(&c))
+        self.view_complex(|c| unit_position(&c))
     }
     /// `EEEffect::GetUnitLocation` (a complex unit's location, else its tile's centre on its tile's height, 0 off
     /// a tile; the origin without a unit)
@@ -592,10 +596,9 @@ impl Ask<'_> {
         if self.unit == 0 {
             return Ge3DPoint::default();
         }
-        let mut p = self.unit_position();
-        let (on_map, hp) = self.view(self.unit, |u| (u.has_tile_node(), u.hit_points()));
+        let (mut p, on_map, hp, c) =
+            self.view(self.unit, |u| (unit_position(&u), u.has_tile_node(), u.hit_points(), u.complex_unit_handle()));
         if on_map && hp > 0 {
-            let c = self.complex_handle();
             let graphic = self.graphic_of(c);
             let height = self.view(c, |c| {
                 let model = graphic.model(animation(&c));
@@ -613,7 +616,7 @@ impl Ask<'_> {
     }
     /// The energy wall's gate: how open it is (`GetOpenFraction`; None on another category)
     pub fn gate_open(&self) -> Option<f32> {
-        self.view(self.complex_handle(), |c| {
+        self.view_complex(|c| {
             if c.class().expect("the unit's class").category() != EE_GFX_CATEGORY_GATE {
                 return None;
             }
@@ -623,22 +626,20 @@ impl Ask<'_> {
     /// The command confirmation's unit: its position; a tree's id, class tile size and tile; a unit without hit points
     /// with a complex unit and a shared model: its model's top point and scale (`EEE3DCommandConfirmation::Step`)
     pub fn confirm_unit(&self) -> EeGfxConfirmUnit {
-        let mut facts = EeGfxConfirmUnit { position: self.unit_position(), ..Default::default() };
-        let (tree, hp, complex) = self.view(self.unit, |u| {
+        let (mut facts, hp, complex) = self.view(self.unit, |u| {
+            let mut facts = EeGfxConfirmUnit { position: unit_position(&u), ..Default::default() };
             let class = u.class().expect("the unit's class");
-            (class.tree(), u.hit_points(), u.complex_unit_handle())
-        });
-        if tree {
-            self.view(self.unit, |u| {
-                let class = u.class().expect("the unit's class");
+            if class.tree() {
                 let (x, y) = u.tile_xy();
                 facts.tree = true;
                 facts.id = u.id() as i32;
                 facts.tile_size = class.unit_class().fields.mTileSize as i32;
                 facts.tile_x = x as i32;
                 facts.tile_y = y as i32;
-            });
-        } else if hp <= 0 && complex != 0 {
+            }
+            (facts, u.hit_points(), u.complex_unit_handle())
+        });
+        if !facts.tree && hp <= 0 && complex != 0 {
             let graphic = self.graphic_of(self.unit);
             if graphic.shared_model() != 0 {
                 facts.dead_top = true;
@@ -700,10 +701,7 @@ impl Ask<'_> {
 
     /// `mUnit->mComplexUnit`'s frame and animation
     pub fn unit_frame(&self) -> EeGfxUnitFrame {
-        self.view(self.complex_handle(), |c| EeGfxUnitFrame {
-            frame: physical(&c).frame as u32,
-            animation: animation(&c) as u32,
-        })
+        self.view_complex(|c| EeGfxUnitFrame { frame: physical(&c).frame as u32, animation: animation(&c) as u32 })
     }
     /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(mUnit)`)
     pub fn beam_unit(&self) -> EeGfxBeamUnit {
@@ -742,7 +740,7 @@ impl Ask<'_> {
     /// `EEE3DCitizenBeam::Aim` (0xe9606): the unit's first weapon tag point at its frame in its scaled location
     pub fn beam_start(&self) -> Ge3DPoint {
         let graphic = self.graphic_of(self.unit);
-        self.view(self.complex_handle(), |c| {
+        self.view_complex(|c| {
             let p = physical(&c);
             let mut location = p.location;
             let list = graphic.weapon_tags(animation(&c)).expect("the beam's weapon tag points");
@@ -760,7 +758,7 @@ impl Ask<'_> {
         let ge = self.graphic_effect();
         let list = ge.object().and_then(|o| o.tag_points(0, 6)).expect("the hurricane's spawn points");
         let size = ge.fields().mSize;
-        self.view(self.complex_handle(), |c| {
+        self.view_complex(|c| {
             let mut location = physical(&c).location;
             tags::scale(&mut location, size);
             tag_point(list, i as usize, frame as u32, &location, None)
@@ -771,7 +769,7 @@ impl Ask<'_> {
     /// animation
     fn vent_lists(&self) -> (Option<&'static EeGfxTagList>, Option<&'static EeGfxTagList>) {
         let graphic = self.graphic_of(self.unit);
-        let a = self.view(self.complex_handle(), |c| animation(&c));
+        let a = self.view_complex(|c| animation(&c));
         (graphic.tag_points(a, 5), graphic.tag_points(a, 0x38))
     }
     /// The vents' count: none without both lists (the original read through a null list there) or with fewer aims
@@ -869,11 +867,12 @@ impl Ask<'_> {
     pub fn smoke_unit(&self, kind: i32) -> EeGfxSmokeUnit {
         let mut facts = EeGfxSmokeUnit::default();
         if kind == 0x2c {
-            let c = self.complex_handle();
-            let list = self.graphic_of(self.unit).tag_points(self.view(c, |c| animation(&c)), 0);
-            let (location, command) = self.view(c, |c| (physical(&c).location, c.command_type()));
-            let (hp, max) =
-                self.view(self.unit, |u| (u.hit_points(), u.stats().expect("the unit's stats").max_hit_points()));
+            let (c, hp, max) = self.view(self.unit, |u| {
+                (u.complex_unit_handle(), u.hit_points(), u.stats().expect("the unit's stats").max_hit_points())
+            });
+            let graphic = self.graphic_of(self.unit);
+            let (anim, location, command) = self.view(c, |c| (animation(&c), physical(&c).location, c.command_type()));
+            let list = graphic.tag_points(anim, 0);
             facts.has_unit = true;
             facts.position = position(&location);
             facts.command = command as i32;
@@ -882,7 +881,7 @@ impl Ask<'_> {
             facts.has_tag_points = list.is_some();
             facts.tag_point_count = count(list) as u32;
         } else if self.unit != 0 {
-            let (location, command) = self.view(self.complex_handle(), |c| (physical(&c).location, c.command_type()));
+            let (location, command) = self.view_complex(|c| (physical(&c).location, c.command_type()));
             facts.has_unit = true;
             facts.position = position(&location);
             facts.command = command as i32;
@@ -891,9 +890,8 @@ impl Ask<'_> {
     }
     /// The damage smoke's tag point `i` at its unit's frame in its scaled location (its kind 0 points)
     pub fn smoke_tag_point(&self, i: u32) -> Ge3DPoint {
-        let c = self.complex_handle();
         let graphic = self.graphic_of(self.unit);
-        let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
+        let (p, a) = self.view_complex(|c| (physical(&c), animation(&c)));
         let list = graphic.tag_points(a, 0).expect("the smoke's tag points");
         let mut location = p.location;
         tags::scale(&mut location, p.scale);
@@ -908,9 +906,9 @@ impl Ask<'_> {
             return facts;
         }
         facts.has_unit = true;
-        let c = self.complex_handle();
+        let (c, unit_hp) = self.view(self.unit, |u| (u.complex_unit_handle(), u.hit_points()));
         if c == 0 {
-            facts.hit_points = self.view(self.unit, |u| u.hit_points()) as i32;
+            facts.hit_points = unit_hp as i32;
             return facts;
         }
         facts.complex = true;
@@ -1034,12 +1032,12 @@ impl Ask<'_> {
     fn glow_tags(
         &self,
         terrain_z: &dyn Fn(f32, f32) -> f32,
-    ) -> (Option<&'static EeGfxTagList>, Ge3DPoint, Option<Physical>) {
+    ) -> (Option<&'static EeGfxTagList>, Ge3DPoint, Option<(u64, Physical)>) {
         let graphic = self.graphic_of(self.unit);
         let c = self.complex_handle();
         if c != 0 {
             let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
-            (graphic.tag_points(a, 0xd), position(&p.location), Some(p))
+            (graphic.tag_points(a, 0xd), position(&p.location), Some((c, p)))
         } else {
             let (size, x, y) = self.view(self.unit, |u| {
                 let class = u.class().expect("the unit's class");
@@ -1069,8 +1067,7 @@ impl Ask<'_> {
         let (list, position, p) = self.glow_tags(terrain_z);
         let (frame, mut location, scale);
         match p {
-            Some(p) => {
-                let c = self.complex_handle();
+            Some((c, p)) => {
                 let player = self.player;
                 let (cloaked, other, unbuilt) = self.view(c, |c| {
                     let cloaked = if c.cloakable() { c.cloaked() } else { false };

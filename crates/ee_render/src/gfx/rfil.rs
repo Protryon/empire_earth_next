@@ -36,7 +36,6 @@ pub struct EeGfxRfilSpan {
 }
 
 /// One entry of a texture map (`std::multimap<GETexture*, entry*>`), in the map's order.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxRfilPair {
     pub key: *const c_void,

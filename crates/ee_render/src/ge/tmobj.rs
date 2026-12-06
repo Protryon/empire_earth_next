@@ -260,9 +260,11 @@ pub struct EeGeTerrainMesh {
     texture_sets: Vec<usize>,
     color_sets: Vec<Vec<u32>>,
     /// The skirt (`mEdge...`) and cliff vertices of the frame, each a heap vertex as the original's `new`.
-    edge_vertices: Vec<*mut EeGeTmRenderVertex>,
+    #[allow(clippy::vec_box)]
+    edge_vertices: Vec<Box<EeGeTmRenderVertex>>,
     edge_points: Vec<Ge3DPoint>,
-    cliff_vertices: Vec<*mut EeGeTmRenderVertex>,
+    #[allow(clippy::vec_box)]
+    cliff_vertices: Vec<Box<EeGeTmRenderVertex>>,
     cliff_points: Vec<Ge3DPoint>,
     space_cliff_textures: Vec<usize>,
     fractal: usize,
@@ -361,22 +363,28 @@ impl EeGeTerrainMesh {
         }
     }
 
-    /// The point at map (x, y), through its row as the header's inlines read it.
-    ///
-    /// # Safety
-    /// Row `y` exists and `x` is in it.
-    unsafe fn point(&self, x: u32, y: u32) -> *mut GeTmPoint {
-        let row = *self.point_rows.as_ptr().add(y as usize);
-        (row.items as *mut GeTmPoint).add(x.wrapping_sub(row.start) as usize)
+    /// The point at map (x, y).
+    fn point_ref(&self, x: u32, y: u32) -> &GeTmPoint {
+        let start = self.point_rows[y as usize].start;
+        &self.points[y as usize][x.wrapping_sub(start) as usize]
+    }
+
+    /// Mutable access to the point at map (x, y).
+    fn point_mut(&mut self, x: u32, y: u32) -> &mut GeTmPoint {
+        let start = self.point_rows[y as usize].start;
+        &mut self.points[y as usize][x.wrapping_sub(start) as usize]
     }
 
     /// The tile at map (x, y).
-    ///
-    /// # Safety
-    /// As `point`, for the tile rows.
-    unsafe fn tile(&self, x: u32, y: u32) -> *mut GeTmTile {
-        let row = *self.tile_rows.as_ptr().add(y as usize);
-        (row.items as *mut GeTmTile).add(x.wrapping_sub(row.start) as usize)
+    fn tile_ref(&self, x: u32, y: u32) -> &GeTmTile {
+        let start = self.tile_rows[y as usize].start;
+        &self.tiles[y as usize][x.wrapping_sub(start) as usize]
+    }
+
+    /// Mutable access to the tile at map (x, y).
+    fn tile_mut(&mut self, x: u32, y: u32) -> &mut GeTmTile {
+        let start = self.tile_rows[y as usize].start;
+        &mut self.tiles[y as usize][x.wrapping_sub(start) as usize]
     }
 
     fn is_valid_point(&self, x: u32, y: u32) -> bool {
@@ -468,8 +476,8 @@ impl EeGeTerrainMesh {
             Self::op(p, EeGeTmOp::SetDelete, set, 0, 0);
             i += 1;
         }
-        Self::free_vertices(&mut tm(p).edge_vertices);
-        Self::free_vertices(&mut tm(p).cliff_vertices);
+        tm(p).edge_vertices.clear();
+        tm(p).cliff_vertices.clear();
         let fractal = tm(p).fractal;
         Self::op(p, EeGeTmOp::FractalDelete, fractal, 0, 0);
         Self::release_terrain_textures(p);
@@ -493,34 +501,19 @@ impl EeGeTerrainMesh {
         }
     }
 
-    fn free_vertices(list: &mut Vec<*mut EeGeTmRenderVertex>) {
-        for &v in list.iter() {
-            // SAFETY: each came from `Box::into_raw` and is freed once
-            drop(unsafe { Box::from_raw(v) });
-        }
-        list.clear();
-    }
-
     /// `ComputeShorelines(x, y)`: the tile's shoreline bits from its eight neighbours.
-    ///
-    /// # Safety
-    /// `p` is live and the tile exists.
-    pub unsafe fn compute_shorelines(&mut self, x: u32, y: u32) {
+    pub fn compute_shorelines(&mut self, x: u32, y: u32) {
         let view = self.view();
-        // SAFETY: the caller's contract
+        // SAFETY: `view` points at `self`'s live rows
         if let Some(bits) = unsafe { view.shoreline(self.space_tile_count > 0, x, y) } {
-            // SAFETY: as above
-            unsafe { self.set_water_info(x, y, bits) };
+            self.set_water_info(x, y, bits);
         }
     }
 
     /// `SetWaterInfo(x, y, info)`: the space bit kept.
-    ///
-    /// # Safety
-    /// The tile exists.
-    pub unsafe fn set_water_info(&mut self, x: u32, y: u32, info: u8) {
-        let t = self.tile(x, y);
-        (*t).water_info = ((*t).water_info & SPACE) | info;
+    pub fn set_water_info(&mut self, x: u32, y: u32, info: u8) {
+        let t = self.tile_mut(x, y);
+        t.water_info = (t.water_info & SPACE) | info;
     }
 
     /// `ComputeVertexNormal(x, y)`: the point's normal from its neighbours' heights, quantized by the host.
@@ -532,7 +525,7 @@ impl EeGeTerrainMesh {
         let count = tm(p).point_rows.len() as u32;
         let normal = terrain_mesh::vertex_normal(rows, count, x, y);
         let q = Self::op(p, EeGeTmOp::Quantize, 0, &normal as *const GeVector as isize, 0) as *const GeVector;
-        (*tm(p).point(x, y)).normal = q;
+        tm(p).point_mut(x, y).normal = q;
     }
 
     /// `CreateFlatMesh(width, height)`: a flat diamond of tiles, every height 0 and every normal straight up.
@@ -581,73 +574,48 @@ impl EeGeTerrainMesh {
     }
 
     /// `SetZ(x, y, z)`: the height, widening the height range (`min`/`max` as the macros compare).
-    ///
-    /// # Safety
-    /// The point exists.
-    pub unsafe fn set_z(&mut self, x: u32, y: u32, z: f32) {
-        // SAFETY: the caller's contract
-        unsafe { (*self.point(x, y)).z = z };
+    pub fn set_z(&mut self, x: u32, y: u32, z: f32) {
+        self.point_mut(x, y).z = z;
         self.minimum_z = if self.minimum_z < z { self.minimum_z } else { z };
         self.maximum_z = if self.maximum_z > z { self.maximum_z } else { z };
     }
 
     /// `SetIsWater(x, y, water)`: on a map without space, the water bits cleared to water or land.
-    ///
-    /// # Safety
-    /// The tile exists.
-    pub unsafe fn set_is_water(&mut self, x: u32, y: u32, water: bool) {
+    pub fn set_is_water(&mut self, x: u32, y: u32, water: bool) {
         if self.space_tile_count == 0 {
-            // SAFETY: the caller's contract
-            unsafe {
-                let t = self.tile(x, y);
-                (*t).water_info &= SPACE;
-                if water {
-                    (*t).water_info |= WATER;
-                }
+            let t = self.tile_mut(x, y);
+            t.water_info &= SPACE;
+            if water {
+                t.water_info |= WATER;
             }
         }
     }
 
     /// `SetIsSpace(x, y, space)`: the space bit and count, then the shorelines of the tile and its eight neighbours.
-    ///
-    /// # Safety
-    /// The tile exists.
-    pub unsafe fn set_is_space(&mut self, x: u32, y: u32, space: bool) {
-        // SAFETY: the caller's contract
-        let t = unsafe { self.tile(x, y) };
-        // SAFETY: as above
-        let info = unsafe { (*t).water_info };
+    pub fn set_is_space(&mut self, x: u32, y: u32, space: bool) {
+        let info = self.tile_ref(x, y).water_info;
         if space {
             if info & SPACE == 0 {
-                // SAFETY: as above
-                unsafe { (*t).water_info |= SPACE };
+                self.tile_mut(x, y).water_info |= SPACE;
                 self.space_tile_count = self.space_tile_count.wrapping_add(1);
-                // SAFETY: as above
-                unsafe { self.shorelines_around(x, y) };
-            }
-        } else if info & SPACE != 0 {
-            // SAFETY: as above
-            unsafe {
-                (*t).water_info &= WATER_MASK;
                 self.shorelines_around(x, y);
             }
+        } else if info & SPACE != 0 {
+            self.tile_mut(x, y).water_info &= WATER_MASK;
+            self.shorelines_around(x, y);
             self.space_tile_count = self.space_tile_count.wrapping_sub(1);
         }
     }
 
     /// The shorelines of the valid tiles from (x - 1, y - 1) to (x + 1, y + 1), as the original's unsigned loops
     /// (which run no row at all for y = 0, and no column for x = 0).
-    ///
-    /// # Safety
-    /// The rows are live.
-    unsafe fn shorelines_around(&mut self, x: u32, y: u32) {
+    fn shorelines_around(&mut self, x: u32, y: u32) {
         let mut ty = y.wrapping_sub(1);
         while ty <= y.wrapping_add(1) {
             let mut tx = x.wrapping_sub(1);
             while tx <= x.wrapping_add(1) {
                 if self.is_valid_tile(tx, ty) {
-                    // SAFETY: the tile is valid
-                    unsafe { self.compute_shorelines(tx, ty) };
+                    self.compute_shorelines(tx, ty);
                 }
                 tx = tx.wrapping_add(1);
                 if tx == 0 {
@@ -674,18 +642,16 @@ impl EeGeTerrainMesh {
         let index = lrintf(value * (count as f32 - 1.0));
         let m = tm(p);
         let color = m.color_sets[id as usize].get(index as usize).copied().unwrap_or(0);
-        (*m.point(x, y)).color_table_index = color as u8;
+        m.point_mut(x, y).color_table_index = color as u8;
     }
 
     /// `SetWaterColorSet(x, y)`: the point's colour from the water colour set by its scaled depth.
-    ///
-    /// # Safety
-    /// The point and the water colour set exist.
-    pub unsafe fn set_water_color_set(&mut self, x: u32, y: u32) {
-        let pt = self.point(x, y);
+    pub fn set_water_color_set(&mut self, x: u32, y: u32) {
+        let z = self.point_ref(x, y).z;
         let set = &self.color_sets[self.water_color_set_id as usize];
-        let index = terrain_mesh::water_color_index(self.water_texture_scale, (*pt).z, set.len() as u32);
-        (*pt).color_table_index = set.get(index as usize).copied().unwrap_or(0) as u8;
+        let index = terrain_mesh::water_color_index(self.water_texture_scale, z, set.len() as u32);
+        let color = set.get(index as usize).copied().unwrap_or(0) as u8;
+        self.point_mut(x, y).color_table_index = color;
     }
 
     /// `SetColorTable(colors)`: up to 256 colours, the rest white.
@@ -849,9 +815,9 @@ impl EeGeTerrainMesh {
         m.terrain_materials.clear();
         m.water_materials = m.water_animation.iter().map(|&t| Material::of(t)).collect();
         m.edge_points.clear();
-        Self::free_vertices(&mut m.edge_vertices);
+        m.edge_vertices.clear();
         m.cliff_points.clear();
-        Self::free_vertices(&mut m.cliff_vertices);
+        m.cliff_vertices.clear();
         // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index),
         // each referenced once per entry
         for (k, &texture) in plan.materials.iter().enumerate() {
@@ -868,7 +834,7 @@ impl EeGeTerrainMesh {
         for point in plan.edge_points.iter() {
             m.edge_points.push(*point);
             let v = EeGeTmRenderVertex { color: [0.0; 3], visibility: 1.0, clip_flags: ALL_CLIPPED, ..FRESH_VERTEX };
-            m.edge_vertices.push(Box::into_raw(Box::new(v)));
+            m.edge_vertices.push(Box::new(v));
         }
         for (k, point) in plan.cliff_points.iter().enumerate() {
             m.cliff_points.push(*point);
@@ -879,20 +845,18 @@ impl EeGeTerrainMesh {
                 clip_flags: ALL_CLIPPED,
                 ..FRESH_VERTEX
             };
-            m.cliff_vertices.push(Box::into_raw(Box::new(v)));
+            m.cliff_vertices.push(Box::new(v));
         }
         // the polygons, into the arrays and their materials' lists (a frame past an array's capacity stops
         // there)
         for (k, planned) in plan.terrain_polygons.iter().take(TERRAIN_POLYGONS).enumerate() {
-            let polygon: *mut EeGeTmPolygon = &mut m.a.terrain_polygons[k];
-            m.fill_polygon(planned, polygon);
+            let polygon = m.fill_polygon(planned, false, k);
             if let Some(material) = m.terrain_materials.get_mut(planned.material as usize) {
                 material.polygons.push(polygon);
             }
         }
         for (k, planned) in plan.water_polygons.iter().take(WATER_POLYGONS).enumerate() {
-            let polygon: *mut EeGeTmPolygon = &mut m.a.water_polygons[k];
-            m.fill_polygon(planned, polygon);
+            let polygon = m.fill_polygon(planned, true, k);
             if let Some(material) = m.water_materials.get_mut(planned.material as usize) {
                 material.polygons.push(polygon);
             }
@@ -906,27 +870,26 @@ impl EeGeTerrainMesh {
 
     /// A planned polygon into a polygon of the arrays: its corners as pointers, its alphas, and its texture
     /// coordinates when the plan set them (a skirt polygon keeps its slot's, as the original did).
-    ///
-    /// # Safety
-    /// `out` is one of the arrays' polygons; the plan's references are in range.
-    unsafe fn fill_polygon(&mut self, planned: &GeVisiblePolygon, out: *mut EeGeTmPolygon) {
-        for v in 0..3 {
+    fn fill_polygon(&mut self, planned: &GeVisiblePolygon, water: bool, k: usize) -> *mut EeGeTmPolygon {
+        let mut vertices: [*mut EeGeTmRenderVertex; 3] = [std::ptr::null_mut(); 3];
+        for (v, slot) in vertices.iter_mut().enumerate() {
             let r = planned.vertices[v];
-            let vertex: *mut EeGeTmRenderVertex = match r.kind {
+            *slot = match r.kind {
                 0 => &mut self.a.terrain_vertices[r.a as usize][r.b as usize],
                 1 => &mut self.a.water_vertices[r.a as usize][r.b as usize],
-                2 => self.edge_vertices[r.a as usize],
-                _ => self.cliff_vertices[r.a as usize],
+                2 => self.edge_vertices[r.a as usize].as_mut(),
+                _ => self.cliff_vertices[r.a as usize].as_mut(),
             };
-            // SAFETY: the caller's contract
-            unsafe {
-                (*out).vertices[v] = vertex;
-                (*out).alpha[v] = planned.alpha[v];
-                if planned.uv_set != 0 {
-                    (*out).uv[v] = planned.uv[v];
-                }
+        }
+        let out = if water { &mut self.a.water_polygons[k] } else { &mut self.a.terrain_polygons[k] };
+        for v in 0..3 {
+            out.vertices[v] = vertices[v];
+            out.alpha[v] = planned.alpha[v];
+            if planned.uv_set != 0 {
+                out.uv[v] = planned.uv[v];
             }
         }
+        out
     }
 
     /// `Load(major, minor, file)`: the map size (then a flat mesh of it), each tile's texture set (an unregistered
@@ -1114,7 +1077,7 @@ pub unsafe fn ee_ge_tm_is_valid(p: *const EeGeTerrainMesh, x: u32, y: u32, tile:
 /// `p` is live and the point exists.
 pub unsafe fn ee_ge_tm_point(p: *const EeGeTerrainMesh, x: u32, y: u32) -> *const GeTmPoint {
     // SAFETY: the function's contract
-    unsafe { (*p).point(x, y) }
+    unsafe { (*p).point_ref(x, y) }
 }
 
 /// `GetVertexColor(x, y)`: the colour table's entry of the point's index.
@@ -1122,8 +1085,9 @@ pub unsafe fn ee_ge_tm_point(p: *const EeGeTerrainMesh, x: u32, y: u32) -> *cons
 /// # Safety
 /// `p` is live and the point exists.
 pub unsafe fn ee_ge_tm_vertex_color(p: *const EeGeTerrainMesh, x: u32, y: u32) -> *const f32 {
-    let index = (*(*p).point(x, y)).color_table_index;
-    (*p).a.color_table[index as usize].as_ptr()
+    let m = &*p;
+    let index = m.point_ref(x, y).color_table_index;
+    m.a.color_table[index as usize].as_ptr()
 }
 
 /// `GetWaterColor`: the water colour (white: nothing sets it).
@@ -1141,7 +1105,7 @@ pub unsafe fn ee_ge_tm_water_color(p: *const EeGeTerrainMesh) -> *const f32 {
 /// `p` is live and the tile exists.
 pub unsafe fn ee_ge_tm_tile(p: *const EeGeTerrainMesh, x: u32, y: u32) -> *const GeTmTile {
     // SAFETY: the function's contract
-    unsafe { (*p).tile(x, y) }
+    unsafe { (*p).tile_ref(x, y) }
 }
 
 /// The tile edits of the header: `ReferenceTile` (`what` 0), `DereferenceTile` (1), `SetTileReferenceCount` (2,
@@ -1152,14 +1116,17 @@ pub unsafe fn ee_ge_tm_tile(p: *const EeGeTerrainMesh, x: u32, y: u32) -> *const
 /// `p` is live and the tile exists.
 pub unsafe fn ee_ge_tm_tile_edit(p: *mut EeGeTerrainMesh, x: u32, y: u32, what: u32, value: u32) {
     let m = &mut *p;
-    let t = m.tile(x, y);
     match what {
         0 => {
-            (*t).reference_count = if (*t).reference_count > 0 { (*t).reference_count.wrapping_add(1) } else { 2 };
+            let t = m.tile_mut(x, y);
+            t.reference_count = if t.reference_count > 0 { t.reference_count.wrapping_add(1) } else { 2 };
         }
-        1 => (*t).reference_count = (*t).reference_count.wrapping_sub(1),
-        2 => (*t).reference_count = value as u16,
-        3 => (*t).texture_set_id = value as u8,
+        1 => {
+            let t = m.tile_mut(x, y);
+            t.reference_count = t.reference_count.wrapping_sub(1);
+        }
+        2 => m.tile_mut(x, y).reference_count = value as u16,
+        3 => m.tile_mut(x, y).texture_set_id = value as u8,
         4 => m.set_water_info(x, y, value as u8),
         5 => m.set_is_water(x, y, value != 0),
         6 => m.set_is_space(x, y, value != 0),
@@ -1174,8 +1141,7 @@ pub unsafe fn ee_ge_tm_tile_edit(p: *mut EeGeTerrainMesh, x: u32, y: u32, what: 
 pub unsafe fn ee_ge_tm_is_space_tile(p: *const EeGeTerrainMesh, x: u32, y: u32) -> bool {
     // SAFETY: the function's contract
     let m = unsafe { &*p };
-    // SAFETY: the tile is valid
-    m.is_valid_tile(x, y) && unsafe { (*m.tile(x, y)).water_info } & SPACE != 0
+    m.is_valid_tile(x, y) && m.tile_ref(x, y).water_info & SPACE != 0
 }
 
 /// The point edits: `SetZ` (`what` 0, `z`), `SetColorFromColorTableIndex` (1, `value`), `SetColorSet` (2, `value`
@@ -1186,7 +1152,7 @@ pub unsafe fn ee_ge_tm_is_space_tile(p: *const EeGeTerrainMesh, x: u32, y: u32) 
 pub unsafe fn ee_ge_tm_point_edit(p: *mut EeGeTerrainMesh, x: u32, y: u32, what: u32, value: u32, z: f32) {
     match what {
         0 => (*p).set_z(x, y, z),
-        1 => (*(*p).point(x, y)).color_table_index = value as u8,
+        1 => (*p).point_mut(x, y).color_table_index = value as u8,
         2 => EeGeTerrainMesh::set_color_set(p, x, y, value),
         3 => (*p).set_water_color_set(x, y),
         _ => EeGeTerrainMesh::compute_vertex_normal(p, x, y),
@@ -1505,9 +1471,9 @@ pub unsafe fn ee_ge_tm_edge_vertices(p: *const EeGeTerrainMesh, cliff: bool) -> 
     // SAFETY: the function's contract
     let m = unsafe { &*p };
     if cliff {
-        m.cliff_vertices.as_ptr()
+        m.cliff_vertices.as_ptr().cast()
     } else {
-        m.edge_vertices.as_ptr()
+        m.edge_vertices.as_ptr().cast()
     }
 }
 

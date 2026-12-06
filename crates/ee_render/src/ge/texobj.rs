@@ -7,7 +7,7 @@
 //! its methods are one-line forwarders and its only member is this object; every call the original made on another
 //! object goes through the C++ host (`GETextureManagerHost`), in its order. A texture's fields the original read or
 //! wrote directly (`mIsFromTexturePack`, `mTexturePackMipLevels`, `mNumMipLevelsToDrop`, `mIsManaged`, its stage) are
-//! host operations too. The surface description is this module's `#[repr(C)]` mirror of `GESurfaceDescription`
+//! host operations too. The surface description is this module's C-layout mirror of `GESurfaceDescription`
 //! (GETextureManager.cpp asserts the layout), so `RefreshAllTextures` keeps one description across its textures as the
 //! original did (`GETexture::Load` writes into it).
 //!
@@ -67,7 +67,6 @@ pub struct EeGeSurfaceDescription {
 
 /// `GETextureDescription`: the C++ struct derives from it (lle/GETextureManager.h), so C++ names its fields.
 /// cbindgen:field-names=[mSurfaceVolatility, mFrameFormat, mPixelDepth, mNumMipLevelsToDrop, mIs3DRenderable, mIsTransparencyEnabled, mHasAlpha, mCreateMIPMaps, mUseTexturePack]
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGeTextureDescription {
     pub surface_volatility: u32,
@@ -82,7 +81,6 @@ pub struct EeGeTextureDescription {
 }
 
 /// `GETexture::Load`'s arguments but the texture and the screen (`EeGeManOp::TexLoad`'s `a`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeTexLoad {
     /// The decoded file (`const EeOfTexture*`).
