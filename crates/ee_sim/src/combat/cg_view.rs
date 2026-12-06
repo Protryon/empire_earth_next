@@ -274,18 +274,23 @@ fn player_of(unit: u64) -> u64 {
     read_unit(unit, |u| u.rts.mPlayer as usize as u64).unwrap_or(0)
 }
 
+fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+    // SAFETY: simulation-thread read of the live world
+    let t = unsafe { WorldRead::begin() };
+    f(&t)
+}
+
 /// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
 /// call of a Rust entry point with the context's unit or class.
 ///
 /// # Safety
 /// `ctx` is the C++ query host's live context; `object` the handle the C++ dereferenced.
 pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64, arg: i32) -> Option<u32> {
-    // SAFETY: the caller's contract
-    let c = unsafe { *context(ctx) };
-    let unit = c.mUnit as usize as u64;
     // SAFETY: (every call below) the context's live unit, goal or class and the live object, as the C++ had them;
     // IsStillReachable's context has its attack goal
     unsafe {
+        let c = *context(ctx);
+        let unit = c.mUnit as usize as u64;
         Some(match code {
             // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
             EE_COMBAT_Q_UNIT_SET => {
@@ -342,19 +347,19 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
 /// effect).
 fn shot_class(class: u64) -> Option<u32> {
-    // SAFETY: the call's live class
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let k = unsafe { ClassView::of(&t, class) }?;
-    let l = k.links();
-    let uses: bool = k.unit_class().fields.mUsesAmmunition;
-    let has = |b: bool, flag: u32| if b { flag } else { 0 };
-    Some(
-        has(!l.mProjectileClass.is_null(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
-            | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
-            | has(!l.mMuzzleFlashEffect.is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
-            | has(!l.mShotEffect.is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT),
-    )
+    with_read(|t| {
+        // SAFETY: the call's live class
+        let k = unsafe { ClassView::of(t, class) }?;
+        let l = k.links();
+        let uses: bool = k.unit_class().fields.mUsesAmmunition;
+        let has = |b: bool, flag: u32| if b { flag } else { 0 };
+        Some(
+            has(!l.mProjectileClass.is_null(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
+                | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
+                | has(!l.mMuzzleFlashEffect.is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
+                | has(!l.mShotEffect.is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT),
+        )
+    })
 }
 
 /// `EEQueryHandle`'s statements on the call's context: its goal's attack target.
@@ -377,13 +382,14 @@ pub(crate) unsafe fn query_context_handle(ctx: *mut c_void, code: i32) -> Option
 /// # Safety
 /// As [`query_context_read`].
 pub(crate) unsafe fn query_context_act(ctx: *mut c_void, code: i32, object: u64) -> Option<()> {
-    // SAFETY: the caller's contract
-    let unit = unsafe { (*context(ctx)).mUnit } as usize as u64;
     match code {
         EE_COMBAT_A_IGNORE => {
             let what = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
             // SAFETY: the context's live unit and the live target
-            unsafe { crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0) };
+            unsafe {
+                let unit = (*context(ctx)).mUnit as usize as u64;
+                crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0);
+            }
             Some(())
         }
         _ => None,
@@ -524,26 +530,26 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
 
 /// `EEQueryHandle`'s plain reads of `object`.
 pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
-    // SAFETY: as query_plain_read
-    let t = unsafe { WorldRead::begin() };
-    let o = || unit_view(&t, object);
-    Some(match code {
-        EE_COMBAT_H_COMPLEX => o().map_or(0, |u| u.complex_unit_handle()),
-        EE_COMBAT_H_PREVIOUS_PART => o()?.previous_part_handle(),
-        EE_COMBAT_H_OWNER => o()?.owner_handle(),
-        EE_COMBAT_H_GOAL_TARGET => crate::combat::cg_query::cgq_shot_target(object),
-        // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
-        // target (units round 14)
-        EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
-            let node = read_unit(object, |u| u.rts.mTileNode as usize)?;
-            let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
-            // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
-            unsafe { *ptr_of::<usize>((node + slot) as u64) as u64 }
-        }
-        crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
-            crate::combat::goal_attack::ee_combat_attack_of(o()?.active_goal_handle()).target
-        }
-        _ => return None,
+    with_read(|t| {
+        let o = || unit_view(t, object);
+        Some(match code {
+            EE_COMBAT_H_COMPLEX => o().map_or(0, |u| u.complex_unit_handle()),
+            EE_COMBAT_H_PREVIOUS_PART => o()?.previous_part_handle(),
+            EE_COMBAT_H_OWNER => o()?.owner_handle(),
+            EE_COMBAT_H_GOAL_TARGET => crate::combat::cg_query::cgq_shot_target(object),
+            // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
+            // target (units round 14)
+            EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
+                let node = read_unit(object, |u| u.rts.mTileNode as usize)?;
+                let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
+                // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
+                unsafe { *ptr_of::<usize>((node + slot) as u64) as u64 }
+            }
+            crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
+                crate::combat::goal_attack::ee_combat_attack_of(o()?.active_goal_handle()).target
+            }
+            _ => return None,
+        })
     })
 }
 

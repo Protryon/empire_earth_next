@@ -407,24 +407,8 @@ pub fn ee_scenario_trigger_member(trigger: *mut c_void, member: u32, k: i64, i: 
 }
 
 /// `EESMTrigger::EvaluateUncaptured` on `trigger` with the conditions' host `host`.
-///
-/// # Safety
-/// `host` must be valid for the call, `trigger` a live trigger.
-pub unsafe fn ee_scenario_trigger_evaluate_member(host: *const EeScenarioHost, trigger: *mut c_void, time: f32) {
-    // SAFETY: the caller's contract
-    let mut host = unsafe {
-        let h = &*host;
-        EeScenarioHost {
-            ctx: h.ctx,
-            read: h.read,
-            players: h.players,
-            write: h.write,
-            tiles: h.tiles,
-            world: h.world,
-            object: h.object,
-        }
-    };
-    evaluate(&mut host, &mut game, trigger as usize as i64, time);
+pub fn ee_scenario_trigger_evaluate_member(host: &mut EeScenarioHost, trigger: *mut c_void, time: f32) {
+    evaluate(host, &mut game, trigger as usize as i64, time);
 }
 
 #[cfg(test)]

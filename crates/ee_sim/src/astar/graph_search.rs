@@ -243,8 +243,7 @@ impl GraphHost for Hooks<'_, '_> {
                 r = modifier_obj::gate_passable(neighbor as u64, g.player_id as u32);
             }
             if r && from != 0 && s.links > 0 {
-                // SAFETY: the search's goal record; live sub sectors
-                r = unsafe { modifier_obj::has_passable_link(self.goal, neighbor as u64, from as u64) };
+                r = modifier_obj::has_passable_link(&g, neighbor as u64, from as u64);
             }
             r
         };
@@ -255,8 +254,7 @@ impl GraphHost for Hooks<'_, '_> {
         let g = self.g();
         // SAFETY: as in `can_enter`
         let cost = if let Some(m) = unsafe { modifier_obj::from_handle(g.modifier) } {
-            // SAFETY: as above
-            unsafe { m.graph_cost(parent.object as u64, object as u64) }
+            m.graph_cost(parent.object as u64, object as u64)
         } else {
             // the default: 1 inside one sector, else 10 straight or 14 diagonal between the sectors' centers
             let (a, b) = (sub_sector(self.raw, parent.object), sub_sector(self.raw, object));

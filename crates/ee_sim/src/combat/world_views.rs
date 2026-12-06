@@ -133,8 +133,7 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
             // FindPath(object, the map, a0 a1, a2 a3, the window a4..a7, kind 0xb, revs a8, an attackable modifier):
             // the first tile into a0 a1, the path's length
             let map = WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle());
-            // SAFETY: the operation's live units
-            let modifier = unsafe { crate::astar::modifier_obj::new_attackable(object, other) };
+            let modifier = crate::astar::modifier_obj::new_attackable(object, other);
             let window = crate::astar::pm_entry::EePathWindow {
                 top: a[4] as i32 as i32,
                 left: a[5] as i32 as i32,

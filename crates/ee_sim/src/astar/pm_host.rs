@@ -205,10 +205,15 @@ fn sub_sector(id: i64) -> u64 {
     }
 }
 
+fn sub_rec<'a>(h: u64) -> &'a crate::astar::sector_rec::EeAStarSubSectorRecord {
+    // SAFETY: a listed sub sector is a live object
+    unsafe { crate::astar::cm_io::sub(h) }
+}
+
 /// The sub sector's sector's center.
 fn sector_center(sub: u64) -> (i64, i64) {
-    // SAFETY: a listed sub sector and its sector are live objects
-    let c = unsafe { crate::astar::cm_io::sector(crate::astar::cm_io::sub(sub).sector).center };
+    // SAFETY: a listed sub sector's sector is a live object
+    let c = unsafe { crate::astar::cm_io::sector(sub_rec(sub).sector).center };
     (c.x as i64, c.y as i64)
 }
 
@@ -350,12 +355,8 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             0
         }
         EE_PATH_SS_INFO => {
-            // SAFETY: a listed sub sector and its lists are live objects
-            let (s, lists) = unsafe {
-                let s = crate::astar::cm_io::sub(h);
-                let lists = &*s.lists;
-                (s, lists)
-            };
+            let s = sub_rec(h);
+            let lists = s.lists().expect("sub sector lists");
             let c = sector_center(h);
             io.i[0] = i64::from(s.id);
             io.i[1] = s.kind as i64;
@@ -367,13 +368,11 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             0
         }
         EE_PATH_SS_NEIGHBOR => {
-            // SAFETY: as above
-            let lists = unsafe { &*crate::astar::cm_io::sub(h).lists };
+            let lists = sub_rec(h).lists().expect("sub sector lists");
             lists.neighbors[io.i[0] as usize] as i64
         }
         EE_PATH_SS_IS_NEIGHBOR => {
-            // SAFETY: as above
-            let lists = unsafe { &*crate::astar::cm_io::sub(h).lists };
+            let lists = sub_rec(h).lists().expect("sub sector lists");
             i64::from(lists.neighbors.contains(&io.h[1]))
         }
         EE_PATH_GRAPH_OBJECT => sub_sector(io.i[0]) as i64,
@@ -400,8 +399,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
                 let center = sector_center(s);
                 io.i[4 + 2 * k] = center.0;
                 io.i[5 + 2 * k] = center.1;
-                // SAFETY: as above
-                io.i[8 + k] = i64::from(unsafe { crate::astar::cm_io::sub(s).id });
+                io.i[8 + k] = i64::from(sub_rec(s).id);
             }
             0
         }
@@ -409,8 +407,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             let (from, to) = ((io.i[0], io.i[1]), (io.i[2], io.i[3]));
             let s = sub_sector_at(to.0, to.1);
             io.i[0] = tile_distance(from, to);
-            // SAFETY: as above
-            io.i[1] = unsafe { crate::astar::cm_io::sub(s).kind } as i64;
+            io.i[1] = sub_rec(s).kind as i64;
             io.i[2] = match unit(&t, h) {
                 Some(u) if u.player().is_some_and(|p| p.has_computer_player()) && u.complex_fields().mIsCitizen => {
                     i64::from(u.id())

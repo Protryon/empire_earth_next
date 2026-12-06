@@ -50,20 +50,23 @@ fn first_containing(r: &EeAStarCmRecord, t: EeAStarCmTable, ids: &[usize], x: i3
     0
 }
 
+fn continent_rec<'a>(c: u64) -> &'a mut crate::astar::continent::EeAStarContinentRecord {
+    // SAFETY: a listed continent is a live object
+    unsafe { cm_io::continent(c) }
+}
+
 fn continent_list(c: u64, list: EeAStarContinentList) -> Vec<usize> {
-    // SAFETY: a live continent
-    unsafe { cm_io::continent(c).lists() }.map_or(Vec::new(), |l| l.ids(list).iter().map(|&v| v as usize).collect())
+    continent_rec(c).lists().map_or(Vec::new(), |l| l.ids(list).iter().map(|&v| v as usize).collect())
 }
 
 /// `GetChokePointAt(tile)`: a choke point of the tile's land continent that contains it.
 pub fn choke_point_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
     let c = r.continent_at(x, y);
-    // SAFETY: a live continent
-    if c == 0 || unsafe { cm_io::continent(c).category } != CATEGORY_LAND {
+    if c == 0 || continent_rec(c).category != CATEGORY_LAND {
         return 0;
     }
-    let ids: Vec<usize> = unsafe { cm_io::continent(c).lists() }
-        .map_or(Vec::new(), |l| l.choke_points().iter().map(|&v| v as usize).collect());
+    let ids: Vec<usize> =
+        continent_rec(c).lists().map_or(Vec::new(), |l| l.choke_points().iter().map(|&v| v as usize).collect());
     first_containing(r, EeAStarCmTable::ChokePoints, &ids, x, y)
 }
 
@@ -71,8 +74,7 @@ pub fn choke_point_at(r: &EeAStarCmRecord, x: i32, y: i32) -> u64 {
 pub fn choke_points(r: &EeAStarCmRecord, id: u16) -> Vec<u64> {
     let c = r.table_at(EeAStarCmTable::Continents, id as usize);
     if c != 0 {
-        // SAFETY: a live continent
-        let ids: Vec<i32> = unsafe { cm_io::continent(c).lists() }.map_or(Vec::new(), |l| l.choke_points().to_vec());
+        let ids: Vec<i32> = continent_rec(c).lists().map_or(Vec::new(), |l| l.choke_points().to_vec());
         ids.iter().rev().map(|&i| r.table_at(EeAStarCmTable::ChokePoints, i as usize)).filter(|&h| h != 0).collect()
     } else if id == 0 {
         r.tables().tables[EeAStarCmTable::ChokePoints as usize].iter().rev().copied().filter(|&h| h != 0).collect()
@@ -104,7 +106,7 @@ pub fn continent_path_area_at(r: &EeAStarCmRecord, c: u64, x: i32, y: i32) -> u6
 /// `EEAIPathSector::GetPathAreaAt`: the sector's path areas (from the last) holding the tile.
 pub fn sector_path_area_at(r: &EeAStarCmRecord, s: u64, x: i32, y: i32) -> u64 {
     // SAFETY: a live sector
-    let ids: Vec<usize> = unsafe { cm_io::sector(s).lists.as_ref() }
+    let ids: Vec<usize> = unsafe { cm_io::sector(s).lists() }
         .map_or(Vec::new(), |l| l.path_area_ids.iter().map(|&v| v as usize).collect());
     first_containing(r, EeAStarCmTable::PathAreas, &ids, x, y)
 }
@@ -186,9 +188,7 @@ pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
     if chain < 0 {
         return false;
     }
-    // SAFETY: live continents
-    let (a, b) =
-        unsafe { (cm_io::continent(first).counts[chain as usize], cm_io::continent(second).counts[chain as usize]) };
+    let (a, b) = (continent_rec(first).counts[chain as usize], continent_rec(second).counts[chain as usize]);
     a != 0 && a == b
 }
 
@@ -201,21 +201,13 @@ pub fn largest_continent(r: &EeAStarCmRecord, kind: i8) -> u16 {
             if c == 0 {
                 EeContinentSize::default()
             } else {
-                // SAFETY: a live continent
-                unsafe {
-                    EeContinentSize {
-                        present: true,
-                        category: cm_io::continent(c).category,
-                        size: cm_io::area_tiles(c).set.size(),
-                    }
-                }
+                EeContinentSize { present: true, category: continent_rec(c).category, size: cm_io::area_tile_count(c) }
             }
         })
         .collect();
     match queries::largest_continent(&sizes, kind) {
         -1 => 0,
-        // SAFETY: a live continent
-        best => unsafe { cm_io::continent(continents[best as usize]).id },
+        best => continent_rec(continents[best as usize]).id,
     }
 }
 
@@ -254,8 +246,7 @@ pub fn random_continent(r: &EeAStarCmRecord, kind: u8, random: u64) -> u64 {
         if c == 0 {
             continue;
         }
-        // SAFETY: a live continent
-        let category = unsafe { cm_io::continent(c).category };
+        let category = continent_rec(c).category;
         if (kind == CATEGORY_NONE && category != CATEGORY_MAP_EDGE) || category == kind {
             list.push(c);
         }
@@ -287,8 +278,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, x: i32, y: i32, empty: bool) 
     if tiles >= 1 || c == 0 {
         return;
     }
-    // SAFETY: a live continent
-    unsafe { cm_io::continent(c).lists_mut().remove_id(EeAStarContinentList::Forests, id) };
+    continent_rec(c).lists_mut().remove_id(EeAStarContinentList::Forests, id);
     if let Some(slot) = r.tables_mut().tables[EeAStarCmTable::Forests as usize].get_mut(id as usize) {
         *slot = 0;
     }
