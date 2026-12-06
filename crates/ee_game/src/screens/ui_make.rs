@@ -170,13 +170,23 @@ pub(crate) struct RustShellData {
     pub over: u64,
 }
 
-/// `EEUIShellButton` / `Radio` / `Check` / `Combo` / `Edit` / `Slider`.
+/// `EEUIShellButton` / `Radio` / `Check` / `Combo` / `Edit`.
 #[repr(C)]
 pub(crate) struct RustShellPtr<T> {
     pub head: RustControlHead,
     pub rust: *mut T,
     pub shell: RustShellData,
 }
+
+/// `EEUIShellSlider` (and other shell controls holding a typed `Arc<T>`).
+#[repr(C)]
+pub(crate) struct RustShellObj<T> {
+    pub head: RustControlHead,
+    pub rust: Option<std::sync::Arc<T>>,
+    pub shell: RustShellData,
+}
+
+const _: () = assert!(offset_of!(RustShellObj<EeUiSlider>, shell) == offset_of!(RustShellPtr<c_void>, shell));
 
 /// `EEUIShellList`: `UILBString` + `EEUIShell`.
 #[repr(C)]
@@ -1103,8 +1113,12 @@ pub(crate) unsafe fn make_shell(
                 ctl.cast()
             }
             SH_SLIDER => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustShellPtr<EeUiSlider>>()));
-                init_head::<RustShellPtr<EeUiSlider>>(
+                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiSlider> {
+                    head: core::mem::zeroed(),
+                    rust: None,
+                    shell: core::mem::zeroed(),
+                }));
+                init_head::<RustShellObj<EeUiSlider>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeSlider,
@@ -1116,7 +1130,7 @@ pub(crate) unsafe fn make_shell(
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong);
+                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong));
                 finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }

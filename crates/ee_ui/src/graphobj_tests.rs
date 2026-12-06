@@ -15,7 +15,8 @@ const GOLDEN: &str = include_str!("golden_graphobj.txt");
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the call numbers are EeUiGraphCall's (the golden's); the target is the live graph
     unsafe {
-        ee_ui_graph_call(target as *const EeUiGraph, core::mem::transmute::<u32, EeUiGraphCall>(call), a, b, 0, f)
+        let g = &*(target as *const Option<GraphRef>);
+        g.as_ref().map_or(0, |g| ee_ui_graph_call(g, core::mem::transmute::<u32, EeUiGraphCall>(call), a, b, 0, f))
     }
 }
 
@@ -35,31 +36,29 @@ fn hex_bytes(s: &str) -> Vec<u8> {
     (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
-fn graph(obj: *mut EeUiGraph) -> std::sync::Arc<EeUiGraph> {
-    GRAPHS.get(obj).expect("live graph handle")
-}
-
 fn replay(golden: &str) -> (usize, usize) {
     let r = Replay::new(golden, dispatch);
-    let mut obj: *mut EeUiGraph = core::ptr::null_mut();
+    let slot: *mut Option<GraphRef> = Box::into_raw(Box::new(None));
+    r.target.set(slot as *const c_void);
     let mut formats = 0;
     r.run(|r, w| match w[0] {
         "new" => {
             let (o, h) = r.host();
             let (kind, format): (EeUiGraphKind, EeUiGraphFormatFn) =
                 if w[1] == "0" { (EeUiGraphKind::Line, None) } else { (EeUiGraphKind::PostGame, Some(test_format)) };
-            obj = ee_ui_graph_new(o, h, kind, format);
-            r.target.set(obj as *const c_void);
+            unsafe { *slot = Some(ee_ui_graph_new(o, h, kind, format)) };
             true
         }
         "free" => {
-            ee_ui_graph_free(obj);
-            obj = core::ptr::null_mut();
+            if let Some(g) = unsafe { (*slot).take() } {
+                ee_ui_graph_free(&g);
+            }
             true
         }
         "label" => {
             let text = hex_bytes(w[3]);
-            graph(obj)
+            unsafe { (*slot).as_ref() }
+                .expect("live graph")
                 .graph_at(w[1].parse().unwrap(), |g| match w[2] {
                     "0" => g.title = text,
                     "1" => g.y_label = text,
@@ -73,13 +72,17 @@ fn replay(golden: &str) -> (usize, usize) {
             let n: usize = w[5].parse().unwrap();
             let v: Vec<c_long> = w[6..6 + 2 * n].iter().map(|x| x.parse().unwrap()).collect();
             let points: Vec<(c_long, c_long)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
-            assert!(graph(obj).graph_at(w[1].parse().unwrap(), |_| ()).is_some(), "the series' graph");
-            graph(obj).add_graph_series(w[1].parse().unwrap(), &points, [c[0], c[1], c[2]]);
+            let g = unsafe { (*slot).as_ref() }.expect("live graph");
+            assert!(g.graph_at(w[1].parse().unwrap(), |_| ()).is_some(), "the series' graph");
+            g.add_graph_series(w[1].parse().unwrap(), &points, [c[0], c[1], c[2]]);
             true
         }
         "enable" => {
             let s: usize = w[2].parse().unwrap();
-            graph(obj).graph_at(w[1].parse().unwrap(), |g| g.data.set_enabled(s, w[3] == "1")).expect("the graph");
+            unsafe { (*slot).as_ref() }
+                .expect("live graph")
+                .graph_at(w[1].parse().unwrap(), |g| g.data.set_enabled(s, w[3] == "1"))
+                .expect("the graph");
             true
         }
         "fmt" => {
@@ -90,6 +93,8 @@ fn replay(golden: &str) -> (usize, usize) {
         }
         _ => false,
     });
+    // SAFETY: made above
+    drop(unsafe { Box::from_raw(slot) });
     (r.checked.get(), formats)
 }
 

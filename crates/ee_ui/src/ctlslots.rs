@@ -262,10 +262,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 Some(ee_ui_label_call(o, call, 0, 0, f))
             }
             K::Slider => {
-                let o = direct::find(Kind::Slider, cpp) as *const EeUiSlider;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
                 let call = match slot {
                     S::CopyData => Sl::CopyData,
                     S::DrawPolygons => Sl::DrawPolygons,
@@ -283,13 +280,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_slider_call(o, call, 0, 0, f))
+                Some(ee_ui_slider_call(&o, call, 0, 0, f))
             }
             K::Graph => {
-                let o = direct::find(Kind::Graph, cpp) as *const EeUiGraph;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiGraph>(Kind::Graph, cpp)?;
                 let call = match slot {
                     S::CopyData => G::CopyData,
                     S::DrawPolygons => G::DrawPolygons,
@@ -304,13 +298,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::MouseRButtonUp => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_graph_call(o, call, 0, 0, 0, f))
+                Some(ee_ui_graph_call(&o, call, 0, 0, 0, f))
             }
             K::StatusBar => {
-                let o = direct::find(Kind::StatusBar, cpp) as *const EeUiStatusBar;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiStatusBar>(Kind::StatusBar, cpp)?;
                 let call = match slot {
                     S::CopyData => St::CopyData,
                     S::DrawPolygons => St::DrawPolygons,
@@ -327,13 +318,10 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_status_bar_call(o, call, 0, 0, f))
+                Some(ee_ui_status_bar_call(&o, call, 0, 0, f))
             }
             K::ScrollBar => {
-                let o = direct::find(Kind::ScrollBar, cpp) as *const EeUiScrollBar;
-                if o.is_null() {
-                    return None;
-                }
+                let o = direct::get_ref::<EeUiScrollBar>(Kind::ScrollBar, cpp)?;
                 let call = match slot {
                     S::CopyData => Sb::CopyData,
                     S::DrawPolygons => Sb::DrawPolygons,
@@ -350,7 +338,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                     | S::TabbedFrom => return zero(),
                     _ => return None,
                 };
-                Some(ee_ui_scroll_bar_call(o, call, 0, 0, f))
+                Some(ee_ui_scroll_bar_call(&o, call, 0, 0, f))
             }
             K::Bitmap => {
                 let o = (*r).mKindRecord as *mut EeUiBitmapFields;
@@ -454,10 +442,26 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
         }
         K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
         K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
-        K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),
-        K::Graph => go::ee_ui_graph_free(o(Kind::Graph).cast()),
-        K::StatusBar => st::ee_ui_status_bar_free(o(Kind::StatusBar).cast()),
-        K::ScrollBar => so::ee_ui_scroll_bar_free(o(Kind::ScrollBar).cast()),
+        K::Slider => {
+            if let Some(s) = direct::get_ref::<sl::EeUiSlider>(Kind::Slider, cpp) {
+                sl::ee_ui_slider_free(&s);
+            }
+        }
+        K::Graph => {
+            if let Some(g) = direct::get_ref::<go::EeUiGraph>(Kind::Graph, cpp) {
+                go::ee_ui_graph_free(&g);
+            }
+        }
+        K::StatusBar => {
+            if let Some(s) = direct::get_ref::<st::EeUiStatusBar>(Kind::StatusBar, cpp) {
+                st::ee_ui_status_bar_free(&s);
+            }
+        }
+        K::ScrollBar => {
+            if let Some(s) = direct::get_ref::<so::EeUiScrollBar>(Kind::ScrollBar, cpp) {
+                so::ee_ui_scroll_bar_free(&s);
+            }
+        }
         // SAFETY: live list handle freed once
         K::ListBox => unsafe { li::ee_ui_list_free(o(Kind::List).cast()) },
         K::Bitmap => {

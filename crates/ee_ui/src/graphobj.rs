@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use ee_base::util::graph::{EeUtilColor, EeUtilGraph, EeUtilPoint, EeUtilSeries};
 
 use crate::graph::{self, GraphAxis, GraphHost, GraphRange, GraphText, GraphTexts, SeriesHost, SeriesListHost};
-use crate::handles::HandleTable;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{UiPoint, UiRect};
 
@@ -147,11 +146,8 @@ pub struct EeUiGraph {
     stored: Mutex<Vec<UiGraph>>,
 }
 
-static GRAPHS: HandleTable<EeUiGraph> = HandleTable::new();
-
-pub(crate) fn get_graph(graph: *const EeUiGraph) -> Option<Arc<EeUiGraph>> {
-    GRAPHS.get(graph)
-}
+/// Typed shared reference to a [`EeUiGraph`].
+pub type GraphRef = Arc<EeUiGraph>;
 
 /// `kDefaultLineOpacity`, `kDefaultZoomIncrement`.
 const DEFAULT_LINE_OPACITY: f32 = 0.25;
@@ -645,33 +641,31 @@ impl SeriesHost for Points<'_> {
 // ---- the C interface (lle/UIGraph.h)
 
 /// The constructor's part after `UIControl`'s ([`EeUiGraph::new`]); the graph recorded for the direct path.
-pub extern "C" fn ee_ui_graph_new(
+pub fn ee_ui_graph_new(
     graph: *mut c_void,
     host: EeUiHostFn,
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
-) -> *mut EeUiGraph {
-    let obj = GRAPHS.insert(EeUiGraph::new(Host::new(graph, host), kind, format));
-    crate::direct::made(crate::direct::Kind::Graph, graph, obj)
+) -> GraphRef {
+    crate::direct::made_ref(
+        crate::direct::Kind::Graph,
+        graph,
+        Arc::new(EeUiGraph::new(Host::new(graph, host), kind, format)),
+    )
 }
 
-/// The destructor: deletes the texts and frees the object.
-pub fn ee_ui_graph_free(graph: *mut EeUiGraph) {
-    if graph.is_null() {
-        return;
-    }
-    crate::direct::forget(crate::direct::Kind::Graph, graph as *const c_void);
-    if let Some(g) = GRAPHS.remove(graph) {
-        g.release();
-    }
+/// The destructor: deletes the texts and unregisters the object.
+pub fn ee_ui_graph_free(graph: &EeUiGraph) {
+    crate::direct::forget_cpp(crate::direct::Kind::Graph, graph.host.obj_ptr());
+    graph.release();
 }
 
 /// One of the graph's methods ([`EeUiGraphCall`]).
 ///
 /// # Safety
 /// `f` is NULL or four live floats; see [`EeUiGraph::call`].
-pub unsafe extern "C" fn ee_ui_graph_call(
-    graph: *const EeUiGraph,
+pub unsafe fn ee_ui_graph_call(
+    graph: &EeUiGraph,
     call: EeUiGraphCall,
     a: isize,
     b: isize,
@@ -679,7 +673,7 @@ pub unsafe extern "C" fn ee_ui_graph_call(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    GRAPHS.get(graph).map_or(0, |g| unsafe { g.call(call, a, b, c, f) })
+    unsafe { graph.call(call, a, b, c, f) }
 }
 
 #[cfg(test)]

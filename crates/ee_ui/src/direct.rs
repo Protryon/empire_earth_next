@@ -31,7 +31,7 @@ use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
 use crate::listobj::{ee_ui_list_call, EeUiList, EeUiListCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManager, EeUiManagerCall};
 use crate::obj::EeUiOp;
-use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall};
+use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
 use crate::statusobj::{EeUiStatusBar, EeUiStatusBarCall};
 
 /// What a registered Rust object is.
@@ -394,10 +394,12 @@ sub_call!(
     /// One of `UITextLabel`'s methods; `None` when `control` is not a label.
     label_call, Kind::Label, EeUiLabel, EeUiLabelCall, ee_ui_label_call
 );
-sub_call!(
-    /// One of `UISlider`'s methods; `None` when `control` is not a slider.
-    slider_call, Kind::Slider, EeUiSlider, EeUiSliderCall, ee_ui_slider_call
-);
+/// One of `UISlider`'s methods; `None` when `control` is not a slider.
+pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
+    let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
+    let mut f = buf();
+    Some(o.call_f(call, a, b, &mut f))
+}
 
 /// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
 pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
@@ -418,9 +420,10 @@ pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
         return;
     }
     if is(Kind::ScrollBar, control) {
-        let bar = find(Kind::ScrollBar, control) as *const EeUiScrollBar;
-        let call = if color { B::SetBgColor } else { B::SetBgOpacity };
-        ee_ui_scroll_bar_call_f(bar, call, 0, 0, &v);
+        if let Some(bar) = get_ref::<EeUiScrollBar>(Kind::ScrollBar, control) {
+            let call = if color { B::SetBgColor } else { B::SetBgOpacity };
+            ee_ui_scroll_bar_call_f(&bar, call, 0, 0, &v);
+        }
         return;
     }
     let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
@@ -439,11 +442,8 @@ pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &m
 
 /// One of `UIStatusBar`'s methods with the float buffer `f`; `None` when `control` is not a status bar.
 pub fn status_call(control: Cpp, call: EeUiStatusBarCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = find(Kind::StatusBar, control) as *const EeUiStatusBar;
-    if o.is_null() {
-        return None;
-    }
-    Some(crate::statusobj::ee_ui_status_bar_call_f(o, call, a, b, f))
+    let o = get_ref::<EeUiStatusBar>(Kind::StatusBar, control)?;
+    Some(crate::statusobj::ee_ui_status_bar_call_f(&o, call, a, b, f))
 }
 
 /// One of `UIEditBox`'s methods; `None` when `control` is not an edit box.
@@ -516,8 +516,7 @@ pub fn combo_list(control: Cpp) -> Cpp {
 
 /// The graph `control` (a `UIGraph`) handed to `f`; `None` when `control` is not a graph.
 pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R> {
-    let o = find(Kind::Graph, control) as *const EeUiGraph;
-    let g = crate::graphobj::get_graph(o)?;
+    let g = get_ref::<EeUiGraph>(Kind::Graph, control)?;
     Some(f(&g))
 }
 

@@ -53,12 +53,19 @@ use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 use crate::tableobj::{EeUiTableKind as K, EeUiTableMake};
 
-/// `UIControl` + single `mRust` pointer (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
-/// `UIStatusBar`, `UIEditBox`, `UIGraph`, `UIComboBox`, and their zero-member subclasses).
+/// `UIControl` + single `mRust` pointer (`UIButton`, `UITextLabel`, `UIEditBox`, `UIComboBox`,
+/// and their zero-member subclasses).
 #[repr(C)]
 struct RustControlPtr<T> {
     head: RustControlHead,
     rust: *mut T,
+}
+
+/// `UIControl` + typed shared `Arc<T>` (`UISlider`, `UIScrollBar`, `UIStatusBar`, `UIGraph`, ...).
+#[repr(C)]
+struct RustControlObj<T> {
+    head: RustControlHead,
+    rust: Option<std::sync::Arc<T>>,
 }
 
 /// `UIBitmap`: `UIControl` + `EeUiBitmapFields`.
@@ -454,11 +461,11 @@ pub unsafe fn make_graph(
     kind: EeUiGraphKind,
     format: EeUiGraphFormatFn,
 ) -> *mut c_void {
-    // SAFETY: zeroed storage initialized immediately below
-    let ctl = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<RustControlPtr<EeUiGraph>>() }));
+    // SAFETY: zeroed head initialized immediately below
+    let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiGraph> { head: unsafe { core::mem::zeroed() }, rust: None }));
     // SAFETY: `ctl` is freshly allocated
     unsafe {
-        init_head::<RustControlPtr<EeUiGraph>>(
+        init_head::<RustControlObj<EeUiGraph>>(
             ctl.cast(),
             addr_of_mut!((*ctl).head),
             UIControlType::kControlTypeGraph,
@@ -470,7 +477,7 @@ pub unsafe fn make_graph(
             0,
         );
         (*ctl).head.fields.mControlKind = EeUiControlKind::Graph;
-        (*ctl).rust = ee_ui_graph_new(ctl.cast(), Some(ee_ui_graph_host), kind, format);
+        (*ctl).rust = Some(ee_ui_graph_new(ctl.cast(), Some(ee_ui_graph_host), kind, format));
     }
     ctl.cast()
 }
@@ -746,10 +753,11 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::ScrollBar => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiScrollBar>>()));
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiScrollBar> { head: core::mem::zeroed(), rust: None }));
                 let tl = rect.top_left();
                 let layout = ee_ui_scroll_bar_layout(UiPoint { x: tl.x, y: tl.y }, m.length, m.style as c_ulong);
-                init_head::<RustControlPtr<EeUiScrollBar>>(
+                init_head::<RustControlObj<EeUiScrollBar>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeScrollBar,
@@ -761,13 +769,13 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     0,
                 );
                 let mut f = [tl.x, tl.y, m.length, 0.0];
-                (*ctl).rust = ee_ui_scroll_bar_new(
+                (*ctl).rust = Some(ee_ui_scroll_bar_new(
                     ctl.cast(),
                     Some(ee_ui_scroll_bar_host),
                     f.as_mut_ptr(),
                     m.style as c_ulong,
                     m.border,
-                );
+                ));
                 (*ctl).head.fields.mControlKind = EeUiControlKind::ScrollBar;
                 ctl.cast()
             }
@@ -783,8 +791,9 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 ctl.cast()
             }
             K::Slider => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiSlider>>()));
-                init_head::<RustControlPtr<EeUiSlider>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiSlider> { head: core::mem::zeroed(), rust: None }));
+                init_head::<RustControlObj<EeUiSlider>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeSlider,
@@ -796,12 +805,13 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong);
+                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as c_ulong));
                 ctl.cast()
             }
             K::StatusBar => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlPtr<EeUiStatusBar>>()));
-                init_head::<RustControlPtr<EeUiStatusBar>>(
+                let ctl =
+                    Box::into_raw(Box::new(RustControlObj::<EeUiStatusBar> { head: core::mem::zeroed(), rust: None }));
+                init_head::<RustControlObj<EeUiStatusBar>>(
                     ctl.cast(),
                     addr_of_mut!((*ctl).head),
                     UIControlType::kControlTypeStatusBar,
@@ -813,7 +823,7 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                     0,
                 );
                 (*ctl).head.fields.mControlKind = EeUiControlKind::StatusBar;
-                (*ctl).rust = ee_ui_status_bar_new(ctl.cast(), Some(ee_ui_status_bar_host), m.border);
+                (*ctl).rust = Some(ee_ui_status_bar_new(ctl.cast(), Some(ee_ui_status_bar_host), m.border));
                 ctl.cast()
             }
             K::TextLabel => {

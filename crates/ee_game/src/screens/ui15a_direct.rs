@@ -3518,15 +3518,16 @@ pub(crate) fn ct_graph_font(graph: usize, table: usize) {
     unsafe {
         let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
         let font = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).font;
-        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
-        ee_ui::graphobj::ee_ui_graph_call(
-            g_rust,
-            ee_ui::graphobj::EeUiGraphCall::SetFont,
-            font as isize,
-            0,
-            0,
-            core::ptr::null_mut(),
-        );
+        if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
+            ee_ui::graphobj::ee_ui_graph_call(
+                &g_rust,
+                ee_ui::graphobj::EeUiGraphCall::SetFont,
+                font as isize,
+                0,
+                0,
+                core::ptr::null_mut(),
+            );
+        }
     }
 }
 
@@ -3537,15 +3538,16 @@ pub(crate) fn ct_graph_font_color(graph: usize, table: usize) {
         let t_rust = *(table as *const *const ee_ui::tableobj::EeUiControlsTable);
         let c = (*ee_ui::tableobj::ee_ui_controls_table_data(t_rust)).text_foreground;
         let mut f = [c.red, c.green, c.blue, 0.0];
-        let g_rust = direct::find(direct::Kind::Graph, graph as Cpp) as *mut ee_ui::graphobj::EeUiGraph;
-        ee_ui::graphobj::ee_ui_graph_call(
-            g_rust,
-            ee_ui::graphobj::EeUiGraphCall::SetFontColor,
-            0,
-            0,
-            0,
-            f.as_mut_ptr(),
-        );
+        if let Some(g_rust) = direct::get_ref::<ee_ui::graphobj::EeUiGraph>(direct::Kind::Graph, graph as Cpp) {
+            ee_ui::graphobj::ee_ui_graph_call(
+                &g_rust,
+                ee_ui::graphobj::EeUiGraphCall::SetFontColor,
+                0,
+                0,
+                0,
+                f.as_mut_ptr(),
+            );
+        }
     }
 }
 
