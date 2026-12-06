@@ -131,7 +131,7 @@ unsafe impl Plain for crate::combat::impact::EeCombatImpactOut {}
 
 fn bytes_of<T: Plain>(value: &T) -> &[u8] {
     // SAFETY: a Plain value is size_of::<T>() initialized bytes (4-byte fields, no padding)
-    unsafe { std::slice::from_raw_parts((value as *const T).cast::<u8>(), std::mem::size_of::<T>()) }
+    unsafe { std::slice::from_raw_parts(core::ptr::from_ref(value).cast::<u8>(), std::mem::size_of::<T>()) }
 }
 
 fn from_bytes<T: Plain>(bytes: &[u8]) -> T {

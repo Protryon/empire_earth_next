@@ -91,7 +91,7 @@ impl TableHost<'_> {
         #[cfg(not(test))]
         {
             // SAFETY: ee_units' block (the same fields in the same order, its #[repr(C)] twin)
-            let block = unsafe { &mut *(io as *mut EeCombatGoalIo).cast::<crate::units::rust_goal::EeUnitsGoalIo>() };
+            let block = unsafe { &mut *core::ptr::from_mut(io).cast::<crate::units::rust_goal::EeUnitsGoalIo>() };
             if let Some(v) = crate::units::goal_view::goal_view(code, a, b, block) {
                 return v;
             }
@@ -252,8 +252,8 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         _ => {
             // the attacker's player's attack count and combat state
             let p = u.player()?;
-            let fields = p.fields().ptr() as *mut crate::world::player_fields::EeUnitsPlayerFields;
-            let saved = p.saved().ptr() as *mut crate::world::player_fields::EeUnitsPlayerSaved;
+            let fields = p.fields().ptr().cast_mut();
+            let saved = p.saved().ptr().cast_mut();
             // SAFETY: a live player's records, no other reference held
             unsafe {
                 let attacks = (*fields).mNumAttacks;
@@ -306,7 +306,8 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         EE_COMBAT_G_PROJECTILE_CLASS => Some(i64::from(view(unit)?.class()?.projectile_class_handle() != 0)),
         EE_COMBAT_G_CAPTURE => {
             let (unit_id, other_id) = read_world(|w| {
-                let id_in = |h: u64| w.units().get_by_handle(h).map_or(0, |u| u.rts.mUnitID);
+                let id_in =
+                    |h: u64| w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or(0, |u| u.rts.mUnitID);
                 (id_in(unit), id_in(a[2] as u64))
             });
             let words = [

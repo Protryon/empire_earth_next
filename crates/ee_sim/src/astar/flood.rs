@@ -472,7 +472,7 @@ struct ChainHost<'a> {
 
 impl ChainHost<'_> {
     fn obj(o: Obj) -> *mut c_void {
-        o as *mut c_void
+        core::ptr::with_exposed_provenance_mut(o)
     }
     fn id(&self, o: Obj) -> i32 {
         (self.cb.id)(self.cb.ctx, Self::obj(o))
@@ -590,7 +590,12 @@ pub fn number_chains(kind: u32, cb: &EeAStarChainCallbacks) {
         for list in [GraphList::Closed, GraphList::FastOpen] {
             for node in st.list(list) {
                 if kind < CHAIN_KINDS {
-                    (cb.set_chain_id)(cb.ctx, st.node(node).object as *mut c_void, kind, chain);
+                    (cb.set_chain_id)(
+                        cb.ctx,
+                        core::ptr::with_exposed_provenance_mut(st.node(node).object),
+                        kind,
+                        chain,
+                    );
                 }
             }
         }
@@ -965,7 +970,7 @@ mod tests {
     }
 
     fn ch(ctx: *mut c_void) -> &'static Chains {
-        unsafe { &*(ctx as *const Chains) }
+        unsafe { &*ctx.cast::<Chains>() }
     }
     /// a continent's handle is its id (1..): the table's entry 0 is null, as the manager's
     fn ix(o: *mut c_void) -> usize {
@@ -975,7 +980,7 @@ mod tests {
         ch(ctx).cats.len() as i32 + 1
     }
     extern "C" fn c_continent(_: *mut c_void, i: i32) -> *mut c_void {
-        i as usize as *mut c_void
+        core::ptr::without_provenance_mut(i as usize)
     }
     extern "C" fn c_category(ctx: *mut c_void, o: *mut c_void) -> u8 {
         ch(ctx).cats[ix(o)]
@@ -996,7 +1001,7 @@ mod tests {
         ch(ctx).neighbors[ix(o)].len() as u32
     }
     extern "C" fn c_neighbor(ctx: *mut c_void, o: *mut c_void, i: u32) -> *mut c_void {
-        (ch(ctx).neighbors[ix(o)][i as usize] + 1) as *mut c_void
+        core::ptr::without_provenance_mut(ch(ctx).neighbors[ix(o)][i as usize] + 1)
     }
     extern "C" fn c_next(ctx: *mut c_void, _kind: u32) -> u16 {
         let mut n = ch(ctx).next.borrow_mut();
@@ -1014,7 +1019,7 @@ mod tests {
             next: RefCell::new(0),
         };
         let cb = EeAStarChainCallbacks {
-            ctx: &chains as *const Chains as *mut c_void,
+            ctx: core::ptr::from_ref(&chains).cast_mut().cast(),
             count: c_count,
             continent: c_continent,
             category: c_category,

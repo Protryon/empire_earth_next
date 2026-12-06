@@ -143,7 +143,7 @@ pub(crate) mod game {
                         Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
                         _ => 0,
                     };
-                    w.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID)
+                    w.units().id_of_handle(target).and_then(|id| w.units().get(id)).map_or(0, |u| u.rts.mUnitID)
                 });
             }
             Some(GOAL_ATTACK_GROUND) => f.ground = crate::combat::goal_objects::ground_target_bits(goal),

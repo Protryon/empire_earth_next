@@ -177,15 +177,19 @@ mod game {
         i64::from(!human || player_zero)
     }
 
-    fn path_done_in(w: &mut crate::World, unit: u64) {
-        if let Some(u) = w.units_mut().get_by_handle_mut(unit) {
+    fn path_done_in(w: &mut crate::World, id: crate::ids::UnitId) {
+        if let Some(u) = w.units_mut().get_mut(id) {
             u.complex.mIsPathDone = true;
         }
     }
 
     /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
     pub fn path_done(unit: u64) {
-        write_world(|w| path_done_in(w, unit));
+        write_world(|w| {
+            if let Some(id) = w.units().id_of_handle(unit) {
+                path_done_in(w, id);
+            }
+        });
         wp::host(wp::EE_UNITS_WP_CLEAR_BOUNDED, unit, 0);
     }
 
@@ -226,7 +230,7 @@ mod game {
         // SAFETY: the C++ wrote a `long` at the start of each of i0 and i1
         unsafe {
             let at = io.i.as_ptr();
-            (*(at as *const i32) as i64, *(at.add(1) as *const i32) as i64)
+            (*at.cast::<i32>() as i64, *at.add(1).cast::<i32>() as i64)
         }
     }
 }

@@ -122,7 +122,7 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
             return String::new();
         }
         // SAFETY: the host answers the class's name, a C string that lives as long as the class
-        unsafe { CStr::from_ptr(p as *const std::ffi::c_char) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(core::ptr::with_exposed_provenance(p)) }.to_string_lossy().into_owned()
     }
     fn tile(&mut self, unit: u64) -> (i32, i32) {
         let mut a = [0i64; 8];

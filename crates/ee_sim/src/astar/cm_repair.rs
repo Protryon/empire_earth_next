@@ -134,9 +134,12 @@ fn drop_area(r: &mut EeAStarCmRecord, old: u64, new_id: u16, sector_ids: &[u16],
     }
     let subs = r.tables().tables[EeAStarCmTable::PathSubSectors as usize].clone();
     for &s in subs.iter().rev() {
-        // SAFETY: a live sub sector
-        if s != 0 && unsafe { cm_io::sub(s).path_area_id } == old_id {
-            unsafe { cm_io::sub(s).path_area_id = new_id };
+        if s != 0 {
+            // SAFETY: a live sub sector
+            let sub = unsafe { cm_io::sub(s) };
+            if sub.path_area_id == old_id {
+                sub.path_area_id = new_id;
+            }
         }
     }
     r.tables_mut().remove_area(serial);
@@ -205,19 +208,11 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
             let id = r.new_path_area_id();
             r.last_serial = r.last_serial.wrapping_add(1);
             let serial = r.last_serial;
-            {
-                // SAFETY: the new path area
-                let p = unsafe { cm_io::path_area(single) };
-                p.continent_id = r.continent_id_at(x, y);
-                p.kind = kind as i32;
-                p.id = id;
-                unsafe { cm_io::area(single).serial = serial };
-            }
-            if kind == TILE_UNIT_OBSTACLE {
-                let wall = host(EE_ASTAR_CM_WALL_ID, [0, 0], [x as i64, y as i64, 0, 0]);
-                // SAFETY: as above
-                unsafe { cm_io::path_area(single).unit_id = wall as i32 };
-            }
+            let wall = if kind == TILE_UNIT_OBSTACLE {
+                Some(host(EE_ASTAR_CM_WALL_ID, [0, 0], [x as i64, y as i64, 0, 0]) as i32)
+            } else {
+                None
+            };
             let region = |r: &mut EeAStarCmRecord, which: i32| -> u16 {
                 let found = adjacent_area_id(r, which as i32, x, y, kind);
                 if found != 0 {
@@ -233,25 +228,43 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
                 *next = next.wrapping_add(1);
                 id
             };
-            if terrain == TERRAIN_SPACE {
-                let id = region(r, cm_query::PATH_SPACE_REGION);
-                unsafe { cm_io::path_area(single).space_region = id };
-            } else {
-                let id = region(r, cm_query::PATH_NON_SPACE);
-                unsafe { cm_io::path_area(single).surface_region = id };
-            }
+            let space_region = (terrain == TERRAIN_SPACE).then(|| region(r, cm_query::PATH_SPACE_REGION));
+            let surface_region = (terrain != TERRAIN_SPACE).then(|| region(r, cm_query::PATH_NON_SPACE));
+            let mut water_body = None;
+            let mut land_mass = None;
             if terrain == TERRAIN_DEEP_WATER {
-                let id = region(r, cm_query::PATH_WATER_BODY);
-                unsafe { cm_io::path_area(single).water_body = id };
+                water_body = Some(region(r, cm_query::PATH_WATER_BODY));
             } else if kind != TILE_FOREST {
-                let id = region(r, cm_query::PATH_LAND_MASS);
-                unsafe { cm_io::path_area(single).land_mass = id };
+                land_mass = Some(region(r, cm_query::PATH_LAND_MASS));
                 if (terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER)
                     && (kind == TILE_WATER || (kind > TILE_MAP_EDGE && kind <= TILE_UNIT_OBSTACLE))
                 {
-                    let id = region(r, cm_query::PATH_WATER_BODY);
-                    unsafe { cm_io::path_area(single).water_body = id };
+                    water_body = Some(region(r, cm_query::PATH_WATER_BODY));
                 }
+            }
+            let continent_id = r.continent_id_at(x, y);
+            // SAFETY: the new path area is uniquely owned here before insertion into `r`
+            unsafe {
+                let p = cm_io::path_area(single);
+                p.continent_id = continent_id;
+                p.kind = kind as i32;
+                p.id = id;
+                if let Some(w) = wall {
+                    p.unit_id = w;
+                }
+                if let Some(sr) = space_region {
+                    p.space_region = sr;
+                }
+                if let Some(sr) = surface_region {
+                    p.surface_region = sr;
+                }
+                if let Some(wb) = water_body {
+                    p.water_body = wb;
+                }
+                if let Some(lm) = land_mass {
+                    p.land_mass = lm;
+                }
+                cm_io::area(single).serial = serial;
             }
             tiles.push(tile);
             create(single, &tiles);
@@ -281,8 +294,9 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: i32, y: i32) {
     // the tile leaves its old area; an emptied area goes
     host(EE_ASTAR_CM_AREA_REMOVE_TILE, [area, 0], [x as i64, y as i64, 0, 0]);
     // SAFETY: a live area
-    if unsafe { cm_io::area_tiles(area).set.size() } == 0 {
-        let ids = unsafe { cm_io::path_area(area).sector_ids().to_vec() };
+    let empty_ids =
+        unsafe { (cm_io::area_tiles(area).set.size() == 0).then(|| cm_io::path_area(area).sector_ids().to_vec()) };
+    if let Some(ids) = empty_ids {
         drop_area(r, area, new_id, &ids, false);
     }
     // the new area joins the tile's sector and the merged areas' sectors

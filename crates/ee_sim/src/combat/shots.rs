@@ -762,19 +762,19 @@ pub(crate) fn shot_step_of(kind: i32, do_update: bool, func: u32, class: u64, un
     unsafe extern "C" fn op(ctx: *mut c_void, op: i32, arg: i32, arg1: i32) -> i32 {
         // SAFETY: the context below, live through the step (all shot ops are Rust)
         unsafe {
-            let c = &*(ctx as *const ShotContext);
+            let c = &*ctx.cast::<ShotContext>();
             crate::units::uc_host_fwd::shot(op, c.unit, c.class, arg, arg1).unwrap_or(0)
         }
     }
     unsafe extern "C" fn op64(ctx: *mut c_void, op: i32, a: u64, b: i64, f: *mut f32) -> i64 {
         // SAFETY: as above
         unsafe {
-            let c = &*(ctx as *const ShotContext);
+            let c = &*ctx.cast::<ShotContext>();
             crate::units::uc_host_fwd::shot64(op, c.unit, c.class, a, b, f).unwrap_or(0)
         }
     }
     let mut c = ShotContext { unit, class, kind };
-    let host = EeCombatShotHost { ctx: (&mut c as *mut ShotContext).cast(), op, op64, unit, unit_class: class };
+    let host = EeCombatShotHost { ctx: core::ptr::from_mut(&mut c).cast(), op, op64, unit, unit_class: class };
     shot_step(kind, do_update, func, unit, host);
 }
 

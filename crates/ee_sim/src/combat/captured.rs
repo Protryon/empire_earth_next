@@ -35,8 +35,8 @@ fn record<I, O>(name: &[u8; 4], input: &I, output: &O) {
     // SAFETY: plain records of 4-byte fields
     let (i, o) = unsafe {
         (
-            bytes((input as *const I).cast(), std::mem::size_of::<I>()),
-            bytes((output as *const O).cast(), std::mem::size_of::<O>()),
+            bytes(core::ptr::from_ref(input).cast(), std::mem::size_of::<I>()),
+            bytes(core::ptr::from_ref(output).cast(), std::mem::size_of::<O>()),
         )
     };
     capture::commit(u32::from_le_bytes(*name), &payload(i, &[], o));
@@ -233,7 +233,7 @@ mod tests {
         assert!(unsafe { bytes(std::ptr::null(), 4) }.is_empty());
         let v = 0x0403_0201u32;
         // SAFETY: four bytes of v
-        assert_eq!(unsafe { bytes((&v as *const u32).cast(), 4) }, &[1, 2, 3, 4]);
+        assert_eq!(unsafe { bytes(core::ptr::from_ref(&v).cast(), 4) }, &[1, 2, 3, 4]);
     }
 
     #[test]

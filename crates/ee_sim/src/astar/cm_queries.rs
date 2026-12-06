@@ -19,9 +19,14 @@ fn token() -> WorldRead {
     unsafe { WorldRead::begin() }
 }
 
+/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w` by typed [`crate::ids::UnitId`].
+fn unit_facts_id_in(w: &crate::World, id: crate::ids::UnitId) -> (i64, i32, i32) {
+    w.units().get(id).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+}
+
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
 fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
-    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+    w.units().id_of_handle(unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
 }
 
 fn unit_facts(unit: u64) -> (i64, i32, i32) {

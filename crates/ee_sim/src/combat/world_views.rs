@@ -41,12 +41,12 @@ pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    read_world(|w| w.units().get_by_handle(handle).map(f))
+    read_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units().get(id)).map(f))
 }
 
 /// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
 pub(crate) fn write_unit<R>(handle: u64, f: impl FnOnce(&mut crate::world::Unit) -> R) -> Option<R> {
-    write_world(|w| w.units_mut().get_by_handle_mut(handle).map(f))
+    write_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
 }
 
 /// The class's effects (`GetEffects()` indexes)

@@ -260,7 +260,7 @@ fn token() -> WorldRead {
 
 fn view<'a>(ctx: *mut c_void) -> &'a EeAStarWorldView {
     // SAFETY: the callbacks' context is the view they were made for, alive while they are called
-    unsafe { &*(ctx as *const EeAStarWorldView) }
+    unsafe { &*ctx.cast::<EeAStarWorldView>() }
 }
 
 fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg2: i32) -> i32 {
@@ -307,7 +307,7 @@ pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    read_world(|w| w.units().get_by_handle(handle).map(f))
+    read_world(|w| w.units().id_of_handle(handle).and_then(|id| w.units().get(id)).map(f))
 }
 
 fn unit<'t>(t: &'t WorldRead, h: Unit) -> Option<UnitView<'t>> {
@@ -552,7 +552,7 @@ extern "C" fn path_area(ctx: *mut c_void, id: u16, out: *mut EeAStarPathAreaInfo
 extern "C" fn stored_path_area_id(ctx: *mut c_void, storage: *const c_void, x: i32, y: i32) -> u16 {
     let v = view(ctx);
     // SAFETY: the sector fill's path area fill
-    let a = unsafe { &*(storage as *const crate::astar::flood::EeAStarFlood) }.id_at(x, y);
+    let a = unsafe { &*storage.cast::<crate::astar::flood::EeAStarFlood>() }.id_at(x, y);
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16
 }
 
@@ -869,7 +869,7 @@ extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
 /// `view` outlives every call of the callbacks.
 pub unsafe fn ee_astar_world_view_callbacks(view: *mut EeAStarWorldView) -> EeAStarViewCallbacks {
     EeAStarViewCallbacks {
-        ctx: view as *mut c_void,
+        ctx: view.cast(),
         has_tile,
         terrain,
         is_edge,

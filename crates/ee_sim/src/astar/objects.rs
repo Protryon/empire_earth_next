@@ -579,13 +579,16 @@ mod tests {
             assert_eq!(area_handle(id), Some(h));
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
                 // SAFETY: an area kind's handle starts with the area
-                let b = unsafe { &*(h as *const EeAStarAreaObj) };
+                let b = unsafe { &*core::ptr::with_exposed_provenance::<EeAStarAreaObj>(h as usize) };
                 assert_eq!(b.area.area_type, 0);
                 assert!(!b.tiles.is_null());
             }
             if t == EeAStarCmTable::PathAreas {
                 // SAFETY: a path area
-                assert_eq!(unsafe { (*(h as *const EeAStarPathAreaObj)).rec.unit_id }, -1);
+                assert_eq!(
+                    unsafe { (*core::ptr::with_exposed_provenance::<EeAStarPathAreaObj>(h as usize)).rec.unit_id },
+                    -1
+                );
             }
             // SAFETY: the handle just made
             unsafe { delete_object(t, h) };
@@ -600,7 +603,9 @@ mod tests {
         let sub = new_object(EeAStarCmTable::PathSubSectors);
         let sub_id = area_id_of(sub).unwrap();
         // SAFETY: the sector just made
-        unsafe { (*(*(s as *mut EeAStarSectorObj)).rec.lists).insert_sub(3, sub) };
+        unsafe {
+            (*(*core::ptr::with_exposed_provenance_mut::<EeAStarSectorObj>(s as usize)).rec.lists).insert_sub(3, sub)
+        };
         // SAFETY: as above (the sub sector goes with it)
         unsafe { delete_object(EeAStarCmTable::PathSectors, s) };
         assert_eq!(area_handle(sub_id), None);

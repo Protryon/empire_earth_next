@@ -46,6 +46,17 @@ use crate::unit_ids::EEUnitMovementFlag::{kMovementAir, kMovementSea};
 use crate::world::view::{ClassView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView};
 use crate::world::NodeView;
 
+/// Shared read access to the simulation [`crate::World`] at a `scenario` boundary.
+pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world(f)
+}
+
+/// Exclusive write access to the simulation [`crate::World`] at a `scenario` boundary.
+#[cfg(not(test))]
+pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+    crate::world::game_hooks::with_world_mut(f)
+}
+
 /// Read a view's `Record` in place (the record is live while its `WorldRead` token lives).
 fn rec<T, R>(record: Record<'_, T>, f: impl FnOnce(&T) -> R) -> R {
     // SAFETY: a view's record is a live object's while its token lives (the views' contract)
@@ -917,16 +928,16 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
             | EE_SCENARIO_CAP_VARIABLES
             | EE_SCENARIO_CAP_VARIABLE_AT
     ) {
-        return crate::world::game_hooks::with_world(|world| {
-            let u = || UnitView::of_handle_in(&t, world, p);
+        return read_world(|world| {
+            let id = world.units().id_of_handle(p);
+            let u = || id.and_then(|id| UnitView::of_id_in(&t, world, id));
             let c = || u().filter(|u| u.is_complex());
             Some(match op {
                 EE_SCENARIO_CAP_UNIT_TILE_NODE => {
-                    world.units().get_by_handle(p).map_or(0, |u| u.rts.mTileNode as usize as i64)
+                    id.and_then(|id| world.units().get(id)).map_or(0, |u| u.rts.mTileNode as usize as i64)
                 }
-                EE_SCENARIO_CAP_LOCATION => world
-                    .units()
-                    .get_by_handle(p)
+                EE_SCENARIO_CAP_LOCATION => id
+                    .and_then(|id| world.units().get(id))
                     .map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64),
                 EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
                 EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
@@ -1044,7 +1055,7 @@ pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Op
         EE_SCENARIO_CAP_AREA_BOTTOM => area()?.mRect.mBottom,
         EE_SCENARIO_CAP_GAME_SPEED => WorldView::global(&t)?.game_speed(),
         EE_SCENARIO_CAP_SCALE => {
-            crate::world::game_hooks::with_world(|w| w.units().get_by_handle(p).map(|u| u.physical_model.scale))?
+            read_world(|w| w.units().id_of_handle(p).and_then(|id| w.units().get(id)).map(|u| u.physical_model.scale))?
         }
         _ => return None,
     })

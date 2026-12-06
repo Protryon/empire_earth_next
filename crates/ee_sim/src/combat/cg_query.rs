@@ -477,7 +477,8 @@ mod facing {
             // SAFETY: the caller's live unit
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
-                (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const std::ffi::c_void, 0) as i32
+                (crate::host::game().ee_units_gobj_vec_len)(core::ptr::with_exposed_provenance(model as usize), 0)
+                    as i32
             }
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
@@ -492,7 +493,7 @@ mod facing {
             unsafe {
                 let model = crate::units::host_fwd::unit_model(unit);
                 (crate::host::game().ee_units_gobj_turret_part)(
-                    model as usize as *const std::ffi::c_void,
+                    core::ptr::with_exposed_provenance(model as usize),
                     index as usize,
                     &mut out.position,
                     out.transformation.as_mut_ptr().cast(),
@@ -524,8 +525,13 @@ pub unsafe extern "C" fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_v
     let (mut x, mut y): (i32, i32) = (0, 0);
     // SAFETY: the caller's contract (the context's first word is its unit's address)
     unsafe {
-        let unit = *(context as *const *mut std::ffi::c_void);
-        ee_units_eu_nearest_footprint_tile(unit, object as usize as *mut std::ffi::c_void, &mut x, &mut y);
+        let unit = *context.cast::<*mut std::ffi::c_void>();
+        ee_units_eu_nearest_footprint_tile(
+            unit,
+            core::ptr::with_exposed_provenance_mut(object as usize),
+            &mut x,
+            &mut y,
+        );
         *out = [x as i32, y as i32];
     }
 }

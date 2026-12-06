@@ -784,7 +784,10 @@ mod tests {
                 0
             }
             EE_PATH_GRAPH_TERRAIN_FLAGS => {
-                unsafe { (*(io.h[1] as *mut EeAStarGraphGoalRec)).path_flags[1] = true };
+                unsafe {
+                    (*core::ptr::with_exposed_provenance_mut::<EeAStarGraphGoalRec>(io.h[1] as usize)).path_flags[1] =
+                        true
+                };
                 0
             }
             _ => panic!("unexpected op {op}"),
@@ -793,7 +796,7 @@ mod tests {
 
     /// a sub sector's handle: its id
     fn handle(id: usize) -> *mut c_void {
-        id as *mut c_void
+        core::ptr::without_provenance_mut(id)
     }
 
     #[test]

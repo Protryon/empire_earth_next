@@ -884,7 +884,7 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
 /// # Safety
 /// `list` the `Vec<EePoint>` the operation was given.
 pub unsafe fn ee_astar_tiles_push(list: *mut c_void, x: i32, y: i32) {
-    unsafe { (*(list as *mut Vec<EePoint>)).push(EePoint { x, y }) };
+    unsafe { (*list.cast::<Vec<EePoint>>()).push(EePoint { x, y }) };
 }
 
 /// A search's members as the path manager's dumps and its PMRQ capture read them.
@@ -938,7 +938,7 @@ impl PathSearch {
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
 pub fn path_search_info(search: *const c_void, storage: bool) -> EeAStarPathSearchInfo {
     // SAFETY: live path search handle
-    unsafe { (*(search as *const PathSearch)).info(storage) }
+    unsafe { (*search.cast::<PathSearch>()).info(storage) }
 }
 
 #[cfg(test)]
@@ -1000,7 +1000,7 @@ mod tests {
                 cb.are_passable = are_passable;
                 cb.crowd_cost = crowd_cost;
                 cb.is_wide = is_wide;
-                unsafe { *(io.h[2] as *mut EeAStarViewCallbacks) = cb };
+                unsafe { *core::ptr::with_exposed_provenance_mut::<EeAStarViewCallbacks>(io.h[2] as usize) = cb };
                 fake.views += 1;
                 0x7000
             }
@@ -1019,7 +1019,7 @@ mod tests {
             }
             EE_PATH_BLOCKED_TILES => {
                 for p in &fake.blocked {
-                    unsafe { ee_astar_tiles_push(io.h[1] as *mut c_void, p.x, p.y) };
+                    unsafe { ee_astar_tiles_push(core::ptr::with_exposed_provenance_mut(io.h[1] as usize), p.x, p.y) };
                 }
                 0
             }
