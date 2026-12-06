@@ -178,7 +178,7 @@ fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
     t
 }
 
-/// The browser's Rust record (`mRust`, after `mHTMLView`) and its call.
+/// The browser's Rust record and its call.
 fn browser(
     b: isize,
     call: ee_won_gui::browserobj::EeWonBrowserCall,
@@ -188,8 +188,7 @@ fn browser(
     d: isize,
     e: isize,
 ) -> isize {
-    let r = w::member(b, ee_won_gui::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>());
-    ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e)
+    ee_won_gui::browserobj::lookup(b).map_or(0, |br| br.call(call, a, bb, c, d, e))
 }
 
 /// `((BrowserComponent*)b)->Go(text)`.

@@ -63,6 +63,8 @@ pub enum EeWonGuiKind {
     Splitter,
     /// multiobj.rs `EeWonMRow` (a multi-column row, by its `MultiListItem`)
     MRow,
+    /// browserobj.rs `EeWonBrowser`
+    Browser,
 }
 
 struct Maps {
@@ -149,6 +151,7 @@ registered! {
     crate::shell::EeWonShell => Shell,
     crate::splitobj::EeWonSplitter => Splitter,
     crate::multiobj::EeWonMRow => MRow,
+    crate::browserobj::EeWonBrowser => Browser,
 }
 
 /// Records a typed `Arc`-backed `object` as `widget`'s object of `T`'s kind (holds a `Weak` back-reference).

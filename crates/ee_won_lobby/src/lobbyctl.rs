@@ -1967,17 +1967,12 @@ impl EeWonLobbyCtl {
             Op::BrowserGoHome => {
                 let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0) as *const ee_won_gui::guistrobj::EeWonGstr;
                 // SAFETY: the control's live home text; the op's Rust-made browser
-                unsafe {
+                let (text, length) = unsafe {
                     let buf = &(*home).buf;
-                    ee_won_gui::browserobj::ee_won_browser_call(
-                        ee_won_gui::compmade::ee_won_browser_made(a as *const c_void),
-                        ee_won_gui::browserobj::EeWonBrowserCall::Go,
-                        buf.text as isize,
-                        buf.length as isize,
-                        0,
-                        0,
-                        0,
-                    );
+                    (buf.text as isize, buf.length as isize)
+                };
+                if let Some(br) = ee_won_gui::browserobj::lookup(a) {
+                    br.call(ee_won_gui::browserobj::EeWonBrowserCall::Go, text, length, 0, 0, 0);
                 }
                 0
             }

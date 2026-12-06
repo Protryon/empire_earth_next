@@ -681,17 +681,9 @@ small_layer!(viewport_layer, |me, k, a| {
 // BrowserComponent's AddedToParent: its Rust record's
 small_layer!(browser_layer, |me, k, _a| {
     (k == KC::AddedToParent).then(|| {
-        // SAFETY: the layer's live browser: its Rust record after its view
-        let b = unsafe { member(me as isize, crate::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>()) };
-        crate::browserobj::browser_call(
-            b as *const crate::browserobj::EeWonBrowser,
-            crate::browserobj::EeWonBrowserCall::AddedToParent,
-            0,
-            0,
-            0,
-            0,
-            0,
-        );
+        if let Some(b) = crate::browserobj::lookup(me as isize) {
+            b.call(crate::browserobj::EeWonBrowserCall::AddedToParent, 0, 0, 0, 0, 0);
+        }
         0
     })
 });

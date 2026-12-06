@@ -431,20 +431,10 @@ pub(crate) fn new_browser() -> isize {
     let c = make(EeWonMadeClass::Browser);
     container(c);
     let wchar = if cfg!(windows) { 2 } else { 4 };
-    let b = crate::browserobj::ee_won_browser_new(c as *mut c_void, None, wchar);
-    // SAFETY: the new component's `mRust` (after `mHTMLView`)
-    unsafe { (*(c as *mut Made)).tail[1] = b as isize };
+    let b = crate::browserobj::BrowserRef::new(c as *mut c_void, None, wchar);
+    attach_widget(c, b.into_arc());
     crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Browser);
     c
-}
-
-/// A Rust-made browser's Rust record (NULL for any other component).
-pub fn ee_won_browser_made(c: *const c_void) -> *mut crate::browserobj::EeWonBrowser {
-    if class_of(c as isize) != EeWonMadeClass::Browser {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: a Rust-made browser's tail
-    unsafe { (*(c as *const Made)).tail[1] as *mut crate::browserobj::EeWonBrowser }
 }
 
 /// A Rust-made browser's view (`mHTMLView`, a Rust-made text area; NULL for any other component).
@@ -1683,7 +1673,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         // ~BrowserComponent: its Rust record, then the view given back; ~Container below
         M::Browser => {
-            crate::browserobj::ee_won_browser_free(m.tail[1] as *mut crate::browserobj::EeWonBrowser);
+            detach_widget::<crate::browserobj::EeWonBrowser>(p as isize);
             if m.tail[0] != 0 {
                 crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
             }

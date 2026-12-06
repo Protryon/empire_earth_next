@@ -1655,10 +1655,8 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
         O::BrowserShowTou => {
             let sys = tou_path(0);
             let game = tou_path(1);
-            let br = ee_won_gui::compmade::ee_won_browser_made(a as *mut c_void);
-            if !br.is_null() {
-                ee_won_gui::browserobj::ee_won_browser_call(
-                    br,
+            if let Some(br) = ee_won_gui::browserobj::lookup(a) {
+                br.call(
                     ee_won_gui::browserobj::EeWonBrowserCall::ShowFiles,
                     sys.as_ptr() as isize,
                     sys.len() as isize,

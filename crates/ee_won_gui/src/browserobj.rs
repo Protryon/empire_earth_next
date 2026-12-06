@@ -9,9 +9,12 @@
 //! (the text view and the scroller, `SmartPtr`s) and the Container base; its methods are one-line forwarders and each
 //! of its host's ops (`EeWonBrowserOp`, WONGUI/BrowserComponent.cpp) one of the original's statements.
 
-use crate::handles::{self, HandleTable, Handled, StateCell as RefCell};
+use crate::handles::StateCell as RefCell;
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
+use std::ops::Deref;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::guistring::{narrow, widen};
 use ee_won_net::http::{Url, EE_WON_URL_FILE, EE_WON_URL_FTP, EE_WON_URL_HTTP, EE_WON_URL_NONE};
@@ -137,12 +140,42 @@ pub struct EeWonBrowser {
     scroller: AtomicIsize,
 }
 
-static BROWSER_TABLE: HandleTable<EeWonBrowser> = HandleTable::new(22);
+/// Typed `Arc` handle to a live `EeWonBrowser`.
+#[derive(Clone)]
+pub struct BrowserRef(Arc<EeWonBrowser>);
 
-impl Handled for EeWonBrowser {
-    fn handle_table() -> &'static HandleTable<Self> {
-        &BROWSER_TABLE
+impl Deref for BrowserRef {
+    type Target = EeWonBrowser;
+    fn deref(&self) -> &EeWonBrowser {
+        &self.0
     }
+}
+
+static BY_COMP: Mutex<Option<HashMap<usize, Weak<EeWonBrowser>>>> = Mutex::new(None);
+
+impl BrowserRef {
+    /// The constructor (`BrowserComponent::BrowserComponent`): the record and the view the host makes.
+    pub fn new(me: *mut c_void, host: EeWonBrowserHostFn, wchar_size: u32) -> Self {
+        let arc = Arc::new(EeWonBrowser::new(me, host, wchar_size));
+        if !me.is_null() {
+            let mut g = BY_COMP.lock().unwrap_or_else(|e| e.into_inner());
+            g.get_or_insert_with(HashMap::new).insert(me as usize, Arc::downgrade(&arc));
+        }
+        Self(arc)
+    }
+
+    pub(crate) fn into_arc(self) -> Arc<EeWonBrowser> {
+        self.0
+    }
+}
+
+/// Looks up the live `EeWonBrowser` attached to component `comp`.
+pub fn lookup(comp: isize) -> Option<Arc<EeWonBrowser>> {
+    if comp == 0 {
+        return None;
+    }
+    let g = BY_COMP.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_ref()?.get(&(comp as usize))?.upgrade()
 }
 
 impl EeWonBrowser {
@@ -157,6 +190,14 @@ impl EeWonBrowser {
 impl Drop for EeWonBrowser {
     fn drop(&mut self) {
         self.destroy();
+        if self.me != 0 {
+            let mut g = BY_COMP.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(m) = g.as_mut() {
+                if m.get(&self.me).is_some_and(|w| w.strong_count() == 0) {
+                    m.remove(&self.me);
+                }
+            }
+        }
     }
 }
 
@@ -497,7 +538,7 @@ impl EeWonBrowser {
         }
     }
 
-    fn call(&self, c: EeWonBrowserCall, a: isize, b: isize, cc: isize, d: isize, e: isize) -> isize {
+    pub fn call(&self, c: EeWonBrowserCall, a: isize, b: isize, cc: isize, d: isize, e: isize) -> isize {
         match c {
             EeWonBrowserCall::AddedToParent => self.added_to_parent(),
             EeWonBrowserCall::SetTransparent => self.set_transparent(a != 0),
@@ -542,46 +583,6 @@ unsafe fn bytes(p: isize, n: isize) -> Vec<u8> {
     }
     // SAFETY: `n` bytes at `p` (the caller's contract)
     unsafe { std::slice::from_raw_parts(p as *const u8, n as usize) }.to_vec()
-}
-
-/// The constructor (`BrowserComponent::BrowserComponent`): the record and the view the host makes.
-pub fn ee_won_browser_new(me: *mut c_void, host: EeWonBrowserHostFn, wchar_size: u32) -> *mut EeWonBrowser {
-    handles::insert(EeWonBrowser::new(me, host, wchar_size))
-}
-
-/// Frees a Rust BrowserComponent handle (`b` came from `ee_won_browser_new`, or is NULL).
-pub fn ee_won_browser_free(b: *mut EeWonBrowser) {
-    if !b.is_null() {
-        if let Some(br) = handles::remove::<EeWonBrowser>(b as usize) {
-            br.destroy();
-        }
-    }
-}
-
-/// Safe internal call for a Rust BrowserComponent handle.
-pub(crate) fn browser_call(
-    b: *const EeWonBrowser,
-    c: EeWonBrowserCall,
-    a: isize,
-    bb: isize,
-    cc: isize,
-    d: isize,
-    e: isize,
-) -> isize {
-    handles::lookup::<EeWonBrowser>(b as usize).map_or(0, |br| br.call(c, a, bb, cc, d, e))
-}
-
-/// One of the class's methods (`EeWonBrowserCall`).
-pub fn ee_won_browser_call(
-    b: *const EeWonBrowser,
-    c: EeWonBrowserCall,
-    a: isize,
-    bb: isize,
-    cc: isize,
-    d: isize,
-    e: isize,
-) -> isize {
-    browser_call(b, c, a, bb, cc, d, e)
 }
 
 #[cfg(test)]

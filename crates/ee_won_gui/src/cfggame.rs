@@ -914,14 +914,14 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             || s == key(EE_WON_CFG_T_BROWSER, 2) =>
         {
             use crate::browserobj::EeWonBrowserCall as Bc;
-            let b = member(c, EE_WON_BROWSER_VIEW_AT + PTR) as *const crate::browserobj::EeWonBrowser;
             let (call, a) = match s & 0xff {
                 0 => (Bc::SetTransparent, 1),
                 1 => (Bc::SetScroller, arg(A::Comp, 0)),
                 _ => (Bc::SetFontSize, i(0) as isize),
             };
-            // SAFETY: the page view's live Rust record
-            crate::browserobj::browser_call(b, call, a, 0, 0, 0, 0);
+            if let Some(b) = crate::browserobj::lookup(c) {
+                b.call(call, a, 0, 0, 0, 0);
+            }
         }
         // MSButtonBase's `SetFont(f[0])` and `SetWrap(i[0] != 0)` on its wrapped text (R6 WON round 52: its view went)
         _ if s == key(EE_WON_CFG_T_MSBUTTON, 0) || s == key(EE_WON_CFG_T_MSBUTTON, 6) => {
