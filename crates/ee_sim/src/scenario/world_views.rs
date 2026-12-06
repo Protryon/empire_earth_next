@@ -703,24 +703,21 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
 /// The answer to the host's read `op` (`EE_SCENARIO_READ_*`; the conditions', objects' and placements' reads that
 /// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
 /// host's. `unit` is `gWorld.GetUnit(id)`'s handle, `object` the scenario object `GetScenarioObject(i)`'s record.
-///
-/// # Safety
-/// As [`answer`].
-pub unsafe fn read(
+pub fn read(
     op: u32,
     a: i32,
     b: i32,
     unit: &mut dyn FnMut(i64) -> u64,
-    object: &dyn Fn(i32) -> *const EeScenarioObjectFields,
+    object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
     with_read(|t| {
         let w = WorldView::global(t)?;
         let pack = |x: i64, y: i64| crate::scenario::world_route::ee_scenario_pack_xy(x as i32, y as i32);
         // the world's player slot a (none outside the array, as no original index reached)
         let slot = || if a < 0 { None } else { w.player(a as usize) };
-        // SAFETY: caller's contract: object record, computer player fields, and unit handle are live
+        // SAFETY: simulation-thread read of live world records
         unsafe {
-            let obj = || object(a).as_ref();
+            let obj = || object(a);
             let fl = |v: bool| Some(v as i64);
             match op {
                 EE_SCENARIO_READ_PLAYER_COMPUTER => return fl(slot().is_some_and(|p| p.has_computer_player())),
@@ -825,10 +822,7 @@ pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
 
 /// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
 /// world (EEEvent.cpp's cases), or None for the C++ host's.
-///
-/// # Safety
-/// As [`answer`]: the handles in `a` the operation's live objects.
-pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
+pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
     // SAFETY: the caller's contract; the handles in `a` are the operation's live objects
     unsafe {
         let t = WorldRead::begin();
@@ -898,10 +892,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 /// The answer to the scenario capture's read `op` (`EE_SCENARIO_CAP_*`, sm_capture.rs; `p` an object's address)
 /// that reads the world or an element's record (EEScenarioCapture.cpp's cases), or None for the C++ host's.
 /// `record(op, element)` is entry.rs's `EE_SCENARIO_EN_*_FIELDS` operation `op` on `element`.
-///
-/// # Safety
-/// As [`answer`]: `p` the operation's live object.
-pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Option<i64> {
+pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Option<i64> {
     use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::entry::{
         EE_SCENARIO_EN_AREA_FIELDS, EE_SCENARIO_EN_EFFECT_FIELDS, EE_SCENARIO_EN_MANAGER_FIELDS,
@@ -1052,7 +1043,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
 ///
 /// # Safety
 /// As [`capture`].
-pub unsafe fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
+pub fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f32> {
     use crate::scenario::area_fields::EeScenarioAreaFields;
     use crate::scenario::entry::EE_SCENARIO_EN_AREA_FIELDS;
     use crate::scenario::sm_capture::*;

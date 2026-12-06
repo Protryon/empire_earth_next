@@ -14,7 +14,7 @@ use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, unit_view, write_unit};
-use crate::world::view::{ClassView, StatsView, UnitView, WorldRead};
+use crate::world::view::{ClassView, StatsView, WorldRead};
 use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
@@ -27,29 +27,6 @@ fn ptr_of<T>(h: u64) -> *const T {
 
 fn ptr_mut<T>(h: u64) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// `SetAnimation(part, -1, 0)` of the unit.
-fn set_animation(unit: u64, part: i64) {
-    use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_SET_ANIMATION};
-    // SAFETY: the member's call on the live unit
-    unsafe { ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, p(unit), part, -1, 0) };
-}
-
-/// `StartAction(action)` of the unit.
-fn start_action(unit: u64, action: i64) {
-    use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_ACTION};
-    // SAFETY: the member's call on the live unit
-    unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(unit), action, 0, 0) };
-}
-
-/// `unit->mUnitClass->ActionChanged(unit)`.
-fn action_changed(u: &UnitView<'_>) -> Option<()> {
-    let class = u.class()?.handle();
-    let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-    // SAFETY: the member's call on the live unit and its class
-    unsafe { crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(u.handle()), 0, 0, 0, 0.0) };
-    Some(())
 }
 
 /// `ee_units_cg_host`'s statement `op` (`unit` the goal's unit, `a` an object, `b`, `c` values, `f` floats out).
@@ -174,7 +151,13 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_ANIMATION => u()?.complex_fields().mAnimation as i32 as i64,
             EE_UNITS_CG_SET_ANIMATION => {
-                set_animation(unit, b as i32 as i64);
+                crate::units::cu_body::game::ee_units_cu_body(
+                    crate::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
+                    p(unit),
+                    b as i32 as i64,
+                    -1,
+                    0,
+                );
                 0
             }
             EE_UNITS_CG_DROP_PATH => {
@@ -246,20 +229,20 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
         EE_COMBAT_Q_CONTACT_X => o()?.contact_location()[0].to_bits(),
         EE_COMBAT_Q_CONTACT_Y => o()?.contact_location()[1].to_bits(),
         EE_COMBAT_Q_CONTACT_Z => o()?.contact_location()[2].to_bits(),
-        EE_COMBAT_Q_PROJECTILE_CATEGORY => {
-            let class = o()?.class()?;
-            // SAFETY: the class's projectile class (0: none)
-            unsafe { ClassView::of(t, class.projectile_class_handle()) }
-                .map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
+        EE_COMBAT_Q_PROJECTILE_CATEGORY | EE_COMBAT_Q_TARGETS_ENEMIES => {
+            // SAFETY: simulation-thread read of the live projectile class / complex unit behaviour
+            unsafe {
+                if code == EE_COMBAT_Q_PROJECTILE_CATEGORY {
+                    let class = o()?.class()?;
+                    ClassView::of(t, class.projectile_class_handle()).map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
+                } else {
+                    let behavior =
+                        read_unit(object, |u| u.complex.mBehavior)?.cast::<ee_data::tables::EeDataUnitBehaviorFields>();
+                    crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32
+                }
+            }
         }
         EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!o()?.class()?.links().mImpactSparksEffect.is_null()),
-        // units round 16: the behaviour's flag (an EEUnitBehavior: its record is its only base)
-        EE_COMBAT_Q_TARGETS_ENEMIES => {
-            let behavior =
-                read_unit(object, |u| u.complex.mBehavior)?.cast::<ee_data::tables::EeDataUnitBehaviorFields>();
-            // SAFETY: a live complex unit with a behaviour, as the C++ read it
-            unsafe { crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32 }
-        }
         _ => return None,
     })
 }
@@ -567,115 +550,122 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
     let t = crate::combat::world_views::token();
     let u = || unit_view(&t, object);
     let o = || unit_view(&t, other);
-    // SAFETY: as above (args[0] a class)
-    let k = || unsafe { ClassView::of(&t, args[0] as u64) };
     let bits = |v: f32| u64::from(v.to_bits());
     let long = |v: i32| v as i64 as u64;
-    Some(match code {
-        // units round 18: the ignored targets are a Rust-owned array of the unit's record (was a deque)
-        EE_COMBAT_W_IGN_TILE_X
-        | EE_COMBAT_W_IGN_TILE_Y
-        | EE_COMBAT_W_IGN_FROM_X
-        | EE_COMBAT_W_IGN_FROM_Y
-        | EE_COMBAT_W_IGN_UNIT_ID
-        | EE_COMBAT_W_IGN_TIME => {
-            use crate::world::unit_arrays::RawArray;
-            let i = args[0] as usize;
-            read_unit(object, |u| {
-                let ign = &u.complex.mIgnoredTargets;
-                match code {
-                    EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
-                    EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
-                    EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
-                    EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
-                    EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
-                    _ => u64::from(ign.as_slice()[i].mTime),
-                }
-            })?
-        }
-        EE_COMBAT_W_IGN_ERASE_TO_END
-        | EE_COMBAT_W_IGN_ERASE_RANGE
-        | EE_COMBAT_W_IGN_PUSH_FRONT
-        | EE_COMBAT_W_IGN_SET_TILE_X
-        | EE_COMBAT_W_IGN_SET_TILE_Y
-        | EE_COMBAT_W_IGN_SET_FROM_X
-        | EE_COMBAT_W_IGN_SET_FROM_Y
-        | EE_COMBAT_W_IGN_SET_UNIT_ID
-        | EE_COMBAT_W_IGN_SET_TIME
-        | EE_COMBAT_W_IGNORED_TIME => {
-            use crate::world::unit_arrays::RawArray;
-            let i = args[0] as usize;
-            write_unit(object, |u| {
-                let ign = &mut u.complex.mIgnoredTargets;
-                match code {
-                    EE_COMBAT_W_IGN_ERASE_TO_END => {
-                        ign.with(|v| v.truncate(i));
-                        0
+    // SAFETY: simulation-thread reads/calls on live unit/class/stats handles
+    unsafe {
+        let k = || ClassView::of(&t, args[0] as u64);
+        Some(match code {
+            // units round 18: the ignored targets are a Rust-owned array of the unit's record (was a deque)
+            EE_COMBAT_W_IGN_TILE_X
+            | EE_COMBAT_W_IGN_TILE_Y
+            | EE_COMBAT_W_IGN_FROM_X
+            | EE_COMBAT_W_IGN_FROM_Y
+            | EE_COMBAT_W_IGN_UNIT_ID
+            | EE_COMBAT_W_IGN_TIME => {
+                use crate::world::unit_arrays::RawArray;
+                let i = args[0] as usize;
+                read_unit(object, |u| {
+                    let ign = &u.complex.mIgnoredTargets;
+                    match code {
+                        EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
+                        EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
+                        EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
+                        EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
+                        EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
+                        _ => u64::from(ign.as_slice()[i].mTime),
                     }
-                    EE_COMBAT_W_IGN_ERASE_RANGE => {
-                        ign.with(|v| drop(v.drain(i..args[1] as usize)));
-                        0
-                    }
-                    EE_COMBAT_W_IGN_PUSH_FRONT => {
-                        ign.insert(0, crate::world::unit_fields::EeUnitsIgnoredTarget::default());
-                        0
-                    }
-                    EE_COMBAT_W_IGNORED_TIME => {
-                        ign.as_mut_slice()[i].mTime = args[1] as u32;
-                        0
-                    }
-                    _ => {
-                        let front = &mut ign.as_mut_slice()[0];
-                        match code {
-                            EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as i32,
-                            EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as i32,
-                            EE_COMBAT_W_IGN_SET_FROM_X => front.mFromX = args[0] as i32,
-                            EE_COMBAT_W_IGN_SET_FROM_Y => front.mFromY = args[0] as i32,
-                            EE_COMBAT_W_IGN_SET_UNIT_ID => front.mUnitID = args[0] as u32,
-                            _ => front.mTime = args[0] as u32,
+                })?
+            }
+            EE_COMBAT_W_IGN_ERASE_TO_END
+            | EE_COMBAT_W_IGN_ERASE_RANGE
+            | EE_COMBAT_W_IGN_PUSH_FRONT
+            | EE_COMBAT_W_IGN_SET_TILE_X
+            | EE_COMBAT_W_IGN_SET_TILE_Y
+            | EE_COMBAT_W_IGN_SET_FROM_X
+            | EE_COMBAT_W_IGN_SET_FROM_Y
+            | EE_COMBAT_W_IGN_SET_UNIT_ID
+            | EE_COMBAT_W_IGN_SET_TIME
+            | EE_COMBAT_W_IGNORED_TIME => {
+                use crate::world::unit_arrays::RawArray;
+                let i = args[0] as usize;
+                write_unit(object, |u| {
+                    let ign = &mut u.complex.mIgnoredTargets;
+                    match code {
+                        EE_COMBAT_W_IGN_ERASE_TO_END => {
+                            ign.with(|v| v.truncate(i));
+                            0
                         }
-                        0
+                        EE_COMBAT_W_IGN_ERASE_RANGE => {
+                            ign.with(|v| drop(v.drain(i..args[1] as usize)));
+                            0
+                        }
+                        EE_COMBAT_W_IGN_PUSH_FRONT => {
+                            ign.insert(0, crate::world::unit_fields::EeUnitsIgnoredTarget::default());
+                            0
+                        }
+                        EE_COMBAT_W_IGNORED_TIME => {
+                            ign.as_mut_slice()[i].mTime = args[1] as u32;
+                            0
+                        }
+                        _ => {
+                            let front = &mut ign.as_mut_slice()[0];
+                            match code {
+                                EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as i32,
+                                EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as i32,
+                                EE_COMBAT_W_IGN_SET_FROM_X => front.mFromX = args[0] as i32,
+                                EE_COMBAT_W_IGN_SET_FROM_Y => front.mFromY = args[0] as i32,
+                                EE_COMBAT_W_IGN_SET_UNIT_ID => front.mUnitID = args[0] as u32,
+                                _ => front.mTime = args[0] as u32,
+                            }
+                            0
+                        }
                     }
-                }
-            })?
-        }
-        EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_handle() != 0),
-        EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
-            write_unit(object, |u| {
-                u.complex.mLastAttacker = std::ptr::null_mut();
-            })?;
-            0
-        }
-        EE_COMBAT_W_HC_CATEGORY => u()?.class()?.category(),
-        EE_COMBAT_W_HC_SPECIAL_ATTACK => u64::from(u()?.complex_fields().mIsSpecialAttack),
-        EE_COMBAT_W_HC_LAUNCHER => u()?.launcher_class_handle(),
-        EE_COMBAT_W_HC_UPGRADE_AREA => {
-            // SAFETY: the stats the block names
-            bits(unsafe { StatsView::of(&t, args[0] as u64) }?.upgrade().fields.mAreaEffect)
-        }
-        EE_COMBAT_W_HC_CLASS_ATTACK => bits(k()?.unit_class().fields.mAttack as f32),
-        EE_COMBAT_W_HC_CLASS_AREA => bits(k()?.unit_class().fields.mAreaEffect),
-        EE_COMBAT_W_HC_CLASS_AMMO => long(k()?.unit_class().fields.mAmmoType),
-        EE_COMBAT_W_HC_CLASS_WEAPON => long(k()?.unit_class().fields.mWeapon),
-        EE_COMBAT_W_HC_CLASS_CATEGORY => k()?.category(),
-        EE_COMBAT_W_HC_CLASS_FRIENDLY => bits(k()?.unit_class().fields.mFriendlyDamageFactor),
-        EE_COMBAT_W_RING_TILE_X => o()?.tile_xy().0 as u64,
-        EE_COMBAT_W_RING_TILE_Y => o()?.tile_xy().1 as u64,
-        EE_COMBAT_W_RING_TILE_SIZE => o()?.class()?.tile_size() as u64,
-        EE_COMBAT_W_ACTION_CHANGED => {
-            action_changed(&u()?)?;
-            0
-        }
-        EE_COMBAT_W_START_ACTION => {
-            start_action(object, args[0] as u32 as i32 as i64);
-            0
-        }
-        EE_COMBAT_W_IGNORE => {
-            let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
-            // SAFETY: the member's call on the live units
-            unsafe { crate::units::cu_small::game::ee_units_cu_small(w, p(object), p(other), 0) };
-            0
-        }
-        _ => return None,
-    })
+                })?
+            }
+            EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_handle() != 0),
+            EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
+                write_unit(object, |u| {
+                    u.complex.mLastAttacker = std::ptr::null_mut();
+                })?;
+                0
+            }
+            EE_COMBAT_W_HC_CATEGORY => u()?.class()?.category(),
+            EE_COMBAT_W_HC_SPECIAL_ATTACK => u64::from(u()?.complex_fields().mIsSpecialAttack),
+            EE_COMBAT_W_HC_LAUNCHER => u()?.launcher_class_handle(),
+            EE_COMBAT_W_HC_UPGRADE_AREA => bits(StatsView::of(&t, args[0] as u64)?.upgrade().fields.mAreaEffect),
+            EE_COMBAT_W_HC_CLASS_ATTACK => bits(k()?.unit_class().fields.mAttack as f32),
+            EE_COMBAT_W_HC_CLASS_AREA => bits(k()?.unit_class().fields.mAreaEffect),
+            EE_COMBAT_W_HC_CLASS_AMMO => long(k()?.unit_class().fields.mAmmoType),
+            EE_COMBAT_W_HC_CLASS_WEAPON => long(k()?.unit_class().fields.mWeapon),
+            EE_COMBAT_W_HC_CLASS_CATEGORY => k()?.category(),
+            EE_COMBAT_W_HC_CLASS_FRIENDLY => bits(k()?.unit_class().fields.mFriendlyDamageFactor),
+            EE_COMBAT_W_RING_TILE_X => o()?.tile_xy().0 as u64,
+            EE_COMBAT_W_RING_TILE_Y => o()?.tile_xy().1 as u64,
+            EE_COMBAT_W_RING_TILE_SIZE => o()?.class()?.tile_size() as u64,
+            EE_COMBAT_W_ACTION_CHANGED => {
+                let unit = u()?;
+                let class = unit.class()?.handle();
+                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
+                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(unit.handle()), 0, 0, 0, 0.0);
+                0
+            }
+            EE_COMBAT_W_START_ACTION => {
+                crate::units::cu_body::game::ee_units_cu_body(
+                    crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                    p(object),
+                    args[0] as u32 as i32 as i64,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_COMBAT_W_IGNORE => {
+                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
+                crate::units::cu_small::game::ee_units_cu_small(w, p(object), p(other), 0);
+                0
+            }
+            _ => return None,
+        })
+    }
 }

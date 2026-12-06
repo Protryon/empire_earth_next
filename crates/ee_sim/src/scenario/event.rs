@@ -266,18 +266,16 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn player_id(&mut self, player: i64) -> u32 {
         self.x(EE_SCENARIO_EV_PLAYER_ID, player) as u32
     }
-    fn player_fields(&mut self, player: i64) -> *mut EeUnitsPlayerFields {
-        core::ptr::with_exposed_provenance_mut(self.x(EE_SCENARIO_EV_PLAYER_FIELDS, player) as usize)
+    fn with_rec<T, R>(&mut self, entry: u32, h: i64, f: impl FnOnce(&mut T) -> R) -> R {
+        let p = core::ptr::with_exposed_provenance_mut::<T>(self.x(entry, h) as usize);
+        // SAFETY: live record of type `T`, borrowed only for `f` (no host calls inside `f`)
+        f(unsafe { &mut *p })
     }
     fn class(&mut self, index: i64) -> i64 {
         self.x(EE_SCENARIO_EV_CLASS, index)
     }
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
-        let p = core::ptr::with_exposed_provenance::<EeUnitsUnitClassFields>(
-            self.x(EE_SCENARIO_EV_CLASS_FIELDS, class) as usize,
-        );
-        // SAFETY: a live class's record (the C++ dereferenced it the same way)
-        unsafe { *p }
+        self.with_rec::<EeUnitsUnitClassFields, _>(EE_SCENARIO_EV_CLASS_FIELDS, class, |r| *r)
     }
     fn upgrade_fields(&mut self, upgrade: i64) -> *mut EeUnitsUnitClassUpgradeFields {
         core::ptr::with_exposed_provenance_mut(self.x(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade) as usize)
@@ -490,9 +488,10 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             if self.x(EE_SCENARIO_EV_GET_COMPLEX, u) != 0 {
                 let c = self.x(EE_SCENARIO_EV_GET_COMPLEX, u);
                 if self.x(EE_SCENARIO_EV_COMPLEX_CLASS, c) == class {
-                    let fields = self.upgrade_fields(upgrade);
-                    // SAFETY: the live upgrade's record
-                    let media = unsafe { (*fields).mMediaCount } as u32;
+                    let media =
+                        self.with_rec::<EeUnitsUnitClassUpgradeFields, _>(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade, |f| {
+                            f.mMediaCount
+                        }) as u32;
                     if media > 0 {
                         let c = self.x(EE_SCENARIO_EV_GET_COMPLEX, u);
                         self.x3(EE_SCENARIO_EV_SWAP_GRAPHIC, c, old, model);
@@ -664,12 +663,12 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             return;
         }
         r.i32(self.player_id(p) as i32);
-        let f = self.player_fields(p);
-        // SAFETY: the live player's record
-        let f = unsafe { &*f };
-        r.i32(f.mPopulationLimitBonus as i32);
-        r.f32(f.mTributeFee);
-        r.u32(f.mBB44 as u32);
+        let (bonus, fee, flag) = self.with_rec::<EeUnitsPlayerFields, _>(EE_SCENARIO_EV_PLAYER_FIELDS, p, |f| {
+            (f.mPopulationLimitBonus, f.mTributeFee, f.mBB44)
+        });
+        r.i32(bonus);
+        r.f32(fee);
+        r.u32(flag as u32);
     }
 
     /// `EETechCaptureUpgrade`: the record's bytes up to `mIsInitialized`, the two media counts written as 0.
@@ -678,9 +677,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             r.u32(0);
             return;
         }
-        let f = self.upgrade_fields(upgrade);
-        // SAFETY: the live upgrade's record
-        r.bytes(&upgrade_bytes(unsafe { &*f }));
+        let bytes = self
+            .with_rec::<EeUnitsUnitClassUpgradeFields, _>(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade, |f| upgrade_bytes(f));
+        r.bytes(&bytes);
     }
 
     /// `ApplyEventAttribute` with its EVAT records.
@@ -700,19 +699,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let values = EeTechEffectValues { value: e.mValue, offset: e.mOffset, factor: e.mFactor };
         let op = effects::attribute(e.mAttribute);
         if p != 0 {
-            let pf = self.player_fields(p);
             match op.op {
-                // SAFETY (the three): the live player's record
                 EeTechAttributeOp::PopulationBonus | EeTechAttributeOp::TributeFee | EeTechAttributeOp::PlayerFlag => {
-                    let pf = unsafe { &mut *pf };
-                    match op.op {
+                    self.with_rec::<EeUnitsPlayerFields, _>(EE_SCENARIO_EV_PLAYER_FIELDS, p, |pf| match op.op {
                         EeTechAttributeOp::PopulationBonus => {
-                            pf.mPopulationLimitBonus =
-                                effects::population_bonus(pf.mPopulationLimitBonus as i32, &values) as i32;
+                            pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, &values);
                         }
                         EeTechAttributeOp::TributeFee => pf.mTributeFee = e.mFactor,
                         _ => pf.mBB44 = true,
-                    }
+                    });
                 }
                 _ => {
                     let mut class = 0;
@@ -949,11 +944,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if (unit_type as u32 as u64) < self.x(EE_SCENARIO_EV_CLASS_COUNT, 0) as u32 as u64 {
             let upgrade = self.x2(EE_SCENARIO_EV_GET_UPGRADE, player, unit_type as i64);
             if upgrade != 0 {
-                let f = self.upgrade_fields(upgrade);
-                // SAFETY: the live upgrade's record
-                unsafe {
-                    (*f).mTerrainMask = effects::terrain_mask((*f).mTerrainMask as u32, terrain as i32, enabled) as u32
-                };
+                self.with_rec::<EeUnitsUnitClassUpgradeFields, _>(EE_SCENARIO_EV_UPGRADE_FIELDS, upgrade, |f| {
+                    f.mTerrainMask = effects::terrain_mask(f.mTerrainMask, terrain, enabled);
+                });
             }
         }
         true

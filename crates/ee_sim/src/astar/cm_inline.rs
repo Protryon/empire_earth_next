@@ -81,7 +81,7 @@ impl EeAStarCmRecord {
 pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
     let (x, y) = unit_tile(target);
     // SAFETY: live unit handle
-    unsafe { crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x, y) }
+    crate::astar::cm_unit::can_get_to_unit_safe(unit, (x, y))
 }
 
 /// `EEAIContinentManager::Clear(map)` of the registered manager: with the world's influence region size (0 without

@@ -179,8 +179,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let _guard = with_fixture_world(&f);
     let (player, tree, soldier) = (addr(&*f.player) as i64, addr(&*f.tree) as i64, addr(&*f.soldier) as i64);
-    // SAFETY: the fixture's objects live through the calls
-    let ev = |op, a0, a1| unsafe { event(op, &[a0, a1, 0, 0]) };
+    let ev = |op, a0, a1| event(op, &[a0, a1, 0, 0]);
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER, 1, 0), Some(player));
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER_ID, player, 0), Some(1));
     assert_eq!(ev(EE_SCENARIO_EV_FIRST_UNIT, player, 0), Some(tree));
@@ -196,9 +195,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     );
     assert_eq!(round(EE_SCENARIO_ROUND_GAME_SPEED, 0), Some(bits(1.5)));
     let mut unit = |id: i64| if id == SOLDIER { soldier as u64 } else { 0 };
-    let none = |_: i32| std::ptr::null::<EeScenarioObjectFields>();
-    // SAFETY: as above
-    let mut rd = |op, a, b| unsafe { read(op, a, b, &mut unit, &none) };
+    let none = |_: i32| None;
+    let mut rd = |op, a, b| read(op, a, b, &mut unit, &none);
     assert_eq!(rd(EE_SCENARIO_READ_MAP_SIZE, 0, 0), Some(7 | (8 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_TILE_OF, SOLDIER as i32, 0), Some(1 | (1 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_CLASS_TYPE, SOLDIER as i32, 0), Some(0x2e7));
@@ -229,8 +227,7 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let _guard = with_fixture_world(&f);
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
     let record = |_: u32, _: u64| 0u64;
-    // SAFETY: the fixture's world and the goal live through the call
-    let kind = unsafe { capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0, &record) };
+    let kind = capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0, &record);
     crate::units::goal_obj::dealloc(goal);
     assert_eq!(kind, Some(0x2a));
 }

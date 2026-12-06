@@ -449,11 +449,12 @@ impl CgWorldHost for Game<'_> {
             return r;
         }
         // SAFETY: the table's contract: `ctx` is the live query context
-        if let Some(r) = unsafe { crate::combat::cg_view::world_context(self.0.query.ctx, code, object, other, a) } {
-            return r;
+        unsafe {
+            if let Some(r) = crate::combat::cg_view::world_context(self.0.query.ctx, code, object, other, a) {
+                return r;
+            }
+            (self.0.op)(self.0.query.ctx, code, object, other, a)
         }
-        // SAFETY: the table's contract: `ctx` is live for the call that handed it over
-        unsafe { (self.0.op)(self.0.query.ctx, code, object, other, a) }
     }
     fn position(&mut self, object: u64) -> [f32; 3] {
         use crate::combat::reads::QueryHost;

@@ -62,9 +62,8 @@ fn complex_of(u: i64) -> i64 {
 }
 
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).
-unsafe fn class_stats(player: i64, class: i64) -> u64 {
-    // SAFETY: the caller's contract (on the simulation thread)
-    let count = unsafe { ClassView::count(&WorldRead::begin()) } as u32;
+fn class_stats(player: i64, class: i64) -> u64 {
+    let count = crate::scenario::world_views::with_read(|t| ClassView::count(t)) as u32;
     if (class as u32) < count {
         crate::units::player_upgrades::at(player as u64, class as u32 as usize)
     } else {
@@ -73,11 +72,11 @@ unsafe fn class_stats(player: i64, class: i64) -> u64 {
 }
 
 /// The player's class setter `slot` (`EEPlayer::SetClass*`: the upgrade's media slot set, when it has one).
-unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let up = class_stats(player, class);
-        if up != 0 {
+fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
+    let up = class_stats(player, class);
+    if up != 0 {
+        // SAFETY: `up` is a live upgrade record from `class_stats`
+        unsafe {
             (crate::host::game().ee_units_upgrade_call)(
                 UPGRADE_MEDIA_SET,
                 core::ptr::with_exposed_provenance_mut(up as usize),
@@ -90,7 +89,7 @@ unsafe fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i
 }
 
 /// `gUserInterface->Post(message, p1)`.
-unsafe fn ui_post(message: u32, p1: i64) {
+fn ui_post(message: u32, p1: i64) {
     // SAFETY: the live interface (the callers test it, as the C++ did)
     unsafe {
         (crate::host::game().ee_screens_ui_post)(

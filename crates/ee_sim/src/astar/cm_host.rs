@@ -96,10 +96,8 @@ pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
     };
     if removed && is_forest {
         let t = token();
-        let tl_h = tile(&t, x as i64, y as i64).map_or(0, |tl| tl.handle());
-        // SAFETY: `tl_h` is 0 or a live tile handle
-        let kind = unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl_h) };
-        objects::with_forest(h, |f| f.remove_resource(kind as i32));
+        let kind = crate::astar::world_view::tile_resource_kind(tile(&t, x as i64, y as i64));
+        objects::with_forest(h, |f| f.remove_resource(kind));
     }
     removed
 }

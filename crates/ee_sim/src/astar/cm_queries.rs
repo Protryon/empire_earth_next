@@ -195,7 +195,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
     let mut empty = true;
     if let Some(tl) = tile {
         // SAFETY: live tile handle
-        if unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl.handle()) } != 0 {
+        if crate::astar::world_view::tile_resource_kind(Some(tl)) != 0 {
             for u in tl.units().flatten() {
                 let wood = u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD);
                 if wood && u.resource_amount() > 0 {
@@ -325,18 +325,12 @@ impl EeAStarCmRecord {
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
-    ///
-    /// # Safety
-    /// `area` a live area.
-    pub unsafe fn add_object_area(&mut self, area: u64) {
+    pub fn add_object_area(&mut self, area: u64) {
         self.add_area_handle(area);
     }
 
     /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-    ///
-    /// # Safety
-    /// `area` a live area.
-    pub unsafe fn remove_object_area(&mut self, area: u64) -> bool {
+    pub fn remove_object_area(&mut self, area: u64) -> bool {
         objects::with_area(area, |a, _| a.serial).is_some_and(|serial| self.tables_mut().remove_area(serial))
     }
 }

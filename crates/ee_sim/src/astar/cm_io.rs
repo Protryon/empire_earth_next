@@ -21,16 +21,15 @@ use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::EeHullRect;
 #[cfg(not(test))]
-use crate::astar::area_kinds::EeAStarForestRecord;
-use crate::astar::area_kinds::EeAStarPathAreaRecord;
+use crate::astar::area_kinds::{EeAStarForestRecord, EeAStarPathAreaRecord};
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::continent::{EeAStarContinentList, EeAStarContinentRecord, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects::{EeAStarAreaObj, EeAStarContinentObj, EeAStarPathAreaObj};
+use crate::astar::objects::{EeAStarAreaObj, EeAStarContinentObj};
 #[cfg(not(test))]
-use crate::astar::objects::{EeAStarForestObj, EeAStarSectorObj, EeAStarSubSectorObj};
+use crate::astar::objects::{EeAStarForestObj, EeAStarPathAreaObj, EeAStarSectorObj, EeAStarSubSectorObj};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
 #[cfg(not(test))]
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
@@ -107,8 +106,10 @@ fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
         return v;
     }
     // SAFETY: stored from an `EeAStarCmHostFn` by `ee_astar_cm_set_host`
-    let f: EeAStarCmHostFn = unsafe { std::mem::transmute::<usize, EeAStarCmHostFn>(f) };
-    unsafe { f(HOST_CTX.load(Ordering::Acquire), op, io) }
+    unsafe {
+        let f: EeAStarCmHostFn = std::mem::transmute::<usize, EeAStarCmHostFn>(f);
+        f(HOST_CTX.load(Ordering::Acquire), op, io)
+    }
 }
 
 fn host1(op: i32, h: u64, i: [i64; 4]) -> (i64, EeAStarCmIo) {
@@ -135,6 +136,7 @@ pub(crate) unsafe fn continent<'a>(h: u64) -> &'a mut EeAStarContinentRecord {
     &mut obj::<EeAStarContinentObj>(h).rec
 }
 
+#[cfg(not(test))]
 pub(crate) unsafe fn path_area<'a>(h: u64) -> &'a mut EeAStarPathAreaRecord {
     &mut obj::<EeAStarPathAreaObj>(h).rec
 }
@@ -1187,11 +1189,8 @@ pub struct Loaded {
 
 /// `ReadRegions`: the manager's contents replaced by the block's; `None` on a bad block (the manager then half
 /// made, as the C++'s), or for another map's.
-///
-/// # Safety
-/// The tables' objects live; the layout and host registered.
 #[allow(clippy::needless_range_loop, clippy::type_complexity)] // the C++'s index loops over parallel lists
-pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
+pub fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
     let mut i = In { bytes, at: 0 };
     if i.u32()? != REGIONS_MAGIC || i.u32()? != REGIONS_FORMAT {
         return None;
@@ -1593,9 +1592,6 @@ mod tests {
     #[test]
     fn a_damaged_block_is_refused() {
         let r = &mut EeAStarCmRecord::new();
-        // SAFETY: a block of the wrong magic touches no object
-        unsafe {
-            assert!(read_regions(r, &[1, 2, 3, 4, 5, 6, 7, 8]).is_none());
-        }
+        assert!(read_regions(r, &[1, 2, 3, 4, 5, 6, 7, 8]).is_none());
     }
 }

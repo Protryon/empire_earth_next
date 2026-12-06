@@ -30,6 +30,19 @@ fn wide() -> EeUWideStringObj {
     EeUWideStringObj { rec: ee_uwstring_new() }
 }
 
+/// Safe wrapper for `ee_uwstring_assign` on two live `EeUWideStringObj` handles.
+pub(crate) fn assign_wide(dst: &mut EeUWideStringObj, src: &EeUWideStringObj) {
+    // SAFETY: both `EeUWideStringObj` references are live.
+    unsafe { ee_uwstring_assign(dst.rec, src.rec) };
+}
+
+/// Safe wrapper for `ee_uwstring_clear` on a live `EeUWideStringObj` handle.
+#[cfg(not(test))]
+pub(crate) fn clear_wide(dst: &mut EeUWideStringObj) {
+    // SAFETY: `dst` is a live `EeUWideStringObj`.
+    unsafe { ee_base::ustring::ee_uwstring_clear(dst.rec) };
+}
+
 /// One trigger condition of the scenario (`EESMCondition`; the original's sizeof 0x88): its numbers, its name, text
 /// and chat text (the editor's condition screen, the Chat Contains test).
 #[repr(C)]
@@ -189,6 +202,24 @@ impl EESMEffect {
     pub fn strings(&mut self) -> Vec<*mut c_void> {
         self.texts().map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
+    /// `Copy(*from)` on two distinct live effects: the eight texts, the numbers and the object list.
+    pub fn copy_from(&mut self, from: &EESMEffect) {
+        let sources = [
+            &from.mName,
+            &from.mText,
+            &from.mMessage,
+            &from.mS64,
+            &from.mS78,
+            &from.mNewName,
+            &from.mFileName,
+            &from.mDescription,
+        ];
+        for (d, s) in self.texts().into_iter().zip(sources) {
+            assign_wide(d, s);
+        }
+        self.mFields = from.mFields;
+        self.mObjects.assign(from.mObjects.as_slice());
+    }
     /// `Copy(*from)`: the eight texts, the numbers and the object list (a copy onto itself changes nothing).
     ///
     /// # Safety
@@ -197,26 +228,9 @@ impl EESMEffect {
         if std::ptr::eq(to, from) {
             return;
         }
-        // SAFETY: the caller's contract: two distinct live effects with live strings
-        let (to, from) = unsafe {
-            let (to, from) = (&mut *to, &*from);
-            let sources = [
-                from.mName.rec,
-                from.mText.rec,
-                from.mMessage.rec,
-                from.mS64.rec,
-                from.mS78.rec,
-                from.mNewName.rec,
-                from.mFileName.rec,
-                from.mDescription.rec,
-            ];
-            for (d, s) in to.texts().into_iter().zip(sources) {
-                ee_uwstring_assign(d.rec, s);
-            }
-            (to, from)
-        };
-        to.mFields = from.mFields;
-        to.mObjects.assign(from.mObjects.as_slice());
+        // SAFETY: the caller's contract: two distinct live effects
+        let (to, from) = unsafe { (&mut *to, &*from) };
+        to.copy_from(from);
     }
 }
 
@@ -384,11 +398,8 @@ impl EESMDialogMessage {
         [&mut self.mText, &mut self.mSound].map(|s| core::ptr::from_mut(s).cast()).to_vec()
     }
     /// The destructor's: the strings freed (the record itself is its owner's).
-    ///
-    /// # Safety
-    /// The strings are live and not used again.
-    pub unsafe fn destroy(&mut self) {
-        // SAFETY: the caller's contract
+    pub fn destroy(&mut self) {
+        // SAFETY: the message's owned strings are freed once and replaced with null handles
         unsafe {
             self.mText.free();
             self.mSound.free();
@@ -420,10 +431,8 @@ pub unsafe fn ee_scenario_message_free(m: *mut EESMDialogMessage) {
         return;
     }
     // SAFETY: the caller's contract
-    unsafe {
-        let mut b = Box::from_raw(m);
-        b.destroy();
-    }
+    let mut b = unsafe { Box::from_raw(m) };
+    b.destroy();
 }
 
 /// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
@@ -464,8 +473,7 @@ impl EeScenarioMessages {
     pub fn resize(&mut self, n: usize) {
         self.with(|v| {
             for mut m in v.drain(n.min(v.len())..) {
-                // SAFETY: a message leaving the array
-                unsafe { m.destroy() };
+                m.destroy();
             }
             v.resize_with(n, EESMDialogMessage::new);
         });
@@ -473,8 +481,7 @@ impl EeScenarioMessages {
     /// `erase(begin() + i)`.
     pub fn erase(&mut self, i: usize) {
         let mut m = self.with(|v| v.remove(i));
-        // SAFETY: the message left the array
-        unsafe { m.destroy() };
+        m.destroy();
     }
     /// `push_back(m)` (a copy).
     pub fn push_copy(&mut self, m: &EESMDialogMessage) {
@@ -790,46 +797,47 @@ pub unsafe fn id<'a>(kind: u32, p: *mut c_void) -> &'a mut u32 {
 mod tests {
     use super::*;
 
+    fn with_new<T>(list: u32, set_id: Option<u32>, f: impl FnOnce(&mut T)) {
+        let p = new(list);
+        // SAFETY: the element just made for `list`; borrows of `id` and `of` never overlap
+        unsafe {
+            if let Some(v) = set_id {
+                *id(list, p) = v;
+            }
+            f(of::<T>(p));
+            free(list, p);
+        }
+    }
+
     #[test]
     fn a_condition_starts_with_the_defaults_and_empty_strings() {
-        let p = new(EE_SCENARIO_LIST_CONDITIONS);
-        // SAFETY: the condition just made
-        unsafe {
-            let c = of::<EESMCondition>(p);
+        with_new::<EESMCondition>(EE_SCENARIO_LIST_CONDITIONS, Some(7), |c| {
+            assert_eq!(c.mFields.mID, 7);
+            c.mFields.mID = 0;
             assert_eq!(c.mFields, condition_defaults());
             assert!(c.mName.bytes().is_empty() && c.mChatText.bytes().is_empty());
-            *id(EE_SCENARIO_LIST_CONDITIONS, p) = 7;
-            assert_eq!(c.mFields.mID, 7);
-            free(EE_SCENARIO_LIST_CONDITIONS, p);
-        }
+        });
     }
 
     #[test]
     fn an_area_starts_unset_and_frees_its_tiles() {
-        let p = new(EE_SCENARIO_LIST_AREAS);
-        // SAFETY: the area just made
-        unsafe {
-            let a = of::<EESMArea>(p);
+        with_new::<EESMArea>(EE_SCENARIO_LIST_AREAS, None, |a| {
             assert_eq!(a.mFields, EeScenarioAreaFields::defaults());
             a.mTiles.push(EeScenarioAreaPoint { mX: 3, mY: 4 });
             assert_eq!(a.mTiles.as_slice(), [EeScenarioAreaPoint { mX: 3, mY: 4 }]);
-            free(EE_SCENARIO_LIST_AREAS, p);
-        }
+        });
     }
 
     #[test]
     fn an_object_is_named_none_and_frees_its_units() {
-        let p = new(EE_SCENARIO_LIST_OBJECTS);
-        // SAFETY: the object just made
-        unsafe {
-            let o = of::<EESMObject>(p);
+        with_new::<EESMObject>(EE_SCENARIO_LIST_OBJECTS, Some(9), |o| {
+            assert_eq!(o.mFields.mL64, 9);
+            o.mFields.mL64 = 0;
             assert_eq!(o.mFields, object_defaults());
             assert_eq!(o.mName.bytes(), b"<NONE>");
             o.mUnits.push(5);
-            *id(EE_SCENARIO_LIST_OBJECTS, p) = 9;
-            assert_eq!((o.mUnits.as_slice(), o.mFields.mL64), (&[5 as u32][..], 9));
-            free(EE_SCENARIO_LIST_OBJECTS, p);
-        }
+            assert_eq!(o.mUnits.as_slice(), &[5 as u32][..]);
+        });
     }
 
     #[test]
