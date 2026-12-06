@@ -11,7 +11,7 @@ struct Replay {
     lines: Vec<&'static str>,
     at: usize,
     failed: Option<String>,
-    ctl: *const EeWonLobbyCtl,
+    ctl: LobbyCtlRef,
     // round 6: the game is a real one (the direct path); its ops are the "gop" lines
     game: crate::eegame::EeGameRef,
 }
@@ -77,9 +77,8 @@ fn expect(made: String) -> isize {
         if let Some(rest) = next.strip_prefix("reenter ") {
             next_line();
             let n: Vec<isize> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
-            let ctl = REPLAY.with(|r| r.borrow().as_ref().unwrap().ctl);
-            // SAFETY: the live object (re-entry through a shared reference, as the C++ does)
-            ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Event, 0xE1, n[0], n[1]);
+            let ctl = REPLAY.with(|r| r.borrow().as_ref().unwrap().ctl.clone());
+            ctl.call(EeWonLobbyCtlCall::Event, 0xE1, n[0], n[1]);
             if next_line() != Some("back") {
                 fail(format!("{next}: the re-entry made fewer ops than recorded"));
             }
@@ -107,25 +106,28 @@ fn replay(golden: &'static str) -> Result<usize, String> {
     for w in starts.windows(2) {
         let head: Vec<&str> = lines[w[0]].split(' ').collect();
         let game = crate::eegame::testgame::new(replay_game_ops);
-        let p = ee_won_lobbyctl_new(0x9090 as *mut c_void, kind_of(head[3].parse().unwrap()), Some(replay_host));
+        let p = LobbyCtlRef::new(0x9090 as *mut c_void, kind_of(head[3].parse().unwrap()), Some(replay_host));
         REPLAY.with(|r| {
-            *r.borrow_mut() =
-                Some(Replay { lines: lines[w[0] + 1..w[1]].to_vec(), at: 0, failed: None, ctl: p, game: game.clone() })
+            *r.borrow_mut() = Some(Replay {
+                lines: lines[w[0] + 1..w[1]].to_vec(),
+                at: 0,
+                failed: None,
+                ctl: p.clone(),
+                game: game.clone(),
+            })
         });
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
             match t[0] {
                 "call" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
-                    // SAFETY: the live object
-                    let r = ee_won_lobbyctl_call(p, call_of(n[0] as u32), n[1], n[2], n[3]);
+                    let r = p.call(call_of(n[0] as u32), n[1], n[2], n[3]);
                     let ret = next_line().unwrap_or("-");
                     if ret != format!("ret {r}") {
                         fail(format!("{line}: expected '{ret}', the Rust returned {r}"));
                     }
                 }
-                // SAFETY: the live object, freed once
-                "free" => ee_won_lobbyctl_free(p),
+                "free" => p.free(),
                 "gset" | "gslot" => {
                     let n: Vec<isize> = t[1..].iter().map(|x| x.parse().unwrap()).collect();
                     let (o, s) =

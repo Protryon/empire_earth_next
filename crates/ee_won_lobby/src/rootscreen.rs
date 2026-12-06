@@ -558,9 +558,9 @@ fn tab(root: &GameRoot, call: ee_won_gui::tabobj::EeWonTabCall, a: isize, b: isi
 
 /// A browser tab's `ResetBrowser()`.
 fn reset_browser(c: isize) {
-    let ctl = crate::lobbyctl::ee_won_lobbyctl_of(c as *const c_void, u32::MAX);
-    // SAFETY: the screen's live control
-    crate::lobbyctl::ee_won_lobbyctl_call(ctl, crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
+    if let Some(ctl) = crate::lobbyctl::ee_won_lobbyctl_of(c as *const c_void, u32::MAX) {
+        ctl.call(crate::lobbyctl::EeWonLobbyCtlCall::ResetBrowser, 0, 0, 0);
+    }
 }
 
 /// One call on the game's screen `screen` (its Rust-made Container) with its members `root`: RootHost's statements
@@ -675,7 +675,7 @@ fn game_call(screen: *mut c_void, root: &GameRoot, call: EeWonRootScreenCall, a:
         }),
         Op::FindHelpTab | Op::FindNewsTab => zero({
             let browser = |c: *mut c_void| {
-                !crate::lobbyctl::ee_won_lobbyctl_of(c, crate::lobbyctl::EeWonLobbyCtlKind::Browser as u32).is_null()
+                crate::lobbyctl::ee_won_lobbyctl_of(c, crate::lobbyctl::EeWonLobbyCtlKind::Browser as u32).is_some()
             };
             if op == Op::FindHelpTab {
                 assign(&root.help_tab, find(a, c"HelpTab", 86, browser));

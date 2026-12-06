@@ -672,14 +672,9 @@ fn server_call(_: &Server, c: EeWonRowCall, item: isize, list: isize, a: isize, 
         EeWonRowCall::CanSelect => (RC::CanSelect, [list, pt(a as i32, b as i32), 0]),
         EeWonRowCall::MouseDown => (RC::MouseDown, [list, pt(a as i32, b as i32), cc]),
     };
-    let ctl = h(Op::ListOwnerCtl, list, 0, 0) as *mut crate::lobbyctl::EeWonLobbyCtl;
-    let r = crate::lobbyctl::ee_won_lobbyctl_call(
-        ctl,
-        crate::lobbyctl::EeWonLobbyCtlCall::Row,
-        call as isize,
-        item,
-        args.as_ptr() as isize,
-    );
+    let ctl = h(Op::ListOwnerCtl, list, 0, 0);
+    let r = crate::lobbyctl::lookup(ctl)
+        .map_or(0, |c| c.call(crate::lobbyctl::EeWonLobbyCtlCall::Row, call as isize, item, args.as_ptr() as isize));
     match c {
         EeWonRowCall::Compare => r as i32 as isize,
         EeWonRowCall::CanSelect => (r != 0) as isize,

@@ -590,8 +590,7 @@ fn game_more(config: *mut c_void, op: Op, a: isize, b: isize, c: isize, key: isi
     // `LobbyCtlCall(comp, k, x, y, z)`
     let ctl = |k: L, x: isize, y: isize, z: isize| {
         let o = crate::lobbyctl::ee_won_lobbyctl_of(comp as *const c_void, u32::MAX);
-        // SAFETY: the config's lobby control
-        crate::lobbyctl::ee_won_lobbyctl_call(o, k, x, y, z)
+        o.map_or(0, |ctl| ctl.call(k, x, y, z))
     };
     let narrow = |t: isize| {
         ee_won_gui::guistring::narrow(&crate::lobbytext::units(t), ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)

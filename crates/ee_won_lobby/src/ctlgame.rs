@@ -406,17 +406,11 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         // ---- the game list's Rust object: its rows' control (the list's grandparent), its selected game
         Op::ListOwnerCtl => {
             let owner = ee_won_gui::compmem::parent(ee_won_gui::compmem::parent(a));
-            crate::lobbyctl::of_ctl(owner)? as isize
+            crate::lobbyctl::of_ctl(owner)?.id()
         }
         Op::ListSelGame => {
             let p = crate::lobbyctl::of_ctl(a)?;
-            crate::lobbyctl::ee_won_lobbyctl_call(
-                p,
-                crate::lobbyctl::EeWonLobbyCtlCall::Cfg,
-                crate::srvlistctl::EeWonLobbyCtlCfg::SelGame as isize,
-                0,
-                0,
-            )
+            p.call(crate::lobbyctl::EeWonLobbyCtlCall::Cfg, crate::srvlistctl::EeWonLobbyCtlCfg::SelGame as isize, 0, 0)
         }
         // ---- the records' members: a list's text colour, a combo box's input box's text colour
         // SAFETY (both): a live game list / combo box, its record in place

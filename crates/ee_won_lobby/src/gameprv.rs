@@ -13,7 +13,7 @@ use crate::dlglogic::{ee_won_dlglogic_new, EeWonDlgLogicCall};
 use crate::hostops::rc;
 use crate::lanobj::{EeWonLanCall, LanRef};
 use crate::lobbyconf::{self, EeWonLobbyConfNum};
-use crate::lobbyctl::{ee_won_lobbyctl_call, ee_won_lobbyctl_of, EeWonLobbyCtlCall};
+use crate::lobbyctl::{ee_won_lobbyctl_of, EeWonLobbyCtlCall};
 use crate::lobbyevt::{self, EeWonLobbyEvtKind};
 use crate::lobbyprv::{
     self, ee_won_lobbyprv_call, ee_won_lobbyprv_drop, ee_won_lobbyprv_get, ee_won_lobbyprv_set, EeWonLobbyPrvCall,
@@ -1027,10 +1027,8 @@ pub fn ee_won_lobby_show_lobby_tab() {
 pub fn ee_won_lobby_show_login_page(page: i32) {
     let login = screens_call(EeWonLobbyScreensCall::Screen, 0);
     if login != 0 {
-        let ctl = ee_won_lobbyctl_of(login as *const c_void, 0);
-        if !ctl.is_null() {
-            // SAFETY: live login control
-            ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Page, page as isize, 0, 0);
+        if let Some(ctl) = ee_won_lobbyctl_of(login as *const c_void, 0) {
+            ctl.call(EeWonLobbyCtlCall::Page, page as isize, 0, 0);
         }
     }
 }
