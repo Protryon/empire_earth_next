@@ -35,8 +35,7 @@ use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
 use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-use crate::world::game_hooks::{with_world, with_world_mut};
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{WorldRead, WorldView};
 
 // the exports the statements called
 mod sys {
@@ -54,6 +53,54 @@ mod sys {
 
 fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
+}
+
+fn complex_in(w: &crate::World, h: u64) -> u64 {
+    w.units().get_by_handle(h).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
+}
+
+fn read_unit<R: Default>(h: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(h).map_or_else(R::default, f))
+}
+
+fn read_complex<R: Default>(h: u64, f: impl FnOnce(u64, &crate::world::unit::Unit) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| {
+        let c = complex_in(w, h);
+        w.units().get_by_handle(c).map_or_else(R::default, |u| f(c, u))
+    })
+}
+
+fn complex_of(h: u64) -> u64 {
+    read_unit(h, |u| u.unit.mComplexUnit as usize as u64)
+}
+
+fn player_of(h: u64) -> u64 {
+    read_unit(h, |u| u.rts.mPlayer as usize as u64)
+}
+
+fn class_of(h: u64) -> u64 {
+    read_unit(h, |u| u.unit.mUnitClass as usize as u64)
+}
+
+fn tile_xy_of(h: u64) -> (i64, i64) {
+    read_unit(h, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64))
+}
+
+fn mutate_unit(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        if let Some(u) = w.units_mut().get_by_handle_mut(h) {
+            f(u);
+        }
+    });
+}
+
+fn mutate_complex(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let c = complex_in(w, h);
+        if let Some(u) = w.units_mut().get_by_handle_mut(c) {
+            f(u);
+        }
+    });
 }
 
 /// The answer to world operation `op` (arguments `a`, context `ctx`), or None for the C++ host's. `unit` is
@@ -80,12 +127,6 @@ pub unsafe fn world(
     use crate::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
-    let view = |h: u64| with_world(|w| w.units().id_of_handle(h)).and_then(|id| UnitView::of_id(&t, id));
-    // `->mComplexUnit` / `GetComplexUnit()`, `GetPlayer()`, `GetUnitClass()` of the unit `h`
-    let complex_of =
-        |h: u64| with_world(|w| w.units().get_by_handle(h).map_or(0, |u| u.unit.mComplexUnit as usize as u64));
-    let player_of = |h: u64| with_world(|w| w.units().get_by_handle(h).map_or(0, |u| u.rts.mPlayer as usize as u64));
-    let class_of = |h: u64| with_world(|w| w.units().get_by_handle(h).map_or(0, |u| u.unit.mUnitClass as usize as u64));
     let w = WorldView::global(&t);
     // `gWorld.GetPlayer((unsigned long)i)`
     let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
@@ -122,40 +163,38 @@ pub unsafe fn world(
         if op == EE_SCENARIO_WORLD_CU_SET {
             // EEChangeUnit's writes of the context's unit (field a0, value a1)
             let u = context().unit as u64;
-            let c = complex_of(u);
             match a[0] {
-                // `SetResourceAmount(value)` (it writes only a changed value: the same)
-                EE_SCENARIO_CU_RESOURCE_AMOUNT => with_world_mut(|w| {
-                    if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-                        unit.unit.mResourceAmount = a[1] as i32;
-                    }
-                }),
-                EE_SCENARIO_CU_RESOURCE_TYPE => with_world_mut(|w| {
-                    if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-                        unit.unit.mResourceType = a[1] as u32;
-                    }
-                }),
-                EE_SCENARIO_CU_GARRISON => {
-                    let population = with_world(|w| {
-                        w.units().get_by_handle(c).map_or(0, |unit| unit.complex.mGarrisonPopulation as i64)
+                // `SetResourceAmount(value)` / `SetFlightTime(value)` / unit variables
+                EE_SCENARIO_CU_RESOURCE_AMOUNT | EE_SCENARIO_CU_RESOURCE_TYPE | EE_SCENARIO_CU_FLIGHT_TIME => {
+                    crate::world::game_hooks::with_world_mut(|w| match a[0] {
+                        EE_SCENARIO_CU_RESOURCE_AMOUNT => {
+                            if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
+                                unit.unit.mResourceAmount = a[1] as i32;
+                            }
+                        }
+                        EE_SCENARIO_CU_RESOURCE_TYPE => {
+                            if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
+                                unit.unit.mResourceType = a[1] as u32;
+                            }
+                        }
+                        _ => {
+                            let c = complex_in(w, u);
+                            if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
+                                unit.complex.mFlightTime = a[1] as i32;
+                            }
+                        }
                     });
+                }
+                EE_SCENARIO_CU_GARRISON => {
+                    let (c, population) = read_complex(u, |c, unit| (c, unit.complex.mGarrisonPopulation as i64));
                     sys::ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, p(c), a[1] as i32 as i64, population, 0);
                 }
-                // `SetFlightTime(value)` (it writes only a changed value: the same)
-                EE_SCENARIO_CU_FLIGHT_TIME => with_world_mut(|w| {
-                    if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
-                        unit.complex.mFlightTime = a[1] as i32;
-                    }
-                }),
                 EE_SCENARIO_CU_BUILT => {
+                    let c = complex_of(u);
                     sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(c), (a[1] != 0) as i64, 1, 1);
                 }
                 f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                    let data = with_world(|w| {
-                        w.units()
-                            .get_by_handle(c)
-                            .map_or(std::ptr::null_mut(), |unit| unit.complex.mUnitVariables.mData)
-                    });
+                    let data = read_complex(u, |_, unit| unit.complex.mUnitVariables.mData);
                     if !data.is_null() {
                         *data.add((f - EE_SCENARIO_CU_VARIABLE) as usize) = a[1] as i32;
                     }
@@ -202,7 +241,9 @@ pub unsafe fn world(
             // the effect run's single statements (world_compose.rs; units by id, players by index)
             EE_SCENARIO_WX_DETACH => {
                 let u = unit(a[0]);
-                sys::detach_unit(player_of(u), complex_of(u));
+                let (pl, c) =
+                    read_unit(u, |unit| (unit.rts.mPlayer as usize as u64, unit.unit.mComplexUnit as usize as u64));
+                sys::detach_unit(pl, c);
                 0
             }
             EE_SCENARIO_WX_ORDER_REPAIR => {
@@ -216,8 +257,8 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_ACTION_CHANGED => {
-                let c = complex_of(unit(a[0]));
-                sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(class_of(c)), p(c), 0, 0, 0, 0.0);
+                let (c, cls) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass as usize as u64));
+                sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                 0
             }
             EE_SCENARIO_WX_TAKE_OFF_MAP => {
@@ -251,22 +292,12 @@ pub unsafe fn world(
                 cp(player_at(a[0])).mFavoriteSeaType = a[1] as u32;
                 0
             }
-            EE_SCENARIO_WX_U0DC_X => {
-                let c = complex_of(unit(a[0]));
-                bits(with_world(|w| w.units().get_by_handle(c).map_or(0.0, |u| u.complex.mU0DC.x)))
-            }
-            EE_SCENARIO_WX_U0DC_Y => {
-                let c = complex_of(unit(a[0]));
-                bits(with_world(|w| w.units().get_by_handle(c).map_or(0.0, |u| u.complex.mU0DC.y)))
-            }
+            EE_SCENARIO_WX_U0DC_X => bits(read_complex(unit(a[0]), |_, u| u.complex.mU0DC.x)),
+            EE_SCENARIO_WX_U0DC_Y => bits(read_complex(unit(a[0]), |_, u| u.complex.mU0DC.y)),
             EE_SCENARIO_WX_LAST_MAP_POSITION => {
                 let m = run_state().mTransformation.m;
-                let c = complex_of(unit(a[0]));
-                with_world_mut(|w| {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(c) {
-                        u.complex.mLastMapPosition =
-                            ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
-                    }
+                mutate_complex(unit(a[0]), |u| {
+                    u.complex.mLastMapPosition = ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
                 });
                 0
             }
@@ -284,14 +315,8 @@ pub unsafe fn world(
                 (r != 0) as i64
             }
             // the object reads' (object_reads.rs): the context's unit's previous location
-            EE_SCENARIO_WZ_PREVIOUS_X => {
-                let c = complex_of(context().unit as u64);
-                with_world(|w| w.units().get_by_handle(c).map_or(0, |u| u.complex.mU0DC.x as i32 as i64))
-            }
-            EE_SCENARIO_WZ_PREVIOUS_Y => {
-                let c = complex_of(context().unit as u64);
-                with_world(|w| w.units().get_by_handle(c).map_or(0, |u| u.complex.mU0DC.y as i32 as i64))
-            }
+            EE_SCENARIO_WZ_PREVIOUS_X => read_complex(context().unit as u64, |_, u| u.complex.mU0DC.x as i32 as i64),
+            EE_SCENARIO_WZ_PREVIOUS_Y => read_complex(context().unit as u64, |_, u| u.complex.mU0DC.y as i32 as i64),
             // the effect run's texts' Change Unit statements (effect_text.rs) on the context's unit
             EE_SCENARIO_WY_CU_START_ACTION => {
                 let c = complex_of(context().unit as u64);
@@ -299,8 +324,8 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WY_CU_ACTION_CHANGED => {
-                let c = complex_of(context().unit as u64);
-                sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(class_of(c)), p(c), 0, 0, 0, 0.0);
+                let (c, cls) = read_complex(context().unit as u64, |c, u| (c, u.unit.mUnitClass as usize as u64));
+                sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                 0
             }
             EE_SCENARIO_WY_CU_KILL => {
@@ -309,12 +334,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WY_CU_RESOURCE_ZERO => {
                 // `SetResourceAmount(0)`
-                let u = context().unit as u64;
-                with_world_mut(|w| {
-                    if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-                        unit.unit.mResourceAmount = 0;
-                    }
-                });
+                mutate_unit(context().unit as u64, |unit| unit.unit.mResourceAmount = 0);
                 0
             }
             EE_SCENARIO_WY_CU_TAKEN => {
@@ -401,7 +421,8 @@ pub unsafe fn world(
                 run_state().mGroup as i64
             }
             EE_SCENARIO_WX_UNIT_GROUP_CREATE => {
-                run_state().mGroup = go::ee_units_group_new(2, p(player_of(complex_of(unit(a[0])))), 0);
+                let pl = read_complex(unit(a[0]), |_, u| u.rts.mPlayer as usize as u64);
+                run_state().mGroup = go::ee_units_group_new(2, p(pl), 0);
                 run_state().mGroup as i64
             }
             EE_SCENARIO_WX_GROUP_PEND => {
@@ -409,7 +430,8 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_UNIT_GROUP_PEND => {
-                pend(player_of(complex_of(unit(a[0]))), run_state().mGroup);
+                let pl = read_complex(unit(a[0]), |_, u| u.rts.mPlayer as usize as u64);
+                pend(pl, run_state().mGroup);
                 0
             }
             EE_SCENARIO_WX_GROUP_FIND | EE_SCENARIO_WX_GROUP_FIND_NAVAL => {
@@ -427,13 +449,13 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WX_FOUND => (!run_state().mFound[a[0] as usize].is_null()) as i64,
             EE_SCENARIO_WX_GROUP_SPREAD_AT_UNIT => {
-                let (x, y) = view(unit(a[0])).map_or((0, 0), |u| u.tile_xy());
+                let (x, y) = tile_xy_of(unit(a[0]));
                 ag::ee_units_ag_spread_around_tile(run_state().mGroup as u64, x as i32, y as i32, 0);
                 0
             }
             EE_SCENARIO_WX_GROUP_SPREAD_AROUND => {
                 let u = unit(a[0]);
-                let (x, y) = view(u).map_or((0, 0), |u| u.tile_xy());
+                let (x, y) = tile_xy_of(u);
                 ag::ee_units_ag_spread_around_unit(run_state().mGroup as u64, u, x as i32, y as i32);
                 0
             }
@@ -480,8 +502,7 @@ pub unsafe fn world(
                 (go::ee_units_group_unit(run_state().mGroup, a[0] as u32 as i32) as u64 != unit(a[1])) as i64
             }
             EE_SCENARIO_WX_FIRST_TILE_X | EE_SCENARIO_WX_FIRST_TILE_Y => {
-                let (x, y) =
-                    view(go::ee_units_group_unit(run_state().mGroup, 0) as u64).map_or((0, 0), |u| u.tile_xy());
+                let (x, y) = tile_xy_of(go::ee_units_group_unit(run_state().mGroup, 0) as u64);
                 if op == EE_SCENARIO_WX_FIRST_TILE_X {
                     x
                 } else {
@@ -492,7 +513,8 @@ pub unsafe fn world(
             EE_SCENARIO_WORLD_GROUP_UNIT | EE_SCENARIO_WORLD_GROUP_FIRST => {
                 let i = if op == EE_SCENARIO_WORLD_GROUP_UNIT { a[0] as u32 as i32 } else { 0 };
                 // `SMEID(unit)`: its id as 32 bits, -1 for none
-                view(go::ee_units_group_unit(run_state().mGroup, i) as u64).map_or(-1, |u| u.id() as i64)
+                let h = go::ee_units_group_unit(run_state().mGroup, i) as u64;
+                read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
             }
             EE_SCENARIO_WX_HOLD => {
                 run_state().mHeld = p(unit(a[0]));
@@ -502,7 +524,7 @@ pub unsafe fn world(
                 sys::ee_units_unit_call(EE_UNITS_VC_KILL, run_state().mHeld, (a[0] != 0) as i64, 0, 0, 0);
                 0
             }
-            EE_SCENARIO_WX_HELD_ON_NODE => view(run_state().mHeld as u64).is_some_and(|u| u.has_tile_node()) as i64,
+            EE_SCENARIO_WX_HELD_ON_NODE => read_unit(run_state().mHeld as u64, |u| !u.rts.mTileNode.is_null()) as i64,
             // the calamity's class
             EE_SCENARIO_WX_CAL_HAS => !run_state().mCalamity.is_null() as i64,
             EE_SCENARIO_WX_CAL_KIND | EE_SCENARIO_WY_CAL_TARGET_KIND => {
@@ -575,30 +597,32 @@ pub unsafe fn world(
             // `complex->GetComplexUnit()->SetFlightTime(complex->GetStats()->mFlightTime)` and its ammunition twin
             // (units by id); Create Units' on a unit's handle
             EE_SCENARIO_WX_REFUEL | EE_SCENARIO_WC_REFUEL | EE_SCENARIO_WC_SET_POWER => {
-                let u = if op == EE_SCENARIO_WX_REFUEL { complex_of(unit(a[0])) } else { a[0] as u64 };
-                let c = complex_of(u);
-                if op == EE_SCENARIO_WC_SET_POWER {
-                    let power = (*crate::units::rec::stats(u)).mPower;
-                    with_world_mut(|w| {
+                let base = if op == EE_SCENARIO_WX_REFUEL { unit(a[0]) } else { a[0] as u64 };
+                let is_wx = op == EE_SCENARIO_WX_REFUEL;
+                crate::world::game_hooks::with_world_mut(|w| {
+                    let u = if is_wx { complex_in(w, base) } else { base };
+                    let c = complex_in(w, u);
+                    if op == EE_SCENARIO_WC_SET_POWER {
+                        let power = (*crate::units::rec::stats(u)).mPower;
                         if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
                             unit.complex.mPower = power;
                         }
-                    });
-                } else {
-                    let ft = (*crate::units::rec::stats(u)).mFlightTime;
-                    with_world_mut(|w| {
+                    } else {
+                        let ft = (*crate::units::rec::stats(u)).mFlightTime;
                         if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
                             unit.complex.mFlightTime = ft;
                         }
-                    });
-                }
+                    }
+                });
                 0
             }
             EE_SCENARIO_WX_REARM | EE_SCENARIO_WC_REARM => {
-                let u = if op == EE_SCENARIO_WX_REARM { complex_of(unit(a[0])) } else { a[0] as u64 };
-                let c = complex_of(u);
-                let ammo = (*crate::units::rec::class(u)).mAmmunition as u32;
-                with_world_mut(|w| {
+                let base = if op == EE_SCENARIO_WX_REARM { unit(a[0]) } else { a[0] as u64 };
+                let is_wx = op == EE_SCENARIO_WX_REARM;
+                crate::world::game_hooks::with_world_mut(|w| {
+                    let u = if is_wx { complex_in(w, base) } else { base };
+                    let c = complex_in(w, u);
+                    let ammo = (*crate::units::rec::class(u)).mAmmunition as u32;
                     if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
                         unit.complex.mAmmunition = ammo;
                     }
@@ -709,9 +733,7 @@ pub unsafe fn world(
                         0,
                     ),
                     EE_SCENARIO_WX_GOAL_PATROL_POINT => {
-                        let c = complex_of(unit(a[0]));
-                        let patrol =
-                            with_world(|w| w.units().get_by_handle(c).map_or(0, |u| u.complex.mPatrolGroup as u64));
+                        let (c, patrol) = read_complex(unit(a[0]), |c, u| (c, u.complex.mPatrolGroup as u64));
                         gc::ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, patrol, c, io)
                     }
                     EE_SCENARIO_WX_GOAL_PATROL_NEW => {
@@ -812,11 +834,8 @@ pub unsafe fn world(
                 } else {
                     crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport
                 } as u8;
-                let c = complex_of(unit(a[0]));
-                let goal = with_world(|w| {
-                    w.units().get_by_handle(c).map_or(std::ptr::null_mut(), |u| {
-                        u.complex.mGoalState.cast::<crate::units::goal_obj::EeUnitsGoalBase>()
-                    })
+                let goal = read_complex(unit(a[0]), |_, u| {
+                    u.complex.mGoalState.cast::<crate::units::goal_obj::EeUnitsGoalBase>()
                 });
                 run_state().mGoal = if !goal.is_null() && crate::units::goal_obj::goal_kind_at(goal as usize) == kind {
                     goal
@@ -865,7 +884,7 @@ pub unsafe fn world(
                 let first = go::ee_units_group_unit(s.mGroup, 0) as u64;
                 match op {
                     EE_SCENARIO_WX_PATROL_ADD_FIRST => {
-                        let (x, y) = view(first).map_or((0, 0), |u| u.tile_xy());
+                        let (x, y) = tile_xy_of(first);
                         crate::units::patrol_group::game_add_point(
                             group as usize as u64,
                             x as i32 as f32,
@@ -918,12 +937,8 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_UNLOAD_CARGO => {
-                let c = complex_of(unit(a[0]));
-                let (id, container) = with_world(|w| {
-                    w.units().get_by_handle(c).map_or((0, std::ptr::null_mut()), |u| {
-                        (u.rts.mUnitID as i64, u.complex.mContainer.cast::<c_void>())
-                    })
-                });
+                let (id, container) =
+                    read_complex(unit(a[0]), |_, u| (u.rts.mUnitID as i64, u.complex.mContainer.cast::<c_void>()));
                 let t = core::ptr::from_ref(&run_state().mTransformation) as i64;
                 sys::ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, container, id, t, 0);
                 0
@@ -945,7 +960,7 @@ pub unsafe fn world(
                 run_state().mPatrol as i64
             }
             EE_SCENARIO_WX_PATROL_NEAREST => {
-                let (x, y) = view(complex_of(unit(a[0]))).map_or((0, 0), |u| u.tile_xy());
+                let (x, y) = read_complex(unit(a[0]), |_, u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
                 run_state().mPatrolTarget =
                     crate::units::patrol_group::ee_units_pg_nearest(run_state().mPatrol, x as i32, y as i32);
                 run_state().mPatrolTarget as i64
@@ -958,21 +973,11 @@ pub unsafe fn world(
             }
             // `SetIsDeletable` / `SetIsCommandable` (each writes only a changed value: the same)
             EE_SCENARIO_WORLD_SET_DELETABLE => {
-                let c = complex_of(unit(a[0]));
-                with_world_mut(|w| {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(c) {
-                        u.complex.mIsDeletable = a[1] != 0;
-                    }
-                });
+                mutate_complex(unit(a[0]), |u| u.complex.mIsDeletable = a[1] != 0);
                 0
             }
             EE_SCENARIO_WORLD_SET_COMMANDABLE => {
-                let c = complex_of(unit(a[0]));
-                with_world_mut(|w| {
-                    if let Some(u) = w.units_mut().get_by_handle_mut(c) {
-                        u.complex.mIsCommandable = a[1] != 0;
-                    }
-                });
+                mutate_complex(unit(a[0]), |u| u.complex.mIsCommandable = a[1] != 0);
                 0
             }
             // the object reads' (on handles)
@@ -1013,7 +1018,10 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WORLD_LOAD_COUNT => run_state().lists().load.len() as i64,
             // `SMEID(unit)`: its id as 32 bits, -1 for none
-            EE_SCENARIO_WORLD_LOAD_AT => view(run_state().lists().load[a[0] as usize]).map_or(-1, |u| u.id() as i64),
+            EE_SCENARIO_WORLD_LOAD_AT => {
+                let h = run_state().lists().load[a[0] as usize];
+                read_unit(h, |u| Some(u.rts.mUnitID as i64)).unwrap_or(-1)
+            }
             EE_SCENARIO_WORLD_REJECTED_COUNT => run_state().lists().rejected.len() as i64,
             EE_SCENARIO_WX_GROUP_ADD_REJECTED => {
                 let u = run_state().lists().rejected[a[0] as usize];
@@ -1047,8 +1055,9 @@ pub unsafe fn world(
             // the transport's class's FilterLoadable (NULL for a class of another kind, as the C++ cast's)
             EE_SCENARIO_WX_FILTER_LOADABLE => {
                 let u = unit(a[0]);
-                let class = class_of_kind(class_of(u), crate::units::kinds::EE_CLASS_KIND_TRANSPORT);
-                let transport = complex_of(u);
+                let (cls, transport) =
+                    read_unit(u, |unit| (unit.unit.mUnitClass as usize as u64, unit.unit.mComplexUnit as usize as u64));
+                let class = class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_TRANSPORT);
                 let lists = run_state().lists();
                 let (mut load, mut rejected) = (std::mem::take(&mut lists.load), std::mem::take(&mut lists.rejected));
                 crate::units::ucn_noted::filter_loadable_list(class, &mut load, transport, &mut rejected);
@@ -1058,18 +1067,19 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WORLD_CAN_HEAL => {
-                let (c, target) = (complex_of(unit(a[0])), complex_of(unit(a[1])));
+                let (u0, u1) = (unit(a[0]), unit(a[1]));
+                let (c, target) = crate::world::game_hooks::with_world(|w| (complex_in(w, u0), complex_in(w, u1)));
                 (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
             }
             // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
             EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
-                let c = complex_of(unit(a[0]));
+                let (c, cls) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass as usize as u64));
                 let what = if op == EE_SCENARIO_WX_GATE_SECOND {
                     crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
                 } else {
                     crate::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART
                 };
-                let class = class_of_kind(class_of(c), crate::units::kinds::EE_CLASS_KIND_GATE);
+                let class = class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE);
                 crate::units::uc_rest::game::ee_units_uc_rest(
                     what,
                     p(class),
@@ -1138,10 +1148,8 @@ pub unsafe fn read(
     use crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
-    // `gWorld.GetUnit((unsigned long)(uint32_t)id)`, its `mComplexUnit`
+    // `gWorld.GetUnit((unsigned long)(uint32_t)id)`
     let by_id = |id: i32| unit(id as u32 as i64);
-    let complex_of =
-        |h: u64| with_world(|w| w.units().get_by_handle(h).map_or(0, |u| u.unit.mComplexUnit as usize as u64));
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
     let entry = |list: u32| manager_lists(manager()).list(list).get(a as u32 as usize).map_or(0, |&e| e as u64);
     // `Player(inA)`: NULL outside the array

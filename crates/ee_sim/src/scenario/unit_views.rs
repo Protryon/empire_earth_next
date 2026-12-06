@@ -97,28 +97,22 @@ macro_rules! unit_field_body {
     }};
 }
 
-/// `EESMUnitField(unit, field)` from the world views (None for the unit variables and the model's scale, the host's).
+/// `EESMUnitField(unit, field)` resolved against `world` without acquiring the global world lock.
 #[cfg(not(test))]
-pub fn unit_field(unit: u64, field: i32) -> Option<i64> {
-    use crate::world::game_hooks::with_world;
+pub fn unit_field_in(world: &crate::World, unit: u64, field: i32) -> Option<i64> {
     use crate::world::{UnitView, WorldRead};
     macro_rules! get {
         ($record:expr, $member:ident) => {
             $record.$member
         };
     }
-    let (id, unit_fields) = with_world(|w| {
-        let units = w.units();
-        let id = units.id_of_handle(unit)?;
-        let u = units.get(id)?;
-        Some((id, u.unit))
-    })?;
+    let unit_fields = world.units().get_by_handle(unit)?.unit;
     // SAFETY: simulation-thread host read
     let t = unsafe { WorldRead::begin() };
-    let u = UnitView::of_id(&t, id)?;
+    let u = UnitView::of_handle_in(&t, world, unit)?;
     let stats = u.stats();
     let class = if field >= EE_SCENARIO_OF_STATS { stats.and_then(|s| s.class()) } else { u.class() };
-    let complex = u.complex_unit();
+    let complex = u.complex_unit_in(world);
     unit_field_body!(
         field,
         &unit_fields,
@@ -130,26 +124,33 @@ pub fn unit_field(unit: u64, field: i32) -> Option<i64> {
     )
 }
 
+/// `EESMUnitField(unit, field)` from the world views (None for the unit variables and the model's scale, the host's).
+#[cfg(not(test))]
+pub fn unit_field(unit: u64, field: i32) -> Option<i64> {
+    crate::world::game_hooks::with_world(|w| unit_field_in(w, unit, field))
+}
+
 /// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
 /// (`EE_SCENARIO_READ_CONTEXT_UNIT`); None when the host must answer (a member no record holds, an index the arrays
 /// do not have).
 #[cfg(not(test))]
 pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<i64> {
     use crate::scenario::host::*;
-    use crate::world::game_hooks::with_world;
     use crate::world::{ClassView, WorldRead, WorldView};
     let pack = |x: i64, y: i64| (x as u32 as i64) | (((y as u32) as u64) << 32) as i64;
     match op {
-        EE_SCENARIO_READ_UNIT_FIELD => return unit_field(cpp(EE_SCENARIO_READ_CONTEXT_UNIT) as u64, a),
-        EE_SCENARIO_READ_UNIT_TILE | EE_SCENARIO_READ_UNIT_HAS_COMPLEX => {
+        EE_SCENARIO_READ_UNIT_FIELD | EE_SCENARIO_READ_UNIT_TILE | EE_SCENARIO_READ_UNIT_HAS_COMPLEX => {
             let h = cpp(EE_SCENARIO_READ_CONTEXT_UNIT) as u64;
-            return with_world(|w| {
-                let u = w.units().get_by_handle(h)?;
-                Some(if op == EE_SCENARIO_READ_UNIT_TILE {
-                    pack(u.rts.mTileX as i64, u.rts.mTileY as i64)
-                } else {
-                    (!u.unit.mComplexUnit.is_null()) as i64
-                })
+            return crate::world::game_hooks::with_world(|w| match op {
+                EE_SCENARIO_READ_UNIT_FIELD => unit_field_in(w, h, a),
+                _ => {
+                    let u = w.units().get_by_handle(h)?;
+                    Some(if op == EE_SCENARIO_READ_UNIT_TILE {
+                        pack(u.rts.mTileX as i64, u.rts.mTileY as i64)
+                    } else {
+                        (!u.unit.mComplexUnit.is_null()) as i64
+                    })
+                }
             });
         }
         _ => {}

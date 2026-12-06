@@ -8,7 +8,6 @@ use std::ffi::c_void;
 
 use crate::tech::contagion_save::ContagionNumber;
 use crate::tech::contagion_store::*;
-use crate::world::game_hooks::with_world;
 use crate::world::{PlayerView, WorldRead};
 
 /// The game's world: the C++'s `ee_contagion_world`, the world views.
@@ -19,20 +18,28 @@ fn call(op: u32, a: u64, b: u64, c: u64, x: f32, io: *mut c_void) -> i64 {
     unsafe { (crate::host::game().ee_contagion_world)(op, a, b, c, x, io) }
 }
 
+/// Reads [`ContagionUnit`] fields for `unit` from `world`'s `Units` arena.
+pub fn unit_in(world: &crate::World, unit: u64) -> ContagionUnit {
+    if unit == 0 {
+        return ContagionUnit::default();
+    }
+    match world.units().get_by_handle(unit) {
+        Some(u) => ContagionUnit {
+            alive: u.unit.mHitPoints > 0,
+            complex: u.unit.mComplexUnit as usize as u64,
+            id: u.rts.mUnitID,
+            player: u.rts.mPlayer as usize as u64,
+        },
+        None => ContagionUnit::default(),
+    }
+}
+
 impl ContagionWorld for CppWorld {
     fn unit(&mut self, unit: u64) -> ContagionUnit {
         if unit == 0 {
             return ContagionUnit::default();
         }
-        with_world(|w| match w.units().get_by_handle(unit) {
-            Some(u) => ContagionUnit {
-                alive: u.unit.mHitPoints > 0,
-                complex: u.unit.mComplexUnit as usize as u64,
-                id: u.rts.mUnitID,
-                player: u.rts.mPlayer as usize as u64,
-            },
-            None => ContagionUnit::default(),
-        })
+        crate::world::game_hooks::with_world(|w| unit_in(w, unit))
     }
     fn enemies(&mut self, player: u64, other_player: u64) -> bool {
         // SAFETY: as `unit`; units' players are live

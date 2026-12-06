@@ -68,41 +68,45 @@ pub struct Facts {
     pub terrain: Option<i64>,
 }
 
+/// Reads [`UnitFacts`] for unit handle `h` from `world`'s `Units` arena.
+#[cfg(not(test))]
+pub fn read_unit_in(world: &crate::World, h: u64) -> Option<UnitFacts> {
+    if h == 0 {
+        return None;
+    }
+    let units = world.units();
+    let u = units.get_by_handle(h)?;
+    let complex_h = u.unit.mComplexUnit as usize as u64;
+    let complex = if complex_h == 0 {
+        None
+    } else {
+        units.get_by_handle(complex_h).map(|c| ComplexFacts {
+            hit_points: c.unit.mHitPoints as i64,
+            tinted: c.complex.mIsTinted,
+            power: c.complex.mPower as i64,
+        })
+    };
+    Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
+}
+
 /// The views' answer to `call`, the host asked for the handles through `handle(op)` (its reply's key); None:
 /// the host answers.
 #[cfg(not(test))]
 pub fn answer(handle: &mut dyn FnMut(EeCalamityOp) -> u64, call: &EeCalamityCall) -> Option<EeCalamityReply> {
-    use crate::world::game_hooks::with_world;
     use crate::world::{WorldRead, WorldView};
     let (target, caster, tile) = needs(call.op)?;
-    let read_unit = |h: u64| -> Option<UnitFacts> {
-        if h == 0 {
-            return None;
-        }
-        with_world(|w| {
-            let units = w.units();
-            let u = units.get_by_handle(h)?;
-            let complex_h = u.unit.mComplexUnit as usize as u64;
-            let complex = if complex_h == 0 {
-                None
-            } else {
-                units.get_by_handle(complex_h).map(|c| ComplexFacts {
-                    hit_points: c.unit.mHitPoints as i64,
-                    tinted: c.complex.mIsTinted,
-                    power: c.complex.mPower as i64,
-                })
-            };
-            Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
-        })
-    };
     let mut f = Facts::default();
-    if target {
-        let h = handle(EeCalamityOp::TargetHandle);
-        f.target = read_unit(h);
-    }
-    if caster {
-        let h = handle(EeCalamityOp::CasterHandle);
-        f.caster = read_unit(h);
+    if target || caster {
+        let target_h = if target { handle(EeCalamityOp::TargetHandle) } else { 0 };
+        let caster_h = if caster { handle(EeCalamityOp::CasterHandle) } else { 0 };
+        crate::world::game_hooks::with_world(|w| {
+            if target {
+                f.target = read_unit_in(w, target_h);
+            }
+            if caster {
+                f.caster = read_unit_in(w, caster_h);
+            }
+        });
     }
     if tile {
         // SAFETY: inside a simulation-thread host call; global world is live
