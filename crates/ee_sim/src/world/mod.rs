@@ -16,6 +16,7 @@ pub mod effects;
 pub mod game_hooks;
 pub mod heads;
 pub mod layout;
+pub mod map;
 pub mod map_fields;
 pub mod player_fields;
 pub mod state;
@@ -31,6 +32,7 @@ pub mod view;
 pub(crate) mod view_tests;
 
 pub use layout::EeWorldLayout;
+pub use map::{Map, Tile};
 pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
 pub use unit_class::{UnitClass, UnitClassTable};

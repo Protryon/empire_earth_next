@@ -13,6 +13,7 @@
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
 use crate::ids::ClassId;
+use crate::world::map::Map;
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
@@ -25,7 +26,7 @@ pub struct World {
     // (populated by WP-B)
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
-    // (populated by WP-C)
+    map: Option<Box<Map>>,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>) ----
     // (populated by WP-D)
@@ -92,6 +93,30 @@ impl World {
     /// Releases every unit class and clears the unit-class table (process shutdown).
     pub fn clear_unit_classes(&mut self) {
         self.unit_classes.clear();
+    }
+
+    // ---- WP-C: Map and tiles ----
+
+    /// Shared access to the active map, if one exists.
+    pub fn map(&self) -> Option<&Map> {
+        self.map.as_deref()
+    }
+
+    /// Mutable access to the active map, if one exists.
+    pub fn map_mut(&mut self) -> Option<&mut Map> {
+        self.map.as_deref_mut()
+    }
+
+    /// Installs an owned [`Map`] in this world, returning its stable transitional handle.
+    pub fn install_map(&mut self, map: Box<Map>) -> u64 {
+        let handle = map.as_handle();
+        self.map = Some(map);
+        handle
+    }
+
+    /// Removes and returns the active [`Map`], if any.
+    pub fn take_map(&mut self) -> Option<Box<Map>> {
+        self.map.take()
     }
 }
 
