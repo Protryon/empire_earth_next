@@ -120,14 +120,14 @@ unsafe fn class(unit: u64) -> u64 {
 /// A live unit with a class.
 unsafe fn class_fields(unit: u64) -> *mut EeUnitsUnitClassFields {
     // SAFETY: the caller's contract
-    at(unsafe { class(unit) }, layout().unit_class_fields as usize)
+    at(unsafe { class(unit) }, std::mem::offset_of!(crate::world::UnitClass, fields))
 }
 
 /// # Safety
 /// A live unit with a class.
 unsafe fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
     // SAFETY: the caller's contract
-    at(unsafe { class(unit) }, layout().class_links as usize)
+    at(unsafe { class(unit) }, std::mem::offset_of!(crate::world::UnitClass, links))
 }
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
@@ -300,7 +300,7 @@ pub(crate) unsafe fn class_test(row: usize, class: u64) -> i64 {
 /// A live unit class.
 pub(crate) unsafe fn is_aircraft(class: u64) -> i64 {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    let f = at::<EeUnitsUnitClassFields>(class, layout().unit_class_fields as usize);
+    let f = at::<EeUnitsUnitClassFields>(class, std::mem::offset_of!(crate::world::UnitClass, fields));
     // SAFETY: the caller's contract
     unsafe {
         i64::from(
@@ -348,7 +348,7 @@ pub(crate) unsafe fn attack_frame_set(unit: u64) -> i32 {
     unsafe {
         let stats = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
             (*uf(unit)).mStats as u64,
-            layout().stats_fields as usize,
+            std::mem::offset_of!(crate::world::UnitClassUpgrade, fields),
         );
         crate::units::cu_wheel::ee_units_cu_attack_frame_set(
             (*cx(unit)).mIsSpecialAttack,
@@ -575,7 +575,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EU_DEATH_SOUND_PARAMETERS => {
                 let links = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     (*uf(unit)).mStats as u64,
-                    layout().stats_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 );
                 let f = a as usize as *mut f32;
                 crate::units::uck_dispatch::game::ee_units_uck_sound(

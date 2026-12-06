@@ -172,6 +172,10 @@ impl<'t, T> Record<'t, T> {
     pub(crate) fn at_offset(object: usize, offset: u64) -> Self {
         Self::at(object, offset)
     }
+    /// A record directly from a live reference.
+    pub(crate) fn from_ref(r: &'t T) -> Self {
+        Record { p: r, _t: PhantomData }
+    }
     /// The record's address (for [`world_field!`](crate::world_field)).
     pub fn ptr(&self) -> *const T {
         self.p
@@ -760,23 +764,26 @@ impl<'t> ClassView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
+    /// The underlying [`UnitClass`](crate::world::unit_class::UnitClass).
+    pub fn unit_class(&self) -> &'t crate::world::unit_class::UnitClass {
+        // SAFETY: a live `UnitClass` while the world read token lives
+        unsafe { &*(self.object as *const crate::world::unit_class::UnitClass) }
+    }
     /// The class's record (`EeUnitsUnitClassFields`).
     pub fn fields(&self) -> Record<'t, EeUnitsUnitClassFields> {
-        Record::at(self.object, layout().unit_class_fields)
+        Record::from_ref(&self.unit_class().fields)
+    }
+    /// The class's links record (`EeUnitsUnitClassLinks`).
+    pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
+        &self.unit_class().links
     }
     /// `mProjectileClass` (0: none)
     pub fn projectile_class_handle(&self) -> u64 {
-        // SAFETY: a live class's pointer member
-        unsafe { pointer(self.object, layout().class_projectile_class) as u64 }
+        self.unit_class().projectile_class_handle()
     }
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, i < 29; 0: none)
     pub fn effect_handle(&self, i: usize) -> u64 {
-        if i >= 29 {
-            return 0;
-        }
-        let at = layout().class_effects + (i * std::mem::size_of::<usize>()) as u64;
-        // SAFETY: a live class's effect pointer members (contiguous: EEWorldLayout.cpp checks it)
-        unsafe { pointer(self.object, at) as u64 }
+        self.unit_class().effect_handle(i)
     }
     pub fn category(&self) -> u64 {
         crate::world_field!(self.fields(), mCategory) as u64
@@ -852,9 +859,18 @@ impl<'t> StatsView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
+    /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
+    pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
+        // SAFETY: a live `UnitClassUpgrade` while the world read token lives
+        unsafe { &*(self.object as *const crate::world::unit_class_upgrade::UnitClassUpgrade) }
+    }
     /// The stats' record (`EeUnitsUnitClassUpgradeFields`).
     pub fn fields(&self) -> Record<'t, EeUnitsUnitClassUpgradeFields> {
-        Record::at(self.object, layout().stats_fields)
+        Record::from_ref(&self.upgrade().fields)
+    }
+    /// The stats' links record (`EeUnitsUnitClassUpgradeLinks`).
+    pub fn links(&self) -> &'t crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks {
+        &self.upgrade().links
     }
     pub fn range(&self) -> f32 {
         crate::world_field!(self.fields(), mRange)
@@ -870,8 +886,7 @@ impl<'t> StatsView<'t> {
     }
     /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
     pub fn class_handle(&self) -> u64 {
-        // SAFETY: a live stats object's pointer member
-        unsafe { pointer(self.object, layout().stats_unit_class) as u64 }
+        self.upgrade().class_handle()
     }
     /// `mUnitClass`
     pub fn class(&self) -> Option<ClassView<'t>> {
@@ -879,8 +894,7 @@ impl<'t> StatsView<'t> {
     }
     /// `mButton`'s handle (an `EEButtonObject*`, 0: none)
     pub fn button_handle(&self) -> u64 {
-        // SAFETY: a live stats object's pointer member
-        unsafe { pointer(self.object, layout().stats_button) as u64 }
+        self.upgrade().button_handle()
     }
 }
 

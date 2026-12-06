@@ -2,9 +2,7 @@
 //! carrier (the `mPreviousPart` chain) and the velocity setter (`mVelocity`, `mF21C` against the stats' `mBC`). Both
 //! read only record fields, so they are Rust's whole; the C++ members are one call each.
 
-use crate::world::layout::layout;
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::unit_fields::{EeCxxComplexUnit, EeCxxUnitClassUpgrade, EeUnitsComplexUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{EeCxxComplexUnit, EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 /// The complex record of a complex unit (its address plus the layout's record offset).
 fn complex_of(unit: *mut EeCxxComplexUnit, at: u64) -> *mut EeUnitsComplexUnitFields {
@@ -51,17 +49,10 @@ pub unsafe fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut
 /// # Safety
 /// Both records are the same live complex unit's.
 pub unsafe fn ee_units_cu_set_velocity(unit: *const EeUnitsUnitFields, cx: *mut EeUnitsComplexUnitFields, value: f32) {
-    // SAFETY: the caller's contract: the stats object and its record (the layout's offset)
-    let bc = unsafe { stats_of((*unit).mStats, layout().stats_fields).mBC };
+    // SAFETY: the caller's contract: the stats object is a live `UnitClassUpgrade`
+    let bc = unsafe { (*((*unit).mStats as *const crate::world::UnitClassUpgrade)).fields.mBC };
     // SAFETY: the caller's contract
     set_velocity(unsafe { &mut *cx }, bc, value);
-}
-
-/// # Safety
-/// `stats` is a live `EEUnitClassUpgrade` and `at` its record's offset.
-unsafe fn stats_of<'a>(stats: *mut EeCxxUnitClassUpgrade, at: u64) -> &'a EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the caller's contract
-    unsafe { &*((stats as usize + at as usize) as *const EeUnitsUnitClassUpgradeFields) }
 }
 
 #[cfg(test)]

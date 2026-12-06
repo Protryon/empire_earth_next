@@ -303,6 +303,15 @@ impl EeUnitsUnitClassLinks {
         unsafe { &mut *(&raw mut self.mAttachedEffect).add(member) }
     }
 
+    /// Effect pointer at raw member index `i` from `mAttachedEffect` (`GetEffects()[i]`, `i < 29`).
+    pub fn effect_member(&self, i: usize) -> *mut EeCxxGraphicEffect {
+        if i >= EE_UNIT_CLASS_EFFECTS {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
+        unsafe { *(&raw const self.mAttachedEffect).add(i) }
+    }
+
     /// Related class `k`: projectile, scaffolding, death, death spawn, packed, remains.
     pub fn related_slot(&mut self, k: usize) -> &mut *mut EeCxxUnitClass {
         match k {

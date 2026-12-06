@@ -63,7 +63,7 @@ pub(crate) unsafe fn unit_stats_model(unit: u64) -> *mut c_void {
     unsafe {
         (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
             (*uf(unit)).mStats as u64,
-            crate::world::layout::layout().stats_links as usize,
+            std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
         ))
         .mModel
         .cast()
@@ -247,7 +247,7 @@ pub(crate) unsafe fn class_of_kind(class: u64, kind: u64) -> u64 {
     let cat = unsafe {
         (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
             class,
-            crate::world::layout::layout().unit_class_fields as usize,
+            std::mem::offset_of!(crate::world::UnitClass, fields),
         ))
         .mCategory
     } as usize;
@@ -410,7 +410,7 @@ pub(crate) unsafe fn unit_model(unit: u64) -> u64 {
             let stats = (*uf(unit)).mStats as u64;
             (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                 stats,
-                crate::world::layout::layout().stats_links as usize,
+                std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
             ))
             .mModel as u64
         }
@@ -483,7 +483,7 @@ pub(crate) unsafe fn can_attack_class(unit: u64, class: u64) -> bool {
     unsafe {
         let k = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
             class,
-            crate::world::layout::layout().unit_class_fields as usize,
+            std::mem::offset_of!(crate::world::UnitClass, fields),
         );
         (*crate::units::rec::stats(unit)).mAttack > 0.0
             && !k.mIsFlare
@@ -1396,10 +1396,9 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             EE_UNITS_CU_INIT_COLLIDABLE | EE_UNITS_CU_INIT_CAN_BE_HIDDEN => {
                 use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
                 let class = if a != 0 { a } else { (*uf(unit)).mUnitClass as u64 };
-                let layout = crate::world::layout::layout();
                 let k = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     class,
-                    layout.unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 );
                 let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
                 if op == EE_UNITS_CU_INIT_COLLIDABLE {
@@ -1699,7 +1698,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let cls = (*uf(unit)).mUnitClass as u64;
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     cls,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mDamageEffect as u64;
                 let target = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
@@ -1710,7 +1709,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let cls = (*uf(unit)).mUnitClass as u64;
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     cls,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mDamageEffect as u64;
                 let target = last_linked_carrier(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
@@ -1727,7 +1726,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let stats = (*uf(unit)).mStats as u64;
                 let snd = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     stats,
-                    crate::world::layout::layout().stats_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
                 .mDeathSound;
                 let fp = a as usize as *const f32;
@@ -1859,7 +1858,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let layout = crate::world::layout::layout();
                 let links = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     (*uf(other)).mUnitClass as u64,
-                    layout.class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 );
                 let effect = links.mShotEffect as u64;
                 i64::from(
@@ -2336,13 +2335,13 @@ pub(crate) unsafe fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f3
                 let pl = w.player(d as usize).expect("live player");
                 let unit_type = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     class_at(c as usize),
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mUnitType as usize;
                 let upg = crate::units::player_upgrades::at(pl.handle(), unit_type);
                 (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     upg,
-                    crate::world::layout::layout().stats_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
                 .mCreationSound as usize as i64
             }
@@ -2384,7 +2383,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             let cls = class_at(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as usize);
             (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                 cls,
-                crate::world::layout::layout().unit_class_fields as usize,
+                std::mem::offset_of!(crate::world::UnitClass, fields),
             ))
             .mTileSize as i64
         }),
@@ -2450,7 +2449,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 let g = &*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields);
                 let unit_type = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     g.mUnitClass as u64,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mUnitType as i32;
                 player_class_media(
@@ -2607,7 +2606,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_DAMAGE_PARAM2 => {
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     a,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mDamageEffect as u64;
                 let fields = &*at::<ee_data::tables::EeDataGraphicEffectFields>(
@@ -2619,7 +2618,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
                 let fx = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     (*uf(a)).mUnitClass as u64,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mDamageEffect as u64;
                 create_unit_effect(a, fx, 0, false);
@@ -2639,7 +2638,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_PAY_CLASS => {
                 let tech_id = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     b,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mTechnology as i64;
                 let node = tech_node_ptr(a, tech_id);
@@ -2771,12 +2770,12 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS => {
                 let cls = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     a,
-                    crate::world::layout::layout().stats_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
                 .mUnitClass as u64;
                 (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     cls,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mHitPoints as i64
             }
@@ -2803,7 +2802,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_TABLE_MODEL => {
                 (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     class_at(c as usize),
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mModel as usize as i64
             }
@@ -2935,7 +2934,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
                 (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
                     a,
-                    crate::world::layout::layout().stats_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, fields),
                 ))
                 .mMaxHitPoints as i64
             }
@@ -2966,7 +2965,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             EE_UNITS_UB_HAS_DAMAGE_EFFECT => i64::from(
                 !(*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     a,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mDamageEffect
                 .is_null(),
@@ -3184,7 +3183,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                 crate::units::cls_answers::ee_units_cls_can_enter(
                     at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                         class_at(x as usize),
-                        crate::world::layout::layout().unit_class_fields as usize,
+                        std::mem::offset_of!(crate::world::UnitClass, fields),
                     ),
                     crate::units::rec::class(a),
                 ) != 0,
@@ -3205,7 +3204,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
             48 => {
                 let tech_id = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     a,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mTechnology as i64;
                 let node = tech_node_ptr(b, tech_id);
@@ -3219,7 +3218,7 @@ pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32
                 p(a),
                 (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     b,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mTechnology,
                 0x20,
@@ -3507,17 +3506,17 @@ pub(crate) unsafe fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4
             EE_UNITS_LF_PROJECTILE_ACCELERATION => {
                 let cls = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     a,
-                    crate::world::layout::layout().stats_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
                 .mUnitClass as u64;
                 let proj = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
                     cls,
-                    crate::world::layout::layout().class_links as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
                 .mProjectileClass as u64;
                 f[0] = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     proj,
-                    crate::world::layout::layout().unit_class_fields as usize,
+                    std::mem::offset_of!(crate::world::UnitClass, fields),
                 ))
                 .mAcceleration;
                 0

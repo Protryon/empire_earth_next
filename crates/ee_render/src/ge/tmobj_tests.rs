@@ -27,7 +27,7 @@ fn take_log() -> Vec<String> {
 }
 
 /// Texture sets in the mock are `0x1000 + 0x100 * w + 0x10 * h + coverage`; textures are small integers.
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let o = obj as usize;
     match op {
         EeGeTmOp::Time => CLOCK.with(|c| *c.borrow()) as isize,

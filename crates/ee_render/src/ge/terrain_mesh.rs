@@ -184,7 +184,6 @@ pub unsafe fn vertex_normal(point_rows: *const GeTmRow, point_row_count: u32, x:
 /// What `UpdateFogOfWar` reads and writes besides the tile rows: the visible area and its point arrays
 /// (`[side][side]`, indexed `[x - bottom left x][y - bottom left y]`), the render vertices reached through a pointer
 /// to the first one's `mVisibility` and the vertex size.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeTerrainFog {
     pub visible_row_count: usize,
@@ -354,7 +353,6 @@ pub fn load_size(io: &mut impl FieldIo, width: &mut i32, height: &mut i32) -> i3
 }
 
 /// The mesh's members `load_body` updates.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeTerrainLoad {
     pub space_tile_count: u32,

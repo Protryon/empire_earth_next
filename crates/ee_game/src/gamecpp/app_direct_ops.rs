@@ -573,10 +573,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlClassName => {
                 let cls = rec::uc_at(a[0] as usize);
-                let name_off = layout().class_links as usize
-                    + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-                    + core::mem::size_of::<usize>();
-                ee_ustring_text((*((cls + name_off) as *const EeUStringObj)).rec) as usize as i64
+                ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring()) as usize as i64
             }
             O::PlCivSetName => {
                 let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
@@ -1381,11 +1378,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::LogSkipRemoved => {
                 let id = rec::rts(p).mUnitID;
                 let cls = rec::un(p).mUnitClass as usize;
-                let name_ptr = *((cls
-                    + layout().class_links as usize
-                    + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-                    + core::mem::size_of::<usize>()) as *const *const c_char);
-                let name = if name_ptr.is_null() { "" } else { CStr::from_ptr(name_ptr).to_str().unwrap_or("") };
+                let name = rec::class_ptr(cls).as_ref().map_or("", |c| c.name_str());
                 let x = rec::rts(p).mTileX;
                 let y = rec::rts(p).mTileY;
                 eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");

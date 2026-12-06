@@ -280,15 +280,15 @@ pub fn clear_songs() {
     ee_data::tables::ee_data_songs_clear(song_deref);
 }
 
-extern "C" fn gobj_sound_load(sound: *mut c_void) {
+fn gobj_sound_load(sound: *mut c_void) {
     sound_load_media(sound as P);
 }
 
-extern "C" fn gobj_sound_unload(sound: *mut c_void) {
+fn gobj_sound_unload(sound: *mut c_void) {
     sound_unload_media(sound as P);
 }
 
-extern "C" fn gobj_add_turret(
+fn gobj_add_turret(
     object: *mut c_void,
     position: *const ee_base::math::types::Ge3DPoint,
     at: *const ee_base::math::types::GeTransformation,
@@ -301,7 +301,7 @@ extern "C" fn gobj_add_turret(
     }
 }
 
-extern "C" fn gobj_add_orbital(object: *mut c_void, model: *mut c_void) {
+fn gobj_add_orbital(object: *mut c_void, model: *mut c_void) {
     // SAFETY: `object` is a live `EeGameGraphicObject`, `model` is a live `GEModel*`
     unsafe {
         let orb = Box::into_raw(Box::new(EeOrbital { mModel: std::ptr::null_mut(), mSpeed: 0.0, mAngle: 0.0 }));
@@ -310,7 +310,7 @@ extern "C" fn gobj_add_orbital(object: *mut c_void, model: *mut c_void) {
     }
 }
 
-extern "C" fn gobj_add_wheel(object: *mut c_void, model: *mut c_void) -> bool {
+fn gobj_add_wheel(object: *mut c_void, model: *mut c_void) -> bool {
     // SAFETY: `model` is a live `GEModel*`
     unsafe {
         let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model as usize);
@@ -1045,7 +1045,7 @@ pub fn sound_delete(sound: P) {
 
 /// The graphic's orbitals, turret parts and wheels deleted and their lists emptied (ee_gfx gobj_media.rs'
 /// `clear_parts`).
-pub extern "C" fn clear_parts(object: *mut c_void) {
+pub fn clear_parts(object: *mut c_void) {
     let gobj = graphic_obj(object as P);
     // SAFETY: each list holds Box-allocated elements of its type
     unsafe {
@@ -1305,12 +1305,12 @@ fn record_owner(media: *mut c_void, record: u64) -> P {
     media as P + std::mem::size_of::<usize>() - record as usize
 }
 
-extern "C" fn geffect_media_load(media: *mut c_void) {
+fn geffect_media_load(media: *mut c_void) {
     // SAFETY: a live graphic object of the effect (its kind first)
     unsafe { ee_media_load(media, true) };
 }
 
-extern "C" fn geffect_media_unload(media: *mut c_void) {
+fn geffect_media_unload(media: *mut c_void) {
     // SAFETY: as geffect_media_load
     unsafe { ee_media_load(media, false) };
 }

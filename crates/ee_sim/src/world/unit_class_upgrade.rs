@@ -57,6 +57,30 @@ impl UnitClassUpgrade {
     pub fn class_handle(&self) -> u64 {
         self.links.mUnitClass as usize as u64
     }
+
+    /// Handle of `mButton` (`EEButtonObject*`, 0: none).
+    #[inline]
+    pub fn button_handle(&self) -> u64 {
+        self.links.mButton as usize as u64
+    }
+
+    /// Handle of `mModel` (`EEModel*`, 0: none).
+    #[inline]
+    pub fn model_handle(&self) -> u64 {
+        self.links.mModel as usize as u64
+    }
+
+    /// Improvement levels (`mImprovement.mLevels`).
+    #[inline]
+    pub fn levels(&self) -> &[i32; 16] {
+        &self.levels
+    }
+
+    /// Mutable improvement levels (`mImprovement.mLevels`).
+    #[inline]
+    pub fn levels_mut(&mut self) -> &mut [i32; 16] {
+        &mut self.levels
+    }
 }
 
 impl Drop for UnitClassUpgrade {

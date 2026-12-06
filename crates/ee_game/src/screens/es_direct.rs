@@ -2170,12 +2170,12 @@ pub fn sc_dsu_has_complex() -> bool {
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
-fn dsu_class() -> *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+fn dsu_class() -> &'static ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     // SAFETY: the panel's live unit, its complex unit and that one's class (sc_dsu_has_complex checked)
     unsafe {
         let complex = (*unit_fields(ptr_slot(S::kScratchDsuUnit))).mComplexUnit as usize;
         let class = (*unit_fields(complex)).mUnitClass as usize;
-        (class + ee_sim::world::layout::layout().class_links as usize) as *const _
+        &(*(class as *const ee_sim::world::UnitClass)).links
     }
 }
 
@@ -2186,26 +2186,20 @@ fn set_debug_sound(sound: *mut c_void) {
 }
 
 pub fn sc_dsu_sound1() {
-    // SAFETY: the class's live record
-    set_debug_sound(unsafe { (*dsu_class()).mAcknowledgeSounds[0] }.cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[0].cast())
 }
 pub fn sc_dsu_sound2() {
-    // SAFETY: as above
-    set_debug_sound(unsafe { (*dsu_class()).mAcknowledgeSounds[1] }.cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[1].cast())
 }
 pub fn sc_dsu_sound3() {
-    // SAFETY: as above
-    set_debug_sound(unsafe { (*dsu_class()).mCreationSound }.cast())
+    set_debug_sound(dsu_class().mCreationSound.cast())
 }
 pub fn sc_dsu_sound4() {
-    // SAFETY: as above
-    set_debug_sound(unsafe { (*dsu_class()).mDeathSound }.cast())
+    set_debug_sound(dsu_class().mDeathSound.cast())
 }
 pub fn sc_dsu_sound5() {
-    // SAFETY: as above
-    set_debug_sound(unsafe { (*dsu_class()).mSelectionSounds[0] }.cast())
+    set_debug_sound(dsu_class().mSelectionSounds[0].cast())
 }
 pub fn sc_dsu_sound6() {
-    // SAFETY: as above
-    set_debug_sound(unsafe { (*dsu_class()).mSelectionSounds[1] }.cast())
+    set_debug_sound(dsu_class().mSelectionSounds[1].cast())
 }

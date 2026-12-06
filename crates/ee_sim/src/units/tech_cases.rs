@@ -59,23 +59,20 @@ fn unit_class(u: u64) -> Option<usize> {
 
 /// A class's `mTechnology`.
 fn class_technology(c: usize) -> Option<i64> {
-    let at = c + l()?.unit_class_fields as usize;
-    // SAFETY: a live class's record
-    Some(unsafe { (*(at as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mTechnology } as i64)
+    // SAFETY: a live class
+    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mTechnology } as i64)
 }
 
 /// A class's `GetUnitType()`.
 fn class_unit_type(c: usize) -> Option<i64> {
-    let at = c + l()?.unit_class_fields as usize;
     // SAFETY: as above
-    Some(unsafe { (*(at as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mUnitType } as i64)
+    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mUnitType } as i64)
 }
 
 /// A class's `mAIKind`.
 fn class_ai_kind(c: usize) -> Option<u64> {
-    let at = c + l()?.unit_class_fields as usize;
     // SAFETY: as above
-    Some(unsafe { (*(at as *const crate::world::unit_class_fields::EeUnitsUnitClassFields)).mAIKind } as u64)
+    Some(unsafe { (*(c as *const crate::world::UnitClass)).fields.mAIKind } as u64)
 }
 
 /// A complex unit's `mCurrentResearch`.
@@ -198,9 +195,8 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 
 /// An upgrade's record (`EeUnitsUnitClassUpgradeFields`).
 fn upgrade_fields<'a>(upgrade: usize) -> Option<&'a crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-    let at = upgrade + l()?.stats_fields as usize;
     // SAFETY: a player's live upgrade (the C++ statement dereferenced it)
-    Some(unsafe { &*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields) })
+    Some(unsafe { &(*(upgrade as *const crate::world::UnitClassUpgrade)).fields })
 }
 
 /// The class host's statement `op` (EEUnitClass.cpp `ee_units_uc_host`; every class kind's host passes these on to
@@ -386,11 +382,8 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         // player a's mUnitClassUpgrades[c]->mModel (player_upgrades.rs; the upgrade's links record)
         crate::units::uu_body::EE_UNITS_UB_UPGRADE_MODEL => {
             let upgrade = crate::units::player_upgrades::at(a, c as usize) as usize;
-            let links = upgrade + l()?.stats_links as usize;
-            // SAFETY: the player's live upgrade's links (the C++ statement dereferenced it)
-            unsafe {
-                (*(links as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mModel as usize as i64
-            }
+            // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
+            unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).model_handle() as i64 }
         }
         _ => return None,
     })

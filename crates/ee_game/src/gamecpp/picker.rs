@@ -201,7 +201,7 @@ pub fn fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
 
 // ---- the walks' host (ee_gfx pick_walk.rs EeGfxPickHost; the context: the picker)
 
-extern "C" fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
+fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
     hp(O::PkEntryUnit, picker as P, &[index as i64]) as *mut c_void
 }
 
@@ -220,12 +220,12 @@ fn facts(unit: P) -> EeGfxPickUnit {
     }
 }
 
-extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
+fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
     let unit = unit as P;
     EeGfxPickFindUnit { facts: facts(unit), tile_x: (crate::gamecpp::records::rts(unit).mTileX as i64) as i32 }
 }
 
-extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
+fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
         return crate::gamecpp::gameops_direct::uc_is_land_building(
@@ -238,14 +238,14 @@ extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool
     super::map::player_is_ally(current, crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as P)
 }
 
-extern "C" fn pick_group_nonempty(_: *mut c_void) -> bool {
+fn pick_group_nonempty(_: *mut c_void) -> bool {
     let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     // SAFETY: the current player's objects
     let group = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup };
     crate::gamecpp::sim_calls::group_len(group as usize) != 0
 }
 
-extern "C" fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
+fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
     hd(O::PkPixelSize, picker as P, &[index as i64], &[])
 }
 
@@ -261,11 +261,11 @@ fn outer(unit: P) -> P {
     carrier
 }
 
-extern "C" fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
+fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
     outer(unit as P) as *mut c_void
 }
 
-extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
+fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
     let unit = unit as P;
     let o = outer(unit);
     EeGfxPickBoxUnit {
@@ -325,7 +325,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     unsafe { ee_gfx_pick_find_unit(&host, models, e, n, &view, point, prefer_resources != 0) as P }
 }
 
-extern "C" fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
+fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
     // SAFETY: the caller's vector (pick_ids)
     unsafe { (*(out as *mut Vec<u32>)).push(id) };
 }

@@ -35,7 +35,6 @@ use crate::units::ag_host as ag;
 use crate::units::goal_calls as gc;
 use crate::units::group_host as go;
 use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-use crate::world::layout::layout;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
@@ -114,11 +113,7 @@ pub unsafe fn world(
             return 0;
         }
         // SAFETY: a live class's record
-        let category = unsafe {
-            (*((class as usize + layout().unit_class_fields as usize)
-                as *const crate::world::unit_class_fields::EeUnitsUnitClassFields))
-                .mCategory
-        } as u32;
+        let category = unsafe { (*(class as usize as *const crate::world::UnitClass)).fields.mCategory };
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
         if kinds & kind != 0 {
             class

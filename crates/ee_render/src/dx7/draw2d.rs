@@ -127,7 +127,6 @@ pub const ALIGN_CENTER: u32 = 1;
 pub const ALIGN_RIGHT: u32 = 2;
 
 /// `RECT`: Win32 `LONG`s, 32 bits on every system (`wintypes.h`), pinned by the C++.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextRect {
     pub left: i32,
@@ -137,7 +136,6 @@ pub struct TextRect {
 }
 
 /// One `GEText` and its font as plain data (`DX7DrawText`). `font` is a `PlatFont*`, null when the font has none.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TextInfo {
     pub font: *const c_void,

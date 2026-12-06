@@ -159,7 +159,7 @@ fn color(c: *const EeGeRastColor) -> String {
     format!("{:08x} {:08x} {:08x}", bits(c.red), bits(c.green), bits(c.blue))
 }
 
-unsafe extern "C" fn host(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let obj = obj as usize;
     let fbits = |v: f32| bits(v) as isize;
     match op {
@@ -726,7 +726,7 @@ thread_local! {
     static LOG: RefCell<Vec<(EeGeRastOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn log_host(_owner: *mut c_void, op: EeGeRastOp, _obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn log_host(_owner: *mut c_void, op: EeGeRastOp, _obj: *mut c_void, a: isize, b: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b)));
     match op {
         EeGeRastOp::FontNew => 0x100,
@@ -860,7 +860,7 @@ fn the_setters_record_each_state_and_the_fog_range_its_scale() {
 #[test]
 fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    unsafe extern "C" fn failing(_o: *mut c_void, op: EeGeRastOp, _x: *mut c_void, _a: isize, _b: isize) -> isize {
+    unsafe fn failing(_o: *mut c_void, op: EeGeRastOp, _x: *mut c_void, _a: isize, _b: isize) -> isize {
         if op == EeGeRastOp::ActivateRasterizer {
             9
         } else {

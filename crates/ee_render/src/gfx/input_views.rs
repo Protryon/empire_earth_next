@@ -16,7 +16,6 @@ use crate::ge::viewport::GeViewport;
 use crate::gfx::mouse;
 
 /// Where the mouse's members are (`&gMouse->mPosition`, ...).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxMouseView {
     pub position: *mut Ge2DPoint,

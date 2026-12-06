@@ -47,7 +47,7 @@ fn log(s: &str) {
 const SURFACE: usize = 0x5000;
 const FILE: usize = 0x6000;
 
-unsafe extern "C" fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(op: EeOfSurfOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     use EeOfSurfOp::*;
     let o = obj as usize;
     match op {

@@ -1591,10 +1591,10 @@ mod tests {
 
     #[test]
     fn the_stats_reads_come_from_the_record() {
-        let mut stats = Box::<crate::units::stats::EeUnitsUnitClassUpgradeFields>::default();
-        stats.mCanFireOverWalls = true;
-        stats.mGatherTimes[2] = 1234;
-        let object = &*stats as *const crate::units::stats::EeUnitsUnitClassUpgradeFields as u64;
+        let mut stats = crate::world::UnitClassUpgrade::new(core::ptr::null_mut());
+        stats.fields.mCanFireOverWalls = true;
+        stats.fields.mGatherTimes[2] = 1234;
+        let object = std::ptr::from_ref(&*stats) as u64;
         let record =
             EeUnitRecord { command: ACTION_GATHER_RESOURCE, goal_kind: -1, stats: object, ..Default::default() };
         // the mine's work timer: the record's gather time, not the host's (0)

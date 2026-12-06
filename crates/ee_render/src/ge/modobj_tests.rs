@@ -164,7 +164,7 @@ fn string(p: usize) -> Vec<u8> {
 }
 
 /// The materials' host (GEObjectHost's share): their names and their textures' releases.
-unsafe extern "C" fn object_host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, _a: isize, _b: isize) -> isize {
+unsafe fn object_host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, _a: isize, _b: isize) -> isize {
     match op {
         EeGeObjOp::StrNew => testing::new_ustring_default() as isize,
         EeGeObjOp::StrDelete => {
@@ -185,7 +185,7 @@ fn text(b: &[u8]) -> String {
 }
 
 /// The fakes and the C++'s other objects.
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeModOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     let o = obj as usize;
     match op {
         EeGeModOp::RasterActive => RASTERIZER as isize,

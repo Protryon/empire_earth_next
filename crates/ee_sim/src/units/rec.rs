@@ -41,7 +41,7 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 /// A live `EEUnit` with a class.
 pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
     // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mUnitClass } as usize, layout().unit_class_fields)
+    at(unsafe { (*unit(u)).mUnitClass } as usize, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 /// `mStats`' record.
@@ -50,7 +50,7 @@ pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 /// A live `EEUnit` with stats.
 pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's contract
-    at(unsafe { (*unit(u)).mStats } as usize, layout().stats_fields)
+    at(unsafe { (*unit(u)).mStats } as usize, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 
 /// `mComplexUnit`'s handle.

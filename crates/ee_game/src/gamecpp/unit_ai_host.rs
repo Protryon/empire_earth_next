@@ -9,7 +9,7 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
-use ee_base::ustring::{ee_ustring_init_text, ee_ustring_text, ee_uwstring_append, ee_uwstring_text, EeUWideStringObj};
+use ee_base::ustring::{ee_ustring_init_text, ee_uwstring_append, ee_uwstring_text, EeUWideStringObj};
 use ee_render::ge::cppobj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::combat::goal_dispatch::EE_COMBAT_G_CLASS_NAME;
@@ -54,10 +54,7 @@ mod sys {
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    let name_off = ee_sim::world::layout::layout().class_links as usize
-        + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-        + core::mem::size_of::<usize>();
-    ee_ustring_text((*((cls + name_off) as *const ee_base::ustring::EeUStringObj)).rec)
+    ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring())
 }
 
 thread_local! {

@@ -107,8 +107,7 @@ pub enum EeGeFbOp {
 }
 
 /// The host: `owner` is the C++ font bitmap of the object calling.
-pub type EeGeFbHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeFbOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeFbHostFn = unsafe fn(owner: *mut c_void, op: EeGeFbOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// `kBlendSrcAlpha`, `kBlendInvSrcAlpha` (rust/render/gestate.h).
 const BLEND_SRC_ALPHA: u32 = 4;

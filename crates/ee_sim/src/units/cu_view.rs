@@ -22,7 +22,7 @@ use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
-use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{
@@ -140,19 +140,19 @@ impl U {
     /// A live `EEUnit` with a class.
     unsafe fn class(self) -> *mut EeUnitsUnitClassFields {
         // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mUnitClass } as u64, self.1.unit_class_fields)
+        at(unsafe { (*self.uf()).mUnitClass } as u64, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
     }
     /// # Safety
     /// As [`U::class`].
     unsafe fn links(self) -> *mut EeUnitsUnitClassLinks {
         // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mUnitClass } as u64, self.1.class_links)
+        at(unsafe { (*self.uf()).mUnitClass } as u64, std::mem::offset_of!(crate::world::UnitClass, links) as u64)
     }
     /// # Safety
     /// A live `EEUnit` with stats.
     unsafe fn stats(self) -> *mut EeUnitsUnitClassUpgradeFields {
         // SAFETY: the caller's contract
-        at(unsafe { (*self.uf()).mStats } as u64, self.1.stats_fields)
+        at(unsafe { (*self.uf()).mStats } as u64, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
     }
     /// `mPlayer` (an `EEPlayer*`)
     ///
@@ -386,9 +386,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     let u = U(unit, l);
     let o = U(a, l);
     // the host's `theClass`: the class `a`, else the unit's
-    let class = |l: &EeWorldLayout| -> *mut EeUnitsUnitClassFields {
+    let class = |_l: &EeWorldLayout| -> *mut EeUnitsUnitClassFields {
         if a != 0 {
-            at(a, l.unit_class_fields)
+            at(a, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
         } else {
             // SAFETY: the unit's class (the host's preamble reads it too)
             unsafe { u.class() }
@@ -1534,15 +1534,11 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             // the class upgrade `a`'s
             EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS => {
-                long((*at::<EeUnitsUnitClassUpgradeFields>(a, l.stats_fields)).mMaxHitPoints)
+                long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mMaxHitPoints)
             }
-            EE_UNITS_CU_UPGRADE_POWER => long((*at::<EeUnitsUnitClassUpgradeFields>(a, l.stats_fields)).mPower),
-            EE_UNITS_CU_UPGRADE_FLIGHT_TIME => {
-                long((*at::<EeUnitsUnitClassUpgradeFields>(a, l.stats_fields)).mFlightTime)
-            }
-            EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
-                long((*at::<EeUnitsUnitClassUpgradeFields>(a, l.stats_fields)).mReloadTime)
-            }
+            EE_UNITS_CU_UPGRADE_POWER => long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mPower),
+            EE_UNITS_CU_UPGRADE_FLIGHT_TIME => long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mFlightTime),
+            EE_UNITS_CU_UPGRADE_RELOAD_TIME => long((*at::<crate::world::UnitClassUpgrade>(a, 0)).fields.mReloadTime),
             // the players'
             EE_UNITS_CU_ENEMY_STATE => ulong(P(a).enemy_of(P(u.player()))),
             EE_UNITS_CU_HOSTILE => {
@@ -1822,7 +1818,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
                 0
             }
             EE_UNITS_EU_HAS_DEATH_SOUND => i64::from(
-                !(*at::<EeUnitsUnitClassUpgradeLinks>((*u.uf()).mStats as u64, l.stats_links)).mDeathSound.is_null(),
+                !(*at::<crate::world::UnitClassUpgrade>((*u.uf()).mStats as u64, 0)).links.mDeathSound.is_null(),
             ),
             EE_UNITS_EU_CARRIES => i64::from((*u.stats()).mCarryAmount > 0),
             EE_UNITS_EU_SET_RESOURCE_AMOUNT => {
@@ -2000,7 +1996,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
             EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UH_HAS_TILE_NODE => i64::from(word(b, l.unit_tile_node()) != 0),
             EE_UNITS_UH_STATS_CREATION_SOUND => {
-                h((*at::<EeUnitsUnitClassUpgradeLinks>((*o.uf()).mStats as u64, l.stats_links)).mCreationSound)
+                h((*at::<crate::world::UnitClassUpgrade>((*o.uf()).mStats as u64, 0)).links.mCreationSound)
             }
             EE_UNITS_UH_CAN_GARRISON => i64::from(flag!(id().class(), mCanGarrison)),
             // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
@@ -2305,25 +2301,24 @@ pub(crate) unsafe fn upd_read_view(ctx: *mut std::ffi::c_void, code: i32) -> Opt
     // SAFETY: the caller's contract; each read is a member of live objects, as its C++ did
     unsafe {
         let (u, class) = upd_of(ctx);
-        let links = at::<EeUnitsUnitClassLinks>(class, l.class_links);
+        let links = &(*at::<crate::world::UnitClass>(class, 0)).links;
         Some(match code {
             EE_UNITS_UPD_R_FRAME => ulong(*at::<u32>(u.0, l.complex_frame)),
-            EE_UNITS_UPD_R_PHYSICS_MODEL => i64::from(!(*links).mPhysicsModel.is_null()),
+            EE_UNITS_UPD_R_PHYSICS_MODEL => i64::from(!links.mPhysicsModel.is_null()),
             EE_UNITS_UPD_R_MINE => i64::from(!(*u.cx()).mMine.is_null()),
             EE_UNITS_UPD_R_MINE_RESOURCE_TYPE => ulong((*U((*u.cx()).mMine as u64, l).uf()).mResourceType),
             EE_UNITS_ACT_R_QUEUED_GOALS => i64::from(goals::queue_len(u.0, 0)? > 1),
-            EE_UNITS_ACT_R_DEATH_EFFECT => i64::from(!(*links).mDeathEffect.is_null()),
+            EE_UNITS_ACT_R_DEATH_EFFECT => i64::from(!links.mDeathEffect.is_null()),
             EE_UNITS_ACT_R_DEATH_SOUND => i64::from(
-                !(*at::<EeUnitsUnitClassUpgradeLinks>((*u.uf()).mStats as u64, l.stats_links)).mDeathSound.is_null(),
+                !(*at::<crate::world::UnitClassUpgrade>((*u.uf()).mStats as u64, 0)).links.mDeathSound.is_null(),
             ),
             EE_UNITS_ACT_R_BLOOD_STAIN => i64::from(!(*u.links()).mBloodStainEffect.is_null()),
             EE_UNITS_ACT_R_HOME_BASE => i64::from(!(*u.cx()).mHomeBase.is_null()),
             EE_UNITS_ACT_R_BOMBER => {
-                let projectile = (*links).mProjectileClass as u64;
+                let projectile = links.mProjectileClass as u64;
                 i64::from(
                     projectile != 0
-                        && (*at::<EeUnitsUnitClassFields>(projectile, l.unit_class_fields)).mCategory
-                            == CU_VIEW_CATEGORY_BOMB,
+                        && (*at::<crate::world::UnitClass>(projectile, 0)).fields.mCategory == CU_VIEW_CATEGORY_BOMB,
                 )
             }
             _ => return None,
@@ -2433,7 +2428,7 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
                 0
             }
             EE_UNITS_UPD_X_DEATH_SOUND => {
-                h((*at::<EeUnitsUnitClassUpgradeLinks>((*u.uf()).mStats as u64, l.stats_links)).mDeathSound)
+                h((*at::<crate::world::UnitClassUpgrade>((*u.uf()).mStats as u64, 0)).links.mDeathSound)
             }
             _ => return None,
         })

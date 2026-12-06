@@ -18,7 +18,6 @@ pub struct GeTmPoint {
 }
 
 /// `GETerrainMesh::GETMPointRow` and `GETMTileRow`: the first map column, the count, the items.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeTmRow {
     pub start: u32,
@@ -28,7 +27,6 @@ pub struct GeTmRow {
 
 /// What the queries read of a `GETerrainMesh`: its rows and its four map-edge planes (`mFrontPlane`, `mBackPlane`,
 /// `mLeftPlane`, `mRightPlane`, contiguous in the class).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct GeTerrainView {
     pub point_rows: *const GeTmRow,

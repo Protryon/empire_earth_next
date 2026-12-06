@@ -148,7 +148,7 @@ fn deref(h: usize) {
     }
 }
 
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let o = obj as usize;
     let i = a as usize;
     // SAFETY: the pointers the object passes are as `EeGeBmpOp` describes

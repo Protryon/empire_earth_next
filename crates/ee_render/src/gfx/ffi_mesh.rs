@@ -57,7 +57,6 @@ impl FarmTerrain for CppFarmTerrain {
 }
 
 /// The terrain under a volcano, as C++ callbacks over `context` (the `EEMap`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeGfxVolcanoTerrain {
     pub context: *mut c_void,

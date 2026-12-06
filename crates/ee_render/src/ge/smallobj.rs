@@ -52,8 +52,7 @@ pub enum EeGeObjOp {
 }
 
 /// The C++ host: `owner` is the C++ object making the call.
-pub type EeGeObjHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeObjHostFn = unsafe fn(owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// A host and the C++ object it serves.
 #[derive(Clone, Copy)]

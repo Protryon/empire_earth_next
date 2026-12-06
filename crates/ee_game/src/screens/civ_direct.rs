@@ -29,7 +29,6 @@ use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech::nodes::EeTechNodeFields;
 use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
-use ee_sim::world::layout::layout;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
@@ -824,7 +823,7 @@ pub(crate) fn civh_upgrade_fields(up: usize) -> usize {
     if up == 0 {
         0
     } else {
-        up + layout().stats_fields as usize
+        up + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, fields)
     }
 }
 
@@ -833,7 +832,7 @@ pub(crate) fn civh_class_fields(k: usize) -> usize {
     if k == 0 {
         0
     } else {
-        k + layout().unit_class_fields as usize
+        k + core::mem::offset_of!(ee_sim::world::UnitClass, fields)
     }
 }
 

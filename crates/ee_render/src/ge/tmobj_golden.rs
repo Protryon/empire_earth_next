@@ -95,7 +95,7 @@ fn set_index(h: usize) -> usize {
     (h - 0x10_0000) / 16
 }
 
-unsafe extern "C" fn host(_owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(_owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     let o = obj as usize;
     match op {
         EeGeTmOp::Time => {

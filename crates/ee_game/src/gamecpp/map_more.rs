@@ -293,12 +293,12 @@ pub extern "C" fn ee_gamecpp_mx_sight(
 
 // ---- the terrain edits' and picks' host (ee_ge map_raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)
 
-extern "C" fn host_has_tile(map: *mut c_void, x: u32, y: u32) -> bool {
+fn host_has_tile(map: *mut c_void, x: u32, y: u32) -> bool {
     !host_tile(map, x, y).is_null()
 }
 
 /// The tile's height, then each of its units back on the ground (`UpdateTiles` 0x1225fa; `PlaceUnitOnGround`).
-extern "C" fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
+fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
     let tile = host_tile(map, x, y) as *mut ee_sim::world::Tile;
     if tile.is_null() {
         return;
@@ -313,12 +313,12 @@ extern "C" fn host_settle_tile(map: *mut c_void, x: u32, y: u32, height: f32) {
     }
 }
 
-extern "C" fn host_update_water(map: *mut c_void, x: i32, y: i32) {
+fn host_update_water(map: *mut c_void, x: i32, y: i32) {
     ee_gamecpp_mx_update_water(map, x, y);
 }
 
 /// `GetTile(x, y)` (NULL off the map).
-extern "C" fn host_tile(map: *mut c_void, x: u32, y: u32) -> *mut c_void {
+fn host_tile(map: *mut c_void, x: u32, y: u32) -> *mut c_void {
     super::map::map_tile(map as P, x as i64, y as i64) as *mut c_void
 }
 

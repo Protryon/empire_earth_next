@@ -367,10 +367,10 @@ pub unsafe extern "C" fn ee_gamecpp_map_area_outlines(
     continents: *const u16,
     count: usize,
 ) {
-    extern "C" fn continent(_: *mut c_void, x: i32, y: i32) -> u16 {
+    fn continent(_: *mut c_void, x: i32, y: i32) -> u16 {
         ee_sim::astar::world_view::registered().region_id(x, y, 4)
     }
-    extern "C" fn run(map: *mut c_void, at: *const i32) {
+    fn run(map: *mut c_void, at: *const i32) {
         // SAFETY: the run's four longs (start x, y, end x, y)
         let r = unsafe { std::slice::from_raw_parts(at, 4) };
         map_mut(map as P).tile_runs.push(EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] });

@@ -204,9 +204,9 @@ pub(crate) fn upgrade_record(u: P) -> Vec<u8> {
     }
     use std::mem::offset_of;
     type F = ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-    let first = u + ee_sim::world::layout::layout().stats_fields as usize;
     // SAFETY: the upgrade's record from mAreaEffectScale (its first member) up to mIsInitialized
-    let mut bytes = unsafe { std::slice::from_raw_parts(first as *const u8, offset_of!(F, mIsInitialized)) }.to_vec();
+    let first = unsafe { std::ptr::addr_of!((*(u as *const ee_sim::world::UnitClassUpgrade)).fields) } as *const u8;
+    let mut bytes = unsafe { std::slice::from_raw_parts(first, offset_of!(F, mIsInitialized)) }.to_vec();
     for at in [offset_of!(F, mMediaCount), offset_of!(F, mButtonLoadCount)] {
         bytes[at..at + std::mem::size_of::<i32>()].fill(0);
     }

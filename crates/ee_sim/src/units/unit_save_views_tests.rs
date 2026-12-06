@@ -5,8 +5,8 @@ use std::mem::offset_of;
 use super::*;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::layout::{with_test_layout, EeWorldLayout};
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::unit_class_fields::EeUnitsUnitClassFields;
+use crate::world::unit_class::UnitClass;
+use crate::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[repr(C)]
 #[derive(Default)]
@@ -39,18 +39,6 @@ const _: () = assert!(
 );
 
 #[repr(C)]
-#[derive(Default)]
-struct FakeClass {
-    fields: EeUnitsUnitClassFields,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct FakeStats {
-    fields: EeUnitsUnitClassUpgradeFields,
-}
-
-#[repr(C)]
 struct Node {
     data: usize,
     prev: usize,
@@ -68,8 +56,7 @@ fn layout() -> EeWorldLayout {
     let w = std::mem::size_of::<usize>() as u64;
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        unit_class_fields: offset_of!(FakeClass, fields) as u64,
-        stats_fields: offset_of!(FakeStats, fields) as u64,
+        unit_class_fields: offset_of!(UnitClass, fields) as u64,
         unit_class: offset_of!(Fake, class) as u64,
         unit_stats: offset_of!(Fake, stats) as u64,
         complex_container: offset_of!(Fake, container) as u64,
@@ -145,7 +132,7 @@ fn ids_from_pointer_members() {
     let mut u = fake(5, 2);
     let base = fake(9, 2);
     let mut transport = fake(11, 2);
-    let mut tclass = Box::<FakeClass>::default();
+    let mut tclass = UnitClass::new();
     tclass.fields.mTransportCapacity = 4;
     transport.class = addr(&*tclass);
     let mut herd = Box::new(Herd { fields: crate::cp::herd::EeHerdFields::default() });
@@ -176,7 +163,7 @@ fn ids_from_pointer_members() {
 fn queries_and_fallbacks() {
     let _l = with_test_layout(layout());
     let mut u = fake(5, 2);
-    let mut stats = Box::<FakeStats>::default();
+    let mut stats = UnitClassUpgrade::new(std::ptr::null_mut());
     stats.fields.mMaxHitPoints = 250;
     stats.fields.mPower = 12;
     u.stats = addr(&*stats);

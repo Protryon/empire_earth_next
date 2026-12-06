@@ -528,9 +528,8 @@ mod ffi {
     }
 
     /// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).
-    pub type EeDx7NewWindowFn =
-        unsafe extern "C" fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
-    pub type EeDx7WindowErrorFn = unsafe extern "C" fn(error: *const core::ffi::c_char);
+    pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
+    pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
 
     /// cbindgen:ignore
     mod plat {

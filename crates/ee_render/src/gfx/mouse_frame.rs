@@ -23,7 +23,6 @@ const ENGINE_POINTERS: usize = 10;
 const SHIFT_SLOT: usize = 9;
 
 /// A save-under record (`RTSMouseSaveUnder`): the screen rectangle saved and the 32x32 surface holding it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxMouseSaveUnder {
     pub rect: GeRectangle,
@@ -31,7 +30,6 @@ pub struct EeGfxMouseSaveUnder {
 }
 
 /// The surface call the frame makes of the C++ (`GESurface::Dereference`, whose last one deletes the surface).
-#[repr(C)]
 pub struct EeGfxMouseSurfaces {
     pub dereference: extern "C" fn(surface: *mut c_void),
 }

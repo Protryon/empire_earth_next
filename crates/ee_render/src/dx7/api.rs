@@ -50,7 +50,6 @@ pub(crate) const GXFVF_DIFFUSE: u32 = 0x040;
 pub(crate) const GXFVF_TEX1: u32 = 0x100;
 
 /// `RECT`/`GXRECT` as the plug-in computes it (the original's 32-bit `long`s).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IRect {
     pub left: i32,
@@ -68,7 +67,6 @@ pub struct Locked {
 }
 
 /// `GXPIXELFORMAT` without `dwSize`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PixelFormat {
     pub dwFlags: u32,

@@ -5,7 +5,7 @@
 //! of a coarse LOD, the sub-models). The decisions they make per hit are `pick.rs`'s.
 //!
 //! The entries are the C++'s array of `EEUnitPickerEntry` (a `GEPhysicalModel` and the unit's id), read and written
-//! in place through their `#[repr(C)]` mirror [`EeGfxPickEntry`] (the pick scale is set and put back, as the C++
+//! in place through their C-layout mirror [`EeGfxPickEntry`] (the pick scale is set and put back, as the C++
 //! did). The models are read through ee_ge's physical model table (`GEModel.cpp`'s, the same callbacks its
 //! line walk uses); the units, the rasterizer's pixel size and the results through [`EeGfxPickHost`]. The C++ keeps
 //! the lock, the viewport's frustum planes and the entries' filling (`AddUnit`).
@@ -34,7 +34,6 @@ pub struct EeGfxPickEntry {
 }
 
 /// What `FindUnit` reads of an entry's unit.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxPickFindUnit {
     /// `GetUnitPickPriority`'s facts
@@ -44,7 +43,6 @@ pub struct EeGfxPickFindUnit {
 }
 
 /// What the box selection reads of an entry's unit (its own class; a part's carrier's id and class).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxPickBoxUnit {
     /// `GetComplexUnit() != NULL`
@@ -64,23 +62,22 @@ pub struct EeGfxPickBoxUnit {
 }
 
 /// The C++'s answers (`context`: the picker).
-#[repr(C)]
 pub struct EeGfxPickHost {
     pub context: *mut c_void,
     /// entry `index`'s unit (`gWorld.GetUnit` of its id), null once it has left the world
-    pub unit: extern "C" fn(context: *mut c_void, index: u32) -> *mut c_void,
-    pub find_unit: extern "C" fn(context: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit,
+    pub unit: fn(context: *mut c_void, index: u32) -> *mut c_void,
+    pub find_unit: fn(context: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit,
     /// `GetUnitPickPriority`'s questions
-    pub ask: extern "C" fn(context: *mut c_void, unit: *mut c_void, question: u32) -> bool,
+    pub ask: fn(context: *mut c_void, unit: *mut c_void, question: u32) -> bool,
     /// the current player's selection holds a unit
-    pub group_nonempty: extern "C" fn(context: *mut c_void) -> bool,
+    pub group_nonempty: fn(context: *mut c_void) -> bool,
     /// `gRasterizer->GetPixelSize(entry, viewport, orthographic)` of entry `index`
-    pub pixel_size: extern "C" fn(context: *mut c_void, index: u32) -> f32,
+    pub pixel_size: fn(context: *mut c_void, index: u32) -> f32,
     /// a unit's outermost carrier (a complex unit's `mPreviousPart` walked), or the unit
-    pub carrier: extern "C" fn(context: *mut c_void, unit: *mut c_void) -> *mut c_void,
-    pub box_unit: extern "C" fn(context: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit,
+    pub carrier: fn(context: *mut c_void, unit: *mut c_void) -> *mut c_void,
+    pub box_unit: fn(context: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit,
     /// an id onto the caller's result
-    pub push: extern "C" fn(context: *mut c_void, out: *mut c_void, id: u32),
+    pub push: fn(context: *mut c_void, out: *mut c_void, id: u32),
 }
 
 /// The picker's questions (the tests' log).
@@ -257,7 +254,6 @@ pub fn entry_in_view<M: PickModels>(a: &M, entry: &EeGfxPickEntry, planes: &[Ge3
 }
 
 /// The view's facts `FindUnit` reads (`mViewport`, `mOrthographic`, `mShowHiddenUnits`, `gFreeCamera`, the window).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxPickView {
     pub viewport: GeViewport,

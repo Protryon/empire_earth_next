@@ -21,10 +21,10 @@ extern "C" fn current_manager() -> *mut EeGfxEffectManager {
 extern "C" fn no_capture(_: EeGfxCaptureOp, _: u32, _: *const u8, _: u32) -> u32 {
     0
 }
-extern "C" fn player_zero(_: *mut c_void) -> u32 {
+fn player_zero(_: *mut c_void) -> u32 {
     0
 }
-extern "C" fn no_units(_: *mut c_void, _: u32) -> crate::gfx::goal_markers::EeGfxGoalPlayer {
+fn no_units(_: *mut c_void, _: u32) -> crate::gfx::goal_markers::EeGfxGoalPlayer {
     crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 }
 }
 

@@ -240,7 +240,7 @@ fn delete_text(h: usize) {
     dereference(font);
 }
 
-unsafe extern "C" fn host(owner: *mut c_void, op: EeGeFbOp, obj: *mut c_void, a: isize, b: isize) -> isize {
+unsafe fn host(owner: *mut c_void, op: EeGeFbOp, obj: *mut c_void, a: isize, b: isize) -> isize {
     match std::panic::catch_unwind(|| {
         // SAFETY: the object's host contract
         unsafe { serve(owner as usize, op, obj as usize, a, b) }

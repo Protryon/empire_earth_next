@@ -35,14 +35,14 @@ fn cf<'a>(cx: usize) -> &'a mut EeUnitsComplexUnitFields {
     rec(cx, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
 }
 
-/// A unit class's record (`c` an `EEUnitClass*`).
+/// A unit class's record (`c` a `UnitClass` handle).
 fn kf<'a>(c: usize) -> &'a mut EeUnitsUnitClassFields {
-    rec(c, layout().unit_class_fields)
+    rec(c, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
-/// An upgrade's record (`s` an `EEUnitClassUpgrade*`).
+/// An upgrade's record (`s` a `UnitClassUpgrade` handle).
 fn sf<'a>(s: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
-    rec(s, layout().stats_fields)
+    rec(s, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 
 /// `unit->mUnitClass`'s record.

@@ -301,7 +301,7 @@ unsafe fn pointer_at(base: usize, offset: u64) -> usize {
 }
 
 /// The class-derived values of a unit whose class is `class` (0: none), as the holders reported them.
-fn refresh_class(r: &mut EeUnitRecord, class: usize, layout: &EeWorldLayout) {
+fn refresh_class(r: &mut EeUnitRecord, class: usize, _layout: &EeWorldLayout) {
     use crate::units::unit_class_fields::EeUnitsUnitClassFields;
     if class == 0 {
         r.category = -1;
@@ -317,7 +317,7 @@ fn refresh_class(r: &mut EeUnitRecord, class: usize, layout: &EeWorldLayout) {
         r.class_flags = 0;
         return;
     }
-    let p = (class + layout.unit_class_fields as usize) as *const EeUnitsUnitClassFields;
+    let p = (class + std::mem::offset_of!(crate::world::UnitClass, fields)) as *const EeUnitsUnitClassFields;
     r.category = member!(p, mCategory) as i64;
     let unit_type = member!(p, mUnitType);
     r.unit_type = unit_type as i64;
@@ -1271,7 +1271,8 @@ mod tests {
     #[test]
     fn the_pointer_members_are_read_where_the_layout_says() {
         use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-        let mut class = EeUnitsUnitClassFields {
+        let mut class = crate::world::UnitClass::new();
+        class.fields = EeUnitsUnitClassFields {
             mCategory: 6,
             mUnitType: 0x2e7,
             mDomains: 2,
@@ -1290,7 +1291,7 @@ mod tests {
         let action: u32 = 5000;
         let mut object = [0usize; 8];
         let base = object.as_ptr() as usize;
-        object[0] = std::ptr::addr_of_mut!(class) as usize;
+        object[0] = class.as_handle() as usize;
         object[1] = base; // the complex unit is the unit itself
         object[2] = 0x40; // a group
         object[3] = 0; // no container
@@ -1307,7 +1308,6 @@ mod tests {
             complex_command: 4 * w,
             complex_goal_state: 5 * w,
             complex_herd: 6 * w,
-            unit_class_fields: 0,
             action_type: 0,
             unit_stats: 7 * w,
             ..Default::default()

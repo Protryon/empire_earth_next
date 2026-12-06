@@ -101,6 +101,9 @@ impl std::fmt::Debug for UnitClass {
 }
 
 impl UnitClass {
+    /// Byte offset of the transitional `mName` (`EeUStringObj`) field for screen code.
+    pub const NAME_REC_OFFSET: usize = offset_of!(UnitClass, name_rec);
+
     /// Allocates a fresh zero-initialized `UnitClass` on the heap.
     pub fn new() -> Box<Self> {
         let ai_script_name_rec = ee_ustring_new() as usize;
@@ -128,6 +131,24 @@ impl UnitClass {
         (self as *const Self) as usize as u64
     }
 
+    /// Address of the transitional `mName` (`EeUStringObj`) field.
+    #[inline]
+    pub fn name_rec_addr(&self) -> usize {
+        std::ptr::addr_of!(self.name_rec) as usize
+    }
+
+    /// Handle of `mProjectileClass` (0: none).
+    #[inline]
+    pub fn projectile_class_handle(&self) -> u64 {
+        self.links.mProjectileClass as usize as u64
+    }
+
+    /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
+    #[inline]
+    pub fn effect_handle(&self, i: usize) -> u64 {
+        self.links.effect_member(i) as usize as u64
+    }
+
     /// Typed class id (`ClassId`).
     pub fn id(&self) -> ClassId {
         self.id
@@ -143,7 +164,7 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    fn name_ustring(&self) -> *mut EeUString {
+    pub fn name_ustring(&self) -> *mut EeUString {
         self.name_rec as *mut EeUString
     }
 

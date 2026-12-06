@@ -163,8 +163,7 @@ pub(crate) unsafe fn direct_op(op: EeGeBmpOp, obj: usize) -> Option<isize> {
 }
 
 /// The host: `owner` is the C++ bitmap of the object calling.
-pub type EeGeBmpHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeBmpHostFn = unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// A float of the header's accessors (`ee_ge_bmp_getf`).
 #[repr(u32)]

@@ -48,7 +48,6 @@ pub struct EeGeRastFog {
 }
 
 /// `GERScreenState`: one screen's render state, in the C++'s member order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeRastScreen {
     pub viewport: GeViewport,
@@ -207,8 +206,7 @@ pub enum EeGeRastOp {
 }
 
 /// The host: `owner` is the C++ rasterizer of the object calling.
-pub type EeGeRastHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+pub type EeGeRastHostFn = unsafe fn(owner: *mut c_void, op: EeGeRastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
 /// A field of the rasterizer (`ee_ge_rast_get`/`ee_ge_rast_set`). Floats cross as their bits.
 #[repr(u32)]

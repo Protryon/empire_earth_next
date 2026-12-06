@@ -9,7 +9,6 @@ use core::ffi::{c_char, c_void, CStr};
 use ee_base::fs::cppfile::ee_fs_file_write;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::math::types::GeTransformation;
-use ee_base::ustring::{ee_ustring_text, EeUStringObj};
 use ee_sim::world::layout::layout;
 
 use crate::gamecpp::records::{self as rec};
@@ -46,10 +45,7 @@ unsafe extern "C" fn dump_write(file: *mut c_void, text: *const c_char, len: usi
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const c_char {
-    let name_off = layout().class_links as usize
-        + core::mem::size_of::<ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks>()
-        + core::mem::size_of::<usize>();
-    ee_ustring_text((*((cls + name_off) as *const EeUStringObj)).rec)
+    ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring())
 }
 
 unsafe fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {

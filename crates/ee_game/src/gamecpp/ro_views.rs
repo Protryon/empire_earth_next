@@ -67,7 +67,7 @@ fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
 
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
+pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     let _ = ro;
     ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -80,7 +80,7 @@ pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-pub extern "C" fn ee_gamecpp_gu_scene_starting() {
+pub fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
     if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
         return;
@@ -106,7 +106,7 @@ pub extern "C" fn ee_gamecpp_gu_scene_starting() {
 
 /// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
 /// z buffer off, the fog and alpha reference restored (lighting stays off).
-pub extern "C" fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
+pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     let r = rast();
     let fog = r.fog();
     let alpha_ref = r.alpha_ref();
@@ -147,7 +147,7 @@ fn ui_viewport() -> *mut GeViewport {
 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog), then the effects' water pass (queue 4); the alpha reference restored.
-pub extern "C" fn ee_gamecpp_wa_render_scene() {
+pub fn ee_gamecpp_wa_render_scene() {
     let r = rast();
     let alpha_ref = r.alpha_ref();
     r.set_alpha_ref(0.0);
@@ -168,7 +168,7 @@ pub extern "C" fn ee_gamecpp_wa_render_scene() {
 // ---- EEROGroundShadows
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
-extern "C" fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
+fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     let mesh = snapshot().mesh();
     // SAFETY: the frame's mesh
     unsafe {
@@ -179,7 +179,7 @@ extern "C" fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     }
 }
 
-extern "C" fn gs_effects(_: *mut c_void) {
+fn gs_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
     unsafe { ee_gfx_effect_queues_draw(2) };
 }
@@ -189,7 +189,7 @@ extern "C" fn gs_effects(_: *mut c_void) {
 /// frame's lists (`mShadows2`, `mUnits2` in their order).
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub extern "C" fn ee_gamecpp_gs_render_scene() {
+pub fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::pref().mDisplayShadows;
@@ -252,7 +252,7 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
+pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::ee_gamecpp_ro_fn10c036(ro);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let frame = EeGfxTerrainFrame {
@@ -317,13 +317,13 @@ pub(crate) fn area_effect_texture() -> usize {
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
-extern "C" fn te_draw(_: *mut c_void) {
+fn te_draw(_: *mut c_void) {
     let mesh = snapshot().mesh();
     rast().draw_terrain(mesh, orthographic());
 }
 
 /// The editor's brush highlight and the map's coloured rectangles (the snapshot's).
-extern "C" fn te_highlights(_: *mut c_void, opacity: f32) {
+fn te_highlights(_: *mut c_void, opacity: f32) {
     let (r, ortho) = (rast(), orthographic());
     // (copied out: the draws run without the snapshot's lock)
     let (mesh, brush, colored) = {
@@ -338,12 +338,12 @@ extern "C" fn te_highlights(_: *mut c_void, opacity: f32) {
     }
 }
 
-extern "C" fn te_grid(_: *mut c_void) {
+fn te_grid(_: *mut c_void) {
     let mesh = snapshot().mesh();
     rast().draw_terrain_grid(mesh, orthographic());
 }
 
-extern "C" fn te_grid_lines(_: *mut c_void) {
+fn te_grid_lines(_: *mut c_void) {
     // gU4E9330: the grid's phase, the lines' width
     let width = globals::get!(gU4E9330);
     let (r, ortho) = (rast(), orthographic());
@@ -355,18 +355,18 @@ extern "C" fn te_grid_lines(_: *mut c_void) {
 }
 
 /// The frame's textured 3D lines (`gU529050`).
-extern "C" fn te_lines(_: *mut c_void) {
+fn te_lines(_: *mut c_void) {
     super::ro_lists::draw_lines();
 }
 
-extern "C" fn te_effects(_: *mut c_void) {
+fn te_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
     unsafe { ee_gfx_effect_queues_draw(4) };
 }
 
 /// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
 /// ro_terrain.rs), from the frame's snapshot.
-pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
+pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let (space_map, grid_runs) = {
         let s = snapshot();
         (s.space_map, s.grid_runs.len())

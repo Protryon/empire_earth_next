@@ -863,9 +863,7 @@ fn dsu_model_sound(second: bool, index: usize) {
         let class = (*((complex + ee_sim::world::heads::UNIT_FIELDS)
             as *const ee_sim::world::unit_fields::EeUnitsUnitFields))
             .mUnitClass as usize;
-        let links = (class + ee_sim::world::layout::layout().class_links as usize)
-            as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
-        let model = (*links).mModel as usize;
+        let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel as usize;
         let gfx = ee_render::gfx::effect_reads::layout();
         let off = if second { gfx.gobj_sounds2 } else { gfx.gobj_sounds1 } as usize;
         let sound = *((model + off + index * core::mem::size_of::<usize>()) as *const usize);
@@ -1788,9 +1786,9 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
     let stats = r::un(a as usize).mStats as usize;
     let uc = r::stats_links(stats).mUnitClass as usize;
-    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
     // SAFETY: live unit class, upgrade table, stats, levels, and call text
     unsafe {
+        let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels().as_ptr();
         let gain = ee_sim::units::improve::ee_units_improve_gain_records(
             r::uc(uc),
             r::uc_links(uc).mImprovements,
@@ -1867,9 +1865,8 @@ pub(crate) fn pt_face_bitmap(p: usize) {
 
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
     let stats = r::un(unit).mStats as usize;
-    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
     // SAFETY: live unit upgrade's 16 improvement levels
-    unsafe { *levels.add(kind as i32 as usize) as i32 as i64 }
+    unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.levels()[kind as i32 as usize] as i64)
 }
 
 pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
@@ -1886,9 +1883,8 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
 
 pub(crate) fn pt_total_cost(unit: usize) -> i64 {
     let stats = r::un(unit).mStats as usize;
-    let levels = (stats + ee_sim::world::layout::layout().upgrade_levels as usize) as *const i32;
-    // SAFETY: `EEUnitClassImprovement::mTotalCost` immediately follows `int32_t mLevels[16]`
-    unsafe { *(levels.add(16) as *const i32) as i64 }
+    // SAFETY: live unit upgrade
+    unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.total_cost as i64)
 }
 
 pub(crate) fn pt_unit_building(p: usize) -> bool {

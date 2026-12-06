@@ -257,7 +257,6 @@ pub fn initialize<G: Gx, S: ScreenHost>(gx: &mut G, host: &mut S, dd: H) {
 }
 
 /// `sScreensCaptured` and `sFirstCaptureWasAttachedToDesktop`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CaptureState {
     pub captured: u32,
@@ -566,7 +565,6 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
 }
 
 /// What `CreateAWindow` makes of its style, display and origin: which platform call, its size and flags.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowParams {
     pub create_at: bool,

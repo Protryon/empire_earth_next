@@ -220,7 +220,8 @@ pub(crate) mod hosts {
 
     /// An upgrade's `mImprovement`: its sixteen levels, then `mTotalCost`.
     fn levels(up: P) -> *mut i32 {
-        (up + ee_sim::world::layout::layout().upgrade_levels as usize) as *mut i32
+        // SAFETY: a live `UnitClassUpgrade`
+        unsafe { (*(up as *mut ee_sim::world::UnitClassUpgrade)).levels_mut().as_mut_ptr() }
     }
 
     /// An upgrade's Load or Save over `file`.

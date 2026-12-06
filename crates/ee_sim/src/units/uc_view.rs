@@ -27,14 +27,14 @@ use crate::world::view::{ClassView, PlayerView, Record, StatsView, TileView, Uni
 use crate::world_field;
 use ee_data::tables::DbUnitClass;
 
-/// `EEUnitClass`'s third base (its pointer members).
+/// `EEUnitClass`'s links record.
 pub(crate) fn links<'t>(class: &ClassView<'t>) -> Record<'t, EeUnitsUnitClassLinks> {
-    Record::at_offset(class.handle() as usize, layout().class_links)
+    Record::from_ref(class.links())
 }
 
-/// `EEUnitClassUpgrade`'s first base (its pointer members).
+/// `EEUnitClassUpgrade`'s links record.
 pub(crate) fn stats_links<'t>(stats: &StatsView<'t>) -> Record<'t, EeUnitsUnitClassUpgradeLinks> {
-    Record::at_offset(stats.handle() as usize, layout().stats_links)
+    Record::from_ref(stats.links())
 }
 
 /// The pointer member at `object + offset` (0 for no object).

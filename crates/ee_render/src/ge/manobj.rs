@@ -221,7 +221,7 @@ pub(crate) unsafe fn direct_op(
 
 /// The C++ host: `owner` is the C++ manager the object belongs to.
 pub type EeGeManHostFn =
-    unsafe extern "C" fn(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
+    unsafe fn(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize;
 
 /// `CreateModel`'s and `CreateSubModel`'s counts (polygons, vertices, materials, tag points, frames, sub-models) and
 /// flags: `EeGeManOp::ModelNew`'s `a`, which the C++ constructor takes.

@@ -46,8 +46,8 @@ fn p(h: u64) -> *mut c_void {
 /// # Safety
 /// A live unit class.
 unsafe fn class_fields<'a>(class: u64) -> &'a crate::world::unit_class_fields::EeUnitsUnitClassFields {
-    // SAFETY: the caller's contract (the fields at the layout's offset)
-    unsafe { &*((class as usize + layout().unit_class_fields as usize) as *const _) }
+    // SAFETY: the caller's contract
+    unsafe { &(*(class as usize as *const crate::world::UnitClass)).fields }
 }
 
 /// `EEClassBody(class, row)` (ee/EEUnitKind.h)
@@ -99,9 +99,7 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
             EE_UNITS_SWEEP_OP_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
             EE_UNITS_SWEEP_OP_MODEL_KIND => {
                 // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
-                let links = (a as usize + layout().class_links as usize)
-                    as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
-                let model = (*links).mPhysicsModel as usize;
+                let model = (*(a as usize as *const crate::world::UnitClass)).links.mPhysicsModel as usize;
                 if model != 0 {
                     *(model as *const i32) as i64
                 } else {

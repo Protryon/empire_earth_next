@@ -83,10 +83,9 @@ fn humans(comms: super::net::Net) -> i64 {
     comms.get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8 as i64
 }
 
-/// A class's related classes (its `EeUnitsUnitClassLinks` record, at the world layout's offset).
+/// A class's related classes (`EeUnitsUnitClassLinks`).
 fn class_links<'a>(uc: P) -> &'a EeUnitsUnitClassLinks {
-    // SAFETY: a live class's record, read before the next C++ call
-    unsafe { &*((uc + ee_sim::world::layout::layout().class_links as usize) as *const EeUnitsUnitClassLinks) }
+    super::records::uc_links(uc)
 }
 
 /// A unit's facts its records hold (the unit, its complex unit's and its class's plain members); None for the

@@ -64,12 +64,11 @@ pub struct EeGeDraw2D {
 }
 
 /// The C++ executor: one `GERasterizer::Draw` of `cmd` on `rasterizer`'s `screen` -> its result.
-pub type EeGeDraw2DExecFn =
-    Option<unsafe extern "C" fn(rasterizer: *mut c_void, screen: u32, cmd: *const EeGeDraw2D) -> i32>;
+pub type EeGeDraw2DExecFn = Option<unsafe fn(rasterizer: *mut c_void, screen: u32, cmd: *const EeGeDraw2D) -> i32>;
 
 /// The primitives' vertex host (`GEVertexHost`, an `EeGeBmpHostFn`; spelled out for cbindgen).
 pub type EeGeDraw2DVertexHost =
-    Option<unsafe extern "C" fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
+    Option<unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
 
 static EXEC: AtomicUsize = AtomicUsize::new(0);
 static VERTEX_HOST: AtomicUsize = AtomicUsize::new(0);
@@ -102,9 +101,7 @@ pub fn ready() -> bool {
 fn exec() -> EeGeDraw2DExecFn {
     let f = EXEC.load(Ordering::Acquire);
     // SAFETY: stored from an `EeGeDraw2DExecFn` in `ee_ge_draw2d_init`
-    (f != 0).then(|| unsafe {
-        core::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, u32, *const EeGeDraw2D) -> i32>(f)
-    })
+    (f != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe fn(*mut c_void, u32, *const EeGeDraw2D) -> i32>(f) })
 }
 
 fn vertex_host() -> Option<EeGeBmpHostFn> {

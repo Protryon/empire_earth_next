@@ -538,7 +538,7 @@ fn states_first(w: &World) -> Option<Vec<u8>> {
     w.tex.keys().next().map(|&x| tok(x))
 }
 
-unsafe extern "C" fn host(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
+unsafe fn host(owner: *mut c_void, op: EeGeManOp, obj: *mut c_void, a: isize, b: isize, c: isize) -> isize {
     // SAFETY: the owner is the replay running the sequence
     let r = unsafe { &mut *(owner as *mut Replay) };
     if r.failed.is_some() {
@@ -598,7 +598,7 @@ fn the_surface_description_follows_the_texture_description() {
 }
 
 /// A texture's host that answers nothing (the direct path's test makes no call out but the stage setters' marks).
-unsafe extern "C" fn quiet_tex_host(
+unsafe fn quiet_tex_host(
     _owner: *mut c_void,
     _op: crate::ge::texobj_tex::EeGeTexOp,
     _obj: *mut c_void,

@@ -80,8 +80,7 @@ pub trait Device {
     fn set_material_white(&mut self) -> i32;
 }
 
-/// `DX7RTextureStage`. `#[repr(C)]`, pinned by the C++ (`unsigned long` is `c_ulong`, as the C++ fields were).
-#[repr(C)]
+/// `DX7RTextureStage`.
 #[derive(Clone, Copy)]
 #[allow(non_snake_case)]
 pub struct TextureStageCache {
@@ -99,8 +98,26 @@ pub struct TextureStageCache {
     pub mMipMapBias: f32,
 }
 
+impl Default for TextureStageCache {
+    fn default() -> Self {
+        Self {
+            mTexture: core::ptr::null_mut(),
+            mColorMode: 0,
+            mAlphaMode: 0,
+            mColorArgument1: 0,
+            mColorArgument2: 0,
+            mAlphaArgument1: 0,
+            mAlphaArgument2: 0,
+            mTextureAddressingMode: 0,
+            mMinFilterMode: 0,
+            mMagFilterMode: 0,
+            mMipFilterMode: 0,
+            mMipMapBias: 0.0,
+        }
+    }
+}
+
 /// `GXVIEWPORT`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[allow(non_snake_case)]
 pub struct Viewport {
@@ -114,7 +131,6 @@ pub struct Viewport {
 
 /// `DX7RScreenState`. A pinned record shared with the C++ draw code (`DX7Trampolines.cpp` asserts the size and each
 /// offset).
-#[repr(C)]
 #[derive(Clone, Copy)]
 #[allow(non_snake_case)]
 pub struct ScreenState {
@@ -135,6 +151,30 @@ pub struct ScreenState {
     pub mAlphaBlendEnable: bool,
     pub mCanModulateTextureAlpha: bool,
     pub mDirtyRectangleSupport: bool,
+}
+
+impl Default for ScreenState {
+    fn default() -> Self {
+        Self {
+            mViewport: Viewport::default(),
+            mDirect3D: core::ptr::null_mut(),
+            mDevice: core::ptr::null_mut(),
+            mScreen: core::ptr::null_mut(),
+            mVertexBuffer: core::ptr::null_mut(),
+            mVertexBufferPosition: 0,
+            mStage1ColorOperation: 0,
+            mStage: TextureStageCache::default(),
+            mBlendSource: 0,
+            mBlendDestination: 0,
+            mZEnable: 0,
+            mIs3DMode: false,
+            mViewportChanged: false,
+            mZWriteEnable: false,
+            mAlphaBlendEnable: false,
+            mCanModulateTextureAlpha: false,
+            mDirtyRectangleSupport: false,
+        }
+    }
 }
 
 /// `kBlend*` -> `GXBLEND_*` (`SetBlending`'s switch): an out-of-range value is sent as 0, as the C++ default was.
@@ -399,7 +439,6 @@ pub fn debug_color(color: [f32; 3]) -> u32 {
 }
 
 /// The texture stage plain data `SetTexture` reads through `inTexture->GetStage()` and `GetFrameSurface()`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 #[allow(non_snake_case)]
 pub struct StageView {

@@ -44,7 +44,6 @@ pub struct TerrainPolygon {
 }
 
 /// The parts of one `GETerrainMesh` the draws read directly (plain data, valid during the forwarded call).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TerrainMeshView {
     pub mesh: Handle,
@@ -68,7 +67,6 @@ pub struct TerrainMeshView {
 }
 
 /// One `(texture, material index)` of the terrain material map, in map order.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MaterialMapEntry {
     pub texture: Handle,
@@ -76,7 +74,6 @@ pub struct MaterialMapEntry {
 }
 
 /// One `GETMMaterial` (its vectors' memory).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MaterialView {
     pub texture: Handle,
@@ -89,7 +86,6 @@ pub struct MaterialView {
 }
 
 /// One device light as `Light` gathers it.
-#[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct LightData {
     pub light_type: u32,
@@ -635,7 +631,6 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
 }
 
 /// The ripple tunables (`mWaterRipple0..2`).
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WaterRipple {
     pub time_rate: f32,

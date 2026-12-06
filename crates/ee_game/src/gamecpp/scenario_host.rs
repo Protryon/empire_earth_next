@@ -851,10 +851,7 @@ struct EeScenarioRunHead {
 
 /// `&stats->mName` of an `EEUnitClassUpgrade`.
 unsafe fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
-    let imp_end = layout().upgrade_levels as usize + 16 * 4 + core::mem::size_of::<i32>();
-    let align = core::mem::align_of::<EeUWideStringObj>();
-    let off = (imp_end + align - 1) & !(align - 1);
-    (stats + off) as *mut EeUWideStringObj
+    core::ptr::addr_of_mut!((*(stats as *mut ee_sim::world::UnitClassUpgrade)).name)
 }
 
 /// The campaign's sound folder ("" outside a campaign).
