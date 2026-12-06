@@ -765,9 +765,9 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     pause_graphics();
     // the physics: its thread quit, then the object freed (gPhysics NULL first)
     let physics = crate::gamecpp::globals::get!(gPhysics);
-    let rts = crate::rts::physics::fields_of(physics as P);
+    let rts = crate::gamecpp::records::physics_rts(physics as P);
     // SAFETY: the live physics' thread and event
-    unsafe { ee_gamecpp_startup_quit_thread((*rts).mThread.cast(), (*rts).mThreadDone.cast()) };
+    unsafe { ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast()) };
     crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
     // SAFETY: gPhysics' object, no longer reachable
     unsafe { crate::physics::ee_physics_delete(physics) };

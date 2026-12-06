@@ -733,8 +733,7 @@ pub fn control_class(control: usize) -> String {
 
 /// The event `e`'s class name (its kind's: LLE/UI round 11, ee_ui eventobj.rs).
 pub fn event_class(e: usize) -> String {
-    // SAFETY: a live event (a control's trigger)
-    unsafe { (*ee_ui::eventobj::fields_of(e as *mut core::ffi::c_void)).mEventKind }.class_name().into()
+    crate::gamecpp::records::ui_event(e).mEventKind.class_name().into()
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.

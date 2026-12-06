@@ -540,7 +540,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
 /// The player's `mJITManufacturing`.
 fn player_jit(player: P) -> bool {
     // SAFETY: a live player's record
-    unsafe { (*ee_sim::world::player_fields::fields_of(player as u64)).mJITManufacturing }
+    unsafe { (*crate::gamecpp::records::pl_fields(player)).mJITManufacturing }
 }
 
 /// TCST (TEST ONLY: ee_sim tech capture_rec.rs): a node's (`kind` 0) or an epoch's (1) GetCost, recorded while the

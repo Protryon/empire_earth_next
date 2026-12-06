@@ -1167,7 +1167,7 @@ pub(crate) fn pt_unit_complex(p: usize) -> usize {
 /// `unit->GetPlayer()->mQueued`.
 fn queued_of(unit: usize) -> *mut ee_sim::units::player::EeUnitsQueued {
     // SAFETY: the unit's live player
-    unsafe { (*ee_sim::world::player_fields::fields_of(r::rts(unit).mPlayer as u64)).mQueued }
+    unsafe { (*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued }
 }
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     let unit_type = r::uc(class_of(unit)).mUnitType;

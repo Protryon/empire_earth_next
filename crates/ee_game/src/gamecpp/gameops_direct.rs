@@ -2452,7 +2452,13 @@ mod imp {
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         let group = rec::cx(p).mActiveGroup as usize as u64;
-        let gf = (group != 0).then(|| ee_sim::units::group_obj::fields_of(group));
+        let gf = (group != 0)
+            .then(|| {
+                crate::sim_world::with_world(|w| {
+                    ee_sim::ids::GroupId::from_raw(group).and_then(|id| w.groups().get(id)).map(|gr| gr.fields)
+                })
+            })
+            .flatten();
         f64::from(match gf {
             Some(gf) if gf.mMovesTogether => gf.mSpeed,
             _ => rec::stats(rec::un(p).mStats as P).mMaxVelocity,

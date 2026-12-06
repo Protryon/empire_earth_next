@@ -805,7 +805,7 @@ pub(crate) fn tp_ce_bg_equals(form: usize, index: u32, t: EeScreensShimText) -> 
 
 /// `((UIEvent*)event)->ProcessEvent(NULL, entity)`.
 pub(crate) fn event_process(event: usize, entity: usize) {
-    let rec = ee_ui::eventobj::fields_of(event as *mut c_void);
+    let rec = crate::gamecpp::records::ui_event(event);
     // SAFETY: a live event (the caller's)
     unsafe { ee_ui::eventobj::ee_ui_event_process(rec, core::ptr::null_mut(), entity as *mut c_void) };
 }

@@ -332,7 +332,7 @@ pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
 pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
-        let world = ee_sim::world::layout::layout().world_address as usize;
+        let world = crate::gamecpp::records::g_world();
         // SAFETY: gWorld, the live world
         unsafe { unit(&mut ee_base::shim::ShimFfi, world, id) }
     }

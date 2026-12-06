@@ -236,8 +236,7 @@ pub fn see_from_ui_event(ui_event: *mut c_void) -> Option<SeeEventRef> {
     if ui_event.is_null() {
         return None;
     }
-    // SAFETY: live UIEvent* allocated by `ee_ui::eventobj::event_new_payload`
-    unsafe { (*ee_ui::eventobj::fields_of(ui_event)).payload::<Mutex<Option<SeeKind>>>() }
+    crate::gamecpp::records::ui_event(ui_event as usize).payload::<Mutex<Option<SeeKind>>>()
 }
 
 /// The event of `kind` (`EE_SCREENS_SEE_*`; `object` the quick save/load action); `None` for an unknown kind.

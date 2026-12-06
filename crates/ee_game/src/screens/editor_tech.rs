@@ -30,7 +30,7 @@ fn tree<'a>(player: usize) -> &'a EeTechTreeFields {
 fn computer<'a>(i: &[i32; 4]) -> &'a mut EeCpFields {
     let player = to::world_player(i64::from(i[0])) as u64;
     // SAFETY: the world's live player i0 and its computer player (the C++ statement dereferenced both)
-    unsafe { &mut *ee_sim::cp::fields::fields_of((*objects_of(player)).mComputerPlayer as usize as u64) }
+    unsafe { &mut *crate::gamecpp::records::cp_fields((*objects_of(player)).mComputerPlayer as usize) }
 }
 
 /// Computer player `c`'s flag k of the editor's AI page (`EE_SCREENS_SEPX_AI_GET + k`).
