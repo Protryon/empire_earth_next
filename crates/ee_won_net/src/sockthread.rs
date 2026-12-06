@@ -6,76 +6,47 @@
 //! `mInSocketThread`). The behaviour is `golden_asyncop.txt`'s socket thread lines, recorded over the C++ class.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::asyncop::{socket_op_finishes, socket_pump_wait, OpHandle, OpSet};
 use crate::platlock::PlatLock;
 use crate::status::*;
 
-/// A C++ call on a socket op (`SocketOp*`).
-pub type EeWonSocketOpFn = Option<unsafe extern "C" fn(op: *mut c_void)>;
-
-/// What the socket thread calls back in the C++. One static table serves every socket thread.
-#[derive(Clone, Copy)]
-pub struct EeWonSocketOpHooks {
+/// Host callbacks for [`EeWonSocketThread`]. Every op is passed as its `OpHandle` (pointer address).
+pub trait SocketOpHost: Send + Sync {
     /// `op->GetStatus()`
-    pub status: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    fn status(&self, op: OpHandle) -> Status;
     /// the virtual `op->Continue()`
-    pub continue_op: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    fn continue_op(&self, op: OpHandle) -> Status;
     /// `op->Finish(status)`
-    pub finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
+    fn finish(&self, op: OpHandle, status: Status);
     /// `op->mInSocketThread = on`
-    pub set_in_thread: Option<unsafe extern "C" fn(op: *mut c_void, on: bool)>,
+    fn set_in_thread(&self, op: OpHandle, on: bool);
     /// `op->AddRef()`, `op->Release()`, `op->Kill(true)`
-    pub add_ref: EeWonSocketOpFn,
-    pub release: EeWonSocketOpFn,
-    pub kill: EeWonSocketOpFn,
+    fn add_ref(&self, op: OpHandle);
+    fn release(&self, op: OpHandle);
+    fn kill(&self, op: OpHandle);
 }
 
-impl EeWonSocketOpHooks {
-    fn status(&self, op: OpHandle) -> Status {
-        // SAFETY: the hooks' contract: `op` is a live op
-        self.status.map_or(WS_NONE, |h| unsafe { h(op as *mut c_void) } as Status)
-    }
-
-    fn call(&self, hook: EeWonSocketOpFn, op: OpHandle) {
-        if let Some(h) = hook {
-            // SAFETY: the hooks' contract
-            unsafe { h(op as *mut c_void) };
+/// `SocketThread::DoOp`: a pending op is continued and finished unless it still waits; true once it is done.
+fn do_op(host: &dyn SocketOpHost, op: OpHandle) -> bool {
+    if host.status(op) == WS_PENDING {
+        let s = host.continue_op(op);
+        if socket_op_finishes(s) {
+            host.set_in_thread(op, false);
+            host.finish(op, s);
         }
     }
-
-    fn set_in_thread(&self, op: OpHandle, on: bool) {
-        if let Some(h) = self.set_in_thread {
-            // SAFETY: the hooks' contract
-            unsafe { h(op as *mut c_void, on) };
-        }
+    if host.status(op) != WS_PENDING {
+        host.set_in_thread(op, false);
+        return true;
     }
-
-    /// `SocketThread::DoOp`: a pending op is continued and finished unless it still waits; true once it is done.
-    pub fn do_op(&self, op: OpHandle) -> bool {
-        if self.status(op) == WS_PENDING {
-            // SAFETY: the hooks' contract
-            let s = self.continue_op.map_or(WS_SUCCESS, |h| unsafe { h(op as *mut c_void) } as Status);
-            if socket_op_finishes(s) {
-                self.set_in_thread(op, false);
-                if let Some(h) = self.finish {
-                    // SAFETY: the hooks' contract
-                    unsafe { h(op as *mut c_void, s as c_long) };
-                }
-            }
-        }
-        if self.status(op) != WS_PENDING {
-            self.set_in_thread(op, false);
-            return true;
-        }
-        false
-    }
+    false
 }
 
 /// `SocketThreadSimple`'s op set and lock (the base's `mDataCrit`).
 pub struct EeWonSocketThread {
-    hooks: &'static EeWonSocketOpHooks,
+    host: &'static dyn SocketOpHost,
     lock: PlatLock,
     ops: UnsafeCell<OpSet>,
 }
@@ -84,8 +55,8 @@ pub struct EeWonSocketThread {
 unsafe impl Send for EeWonSocketThread {}
 
 impl EeWonSocketThread {
-    pub fn new(hooks: &'static EeWonSocketOpHooks) -> EeWonSocketThread {
-        EeWonSocketThread { hooks, lock: PlatLock::new(), ops: UnsafeCell::new(OpSet::new()) }
+    pub fn new(host: &'static dyn SocketOpHost) -> EeWonSocketThread {
+        EeWonSocketThread { host, lock: PlatLock::new(), ops: UnsafeCell::new(OpSet::new()) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -98,18 +69,18 @@ impl EeWonSocketThread {
     pub fn add(&self, op: OpHandle) {
         let _held = self.lock.hold();
         if self.ops().insert(op) {
-            self.hooks.call(self.hooks.add_ref, op);
+            self.host.add_ref(op);
         }
-        self.hooks.set_in_thread(op, true);
+        self.host.set_in_thread(op, true);
     }
 
     /// `RemoveSocketOp`: no longer held nor marked.
     pub fn remove(&self, op: OpHandle) {
         let _held = self.lock.hold();
         let held = self.ops().remove(op);
-        self.hooks.set_in_thread(op, false);
+        self.host.set_in_thread(op, false);
         if held {
-            self.hooks.call(self.hooks.release, op);
+            self.host.release(op);
         }
     }
 
@@ -120,8 +91,8 @@ impl EeWonSocketThread {
             let _held = self.lock.hold();
             let snapshot = self.ops().snapshot();
             for op in snapshot {
-                if self.hooks.do_op(op) && self.ops().remove(op) {
-                    self.hooks.call(self.hooks.release, op);
+                if do_op(self.host, op) && self.ops().remove(op) {
+                    self.host.release(op);
                 }
             }
         }
@@ -135,8 +106,8 @@ impl EeWonSocketThread {
             self.ops().take_all()
         };
         for op in ops {
-            self.hooks.call(self.hooks.kill, op);
-            self.hooks.call(self.hooks.release, op);
+            self.host.kill(op);
+            self.host.release(op);
         }
     }
 
@@ -321,48 +292,44 @@ mod tests {
         OPS.with(|o| o.borrow_mut().insert(id, (status, script.to_vec())));
     }
 
-    unsafe extern "C" fn status(op: *mut c_void) -> c_long {
-        OPS.with(|o| o.borrow()[&(op as usize)].0) as c_long
-    }
-    unsafe extern "C" fn continue_op(op: *mut c_void) -> c_long {
-        let s = OPS.with(|o| {
-            let mut o = o.borrow_mut();
-            let e = o.get_mut(&(op as usize)).unwrap();
-            if e.1.is_empty() {
-                WS_SUCCESS
-            } else {
-                e.1.remove(0)
-            }
-        });
-        log(format!("continue {} {}", op as usize, s));
-        s as c_long
-    }
-    unsafe extern "C" fn finish(op: *mut c_void, s: c_long) {
-        OPS.with(|o| o.borrow_mut().get_mut(&(op as usize)).unwrap().0 = s as Status);
-        log(format!("finish {} {}", op as usize, s));
-    }
-    unsafe extern "C" fn set_in_thread(op: *mut c_void, on: bool) {
-        log(format!("in {} {}", op as usize, on as u8));
-    }
-    unsafe extern "C" fn add_ref(op: *mut c_void) {
-        log(format!("ref+ {}", op as usize));
-    }
-    unsafe extern "C" fn release(op: *mut c_void) {
-        log(format!("ref- {}", op as usize));
-    }
-    unsafe extern "C" fn kill(op: *mut c_void) {
-        log(format!("kill {}", op as usize));
+    struct FakeSocketOpHost;
+
+    impl SocketOpHost for FakeSocketOpHost {
+        fn status(&self, op: OpHandle) -> Status {
+            OPS.with(|o| o.borrow()[&op].0)
+        }
+        fn continue_op(&self, op: OpHandle) -> Status {
+            let s = OPS.with(|o| {
+                let mut o = o.borrow_mut();
+                let e = o.get_mut(&op).unwrap();
+                if e.1.is_empty() {
+                    WS_SUCCESS
+                } else {
+                    e.1.remove(0)
+                }
+            });
+            log(format!("continue {op} {s}"));
+            s
+        }
+        fn finish(&self, op: OpHandle, s: Status) {
+            OPS.with(|o| o.borrow_mut().get_mut(&op).unwrap().0 = s);
+            log(format!("finish {op} {s}"));
+        }
+        fn set_in_thread(&self, op: OpHandle, on: bool) {
+            log(format!("in {op} {}", on as u8));
+        }
+        fn add_ref(&self, op: OpHandle) {
+            log(format!("ref+ {op}"));
+        }
+        fn release(&self, op: OpHandle) {
+            log(format!("ref- {op}"));
+        }
+        fn kill(&self, op: OpHandle) {
+            log(format!("kill {op}"));
+        }
     }
 
-    static HOOKS: EeWonSocketOpHooks = EeWonSocketOpHooks {
-        status: Some(status),
-        continue_op: Some(continue_op),
-        finish: Some(finish),
-        set_in_thread: Some(set_in_thread),
-        add_ref: Some(add_ref),
-        release: Some(release),
-        kill: Some(kill),
-    };
+    static HOOKS: FakeSocketOpHost = FakeSocketOpHost;
 
     #[test]
     fn pump_continues_in_address_order_and_drops_the_finished() {

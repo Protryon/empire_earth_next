@@ -207,16 +207,11 @@ impl Drop for EeWonThread {
 
 // ---- TimerThread
 
-/// An op callback: the op (a C++ `AsyncOp*`) and the context given with the table.
-pub type EeWonOpCall = Option<unsafe extern "C" fn(context: *mut c_void, op: *mut c_void)>;
-
-/// The C++ steps the timer thread takes on an op: `due` (it timed out: `Finish(WS_TimedOut)`, then the timer's
-/// reference released) and `purged` (the queue let it go: `Kill(true)`, then the reference released).
-#[derive(Clone, Copy)]
-pub struct EeWonTimerHooks {
-    pub due: EeWonOpCall,
-    pub purged: EeWonOpCall,
-    pub context: *mut c_void,
+/// Host callbacks for [`EeWonTimerThread`]: `due` (timed out: `Finish(WS_TimedOut)`, then reference released)
+/// and `purged` (queue let it go: `Kill(true)`, then reference released).
+pub trait TimerHost: Send + Sync {
+    fn due(&self, op: OpHandle);
+    fn purged(&self, op: OpHandle);
 }
 
 struct TimerState {
@@ -225,12 +220,11 @@ struct TimerState {
     keys: BTreeMap<OpHandle, u64>,
 }
 
-/// `TimerThread`: the deadline queue (holding a reference per op, taken by the C++ before `add`), its lock, the
-/// signal and the thread that pumps it.
+/// `TimerThread`: the deadline queue (holding a reference per op), its lock, the signal and the thread that pumps it.
 pub struct EeWonTimerThread {
     lock: PlatLock,
     state: std::cell::UnsafeCell<TimerState>,
-    hooks: EeWonTimerHooks,
+    host: Box<dyn TimerHost>,
     thread: EeWonThread,
 }
 
@@ -245,12 +239,11 @@ unsafe extern "C" fn timer_thread_run(context: *mut c_void) {
 
 impl EeWonTimerThread {
     /// `TimerThread()`: no timers; the thread not started.
-    pub fn new(hooks: EeWonTimerHooks) -> Box<EeWonTimerThread> {
+    pub fn new(host: Box<dyn TimerHost>) -> Box<EeWonTimerThread> {
         let mut t = Box::new(EeWonTimerThread {
-            // SAFETY: plain platform call
             lock: PlatLock::new(),
             state: std::cell::UnsafeCell::new(TimerState { queue: TimerQueue::new(), keys: BTreeMap::new() }),
-            hooks,
+            host,
             thread: EeWonThread::new(EeWonThreadBody { run: None, destroy: None, context: null_mut() }),
         });
         let me = &*t as *const EeWonTimerThread as *mut c_void;
@@ -263,13 +256,6 @@ impl EeWonTimerThread {
         // SAFETY: the lock is held (the guard proves it), and the lock is recursive only for the callbacks, which
         // re-enter through `add`/`remove` after the caller's borrow ended
         unsafe { &mut *self.state.get() }
-    }
-
-    fn call(&self, hook: EeWonOpCall, op: OpHandle) {
-        if let Some(h) = hook {
-            // SAFETY: the hooks' contract
-            unsafe { h(self.hooks.context, op as *mut c_void) };
-        }
     }
 
     /// `AddTimerOp`: the op times out after `timeout` ms; true when it was queued already (its earlier entry is
@@ -310,7 +296,7 @@ impl EeWonTimerThread {
             due
         };
         for op in due {
-            self.call(self.hooks.due, op);
+            self.host.due(op);
         }
     }
 
@@ -323,7 +309,7 @@ impl EeWonTimerThread {
             s.queue.purge()
         };
         for op in gone {
-            self.call(self.hooks.purged, op);
+            self.host.purged(op);
         }
     }
 
@@ -388,19 +374,17 @@ impl Drop for EeWonTimerThread {
 
 // ---- AsyncOpContainer
 
-/// The C++ steps the container takes on an op (`AsyncOp*`): references, its status, its run and its completion.
-#[derive(Clone, Copy)]
-pub struct EeWonContainerHooks {
-    pub add_ref: EeWonOpCall,
-    pub release: EeWonOpCall,
+/// Host callbacks for [`EeWonOpContainer`]: references, status, run and completion.
+pub trait ContainerHost: Send + Sync {
+    fn add_ref(&self, op: OpHandle);
+    fn release(&self, op: OpHandle);
     /// `mStatus==WS_Pending`
-    pub is_pending: Option<unsafe extern "C" fn(context: *mut c_void, op: *mut c_void) -> bool>,
-    pub completion_pending: Option<unsafe extern "C" fn(context: *mut c_void, op: *mut c_void) -> bool>,
-    pub start_run_async: EeWonOpCall,
-    pub complete: EeWonOpCall,
+    fn is_pending(&self, op: OpHandle) -> bool;
+    fn completion_pending(&self, op: OpHandle) -> bool;
+    fn start_run_async(&self, op: OpHandle);
+    fn complete(&self, op: OpHandle);
     /// `Kill(true)`
-    pub kill: EeWonOpCall,
-    pub context: *mut c_void,
+    fn kill(&self, op: OpHandle);
 }
 
 struct ContainerState {
@@ -415,7 +399,7 @@ pub struct EeWonOpContainer {
     lock: PlatLock,
     signal: PlatSignal,
     state: std::cell::UnsafeCell<ContainerState>,
-    hooks: EeWonContainerHooks,
+    host: Box<dyn ContainerHost>,
 }
 
 // SAFETY: `state` is touched under `lock` (the purge as the C++ did: by the owner's thread); handles are the
@@ -423,12 +407,12 @@ pub struct EeWonOpContainer {
 unsafe impl Send for EeWonOpContainer {}
 
 impl EeWonOpContainer {
-    pub fn new(hooks: EeWonContainerHooks) -> EeWonOpContainer {
+    pub fn new(host: Box<dyn ContainerHost>) -> EeWonOpContainer {
         EeWonOpContainer {
             lock: PlatLock::new(),
             signal: PlatSignal::new(),
             state: std::cell::UnsafeCell::new(ContainerState { queue: OpQueue::new(), current: 0, purging: false }),
-            hooks,
+            host,
         }
     }
 
@@ -439,23 +423,11 @@ impl EeWonOpContainer {
         unsafe { &mut *self.state.get() }
     }
 
-    fn call(&self, hook: EeWonOpCall, op: OpHandle) {
-        if let Some(h) = hook {
-            // SAFETY: the hooks' contract
-            unsafe { h(self.hooks.context, op as *mut c_void) };
-        }
-    }
-
-    fn ask(&self, hook: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>, op: OpHandle) -> bool {
-        // SAFETY: the hooks' contract
-        hook.is_some_and(|h| unsafe { h(self.hooks.context, op as *mut c_void) })
-    }
-
     /// `mCurPumpOp = op` (taking over the queue's reference) after releasing the one it held.
     fn set_current(&self, op: OpHandle) {
         let old = std::mem::replace(&mut self.state().current, op);
         if old != 0 {
-            self.call(self.hooks.release, old);
+            self.host.release(old);
         }
     }
 
@@ -464,13 +436,13 @@ impl EeWonOpContainer {
     pub fn queue(&self, op: OpHandle) {
         let _held = self.lock.hold();
         let current = self.state().current;
-        let current_pending = current != 0 && self.ask(self.hooks.is_pending, current);
+        let current_pending = current != 0 && self.host.is_pending(current);
         let purging = self.state().purging;
         let result = self.state().queue.queue(op, current, current_pending, purging);
         if result == QueueResult::Refused {
             return;
         }
-        self.call(self.hooks.add_ref, op);
+        self.host.add_ref(op);
         if result == QueueResult::QueuedSignal {
             self.signal.set();
         }
@@ -482,10 +454,10 @@ impl EeWonOpContainer {
         self.state().purging = true;
         while let Some(op) = self.state().queue.pop() {
             self.set_current(op);
-            if self.ask(self.hooks.is_pending, op) {
-                self.call(self.hooks.kill, op);
+            if self.host.is_pending(op) {
+                self.host.kill(op);
             }
-            self.call(self.hooks.complete, op);
+            self.host.complete(op);
         }
         self.state().purging = false;
     }
@@ -505,11 +477,11 @@ impl EeWonOpContainer {
         while let Some(op) = self.state().queue.pop() {
             self.set_current(op);
             held.leave();
-            if self.ask(self.hooks.is_pending, op) {
-                self.call(self.hooks.start_run_async, op);
+            if self.host.is_pending(op) {
+                self.host.start_run_async(op);
             }
-            if self.ask(self.hooks.completion_pending, op) {
-                self.call(self.hooks.complete, op);
+            if self.host.completion_pending(op) {
+                self.host.complete(op);
             }
             self.set_current(0);
             held.enter();

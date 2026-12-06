@@ -32,9 +32,9 @@ use crate::servconn::{
 use crate::sockobj::{EeWonAsyncSocket, EeWonAsyncSocketHooks};
 use crate::sockop::{EeWonSocketOp, EeWonSocketOpBaseHooks};
 use crate::sockops::{ee_won_socketop_address, ee_won_socketop_received};
-use crate::sockthread::EeWonSocketOpHooks;
+use crate::sockthread::SocketOpHost;
 use crate::status::*;
-use crate::thread::{EeWonContainerHooks, EeWonTimerHooks};
+use crate::thread::{ContainerHost, TimerHost};
 use crate::udpmgr::{
     ee_won_udpmanager_queue_op, ee_won_udpmanager_recv, ee_won_udpmanager_send, EeWonUdpManager, UdpHost,
 };
@@ -955,88 +955,108 @@ pub static NATIVE_UDP_OP: NativeUdpOpHost = NativeUdpOpHost;
 
 // ---- the timer thread, the op container and the socket thread
 
-unsafe extern "C" fn n_timer_due(_context: *mut c_void, o: *mut c_void) {
-    // SAFETY: the timer's op, its reference held until the release
-    unsafe {
-        n_op_finish(o, WS_TIMED_OUT as c_long);
-        n_ref_release(o);
+struct NativeTimerHost;
+
+impl TimerHost for NativeTimerHost {
+    fn due(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.finish(WS_TIMED_OUT);
+        }
+        ref_release(o as *mut c_void);
     }
-}
-unsafe extern "C" fn n_timer_purged(_context: *mut c_void, o: *mut c_void) {
-    // SAFETY: as `n_timer_due`
-    unsafe {
-        n_op_kill(o);
-        n_ref_release(o);
+    fn purged(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
+        ref_release(o as *mut c_void);
     }
-}
-/// The timer thread's calls, answered in Rust: a due op times out, a purged one is killed, then the timer's reference
-/// goes.
-pub fn native_timer() -> EeWonTimerHooks {
-    EeWonTimerHooks { due: Some(n_timer_due), purged: Some(n_timer_purged), context: null_mut() }
 }
 
-unsafe extern "C" fn n_c_add_ref(_context: *mut c_void, o: *mut c_void) {
-    ref_add(o)
+/// The timer thread's calls, answered in Rust: a due op times out, a purged one is killed, then the timer's reference
+/// goes.
+pub fn native_timer() -> Box<dyn TimerHost> {
+    Box::new(NativeTimerHost)
 }
-unsafe extern "C" fn n_c_release(_context: *mut c_void, o: *mut c_void) {
-    ref_release(o)
-}
-unsafe extern "C" fn n_c_is_pending(_context: *mut c_void, o: *mut c_void) -> bool {
-    op(o).is_some_and(|x| x.status() == WS_PENDING)
-}
-unsafe extern "C" fn n_c_completion_pending(_context: *mut c_void, o: *mut c_void) -> bool {
-    op(o).is_some_and(EeWonAsyncOp::completion_pending)
-}
-unsafe extern "C" fn n_c_start_run_async(_context: *mut c_void, o: *mut c_void) {
-    if let Some(x) = op(o) {
-        x.start_run_async();
+
+struct NativeContainerHost;
+
+impl ContainerHost for NativeContainerHost {
+    fn add_ref(&self, o: crate::asyncop::OpHandle) {
+        ref_add(o as *mut c_void);
+    }
+    fn release(&self, o: crate::asyncop::OpHandle) {
+        ref_release(o as *mut c_void);
+    }
+    fn is_pending(&self, o: crate::asyncop::OpHandle) -> bool {
+        op(o as *mut c_void).is_some_and(|x| x.status() == WS_PENDING)
+    }
+    fn completion_pending(&self, o: crate::asyncop::OpHandle) -> bool {
+        op(o as *mut c_void).is_some_and(EeWonAsyncOp::completion_pending)
+    }
+    fn start_run_async(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.start_run_async();
+        }
+    }
+    fn complete(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.complete();
+        }
+    }
+    fn kill(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
     }
 }
-unsafe extern "C" fn n_c_complete(_context: *mut c_void, o: *mut c_void) {
-    if let Some(x) = op(o) {
-        x.complete();
-    }
-}
-unsafe extern "C" fn n_c_kill(_context: *mut c_void, o: *mut c_void) {
-    if let Some(x) = op(o) {
-        x.kill(true);
-    }
-}
+
 /// The op container's calls, answered in Rust.
-pub fn native_container() -> EeWonContainerHooks {
-    EeWonContainerHooks {
-        add_ref: Some(n_c_add_ref),
-        release: Some(n_c_release),
-        is_pending: Some(n_c_is_pending),
-        completion_pending: Some(n_c_completion_pending),
-        start_run_async: Some(n_c_start_run_async),
-        complete: Some(n_c_complete),
-        kill: Some(n_c_kill),
-        context: null_mut(),
-    }
+pub fn native_container() -> Box<dyn ContainerHost> {
+    Box::new(NativeContainerHost)
 }
 
 unsafe extern "C" fn n_t_continue(o: *mut c_void) -> c_long {
     // SAFETY: the table's contract: a live socket op
     core().and_then(|c| c.socketop_continue).map_or(WS_NONE as c_long, |h| unsafe { h(o) })
 }
-unsafe extern "C" fn n_t_set_in_thread(o: *mut c_void, on: bool) {
-    let so = socket_op(o);
-    if !so.is_null() {
-        // SAFETY: the op's live Rust object
-        unsafe { (*so).set_in_socket_thread(on) };
+
+pub struct NativeSocketThreadHost;
+
+impl SocketOpHost for NativeSocketThreadHost {
+    fn status(&self, o: crate::asyncop::OpHandle) -> Status {
+        op(o as *mut c_void).map_or(WS_NONE, EeWonAsyncOp::status)
+    }
+    fn continue_op(&self, o: crate::asyncop::OpHandle) -> Status {
+        // SAFETY: the table's contract: a live socket op
+        core().and_then(|c| c.socketop_continue).map_or(WS_NONE, |h| unsafe { h(o as *mut c_void) } as Status)
+    }
+    fn finish(&self, o: crate::asyncop::OpHandle, s: Status) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.finish(s);
+        }
+    }
+    fn set_in_thread(&self, o: crate::asyncop::OpHandle, on: bool) {
+        let so = socket_op(o as *mut c_void);
+        if !so.is_null() {
+            // SAFETY: the op's live Rust object
+            unsafe { (*so).set_in_socket_thread(on) };
+        }
+    }
+    fn add_ref(&self, o: crate::asyncop::OpHandle) {
+        ref_add(o as *mut c_void);
+    }
+    fn release(&self, o: crate::asyncop::OpHandle) {
+        ref_release(o as *mut c_void);
+    }
+    fn kill(&self, o: crate::asyncop::OpHandle) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.kill(true);
+        }
     }
 }
+
 /// The socket thread's calls, answered in Rust but the virtual `Continue`.
-pub static NATIVE_SOCKET_THREAD: EeWonSocketOpHooks = EeWonSocketOpHooks {
-    status: Some(n_op_status),
-    continue_op: Some(n_t_continue),
-    finish: Some(n_op_finish),
-    set_in_thread: Some(n_t_set_in_thread),
-    add_ref: Some(n_ref_add),
-    release: Some(n_ref_release),
-    kill: Some(n_op_kill),
-};
+pub static NATIVE_SOCKET_THREAD: NativeSocketThreadHost = NativeSocketThreadHost;
 
 // ---- the socket op base and the socket
 
