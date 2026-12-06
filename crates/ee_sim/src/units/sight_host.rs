@@ -38,11 +38,11 @@ const SCOPE_CIRCLE_REMOVE: u32 = 11;
 
 /// `&gWorld`
 fn world() -> u64 {
-    with_world(|w| w.handle())
+    read_world_view(|w| w.handle())
 }
 
 /// `f` over the world's view (the sight's caller holds the world); its default without one.
-fn with_world<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+fn read_world_view<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
     // SAFETY: SightOn/SightOff run on the simulation thread inside the C++ caller's hold of the world
     let t = unsafe { WorldRead::begin() };
     WorldView::global(&t).map_or_else(R::default, |w| f(&w))
@@ -69,7 +69,7 @@ impl Game {
 impl SightHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsSightUnit {
         // the records' members read here; the class's land building test and the tech node's kind are the host's
-        // SAFETY: as with_world's; the body hands in a live complex unit
+        // SAFETY: as read_world_view's; the body hands in a live complex unit
         let t = unsafe { WorldRead::begin() };
         let view = crate::units::rec::unit_view(&t, u).expect("ee_units::sight: a unit");
         let class = view.class().expect("ee_units::sight: the unit's class");
@@ -108,7 +108,7 @@ impl SightHost for Game {
         (f[0], f[1])
     }
     fn current_player(&mut self) -> u64 {
-        with_world(|w| w.current_player().map_or(0, |p| p.handle()))
+        read_world_view(|w| w.current_player().map_or(0, |p| p.handle()))
     }
     fn shared_los(&mut self, player: u64) -> bool {
         with_player(player, |p| p.shared_los())
@@ -128,7 +128,7 @@ impl SightHost for Game {
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
-        with_world(|w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
+        read_world_view(|w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).map_or(0, |t| t.handle()))
     }
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
@@ -172,10 +172,10 @@ impl SightHost for Game {
         self.op(op, on, player, 0, 0, 0, &mut [x, y, 0.0]);
     }
     fn num_players(&mut self) -> u32 {
-        with_world(|w| w.num_players() as u32)
+        read_world_view(|w| w.num_players() as u32)
     }
     fn player_at(&mut self, i: u32) -> u64 {
-        with_world(|w| w.player(i as usize).map_or(0, |p| p.handle()))
+        read_world_view(|w| w.player(i as usize).map_or(0, |p| p.handle()))
     }
 }
 

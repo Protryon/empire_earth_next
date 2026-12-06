@@ -132,7 +132,7 @@ fn query(t: &WorldRead, unit: u64, op: i32, index: u32) -> Option<EeUnitsUnitSav
 }
 
 /// The values of a section the views answer (None: the C++ host's section).
-fn section(t: &WorldRead, unit: u64, index: u32) -> Option<Section> {
+fn section(t: &WorldRead, world: Option<&crate::World>, unit: u64, index: u32) -> Option<Section> {
     // SAFETY: the caller's handle is the unit being saved
     let u = unsafe { UnitView::of(t, unit) }?;
     if !u.is_complex() {
@@ -148,7 +148,13 @@ fn section(t: &WorldRead, unit: u64, index: u32) -> Option<Section> {
         EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES => Section::Longs(u.unit_variables()),
         EE_UNITS_UNIT_SAVE_SECTION_BOUNDED_PATH_TILES => Section::Tiles(u.bounded_path_tiles()),
         EE_UNITS_UNIT_SAVE_SECTION_CONTACTS => {
-            let (count, handles) = u.contacts();
+            let (count, handles) = match world {
+                Some(w) => w
+                    .units()
+                    .get_by_handle(unit)
+                    .map_or((0, Vec::new()), |e| (e.contacts().len() as u64, e.contacts().to_vec())),
+                None => u.contacts(),
+            };
             Section::Contacts(count, ids(handles)?)
         }
         _ => return None,
@@ -235,6 +241,12 @@ impl<H: SaveHost> ViewSaveHost<'_, H> {
             }
         }
     }
+    pub(crate) fn run_section(&mut self, world: Option<&crate::World>, index: u32) -> Option<i32> {
+        // SAFETY: the save runs on the thread that holds the world (the saved game's writer);
+        // the token ends before the writes
+        let s = section(&unsafe { WorldRead::begin() }, world, self.unit, index)?;
+        Some(self.write_section(s))
+    }
 }
 
 impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
@@ -252,10 +264,8 @@ impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
                 }
             }
             EE_UNITS_UNIT_SAVE_SECTION => {
-                // SAFETY: as above; the token ends before the writes
-                let s = section(&unsafe { WorldRead::begin() }, self.unit, index);
-                if let Some(s) = s {
-                    return self.write_section(s);
+                if let Some(r) = self.run_section(None, index) {
+                    return r;
                 }
             }
             _ => {}
