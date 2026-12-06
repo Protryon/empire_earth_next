@@ -150,10 +150,9 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
     let Some(id) = crate::world::unit::with_units(|units| units.id_of_handle(unit)) else { return };
     let t = token();
     let Some(u) = UnitView::of_id(&t, id) else { return };
-    let c = u.complex();
-    rec.u32(u32::from(crate::world_field!(c, mIsPathDone)));
-    let requests: i32 = crate::world_field!(c, mNumPathRequests);
-    rec.i32(requests as i32);
+    let c = u.complex_fields();
+    rec.u32(u32::from(c.mIsPathDone));
+    rec.i32(c.mNumPathRequests);
     rec.u32(u.bounded_path_tiles().len() as u32);
     let mut g = EePathIo::default();
     g.h[0] = unit;

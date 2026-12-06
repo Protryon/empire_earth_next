@@ -168,10 +168,11 @@ unsafe fn area_capture(t: &WorldRead, object: u64, other: u64, a: &EeCombatWorld
         return;
     }
     // SAFETY: the caller's contract
-    let victims: Vec<UnitView<'_>> = unsafe { std::slice::from_raw_parts(a[0] as usize as *const u64, a[1] as usize) }
-        .iter()
-        .map(|&h| unit_view(t, h).expect("a live victim"))
-        .collect();
+    let victims: Vec<UnitView<'_>> =
+        unsafe { std::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u64>(a[0] as usize), a[1] as usize) }
+            .iter()
+            .map(|&h| unit_view(t, h).expect("a live victim"))
+            .collect();
     let (unit, target) = (unit_view(t, object).expect("a live attacker"), unit_view(t, other));
     let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBAD"));
     r.i32(unit.id() as i32);
@@ -360,8 +361,8 @@ pub unsafe fn world_op(
         EE_COMBAT_W_CAPTURE => unsafe {
             capture(
                 a[0] as u32,
-                (a[1] as usize as *const u8, a[2] as usize),
-                (a[3] as usize as *const u8, a[4] as usize),
+                (core::ptr::with_exposed_provenance(a[1] as usize), a[2] as usize),
+                (core::ptr::with_exposed_provenance(a[3] as usize), a[4] as usize),
             )
         },
         // TEST ONLY: CBAD and CBXA (the victims in a[0], a[1] of them)
@@ -374,8 +375,14 @@ pub unsafe fn world_op(
         EE_COMBAT_W_DAMAGE_CAPTURE => unsafe {
             capture(
                 u32::from_le_bytes(*b"CBDM"),
-                (a[0] as usize as *const u8, std::mem::size_of::<crate::combat::EeCombatDamageIn>()),
-                (a[1] as usize as *const u8, std::mem::size_of::<crate::combat::EeCombatDamageOut>()),
+                (
+                    core::ptr::with_exposed_provenance(a[0] as usize),
+                    std::mem::size_of::<crate::combat::EeCombatDamageIn>(),
+                ),
+                (
+                    core::ptr::with_exposed_provenance(a[1] as usize),
+                    std::mem::size_of::<crate::combat::EeCombatDamageOut>(),
+                ),
             )
         },
         _ => return None,

@@ -121,12 +121,7 @@ pub fn resource_weight(x: i32, y: i32) -> i64 {
         10 * tl
             .units()
             .flatten()
-            .filter(|u| {
-                u.class().is_some_and(|c| {
-                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
-                    v as i64 == RESOURCE_WOOD
-                })
-            })
+            .filter(|u| u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD))
             .count() as i64
     })
 }

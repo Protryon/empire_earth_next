@@ -195,14 +195,14 @@ mod game {
                 )
             }
         };
-        let domains = u.class().map_or(0, |c| crate::world_field!(c.fields(), mDomains));
+        let domains = u.class().map_or(0, |c| c.unit_class().fields.mDomains);
         let complex = u.complex_unit();
         let r = Reach {
             domains,
             can_space: can_space(&u),
             complex: complex
                 .and_then(|c| c.class())
-                .map(|c| (c.category(), crate::world_field!(c.fields(), mDomains), c.unit_type())),
+                .map(|c| (c.category(), c.unit_class().fields.mDomains, c.unit_type())),
         };
         let (tx, ty) = u.tile_xy();
         let mut w = World { unit, complex: u.complex_unit_handle(), tile: (tx as i32, ty as i32) };
@@ -236,7 +236,7 @@ mod game {
             let t = token();
             let map = crate::world::WorldView::global(&t).and_then(|w| w.map()).is_some();
             let u = unit_view(&t, unit).expect("a live unit");
-            let foundation = u.is_complex() && crate::world_field!(u.complex(), mIsFoundation);
+            let foundation = u.is_complex() && u.complex_fields().mIsFoundation;
             let c = u.class();
             (map, foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
         };

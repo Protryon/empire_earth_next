@@ -71,7 +71,7 @@ fn gate_of(token: &WorldRead, world: &WorldView<'_>, gate: &UnitView<'_>, player
         side_part: (next == 0 && previous != 0) || middle,
         closed,
         friendly,
-        locked: crate::world_field!(gate.complex(), mIsLocked),
+        locked: gate.complex_fields().mIsLocked,
     }
 }
 

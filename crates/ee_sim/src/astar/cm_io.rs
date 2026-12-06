@@ -28,6 +28,10 @@ use crate::astar::continent::{EeAStarContinentList, EeAStarContinentRecord, EE_A
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::objects::{
+    EeAStarAreaObj, EeAStarChokeObj, EeAStarContinentObj, EeAStarForestObj, EeAStarHillObj, EeAStarPathAreaObj,
+    EeAStarRectObj, EeAStarSectorObj, EeAStarSubSectorObj,
+};
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorLink, EeAStarSubSectorRecord};
 
 /// Each record's offset in its object (bytes from the object's address; the area kinds' from the derived class's,
@@ -88,10 +92,6 @@ pub fn ee_astar_cm_set_host(f: EeAStarCmHostFn, ctx: *mut c_void) {
     HOST_FN.store(f as usize, Ordering::Release);
 }
 
-fn layout() -> EeAStarCmLayout {
-    crate::astar::objects::LAYOUT
-}
-
 /// A host call (the other modules' questions to the C++).
 pub(crate) fn call_host(op: i32, io: &mut EeAStarCmIo) -> i64 {
     host(op, io)
@@ -116,30 +116,30 @@ fn host1(op: i32, h: u64, i: [i64; 4]) -> (i64, EeAStarCmIo) {
     (r, io)
 }
 
-// ---- the records of an object (unsafe: `h` a live object of that class)
+// ---- the records of an object (caller guarantees `h` is a live object of that class)
 
-unsafe fn rec<'a, T>(h: u64, offset: usize) -> &'a mut T {
-    &mut *((h as usize + offset) as *mut T)
+unsafe fn obj<'a, T>(h: u64) -> &'a mut T {
+    &mut *core::ptr::with_exposed_provenance_mut::<T>(h as usize)
 }
 
 pub(crate) unsafe fn area<'a>(h: u64) -> &'a mut EeAStarAreaRecord {
-    rec(h, layout().area_record)
+    &mut obj::<EeAStarAreaObj>(h).area
 }
 
 pub(crate) unsafe fn area_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
-    &mut **rec::<*mut EeSparseArray>(h, layout().area_tiles)
+    &mut *obj::<EeAStarAreaObj>(h).tiles
 }
 
 pub(crate) unsafe fn continent<'a>(h: u64) -> &'a mut EeAStarContinentRecord {
-    rec(h, layout().continent)
+    &mut obj::<EeAStarContinentObj>(h).rec
 }
 
 pub(crate) unsafe fn path_area<'a>(h: u64) -> &'a mut EeAStarPathAreaRecord {
-    rec(h, layout().path_area)
+    &mut obj::<EeAStarPathAreaObj>(h).rec
 }
 
 pub(crate) unsafe fn forest<'a>(h: u64) -> &'a mut EeAStarForestRecord {
-    rec(h, layout().forest)
+    &mut obj::<EeAStarForestObj>(h).rec
 }
 
 /// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
@@ -180,27 +180,27 @@ pub fn forests() -> Vec<u64> {
 }
 
 pub(crate) unsafe fn hill<'a>(h: u64) -> &'a mut EeAStarHillRecord {
-    rec(h, layout().hill)
+    &mut obj::<EeAStarHillObj>(h).rec
 }
 
 pub(crate) unsafe fn choke<'a>(h: u64) -> &'a mut EeAStarChokeRecord {
-    rec(h, layout().choke)
+    &mut obj::<EeAStarChokeObj>(h).rec
 }
 
 pub(crate) unsafe fn rect<'a>(h: u64) -> &'a mut EeAStarRectRecord {
-    rec(h, layout().rect)
+    &mut obj::<EeAStarRectObj>(h).rec
 }
 
 pub(crate) unsafe fn sector<'a>(h: u64) -> &'a mut EeAStarSectorRecord {
-    rec(h, layout().sector)
+    &mut obj::<EeAStarSectorObj>(h).rec
 }
 
 pub(crate) unsafe fn sub<'a>(h: u64) -> &'a mut EeAStarSubSectorRecord {
-    rec(h, layout().sub_sector)
+    &mut obj::<EeAStarSubSectorObj>(h).rec
 }
 
 pub(crate) unsafe fn sub_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
-    &mut **rec::<*mut EeSparseArray>(h, layout().sub_tiles)
+    &mut *obj::<EeAStarSubSectorObj>(h).tiles
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).

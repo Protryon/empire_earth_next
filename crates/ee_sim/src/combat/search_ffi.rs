@@ -76,7 +76,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, C> {
             EE_COMBAT_SEARCH_TEST_NATURE => with_unit(unit, |u| u.player().expect("an owner").id() == 0),
             EE_COMBAT_SEARCH_TEST_WALL => with_unit(unit, |u| {
                 let c = u.class().expect("a candidate's class");
-                let tower: bool = crate::world_field!(c.fields(), mIsTower);
+                let tower: bool = c.unit_class().fields.mIsTower;
                 c.wall() && !tower
             }),
             EE_COMBAT_SEARCH_TEST_ALIVE => with_unit(unit, |u| u.hit_points() > 0),
@@ -87,13 +87,13 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, C> {
         // its class's size and type, its stats' attack and maximum velocity
         with_unit(unit, |u| {
             let class = u.class().expect("a candidate's class");
-            let size: i32 = crate::world_field!(class.fields(), mTileSize);
+            let size: i32 = class.unit_class().fields.mTileSize;
             let stats = u.stats().expect("a candidate's stats");
             EeCombatSearchTarget {
                 multiple: i32::from(size > 1),
                 unit_type: class.unit_type() as i32,
-                attack: crate::world_field!(stats.fields(), mAttack),
-                max_velocity: crate::world_field!(stats.fields(), mMaxVelocity),
+                attack: stats.upgrade().fields.mAttack,
+                max_velocity: stats.upgrade().fields.mMaxVelocity,
             }
         })
     }

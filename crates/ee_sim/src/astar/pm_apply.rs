@@ -174,7 +174,7 @@ mod game {
         let t = token();
         let Some(u) = unit_view(&t, unit) else { return 0 };
         let player_zero = u.player().is_some_and(|p| p.id() == 0);
-        let detached = crate::world_field!(u.complex(), mIsDetachedFromAI);
+        let detached = u.complex_fields().mIsDetachedFromAI;
         i64::from((!human || player_zero) && !detached && u.previous_part_handle() == 0)
     }
 

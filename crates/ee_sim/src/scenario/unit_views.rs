@@ -104,10 +104,14 @@ pub fn unit_field(unit: u64, field: i32) -> Option<i64> {
     use crate::world::{UnitView, WorldRead};
     macro_rules! get {
         ($record:expr, $member:ident) => {
-            crate::world_field!($record, $member)
+            $record.$member
         };
     }
-    let id = with_units(|units| units.id_of_handle(unit))?;
+    let (id, unit_fields) = with_units(|units| {
+        let id = units.id_of_handle(unit)?;
+        let u = units.get(id)?;
+        Some((id, u.unit))
+    })?;
     // SAFETY: simulation-thread host read
     let t = unsafe { WorldRead::begin() };
     let u = UnitView::of_id(&t, id)?;
@@ -116,10 +120,10 @@ pub fn unit_field(unit: u64, field: i32) -> Option<i64> {
     let complex = u.complex_unit();
     unit_field_body!(
         field,
-        u.fields(),
-        complex.map(|c| c.complex()),
-        stats.map(|s| s.fields()),
-        class.map(|k| k.fields()),
+        &unit_fields,
+        complex.map(|c| c.complex_fields()),
+        stats.map(|s| &s.upgrade().fields),
+        class.map(|k| &k.unit_class().fields),
         complex.map_or(0, |c| c.cargo_len()),
         get
     )
@@ -156,10 +160,10 @@ pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<
         EE_SCENARIO_READ_CLASS_COUNT => return Some(ClassView::count(&t) as i64),
         EE_SCENARIO_READ_CLASS_EXISTS => return Some(class().is_some() as i64),
         EE_SCENARIO_READ_CLASS_SELECTABLE => {
-            return Some(class().is_some_and(|k| crate::world_field!(k.fields(), mIsScenarioSelectable)) as i64)
+            return Some(class().is_some_and(|k| k.unit_class().fields.mIsScenarioSelectable) as i64)
         }
         EE_SCENARIO_READ_CLASS_CATEGORY => return Some(class()?.category() as i64),
-        EE_SCENARIO_READ_CLASS_EPOCH => return Some(crate::world_field!(class()?.fields(), mEpoch) as i64),
+        EE_SCENARIO_READ_CLASS_EPOCH => return Some(class()?.unit_class().fields.mEpoch as i64),
         EE_SCENARIO_READ_CLASS_FAMILY => return Some(class()?.family() as i64),
         EE_SCENARIO_READ_CLASS_AI_KIND => return Some(class()?.ai_kind() as i64),
         EE_SCENARIO_READ_CLASS_TYPE => return Some(class()?.unit_type() as i32 as i64),
@@ -175,16 +179,17 @@ pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<
         return Some(player.is_some() as i64);
     }
     let p = player?;
+    let pl = p.player();
     let at = |len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
     Some(match op {
         EE_SCENARIO_READ_ENEMY => p.enemy(at(17)?) as i64,
-        EE_SCENARIO_READ_RESOURCE => crate::world_field!(p.saved(), mResourceCaps)[at(7)?] as i64,
-        EE_SCENARIO_READ_UNIT_COUNT => crate::world_field!(p.rts(), mUnitCount) as i64,
-        EE_SCENARIO_READ_VARIABLE => crate::world_field!(p.saved(), mScenarioVariables)[at(10)?] as i64,
-        EE_SCENARIO_READ_TRIBUTE => crate::world_field!(p.saved(), mTributes)[at(10)?] as i64,
-        EE_SCENARIO_READ_MINING_LIMIT => crate::world_field!(p.fields(), mMiningLimit) as i64,
-        EE_SCENARIO_READ_SHARE_BONUS => crate::world_field!(p.fields(), mShareBonus) as i64,
-        EE_SCENARIO_READ_PLAYER_ID => crate::world_field!(p.rts(), mPlayerID) as i64,
+        EE_SCENARIO_READ_RESOURCE => pl.saved.mResourceCaps[at(7)?] as i64,
+        EE_SCENARIO_READ_UNIT_COUNT => pl.rts.mUnitCount as i64,
+        EE_SCENARIO_READ_VARIABLE => pl.saved.mScenarioVariables[at(10)?] as i64,
+        EE_SCENARIO_READ_TRIBUTE => pl.saved.mTributes[at(10)?] as i64,
+        EE_SCENARIO_READ_MINING_LIMIT => pl.fields.mMiningLimit as i64,
+        EE_SCENARIO_READ_SHARE_BONUS => pl.fields.mShareBonus as i64,
+        EE_SCENARIO_READ_PLAYER_ID => pl.rts.mPlayerID as i64,
         _ => return None,
     })
 }

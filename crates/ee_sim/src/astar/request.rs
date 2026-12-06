@@ -48,7 +48,7 @@ pub fn from_record(rr: &RequestRecord) -> u64 {
 /// `h` a live request.
 pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
     // SAFETY: the caller's contract
-    unsafe { &mut *(h as *mut PathRequest) }
+    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize) }
 }
 
 /// The request's saved record (`EERequestRecordOf`).
@@ -81,7 +81,7 @@ pub unsafe fn dereference(h: u64) {
     q.refs = q.refs.wrapping_sub(1);
     if q.refs == 0 {
         // SAFETY: made by `new` or `from_record`; the last reference
-        drop(unsafe { Box::from_raw(h as *mut PathRequest) });
+        drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize)) });
     }
 }
 
@@ -244,7 +244,7 @@ pub fn request_path(
         player,
         from: (from.0 as i32, from.1 as i32),
         to: (to.0 as i32, to.1 as i32),
-        flags: flags as *const EePathAsgFlags as u64,
+        flags: core::ptr::from_ref(flags) as usize as u64,
         kind,
         revs,
         modifier,

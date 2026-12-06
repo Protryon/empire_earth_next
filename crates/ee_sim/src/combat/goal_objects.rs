@@ -139,11 +139,11 @@ fn view_read(code: i32, unit: u64) -> Option<i64> {
         EE_COMBAT_G_ID => i64::from(u.id()),
         EE_COMBAT_G_HIT_POINTS => u.hit_points(),
         EE_COMBAT_G_VELOCITY => {
-            let v: f32 = crate::world_field!(u.complex(), mVelocity);
+            let v: f32 = u.complex_fields().mVelocity;
             i64::from(v.to_bits())
         }
         EE_COMBAT_G_PLAYER => u.player().map_or(0, |p| p.handle() as i64),
-        EE_COMBAT_G_AMMO_TYPE => crate::world_field!(u.class()?.fields(), mAmmoType) as i64,
+        EE_COMBAT_G_AMMO_TYPE => u.class()?.unit_class().fields.mAmmoType as i64,
         EE_COMBAT_G_MAX_HIT_POINTS => u.stats()?.max_hit_points(),
         _ => i64::from(u.active_group_handle() != 0),
     })
@@ -234,7 +234,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             let player = u.player().map_or(0, |p| p.handle());
             let human = crate::units::uu::UuHost::is_human(&mut crate::units::uu_host::Game, player);
             let class = u.class()?;
-            let projectile: bool = crate::world_field!(class.fields(), mIsProjectile);
+            let projectile: bool = class.unit_class().fields.mIsProjectile;
             // IsPriest: the land, naval, helicopter and building priests (0xd, 0xe, 0x1a, 0x1e)
             let priest = matches!(class.category(), 0xd | 0xe | 0x1a | 0x1e);
             Some(
@@ -244,7 +244,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             )
         }
         EE_COMBAT_G_CAN_BE_ATTACKED => {
-            let flare: bool = crate::world_field!(u.class()?.fields(), mIsFlare);
+            let flare: bool = u.class()?.unit_class().fields.mIsFlare;
             Some(i64::from(!flare))
         }
         _ => {
