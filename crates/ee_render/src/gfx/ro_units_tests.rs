@@ -5,7 +5,7 @@ use std::sync::Mutex;
 /// The media are one set of statics: one test at a time.
 static LOCK: Mutex<()> = Mutex::new(());
 
-extern "C" fn no_effects(context: *mut c_void) {
+fn no_effects(context: *mut c_void) {
     // SAFETY: the tests pass a Vec<String>
     unsafe { (*(context as *mut Vec<String>)).push("effects".into()) }
 }

@@ -790,7 +790,7 @@ pub fn cem_file_byte() -> u32 {
 // ---- the chat log's colour (`EEScratch<GEColor>(kScratchChatLogColour)`, made white as GEColor() makes it)
 
 /// `EEScratchMake<GEColor>`: `GEColor()`, white.
-unsafe extern "C" fn make_colour(at: *mut c_void) {
+unsafe fn make_colour(at: *mut c_void) {
     // SAFETY: the slot's fresh memory, sized and aligned for three floats
     unsafe { *(at as *mut [f32; 3]) = [1.0; 3] };
 }
@@ -1399,7 +1399,7 @@ struct WonInfo {
 }
 
 /// `EEWonNetGameInfo()`: zero numbers, three empty texts.
-unsafe extern "C" fn make_won_info(at: *mut c_void) {
+unsafe fn make_won_info(at: *mut c_void) {
     let texts =
         [ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new()];
     // SAFETY: the slot's fresh memory, sized and aligned for the info
@@ -1712,7 +1712,7 @@ pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
     unsafe {
         ee_base::fs::cppfile::file_write(
             file as *mut c_void,
-            &value as *const u32 as *const u8,
+            core::ptr::from_ref(&value) as *const u8,
             4,
             core::ptr::null_mut(),
         )
@@ -1761,7 +1761,7 @@ fn send_guaranteed(kind: M, values: &[V]) {
 /// `values` with the text `text` (a `UWideString` temporary alive for the record's making) at the end.
 fn with_text<R>(bytes: &[u8], f: impl FnOnce(V) -> R) -> R {
     let mut w = crate::screens::hud_direct::CppWide::from_bytes(bytes);
-    let r = f(V::string(&w as *const _ as crate::gamecpp::P));
+    let r = f(V::string(core::ptr::from_ref(&w) as crate::gamecpp::P));
     // SAFETY: made here; the record copied it
     unsafe { w.free() };
     r

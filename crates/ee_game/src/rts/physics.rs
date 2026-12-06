@@ -374,45 +374,47 @@ pub unsafe fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     default_ticks_per_second: i32,
     priority: i32,
 ) {
-    let f = c.fields(physics);
-    let r = p.event_new(c.created_slot(physics), true);
-    p.verify(r == OK, 49, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-    let r = p.event_new(c.done_slot(physics), true);
-    p.verify(r == OK, 50, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
-    let r = p.event_new(c.start_slot(physics), true);
-    p.verify(r == OK, 51, b"TSScheduler::CreateEvent(this->mStartThreadMainLoop) == keseOK");
-    let r = p.event_new(c.tick_slot(physics), false);
-    p.verify(r == OK, 52, b"TSScheduler::CreateEvent(this->mTimerTick,false) == keseOK");
-    c.set_graphics(physics, graphics);
     unsafe {
-        (*f).mSpeed = 1.0;
-        (*f).mDefaultTicksPerSecond = default_ticks_per_second as u32;
-        (*f).mTicksPerSecond = 1;
-        (*f).mTimerInterval = 1000;
-        (*f).mTicksRun = 0;
-        (*f).mTicksOwed = 0;
-        (*f).mL28 = 0;
-        (*f).mTimerRunning = false;
-        (*f).mStopThread = false;
+        let f = c.fields(physics);
+        let r = p.event_new(c.created_slot(physics), true);
+        p.verify(r == OK, 49, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
+        let r = p.event_new(c.done_slot(physics), true);
+        p.verify(r == OK, 50, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
+        let r = p.event_new(c.start_slot(physics), true);
+        p.verify(r == OK, 51, b"TSScheduler::CreateEvent(this->mStartThreadMainLoop) == keseOK");
+        let r = p.event_new(c.tick_slot(physics), false);
+        p.verify(r == OK, 52, b"TSScheduler::CreateEvent(this->mTimerTick,false) == keseOK");
+        c.set_graphics(physics, graphics);
+        {
+            (*f).mSpeed = 1.0;
+            (*f).mDefaultTicksPerSecond = default_ticks_per_second as u32;
+            (*f).mTicksPerSecond = 1;
+            (*f).mTimerInterval = 1000;
+            (*f).mTicksRun = 0;
+            (*f).mTicksOwed = 0;
+            (*f).mL28 = 0;
+            (*f).mTimerRunning = false;
+            (*f).mStopThread = false;
+        }
+        c.set_random_seed(physics, 1);
+        c.set_timer(physics, timer);
+        let t = c.timer(physics);
+        p.timer_stop(t);
+        p.timer_set_type(t, 1);
+        p.timer_set_event(t, *c.tick_slot(physics));
+        p.timer_set_interval(t, (*f).mTimerInterval);
+        (*f).mSlowPlayback = true;
+        let r = p.thread_new(c.thread_slot(physics), physics);
+        p.verify(r == OK, 81, b"TSScheduler::CreateThread(this->mThread, RTSPhysics::Main, (void*)this) == keseOK");
+        let thread = { *c.thread_slot(physics) };
+        let r = p.thread_set_priority(thread, priority as i32);
+        p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
+        p.event_wait(*c.created_slot(physics), u32::MAX);
+        p.thread_set_name(thread, c.thread_name());
+        p.section_new(c.lock_slot(physics));
+        let lock = { *c.lock_slot(physics) };
+        p.verify(!lock.is_null(), 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
     }
-    c.set_random_seed(physics, 1);
-    c.set_timer(physics, timer);
-    let t = c.timer(physics);
-    p.timer_stop(t);
-    p.timer_set_type(t, 1);
-    p.timer_set_event(t, unsafe { *c.tick_slot(physics) });
-    p.timer_set_interval(t, unsafe { (*f).mTimerInterval });
-    unsafe { (*f).mSlowPlayback = true };
-    let r = p.thread_new(c.thread_slot(physics), physics);
-    p.verify(r == OK, 81, b"TSScheduler::CreateThread(this->mThread, RTSPhysics::Main, (void*)this) == keseOK");
-    let thread = unsafe { *c.thread_slot(physics) };
-    let r = p.thread_set_priority(thread, priority as i32);
-    p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-    p.event_wait(unsafe { *c.created_slot(physics) }, u32::MAX);
-    p.thread_set_name(thread, c.thread_name());
-    p.section_new(c.lock_slot(physics));
-    let lock = unsafe { *c.lock_slot(physics) };
-    p.verify(!lock.is_null(), 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
 }
 
 /// `RTSPhysics::~RTSPhysics`: the timer stopped, the events and the thread destroyed, the queued server messages
@@ -604,106 +606,109 @@ fn tick_once<C: PhysicsCpp>(c: &mut C, physics: usize, f: *mut EeRtsPhysicsField
 /// # Safety
 /// `physics` is the live object (the thread's parameter).
 pub unsafe fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize) -> u32 {
-    let f = c.fields(physics);
-    let mut last_time: u32 = 0;
-    let (mut message, mut first, mut second) = (0 as u32, 0usize, 0usize);
-    let stop = || unsafe { read_volatile(addr_of!((*f).mStopThread)) };
-    let running = || unsafe { read_volatile(addr_of!((*f).mTimerRunning)) };
-    let owed = || unsafe { read_volatile(addr_of!((*f).mTicksOwed)) };
-    let set_owed = |v: u32| unsafe { write_volatile(addr_of_mut!((*f).mTicksOwed), v) };
     unsafe {
-        p.event_set(*c.created_slot(physics));
-        p.event_wait(*c.start_slot(physics), u32::MAX);
-    }
-    p.fp_precision53();
-    while !stop() {
-        let thread = unsafe { *c.thread_slot(physics) };
-        let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
-        p.fp_check53();
-        if r == OK {
-            c.handle_message(physics, message, first, second);
+        let f = c.fields(physics);
+        let mut last_time: u32 = 0;
+        let (mut message, mut first, mut second) = (0 as u32, 0usize, 0usize);
+        let stop = || read_volatile(addr_of!((*f).mStopThread));
+        let running = || read_volatile(addr_of!((*f).mTimerRunning));
+        let owed = || read_volatile(addr_of!((*f).mTicksOwed));
+        let set_owed = |v: u32| write_volatile(addr_of_mut!((*f).mTicksOwed), v);
+        {
+            p.event_set(*c.created_slot(physics));
+            p.event_wait(*c.start_slot(physics), u32::MAX);
         }
-        if running() && !stop() && p.sim_mode() {
-            let ee = c.ee_physics(physics);
-            let server = c.sim_server();
-            if !p.sim_run() || ee == 0 || server == 0 {
-                p.sleep(1);
-                continue;
+        p.fp_precision53();
+        while !stop() {
+            let thread = { *c.thread_slot(physics) };
+            let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
+            p.fp_check53();
+            if r == OK {
+                c.handle_message(physics, message, first, second);
             }
-            c.sim_communications_tick(server);
-            loop {
+            if running() && !stop() && p.sim_mode() {
+                let ee = c.ee_physics(physics);
+                let server = c.sim_server();
+                if !p.sim_run() || ee == 0 || server == 0 {
+                    p.sleep(1);
+                    continue;
+                }
+                c.sim_communications_tick(server);
+                loop {
+                    c.lock(physics);
+                    tick_once(c, physics, f);
+                    if let Some(hook) = c.after_tick_hook() {
+                        // SAFETY: the TEST ONLY hook EE-SIM set
+                        hook();
+                    }
+                    let more = c.ticks_to_process(ee) > 0 && running() && !stop();
+                    if !more {
+                        p.sim_after_tick();
+                    }
+                    c.unlock(physics);
+                    if !more {
+                        break;
+                    }
+                    let thread = { *c.thread_slot(physics) };
+                    if p.thread_receive(thread, &mut message, &mut first, &mut second) == OK {
+                        c.handle_message(physics, message, first, second);
+                    }
+                }
+            } else if running() && !stop() {
+                let interval = { (*f).mTimerInterval };
+                let ticks = p.time().wrapping_sub(last_time) / interval;
+                if ticks > 1 {
+                    set_owed(owed().wrapping_add(ticks - 1));
+                }
+                loop {
+                    let r = p.event_wait(*c.tick_slot(physics), 3000);
+                    last_time = p.time();
+                    if r == WAIT_TIMEOUT {
+                        let t = c.timer(physics);
+                        p.timer_stop(t);
+                        p.timer_set_interval(t, (*f).mTimerInterval);
+                        p.timer_start(t);
+                        c.debug_out(
+                            c"!RTSPhysics::Main: the timer wasn't ticking. Performed a hard reset on the timer.\n"
+                                .as_ptr(),
+                        );
+                    }
+                    if r != WAIT_TIMEOUT {
+                        break;
+                    }
+                }
                 c.lock(physics);
-                tick_once(c, physics, f);
-                if let Some(hook) = c.after_tick_hook() {
-                    // SAFETY: the TEST ONLY hook EE-SIM set
-                    unsafe { hook() };
+                set_owed(owed().wrapping_add(1));
+                let ee = c.ee_physics(physics);
+                let behind = c.cts_processed().wrapping_add(1) < c.current_ct();
+                if behind {
+                    set_owed(100000);
                 }
-                let more = c.ticks_to_process(ee) > 0 && running() && !stop();
-                if !more {
-                    p.sim_after_tick();
+                if !behind && ee != 0 && c.ticks_to_process(ee) < owed() {
+                    set_owed(c.ticks_to_process(ee));
+                    if owed() == 0 {
+                        set_owed(1);
+                    }
                 }
-                c.unlock(physics);
-                if !more {
-                    break;
-                }
-                let thread = unsafe { *c.thread_slot(physics) };
-                if p.thread_receive(thread, &mut message, &mut first, &mut second) == OK {
-                    c.handle_message(physics, message, first, second);
-                }
-            }
-        } else if running() && !stop() {
-            let interval = unsafe { (*f).mTimerInterval };
-            let ticks = p.time().wrapping_sub(last_time) / interval;
-            if ticks > 1 {
-                set_owed(owed().wrapping_add(ticks - 1));
-            }
-            loop {
-                let r = p.event_wait(unsafe { *c.tick_slot(physics) }, 3000);
-                last_time = p.time();
-                if r == WAIT_TIMEOUT {
-                    let t = c.timer(physics);
-                    p.timer_stop(t);
-                    p.timer_set_interval(t, unsafe { (*f).mTimerInterval });
-                    p.timer_start(t);
-                    c.debug_out(
-                        c"!RTSPhysics::Main: the timer wasn't ticking. Performed a hard reset on the timer.\n".as_ptr(),
-                    );
-                }
-                if r != WAIT_TIMEOUT {
-                    break;
-                }
-            }
-            c.lock(physics);
-            set_owed(owed().wrapping_add(1));
-            let ee = c.ee_physics(physics);
-            let behind = c.cts_processed().wrapping_add(1) < c.current_ct();
-            if behind {
-                set_owed(100000);
-            }
-            if !behind && ee != 0 && c.ticks_to_process(ee) < owed() {
-                set_owed(c.ticks_to_process(ee));
-                if owed() == 0 {
-                    set_owed(1);
-                }
-            }
-            if owed() > 0 && running() {
-                tick_once(c, physics, f);
-                set_owed(owed().wrapping_sub(1));
                 if owed() > 0 && running() {
                     tick_once(c, physics, f);
                     set_owed(owed().wrapping_sub(1));
+                    if owed() > 0 && running() {
+                        tick_once(c, physics, f);
+                        set_owed(owed().wrapping_sub(1));
+                    }
                 }
+                p.event_set(c.render_now(physics));
+                c.unlock(physics);
+            } else {
+                c.idle(physics);
+                p.event_set(c.render_now(physics));
+                p.sleep(1);
             }
-            p.event_set(c.render_now(physics));
-            c.unlock(physics);
-        } else {
-            c.idle(physics);
-            p.event_set(c.render_now(physics));
-            p.sleep(1);
         }
+        p.event_set(*c.done_slot(physics));
+        0
     }
-    unsafe { p.event_set(*c.done_slot(physics)) };
-    0
 }
 
 /// The platform calls on the Rust objects themselves.

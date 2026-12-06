@@ -48,7 +48,7 @@ use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 // ---- the helpers
 
 /// `EEScratchMake<UWideString>`: a default string's handle in the slot's fresh memory.
-unsafe extern "C" fn make_wide(at: *mut c_void) {
+unsafe fn make_wide(at: *mut c_void) {
     // SAFETY: the slot's memory, sized and aligned for a handle
     unsafe { *(at as *mut *mut EeUWideString) = ee_uwstring_new() };
 }

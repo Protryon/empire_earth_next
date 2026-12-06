@@ -623,7 +623,7 @@ pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, boun
 pub unsafe fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: *mut EeGameCppTileBounds) {
     let mut b = [0i32; 4];
     // SAFETY: the function's contract
-    if unsafe { ee_gfx_storm_bounds(record as *const EeGfxEffectRecord, b.as_mut_ptr()) } {
+    if ee_gfx_storm_bounds(unsafe { &*record.cast::<EeGfxEffectRecord>() }, &mut b) {
         // SAFETY: as above
         fx_put_bounds(unsafe { &mut *bounds }, &b);
     }

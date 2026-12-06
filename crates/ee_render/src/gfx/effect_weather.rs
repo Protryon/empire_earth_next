@@ -257,7 +257,7 @@ pub unsafe fn weather<H: Effect3DHost, R: Raster>(
                 unsafe { place(r, h, p) };
             }
             if unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_RAIN {
-                unsafe { crate::gfx::ffi_effect::ee_gfx_rain_new(r) };
+                crate::gfx::ffi_effect::ee_gfx_rain_new(unsafe { &mut *r });
             }
             OK
         }
@@ -281,7 +281,7 @@ pub unsafe fn weather<H: Effect3DHost, R: Raster>(
         EeGfxEffect3DOp::Step => {
             if unsafe { (*r).kind } == EE_GFX_EFFECT_KIND_RAIN {
                 let start = unsafe { (*r).storm.elapsed == 0.0 || (*r).storm.restored };
-                let rumble = unsafe { crate::gfx::ffi_effect::ee_gfx_rain_rumble(r, g.tick_time) };
+                let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(unsafe { &mut *r }, g.tick_time);
                 h.rain_sounds(start, rumble);
             }
             unsafe { on_storm(r, |r, l| effect_storm::storm_step(r, l, g.tick_time, g.world_speed, &mut Weather(h))) }
