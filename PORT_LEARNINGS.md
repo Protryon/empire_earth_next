@@ -46379,3 +46379,9 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 ### Phase 3 WP-A (2026-12-05)
 - **Unit class lifetime across games**: unit classes are created once at process startup (`CreateUnitClasses`) and survive across games until shutdown (`ReleaseUnitClasses`), so `World::clear()` between games must NOT clear `unit_classes` (use `World::clear_unit_classes()`).
 - **`screens/` prefix offsets into `UnitClass` / `UnitClassUpgrade`**: `screens/ui_make.rs` and `screens/ui15a_direct.rs` still offset into `UnitClass` (`UnitClassHead`, `ai_script_name`, `name`, `research_begin/end`) and `UnitClassUpgrade` (`RustUnitClassUpgradeTail`); pinning those transitional prefix offsets with `const` `offset_of!` assertions keeps compatibility until `screens/` migrates to `&World`.
+
+### Phase 3 WP-B and Track W (2026-12-05)
+- **Removing `#[repr(C)]` from structs cast to field 0**: grep for casts to the struct's first field type across `ee_game` and `ee_sim` before removing `#[repr(C)]` and replace them with helper accessors; `core::ptr::from_ref`/`from_mut` also avoids `crust_ptr_casts`.
+- **Dual-map registry predicates (`by_widget` vs `by_widget_arc`)**: when migrating a widget registry incrementally to `Weak<dyn Any>`, every `dynamic_cast`-style predicate must check both maps (`registry::has_kind`), otherwise config loaders or host ops misclassify migrated widgets.
+- **Deterministic `destroy()` before `Arc` drop**: call idempotent `destroy()` explicitly at detach/free time (with `Drop` as an idempotent backstop) so original `ItemRelease`/`ChildRelease` ordering is preserved even when a caller still holds a temporary `Arc` clone.
+- **TLS teardown in unit tests**: `.take()` out of `thread_local! RefCell<Option<Replay>>` before dropping `Arc` handles so destructors do not re-enter a borrowed or destroyed `RefCell`.

@@ -166,3 +166,17 @@ What is left:
 - Dropped unit-class reference counting; retired `EeUnitClassObj`, `EeUnitClassUpgradeObj`, `EeUReferenceCounter`, `UnitClassHead::BASES`, and `EeWorldLayout::unit_class_table`; replaced `stats.rs` volatile reads with safe `stats_from_fields` and migrated `ee_render` `ClassView`/`StatsView` `world_field!` callers.
 - Census (`d10177736` -> `be1be9d81`, `--ratchet d10177736` PASS): `ee_sim` `unsafe_total` 5798 -> 5777 (`repr_c` 606 -> 602, `raw_ptr_fns` 1410 -> 1404); `ee_game` `unsafe_total` 6420 -> 6411 (`repr_c` 338 -> 334, `ptr_casts` 5155 -> 5148).
 - Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, `gates.sh` GATES PASS.
+
+## Phase 3 WP-B: Players and computer players (p3-wpb, 2026-12-05)
+
+- Base: rust 5b184a0b8; tip: a7c1fb569 (merged 37d27025a).
+- Added owned `Player` and `ComputerPlayer` structs in `ee_sim::World` (`world/player.rs`, `[Option<Box<Player>>; 17]`), removed `ComputerPlayerHead` and `cp::timers::STATE`, re-implemented `PlayerView` over `&Player` without `world_field!`, and dropped 20 `#[repr(C)]` attributes.
+- Census (`5b184a0b8` -> `a7c1fb569`, `--ratchet 5b184a0b8` PASS): `ee_sim` `unsafe_total` 5798 -> 5757 (`repr_c` 606 -> 587, `ptr_casts` 1983 -> 1979); `ee_game` `repr_c` 338 -> 337 (`ptr_casts` 5046 -> 5038).
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, oracle seeds 2-7 identical, saveload matrix PASS, `scenario_check` 28/28 PASS, `gates.sh` GATES PASS.
+
+## Phase 3 Track W: ee_won_gui and ee_won_lobby object references (p3-won, 2026-12-05)
+
+- Base: rust 776ea25d4; tip: fd576a2cc (merged 2b0ec4423).
+- Converted all 12 `SharedTable`s in `ee_won_lobby` and all 34 raw-pointer `handles::insert` tables in `ee_won_gui` to typed `Arc<T>` newtypes with `Weak` back-references and deleted `handles::insert`.
+- Census (`776ea25d4` -> `fd576a2cc`, `--ratchet 776ea25d4` PASS): `ee_won_gui` `unsafe_total` 1223 -> 1179 (`raw_ptr_fns` 507 -> 383, `c_named_fns` 312 -> 175, `ptr_casts` 1265 -> 1099); `ee_won_lobby` `unsafe_total` 748 -> 734 (`raw_ptr_fns` 362 -> 319, `ptr_casts` 964 -> 899); `ee_game` `unsafe_total` 6420 -> 6404.
+- Checks: rust gate PASS, `build.py --sim` & `--test-profile windowed-software` 0/0, release cargo build PASS, `gates.sh` GATES PASS (including `lan-game`).
