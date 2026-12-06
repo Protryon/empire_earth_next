@@ -191,10 +191,7 @@ pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
         // SAFETY: live tile handle
         if unsafe { crate::astar::world_view::ee_astar_tile_resource_kind(tl.handle()) } != 0 {
             for u in tl.units().flatten() {
-                let wood = u.class().is_some_and(|c| {
-                    let v: i32 = crate::world_field!(c.fields(), mResourceType);
-                    v as i64 == RESOURCE_WOOD
-                });
+                let wood = u.class().is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD);
                 if wood && u.resource_amount() > 0 {
                     empty = false;
                     break;

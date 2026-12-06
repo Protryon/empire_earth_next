@@ -24,6 +24,18 @@ use crate::world::view::{ClassView, WorldRead};
 #[cfg_attr(not(windows), no_mangle)]
 pub static mut gEventsEnabled: bool = true;
 
+/// Read `gEventsEnabled` without referencing the raw global directly.
+pub fn events_enabled() -> bool {
+    // SAFETY: simulation-thread flag (kept as a symbol while `ee_game` writes it directly)
+    unsafe { gEventsEnabled }
+}
+
+/// Update `gEventsEnabled` without referencing the raw global directly.
+pub fn set_events_enabled(enabled: bool) {
+    // SAFETY: simulation-thread flag (kept as a symbol while `ee_game` writes it directly)
+    unsafe { gEventsEnabled = enabled };
+}
+
 /// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
 const UPGRADE_MEDIA_SET: i32 = 0;
 const UPGRADE_COPY_LEVELS: i32 = 1;

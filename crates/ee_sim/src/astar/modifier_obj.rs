@@ -45,7 +45,8 @@ pub(crate) fn mod_host_influence() -> (*const c_void, i32) {
     // SAFETY: a read of the one world's record
     let t = unsafe { WorldRead::begin() };
     let object = WorldView::global(&t)
-        .map_or(ptr::null(), |w| crate::world_field!(w.fields(), mInfluenceTable) as *const InfluenceTableObject);
+        // SAFETY: `w.fields()` points to the live `EeWorldFields` block while `t` lives
+        .map_or(ptr::null(), |w| unsafe { (*w.fields().ptr()).mInfluenceTable } as *const InfluenceTableObject);
     if object.is_null() {
         (ptr::null(), 0)
     } else {
@@ -487,7 +488,7 @@ fn gate_of(t: &WorldRead, u: &UnitView<'_>) -> Gate {
     Gate {
         alive: u.hit_points() > 0,
         side_part: (next == 0 && prev != 0) || middle,
-        locked: crate::world_field!(u.complex(), mIsLocked),
+        locked: u.complex_fields().mIsLocked,
         player: u.player().map_or(0, |p| p.handle()),
     }
 }

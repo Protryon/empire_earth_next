@@ -80,15 +80,11 @@ struct Pass<'t> {
 
 impl<'t> Pass<'t> {
     fn edges(&self) -> EeMapEdges {
-        let r = self.map.rts();
-        EeMapEdges {
-            sum_low: crate::world_field!(r, mL195608) as i32,
-            half: crate::world_field!(r, mL195610) as i32,
-            sum_high: crate::world_field!(r, mL19560C) as i32,
-        }
+        let r = &self.map.as_map().rts;
+        EeMapEdges { sum_low: r.mL195608 as i32, half: r.mL195610 as i32, sum_high: r.mL19560C as i32 }
     }
     fn size_class(&self) -> i32 {
-        crate::world_field!(self.map.rts(), mL195610) as i32
+        self.map.as_map().rts.mL195610 as i32
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileView<'t>> {
         self.map.tile(x as i64, y as i64)
@@ -105,7 +101,8 @@ struct Fill {
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let mut view = Box::new(EeAStarWorldView { map: p.handle as usize as *mut c_void, quiet: false });
+        let mut view =
+            Box::new(EeAStarWorldView { map: core::ptr::with_exposed_provenance_mut(p.handle as usize), quiet: false });
         // SAFETY: the boxed view outlives the callbacks (both are the fill's)
         let cb = unsafe { ee_astar_world_view_callbacks(&mut *view) };
         Fill { f, view, cb }
@@ -211,15 +208,12 @@ fn tile_unit(u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class();
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
-        wood: c.is_some_and(|c| {
-            let v: i32 = crate::world_field!(c.fields(), mResourceType);
-            v as i64 == RESOURCE_WOOD
-        }),
+        wood: c.is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD),
         has_amount: u.resource_amount() > 0,
         blocks: c.is_some_and(|c| c.blocks_tile()),
         gate: c.is_some_and(|c| c.category() == CATEGORY_GATE),
         wall: c.is_some_and(|c| c.wall()),
-        foundation: u.is_complex() && crate::world_field!(u.complex(), mIsFoundation),
+        foundation: u.is_complex() && u.complex_fields().mIsFoundation,
         alive: u.hit_points() > 0,
         dock: unit_type == TYPE_DOCK || unit_type == TYPE_NAVY_YARD,
         space_dock: unit_type == TYPE_SPACE_DOCK || unit_type == TYPE_SPACE_TURRET || unit_type == TYPE_ORBITAL_STATION,
@@ -336,7 +330,7 @@ impl Cm {
 impl Cm {
     /// `CreateHills(map)`.
     fn create_hills(&mut self, p: &Pass) {
-        let step: f32 = crate::world_field!(p.map.rts(), mF1955F4);
+        let step: f32 = p.map.as_map().rts.mF1955F4;
         // SAFETY: the handles are the tables' and the new objects' live objects
         unsafe {
             let mut fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
@@ -733,7 +727,7 @@ impl Cm {
                 }
             }
             fill.corners(false);
-            fill.state().sector.path_area_storage = areas as *const EeAStarFlood as *const c_void;
+            fill.state().sector.path_area_storage = core::ptr::from_ref(areas).cast();
             for i in (0..p.size).rev() {
                 for j in (0..p.size).rev() {
                     if fill.id(i, j) != 0 || p.tile(i, j).is_none() {
@@ -865,14 +859,14 @@ impl Cm {
 /// The chain callbacks' record (`ctx` the pass's `Cm`).
 fn chains<'a>(ctx: *mut c_void) -> &'a mut EeAStarCmRecord {
     // SAFETY: the pass's `Cm`, borrowed by one callback at a time
-    unsafe { (*(ctx as *mut Cm)).rec_mut() }
+    unsafe { (*ctx.cast::<Cm>()).rec_mut() }
 }
 
 extern "C" fn ch_count(ctx: *mut c_void) -> i32 {
     chains(ctx).tables().tables[EeAStarCmTable::Continents as usize].len() as i32
 }
 extern "C" fn ch_continent(ctx: *mut c_void, i: i32) -> *mut c_void {
-    chains(ctx).table_at(EeAStarCmTable::Continents, i as usize) as usize as *mut c_void
+    core::ptr::with_exposed_provenance_mut(chains(ctx).table_at(EeAStarCmTable::Continents, i as usize) as usize)
 }
 extern "C" fn ch_category(_: *mut c_void, o: *mut c_void) -> u8 {
     // SAFETY: a live continent
@@ -903,7 +897,9 @@ extern "C" fn ch_num_neighbors(_: *mut c_void, o: *mut c_void) -> u32 {
 }
 extern "C" fn ch_neighbor(_: *mut c_void, o: *mut c_void, i: u32) -> *mut c_void {
     // SAFETY: as above
-    unsafe { cm_io::continent(o as u64).lists() }.map_or(0, |l| l.neighbors()[i as usize]) as usize as *mut c_void
+    core::ptr::with_exposed_provenance_mut(
+        unsafe { cm_io::continent(o as u64).lists() }.map_or(0, |l| l.neighbors()[i as usize]) as usize,
+    )
 }
 extern "C" fn ch_next(ctx: *mut c_void, kind: u32) -> u16 {
     let r = chains(ctx);
@@ -915,7 +911,7 @@ impl Cm {
     /// `NumberContinentChains(kind)`.
     fn number_chains(&mut self, kind: u32) {
         let cb = EeAStarChainCallbacks {
-            ctx: self as *mut Cm as *mut c_void,
+            ctx: core::ptr::from_mut(self).cast(),
             count: ch_count,
             continent: ch_continent,
             category: ch_category,

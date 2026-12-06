@@ -1098,7 +1098,7 @@ unsafe fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
     // SAFETY: the caller's contract (the player's objects record, at its head offset)
     let t = unsafe { WorldRead::begin() };
     let lists = unsafe { crate::world::view::PlayerView::of(&t, player) }
-        .map_or(std::ptr::null_mut(), |p| crate::world_field!(p.objects(), mGroupLists));
+        .map_or(std::ptr::null_mut(), |p| p.player().objects.mGroupLists);
     // SAFETY: as above
     unsafe {
         crate::units::group_obj::ee_units_player_groups_push(
@@ -1145,7 +1145,7 @@ pub unsafe fn read(
     // `Player(inA)`: NULL outside the array
     let human = || {
         let player = if a >= 0 { WorldView::global(&t).and_then(|w| w.player(a as usize)) } else { None };
-        player.is_some_and(|p| !crate::world_field!(p.objects(), mHumanPlayer).is_null())
+        player.is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())
     };
     // SAFETY (the calls): the C++ statement's call on the same live objects
     unsafe {
@@ -1221,11 +1221,8 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
     // `mSelectedGroup`, `mActiveGroup`
     let groups = || {
         player().map(|pl| {
-            let o = pl.objects();
-            (
-                crate::world_field!(o, mSelectedGroup).cast::<c_void>(),
-                crate::world_field!(o, mActiveGroup).cast::<c_void>(),
-            )
+            let o = &pl.player().objects;
+            (o.mSelectedGroup.cast::<c_void>(), o.mActiveGroup.cast::<c_void>())
         })
     };
     // SAFETY (the calls): the C++ statement's call on the same live objects
@@ -1283,9 +1280,9 @@ pub unsafe fn capture(op: u32, object: u64) -> Option<i64> {
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the read's live player
-    let objects = || unsafe { crate::world::view::PlayerView::of(&t, object) }.map(|pl| pl.objects());
-    let computer = || objects().map_or(0, |o| crate::world_field!(o, mComputerPlayer) as i64);
-    let group_lists = || objects().map_or(std::ptr::null_mut(), |o| crate::world_field!(o, mGroupLists));
+    let objects = || unsafe { crate::world::view::PlayerView::of(&t, object) }.map(|pl| &pl.player().objects);
+    let computer = || objects().map_or(0, |o| o.mComputerPlayer as i64);
+    let group_lists = || objects().map_or(std::ptr::null_mut(), |o| o.mGroupLists);
     // SAFETY (the calls): the C++ statement's call on the same live objects
     unsafe {
         Some(match op {

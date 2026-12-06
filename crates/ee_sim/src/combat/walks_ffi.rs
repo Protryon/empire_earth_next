@@ -103,7 +103,7 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, C> {
         // SAFETY: a walk runs inside the C++ call that holds the world; the handle is a live unit
         let t = unsafe { crate::world::WorldRead::begin() };
         let class = crate::world::UnitView::of_id(&t, id).and_then(|u| u.class()).expect("a candidate's class");
-        let size: i32 = crate::world_field!(class.fields(), mTileSize);
+        let size: i32 = class.unit_class().fields.mTileSize;
         size > 1
     }
     fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {

@@ -135,10 +135,10 @@ pub(crate) mod game {
         if !u.is_complex() {
             return f;
         }
-        let c = u.complex();
+        let c = u.complex_fields();
         f.command = u.command_type();
-        f.animation = crate::world_field!(c, mAnimation) as u32;
-        f.physics_action = crate::world_field!(c, mCurrentPhysicsAction) as u32;
+        f.animation = c.mAnimation as u32;
+        f.physics_action = c.mCurrentPhysicsAction as u32;
         f.goal = u.goal().map(|(kind, _)| kind);
         let goal = u.goal_handle();
         match f.goal {
@@ -147,20 +147,20 @@ pub(crate) mod game {
             _ => {}
         }
         f.location = u.location();
-        f.rotting = crate::world_field!(c, mRottingAwayTime) as u32;
-        f.flight_time = crate::world_field!(c, mFlightTime) as u32;
-        f.cloaked = crate::world_field!(c, mCloaked) as u32;
-        f.opacity = crate::world_field!(c, mOpacity);
-        f.velocity = crate::world_field!(c, mVelocity);
-        f.population = u.player().map_or(0, |p| crate::world_field!(p.saved(), mPopulationCount) as u32);
-        f.reload_timer = crate::world_field!(c, mReloadTimer) as u32;
-        f.weapon_tag_point = crate::world_field!(c, mWeaponTagPoint) as u32;
-        f.ammunition = crate::world_field!(c, mAmmunition) as u32;
-        f.special_attack = crate::world_field!(c, mIsSpecialAttack);
-        f.firing_high = crate::world_field!(c, mIsFiringHigh);
-        f.experience = u32::from(crate::world_field!(c, mExperience));
+        f.rotting = c.mRottingAwayTime as u32;
+        f.flight_time = c.mFlightTime as u32;
+        f.cloaked = c.mCloaked as u32;
+        f.opacity = c.mOpacity;
+        f.velocity = c.mVelocity;
+        f.population = u.player().map_or(0, |p| p.player().saved.mPopulationCount as u32);
+        f.reload_timer = c.mReloadTimer as u32;
+        f.weapon_tag_point = c.mWeaponTagPoint as u32;
+        f.ammunition = c.mAmmunition as u32;
+        f.special_attack = c.mIsSpecialAttack;
+        f.firing_high = c.mIsFiringHigh;
+        f.experience = u32::from(c.mExperience);
         f.last_attacker = id_of(u.last_attacker_handle());
-        f.target_search_timer = crate::world_field!(c, mTargetSearchTimer) as u32;
+        f.target_search_timer = c.mTargetSearchTimer as u32;
         f
     }
 

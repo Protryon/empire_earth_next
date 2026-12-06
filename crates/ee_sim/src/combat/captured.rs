@@ -187,8 +187,8 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, playe
     let Some(c) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else {
         return 0.0;
     };
-    let fields = c.fields();
-    input.attackable = i32::from(!crate::world_field!(fields, mIsFlare));
+    let fields = &c.unit_class().fields;
+    input.attackable = i32::from(!fields.mIsFlare);
     if input.attackable != 0 {
         let p = crate::tech::tree_objects::world_player(player as i64) as u64;
         let q = crate::tech::tree_objects::world_player(target as i64) as u64;
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(kind: i32, class: u64, playe
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
             input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
             input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
-            let family = crate::world_field!(c.fields(), mFamily);
+            let family = fields.mFamily;
             input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
             let rules = ee_data::ffi::game_rules();
             let list = &rules.game_options.difficulties;
