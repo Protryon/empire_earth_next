@@ -46,7 +46,7 @@ pub(crate) fn mod_host_influence() -> (*const c_void, i32) {
     let t = unsafe { WorldRead::begin() };
     let object = WorldView::global(&t)
         // SAFETY: `w.fields()` points to the live `EeWorldFields` block while `t` lives
-        .map_or(ptr::null(), |w| unsafe { (*w.fields().ptr()).mInfluenceTable } as *const InfluenceTableObject);
+        .map_or(ptr::null(), |w| unsafe { (*w.fields().ptr()).mInfluenceTable }.cast::<InfluenceTableObject>());
     if object.is_null() {
         (ptr::null(), 0)
     } else {
@@ -268,7 +268,7 @@ fn quiet_view() -> EeAStarWorldView {
     // SAFETY: a search runs on a thread that holds the world
     let t = unsafe { WorldRead::begin() };
     let map = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle());
-    EeAStarWorldView { map: map as *mut c_void, quiet: true }
+    EeAStarWorldView { map: core::ptr::with_exposed_provenance_mut(map as usize), quiet: true }
 }
 
 fn with_view<R>(f: impl FnOnce(&mut CView<'_>) -> R) -> R {
@@ -655,7 +655,7 @@ impl EeAStarModifier {
 /// The enemy influence of the 3x3 regions around tile (x, y) for `player` (`SumEnemyValue`).
 fn enemy_near(player: u32, x: i32, y: i32) -> i32 {
     let (t, size) = mod_host_influence();
-    let t = t as *const crate::cp::influence::EeCpInfluence;
+    let t = t.cast::<crate::cp::influence::EeCpInfluence>();
     if t.is_null() || size == 0 {
         return 0;
     }

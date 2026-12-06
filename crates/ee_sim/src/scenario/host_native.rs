@@ -55,18 +55,29 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
+use crate::ids::UnitId;
+use crate::scenario::world_views::{read_world, write_world};
+
+fn complex_id_in(w: &crate::World, id: UnitId) -> Option<UnitId> {
+    let ch = w.units().get(id).map_or(0, |u| u.unit.mComplexUnit as usize as u64);
+    w.units().id_of_handle(ch)
+}
+
 fn complex_in(w: &crate::World, h: u64) -> u64 {
-    w.units().get_by_handle(h).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
+    w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
 }
 
 fn read_unit<R: Default>(h: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| w.units().get_by_handle(h).map_or_else(R::default, f))
+    read_world(|w| w.units().id_of_handle(h).and_then(|id| w.units().get(id)).map_or_else(R::default, f))
 }
 
 fn read_complex<R: Default>(h: u64, f: impl FnOnce(u64, &crate::world::unit::Unit) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| {
-        let c = complex_in(w, h);
-        w.units().get_by_handle(c).map_or_else(R::default, |u| f(c, u))
+    read_world(|w| {
+        let Some(cid) = w.units().id_of_handle(h).and_then(|id| complex_id_in(w, id)) else {
+            return R::default();
+        };
+        let c = w.units().handle_of(cid).unwrap_or(0);
+        w.units().get(cid).map_or_else(R::default, |u| f(c, u))
     })
 }
 
@@ -87,18 +98,21 @@ fn tile_xy_of(h: u64) -> (i64, i64) {
 }
 
 fn mutate_unit(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(u) = w.units_mut().get_by_handle_mut(h) {
-            f(u);
+    write_world(|w| {
+        if let Some(id) = w.units().id_of_handle(h) {
+            if let Some(u) = w.units_mut().get_mut(id) {
+                f(u);
+            }
         }
     });
 }
 
 fn mutate_complex(h: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let c = complex_in(w, h);
-        if let Some(u) = w.units_mut().get_by_handle_mut(c) {
-            f(u);
+    write_world(|w| {
+        if let Some(cid) = w.units().id_of_handle(h).and_then(|id| complex_id_in(w, id)) {
+            if let Some(u) = w.units_mut().get_mut(cid) {
+                f(u);
+            }
         }
     });
 }
@@ -166,21 +180,27 @@ pub unsafe fn world(
             match a[0] {
                 // `SetResourceAmount(value)` / `SetFlightTime(value)` / unit variables
                 EE_SCENARIO_CU_RESOURCE_AMOUNT | EE_SCENARIO_CU_RESOURCE_TYPE | EE_SCENARIO_CU_FLIGHT_TIME => {
-                    crate::world::game_hooks::with_world_mut(|w| match a[0] {
-                        EE_SCENARIO_CU_RESOURCE_AMOUNT => {
-                            if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-                                unit.unit.mResourceAmount = a[1] as i32;
+                    write_world(|w| {
+                        let Some(uid) = w.units().id_of_handle(u) else {
+                            return;
+                        };
+                        match a[0] {
+                            EE_SCENARIO_CU_RESOURCE_AMOUNT => {
+                                if let Some(unit) = w.units_mut().get_mut(uid) {
+                                    unit.unit.mResourceAmount = a[1] as i32;
+                                }
                             }
-                        }
-                        EE_SCENARIO_CU_RESOURCE_TYPE => {
-                            if let Some(unit) = w.units_mut().get_by_handle_mut(u) {
-                                unit.unit.mResourceType = a[1] as u32;
+                            EE_SCENARIO_CU_RESOURCE_TYPE => {
+                                if let Some(unit) = w.units_mut().get_mut(uid) {
+                                    unit.unit.mResourceType = a[1] as u32;
+                                }
                             }
-                        }
-                        _ => {
-                            let c = complex_in(w, u);
-                            if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
-                                unit.complex.mFlightTime = a[1] as i32;
+                            _ => {
+                                if let Some(cid) = complex_id_in(w, uid) {
+                                    if let Some(unit) = w.units_mut().get_mut(cid) {
+                                        unit.complex.mFlightTime = a[1] as i32;
+                                    }
+                                }
                             }
                         }
                     });
@@ -599,17 +619,19 @@ pub unsafe fn world(
             EE_SCENARIO_WX_REFUEL | EE_SCENARIO_WC_REFUEL | EE_SCENARIO_WC_SET_POWER => {
                 let base = if op == EE_SCENARIO_WX_REFUEL { unit(a[0]) } else { a[0] as u64 };
                 let is_wx = op == EE_SCENARIO_WX_REFUEL;
-                crate::world::game_hooks::with_world_mut(|w| {
+                write_world(|w| {
                     let u = if is_wx { complex_in(w, base) } else { base };
-                    let c = complex_in(w, u);
+                    let Some(cid) = w.units().id_of_handle(u).and_then(|id| complex_id_in(w, id)) else {
+                        return;
+                    };
                     if op == EE_SCENARIO_WC_SET_POWER {
                         let power = (*crate::units::rec::stats(u)).mPower;
-                        if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
+                        if let Some(unit) = w.units_mut().get_mut(cid) {
                             unit.complex.mPower = power;
                         }
                     } else {
                         let ft = (*crate::units::rec::stats(u)).mFlightTime;
-                        if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
+                        if let Some(unit) = w.units_mut().get_mut(cid) {
                             unit.complex.mFlightTime = ft;
                         }
                     }
@@ -619,11 +641,13 @@ pub unsafe fn world(
             EE_SCENARIO_WX_REARM | EE_SCENARIO_WC_REARM => {
                 let base = if op == EE_SCENARIO_WX_REARM { unit(a[0]) } else { a[0] as u64 };
                 let is_wx = op == EE_SCENARIO_WX_REARM;
-                crate::world::game_hooks::with_world_mut(|w| {
+                write_world(|w| {
                     let u = if is_wx { complex_in(w, base) } else { base };
-                    let c = complex_in(w, u);
+                    let Some(cid) = w.units().id_of_handle(u).and_then(|id| complex_id_in(w, id)) else {
+                        return;
+                    };
                     let ammo = (*crate::units::rec::class(u)).mAmmunition as u32;
-                    if let Some(unit) = w.units_mut().get_by_handle_mut(c) {
+                    if let Some(unit) = w.units_mut().get_mut(cid) {
                         unit.complex.mAmmunition = ammo;
                     }
                 });
@@ -1068,7 +1092,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WORLD_CAN_HEAL => {
                 let (u0, u1) = (unit(a[0]), unit(a[1]));
-                let (c, target) = crate::world::game_hooks::with_world(|w| (complex_in(w, u0), complex_in(w, u1)));
+                let (c, target) = read_world(|w| (complex_in(w, u0), complex_in(w, u1)));
                 (crate::units::uu_fill::game::ee_units_lf_can_heal(c, target) != 0) as i64
             }
             // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)

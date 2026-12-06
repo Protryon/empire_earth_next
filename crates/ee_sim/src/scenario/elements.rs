@@ -64,10 +64,9 @@ impl EESMCondition {
     /// # Safety
     /// `p` was made by [`EESMCondition::boxed`] and is not used again.
     unsafe fn delete(p: *mut EESMCondition) {
-        // SAFETY: the caller's contract
-        let mut b = unsafe { Box::from_raw(p) };
-        // SAFETY: the record's own strings, freed once
+        // SAFETY: the caller's contract; the record's own strings are freed once
         unsafe {
+            let mut b = Box::from_raw(p);
             b.mName.free();
             b.mText.free();
             b.mChatText.free();
@@ -130,13 +129,13 @@ impl EESMArea {
     /// # Safety
     /// As [`EESMCondition::delete`].
     unsafe fn delete(p: *mut EESMArea) {
-        // SAFETY: the caller's contract
-        let mut b = unsafe { Box::from_raw(p) };
-        // SAFETY: the record's own strings, freed once
-        unsafe {
+        // SAFETY: the caller's contract; the record's own strings are freed once
+        let mut b = unsafe {
+            let mut b = Box::from_raw(p);
             b.mName.free();
             b.mText.free();
-        }
+            b
+        };
         b.mTiles.free();
     }
 }
@@ -249,15 +248,15 @@ impl EESMEffect {
     /// # Safety
     /// As [`EESMCondition::delete`].
     unsafe fn delete(p: *mut EESMEffect) {
-        // SAFETY: the caller's contract
-        let mut b = unsafe { Box::from_raw(p) };
-        // SAFETY: the record's own strings, freed once
-        unsafe {
+        // SAFETY: the caller's contract; the record's own strings are freed once
+        let mut b = unsafe {
+            let mut b = Box::from_raw(p);
             for s in b.texts() {
                 s.free();
             }
             b.mS3C.free();
-        }
+            b
+        };
         b.mObjects.free();
     }
 }
@@ -283,14 +282,11 @@ pub unsafe fn ee_scenario_effect_free(e: *mut EESMEffect) {
 /// # Safety
 /// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
 pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const u32, count: usize) {
-    let ids = if count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(ids, count) }
-    };
     // SAFETY: the caller's contract
-    unsafe { (*list).assign(ids) };
+    unsafe {
+        let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
+        (*list).assign(ids);
+    }
 }
 
 /// `list.push_back(id)`.
@@ -376,13 +372,13 @@ impl EESMTrigger {
     unsafe fn delete(p: *mut EESMTrigger) {
         // every entry freed, the last first (the destructor's)
         crate::scenario::trigger_members::destroy(&mut crate::scenario::trigger_members::game, p as usize as i64);
-        // SAFETY: the caller's contract
-        let mut b = unsafe { Box::from_raw(p) };
-        // SAFETY: the record's own strings, freed once
-        unsafe {
+        // SAFETY: the caller's contract; the record's own strings are freed once
+        let mut b = unsafe {
+            let mut b = Box::from_raw(p);
             b.mName.free();
             b.mText.free();
-        }
+            b
+        };
         b.mConditions.free();
         b.mEffects.free();
     }
@@ -421,10 +417,12 @@ impl EESMObject {
     /// # Safety
     /// As [`EESMCondition::delete`].
     unsafe fn delete(p: *mut EESMObject) {
-        // SAFETY: the caller's contract
-        let mut b = unsafe { Box::from_raw(p) };
-        // SAFETY: the record's own string, freed once
-        unsafe { b.mName.free() };
+        // SAFETY: the caller's contract; the record's own string is freed once
+        let mut b = unsafe {
+            let mut b = Box::from_raw(p);
+            b.mName.free();
+            b
+        };
         b.mUnits.free();
     }
 }
@@ -560,9 +558,10 @@ impl EeScenarioMessages {
 /// `m` is the manager's live array.
 pub unsafe fn ee_scenario_messages_free(m: *mut EeScenarioMessages) {
     // SAFETY: the caller's contract
-    unsafe { (*m).resize(0) };
-    // SAFETY: as above
-    unsafe { (*m).with(|v| *v = Vec::new()) };
+    unsafe {
+        (*m).resize(0);
+        (*m).with(|v| *v = Vec::new());
+    }
 }
 
 /// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS

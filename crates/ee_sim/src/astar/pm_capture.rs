@@ -11,7 +11,6 @@
 //! searches open theirs through `capture_open` / `capture_close`; only the outermost records.
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 
 use crate::app::capture_record::Record;
 use crate::astar::path_splice::EePathPoint;
@@ -89,7 +88,7 @@ fn request_record(host: &mut dyn PathHost, request: u64) -> RequestRecord {
     let mut r = RequestRecord::default();
     let mut io = EePathIo::default();
     io.h[0] = request;
-    io.h[1] = &mut r as *mut RequestRecord as u64;
+    io.h[1] = core::ptr::from_mut(&mut r) as usize as u64;
     host.call(EE_PATH_REQUEST_SAVE, &mut io);
     r
 }
@@ -105,12 +104,20 @@ fn entries(m: &PathManager, host: &mut dyn PathHost) -> Vec<Entry> {
         w[4] = q.passes;
         w[5] = if q.request != 0 { request_record(host, q.request).r.id } else { -1 };
         if q.queue == 0 && q.machine != 0 {
-            let i = crate::astar::path_search::path_search_info(q.machine as *const c_void, false);
+            let i = crate::astar::path_search::path_search_info(
+                core::ptr::with_exposed_provenance(q.machine as usize),
+                false,
+            );
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         } else if q.queue == 1 && q.machine != 0 {
             let mut i = crate::astar::graph_search::EeAStarGraphSearchInfo::default();
             // SAFETY: a queued graph search's machine
-            unsafe { crate::astar::graph_search::ee_astar_graph_search_info(q.machine as *const c_void, &mut i) };
+            unsafe {
+                crate::astar::graph_search::ee_astar_graph_search_info(
+                    core::ptr::with_exposed_provenance(q.machine as usize),
+                    &mut i,
+                )
+            };
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         }
         out.push(Entry { words: w, request: q.request });
@@ -139,7 +146,7 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
     let mut points: Vec<EePathPoint> = Vec::new();
     let mut io = EePathIo::default();
     io.h[0] = unit;
-    io.h[1] = &mut points as *mut Vec<EePathPoint> as u64;
+    io.h[1] = core::ptr::from_mut(&mut points) as usize as u64;
     host.call(EE_PATH_UNIT_WAYPOINT_POINTS, &mut io);
     rec.u32(points.len() as u32);
     for p in &points {
@@ -304,7 +311,7 @@ pub(crate) fn open_call(m: &PathManager, host: &mut dyn PathHost, c: &PathCall) 
             tile(&mut rec, from);
             tile(&mut rec, to);
             // SAFETY: the call's flags (an `EECPASGFlags*`)
-            let f = unsafe { &*(flags as *const Flags) };
+            let f = unsafe { &*core::ptr::with_exposed_provenance::<Flags>(flags as usize) };
             rec.i32(i64::from(f.player) as i32);
             for b in f.flags {
                 rec.u32(u32::from(b));

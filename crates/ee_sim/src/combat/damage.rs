@@ -112,7 +112,7 @@ pub fn compute_damage<H: WorldHost>(
 ) -> Option<i32> {
     let mut i = EeCombatDamageIn { form: call.form, attack: call.attack, ..Default::default() };
     let mut args = [0; 12];
-    args[0] = &mut i as *mut EeCombatDamageIn as i64;
+    args[0] = core::ptr::from_mut(&mut i) as usize as i64;
     args[1] = i64::from(call.ammo);
     args[2] = i64::from(call.weapon);
     h.op(EE_COMBAT_W_DAMAGE_IN, unit, target, &mut args);
@@ -135,8 +135,8 @@ pub fn compute_damage<H: WorldHost>(
     }
     let mut out: EeCombatDamageOut = damage(&i);
     let mut args = [0; 12];
-    args[0] = &mut i as *mut EeCombatDamageIn as i64;
-    args[1] = &mut out as *mut EeCombatDamageOut as i64;
+    args[0] = core::ptr::from_mut(&mut i) as usize as i64;
+    args[1] = core::ptr::from_mut(&mut out) as usize as i64;
     h.op(EE_COMBAT_W_DAMAGE_CAPTURE, unit, target, &mut args);
     (out.hit != 0).then_some(out.amount)
 }

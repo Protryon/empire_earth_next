@@ -312,8 +312,11 @@ pub mod game {
     fn en(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         use crate::world::view::{WorldRead, WorldView};
         if op == EE_SCENARIO_EN_UNIT_ID {
-            return crate::world::game_hooks::with_world(|w| {
-                w.units().get_by_handle(p as usize as u64).map_or(0, |u| u.rts.mUnitID as i64)
+            return crate::scenario::world_views::read_world(|w| {
+                w.units()
+                    .id_of_handle(p as usize as u64)
+                    .and_then(|id| w.units().get(id))
+                    .map_or(0, |u| u.rts.mUnitID as i64)
             });
         }
         // the physics' tick from the world views

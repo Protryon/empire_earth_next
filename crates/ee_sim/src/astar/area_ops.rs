@@ -265,10 +265,10 @@ mod tests {
         let mut out: Vec<(i32, i32)> = Vec::new();
         extern "C" fn push(ctx: *mut c_void, x: i32, y: i32) {
             // SAFETY: the test's vector
-            unsafe { (*(ctx as *mut Vec<(i32, i32)>)).push((x, y)) };
+            unsafe { (*ctx.cast::<Vec<(i32, i32)>>()).push((x, y)) };
         }
         // SAFETY: as above
-        unsafe { ee_astar_area_get_tiles(&r, 0, &mut out as *mut _ as *mut c_void, push) };
+        unsafe { ee_astar_area_get_tiles(&r, 0, core::ptr::from_mut(&mut out).cast(), push) };
         assert!(out.contains(&(2, 2)) && out.contains(&(0, 0)));
         let mut tiles = tiles;
         assert!(remove_tile_captured(&mut r, &mut tiles, EeHullPoint::new(4, 4)));

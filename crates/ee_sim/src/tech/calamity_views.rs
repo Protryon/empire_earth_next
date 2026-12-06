@@ -68,25 +68,25 @@ pub struct Facts {
     pub terrain: Option<i64>,
 }
 
+/// Reads [`UnitFacts`] for typed [`crate::ids::UnitId`] from `world`'s `Units` arena.
+#[cfg(not(test))]
+pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<UnitFacts> {
+    let units = world.units();
+    let u = units.get(id)?;
+    let complex_h = u.unit.mComplexUnit as usize as u64;
+    let complex = units.id_of_handle(complex_h).and_then(|cid| units.get(cid)).map(|c| ComplexFacts {
+        hit_points: c.unit.mHitPoints as i64,
+        tinted: c.complex.mIsTinted,
+        power: c.complex.mPower as i64,
+    });
+    Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
+}
+
 /// Reads [`UnitFacts`] for unit handle `h` from `world`'s `Units` arena.
 #[cfg(not(test))]
 pub fn read_unit_in(world: &crate::World, h: u64) -> Option<UnitFacts> {
-    if h == 0 {
-        return None;
-    }
-    let units = world.units();
-    let u = units.get_by_handle(h)?;
-    let complex_h = u.unit.mComplexUnit as usize as u64;
-    let complex = if complex_h == 0 {
-        None
-    } else {
-        units.get_by_handle(complex_h).map(|c| ComplexFacts {
-            hit_points: c.unit.mHitPoints as i64,
-            tinted: c.complex.mIsTinted,
-            power: c.complex.mPower as i64,
-        })
-    };
-    Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
+    let id = world.units().id_of_handle(h)?;
+    read_unit_id_in(world, id)
 }
 
 /// The views' answer to `call`, the host asked for the handles through `handle(op)` (its reply's key); None:
@@ -99,7 +99,7 @@ pub fn answer(handle: &mut dyn FnMut(EeCalamityOp) -> u64, call: &EeCalamityCall
     if target || caster {
         let target_h = if target { handle(EeCalamityOp::TargetHandle) } else { 0 };
         let caster_h = if caster { handle(EeCalamityOp::CasterHandle) } else { 0 };
-        crate::world::game_hooks::with_world(|w| {
+        crate::scenario::world_views::read_world(|w| {
             if target {
                 f.target = read_unit_in(w, target_h);
             }
