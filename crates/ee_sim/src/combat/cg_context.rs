@@ -15,6 +15,7 @@ use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::units::uu_tiles::Tile;
+use crate::world::unit::with_units;
 use crate::world::view::{ClassView, StatsView, UnitView, WorldRead};
 use crate::world_field;
 
@@ -42,10 +43,10 @@ unsafe fn context<'a>(ctx: *mut c_void) -> &'a mut QueryContext {
 
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R> {
+    let id = with_units(|units| units.id_of_handle(object))?;
     // SAFETY: the query runs on the simulation thread inside a call that holds the world; `object` is live
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&t, object) }.and_then(|u| f(&u))
+    UnitView::of_id(&t, id).and_then(|u| f(&u))
 }
 
 /// The gate class's `IsSidePart(object's complex unit)`: the last part with one before it, or the one before
@@ -64,10 +65,10 @@ pub(crate) fn side_part(object: u64) -> Option<bool> {
 pub(crate) fn moves_freely(object: u64) -> Option<bool> {
     unit(object, |u| {
         let melee: bool = world_field!(u.class()?.fields(), mIsMelee);
+        let behavior = with_units(|units| units.get_by_handle(object).map(|u| u.complex.mBehavior))?
+            as *const ee_data::tables::EeDataUnitBehaviorFields;
         // SAFETY: a live complex unit's behaviour (its record is its only base)
-        let b = unsafe {
-            &*((*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields)
-        };
+        let b = unsafe { &*behavior };
         Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
     })
 }
@@ -93,21 +94,26 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
         }
         EE_COMBAT_Q_MODEL => Some(u32::from(!unsafe { crate::units::host_fwd::unit_pm_model(object) }.is_null())),
         EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
-        EE_COMBAT_Q_HIGH_TECH_TOOLS => Some(unsafe {
-            let epoch = crate::units::host_fwd::player_epoch((*crate::units::rec::rts(object)).mPlayer as u64);
-            crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
-        }),
-        EE_COMBAT_Q_TAG_COUNT => Some(unsafe {
-            let model = crate::units::host_fwd::unit_model(object);
-            let anim = (*crate::units::rec::complex(object)).mAnimation as usize;
-            let tags = (crate::host::game().ee_units_gobj_tag_points)(model as usize as *const c_void, anim)
-                as *const crate::units::host_fwd::TagList;
-            if tags.is_null() {
-                0
-            } else {
-                (*tags).size as u32
-            }
-        }),
+        EE_COMBAT_Q_HIGH_TECH_TOOLS => {
+            let player = with_units(|units| units.get_by_handle(object).map_or(0, |u| u.rts.mPlayer as usize as u64));
+            Some(unsafe {
+                let epoch = crate::units::host_fwd::player_epoch(player);
+                crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32
+            })
+        }
+        EE_COMBAT_Q_TAG_COUNT => {
+            let anim = with_units(|units| units.get_by_handle(object).map_or(0, |u| u.complex.mAnimation as usize));
+            Some(unsafe {
+                let model = crate::units::host_fwd::unit_model(object);
+                let tags = (crate::host::game().ee_units_gobj_tag_points)(model as usize as *const c_void, anim)
+                    as *const crate::units::host_fwd::TagList;
+                if tags.is_null() {
+                    0
+                } else {
+                    (*tags).size as u32
+                }
+            })
+        }
         EE_COMBAT_Q_TURRET_PARTS => Some(unsafe {
             let model = crate::units::host_fwd::unit_model(object);
             (crate::host::game().ee_units_gobj_vec_len)(model as usize as *const c_void, 0) as u32
@@ -128,8 +134,12 @@ unsafe extern "C" fn act(_ctx: *mut c_void, _code: i32, _object: u64, _arg: i32)
 /// `mPhysicalModel.GetLocation()`'s rows.
 unsafe extern "C" fn location(_ctx: *mut c_void, object: u64, out: *mut [f32; 16]) {
     let m = unit(object, |u| Some(u.transform())).unwrap_or_default();
+    let flat = [
+        m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2], m[2][3],
+        m[3][0], m[3][1], m[3][2], m[3][3],
+    ];
     // SAFETY: the caller's sixteen floats
-    unsafe { *out = std::mem::transmute::<[[f32; 4]; 4], [f32; 16]>(m) };
+    unsafe { *out = flat };
 }
 
 /// `EERuleFloat(n)` (ee/EERulesWorld.h): a constant, or the world table's value it names.
@@ -176,7 +186,7 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 c.fields.mAttackedGoal = goal.cast();
                 0
             }
-            EE_COMBAT_W_NEAR_LIST => &mut c.near as *mut Vec<u64> as usize as u64,
+            EE_COMBAT_W_NEAR_LIST => std::ptr::from_mut(&mut c.near) as usize as u64,
             EE_COMBAT_W_NEAR_UNIT => c.near[a[0] as usize],
             EE_COMBAT_W_HELP_CLONE => {
                 let goal = c.fields.mAttackedGoal as *const crate::units::goal_obj::EeUnitsGoalBase;
@@ -265,12 +275,14 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             }
             // units round 22 (were the C++ host's)
             EE_COMBAT_W_CAN_ATTACK_CLASS => {
-                let class = (*crate::units::rec::unit(other)).mUnitClass as usize as u64;
+                let class =
+                    with_units(|units| units.get_by_handle(other).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 u64::from(crate::units::ag_host::can_attack_class(object, class))
             }
             EE_COMBAT_W_DI_ATTACK_FACTOR => {
                 let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as u32;
-                let class = (*crate::units::rec::unit(other)).mUnitClass as usize as u64;
+                let class =
+                    with_units(|units| units.get_by_handle(other).map_or(0, |u| u.unit.mUnitClass as usize as u64));
                 let factor = crate::combat::captured::ee_combat_attack_factor_of(
                     a[0] as i32,
                     class,
@@ -291,7 +303,9 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             EE_COMBAT_W_HC_UPGRADE => {
                 let unit_type =
                     (*crate::units::host_fwd::at::<crate::world::UnitClass>(a[0] as u64, 0)).fields.mUnitType as usize;
-                crate::units::player_upgrades::at((*crate::units::rec::rts(object)).mPlayer as u64, unit_type)
+                let player =
+                    with_units(|units| units.get_by_handle(object).map_or(0, |u| u.rts.mPlayer as usize as u64));
+                crate::units::player_upgrades::at(player, unit_type)
             }
             EE_COMBAT_W_DM_HAS_MODEL => {
                 let model = crate::units::host_fwd::unit_model(object);
@@ -351,15 +365,14 @@ unsafe fn start_action(c: &QueryContext) -> i32 {
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).
 pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMut(&EeCombatWorldHost)) {
-    let null = std::ptr::null_mut();
     let mut c = QueryContext {
         fields: EeUnitsQueryFields {
             mUnit: unit as usize as *mut _,
             mGoal: goal as usize as *mut _,
             mClass: class as usize as *mut _,
-            mAttackedGoal: null as *mut _,
-            mHelpGoal: null as *mut _,
-            mEffect: null as *mut _,
+            mAttackedGoal: std::ptr::null_mut(),
+            mHelpGoal: std::ptr::null_mut(),
+            mEffect: std::ptr::null_mut(),
             mTile: [0; 2],
             mPoint: Default::default(),
         },
@@ -367,7 +380,7 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         footprint: Vec::new(),
     };
     let query = EeCombatQueryHost {
-        ctx: (&mut c as *mut QueryContext).cast(),
+        ctx: std::ptr::from_mut(&mut c).cast(),
         read,
         handle,
         act,

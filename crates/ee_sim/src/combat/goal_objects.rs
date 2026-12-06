@@ -126,10 +126,10 @@ fn view_read(code: i32, unit: u64) -> Option<i64> {
     ) {
         return None;
     }
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
     // SAFETY: a goal's operation runs inside the C++ call that holds the world; its units are live
     let t = unsafe { crate::world::WorldRead::begin() };
-    // SAFETY: as above
-    let u = unsafe { crate::world::UnitView::of(&t, unit) }?;
+    let u = crate::world::UnitView::of_id(&t, id)?;
     Some(match code {
         EE_COMBAT_G_ON_TILE => i64::from(u.has_tile_node()),
         EE_COMBAT_G_COMPLEX => u.complex_unit_handle() as i64,
@@ -206,8 +206,8 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         let p = unsafe { PlayerView::of(&t, unit) }?;
         return Some(if a[0] == 1 { p.enemy(a[1] as usize) as i64 } else { i64::from(p.id()) });
     }
-    // SAFETY: as above
-    let u = unsafe { UnitView::of(&t, unit) }?;
+    let id = crate::world::unit::with_units(|units| units.id_of_handle(unit))?;
+    let u = UnitView::of_id(&t, id)?;
     match code {
         EE_COMBAT_G_UNIT_LOCATION => {
             let l = u.location();
@@ -224,15 +224,11 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             a[3] = y;
             Some(0)
         }
-        EE_COMBAT_G_NUM_ATTACKERS => {
-            // the record is the C++ object's: the store is its member store
-            let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-            // SAFETY: a live complex unit's record, no other reference held
-            unsafe {
-                (*cx).mNumAttackers = ((*cx).mNumAttackers as i64).wrapping_add(a[0]) as _;
-                Some((*cx).mNumAttackers as i64)
-            }
-        }
+        EE_COMBAT_G_NUM_ATTACKERS => crate::world::unit::with_units(|units| {
+            let cx = &mut units.get_by_handle_mut(unit)?.complex;
+            cx.mNumAttackers = (cx.mNumAttackers as i64).wrapping_add(a[0]) as _;
+            Some(cx.mNumAttackers as i64)
+        }),
         EE_COMBAT_G_ATTACKER_FLAGS => {
             // the player's IsHuman() (a virtual: the unit utilities' host), the class's projectile flag, IsPriest()
             let player = u.player().map_or(0, |p| p.handle());
@@ -298,8 +294,8 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     }
     // SAFETY: the goal host's call runs inside the C++ caller's hold of the world; its handles are live units
     let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above (0: none)
-    let view = |h: u64| unsafe { UnitView::of(&t, h) };
+    let view =
+        |h: u64| crate::world::unit::with_units(|units| units.id_of_handle(h)).and_then(|id| UnitView::of_id(&t, id));
     let id = |h: u64| view(h).map_or(0, |u| u.id());
     let fold = |which: u32, words: &[u32]| {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -355,13 +351,9 @@ impl TableHost<'_> {
     fn group_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         match code {
             EE_COMBAT_G_TELL_GROUP => {
-                let grouped = {
-                    // SAFETY: a goal's operation runs inside the C++ call that holds the world; its units are live
-                    let t = unsafe { crate::world::WorldRead::begin() };
-                    // SAFETY: as above
-                    let u = unsafe { crate::world::UnitView::of(&t, unit) }?;
-                    u.active_group_handle() != 0
-                };
+                let grouped = crate::world::unit::with_units(|units| {
+                    units.get_by_handle(unit).map(|u| !u.complex.mActiveGroup.is_null())
+                })?;
                 if !grouped {
                     return Some(0);
                 }

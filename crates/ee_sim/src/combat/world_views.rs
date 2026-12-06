@@ -19,9 +19,14 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
+use crate::world::unit::with_units;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::types::Ge3DPoint;
+
+fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
+    let id = with_units(|units| units.id_of_handle(handle))?;
+    UnitView::of_id(t, id)
+}
 
 /// The class's effects (`GetEffects()` indexes)
 const CLASS_EFFECT_MUZZLE_FLASH: usize = 6;
@@ -81,19 +86,17 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
     let r = crate::astar::world_view::cm();
     Some(match code {
         EE_COMBAT_W_CAN_GET_TO_UNIT => {
-            // SAFETY: the operation's live units
-            let (x, y) = unsafe { UnitView::of(t, other) }?.tile_xy();
-            // SAFETY: as above
-            u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x as i32, y as i32) })
+            let (x, y) = with_units(|units| units.get_by_handle(other).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
+            // SAFETY: the operation's live unit
+            u64::from(unsafe { crate::astar::cm_unit::can_get_to_unit(object, x, y) })
         }
         EE_COMBAT_W_CONTINENT_AT => {
-            // SAFETY: as above
-            let (x, y) = unsafe { UnitView::of(t, object) }?.tile_xy();
+            let (x, y) = with_units(|units| units.get_by_handle(object).map(|u| (u.rts.mTileX, u.rts.mTileY)))?;
             let r = r?;
             if (x as u32) >= r.width || (y as u32) >= r.height {
                 return Some(0);
             }
-            match r.continent_id_at(x as i32, y as i32) {
+            match r.continent_id_at(x, y) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
             }
@@ -167,11 +170,9 @@ unsafe fn area_capture(t: &WorldRead, object: u64, other: u64, a: &EeCombatWorld
     // SAFETY: the caller's contract
     let victims: Vec<UnitView<'_>> = unsafe { std::slice::from_raw_parts(a[0] as usize as *const u64, a[1] as usize) }
         .iter()
-        // SAFETY: as above
-        .map(|&h| unsafe { UnitView::of(t, h) }.expect("a live victim"))
+        .map(|&h| unit_view(t, h).expect("a live victim"))
         .collect();
-    // SAFETY: as above
-    let (unit, target) = unsafe { (UnitView::of(t, object).expect("a live attacker"), UnitView::of(t, other)) };
+    let (unit, target) = (unit_view(t, object).expect("a live attacker"), unit_view(t, other));
     let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBAD"));
     r.i32(unit.id() as i32);
     r.i32(a[2] as i32);
@@ -233,10 +234,6 @@ fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
     result
 }
 
-fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
-    u.complex().ptr() as *mut EeUnitsComplexUnitFields
-}
-
 /// `code` on `object` and `other` (their handles as the C++ host takes them; `class` the host's `mClass`); None for
 /// an operation the C++ host does (or one whose object is missing: the C++ statement's own outcome).
 ///
@@ -256,10 +253,7 @@ pub unsafe fn world_op(
     if !answers(code) {
         return None;
     }
-    let unit = |h: u64| {
-        // SAFETY: the caller's contract
-        unsafe { UnitView::of(t, h) }
-    };
+    let unit = |h: u64| unit_view(t, h);
     // SAFETY: as above
     let host_class = || unsafe { ClassView::of(t, class) };
     let unit_effect = |unit: u64, graphic_effect: u64| {
@@ -289,29 +283,35 @@ pub unsafe fn world_op(
         EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class()?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)),
         EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SHOT)),
         EE_COMBAT_W_EXPERIENCE => {
-            let c = complex_mut(&unit(object)?);
-            // SAFETY: the live unit's record; no other reference to it is held across the store
-            unsafe { (*c).mExperience = (*c).mExperience.wrapping_add(1) };
+            with_units(|units| {
+                let u = units.get_by_handle_mut(object)?;
+                u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
+                Some(())
+            })?;
         }
         EE_COMBAT_W_SET_RESOURCE => {
-            let f = unit(object)?.fields().ptr() as *mut EeUnitsUnitFields;
-            // SAFETY: as above (the EEUnit's record)
-            unsafe { (*f).mResourceAmount = a[0] as i32 };
+            with_units(|units| {
+                units.get_by_handle_mut(object)?.unit.mResourceAmount = a[0] as i32;
+                Some(())
+            })?;
         }
         EE_COMBAT_W_SPECIAL_OFF => {
-            let c = complex_mut(&unit(object)?);
-            // SAFETY: as above
-            unsafe { (*c).mIsSpecialAttack = false };
+            with_units(|units| {
+                units.get_by_handle_mut(object)?.complex.mIsSpecialAttack = false;
+                Some(())
+            })?;
         }
         EE_COMBAT_W_SET_AMMUNITION => {
-            let c = complex_mut(&unit(object)?);
-            // SAFETY: as above (`SetAmmunition`'s store)
-            unsafe { (*c).mAmmunition = a[0] as u32 };
+            with_units(|units| {
+                units.get_by_handle_mut(object)?.complex.mAmmunition = a[0] as u32;
+                Some(())
+            })?;
         }
         EE_COMBAT_W_SET_FLIGHT_TIME => {
-            let c = complex_mut(&unit(object)?);
-            // SAFETY: as above (`SetFlightTime`'s store)
-            unsafe { (*c).mFlightTime = a[0] as i32 };
+            with_units(|units| {
+                units.get_by_handle_mut(object)?.complex.mFlightTime = a[0] as i32;
+                Some(())
+            })?;
         }
         EE_COMBAT_W_TILE_UNITS => {
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
