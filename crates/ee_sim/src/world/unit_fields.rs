@@ -80,7 +80,6 @@ impl Default for EeUnitsRtsUnitFields {
 
 // SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
 unsafe impl Send for EeUnitsRtsUnitFields {}
-unsafe impl Sync for EeUnitsRtsUnitFields {}
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats pointers (units round 10).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -407,6 +406,27 @@ pub struct EeUnitsIgnoredArray {
     pub mCapacity: usize,
 }
 
+macro_rules! default_raw_array {
+    ($($t:ty),+ $(,)?) => {
+        $(
+            impl Default for $t {
+                fn default() -> Self {
+                    Self { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 }
+                }
+            }
+        )+
+    };
+}
+
+default_raw_array!(
+    EeUnitsComplexUnitArray,
+    EeUnitsProductionArray,
+    EeUnitsLongArray,
+    EeUnitsTileArray,
+    EeUnitsUnitArray,
+    EeUnitsIgnoredArray,
+);
+
 /// A `bool` member's byte, read without making a Rust `bool` of it (any non-zero byte is true, as C++ tests it).
 ///
 /// # Safety
@@ -431,18 +451,160 @@ impl Default for EeUnitsUnitFields {
 
 // SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
 unsafe impl Send for EeUnitsUnitFields {}
-unsafe impl Sync for EeUnitsUnitFields {}
 
 impl Default for EeUnitsComplexUnitFields {
     fn default() -> Self {
-        // SAFETY: every field is a number, a bool or a raw pointer: all zero is each one's default
-        unsafe { std::mem::zeroed() }
+        Self {
+            mHeight: 0.0,
+            mInitialContactHeading: 0.0,
+            mOpacity: 0.0,
+            mF21C: 0.0,
+            mF220: 0.0,
+            mLaunchYaw: 0.0,
+            mOpenFraction: 0.0,
+            mHealSearchTimer: 0.0,
+            mPushVelocityX: 0.0,
+            mPushVelocityY: 0.0,
+            mVelocity: 0.0,
+            mAnimationFraction: 0.0,
+            mGrowth: 0.0,
+            mCollisionRadius: 0.0,
+            mCollisionResolutionCount: 0.0,
+            mF24C: 0.0,
+            mSight: 0.0,
+            mCalamityFlags: 0,
+            mNextTriggerTime: 0,
+            mCurrentResearch: 0,
+            mAnimation: 0,
+            mCurrentPhysicsAction: 0,
+            mCurrentPhysicsOrder: 0,
+            mFacing: 0,
+            mGateDirection: 0,
+            mNumBuilders: 0,
+            mCrewHitPoints: 0,
+            mProductionTime: 0,
+            mTrailEffectTimer: 0,
+            mGarrisonCount: 0,
+            mGarrisonPopulation: 0,
+            mFlightTime: 0,
+            mRegenerationTimer: 0,
+            mExitingUnitID: 0,
+            mFormationSlot: 0,
+            mLastHitPoints: 0,
+            mReloadTimer: 0,
+            mCargoRoom: 0,
+            mRottingAwayTime: 0,
+            mTargetSearchTimer: 0,
+            mNumAreaEffects: 0,
+            mWakeTimer: 0,
+            mWorkTimer: 0,
+            mPositiveMorale: 0,
+            mNegativeMorale: 0,
+            mPowerRegenTimer: 0,
+            mPower: 0,
+            mNumPathRequests: 0,
+            mIsCollidable: 0,
+            mFormationRank: 0,
+            mWaterState: 0,
+            mAmmunition: 0,
+            mWeaponTagPoint: 0,
+            mNumOrbitals: 0,
+            mNumWheels: 0,
+            mNumTurretAngles: 0,
+            mU2FC: 0,
+            mAnimationTime: 0,
+            mConversionStartTime: 0,
+            mTimesUpdated: 0,
+            mNextFrame: 0,
+            mGrazeTime: 0,
+            mGrowTime: 0,
+            mNumAttackers: 0,
+            mCloaked: 0,
+            mPushImmuneUntil: 0,
+            mCamouflageTimer: 0,
+            mU32C: 0,
+            mAIState: 0,
+            mL334: 0,
+            mL338: 0,
+            mCollisionState: 0,
+            mExperience: 0,
+            mIsDeletable: false,
+            mIsCommandable: false,
+            mIsClearanceGranted: false,
+            mIsAnimationPaused: false,
+            mIsPaidFor: false,
+            mIsCloakable: false,
+            mIsCloaked: false,
+            mIsDisabled: false,
+            mIsLocked: false,
+            mIsTinted: false,
+            mIsPathDone: false,
+            mHasArrived: false,
+            mIsBuilt: false,
+            mIsDetachedFromAI: false,
+            mIsFiringHigh: false,
+            mB34F: false,
+            mIsRegrowing: false,
+            mIsFoundation: false,
+            mCanBeHidden: false,
+            mIsCitizen: false,
+            mIsPacked: false,
+            mIsSpecialAttack: false,
+            mU356: 0,
+            mDisabledReason: 0,
+            mPlanetID: 0,
+            mU35E: 0,
+            mRoll: 0.0,
+            mHasShiftQueuedBuild: false,
+            mOrbitals: std::ptr::null_mut(),
+            mWheels: std::ptr::null_mut(),
+            mLauncherClass: std::ptr::null_mut(),
+            mActiveGroup: std::ptr::null_mut(),
+            mPreviousPart: std::ptr::null_mut(),
+            mNextPart: std::ptr::null_mut(),
+            mHomeBase: std::ptr::null_mut(),
+            mContainer: std::ptr::null_mut(),
+            mLastAttacker: std::ptr::null_mut(),
+            mOwner: std::ptr::null_mut(),
+            mHolder: std::ptr::null_mut(),
+            mCommand: std::ptr::null_mut(),
+            mActiveGoal: std::ptr::null_mut(),
+            mGoalState: std::ptr::null_mut(),
+            mLastResource: std::ptr::null_mut(),
+            mGatheredResource: std::ptr::null_mut(),
+            mMine: std::ptr::null_mut(),
+            mHerd: std::ptr::null_mut(),
+            mTurretAngles: std::ptr::null_mut(),
+            mBehavior: std::ptr::null_mut(),
+            mBlockingUnit: std::ptr::null_mut(),
+            mSound: std::ptr::null_mut(),
+            mCollisionTile: EeUnitsTilePoint::default(),
+            mConversionEffect: EeUnitsEffectHandle::default(),
+            mHealEffect: EeUnitsEffectHandle::default(),
+            mFireEffect: EeUnitsEffectHandle::default(),
+            mU0DC: U2DPointFloat::default(),
+            mProjectileStart: Ge3DPoint::default(),
+            mInitialContactLocation: Ge3DPoint::default(),
+            mLastMapPosition: Ge3DPoint::default(),
+            mAngularVelocity: GeOrientation::default(),
+            mOrientation: GeOrientation::default(),
+            mColor: GeColor::default(),
+            mPatrolGroup: std::ptr::null_mut(),
+            mCargo: EeUnitsComplexUnitArray::default(),
+            mBuildQueue: EeUnitsProductionArray::default(),
+            mHeldUnits: EeUnitsComplexUnitArray::default(),
+            mUnitVariables: EeUnitsLongArray::default(),
+            mBoundedPathTiles: EeUnitsTileArray::default(),
+            mCitizenBuildQueue: EeUnitsUnitArray::default(),
+            mIgnoredTargets: EeUnitsIgnoredArray::default(),
+            mAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
+            mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
+        }
     }
 }
 
 // SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
 unsafe impl Send for EeUnitsComplexUnitFields {}
-unsafe impl Sync for EeUnitsComplexUnitFields {}
 
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows

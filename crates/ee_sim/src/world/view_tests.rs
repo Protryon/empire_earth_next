@@ -53,6 +53,26 @@ pub(crate) fn addr<T>(v: &T) -> usize {
     v as *const T as usize
 }
 
+fn read_token() -> WorldRead {
+    // SAFETY: tests construct live owned fixtures on the current thread
+    unsafe { WorldRead::begin() }
+}
+
+fn unit_view<'t>(t: &'t WorldRead, u: &Unit) -> UnitView<'t> {
+    // SAFETY: `u` is a live boxed test unit
+    unsafe { UnitView::of(t, addr(u) as u64) }.unwrap()
+}
+
+fn world_view<'t>(t: &'t WorldRead, w: &FakeWorld) -> WorldView<'t> {
+    // SAFETY: `w` is a live boxed fake world
+    unsafe { WorldView::of(t, addr(w) as u64) }.unwrap()
+}
+
+fn player_view<'t>(t: &'t WorldRead, p: &FakePlayer) -> PlayerView<'t> {
+    // SAFETY: `p` is a live boxed fake player
+    unsafe { PlayerView::of(t, addr(p) as u64) }.unwrap()
+}
+
 /// A small world: player 1 with an EEUnit (a tree) and a complex unit carrying cargo, a 2 x 2 map with one tile
 /// missing; all boxed so the addresses stay.
 pub(crate) struct Fixture {
@@ -219,10 +239,8 @@ pub(crate) fn fixture() -> Fixture {
 #[test]
 fn tokens_are_counted_per_thread_in_debug_builds() {
     let before = read_depth();
-    // SAFETY: nothing is read
-    let a = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let b = unsafe { WorldRead::begin() };
+    let a = read_token();
+    let b = read_token();
     super::ee_world_read_begin();
     if cfg!(debug_assertions) {
         assert_eq!(read_depth(), before + 3);
@@ -236,10 +254,8 @@ fn tokens_are_counted_per_thread_in_debug_builds() {
 #[test]
 fn a_unit_view_reads_its_records_and_pointer_members() {
     let f = fixture();
-    // SAFETY: the fixture lives
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: a live unit
-    let s = unsafe { UnitView::of(&t, addr(&*f.soldier) as u64) }.unwrap();
+    let t = read_token();
+    let s = unit_view(&t, &f.soldier);
     assert!(s.is_unit() && s.is_complex());
     assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
     assert!(s.is_built(), "the byte 2 is true");
@@ -265,8 +281,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     let flags: u32 = s.complex().get().mFacing;
     assert_eq!(flags, 3);
     // an EEUnit: no class, its plain members
-    // SAFETY: as above
-    let tree = unsafe { UnitView::of(&t, addr(&*f.tree) as u64) }.unwrap();
+    let tree = unit_view(&t, &f.tree);
     assert!(tree.is_unit() && !tree.is_complex());
     assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags()), (300, 2, 0x10));
     assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
@@ -285,8 +300,7 @@ fn debug_builds_refuse_an_object_of_no_unit_kind() {
     let mut u = Box::new(Unit::new(true));
     u.rts.mObjectKind.mValue = 7;
     let (id, _) = w.units_mut().insert(u, true);
-    // SAFETY: a readable object
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     let _ = UnitView::of_id_in(&t, &w, id);
 }
 
@@ -298,8 +312,7 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
     let mut u = Box::new(Unit::new(false));
     u.rts.mObjectKind.mValue = 1;
     let (id, _) = w.units_mut().insert(u, true);
-    // SAFETY: the world lives
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     let tree = UnitView::of_id_in(&t, &w, id).unwrap();
     let _ = tree.height();
 }
@@ -308,10 +321,8 @@ fn debug_builds_refuse_a_complex_member_of_an_eeunit() {
 fn players_world_map_and_tiles() {
     let _guard = with_test_world_offsets(fake_world_offsets(0));
     let f = fixture();
-    // SAFETY: the fixture lives
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let w = unsafe { WorldView::of(&t, addr(&*f.world) as u64) }.unwrap();
+    let t = read_token();
+    let w = world_view(&t, &f.world);
     assert_eq!((w.num_players(), w.current_player_index()), (2, 1));
     assert!(w.player(0).is_none() && w.player(17).is_none());
     assert_eq!((w.game_speed(), w.population_limit(), w.wonders_to_win()), (1.5, 800, 1));
@@ -335,8 +346,7 @@ fn players_world_map_and_tiles() {
     assert_eq!((p.viewed_unit_handle(), p.selected_viewed_unit_handle()), (0x55, 0x66));
     let ids: Vec<u32> = p.units().map(|u| u.id()).collect();
     assert_eq!(ids, [0x0100_0001, 0x0100_0002]);
-    // SAFETY: the fixture's
-    assert_eq!(unsafe { PlayerView::of(&t, addr(&*f.player) as u64) }.map(|p| p.id()), Some(1));
+    assert_eq!(player_view(&t, &f.player).id(), 1);
     let m = w.map().unwrap();
     assert_eq!((m.size(), m.player_count(), m.visibility_words()), (2, 3, 2));
     assert!(m.tile(1, 0).is_none() && m.tile(2, 0).is_none() && m.tile(-1, 0).is_none() && m.tile(0, 2).is_none());
@@ -369,10 +379,8 @@ fn the_check_digests_the_cpp_list_in_its_order() {
     let _guard = with_test_world_offsets(fake_world_offsets(0));
     // an empty world: the counts, the 17 empty slots, no map
     let w0 = Box::<FakeWorld>::default();
-    // SAFETY: a live fake world
-    let t = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let d = digest(&unsafe { WorldView::of(&t, addr(&*w0) as u64) }.unwrap());
+    let t = read_token();
+    let d = digest(&world_view(&t, &w0));
     let mut want = vec![0u32, 0];
     want.extend([0u32; 17]);
     want.push(0);
@@ -380,8 +388,7 @@ fn the_check_digests_the_cpp_list_in_its_order() {
 
     // the fixture, word by word as EEWorldViewCheck.cpp lists them
     let f = fixture();
-    // SAFETY: the fixture lives
-    let d = digest(&unsafe { WorldView::of(&t, addr(&*f.world) as u64) }.unwrap());
+    let d = digest(&world_view(&t, &f.world));
     let b = |v: f32| v.to_bits();
     let mut w: Vec<u32> = vec![2, 1, 0, 1];
     // the player
@@ -418,8 +425,7 @@ fn a_unit_by_id_is_the_stores_object() {
     crate::units::store::with_store(|s| {
         s.insert(crate::units::store::EeUnitRecord { id, object, ..Default::default() })
     });
-    // SAFETY: the fixture lives
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
     assert!(UnitView::by_id(&t, id + 1).is_none());
     crate::units::store::with_store(|s| s.remove(id, object));
@@ -450,8 +456,7 @@ fn unit_view_reads_arena_unit_by_id_saved_id_and_dying_h6() {
         (id, h)
     };
 
-    // SAFETY: `uid` lives in `world`'s units arena for the duration of this test.
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     let v = UnitView::of_id_in(&t, &world, uid).expect("arena unit visible by UnitId");
     assert_eq!(v.unit_id(), Some(uid));
     assert_eq!(v.handle(), handle);
@@ -490,8 +495,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
     let _guard = with_test_world_offsets(fake_world_offsets(addr(&*w) as u64));
     let _classes_guard = crate::world::unit_class::with_test_class_handles(&table);
-    // SAFETY: the fakes live
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     let world = WorldView::global(&t).unwrap();
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
@@ -517,9 +521,8 @@ fn group_and_stats_links() {
     let class = UnitClass::new();
     let mut s = UnitClassUpgrade::new(addr(&*class) as *mut _);
     s.links.mButton = fake(0x7700);
-    // SAFETY: the fakes live
-    let t = unsafe { WorldRead::begin() };
-    let player = unsafe { PlayerView::of(&t, addr(&*p) as u64) }.unwrap();
+    let t = read_token();
+    let player = player_view(&t, &p);
     let group = player.selected_group().unwrap();
     assert_eq!(group.handle(), g as u64);
     assert_eq!(group.len(), 2);

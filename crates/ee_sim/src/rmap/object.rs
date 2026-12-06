@@ -123,49 +123,36 @@ pub enum EeRmapCpp {
 
 pub use EeRmapCpp as O;
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod sys {
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
-    extern "C" {
-        // the platform layer's stdio open (src/Platform: the CRT's text mode, the game's paths)
-    }
-    pub use libc::{fclose, fread};
-}
-
 /// A file's whole text as the C runtime's text mode reads it (`PlatFOpen(path, "r")`: the original script reader's
 /// fgets) -> None when it is missing. `path` is NUL-terminated.
+#[cfg(not(test))]
 fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
     // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
     unsafe {
-        let stream = sys::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()).cast::<libc::FILE>();
+        let stream = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr().cast(), c"r".as_ptr()).cast::<libc::FILE>();
         if stream.is_null() {
             return None;
         }
         let mut text = Vec::new();
         let mut buffer = [0u8; 0x1000];
         loop {
-            let count = sys::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream);
+            let count = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream);
             if count == 0 {
                 break;
             }
             text.extend_from_slice(&buffer[..count]);
         }
-        sys::fclose(stream);
+        libc::fclose(stream);
         Some(text)
     }
 }
 
-/// The tests run no C++: a call is a bug of the test.
+/// The test binary's file read (the test scripts have LF line ends).
 #[cfg(test)]
-mod sys {
-    /// The test binary's open: the file as binary (the test scripts have LF line ends).
-    #[allow(non_snake_case)]
-    pub unsafe fn PlatFOpen(path: *const core::ffi::c_char, _: *const core::ffi::c_char) -> *mut core::ffi::c_void {
-        unsafe { libc::fopen(path, c"rb".as_ptr()).cast() }
-    }
-    pub use libc::{fclose, fread};
+fn read_text(path: &[u8]) -> Option<Vec<u8>> {
+    let bytes = path.strip_suffix(&[0]).unwrap_or(path);
+    std::fs::read(std::str::from_utf8(bytes).ok()?).ok()
 }
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 6], [f32; 4]) {
@@ -420,11 +407,6 @@ impl RandomMap {
         self.player_order = map.player_order;
         self.player_order_index = map.s.player_order_index;
     }
-}
-
-/// The record at `offset` (the world layout's) in the C++ object `object`.
-fn record<T>(object: usize, offset: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(object + offset as usize)
 }
 
 /// The C++ world a try is made in: the context of `ee_rmap_cpp`.
@@ -1051,8 +1033,10 @@ impl RandomMap {
         let l = layout();
         // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
         unsafe {
-            (*record::<crate::records::EeWorldFields>(l.world_address as usize, l.world_fields)).mUsingCarbon =
-                self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
+            (*std::ptr::with_exposed_provenance_mut::<crate::records::EeWorldFields>(
+                (l.world_address + l.world_fields) as usize,
+            ))
+            .mUsingCarbon = self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
         };
         let progress = |value: f32| {
             if let Some(f) = LOAD_PROGRESS.get() {
@@ -1253,11 +1237,9 @@ pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
 /// # Safety
 /// `name` is a C string; `out` is writable.
 pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut u32) -> i32 {
-    // SAFETY: the caller's guarantee
-    match find_generator(&generators(), unsafe { CStr::from_ptr(name) }.to_bytes()) {
+    match find_generator(&generators(), CStr::from_ptr(name).to_bytes()) {
         Some(index) => {
-            // SAFETY: the caller's guarantee
-            unsafe { *out = index as u32 };
+            *out = index as u32;
             0
         }
         None => 3,
@@ -1270,8 +1252,7 @@ pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut u32) -> i32 
 /// `name` is a C string.
 pub unsafe fn ee_rmap_generator_display(name: *const c_char) -> *const c_char {
     let list = generators();
-    // SAFETY: the caller's guarantee
-    match find_generator(&list, unsafe { CStr::from_ptr(name) }.to_bytes()) {
+    match find_generator(&list, CStr::from_ptr(name).to_bytes()) {
         Some(index) => list[index].display.as_ptr().cast(),
         None => name,
     }
@@ -1305,8 +1286,7 @@ pub unsafe fn ee_rmap_create_random_map(
     out: *mut f32,
 ) -> i32 {
     let found = {
-        // SAFETY: the caller's guarantee
-        let generator = unsafe { CStr::from_ptr(generator) }.to_bytes();
+        let generator = CStr::from_ptr(generator).to_bytes();
         let list = generators();
         // `PlatMbsICmp(mName, generator) == 0`
         list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
@@ -1324,8 +1304,7 @@ pub unsafe fn ee_rmap_create_random_map(
         &script,
         seed,
     );
-    // SAFETY: the caller's guarantee
-    unsafe { std::ptr::copy_nonoverlapping(location.as_ptr(), out, 3) };
+    std::ptr::copy_nonoverlapping(location.as_ptr(), out, 3);
     0
 }
 

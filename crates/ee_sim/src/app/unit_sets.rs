@@ -27,6 +27,38 @@ pub struct DbUnitSet {
 
 const _: () = assert!(std::mem::size_of::<DbUnitSet>() == 184);
 
+impl Default for DbUnitSet {
+    fn default() -> Self {
+        Self {
+            mName: [0; 0x68],
+            mID: 0,
+            mFamilies: [0; 8],
+            mUnitTypes: [0; 8],
+            mIncludedSet: 0,
+            mExcludedSet: 0,
+            mShowInEditor: 0,
+        }
+    }
+}
+
+impl DbUnitSet {
+    fn from_le_bytes(bytes: &[u8]) -> Self {
+        let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let mut r = Self::default();
+        r.mName.copy_from_slice(&bytes[0..0x68]);
+        r.mID = i32_at(0x68);
+        for i in 0..8 {
+            r.mFamilies[i] = u32_at(0x6c + i * 4);
+            r.mUnitTypes[i] = i32_at(0x8c + i * 4);
+        }
+        r.mIncludedSet = i32_at(0xac);
+        r.mExcludedSet = i32_at(0xb0);
+        r.mShowInEditor = bytes[0xb4];
+        r
+    }
+}
+
 /// A unit set.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitSet {
@@ -184,8 +216,7 @@ fn load_db_record(r: &DbUnitSet) {
 /// `bytes` is a whole record (a shorter slice panics).
 pub fn load_record(bytes: &[u8]) {
     assert!(bytes.len() >= std::mem::size_of::<DbUnitSet>(), "a dbunitset record");
-    // SAFETY: a whole record's bytes (checked above); the record is plain integers and bytes, any bits valid
-    let r: DbUnitSet = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<DbUnitSet>()) };
+    let r = DbUnitSet::from_le_bytes(bytes);
     load_db_record(&r);
 }
 
@@ -263,14 +294,10 @@ mod tests {
     use super::*;
 
     fn record(id: i32, families: &[u32], types: &[i32], inc: i32, exc: i32) -> DbUnitSet {
-        // SAFETY: a plain record
-        let mut r: DbUnitSet = unsafe { std::mem::zeroed() };
-        r.mID = id;
+        let mut r = DbUnitSet { mID: id, mIncludedSet: inc, mExcludedSet: exc, ..DbUnitSet::default() };
         r.mName[..3].copy_from_slice(b"set");
         r.mFamilies[..families.len()].copy_from_slice(families);
         r.mUnitTypes[..types.len()].copy_from_slice(types);
-        r.mIncludedSet = inc;
-        r.mExcludedSet = exc;
         r
     }
 

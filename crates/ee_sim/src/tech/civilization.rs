@@ -74,16 +74,6 @@ pub fn apply_all(upgrades: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivU
 /// A C++ apply step: `EECivilizationManager::ApplyUpgrade(upgrade, player)`.
 pub type EeTechCivApply = extern "C" fn(context: *mut c_void, upgrade: EeTechCivUpgrade) -> bool;
 
-/// # Safety
-/// `data` names `size` upgrades or is null with `size` 0.
-unsafe fn upgrades_at<'a>(data: *const EeTechCivUpgrade, size: usize) -> &'a [EeTechCivUpgrade] {
-    if size == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(data, size)
-    }
-}
-
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when not null); whether it is affordable (always with
 /// custom civilizations off).
 ///
@@ -97,7 +87,8 @@ pub unsafe fn ee_tech_civ_can_afford(
     allow_custom: bool,
     out_cost: *mut u32,
 ) -> bool {
-    let cost = cost_now(upgrades_at(list, count), upgrade);
+    let list = if count == 0 { &[] } else { std::slice::from_raw_parts(list, count) };
+    let cost = cost_now(list, upgrade);
     if !out_cost.is_null() {
         *out_cost = cost;
     }
@@ -121,7 +112,8 @@ pub unsafe fn ee_tech_civ_can_afford_all(
     available: u32,
     allow_custom: bool,
 ) -> bool {
-    let (p, u) = (upgrades_at(purchased, purchased_count), upgrades_at(upgrades, count));
+    let p = if purchased_count == 0 { &[] } else { std::slice::from_raw_parts(purchased, purchased_count) };
+    let u = if count == 0 { &[] } else { std::slice::from_raw_parts(upgrades, count) };
     can_afford_all(p, u, available, allow_custom, cost_now)
 }
 
