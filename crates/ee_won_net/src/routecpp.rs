@@ -13,16 +13,16 @@
 //! - [`ee_won_smart_handle_input`]: `SmartRoutingConnection::HandleInput`: the chat input's action sent as its
 //!   request.
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use crate::buffer::EeWonWriteBuffer;
 use crate::cppcore::{
     bind_local, core, hold, n_bytes_adopt, n_op_completion, n_op_finish, n_op_kill, n_op_mode, n_op_run_async,
-    n_op_set_completion, n_ref_add, n_ref_release, new_socket, object_of, op, queue, ref_add, ref_release, socket,
-    EeWonCoreObject, EeWonCoreSocketOp,
+    n_op_set_completion, new_socket, object_of, op, queue, ref_add, ref_release, socket, EeWonCoreObject,
+    EeWonCoreSocketOp,
 };
-use crate::routeconn::{EeWonRouteConn, EeWonRouteConnHooks};
+use crate::routeconn::{EeWonRouteConn, RouteConnHost};
 use crate::routeop::*;
 use crate::servconn::{ee_won_servconn_close_hook, ee_won_servconn_kill_hook};
 use crate::smartroute::*;
@@ -390,7 +390,7 @@ unsafe fn firewall_listen(op: *mut EeWonRouteOp, cpp: *mut c_void) -> bool {
         }
         if status != 0 {
             // SAFETY: the live C++ op
-            unsafe { n_op_finish(cpp, status as c_long) };
+            unsafe { n_op_finish(cpp, status as _) };
             return false;
         }
         let port = socket(s).map_or(0, |x| x.local_port());
@@ -457,122 +457,114 @@ pub unsafe fn ee_won_routeop_send(op: *mut EeWonRouteOp, cpp: *mut c_void) {
     }
 }
 
-// ---- the connection's hooks
+// ---- the connection's host
 
-unsafe extern "C" fn n_route_type(o: *mut c_void) -> c_long {
-    let r = route_op(o);
-    // SAFETY: the op's live Rust object
-    if r.is_null() {
-        0
-    } else {
-        unsafe { (*r).0.ty as c_long }
-    }
-}
-unsafe extern "C" fn n_route_derived(o: *mut c_void) -> bool {
-    // SAFETY: as n_route_type
-    unsafe { n_route_type(o) == T_DERIVED as c_long }
-}
-/// `HandleReply`: the Rust op's read; the create op's leave (`CheckLeaveGroup`) as a leave request on the op's
-/// connection; a read cut short sets `threw` after it.
-unsafe extern "C" fn n_route_reply(
-    o: *mut c_void,
-    message_type: u8,
-    data: *const u8,
-    length: usize,
-    pos: usize,
-    threw: *mut bool,
-) -> i32 {
-    let r = route_op(o);
-    if r.is_null() {
-        return 0;
-    }
-    let pending = op(o).is_some_and(|x| x.status() == WS_PENDING);
-    // SAFETY: the caller's bytes; the op's live Rust object, the borrow over before the leave's C++ calls
-    let (read, conn) = unsafe { ((*r).0.reply(message_type, crate::ffi::bytes(data, length), pos, pending), (*r).1) };
-    if let Some(group) = read.leave_group {
-        request(conn as *mut c_void, EE_WON_RTQ_LEAVE, &[Value::num(group as i64)], null_mut());
-    }
-    match read.end {
-        crate::routemsg::End::Status(s) => s,
-        crate::routemsg::End::Cut => {
-            // SAFETY: the caller's flag
-            unsafe { *threw = true };
-            0
-        }
-    }
-}
-unsafe extern "C" fn n_route_end(o: *mut c_void, unsolicited: bool, status: c_long) {
-    if let Some(x) = op(o) {
-        x.set_mode(2);
-        if unsolicited {
-            x.force_finish(status as _);
-        } else {
-            x.finish(status as _);
-        }
-    }
-}
-unsafe extern "C" fn n_route_complete(o: *mut c_void) {
-    if let Some(x) = op(o) {
-        x.complete();
-    }
-}
 fn route_virtual(conn: *mut c_void, which: i32, o: *mut c_void, message_type: u8) -> *mut c_void {
     // SAFETY: the table's contract
     core().and_then(|c| c.route_virtual).map_or(null_mut(), |h| unsafe { h(conn, which, o, message_type) })
 }
-unsafe extern "C" fn n_route_complete_hook(conn: *mut c_void, o: *mut c_void) {
-    route_virtual(conn, 0, o, 0);
-}
-/// `GetUnsolicitedOp`'s new op: a notification of the kind (its op type, routeop.rs's table), or the derived
-/// server's (the virtual's); one reference for the caller
-unsafe extern "C" fn n_route_unsolicited(conn: *mut c_void, kind: i32, message_type: u8) -> *mut c_void {
-    if kind == -1 {
-        return route_virtual(conn, 1, null_mut(), message_type);
-    }
-    let ty = notice_type(kind);
-    if ty == 0 {
-        return null_mut();
-    }
-    let o = new_route_op(conn, ty);
-    // SAFETY: the new op
-    unsafe { n_ref_add(o) };
-    o
-}
+
 fn servconn(conn: *mut c_void) -> *const crate::servconn::EeWonServerConn {
     object_of(conn, EeWonCoreObject::ServerConn).cast()
 }
-unsafe extern "C" fn n_route_server_close(conn: *mut c_void) {
-    let s = servconn(conn);
-    if !s.is_null() {
-        // SAFETY: the connection's live Rust object
-        unsafe { ee_won_servconn_close_hook(s) };
+
+pub struct NativeRouteConnHost;
+
+impl RouteConnHost for NativeRouteConnHost {
+    fn add_ref(&self, object: usize) {
+        ref_add(object as *mut c_void);
     }
-}
-unsafe extern "C" fn n_route_server_kill(conn: *mut c_void) {
-    let s = servconn(conn);
-    if !s.is_null() {
-        // SAFETY: as above
-        unsafe { ee_won_servconn_kill_hook(s) };
+    fn release(&self, object: usize) {
+        ref_release(object as *mut c_void);
+    }
+    fn op_kill(&self, o: usize) {
+        // SAFETY: the op
+        unsafe { n_op_kill(o as *mut c_void) };
+    }
+    fn op_completion(&self, o: usize) -> usize {
+        // SAFETY: the op
+        unsafe { n_op_completion(o as *mut c_void) as usize }
+    }
+    fn op_set_completion(&self, o: usize, completion: usize) {
+        // SAFETY: the op
+        unsafe { n_op_set_completion(o as *mut c_void, completion as *mut c_void) };
+    }
+    fn op_type(&self, o: usize) -> i32 {
+        let r = route_op(o as *mut c_void);
+        // SAFETY: the op's live Rust object
+        if r.is_null() {
+            0
+        } else {
+            unsafe { (*r).0.ty }
+        }
+    }
+    fn op_derived(&self, o: usize) -> bool {
+        self.op_type(o) == T_DERIVED
+    }
+    fn handle_reply(&self, o: usize, message_type: u8, data: &[u8], pos: usize) -> Option<i32> {
+        let r = route_op(o as *mut c_void);
+        if r.is_null() {
+            return Some(0);
+        }
+        let pending = op(o as *mut c_void).is_some_and(|x| x.status() == WS_PENDING);
+        // SAFETY: the op's live Rust object, the borrow over before the leave's calls
+        let (read, conn) = unsafe { ((*r).0.reply(message_type, data, pos, pending), (*r).1) };
+        if let Some(group) = read.leave_group {
+            request(conn as *mut c_void, EE_WON_RTQ_LEAVE, &[Value::num(group as i64)], null_mut());
+        }
+        match read.end {
+            crate::routemsg::End::Status(s) => Some(s),
+            crate::routemsg::End::Cut => None,
+        }
+    }
+    fn op_end(&self, o: usize, unsolicited: bool, status: i32) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.set_mode(2);
+            if unsolicited {
+                x.force_finish(status as _);
+            } else {
+                x.finish(status as _);
+            }
+        }
+    }
+    fn op_complete(&self, o: usize) {
+        if let Some(x) = op(o as *mut c_void) {
+            x.complete();
+        }
+    }
+    fn complete_hook(&self, conn: usize, o: usize) {
+        route_virtual(conn as *mut c_void, 0, o as *mut c_void, 0);
+    }
+    fn new_unsolicited(&self, conn: usize, kind: i32, message_type: u8) -> usize {
+        if kind == -1 {
+            return route_virtual(conn as *mut c_void, 1, null_mut(), message_type) as usize;
+        }
+        let ty = notice_type(kind);
+        if ty == 0 {
+            return 0;
+        }
+        let o = new_route_op(conn as *mut c_void, ty);
+        ref_add(o);
+        o as usize
+    }
+    fn server_close_hook(&self, conn: usize) {
+        let s = servconn(conn as *mut c_void);
+        if !s.is_null() {
+            // SAFETY: the connection's live Rust object
+            unsafe { ee_won_servconn_close_hook(s) };
+        }
+    }
+    fn server_kill_hook(&self, conn: usize) {
+        let s = servconn(conn as *mut c_void);
+        if !s.is_null() {
+            // SAFETY: as above
+            unsafe { ee_won_servconn_kill_hook(s) };
+        }
     }
 }
 
 /// The routing connection's calls over the core table.
-pub static NATIVE_ROUTECONN: EeWonRouteConnHooks = EeWonRouteConnHooks {
-    add_ref: Some(n_ref_add),
-    release: Some(n_ref_release),
-    op_kill: Some(n_op_kill),
-    op_completion: Some(n_op_completion),
-    op_set_completion: Some(n_op_set_completion),
-    op_type: Some(n_route_type),
-    op_derived: Some(n_route_derived),
-    handle_reply: Some(n_route_reply),
-    op_end: Some(n_route_end),
-    op_complete: Some(n_route_complete),
-    complete_hook: Some(n_route_complete_hook),
-    new_unsolicited: Some(n_route_unsolicited),
-    server_close_hook: Some(n_route_server_close),
-    server_kill_hook: Some(n_route_server_kill),
-};
+pub static NATIVE_ROUTECONN: NativeRouteConnHost = NativeRouteConnHost;
 
 /// A new routing connection object for the C++ `conn`, on the socket's lock, its calls over the core table.
 ///

@@ -12,7 +12,7 @@
 
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_base::plat_sys::thread::imp as plat;
 
@@ -22,45 +22,33 @@ use crate::routemsg::{dispatch, header, unsolicited, EE_WON_RT_UNPACK_FAILURE};
 /// How many op types have a completion slot (`mCompletions[61]`).
 pub const EE_WON_ROUTE_COMPLETIONS: usize = 61;
 
-/// What the routing connection object calls back in the C++. One static table serves every connection. Every
-/// object is passed as its `RefCount*`.
-#[derive(Clone, Copy)]
-pub struct EeWonRouteConnHooks {
+/// Host callbacks for [`EeWonRouteConn`]. Every object is passed as its pointer address (0 for null).
+pub trait RouteConnHost: Send + Sync {
     /// `object->AddRef()`, `->Release()` (an op or a completion)
-    pub add_ref: Option<unsafe extern "C" fn(object: *mut c_void)>,
-    pub release: Option<unsafe extern "C" fn(object: *mut c_void)>,
-    /// an op's `Kill(true)`, `GetCompletion()` (borrowed), `SetCompletion(c)`, the virtual `GetType()`,
-    /// `mIsDerivedServerOp`
-    pub op_kill: Option<unsafe extern "C" fn(op: *mut c_void)>,
-    pub op_completion: Option<unsafe extern "C" fn(op: *mut c_void) -> *mut c_void>,
-    pub op_set_completion: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
-    pub op_type: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
-    pub op_derived: Option<unsafe extern "C" fn(op: *mut c_void) -> bool>,
-    /// `op->HandleReply(type, msg)` over a `ReadBuffer` of the message at `pos`; a `ReadBufferException` sets
-    /// `threw` (the status is then not read)
-    pub handle_reply: Option<
-        unsafe extern "C" fn(
-            op: *mut c_void,
-            message_type: u8,
-            data: *const u8,
-            length: usize,
-            pos: usize,
-            threw: *mut bool,
-        ) -> i32,
-    >,
+    fn add_ref(&self, object: usize);
+    fn release(&self, object: usize);
+    /// an op's `Kill(true)`, `GetCompletion()` (borrowed), `SetCompletion(c)`, `GetType()`, `mIsDerivedServerOp`
+    fn op_kill(&self, op: usize);
+    fn op_completion(&self, op: usize) -> usize;
+    fn op_set_completion(&self, op: usize, completion: usize);
+    fn op_type(&self, op: usize) -> i32;
+    fn op_derived(&self, op: usize) -> bool;
+    /// `op->HandleReply(type, msg)` over the message bytes at `pos`; `None` for a read past the end
+    /// (`ReadBufferException`).
+    fn handle_reply(&self, op: usize, message_type: u8, data: &[u8], pos: usize) -> Option<i32>;
     /// the end of a dispatched op: `SetMode(OP_MODE_BLOCK)`, then `ForceFinish(status)` (unsolicited) or
     /// `Finish(status)`
-    pub op_end: Option<unsafe extern "C" fn(op: *mut c_void, unsolicited: bool, status: c_long)>,
+    fn op_end(&self, op: usize, unsolicited: bool, status: i32);
     /// `op->Complete()`
-    pub op_complete: Option<unsafe extern "C" fn(op: *mut c_void)>,
+    fn op_complete(&self, op: usize);
     /// the virtual `RoutingOpCompleteHook(op)`
-    pub complete_hook: Option<unsafe extern "C" fn(conn: *mut c_void, op: *mut c_void)>,
+    fn complete_hook(&self, conn: usize, op: usize);
     /// a new notification op of the kind (`EE_WON_RT_N_*`) on the connection, or for a derived server's message the
-    /// virtual `GetUnsolicitedDerivedOp(type)` (`kind` -1): one reference held for the caller, or null
-    pub new_unsolicited: Option<unsafe extern "C" fn(conn: *mut c_void, kind: i32, message_type: u8) -> *mut c_void>,
+    /// virtual `GetUnsolicitedDerivedOp(type)` (`kind` -1): one reference held for the caller, or 0
+    fn new_unsolicited(&self, conn: usize, kind: i32, message_type: u8) -> usize;
     /// `ServerConnection::CloseHook()`, `ServerConnection::KillHook()`
-    pub server_close_hook: Option<unsafe extern "C" fn(conn: *mut c_void)>,
-    pub server_kill_hook: Option<unsafe extern "C" fn(conn: *mut c_void)>,
+    fn server_close_hook(&self, conn: usize);
+    fn server_kill_hook(&self, conn: usize);
 }
 
 struct State {
@@ -71,9 +59,9 @@ struct State {
 
 /// `RoutingConnection`'s op list, completions and steps.
 pub struct EeWonRouteConn {
-    /// the C++ `RoutingConnection*` the hooks get
-    conn: *mut c_void,
-    hooks: &'static EeWonRouteConnHooks,
+    /// the connection's `RefCount*` address passed to host callbacks
+    conn: usize,
+    host: &'static dyn RouteConnHost,
     /// the socket's lock
     lock: *mut plat::PlatMutex,
     state: UnsafeCell<State>,
@@ -104,10 +92,10 @@ impl Drop for Local<'_> {
 
 impl EeWonRouteConn {
     /// `RoutingConnection()`: no op waiting, no completion.
-    pub fn new(conn: *mut c_void, hooks: &'static EeWonRouteConnHooks, lock: *mut plat::PlatMutex) -> Self {
+    pub fn new(conn: *mut c_void, host: &'static dyn RouteConnHost, lock: *mut plat::PlatMutex) -> Self {
         EeWonRouteConn {
-            conn,
-            hooks,
+            conn: conn as usize,
+            host,
             lock,
             state: UnsafeCell::new(State {
                 ops: VecDeque::new(),
@@ -125,33 +113,13 @@ impl EeWonRouteConn {
 
     fn add_ref(&self, object: usize) {
         if object != 0 {
-            if let Some(h) = self.hooks.add_ref {
-                // SAFETY: the hooks' contract: a live C++ object
-                unsafe { h(object as *mut c_void) };
-            }
+            self.host.add_ref(object);
         }
     }
 
     fn release(&self, object: usize) {
         if object != 0 {
-            if let Some(h) = self.hooks.release {
-                // SAFETY: as add_ref
-                unsafe { h(object as *mut c_void) };
-            }
-        }
-    }
-
-    fn op_call(&self, hook: Option<unsafe extern "C" fn(*mut c_void)>, op: usize) {
-        if let Some(h) = hook {
-            // SAFETY: the hooks' contract: a live op
-            unsafe { h(op as *mut c_void) };
-        }
-    }
-
-    fn conn_call(&self, hook: Option<unsafe extern "C" fn(*mut c_void)>) {
-        if let Some(h) = hook {
-            // SAFETY: the hooks' contract: the live connection
-            unsafe { h(self.conn) };
+            self.host.release(object);
         }
     }
 
@@ -175,11 +143,9 @@ impl EeWonRouteConn {
     /// `CalcCompletion(op)`: an op without a completion gets its type's, else the default one. (A type past the
     /// slots, which the original read past its array, has none.)
     pub fn calc_completion(&self, op: usize) {
-        // SAFETY: the hooks' contract
-        let mut c = self.hooks.op_completion.map_or(0, |h| unsafe { h(op as *mut c_void) } as usize);
+        let mut c = self.host.op_completion(op);
         if c == 0 {
-            // SAFETY: the hooks' contract
-            let t = self.hooks.op_type.map_or(-1, |h| unsafe { h(op as *mut c_void) });
+            let t = self.host.op_type(op);
             c = usize::try_from(t).ok().and_then(|t| self.st().completions.get(t).copied()).unwrap_or(0);
             if c == 0 {
                 c = self.st().default_completion;
@@ -187,10 +153,7 @@ impl EeWonRouteConn {
         }
         // the C++ held the completion in a local SmartPtr for the call
         self.add_ref(c);
-        if let Some(h) = self.hooks.op_set_completion {
-            // SAFETY: the hooks' contract (the op takes its own reference)
-            unsafe { h(op as *mut c_void, c as *mut c_void) };
-        }
+        self.host.op_set_completion(op, c);
         self.release(c);
     }
 
@@ -209,8 +172,7 @@ impl EeWonRouteConn {
         let Some(kind) = kind else {
             return 0;
         };
-        // SAFETY: the hooks' contract
-        let op = self.hooks.new_unsolicited.map_or(0, |h| unsafe { h(self.conn, kind, message_type) } as usize);
+        let op = self.host.new_unsolicited(self.conn, kind, message_type);
         if op != 0 {
             self.calc_completion(op);
         }
@@ -224,17 +186,11 @@ impl EeWonRouteConn {
             self.release(gone);
         }
         held.leave();
-        if let Some(h) = self.hooks.op_end {
-            // SAFETY: the hooks' contract: the op is held by the caller's local
-            unsafe { h(op as *mut c_void, unsolicited, status as c_long) };
-        }
+        self.host.op_end(op, unsolicited, status);
         if hook {
-            if let Some(h) = self.hooks.complete_hook {
-                // SAFETY: as above
-                unsafe { h(self.conn, op as *mut c_void) };
-            }
+            self.host.complete_hook(self.conn, op);
         }
-        self.op_call(self.hooks.op_complete, op);
+        self.host.op_complete(op);
     }
 
     /// `MsgCallback(message)`: the header read; an unsolicited message's new op first in the list; the message
@@ -261,19 +217,13 @@ impl EeWonRouteConn {
         let mut i = 0;
         while i < self.st().ops.len() {
             op.set(self.st().ops[i]);
-            // SAFETY: the hooks' contract
-            let op_derived = self.hooks.op_derived.is_some_and(|h| unsafe { h(op.ptr as *mut c_void) });
+            let op_derived = self.host.op_derived(op.ptr);
             if derived == op_derived {
-                let mut threw = false;
-                let st = self.hooks.handle_reply.map_or(0, |h| {
-                    // SAFETY: the hooks' contract; the message lives for the call
-                    unsafe { h(op.ptr as *mut c_void, message_type, data.as_ptr(), data.len(), pos, &mut threw) }
-                });
-                if threw {
+                let Some(st) = self.host.handle_reply(op.ptr, message_type, data, pos) else {
                     let s = status.unwrap_or(EE_WON_RT_UNPACK_FAILURE);
                     self.end_op(&mut held, i, op.ptr, unsolicited, s, false);
                     return;
-                }
+                };
                 status = Some(st);
                 match dispatch(st) {
                     1 => break,
@@ -294,13 +244,13 @@ impl EeWonRouteConn {
         let mut i = 0;
         while i < self.st().ops.len() {
             let op = self.st().ops[i];
-            self.op_call(self.hooks.op_kill, op);
+            self.host.op_kill(op);
             i += 1;
         }
         while let Some(op) = self.st().ops.pop_front() {
             self.release(op);
         }
-        self.conn_call(self.hooks.server_close_hook);
+        self.host.server_close_hook(self.conn);
     }
 
     /// `KillHook`: the default and the per-type completions dropped, then the server connection's hook.
@@ -309,7 +259,7 @@ impl EeWonRouteConn {
         for t in 0..EE_WON_ROUTE_COMPLETIONS as i32 {
             self.set_completion(t, std::ptr::null_mut());
         }
-        self.conn_call(self.hooks.server_kill_hook);
+        self.host.server_kill_hook(self.conn);
     }
 }
 

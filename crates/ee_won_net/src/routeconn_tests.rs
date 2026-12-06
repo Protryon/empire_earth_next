@@ -11,7 +11,7 @@ struct Obj {
     name: String,
     refs: i32,
     completion: usize,
-    op_type: c_long,
+    op_type: i32,
     derived: bool,
     /// what HandleReply answers, in turn (None: a ReadBufferException)
     replies: Vec<Option<i32>>,
@@ -34,7 +34,7 @@ fn obj<'a>(p: usize) -> &'a mut Obj {
     // SAFETY: the test's leaked objects
     unsafe { &mut *(p as *mut Obj) }
 }
-fn new_obj(name: &str, op_type: c_long, replies: &[Option<i32>]) -> usize {
+fn new_obj(name: &str, op_type: i32, replies: &[Option<i32>]) -> usize {
     Box::into_raw(Box::new(Obj {
         name: name.into(),
         refs: 0,
@@ -52,90 +52,65 @@ fn name(p: usize) -> String {
     }
 }
 
-unsafe extern "C" fn add_ref(p: *mut c_void) {
-    obj(p as usize).refs += 1;
-}
-unsafe extern "C" fn release(p: *mut c_void) {
-    obj(p as usize).refs -= 1;
-}
-unsafe extern "C" fn op_kill(p: *mut c_void) {
-    log(format!("kill {}", name(p as usize)));
-}
-unsafe extern "C" fn op_completion(p: *mut c_void) -> *mut c_void {
-    obj(p as usize).completion as *mut c_void
-}
-unsafe extern "C" fn op_set_completion(p: *mut c_void, c: *mut c_void) {
-    obj(p as usize).completion = c as usize;
-}
-unsafe extern "C" fn op_type(p: *mut c_void) -> c_long {
-    obj(p as usize).op_type
-}
-unsafe extern "C" fn op_derived(p: *mut c_void) -> bool {
-    obj(p as usize).derived
-}
-unsafe extern "C" fn handle_reply(
-    p: *mut c_void,
-    t: u8,
-    _d: *const u8,
-    len: usize,
-    pos: usize,
-    threw: *mut bool,
-) -> i32 {
-    let o = obj(p as usize);
-    let r = if o.replies.is_empty() { Some(EE_WON_RT_DONT_WANT) } else { o.replies.remove(0) };
-    log(format!("{} reply {t} {len} at {pos} -> {r:?}", o.name));
-    match r {
-        Some(s) => s,
-        None => {
-            // SAFETY: the object's flag
-            unsafe { *threw = true };
-            0
+struct FakeRouteHost;
+
+impl RouteConnHost for FakeRouteHost {
+    fn add_ref(&self, p: usize) {
+        obj(p).refs += 1;
+    }
+    fn release(&self, p: usize) {
+        obj(p).refs -= 1;
+    }
+    fn op_kill(&self, p: usize) {
+        log(format!("kill {}", name(p)));
+    }
+    fn op_completion(&self, p: usize) -> usize {
+        obj(p).completion
+    }
+    fn op_set_completion(&self, p: usize, c: usize) {
+        obj(p).completion = c;
+    }
+    fn op_type(&self, p: usize) -> i32 {
+        obj(p).op_type
+    }
+    fn op_derived(&self, p: usize) -> bool {
+        obj(p).derived
+    }
+    fn handle_reply(&self, p: usize, t: u8, data: &[u8], pos: usize) -> Option<i32> {
+        let o = obj(p);
+        let r = if o.replies.is_empty() { Some(EE_WON_RT_DONT_WANT) } else { o.replies.remove(0) };
+        log(format!("{} reply {t} {} at {pos} -> {r:?}", o.name, data.len()));
+        r
+    }
+    fn op_end(&self, p: usize, unsolicited: bool, status: i32) {
+        let how = if unsolicited { "force finish" } else { "finish" };
+        log(format!("{how} {} {status} via {}", name(p), name(obj(p).completion)));
+    }
+    fn op_complete(&self, p: usize) {
+        log(format!("complete {}", name(p)));
+    }
+    fn complete_hook(&self, _c: usize, p: usize) {
+        log(format!("hook {}", name(p)));
+    }
+    fn new_unsolicited(&self, _c: usize, kind: i32, t: u8) -> usize {
+        if kind == -1 && !*DERIVED_OPS.lock().unwrap() {
+            return 0;
         }
+        let p = new_obj(&format!("notice {kind} for {t}"), if kind == -1 { 60 } else { 10 }, &[Some(0)]);
+        obj(p).derived = kind == -1;
+        obj(p).refs = 1;
+        MADE.lock().unwrap().push(p);
+        p
     }
-}
-unsafe extern "C" fn op_end(p: *mut c_void, unsolicited: bool, status: c_long) {
-    let how = if unsolicited { "force finish" } else { "finish" };
-    log(format!("{how} {} {status} via {}", name(p as usize), name(obj(p as usize).completion)));
-}
-unsafe extern "C" fn op_complete(p: *mut c_void) {
-    log(format!("complete {}", name(p as usize)));
-}
-unsafe extern "C" fn complete_hook(_c: *mut c_void, p: *mut c_void) {
-    log(format!("hook {}", name(p as usize)));
-}
-unsafe extern "C" fn new_unsolicited(_c: *mut c_void, kind: i32, t: u8) -> *mut c_void {
-    if kind == -1 && !*DERIVED_OPS.lock().unwrap() {
-        return std::ptr::null_mut();
+    fn server_close_hook(&self, _c: usize) {
+        log("server close hook".into());
     }
-    let p = new_obj(&format!("notice {kind} for {t}"), if kind == -1 { 60 } else { 10 }, &[Some(0)]);
-    obj(p).derived = kind == -1;
-    obj(p).refs = 1;
-    MADE.lock().unwrap().push(p);
-    p as *mut c_void
-}
-unsafe extern "C" fn server_close_hook(_c: *mut c_void) {
-    log("server close hook".into());
-}
-unsafe extern "C" fn server_kill_hook(_c: *mut c_void) {
-    log("server kill hook".into());
+    fn server_kill_hook(&self, _c: usize) {
+        log("server kill hook".into());
+    }
 }
 
-static HOOKS: EeWonRouteConnHooks = EeWonRouteConnHooks {
-    add_ref: Some(add_ref),
-    release: Some(release),
-    op_kill: Some(op_kill),
-    op_completion: Some(op_completion),
-    op_set_completion: Some(op_set_completion),
-    op_type: Some(op_type),
-    op_derived: Some(op_derived),
-    handle_reply: Some(handle_reply),
-    op_end: Some(op_end),
-    op_complete: Some(op_complete),
-    complete_hook: Some(complete_hook),
-    new_unsolicited: Some(new_unsolicited),
-    server_close_hook: Some(server_close_hook),
-    server_kill_hook: Some(server_kill_hook),
-};
+static HOOKS: FakeRouteHost = FakeRouteHost;
 
 fn with_conn(f: impl FnOnce(&EeWonRouteConn)) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
