@@ -1175,7 +1175,7 @@ pub mod game {
         }
         fn patrol_id(&mut self, group: u64) -> u64 {
             // SAFETY: the player's live patrol group
-            u64::from(unsafe { crate::units::patrol_group::group_ref(group) }.id())
+            u64::from(crate::units::patrol_group::group_id(group))
         }
         fn off_map(&mut self, player: u64, what: u32) {
             use crate::units::player_lists::OffMapOp;

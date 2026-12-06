@@ -14,6 +14,8 @@
 //! group_host.rs. Units, formations, paths and players are handles (their addresses).
 
 #![allow(non_snake_case)]
+// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
 
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::msvc_sort;

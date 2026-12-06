@@ -202,10 +202,8 @@ impl Goals {
     pub fn set_kind_state(&mut self, raw: u64, state: GoalKind) {
         if let Some(g) = self.get_raw_mut(raw) {
             g.state = state;
-            return;
-        }
-        #[cfg(test)]
-        {
+        } else {
+            #[cfg(test)]
             self.test_fallback.insert(raw, state);
         }
     }
@@ -218,7 +216,7 @@ impl Goals {
         }
         #[cfg(test)]
         {
-            return self.test_fallback.remove(&raw);
+            self.test_fallback.remove(&raw)
         }
         #[cfg(not(test))]
         None

@@ -3,6 +3,9 @@
 //! body's answer block, the location, attack and heal records by value and their one-field setters, the cast
 //! calamity's and the unload goal's out-parameter reads, the path attempts' store. Each C++ accessor is one call.
 
+// `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
 use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_new, EeUnitsGoalBase};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};

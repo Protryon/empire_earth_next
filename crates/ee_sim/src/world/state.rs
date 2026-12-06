@@ -209,6 +209,11 @@ impl World {
     pub fn group_len(&self, id: GroupId) -> Option<usize> {
         with_groups(|g| g.get(id).map(|gr| gr.units.len()))
     }
+
+    /// Runs `f` with exclusive access to the simulation's [`PatrolGroups`](crate::units::patrol_group::PatrolGroups) arena.
+    pub fn with_patrol_groups<R>(&self, f: impl FnOnce(&mut crate::units::patrol_group::PatrolGroups) -> R) -> R {
+        crate::units::patrol_group::with_patrol_groups(f)
+    }
 }
 
 #[cfg(test)]
