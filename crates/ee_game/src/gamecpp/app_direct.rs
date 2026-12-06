@@ -17,11 +17,10 @@ mod sys {
 
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::units::dm_dop::game::ee_units_dm_dop;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 #[cfg(not(test))]
-use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body, ee_units_unit_call};
+use sys::{ee_scenario_en_manager, ee_units_dm_dop, ee_units_ub_body};
 #[cfg(test)]
 unsafe fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void, _: *mut c_void) -> i64 {
     unreachable!("ee_units_dm_dop: no game in the tests")
@@ -29,10 +28,6 @@ unsafe fn ee_units_dm_dop(_: i32, _: *mut c_void, _: *mut c_void, _: *mut c_void
 #[cfg(test)]
 fn ee_scenario_en_manager(_: *mut c_void, _: u32) {
     unreachable!("ee_scenario_en_manager: no game in the tests")
-}
-#[cfg(test)]
-unsafe fn ee_units_unit_call(_: i32, _: *mut c_void, _: i64, _: i64, _: i64, _: i64) -> i64 {
-    unreachable!("ee_units_unit_call: no game in the tests")
 }
 #[cfg(test)]
 unsafe fn ee_units_ub_body(_: i32, _: u64, _: u64, _: i64, _: i64, _: i64) -> i64 {
@@ -67,22 +62,7 @@ pub(crate) fn dummy_head(link: P) -> P {
 
 /// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
 pub(crate) fn unit_dereference(unit: P) {
-    // SAFETY: a live unit (its head starts with the counter); the unit's own call at the last reference
-    unsafe {
-        let head = unit as *mut ee_sim::world::heads::UnitHead;
-        if (*head).reference_count > 1 {
-            (*head).reference_count -= 1;
-        } else {
-            ee_units_unit_call(
-                ee_sim::units::unit_calls::EE_UNITS_VC_LAST_DEREFERENCE,
-                unit as *mut c_void,
-                0,
-                0,
-                0,
-                0,
-            );
-        }
-    }
+    super::unit_dereference(unit);
 }
 
 /// `ee_units_lists_len(player->mLists, EE_UNITS_LISTS_PENDING)`.

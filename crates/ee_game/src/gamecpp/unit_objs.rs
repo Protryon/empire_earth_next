@@ -105,13 +105,12 @@ mod runtime {
     }
 
     fn alloc_unit(complex: bool, pooled: bool) -> u64 {
-        let (_, handle) =
-            crate::sim_world::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(complex)), pooled));
+        let (_, handle) = crate::gamecpp::records::with_units_mut(|u| u.insert(Box::new(Unit::new(complex)), pooled));
         handle
     }
 
     fn remove_unit_handle(handle: u64) {
-        let _ = crate::sim_world::with_world_mut(|w| w.units_mut().remove_by_handle(handle));
+        let _ = crate::gamecpp::records::with_units_mut(|u| u.remove_by_handle(handle));
     }
 
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
@@ -154,36 +153,33 @@ mod runtime {
             EE_UNITS_CU_T_POOL_SET_SIZE
             | EE_UNITS_CU_CONTACT_ADD_HEAD
             | EE_UNITS_CU_CONTACTS_CLEAR
-            | EE_UNITS_CU_CONTACTS_REMOVE => crate::sim_world::with_world_mut(|w| {
-                let units = w.units_mut();
-                match op {
-                    EE_UNITS_CU_T_POOL_SET_SIZE => {
-                        units.preallocate(b.max(0) as usize);
-                        1
-                    }
-                    EE_UNITS_CU_CONTACT_ADD_HEAD => {
-                        if let Some(u) = units.get_by_handle_mut(handle) {
-                            u.add_contact_head(a);
-                        }
-                        0
-                    }
-                    EE_UNITS_CU_CONTACTS_CLEAR => {
-                        if let Some(u) = units.get_by_handle_mut(handle) {
-                            u.clear_contacts();
-                        }
-                        0
-                    }
-                    EE_UNITS_CU_CONTACTS_REMOVE => {
-                        if let Some(u) = units.get_by_handle_mut(handle) {
-                            u.remove_contact(a);
-                        }
-                        0
-                    }
-                    _ => 0,
+            | EE_UNITS_CU_CONTACTS_REMOVE => crate::gamecpp::records::with_units_mut(|units| match op {
+                EE_UNITS_CU_T_POOL_SET_SIZE => {
+                    units.preallocate(b.max(0) as usize);
+                    1
                 }
+                EE_UNITS_CU_CONTACT_ADD_HEAD => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.add_contact_head(a);
+                    }
+                    0
+                }
+                EE_UNITS_CU_CONTACTS_CLEAR => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.clear_contacts();
+                    }
+                    0
+                }
+                EE_UNITS_CU_CONTACTS_REMOVE => {
+                    if let Some(u) = units.get_by_handle_mut(handle) {
+                        u.remove_contact(a);
+                    }
+                    0
+                }
+                _ => 0,
             }),
             EE_UNITS_CU_T_POOL_RELEASE => {
-                let mut entries = crate::sim_world::with_world_mut(|w| w.units_mut().drain_all());
+                let mut entries = crate::gamecpp::records::with_units_mut(|u| u.drain_all());
                 for entry in entries.iter_mut().rev() {
                     let ptr: *mut Unit = &mut *entry.unit;
                     if entry.unit.is_complex_alloc() {
@@ -289,9 +285,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unit_object_layouts_match_heads() {
-        assert_eq!(offset_of!(Unit, rts), offset_of!(ee_sim::world::heads::UnitHead, rts));
-        assert_eq!(offset_of!(Unit, unit), offset_of!(ee_sim::world::heads::UnitHead, fields));
-        assert_eq!(offset_of!(Unit, complex), offset_of!(ee_sim::world::heads::ComplexUnitHead, fields));
+    fn unit_object_invariants() {
+        assert_eq!(offset_of!(Unit, reference_count), 0);
+        let simple = Unit::new(false);
+        assert_eq!(simple.reference_count, 1);
+        assert!(!simple.is_complex_alloc());
+        let complex = Unit::new(true);
+        assert!(complex.is_complex_alloc());
+        assert_eq!(complex.physical_model.scale, 1.0);
     }
 }

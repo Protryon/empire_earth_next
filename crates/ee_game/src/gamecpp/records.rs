@@ -10,13 +10,13 @@ use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
-use ee_sim::world::heads;
 use ee_sim::world::heads::{
     CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{self, EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -141,7 +141,7 @@ fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
 /// # Safety
 /// `u` is a live unit (an `RTSUnit*`, `EEUnit*` or `EEComplexUnit*`: the same address).
 pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
-    (u + heads::RTS_UNIT_FIELDS) as *mut _
+    at_head(u, core::mem::offset_of!(Unit, rts))
 }
 
 /// An `EEUnit`'s record.
@@ -149,7 +149,7 @@ pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
 /// # Safety
 /// `u` is a live `EEUnit` (or `EEComplexUnit`).
 pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
-    (u + heads::UNIT_FIELDS) as *mut _
+    at_head(u, core::mem::offset_of!(Unit, unit))
 }
 
 /// An `EEComplexUnit`'s record.
@@ -157,7 +157,7 @@ pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
 /// # Safety
 /// `cx` is a live `EEComplexUnit`.
 pub unsafe fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
-    (cx + heads::COMPLEX_UNIT_FIELDS) as *mut _
+    at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
@@ -280,9 +280,14 @@ pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R 
     try_with_unit(u, f).expect("live unit")
 }
 
+/// Runs `f` with mutable access to the `Units` arena (never hold across host callbacks or `UnitView::of_id`).
+pub fn with_units_mut<R>(f: impl FnOnce(&mut ee_sim::world::unit::Units) -> R) -> R {
+    crate::sim_world::with_world_mut(|w| f(w.units_mut()))
+}
+
 /// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
-    crate::sim_world::with_world_mut(|w| f(w.units_mut().get_by_handle_mut(u as u64).expect("live unit")))
+    with_units_mut(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
@@ -568,10 +573,10 @@ mod tests {
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
-            // a unit's records are at its heads' offsets (ee_sim world heads.rs)
-            assert_eq!(un_rts(o) as P, 0x1000 + heads::RTS_UNIT_FIELDS);
-            assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
-            assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
+            // a unit's records are at `Unit`'s field offsets
+            assert_eq!(un_rts(o) as P, 0x1000 + core::mem::offset_of!(Unit, rts));
+            assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
+            assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
             assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));

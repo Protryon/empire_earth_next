@@ -24,6 +24,10 @@ use crate::gamecpp::{wstr, P};
 /// `kFileAccessRead` (lle/FSFile.h).
 const FILE_ACCESS_READ: u32 = 1;
 
+fn with_unit_classes_mut<R>(f: impl FnOnce(&mut ee_sim::world::UnitClassTable) -> R) -> R {
+    crate::sim_world::with_world_mut(|w| f(w.unit_classes_mut()))
+}
+
 #[repr(C)]
 struct ImpCtx {
     upgrade: *mut UnitClassUpgrade,
@@ -277,8 +281,7 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN | EE_UNITS_UC_R_TABLE_SET => {
-            crate::sim_world::with_world_mut(|w| {
-                let classes = w.unit_classes_mut();
+            with_unit_classes_mut(|classes| {
                 if op == EE_UNITS_UC_TABLE_ASSIGN {
                     classes.assign_slots(b as usize);
                 } else {
@@ -291,7 +294,7 @@ pub unsafe extern "C" fn uc_host(
             #[cfg(not(test))]
             {
                 let pm = if b >= 0 { sys::ee_units_pm_model(b as i32) } else { null_mut() };
-                let handle = crate::sim_world::with_world_mut(|w| w.unit_classes_mut().alloc_pending());
+                let handle = with_unit_classes_mut(|classes| classes.alloc_pending());
                 sys::ee_units_uc_class(
                     EE_UNITS_UC_DO_CONSTRUCT,
                     handle as usize as *mut c_void,

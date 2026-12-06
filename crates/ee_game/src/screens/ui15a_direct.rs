@@ -853,15 +853,13 @@ pub(crate) fn sc_pdcs_reset() {
 }
 
 fn dsu_model_sound(second: bool, index: usize) {
-    // SAFETY: live debug-sound unit, its complex unit, class links, and graphic object model
+    let unit = ptr_slot(S::kScratchDsuUnit);
+    let class = crate::gamecpp::records::with_units(|units| {
+        let complex = units.get_by_handle(unit as u64).expect("live dsu unit").unit.mComplexUnit as u64;
+        units.get_by_handle(complex).expect("live dsu complex unit").unit.mUnitClass as usize
+    });
+    // SAFETY: live class links, graphic object model, and debug sound scratch slot
     unsafe {
-        let unit = ptr_slot(S::kScratchDsuUnit);
-        let complex = (*((unit + ee_sim::world::heads::UNIT_FIELDS)
-            as *const ee_sim::world::unit_fields::EeUnitsUnitFields))
-            .mComplexUnit as usize;
-        let class = (*((complex + ee_sim::world::heads::UNIT_FIELDS)
-            as *const ee_sim::world::unit_fields::EeUnitsUnitFields))
-            .mUnitClass as usize;
         let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel
             as *const crate::preload_media::EeGameGraphicObject;
         let sound = if second { (*model).mSounds2[index] } else { (*model).mSounds1[index] } as usize;

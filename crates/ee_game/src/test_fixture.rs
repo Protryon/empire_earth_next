@@ -1392,7 +1392,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
         }
         O::FormShellOf => form_shell_of(p),
-        O::DmUnitSize => core::mem::size_of::<ee_sim::world::heads::UnitHead>() as i64,
+        O::DmUnitSize => core::mem::offset_of!(ee_sim::world::unit::Unit, complex) as i64,
         O::DmCxSize => {
             (core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
                 + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64

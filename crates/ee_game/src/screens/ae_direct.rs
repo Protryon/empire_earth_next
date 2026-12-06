@@ -180,21 +180,12 @@ pub(crate) fn ael_list_free(l: usize) {
 
 // ---- the units' lists and the manager
 
-/// The unit's two lists (its complex record's members).
-fn unit_lists<'a>(unit: usize) -> &'a mut ee_sim::world::unit_fields::EeUnitsComplexUnitFields {
-    // SAFETY: a live EEComplexUnit (its complex record, at its head's offset)
-    unsafe {
-        &mut *((unit + ee_sim::world::heads::COMPLEX_UNIT_FIELDS)
-            as *mut ee_sim::world::unit_fields::EeUnitsComplexUnitFields)
-    }
-}
-
 fn own(unit: usize) -> usize {
-    core::ptr::addr_of_mut!(unit_lists(unit).mAreaEffects) as usize
+    crate::gamecpp::records::with_unit_mut(unit, |u| core::ptr::addr_of_mut!(u.complex.mAreaEffects) as usize)
 }
 
 fn affecting(unit: usize) -> usize {
-    core::ptr::addr_of_mut!(unit_lists(unit).mAffectingAreaEffects) as usize
+    crate::gamecpp::records::with_unit_mut(unit, |u| core::ptr::addr_of_mut!(u.complex.mAffectingAreaEffects) as usize)
 }
 
 pub(crate) fn aes_own_count(unit: usize) -> usize {
