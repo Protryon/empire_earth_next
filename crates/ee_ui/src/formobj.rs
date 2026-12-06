@@ -22,13 +22,12 @@
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::background::{self, FormTileHost};
 use crate::draw::{self, Clipping, TextDraw};
 use crate::form::{self, FormHost, HitHost};
 use crate::form_state::{self, intersects, DirtyRect, FormEvent, Handle, LifeHost, Lists, HIDDEN, SHOWN};
-use crate::handles::HandleTable;
 use crate::hotkey::{self, HotKey, KeyboardHost};
 use crate::layout::Layout;
 use crate::mouse::{self, Control, EntityQuery, FormMouseEvent, FormMouseHost, MouseEntity};
@@ -297,6 +296,9 @@ struct State {
     mouse_entities: [isize; 6],
 }
 
+/// Typed reference to a live Rust `UIForm`.
+pub type FormRef = Arc<EeUiForm>;
+
 /// The Rust UIForm.
 pub struct EeUiForm {
     host: Host,
@@ -304,8 +306,6 @@ pub struct EeUiForm {
     /// The C++ class (LLE/UI round 10: UIForm's family has no vtable; [`ee_ui_form_set_kind`]).
     kind: Mutex<EeUiFormKind>,
 }
-
-static FORMS: HandleTable<EeUiForm> = HandleTable::new();
 
 /// A form's class (UIForm's family: the kind its most derived constructor sets).
 #[repr(u32)]
@@ -1965,11 +1965,11 @@ pub fn ee_ui_form_new(
     manager: *mut c_void,
     id: c_ulong,
     gdi: bool,
-) -> *mut EeUiForm {
-    crate::direct::made(
+) -> FormRef {
+    crate::direct::made_ref(
         crate::direct::Kind::Form,
         form,
-        FORMS.insert(EeUiForm::new(Host::new(form, host), controls, groups, manager as isize, id, gdi)),
+        Arc::new(EeUiForm::new(Host::new(form, host), controls, groups, manager as isize, id, gdi)),
     )
 }
 
@@ -1978,13 +1978,13 @@ pub fn ee_ui_form_new(
 ///
 /// # Safety
 /// `data` is a live record.
-pub unsafe extern "C" fn ee_ui_form_new_db(
+pub unsafe fn ee_ui_form_new_db(
     form: *mut c_void,
     host: EeUiHostFn,
     manager: *mut c_void,
     data: *const c_void,
     gdi: bool,
-) -> *mut EeUiForm {
+) -> FormRef {
     // SAFETY: the contract
     let d = unsafe { &*(data as *const DbForm) };
     let n = d.music_file.iter().position(|&b| b == 0).unwrap_or(d.music_file.len());
@@ -1992,10 +1992,10 @@ pub unsafe extern "C" fn ee_ui_form_new_db(
     music.push(0);
     // SAFETY: NUL-terminated
     unsafe { ee_base::plat_core::string::PlatMbsLwr(music.as_mut_ptr()) };
-    crate::direct::made(
+    crate::direct::made_ref(
         crate::direct::Kind::Form,
         form,
-        FORMS.insert(EeUiForm::new_db(Host::new(form, host), manager as isize, d, &music, gdi)),
+        Arc::new(EeUiForm::new_db(Host::new(form, host), manager as isize, d, &music, gdi)),
     )
 }
 
@@ -2004,8 +2004,8 @@ pub unsafe extern "C" fn ee_ui_form_new_db(
 /// # Safety
 /// The events are NULL or live `UIEvent`s.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn ee_ui_form_add_hot_key(
-    form: *const EeUiForm,
+pub unsafe fn ee_ui_form_add_hot_key(
+    form: &EeUiForm,
     key: c_ulong,
     m1: c_ulong,
     m2: c_ulong,
@@ -2017,88 +2017,62 @@ pub unsafe extern "C" fn ee_ui_form_add_hot_key(
     group: c_ulong,
     always: bool,
 ) {
-    if let Some(f) = FORMS.get(form) {
-        f.with(|s| {
-            s.pending_events =
-                [just_pressed as isize, pressed as isize, just_unpressed as isize, double_pressed as isize]
-        });
-        f.add_hot_key_build(crate::lle_form::ee_ui_form_pack_keys(key, m1, m2, m3), group, always);
-    }
+    form.with(|s| {
+        s.pending_events = [just_pressed as isize, pressed as isize, just_unpressed as isize, double_pressed as isize]
+    });
+    form.add_hot_key_build(crate::lle_form::ee_ui_form_pack_keys(key, m1, m2, m3), group, always);
 }
 
 /// `DrawBackground(bitmap, rectangle, draw rectangle, tile rectangle)`: the bitmap tiled -> OK.
 ///
 /// # Safety
 /// `bitmap` is a live `GEBitmap`.
-pub unsafe extern "C" fn ee_ui_form_draw_tiles(
-    form: *const EeUiForm,
+pub unsafe fn ee_ui_form_draw_tiles(
+    form: &EeUiForm,
     bitmap: *mut c_void,
     rect: UiRect,
     draw: UiRect,
     tile: UiRect,
 ) -> c_long {
-    if let Some(f) = FORMS.get(form) {
-        background::form_tiles(&mut Tiles { f: &f, bitmap: bitmap as isize }, rect, draw, tile);
-    }
+    background::form_tiles(&mut Tiles { f: form, bitmap: bitmap as isize }, rect, draw, tile);
     0
 }
 
 /// The destructor: the events, hot keys, groups, backgrounds, database controls, poll, form manager and lock
-/// released; the object freed.
-///
-/// # Safety
-/// `form` is NULL or a handle returned by [`ee_ui_form_new`].
-pub unsafe extern "C" fn ee_ui_form_free(form: *mut EeUiForm) {
-    if form.is_null() {
-        return;
-    }
-    if let Some(f) = FORMS.get(form) {
-        f.release();
-    }
-    crate::direct::forget(crate::direct::Kind::Form, form as *const core::ffi::c_void);
-    FORMS.remove(form);
+/// released; the form unregistered.
+pub fn ee_ui_form_free(form: &EeUiForm) {
+    form.release();
+    crate::direct::forget_cpp(crate::direct::Kind::Form, form.host.obj as *const core::ffi::c_void);
 }
 
 /// The form's class ([`EeUiFormKind`]: the most derived C++ constructor's).
-pub fn ee_ui_form_set_kind(form: *const EeUiForm, kind: EeUiFormKind) {
-    if let Some(f) = FORMS.get(form) {
-        *f.kind.lock().unwrap_or_else(|e| e.into_inner()) = kind;
-    }
+pub fn ee_ui_form_set_kind(form: &EeUiForm, kind: EeUiFormKind) {
+    *form.kind.lock().unwrap_or_else(|e| e.into_inner()) = kind;
 }
 
 /// The form's class.
-///
-/// # Safety
-/// `form` is a handle from `ee_ui_form_new` (or NULL).
-pub unsafe extern "C" fn ee_ui_form_kind(form: *const EeUiForm) -> EeUiFormKind {
-    FORMS.get(form).map_or(EeUiFormKind::Plain, |f| *f.kind.lock().unwrap_or_else(|e| e.into_inner()))
+pub fn ee_ui_form_kind(form: &EeUiForm) -> EeUiFormKind {
+    *form.kind.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Returns the form's rectangle (or default if invalid).
+/// Returns the form's rectangle.
 #[cfg(not(test))]
-pub(crate) fn form_rect_of(form: *const EeUiForm) -> UiRect {
-    FORMS.get(form).map_or_else(UiRect::default, |f| f.with(|s| s.rect))
+pub(crate) fn form_rect_of(form: &EeUiForm) -> UiRect {
+    form.with(|s| s.rect)
 }
 
-/// Returns the form's mouse location (or default if invalid).
+/// Returns the form's mouse location.
 #[cfg(not(test))]
-pub(crate) fn form_mouse_of(form: *const EeUiForm) -> UiPoint {
-    FORMS.get(form).map_or_else(UiPoint::default, |f| f.with(|s| s.mouse))
+pub(crate) fn form_mouse_of(form: &EeUiForm) -> UiPoint {
+    form.with(|s| s.mouse)
 }
 
 /// A once-virtual member of the form `cpp` (the C++ `UIForm*`) by its kind ([`EeUiForm::virt`]).
 ///
 /// # Safety
 /// `cpp` a live form; `f` NULL or four live floats; `a`, `b` as the slot says.
-pub unsafe extern "C" fn ee_ui_form_virtual(
-    cpp: *mut c_void,
-    slot: EeUiFormSlot,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
-    let o = crate::direct::find(crate::direct::Kind::Form, cpp) as *const EeUiForm;
-    let Some(form) = FORMS.get(o) else {
+pub unsafe fn ee_ui_form_virtual(cpp: *mut c_void, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+    let Some(form) = crate::direct::form(cpp) else {
         return 0;
     };
     let mut z = [0.0f32; 4];
@@ -2110,17 +2084,8 @@ pub unsafe extern "C" fn ee_ui_form_virtual(
 /// The base class's once-virtual member (`UIForm::X()`, a kind's base call) of the Rust form `form`.
 ///
 /// # Safety
-/// As [`ee_ui_form_virtual`] (`form` the C++ form's `mRust`).
-pub unsafe extern "C" fn ee_ui_form_base(
-    form: *const EeUiForm,
-    slot: EeUiFormSlot,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> isize {
-    let Some(form) = FORMS.get(form) else {
-        return 0;
-    };
+/// As [`ee_ui_form_virtual`].
+pub unsafe fn ee_ui_form_base(form: &EeUiForm, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
     let mut z = [0.0f32; 4];
     let f = if f.is_null() { z.as_mut_ptr() } else { f };
     // SAFETY: the contract
@@ -2131,9 +2096,9 @@ pub unsafe extern "C" fn ee_ui_form_base(
 ///
 /// # Safety
 /// `f` is NULL or four live floats; see [`EeUiForm::call`].
-pub unsafe fn ee_ui_form_call(form: *const EeUiForm, call: EeUiFormCall, a: isize, b: isize, f: *mut f32) -> isize {
+pub unsafe fn ee_ui_form_call(form: &EeUiForm, call: EeUiFormCall, a: isize, b: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
-    FORMS.get(form).map_or(0, |o| unsafe { o.call(call, a, b, f) })
+    unsafe { form.call(call, a, b, f) }
 }
 
 #[cfg(test)]

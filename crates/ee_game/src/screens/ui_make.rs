@@ -29,7 +29,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
-    EeUiForm, EeUiFormCall, EeUiFormKind, EeUiFormSlot,
+    EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
 };
 use ee_ui::ids::UIControlType;
 use ee_ui::layout::Layout;
@@ -227,23 +227,23 @@ pub(crate) struct RustStatusButton {
     pub objects: EeScreensStatusButtonObjects,
 }
 
-/// Plain `UIForm`: `mRust: *mut EeUiForm`.
+/// Plain `UIForm`: `mRust: Option<FormRef>`.
 #[repr(C)]
 pub(crate) struct RustPlainForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
 }
 
 /// `EEUIShellForm`: `UIForm` + `EEUIShell`.
 #[repr(C)]
 pub(crate) struct RustShellForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub shell: RustShellData,
 }
 
 /// `EEUIFMainGame`: `UIForm` + `EeScreensMainFormFields` + `EeScreensMainFormObjects` + `UWideString mStrings[0x24]`.
 #[repr(C)]
 pub(crate) struct RustMainGameForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
     pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
     pub strings: [EeUWideStringObj; 0x24],
@@ -252,7 +252,7 @@ pub(crate) struct RustMainGameForm {
 /// `EEUIFScenarioEditor`: `UIForm` + `EECivilization mC1A0` + `EeScreensSeForm* mRust`.
 #[repr(C)]
 pub(crate) struct RustScenarioEditorForm {
-    pub rust: *mut EeUiForm,
+    pub rust: Option<FormRef>,
     pub civ: ee_sim::units::player_civ::EeGameCivFields,
     pub se_rust: *mut crate::screens::editor_form_ffi::EeScreensSeForm,
 }
@@ -1408,12 +1408,14 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
     if form.is_null() {
         return;
     }
-    // SAFETY: every Rust-allocated form begins with `rust: *mut EeUiForm`
+    // SAFETY: every Rust-allocated form begins with `rust: Option<FormRef>`
     unsafe {
-        let rust = *(form as *const *mut EeUiForm);
-        let kind = ee_ui_form_kind(rust);
+        let rust = direct::form(form);
+        let kind = rust.as_ref().map_or(EeUiFormKind::Plain, |r| ee_ui_form_kind(r));
         ee_ui_form_virtual(form, EeUiFormSlot::Destroy, 0, 0, ptr::null_mut());
-        ee_ui_form_free(rust);
+        if let Some(r) = rust {
+            ee_ui_form_free(&r);
+        }
         match kind {
             EeUiFormKind::Plain => drop(Box::from_raw(form as *mut RustPlainForm)),
             EeUiFormKind::Shell => drop(Box::from_raw(form as *mut RustShellForm)),
@@ -1434,11 +1436,16 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 
 /// Allocates a `UIForm` (`new UIForm(manager, *data, true)`).
 pub(crate) fn um_base_create_form(manager: usize, data: usize) -> usize {
-    let form = Box::into_raw(Box::new(RustPlainForm { rust: ptr::null_mut() }));
+    let form = Box::into_raw(Box::new(RustPlainForm { rust: None }));
     // SAFETY: `manager` and `data` are live pointers from `UIManager::CreateForm`
     unsafe {
-        (*form).rust =
-            ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        (*form).rust = Some(ee_ui_form_new_db(
+            form.cast(),
+            Some(ee_ui_form_host),
+            manager as *mut c_void,
+            data as *const c_void,
+            true,
+        ));
     }
     form as usize
 }
@@ -1456,13 +1463,11 @@ pub(crate) unsafe fn make_shell_form(
     id: c_ulong,
     gdi: bool,
 ) -> *mut c_void {
-    let form = Box::into_raw(Box::new(RustShellForm {
-        rust: ptr::null_mut(),
-        shell: RustShellData { state: ptr::null_mut(), over: 0 },
-    }));
+    let form =
+        Box::into_raw(Box::new(RustShellForm { rust: None, shell: RustShellData { state: ptr::null_mut(), over: 0 } }));
     // SAFETY: `form` is freshly allocated and `manager` is live
     unsafe {
-        (*form).rust = ee_ui_form_new(form.cast(), Some(ee_ui_form_host), controls, groups, manager, id, gdi);
+        let rust = ee_ui_form_new(form.cast(), Some(ee_ui_form_host), controls, groups, manager, id, gdi);
         ee_screens_shell_make(
             addr_of_mut!((*form).shell.state),
             addr_of_mut!((*form).shell.over),
@@ -1471,7 +1476,8 @@ pub(crate) unsafe fn make_shell_form(
             args.as_ptr(),
             args.len() as u32,
         );
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::Shell);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::Shell);
+        (*form).rust = Some(rust);
     }
     form.cast()
 }
@@ -1481,7 +1487,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     // SAFETY: zeroed fields/objects match C++ value-initialization; strings initialized via `ee_uwstring_new`
     let form = Box::into_raw(Box::new(unsafe {
         RustMainGameForm {
-            rust: ptr::null_mut(),
+            rust: None,
             fields: core::mem::zeroed(),
             objects: core::mem::zeroed(),
             strings: core::array::from_fn(|_| EeUWideStringObj { rec: ee_uwstring_new() }),
@@ -1489,8 +1495,9 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
     }));
     // SAFETY: `form`, `manager`, and `data` are live
     unsafe {
-        (*form).rust =
+        let rust =
             ee_ui_form_new_db(form.cast(), Some(ee_ui_form_host), manager as *mut c_void, data as *const c_void, true);
+        (*form).rust = Some(rust.clone());
         (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
         (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
         let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -1505,7 +1512,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
         call.text.free();
         call.name.free();
         call.chat.free();
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::MainGame);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
     }
     form as usize
 }
@@ -1514,12 +1521,12 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
 pub(crate) fn um_new_editor(manager: usize) {
     // SAFETY: zeroed civ fields are initialized by `ee_gamecpp_civ_init`
     let form = Box::into_raw(Box::new(unsafe {
-        RustScenarioEditorForm { rust: ptr::null_mut(), civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
+        RustScenarioEditorForm { rust: None, civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {
         (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
-        (*form).rust = ee_ui_form_new(
+        let rust = ee_ui_form_new(
             form.cast(),
             Some(ee_ui_form_host),
             1000,
@@ -1528,9 +1535,10 @@ pub(crate) fn um_new_editor(manager: usize) {
             u32::MAX as c_ulong,
             true,
         );
+        (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
-        ee_ui_form_set_kind((*form).rust, EeUiFormKind::ScenarioEditor);
+        ee_ui_form_set_kind(&rust, EeUiFormKind::ScenarioEditor);
         (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
     }
 }

@@ -844,16 +844,17 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_DRAW_PANEL => {
                 let tab = &*(p[1] as *const EeScreensSeUnitParts);
-                let form_rust = direct::find(direct::Kind::Form, tab.mForm) as *const ee_ui::formobj::EeUiForm;
-                let clip = *(p[0] as *const GeRectangle);
-                let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
-                ee_ui::formobj::ee_ui_form_draw_tiles(
-                    form_rust,
-                    p[2] as *mut c_void,
-                    to_ui(clip),
-                    UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
-                    to_ui(tab.mPanelRectangle),
-                );
+                if let Some(form_rust) = direct::form(tab.mForm) {
+                    let clip = *(p[0] as *const GeRectangle);
+                    let to_ui = |r: GeRectangle| UiRect { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
+                    ee_ui::formobj::ee_ui_form_draw_tiles(
+                        &form_rust,
+                        p[2] as *mut c_void,
+                        to_ui(clip),
+                        UiRect { bottom: 255.0, left: 0.0, right: 255.0, top: 0.0 },
+                        to_ui(tab.mPanelRectangle),
+                    );
+                }
             }
             EE_SCREENS_SEUNX_PANEL_LEFT => (*(p[1] as *mut EeScreensSeUnitParts)).mPanelRectangle.left = f[0],
             EE_SCREENS_SEUNX_PANEL_TOP => (*(p[1] as *mut EeScreensSeUnitParts)).mPanelRectangle.top = f[0],

@@ -865,16 +865,15 @@ pub(crate) fn mf_add_hot_key(
     group: u32,
     always: bool,
 ) {
-    let f = direct::find(direct::Kind::Form, rec_form(rec)) as *const ee_ui::formobj::EeUiForm;
-    if f.is_null() {
+    let Some(f) = direct::form(rec_form(rec)) else {
         return;
-    }
+    };
     let e = |e: usize| e as *mut c_void;
     let u = |v: u32| v as c_ulong;
     // SAFETY: the live form
     unsafe {
         ee_ui::formobj::ee_ui_form_add_hot_key(
-            f,
+            &f,
             u(key),
             u(m1),
             u(m2),

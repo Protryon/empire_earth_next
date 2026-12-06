@@ -224,14 +224,13 @@ fn shell_form_slot_of(v: u32) -> Option<(ee_ui::formobj::EeUiFormSlot, bool)> {
 pub(crate) fn shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
     use ee_ui::formobj::EeUiFormSlot as S;
     let Some((slot, rect)) = shell_form_slot_of(v) else { return 0 };
-    let o = ee_ui::direct::find(ee_ui::direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
-    if o.is_null() {
+    let Some(o) = ee_ui::direct::form(form) else {
         return 0;
-    }
+    };
     let mut g = if rect { uif4_rect(f) } else { [0.0; 4] };
     let b = if slot == S::UpdateTranslatedKey { b as i16 as isize } else { b as isize };
     // SAFETY: the live form's Rust object; four floats
-    let r = unsafe { ee_ui::formobj::ee_ui_form_base(o, slot, a as isize, b, g.as_mut_ptr()) };
+    let r = unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, a as isize, b, g.as_mut_ptr()) };
     if form_slot_void(slot) {
         0
     } else if slot == S::UpdateTranslatedKey {

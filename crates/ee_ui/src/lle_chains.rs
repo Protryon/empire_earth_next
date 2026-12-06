@@ -89,16 +89,14 @@ fn ctl_f(c: Cpp, call: C, f: &[f32]) -> isize {
 }
 /// `f[0..4] = form->GetRectangle()`.
 fn form_rect(form: Cpp, f: &mut [f32]) {
-    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
-    if !o.is_null() {
-        put_rect(f, &crate::formobj::form_rect_of(o));
+    if let Some(o) = direct::form(form) {
+        put_rect(f, &crate::formobj::form_rect_of(&o));
     }
 }
 /// `*(GE2DPoint*)f = form->GetMouseLocation()`.
 fn form_mouse(form: Cpp, f: &mut [f32]) {
-    let o = direct::find(Kind::Form, form) as *const crate::formobj::EeUiForm;
-    if !o.is_null() {
-        let p = crate::formobj::form_mouse_of(o);
+    if let Some(o) = direct::form(form) {
+        let p = crate::formobj::form_mouse_of(&o);
         put(f, &[p.x, p.y]);
     }
 }

@@ -156,10 +156,8 @@ pub(crate) fn cbh_current_form() -> usize {
 /// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the
 /// physics' options blink).
 pub(crate) fn current_form_is_main_game() -> bool {
-    let form = direct::find(direct::Kind::Form, cbh_current_form() as *const core::ffi::c_void)
-        as *const ee_ui::formobj::EeUiForm;
-    // SAFETY: the current form's live Rust object
-    !form.is_null() && unsafe { ee_ui::formobj::ee_ui_form_kind(form) } == ee_ui::formobj::EeUiFormKind::MainGame
+    direct::form(ui(cbh_current_form()))
+        .is_some_and(|form| ee_ui::formobj::ee_ui_form_kind(&form) == ee_ui::formobj::EeUiFormKind::MainGame)
 }
 
 /// `form->SetFormOpenEvent(event)`.

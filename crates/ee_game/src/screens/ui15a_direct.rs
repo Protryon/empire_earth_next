@@ -3449,12 +3449,10 @@ pub(crate) fn uh_in_game_form() -> bool {
     if form.is_null() {
         return false;
     }
-    let rust = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
-    if rust.is_null() {
+    let Some(rust) = direct::form(form) else {
         return false;
-    }
-    // SAFETY: live form's Rust state
-    let kind = unsafe { ee_ui::formobj::ee_ui_form_kind(rust) };
+    };
+    let kind = ee_ui::formobj::ee_ui_form_kind(&rust);
     matches!(kind, ee_ui::formobj::EeUiFormKind::MainGame | ee_ui::formobj::EeUiFormKind::ScenarioEditor)
 }
 

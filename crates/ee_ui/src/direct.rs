@@ -24,7 +24,7 @@ use crate::buttonobj::{ee_ui_button_call, EeUiButton, EeUiButtonCall};
 use crate::comboobj::{ee_ui_combo_call, EeUiCombo, EeUiComboCall};
 use crate::controlobj::{ee_ui_control_call, EeUiControlCall, EeUiControlFields};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall};
-use crate::formobj::{ee_ui_form_call, EeUiForm, EeUiFormCall};
+use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::graphobj::EeUiGraph;
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall};
@@ -292,14 +292,18 @@ pub fn form_by_id(manager: Cpp, id: c_ulong) -> Cpp {
     manager_call(manager, EeUiManagerCall::FormById, id as isize, 0, 0) as Cpp
 }
 
+/// The Rust `UIForm` for `form`, if registered.
+pub fn form(form: Cpp) -> Option<FormRef> {
+    get_ref(Kind::Form, form)
+}
+
 /// One of `UIForm`'s methods on `form`, with the float buffer `f`.
 pub fn form_call_f(form: Cpp, call: EeUiFormCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
-    let o = find(Kind::Form, form) as *const EeUiForm;
-    if o.is_null() {
+    let Some(o) = self::form(form) else {
         return 0;
-    }
+    };
     // SAFETY: a live form
-    unsafe { ee_ui_form_call(o, call, a, b, f.as_mut_ptr()) }
+    unsafe { ee_ui_form_call(&o, call, a, b, f.as_mut_ptr()) }
 }
 
 /// One of `UIForm`'s methods on `form`.

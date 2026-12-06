@@ -1051,9 +1051,10 @@ fn form_shell_of(p: usize) -> i64 {
     if p == 0 {
         return 0;
     }
-    let f = ee_ui::direct::find(ee_ui::direct::Kind::Form, p as *mut c_void) as *const ee_ui::formobj::EeUiForm;
-    // SAFETY: p is a live UIForm*
-    if unsafe { ee_ui::formobj::ee_ui_form_kind(f) } == ee_ui::formobj::EeUiFormKind::Shell {
+    let Some(f) = ee_ui::direct::form(p as *mut c_void) else {
+        return 0;
+    };
+    if ee_ui::formobj::ee_ui_form_kind(&f) == ee_ui::formobj::EeUiFormKind::Shell {
         (p + core::mem::size_of::<usize>()) as i64
     } else {
         0
@@ -1062,10 +1063,11 @@ fn form_shell_of(p: usize) -> i64 {
 
 /// `EEFixtureFormTypeName`: MSVC `typeid(...).name()` for a `UIForm*`.
 fn form_type_name(p: usize) -> &'static str {
-    use ee_ui::formobj::{ee_ui_form_kind, EeUiForm, EeUiFormKind};
-    let f = ee_ui::direct::find(ee_ui::direct::Kind::Form, p as *mut c_void) as *const EeUiForm;
-    // SAFETY: p is a live UIForm*
-    match unsafe { ee_ui_form_kind(f) } {
+    use ee_ui::formobj::{ee_ui_form_kind, EeUiFormKind};
+    let Some(f) = ee_ui::direct::form(p as *mut c_void) else {
+        return "class UIForm";
+    };
+    match ee_ui_form_kind(&f) {
         EeUiFormKind::MainGame => "class EEUIFMainGame",
         EeUiFormKind::ScenarioEditor => "class EEUIFScenarioEditor",
         EeUiFormKind::Shell => "class EEUIShellForm",

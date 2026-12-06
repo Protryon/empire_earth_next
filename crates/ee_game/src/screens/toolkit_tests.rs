@@ -85,8 +85,7 @@ fn a_registered_form_answers_its_music_and_keyboard() {
     assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(b"menu.mp3".to_vec()));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, 0, 0, 0), Some(0));
     assert_eq!(op(cpp, null_mut(), EE_SCREENS_OP_CONTROL_ID, 1, 0, 0), Some(0));
-    // SAFETY: made above, not used again
-    unsafe { ee_ui_form_free(form) };
+    ee_ui_form_free(&form);
     assert_eq!(text(cpp, EE_SCREENS_TEXT_MUSIC_FILE, 0), Some(Vec::new()));
 }
 
