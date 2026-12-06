@@ -1129,8 +1129,10 @@ mod tests {
         assert!(!gx.backend.wait_timed_out);
     }
 
-    fn near_rgb(a: u32, b: u32, tol: i32) -> bool {
-        (0..24).step_by(8).all(|shift| (((a >> shift) & 0xff) as i32 - ((b >> shift) & 0xff) as i32).abs() <= tol)
+    fn near_rgb(a: u32, b: u32, tol: u8) -> bool {
+        (0..24)
+            .step_by(8)
+            .all(|shift| (((a >> shift) & 0xff) as i32 - ((b >> shift) & 0xff) as i32).abs() <= i32::from(tol))
     }
 
     fn pixel_projection(w: f32, h: f32) -> GxMatrix {
