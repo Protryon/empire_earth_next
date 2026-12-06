@@ -245,7 +245,7 @@ pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
 }
 
 pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::EeWonLabel>> {
-    lookup(a)
+    ee_won_gui::registry::lookup_arc(a)
 }
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.

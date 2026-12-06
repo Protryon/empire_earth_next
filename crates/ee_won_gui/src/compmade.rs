@@ -659,12 +659,14 @@ pub(crate) fn new_label() -> isize {
     // SAFETY: the new component's tail: the background's record after the wrapped text
     unsafe { *((at + 8) as *mut crate::records::EeWonBackgroundRec) = bg };
     let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_label_game);
-    let l = crate::labelobj::ee_won_label_new(c as *mut c_void, host);
-    // SAFETY: the new label's `mRust` slot, its Rust label and its game host
+    let l = crate::labelobj::LabelRef::new(c as *mut c_void, host);
+    attach_widget(c, l.into_arc());
+    let mut slot = std::ptr::null_mut();
+    // SAFETY: dummy slot and live component
     unsafe {
         crate::guictor::ee_won_gui_construct(
-            (at + 40) as *mut *mut c_void,
-            l as *mut c_void,
+            &mut slot,
+            std::ptr::null_mut(),
             c as *mut c_void,
             host,
             crate::guictor::EeWonGuiCtor::Label,
@@ -926,14 +928,14 @@ pub fn ee_won_label_made_new() -> *mut c_void {
     new_label() as *mut c_void
 }
 
-/// A Rust-made label's wrapped text (`mWrappedText`, the tail's first word) and Rust label (`mRust`, its sixth).
-fn label_parts(c: isize) -> Option<(isize, *const crate::labelobj::EeWonLabel)> {
+/// A Rust-made label's wrapped text (`mWrappedText`, the tail's first word) and Rust label.
+fn label_parts(c: isize) -> Option<(isize, Arc<crate::labelobj::EeWonLabel>)> {
     if class_of(c) != EeWonMadeClass::Label {
         return None;
     }
     // SAFETY: a live Rust-made label
     let m = unsafe { &*(c as *const Made) };
-    Some((m.tail[0], m.tail[5] as *const crate::labelobj::EeWonLabel))
+    Some((m.tail[0], crate::registry::lookup_arc::<crate::labelobj::EeWonLabel>(c)?))
 }
 
 /// `Label::SetText(*text, invalidate)` for the C++ (R6 WON GUI round 50: Label has no view): the wrapped text set,
@@ -943,23 +945,17 @@ fn label_parts(c: isize) -> Option<(isize, *const crate::labelobj::EeWonLabel)> 
 /// `c` is NULL or a live component; `text` a live `GUIString`.
 pub unsafe fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, invalidate: bool) {
     let Some((wrap, label)) = label_parts(c as isize) else { return };
-    // SAFETY: the label's own wrapped text and Rust label (the contract)
+    // SAFETY: the label's own wrapped text (the contract)
     unsafe {
         crate::wrapobj::ee_won_wrapt_call(wrap as *mut c_void, crate::guihost::EeWonWbText::SetText, text as isize);
-        crate::labelobj::ee_won_label_call(
-            label,
-            crate::labelobj::EeWonLabelCall::TextSet,
-            isize::from(invalidate),
-            0,
-            0,
-        );
     }
+    label.call(crate::labelobj::EeWonLabelCall::TextSet, isize::from(invalidate), 0, 0);
 }
 
 /// A Rust-made label's call `call` (its Rust label's), 0 for a component that is not a label.
 pub fn ee_won_label_made_call(c: *mut c_void, call: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
     let Some((_, label)) = label_parts(c as isize) else { return 0 };
-    crate::labelobj::ee_won_label_call(label, call, a, b, 0)
+    label.call(call, a, b, 0)
 }
 
 /// A Rust-made label's wrapped text (`mWrappedText`: borrowed), NULL for a component that is not a label.
@@ -1751,7 +1747,9 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         _ if is_list(class) => free_list(p as isize, class, m),
         M::InputBox => free_input_box(m),
         M::Label => {
-            crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel);
+            if let Some(l) = detach_widget::<crate::labelobj::EeWonLabel>(p as isize) {
+                crate::registry::unregister_widget(p as usize, &l);
+            }
             for i in [4, 3, 0] {
                 if m.tail[i] != 0 {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);

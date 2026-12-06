@@ -215,7 +215,7 @@ use crate::btnobj::{ee_won_btn_call, EeWonBtnCall as Btn, EeWonButton};
 use crate::comboobj::{ee_won_combo_call, EeWonComboBox, EeWonComboCall as Combo};
 use crate::dialogobj::{dlg_call, EeWonDialog, EeWonDlgCall as Dlg};
 use crate::inputobj::{input_call, EeWonInput, EeWonInputCall as In};
-use crate::labelobj::{ee_won_label_call, EeWonLabel, EeWonLabelCall as Lab};
+use crate::labelobj::{EeWonLabel, EeWonLabelCall as Lab};
 use crate::listobj::{list_call, EeWonList, EeWonListCall as List};
 use crate::menuobj::{ee_won_menu_call, EeWonMenu, EeWonMenuCall as Menu};
 use crate::msbtnobj::{ee_won_msbtn_call, EeWonMsBtnCall as Msb, EeWonMsButton};
@@ -232,6 +232,20 @@ use crate::textobj::{ee_won_text_call, EeWonText, EeWonTextCall as Text};
 use crate::treeobj::{ee_won_tree_call, EeWonTree, EeWonTreeCall as Tree};
 use crate::wonbtnobj::{ee_won_wonbtn_call, EeWonWbCall as Wb, EeWonWonButton};
 
+macro_rules! comp_layer_arc {
+    ($name:ident, $ty:ty, $call:expr, { $($k:ident => $v:expr),* $(,)? }) => {
+        pub(crate) fn $name(_me: isize, o: &$ty, k: EeWonCompCall, args: [isize; 3], done: &mut bool) -> isize {
+            match k {
+                $(EeWonCompCall::$k => ($call)(o, $v, args[0], args[1], args[2]),)*
+                _ => {
+                    *done = false;
+                    0
+                }
+            }
+        }
+    };
+}
+
 comp_layer_safe!(pane_layer, EeWonScrollPane, |o, v, a, b, c| ee_won_pane_call(o, v, a, b, c), {
     SizeChanged => Pane::SizeChanged, DesiredSize => Pane::DesiredSize, MouseWheel => Pane::MouseWheel,
     Paint => Pane::Paint,
@@ -241,7 +255,7 @@ comp_layer_safe!(input_layer, EeWonInput, |o, v, a, b, c| input_call(o, v, a, b,
     MouseDown => In::MouseDown, MouseUp => In::MouseUp, MouseExit => In::MouseExit, MouseDrag => In::MouseDrag,
     TimerEvent => In::TimerEvent, KeyChar => In::KeyChar, KeyDown => In::KeyDown, Paint => In::Paint,
 });
-comp_layer_safe!(label_layer, EeWonLabel, |o, v, a, b, c| ee_won_label_call(o, v, a, b, c), {
+comp_layer_arc!(label_layer, EeWonLabel, |o: &EeWonLabel, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Lab::SizeChanged, DesiredSize => Lab::DesiredSize, Paint => Lab::Paint,
 });
 comp_layer_safe!(btn_layer, EeWonButton, |o, v, a, b, c| ee_won_btn_call(crate::handles::Handle::from_raw(o as usize), v, a, b, c), {
@@ -288,20 +302,6 @@ comp_layer_safe!(text_layer, EeWonText, |o, v, a, b, c| ee_won_text_call(crate::
     TimerEvent => Text::TimerEvent, KeyChar => Text::KeyChar, KeyDown => Text::KeyDown,
     NotifyRootVisibility => Text::NotifyRootVisibility,
 });
-macro_rules! comp_layer_arc {
-    ($name:ident, $ty:ty, $call:expr, { $($k:ident => $v:expr),* $(,)? }) => {
-        pub(crate) fn $name(_me: isize, o: &$ty, k: EeWonCompCall, args: [isize; 3], done: &mut bool) -> isize {
-            match k {
-                $(EeWonCompCall::$k => ($call)(o, $v, args[0], args[1], args[2]),)*
-                _ => {
-                    *done = false;
-                    0
-                }
-            }
-        }
-    };
-}
-
 comp_layer_arc!(bar_layer, EeWonScrollbar, |o: &EeWonScrollbar, v, a, b, c| o.call(v, a, b, c), {
     SizeChanged => Bar::SizeChanged, MouseDown => Bar::MouseDown, MouseDrag => Bar::MouseDrag,
     AddedToParent => Bar::AddedToParent, HandleEvent => Bar::HandleEvent, SetEnabled => Bar::SetEnabled,
@@ -334,7 +334,6 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     Some(match kind {
         G::Pane => pane_layer,
         G::Input => input_layer,
-        G::Label => label_layer,
         G::Button => btn_layer,
         G::MsButton => msbtn_layer,
         G::WonButton => wonbtn_layer,

@@ -738,6 +738,12 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
         }
         return;
     }
+    if c.fun == Fu::Label {
+        if let Some(l) = registry::lookup_arc::<crate::labelobj::EeWonLabel>(component) {
+            l.call(unsafe { std::mem::transmute::<u32, EeWonLabelCall>(c.op) }, a[0], a[1], 0);
+        }
+        return;
+    }
     let obj = registry::find(component, c.fun.kind());
     if obj.is_null() {
         return;
@@ -783,9 +789,7 @@ fn exec(component: isize, c: &EeWonCfgSetCall) {
             Fu::Dlg => {
                 crate::dialogobj::ee_won_dlg_call(obj.cast(), tr::<u32, EeWonDlgCall>(c.op), a[0], a[1], a[2]);
             }
-            Fu::Label => {
-                crate::labelobj::ee_won_label_call(obj.cast(), tr::<u32, EeWonLabelCall>(c.op), a[0], a[1], 0);
-            }
+            Fu::Label => {}
             Fu::List => {
                 crate::listobj::ee_won_list_call(obj.cast(), tr::<u32, EeWonListCall>(c.op), a[0], a[1], a[2]);
             }

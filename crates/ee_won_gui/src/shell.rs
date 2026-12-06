@@ -623,7 +623,7 @@ impl Sh {
             // `((Label*)a)->SetText(*(const GUIString*)b)`: its wrapped text's, then the label's own
             EeWonShellHostOp::LabelSetText if crate::compobj::is_game() => {
                 let w = crate::wrapobj::label_text(a);
-                let l = registry::lookup::<crate::labelobj::EeWonLabel>(a);
+                let l = registry::lookup_arc::<crate::labelobj::EeWonLabel>(a);
                 match (w, l) {
                     (Some(w), Some(l)) => {
                         crate::wrapobj::game_wrap_op(w, T::SetText, b);
@@ -778,7 +778,7 @@ impl Sh {
         self.call_on_h::<crate::ctobj::EeWonContainer>(p, k, a, b)
     }
     pub fn label_on(&self, p: isize, k: crate::labelobj::EeWonLabelCall, a: isize, b: isize) -> isize {
-        self.call_on_h::<crate::labelobj::EeWonLabel>(p, k, a, b)
+        self.call_on_arc::<crate::labelobj::EeWonLabel>(p, k, a, b)
     }
     pub fn scroller_on(&self, p: isize, k: crate::scrollerobj::EeWonScrollerCall, a: isize, b: isize) -> isize {
         self.call_on_arc::<crate::scrollerobj::EeWonScroller>(p, k, a, b)
