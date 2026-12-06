@@ -94,13 +94,16 @@ mod game {
 
     extern "C" fn read(ctx: *mut core::ffi::c_void, code: i32) -> i64 {
         // SAFETY: the context of the sequence's call (the one-call reads: uai_fwd_view.rs)
-        unsafe { crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0) }
+        let ctx = unsafe { &*ctx.cast::<EeUnitsUpdateContext>() };
+        crate::units::uai_fwd_view::upd_read_fwd(ctx, code).unwrap_or(0)
     }
     extern "C" fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
         // SAFETY: as above (the one-call operations first: upd_calls.rs)
         unsafe {
             crate::units::upd_calls::upd_call(ctx, code, a, b)
-                .or_else(|| crate::units::uai_fwd_view::upd_act_fwd(ctx, code, a, b))
+                .or_else(|| {
+                    crate::units::uai_fwd_view::upd_act_fwd(&mut *ctx.cast::<EeUnitsUpdateContext>(), code, a, b)
+                })
                 .unwrap_or(0)
         }
     }

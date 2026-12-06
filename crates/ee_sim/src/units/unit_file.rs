@@ -80,15 +80,14 @@ pub unsafe extern "C" fn ee_units_unit_file(
 /// # Safety
 /// `ctx` the live [`Context`]; `io` a live record.
 unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsUnitSaveIo) -> i32 {
-    // SAFETY: the caller's contract
-    let (ctx, io) = unsafe { (&*ctx.cast::<Context>(), &mut *io) };
-    if crate::units::save_prim::is_primitive(op) {
-        // SAFETY: the context's live file
-        return unsafe { crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io) };
+    // SAFETY: the caller's contract; `ctx`, `io`, the unit and the file live through the save or load
+    unsafe {
+        let (ctx, io) = (&*ctx.cast::<Context>(), &mut *io);
+        if crate::units::save_prim::is_primitive(op) {
+            return crate::units::save_prim::game::ee_units_save_primitive(ctx.file, op, io);
+        }
+        statement(ctx, op, index, io)
     }
-    // SAFETY: the unit and the file live through the save or load; each statement reads or writes a member of the
-    // unit, as its C++ did
-    unsafe { statement(ctx, op, index, io) }
 }
 
 /// One statement of [`operation`] (its switch).

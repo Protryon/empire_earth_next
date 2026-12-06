@@ -51,10 +51,7 @@ fn ptr_mut<T>(h: u64) -> *mut T {
 }
 
 /// `mUnitClass`
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn class_of(unit: u64) -> u64 {
+pub(crate) fn class_of(unit: u64) -> u64 {
     with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0)
 }
 
@@ -91,14 +88,10 @@ pub(crate) unsafe fn find_passenger(unit: u64, id: u32) -> i64 {
 }
 
 /// `unit->GetNextWaypointPoint(*point)`
-///
-/// # Safety
-/// A live complex unit; `point` three writable floats.
-pub(crate) unsafe fn next_waypoint_point(unit: u64, point: *mut f32) -> i64 {
+pub(crate) fn next_waypoint_point(unit: u64, point: &mut [f32; 3]) -> i64 {
     match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
         Some((p, _)) => {
-            // SAFETY: the caller's contract: three writable floats
-            unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), point, 3) };
+            *point = p;
             0
         }
         None => i64::from(crate::units::waypoints::EE_UNITS_WAYPOINTS_NONE),
@@ -145,11 +138,7 @@ fn damage_factor(row: i32, column: i32) -> f32 {
 }
 
 /// `goal` when it is a goal of `kind` (the C++ `EERustGoalCast`), else 0
-///
-/// # Safety
-/// `goal` is 0 or a live goal.
-pub(crate) unsafe fn goal_of_kind(goal: usize, kind: u8) -> usize {
-    // SAFETY: the caller's contract
+pub(crate) fn goal_of_kind(goal: usize, kind: u8) -> usize {
     if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
         goal
     } else {
@@ -424,13 +413,8 @@ unsafe fn goal_state_call(unit: u64, op: i32) -> i64 {
 }
 
 /// The update host's read `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
-///
-/// # Safety
-/// `ctx` is a sequence's live `EEUpdateContext`.
-pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
-    let x = ctx.cast::<EeUnitsUpdateContext>();
-    // SAFETY: the caller's contract
-    let class = unsafe { (*x).mClass } as usize as u64;
+pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64> {
+    let class = ctx.mClass as usize as u64;
     Some(match code {
         EE_UNITS_UPD_R_IS_PRIEST => {
             i64::from(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
@@ -453,8 +437,8 @@ pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
 ///
 /// # Safety
 /// `ctx` is a sequence's live `EEUpdateContext`; `a` the case's object or value.
-pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Option<i64> {
-    let x = ctx.cast::<EeUnitsUpdateContext>();
+pub(crate) unsafe fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
+    let x = std::ptr::from_mut(ctx);
     // SAFETY: the caller's contract; each call is the C++ case's, on the same live objects
     unsafe {
         let (class, unit) = ((*x).mClass as usize as u64, (*x).mUnit as usize as u64);
@@ -549,7 +533,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
                 find_passenger(unit, exiting)
             }
-            EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => next_waypoint_point(unit, ptr_mut(a as u64)),
+            EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT => next_waypoint_point(unit, &mut *ptr_mut::<[f32; 3]>(a as u64)),
             // `unit->SetHeight(class->GetHeightAt(unit, *a))`
             EE_UNITS_UPD_X_SET_HEIGHT_AT => {
                 let q = *ptr_const::<[f32; 3]>(a as u64);

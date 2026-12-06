@@ -95,10 +95,11 @@ fn max_velocity(x: &Ctx<'_>) -> Option<f32> {
 /// # Safety
 /// `m` is a live transformation.
 unsafe fn set_transformation(unit: u64, m: u64) -> i64 {
-    // SAFETY: the caller's transformation (its rows)
-    let rows = unsafe { &*ptr_ref::<[[f32; 4]; 4]>(m) };
-    // SAFETY: the member's call
-    unsafe { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0) };
+    // SAFETY: the caller's transformation (its rows) and the member's call
+    unsafe {
+        let rows = &*ptr_ref::<[[f32; 4]; 4]>(m);
+        ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0);
+    }
     0
 }
 
@@ -156,9 +157,8 @@ pub(crate) unsafe fn create_unit_at(class: u64, creator: u64, m: u64, player: i6
 
 /// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
 ///
-/// # Safety
-/// `unit` 0 or a live unit.
-pub(crate) unsafe fn complex_of(unit: i64) -> i64 {
+/// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
+pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::with_unit(unit as u64, |u| u.unit.mComplexUnit as usize as i64).unwrap_or(0)
 }
 

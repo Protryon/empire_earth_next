@@ -67,13 +67,6 @@ fn new_action(kind: i32) -> u64 {
     Box::into_raw(Box::new(Action { kind: kind as u32, triggers: Vec::new() })) as u64
 }
 
-/// # Safety
-/// `action` is an action of a live script.
-unsafe fn action_mut<'a>(action: u64) -> &'a mut Action {
-    // SAFETY: the caller's contract
-    unsafe { &mut *(action as *mut Action) }
-}
-
 /// A script: its actions by id.
 #[derive(Debug, Default)]
 pub struct Script {
@@ -272,7 +265,10 @@ pub fn load(name: &[u8], script: &mut Script, source: &mut dyn ScriptSource) {
                         trigger.false_id = action_id(&action_name);
                     } else if find(&t, b"remove()") >= t.len() {
                         // SAFETY: the script's own action
-                        add_trigger(&mut unsafe { action_mut(action) }.triggers, std::mem::take(&mut trigger));
+                        add_trigger(
+                            &mut unsafe { &mut *(action as *mut Action) }.triggers,
+                            std::mem::take(&mut trigger),
+                        );
                         if t[0] == b'}' {
                             state = 0;
                         } else {
@@ -293,23 +289,14 @@ pub fn link(script: &mut Script) {
     let keys: Vec<i32> = script.actions.keys().copied().collect();
     for k in keys {
         let a = script.actions[&k];
-        // SAFETY: the script's own action
-        let count = unsafe { action_mut(a) }.triggers.len();
-        for i in 0..count {
-            let (tid, fid) = {
-                // SAFETY: as above
-                let t = &unsafe { action_mut(a) }.triggers[i];
-                (t.true_id, t.false_id)
-            };
-            if tid != 0 {
-                let target = action_of(script, tid);
-                // SAFETY: as above
-                unsafe { action_mut(a) }.triggers[i].true_action = target;
+        // SAFETY: the script's own action; `action_of` only reads/inserts into `script.actions`
+        let act = unsafe { &mut *(a as *mut Action) };
+        for t in &mut act.triggers {
+            if t.true_id != 0 {
+                t.true_action = action_of(script, t.true_id);
             }
-            if fid != 0 {
-                let target = action_of(script, fid);
-                // SAFETY: as above
-                unsafe { action_mut(a) }.triggers[i].false_action = target;
+            if t.false_id != 0 {
+                t.false_action = action_of(script, t.false_id);
             }
         }
     }

@@ -388,15 +388,15 @@ pub mod game {
             // player (units round 21: were the host's cases)
             use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
             use crate::units::uc_media::{EE_UNITS_UC_DO_LOAD_BUTTONS, EE_UNITS_UC_DO_UNLOAD_BUTTONS};
-            // SAFETY: the live upgrade's class member (the world held by the loader's lock, as the C++ read it)
-            let class = unsafe {
-                let t = crate::world::view::WorldRead::begin();
-                crate::world::view::StatsView::of(&t, self.0.upgrade as usize as u64).map_or(0, |v| v.class_handle())
-            };
-            let (class, player) = (ptr_mut(class), self.0.player as usize as u64);
-            let none = std::ptr::null_mut();
-            // SAFETY: the live class and player the entry point was handed
+            // SAFETY: the live upgrade's class member and player the entry point was handed
             unsafe {
+                let class = {
+                    let t = crate::world::view::WorldRead::begin();
+                    crate::world::view::StatsView::of(&t, self.0.upgrade as usize as u64)
+                        .map_or(0, |v| v.class_handle())
+                };
+                let (class, player) = (ptr_mut(class), self.0.player as usize as u64);
+                let none = std::ptr::null_mut();
                 if buttons {
                     let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
                     crate::units::uc_create::game::ee_units_uc_call(

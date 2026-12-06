@@ -41,18 +41,21 @@ fn world() -> u64 {
     read_world_view(|w| w.handle())
 }
 
-/// `f` over the world's view (the sight's caller holds the world); its default without one.
-fn read_world_view<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: SightOn/SightOff run on the simulation thread inside the C++ caller's hold of the world
     let t = unsafe { WorldRead::begin() };
-    WorldView::global(&t).map_or_else(R::default, |w| f(&w))
+    f(&t)
+}
+
+/// `f` over the world's view (the sight's caller holds the world); its default without one.
+fn read_world_view<R: Default>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+    with_read(|t| WorldView::global(t).map_or_else(R::default, |w| f(&w)))
 }
 
 /// `f` over the live player `player`'s view.
 fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) -> R {
-    // SAFETY: as above; the body hands in live players
-    let t = unsafe { WorldRead::begin() };
-    unsafe { PlayerView::of(&t, player) }.map_or_else(R::default, |p| f(&p))
+    // SAFETY: the body hands in live players
+    with_read(|t| unsafe { PlayerView::of(t, player) }.map_or_else(R::default, |p| f(&p)))
 }
 
 impl Game {
@@ -69,31 +72,33 @@ impl Game {
 impl SightHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsSightUnit {
         // the records' members read here; the class's land building test and the tech node's kind are the host's
-        // SAFETY: as read_world_view's; the body hands in a live complex unit
-        let t = unsafe { WorldRead::begin() };
-        let view = crate::units::rec::unit_view(&t, u).expect("ee_units::sight: a unit");
-        let class = view.class().expect("ee_units::sight: the unit's class");
-        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-        let player = view.player();
-        let hit_points: i32 = view.hit_points() as i32;
-        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
-        EeUnitsSightUnit {
-            line_of_sight: stats + view.sight(),
-            player: player.map_or(0, |p| p.handle()),
-            save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-            hit_points: hit_points as i32,
-            is_built: u8::from(view.is_built()),
-            // SAFETY: the unit's live class (units round 20, fork C: was the host's IsLandBuilding call)
-            land_building: unsafe {
-                crate::units::cu_fwd_view::class_test(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                    class.handle(),
-                )
-            } as u8,
-            tile_size: class.tile_size() as i32,
-            wonder_bonus: wonder_bonus as i32,
-            node_kind: self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32,
-        }
+        let mut out = with_read(|t| {
+            let view = crate::units::rec::unit_view(t, u).expect("ee_units::sight: a unit");
+            let class = view.class().expect("ee_units::sight: the unit's class");
+            let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+            let player = view.player();
+            let hit_points: i32 = view.hit_points() as i32;
+            let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+            EeUnitsSightUnit {
+                line_of_sight: stats + view.sight(),
+                player: player.map_or(0, |p| p.handle()),
+                save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
+                hit_points: hit_points as i32,
+                is_built: u8::from(view.is_built()),
+                // SAFETY: the unit's live class (units round 20, fork C: was the host's IsLandBuilding call)
+                land_building: unsafe {
+                    crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class.handle(),
+                    )
+                } as u8,
+                tile_size: class.tile_size() as i32,
+                wonder_bonus: wonder_bonus as i32,
+                node_kind: 0,
+            }
+        });
+        out.node_kind = self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32;
+        out
     }
     fn updates_enabled(&mut self) -> bool {
         self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0

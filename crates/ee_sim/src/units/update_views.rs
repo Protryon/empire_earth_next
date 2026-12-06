@@ -22,6 +22,17 @@ fn bits(v: f32) -> i64 {
     i64::from(v.to_bits())
 }
 
+fn class_view<'t>(t: &'t WorldRead, class_handle: u64) -> Option<crate::world::view::ClassView<'t>> {
+    // SAFETY: the host's class is live for the call
+    unsafe { crate::world::view::ClassView::of(t, class_handle) }
+}
+
+fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+    // SAFETY: the host's call runs on the simulation thread, which holds the world (the C++ caller's)
+    let t = unsafe { WorldRead::begin() };
+    f(&t)
+}
+
 /// The plain read `code` of the complex unit `unit` (an `EEComplexUnit*`) whose class `class` (the host's
 /// `EEUnitClass*`, the one the C++ host read as `theClass`) runs the sequence; None for a read the C++ host answers
 /// (or one whose object the unit lacks: the C++ expression's own outcome).
@@ -32,8 +43,7 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     }
     // the unit's own class (`theUnit->mUnitClass`) and the host's (`theClass`)
     let class = u.class()?;
-    // SAFETY: the host's class is live for the call
-    let host_class = unsafe { crate::world::view::ClassView::of(t, class_handle) };
+    let host_class = class_view(t, class_handle);
     let hf = || host_class.map(|h| &h.unit_class().fields);
     let cf = &class.unit_class().fields;
     let c = u.complex_fields();
@@ -142,9 +152,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
         if code == EE_UNITS_ACT_R_WAYPOINTS {
             return crate::units::waypoints::with_list(self.unit, |l| l.len()).unwrap_or(0) as i64;
         }
-        // SAFETY: the host's call runs on the simulation thread, which holds the world (the C++ caller's)
-        let t = unsafe { WorldRead::begin() };
-        if let Some(v) = view_read(&t, self.unit, self.host.class, code) {
+        if let Some(v) = with_read(|t| view_read(t, self.unit, self.host.class, code)) {
             return v;
         }
         #[cfg(not(test))]
@@ -180,9 +188,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
             }
             _ => {}
         }
-        // SAFETY: as `read`'s
-        let t = unsafe { WorldRead::begin() };
-        if view_act(&t, self.unit, self.host.class, code, a, b) {
+        if with_read(|t| view_act(t, self.unit, self.host.class, code, a, b)) {
             return 0;
         }
         // the C++ host's note of every operation (TEST ONLY: USST kinds 12, 13), then its compound cases split into
@@ -220,7 +226,7 @@ fn path_act(unit: u64, code: i32) {
         EE_UNITS_ACT_CANCEL_PATHS => waypoints::cancel_paths(unit),
         EE_UNITS_ACT_FLY_CHECK_PATH => waypoints::fly_check_path(unit),
         _ => {
-            unsafe { waypoints::next(unit) };
+            waypoints::next_safe(unit);
         }
     }
 }
@@ -304,8 +310,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
     if !u.is_complex() {
         return false;
     }
-    // SAFETY: the host's class is live for the call
-    let class = unsafe { crate::world::view::ClassView::of(t, class_handle) };
+    let class = class_view(t, class_handle);
     // what the stores read, before any store
     let hit_points = u.hit_points();
     let game_time = WorldView::global(t).map_or(0, |w| w.game_time());

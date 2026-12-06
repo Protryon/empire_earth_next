@@ -42,16 +42,16 @@ pub(crate) fn transports_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32
             0
         }
         // `EEPickTileNear(the tiles, theUnit, a, false, b)` (b a location's three floats)
-        EE_UNITS_UCX_PICK_TILE_NEAR => {
-            // SAFETY: the body's location buffer
+        EE_UNITS_UCX_PICK_TILE_NEAR | EE_UNITS_UCX_SET_POINT => {
+            // SAFETY: the body's location/point buffer (three floats)
             let io = unsafe { &mut *(b as usize as *mut [f32; 3]) };
-            let tiles = TILES.with(|t| t.borrow().clone());
-            i64::from(crate::units::uu_ffi::pick_tile_near(&tiles, x.unit, x.a, false, io))
-        }
-        EE_UNITS_UCX_SET_POINT => {
-            // SAFETY: the body's point buffer (three floats)
-            unsafe { std::ptr::write(b as usize as *mut [f32; 3], [f[0], f[1], f[2]]) };
-            0
+            if op == EE_UNITS_UCX_SET_POINT {
+                *io = [f[0], f[1], f[2]];
+                0
+            } else {
+                let tiles = TILES.with(|t| t.borrow().clone());
+                i64::from(crate::units::uu_ffi::pick_tile_near(&tiles, x.unit, x.a, false, io))
+            }
         }
         // `a->SetResourceType(theClass->mResourceType)`, `a->SetResourceAmount(theClass->mResourceAmount)`
         EE_UNITS_UCX_SET_RESOURCE_TYPE | EE_UNITS_UCX_SET_RESOURCE_AMOUNT => {

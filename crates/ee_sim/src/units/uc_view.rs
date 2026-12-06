@@ -64,7 +64,7 @@ fn with_links_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassLink
 }
 
 /// Mutates a class's `EeUnitsUnitClassFields` record in place.
-fn with_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassFields) -> R) -> R {
+pub(crate) fn with_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut EeUnitsUnitClassFields) -> R) -> R {
     // SAFETY: live class under simulation thread ownership
     f(unsafe { &mut *class_mut(c) })
 }
@@ -147,9 +147,12 @@ pub(crate) struct Ctx<'t> {
 }
 
 impl<'t> Ctx<'t> {
+    pub(crate) fn class_of(&self, h: u64) -> Option<ClassView<'t>> {
+        // SAFETY: a live class the body handed over (the world held)
+        unsafe { ClassView::of(self.t, h) }
+    }
     pub(crate) fn cls(&self) -> Option<ClassView<'t>> {
-        // SAFETY: the live class the C++ member handed over (the world held)
-        unsafe { ClassView::of(self.t, self.class) }
+        self.class_of(self.class)
     }
     pub(crate) fn u(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.unit)
@@ -160,8 +163,7 @@ impl<'t> Ctx<'t> {
     }
     /// `a` as a class
     pub(crate) fn oc(&self) -> Option<ClassView<'t>> {
-        // SAFETY: the live class the body handed over
-        unsafe { ClassView::of(self.t, self.a) }
+        self.class_of(self.a)
     }
     /// `a` as a player
     pub(crate) fn op(&self) -> Option<PlayerView<'t>> {
@@ -367,10 +369,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_R_CATEGORY => cls()?.category() as i64,
         EE_UNITS_UC_R_CATEGORY_OF | EE_UNITS_UC_UNIT_CATEGORY => o()?.class()?.category() as i64,
-        EE_UNITS_UC_R_LAUNCHER_CATEGORY => {
-            // SAFETY: the unit's launcher class
-            unsafe { ClassView::of(t, u()?.launcher_class_handle()) }?.category() as i64
-        }
+        EE_UNITS_UC_R_LAUNCHER_CATEGORY => x.class_of(u()?.launcher_class_handle())?.category() as i64,
         EE_UNITS_UC_R_HEIGHT | EE_UNITS_UC_HEIGHT_FIELD => {
             f[0] = u()?.height();
             0

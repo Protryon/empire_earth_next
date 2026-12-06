@@ -148,10 +148,14 @@ pub unsafe fn flag(field: *const bool) -> i64 {
     i64::from(unsafe { bool_byte(field) })
 }
 
+fn read_token() -> WorldRead {
+    // SAFETY: the hosts' callers run on the thread that holds the world
+    unsafe { WorldRead::begin() }
+}
+
 /// `gWorld.mLoadingSavedGame`.
 pub(crate) fn loading_saved_game() -> bool {
-    // SAFETY: the hosts' callers run on the thread that holds the world
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     WorldView::global(&t).is_some_and(|w| w.loading_saved_game())
 }
 
@@ -162,8 +166,7 @@ pub(crate) fn physics_saved(w: &WorldView<'_>) -> Option<crate::units::physics_s
 
 /// `gPhysics->mTickRandom` (0 before the physics exists).
 pub(crate) fn tick_random() -> i64 {
-    // SAFETY: as `loading_saved_game`
-    let t = unsafe { WorldRead::begin() };
+    let t = read_token();
     WorldView::global(&t).and_then(|w| physics_saved(&w)).map_or(0, |p| i64::from(p.mTickRandom))
 }
 

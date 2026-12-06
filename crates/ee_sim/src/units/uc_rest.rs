@@ -387,38 +387,26 @@ pub fn elevation_factor<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, ta
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
-#[derive(Clone, Copy)]
-pub struct SoundOuts {
-    pub volume: *mut f32,
-    pub pan: *mut f32,
-    pub pitch: *mut f32,
+pub struct SoundOuts<'a> {
+    pub volume: &'a mut f32,
+    pub pan: &'a mut f32,
+    pub pitch: &'a mut f32,
 }
 
-impl SoundOuts {
-    /// # Safety
-    /// The three are live floats
-    unsafe fn get(&self) -> [f32; 4] {
-        // SAFETY: the caller's contract
-        unsafe { [*self.volume, *self.pan, *self.pitch, 0.0] }
+impl SoundOuts<'_> {
+    fn get(&self) -> [f32; 4] {
+        [*self.volume, *self.pan, *self.pitch, 0.0]
     }
-    /// # Safety
-    /// The three are live floats
-    unsafe fn set(&self, f: &[f32; 4]) {
-        // SAFETY: the caller's contract
-        unsafe {
-            *self.volume = f[0];
-            *self.pan = f[1];
-            *self.pitch = f[2];
-        }
+    fn set(&mut self, f: &[f32; 4]) {
+        *self.volume = f[0];
+        *self.pan = f[1];
+        *self.pitch = f[2];
     }
 }
 
 /// `BaseGetSoundParameters(unit, sound, outs)`: the sound's parameters at the unit's point (its tile's centre
 /// corner and height for a simple unit), with the class's distance factor 4.
-///
-/// # Safety
-/// `outs` are live floats
-pub unsafe fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: SoundOuts) {
+pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
     let mut s = S { h, class, unit: 0 };
     let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
     let point = if owner != 0 {
@@ -433,52 +421,39 @@ pub unsafe fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, s
     let volume = if sound != 0 { s.float(EE_UNITS_UC_R_SOUND_VOLUME, sound, 0) } else { 1.0 };
     let mut f = [point[0], point[1], point[2], volume];
     s.f(EE_UNITS_UC_R_COMPUTE_SOUND, 0, 0, 0, &mut f);
-    // SAFETY: the caller's contract
-    unsafe { outs.set(&f) };
+    outs.set(&f);
 }
 
 /// `EEGetDopplerPitch(unit, sound, outs)` (its note, as the original called it)
-///
-/// # Safety
-/// `outs` are live floats
-unsafe fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: SoundOuts) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut f = outs.get();
-        S { h, class, unit: 0 }.f(EE_UNITS_UC_R_DOPPLER_PITCH, unit, sound as i64, 0, &mut f);
-        outs.set(&f);
-    }
+fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+    let mut f = outs.get();
+    S { h, class, unit: 0 }.f(EE_UNITS_UC_R_DOPPLER_PITCH, unit, sound as i64, 0, &mut f);
+    outs.set(&f);
 }
 
 /// The sound body `what` (`EE_UNITS_UC_SOUND_*`) of `class` for `unit` and `sound`.
-///
-/// # Safety
-/// `outs` are live floats
-pub unsafe fn sound<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, sound: u64, outs: SoundOuts) {
-    // SAFETY: the caller's contract
-    unsafe {
-        base_sound(h, class, unit, sound, outs);
-        match what {
-            EE_UNITS_UC_SOUND_LAND_PRIEST => {
-                let mut s = S { h, class, unit: 0 };
+pub fn sound<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+    base_sound(h, class, unit, sound, outs);
+    match what {
+        EE_UNITS_UC_SOUND_LAND_PRIEST => {
+            let mut s = S { h, class, unit: 0 };
+            let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
+            if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+                *outs.volume = 0.0;
+            }
+        }
+        EE_UNITS_UC_SOUND_HELICOPTER_PRIEST => {
+            doppler(h, class, unit, sound, outs);
+            let mut s = S { h, class, unit: 0 };
+            if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
                 let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-                if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
+                if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
                     *outs.volume = 0.0;
                 }
             }
-            EE_UNITS_UC_SOUND_HELICOPTER_PRIEST => {
-                doppler(h, class, unit, sound, outs);
-                let mut s = S { h, class, unit: 0 };
-                if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-                    let owner = s.a(EE_UNITS_UC_COMPLEX_OF, unit) as u64;
-                    if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-                        *outs.volume = 0.0;
-                    }
-                }
-            }
-            EE_UNITS_UC_SOUND_SPACESHIP => doppler(h, class, unit, sound, outs),
-            _ => {}
         }
+        EE_UNITS_UC_SOUND_SPACESHIP => doppler(h, class, unit, sound, outs),
+        _ => {}
     }
 }
 
@@ -638,30 +613,25 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
 
 /// `FindTargetNear(unit, range, out)`: the last unit within the range (the line of sight for 0) the unit can heal
 /// and reach.
-///
-/// # Safety
-/// `out` is a writable `EEUnit*`
-pub unsafe fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
+pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
     range: f32,
-    out: *mut u64,
+    out: &mut u64,
 ) -> bool {
     let mut s = S { h: &mut *h, class, unit };
     let range = if range == 0.0 { s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) } else { range };
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
-    // SAFETY: the caller's contract
-    unsafe { *out = 0 };
+    *out = 0;
     let units = h.units_near(position, range);
     let mut s = S { h, class, unit };
     for &candidate in units.iter().rev() {
         if s.a(EE_UNITS_UC_R_CAN_HEAL, candidate) == 0 || s.a(EE_UNITS_UC_R_CAN_REACH, candidate) == 0 {
             continue;
         }
-        // SAFETY: the caller's contract
-        unsafe { *out = candidate };
+        *out = candidate;
         return true;
     }
     false
@@ -811,9 +781,8 @@ pub unsafe fn run<H: UcHost + UcRestRust + ?Sized>(
         EE_UNITS_UC_DO_R_FIRST_PART => return first_part(h, a) as i64,
         // SAFETY: the caller's contract
         EE_UNITS_UC_DO_R_FIND_TARGET_NEAR => {
-            return i64::from(unsafe {
-                find_target_near(h, class, unit, f32::from_bits(b as u32), c as usize as *mut u64)
-            })
+            let out = unsafe { &mut *std::ptr::with_exposed_provenance_mut::<u64>(c as usize) };
+            return i64::from(find_target_near(h, class, unit, f32::from_bits(b as u32), out));
         }
         EE_UNITS_UC_DO_R_CONTAINER_CONTINENT => return container_continent(h, class, unit, a) as i64,
         EE_UNITS_UC_DO_R_DISTANCE_3D => f[0] = distance_3d(h, unit, [f[0], f[1], f[2]]),
@@ -965,18 +934,16 @@ pub mod game {
         pan: *mut f32,
         pitch: *mut f32,
     ) {
-        let outs = SoundOuts { volume, pan, pitch };
         // SAFETY: the caller's contract
-        unsafe {
-            super::sound(
-                &mut GameR { buildings: false },
-                what,
-                class as usize as u64,
-                unit as usize as u64,
-                sound as usize as u64,
-                outs,
-            )
-        }
+        let mut outs = unsafe { SoundOuts { volume: &mut *volume, pan: &mut *pan, pitch: &mut *pitch } };
+        super::sound(
+            &mut GameR { buildings: false },
+            what,
+            class as usize as u64,
+            unit as usize as u64,
+            sound as usize as u64,
+            &mut outs,
+        );
     }
 }
 

@@ -182,8 +182,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_GRAVITY => {
-            // SAFETY: the class's projectile class
-            let p = unsafe { crate::world::view::ClassView::of(x.t, x.cls()?.projectile_class_handle()) }?;
+            let p = x.class_of(x.cls()?.projectile_class_handle())?;
             f[0] = p.unit_class().fields.mAcceleration;
             0
         }
@@ -476,8 +475,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UCS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_UCS_LAUNCH_PITCH => {
-            // SAFETY: the unit's launcher class
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
+            let l = x.class_of(u()?.launcher_class_handle())?;
             f[0] = l.unit_class().fields.mLaunchPitch;
             0
         }
@@ -500,15 +498,13 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         EE_UNITS_UCS_LAUNCHER_CP_BASE | EE_UNITS_UCS_LAUNCHER_MISSILE_BASE => {
-            // SAFETY: the unit's launcher class (set for every shot)
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
+            let l = x.class_of(u()?.launcher_class_handle())?;
             let ty =
                 if op == EE_UNITS_UCS_LAUNCHER_CP_BASE { SHOTS_TYPE_CP_MISSILE_BASE } else { SHOTS_TYPE_MISSILE_BASE };
             i64::from(l.unit_type() == ty)
         }
         EE_UNITS_UCS_SET_LAUNCH_DELAY => {
-            // SAFETY: as above
-            let l = unsafe { crate::world::view::ClassView::of(x.t, u()?.launcher_class_handle()) }?;
+            let l = x.class_of(u()?.launcher_class_handle())?;
             let delay: i32 = l.unit_class().fields.mMissileDelayTime;
             with_unit_mut(x.unit, |u| u.complex.mFlightTime = delay)?;
             0

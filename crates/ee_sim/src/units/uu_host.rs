@@ -81,7 +81,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 }
 
 /// `f` of the world map's unit regions (None before there are any).
-fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
+pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
     read(|t| {
         let map = WorldView::global(t)?.map()?;
         // SAFETY: the map's live table (the map owns it)
@@ -90,7 +90,7 @@ fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) 
 }
 
 /// `f` of a read token (the utilities' callers hold the world).
-fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
+pub(crate) fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: the utilities run on a thread that holds the world
     let t = unsafe { WorldRead::begin() };
     f(&t)
@@ -103,9 +103,15 @@ fn tile_read<R: Default>(tile: u64, f: impl FnOnce(TileView<'_>) -> R) -> R {
 }
 
 /// `f` on a live `PlayerView` (default when 0).
-fn player_read<R: Default>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
+pub(crate) fn player_read<R: Default>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
     // SAFETY: a live player the utilities were given
     read(|t| unsafe { PlayerView::of(t, player) }.map(f).unwrap_or_default())
+}
+
+/// `f` on a live `ClassView` (default when 0).
+pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_>) -> R) -> R {
+    // SAFETY: a live class (or 0)
+    read(|t| unsafe { ClassView::of(t, class_obj) }.map(f).unwrap_or_default())
 }
 
 /// `f` on a live `GroupView` (default when 0).
@@ -215,8 +221,7 @@ impl UuHost for Game {
         read(|t| ClassView::by_index(t, unit_type as usize).map(|c| class_record(&c)).unwrap_or_default())
     }
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        // SAFETY: a live class (or 0)
-        read(|t| unsafe { ClassView::of(t, class_obj) }.map(|c| class_record(&c)).unwrap_or_default())
+        class_read(class_obj, |c| class_record(&c))
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(obj)
@@ -259,22 +264,20 @@ impl UuHost for Game {
         if virtual_call {
             return surrounding_tiles_of(class, target, 1);
         }
-        // SAFETY: a live unit and its class; the list lives until its delete
-        unsafe {
-            let list = (crate::host::game().ee_units_uu_host_tiles_new)();
-            crate::combat::cg_query::rust_calls::ee_units_uc_rest(
-                crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
-                ptr_mut(class),
-                ptr_mut(target),
-                list as usize as u64,
-                1,
-                0,
-                std::ptr::null_mut(),
-            );
-            let tiles = tiles_of(list);
-            (crate::host::game().ee_units_uu_host_tiles_delete)(list);
-            tiles
-        }
+        with_tile_vec(|list| {
+            // SAFETY: a live unit and its class; `list` is a live C++ tile vector
+            unsafe {
+                crate::combat::cg_query::rust_calls::ee_units_uc_rest(
+                    crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
+                    ptr_mut(class),
+                    ptr_mut(target),
+                    list,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                );
+            }
+        })
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
         let Some((cls, cx)) = with_unit(container, |u| (u.unit.mUnitClass, u.unit.mComplexUnit)) else {
@@ -307,8 +310,7 @@ impl UuHost for Game {
         }
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
-        // SAFETY: a continent the manager gave
-        unsafe { crate::astar::cm_io::continent(continent).id }
+        continent_rec(continent).id
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(a, b, flags as i32)
@@ -423,8 +425,8 @@ impl UuHost for Game {
         crate::units::goal_fwd_view::tile_visible_to(tile, player)
     }
     fn group_units(&mut self, player: u64) -> i32 {
-        // SAFETY: a live player
-        unsafe { crate::units::group_host::ee_units_group_len(active_group(player)) as i32 }
+        let g = player_read(player, |p| p.active_group_handle());
+        group_read(g, |g| g.len() as i32)
     }
     fn group_continent(&mut self, player: u64) -> u16 {
         // SAFETY: a live player
@@ -447,8 +449,7 @@ impl UuHost for Game {
         player_read(player, |p| p.save_vis_map())
     }
     fn continent_category(&mut self, continent: u64) -> u8 {
-        // SAFETY: a continent the manager gave
-        unsafe { crate::astar::cm_io::continent(continent).category }
+        continent_rec(continent).category
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
         let (second, first) = (cm_lookup::continent_by_id(b), cm_lookup::continent_by_id(a));
@@ -785,17 +786,29 @@ impl UuWorld for Game {
     }
 }
 
-/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh C++ list, as the
-/// originals' locals: the tiles.
-pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
-    // SAFETY: a live unit and class; the list lives until its delete
+fn continent_rec<'a>(continent: u64) -> &'a crate::astar::continent::EeAStarContinentRecord {
+    // SAFETY: a continent the manager gave
+    unsafe { crate::astar::cm_io::continent(continent) }
+}
+
+/// Allocates a temporary C++ tile vector, passes its address to `f`, reads the tiles out, and deletes it.
+fn with_tile_vec(f: impl FnOnce(u64)) -> Vec<Tile> {
+    // SAFETY: the list lives until its delete below
     unsafe {
         let list = (crate::host::game().ee_units_uu_host_tiles_new)();
-        crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, list as usize as u64, corners, false);
+        f(list as usize as u64);
         let tiles = tiles_of(list);
         (crate::host::game().ee_units_uu_host_tiles_delete)(list);
         tiles
     }
+}
+
+/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh C++ list, as the
+/// originals' locals: the tiles.
+pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
+    with_tile_vec(|list| {
+        crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, list, corners, false);
+    })
 }
 
 /// Tiles as `U2DPoint<long>` holds them (`long` pairs: 32 bits each on Windows, 64 elsewhere).

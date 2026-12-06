@@ -140,21 +140,23 @@ unsafe fn new_unload(transport: u64, x: i64, y: i64) -> i64 {
 
 /// Runs `f` under a `WorldRead` token (class bodies run on the simulation thread while the world is held).
 fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    // SAFETY: class bodies run on the simulation thread while the world is held
-    let t = unsafe { WorldRead::begin() };
-    f(&t)
+    crate::units::uu_host::read(f)
 }
 
 /// Runs `f` on a live `ClassView` (None when `class == 0`).
 fn read_class<R>(class: u64, f: impl FnOnce(&ClassView<'_>) -> R) -> Option<R> {
-    // SAFETY: the live class the body runs on (the world held)
-    with_read(|t| unsafe { ClassView::of(t, class) }.map(|k| f(&k)))
+    if class == 0 {
+        return None;
+    }
+    crate::units::uu_host::class_read(class, |k| Some(f(&k)))
 }
 
 /// Runs `f` on a live `PlayerView` (None when `player == 0`).
 fn read_player<R>(player: u64, f: impl FnOnce(&crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-    // SAFETY: a live player the body hands over (the world held)
-    with_read(|t| unsafe { crate::world::view::PlayerView::of(t, player) }.map(|p| f(&p)))
+    if player == 0 {
+        return None;
+    }
+    crate::units::uu_host::player_read(player, |p| Some(f(&p)))
 }
 
 /// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
@@ -164,9 +166,7 @@ fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::N
 
 /// A node's `mData->mUnitClass` (None: no data)
 fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
-    let d = n.data()?;
-    // SAFETY: live tech node data record while `NodeView`'s `WorldRead` lives.
-    Some(unsafe { (*d.ptr()).mUnitClass })
+    Some(n.data()?.get().mUnitClass)
 }
 
 /// The live node `node`'s `mButton`
@@ -174,8 +174,7 @@ fn node_button(node: u64) -> Option<*mut c_void> {
     with_read(|t| {
         // SAFETY: a live node the body hands over (the world held)
         let n = unsafe { crate::world::tech_view::NodeView::of(t, node) }?;
-        // SAFETY: live tech node fields record while `WorldRead` lives.
-        Some(unsafe { (*n.fields().ptr()).mButton.cast() })
+        Some(n.fields().get().mButton.cast())
     })
 }
 
@@ -285,18 +284,15 @@ fn stats_links_mut(stats: u64) -> *mut crate::world::stats_fields::EeUnitsUnitCl
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
-///
-/// # Safety
-/// A live unit.
-pub(crate) unsafe fn conversion_cost(unit: u64) -> i64 {
+pub(crate) fn conversion_cost(unit: u64) -> i64 {
     use ee_data::world_constants::EEWorldConstant as W;
-    // SAFETY: the caller's contract: the unit's stats record
-    let power = unsafe { (*stats_fields_mut((*uf(unit)).mStats as u64)).mPower };
+    let power = with_read(|t| {
+        crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.upgrade().fields.mPower)
+    });
     let input = crate::combat::EeCombatConversionCostIn {
         cost: crate::units::host_fwd::world_long(W::kWorldConversionFaithCost as u32) as i32,
         power: power as i32,
     };
-    // SAFETY: a local record
     i64::from(crate::combat::captured::ee_combat_conversion_cost_captured(&input))
 }
 
@@ -692,8 +688,8 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UC_R_COMPUTE_SOUND | EE_UNITS_UCP_SOUND_AT => {
                 let at = [f[0], f[1], f[2]];
                 let volume = if op == EE_UNITS_UC_R_COMPUTE_SOUND { f[3] } else { 1.0 };
-                let out = f.as_mut_ptr();
-                crate::units::uu_ffi::ee_units_uu_compute_sound(volume, &at, out, out.add(1), out.add(2));
+                let out = crate::units::uu_ffi::compute_sound(volume, at);
+                f[..3].copy_from_slice(&out);
                 0
             }
             // `EEGetDopplerPitch(unit a, sound b, &f[0], &f[1], &f[2])`: the pitch of volume f[0] against the camera
@@ -702,14 +698,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let t = WorldRead::begin();
                 let w = &*WorldView::global(&t)?.rts().ptr();
                 let m = w.mTransformation.m;
-                crate::units::uu_adapt::ee_units_uu_doppler_pitch_of(
-                    a,
-                    f[0],
-                    m[0][3],
-                    m[1][3],
-                    m[2][3],
-                    f.as_mut_ptr().add(2),
-                );
+                crate::units::uu_adapt::doppler_pitch_of(a, f[0], [m[0][3], m[1][3], m[2][3]], &mut f[2]);
                 0
             }
             // the goals' members (EEUnitAI.cpp's one-call bodies)

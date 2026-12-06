@@ -88,13 +88,8 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
             if x.a == 0 {
                 return None;
             }
-            // SAFETY: the live node the body handed over
-            let data = unsafe { crate::units::rec::node_data(x.a) };
-            if data.is_null() {
-                return None;
-            }
-            // SAFETY: non-null node data pointer from live tech node
-            let data = unsafe { &*data };
+            // SAFETY: the live node the body handed over and its non-null data pointer
+            let data = unsafe { crate::units::rec::node_data(x.a).as_ref() }?;
             if op == EE_UNITS_UCP_NODE_MAKES_UNIT {
                 i64::from(data.mMakesUnit)
             } else {

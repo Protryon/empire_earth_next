@@ -108,28 +108,19 @@ fn line_from<H: UcHost + ?Sized>(s: &mut S<'_, H>, location: [f32; 3]) -> Ge3DLi
 }
 
 /// The out tile of a `LocationToTile` body: its `long& outX`, `long& outY`
-#[derive(Clone, Copy)]
-pub struct OutTile {
-    pub x: *mut i32,
-    pub y: *mut i32,
+pub struct OutTile<'a> {
+    pub x: &'a mut i32,
+    pub y: &'a mut i32,
 }
 
-/// # Safety
-/// `out`'s two pointers are writable `long`s
-unsafe fn write_tile(out: OutTile, point: &Ge3DPoint) {
-    // SAFETY: the caller's contract
-    unsafe {
-        *out.x = floor(point.x) as i32;
-        *out.y = floor(point.y) as i32;
-    }
+fn write_tile(out: OutTile<'_>, point: &Ge3DPoint) {
+    *out.x = floor(point.x) as i32;
+    *out.y = floor(point.y) as i32;
 }
 
 /// `AmbientLocationToTile(location, x, y)`: for cattails, the tile where the view line through `location` meets the
 /// water plane; nothing for the others.
-///
-/// # Safety
-/// `out`'s two pointers are writable `long`s
-pub unsafe fn ambient_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile) {
+pub fn ambient_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile<'_>) {
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
     if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_AMB_CATTAILS_1 {
@@ -137,20 +128,16 @@ pub unsafe fn ambient_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64
     }
     let line = line_from(&mut s, location);
     solve_z(&line, 0.0, &mut point);
-    // SAFETY: the caller's contract
-    unsafe { write_tile(out, &point) };
+    write_tile(out, &point);
 }
 
 /// `NavalCitizenLocationToTile(location, x, y)` (`z` 0, the water plane) / `SpaceBuildingLocationToTile` (`z` the
 /// class's cruise altitude): the tile where the view line through `location` meets that height.
-///
-/// # Safety
-/// `out`'s two pointers are writable `long`s
-pub unsafe fn location_to_tile_at<H: UcHost + ?Sized>(
+pub fn location_to_tile_at<H: UcHost + ?Sized>(
     h: &mut H,
     class: u64,
     location: [f32; 3],
-    out: OutTile,
+    out: OutTile<'_>,
     cruise: bool,
 ) {
     let mut s = S { h, class, unit: 0 };
@@ -158,8 +145,7 @@ pub unsafe fn location_to_tile_at<H: UcHost + ?Sized>(
     let line = line_from(&mut s, location);
     let z = if cruise { s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0) } else { 0.0 };
     solve_z(&line, z, &mut point);
-    // SAFETY: the caller's contract
-    unsafe { write_tile(out, &point) };
+    write_tile(out, &point);
 }
 
 /// `NavalCitizenCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`) on the water plane.
@@ -218,10 +204,7 @@ pub fn submerged_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, loca
 
 /// `SubmergedNavalLocationToTile(location, x, y)`: the tile where the view line through `location` meets the cruise
 /// depth, or the sea floor above it.
-///
-/// # Safety
-/// `out`'s two pointers are writable `long`s
-pub unsafe fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile) {
+pub fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, location: [f32; 3], out: OutTile<'_>) {
     let mut s = S { h, class, unit: 0 };
     let mut point = Ge3DPoint::default();
     let z = -s.float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, class, 0);
@@ -232,8 +215,7 @@ pub unsafe fn submerged_location_to_tile<H: UcHost + ?Sized>(h: &mut H, class: u
     if ground[2] > z {
         solve_z(&line, ground[2], &mut point);
     }
-    // SAFETY: the caller's contract
-    unsafe { write_tile(out, &point) };
+    write_tile(out, &point);
 }
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
@@ -403,8 +385,14 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-fn out_tile(a: u64, b: i64) -> OutTile {
-    OutTile { x: a as usize as *mut i32, y: b as usize as *mut i32 }
+unsafe fn out_tile<'a>(a: u64, b: i64) -> OutTile<'a> {
+    // SAFETY: the caller's contract: writable `long` pointers
+    unsafe {
+        OutTile {
+            x: &mut *std::ptr::with_exposed_provenance_mut(a as usize),
+            y: &mut *std::ptr::with_exposed_provenance_mut(b as usize),
+        }
+    }
 }
 
 /// Runs body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit (or the creator), `b` and `c`
@@ -515,10 +503,7 @@ pub(crate) mod game {
     }
 
     /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
-    ///
-    /// # Safety
-    /// `class` a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    pub unsafe fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
+    pub fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
         sea_animal_adjust_path(&mut GameSea, class, unit, path);
     }
 }

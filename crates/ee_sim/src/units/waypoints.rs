@@ -600,12 +600,7 @@ mod game {
 
     /// Runs `f` on `unit`'s waypoint deque (reads the owned `Box<EeUnitsWaypoints>` from `Units`).
     pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&mut EeUnitsWaypoints) -> R) -> Option<R> {
-        let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr())?;
-        if ptr.is_null() {
-            return None;
-        }
-        // SAFETY: `Unit::waypoints` owns a live `Box<EeUnitsWaypoints>` for every complex unit
-        Some(f(unsafe { &mut *ptr }))
+        with_unit_mut(unit, |u| u.waypoints.as_deref_mut().map(f)).flatten()
     }
 
     /// The unit's list (`unit` a live `EEComplexUnit*`).
@@ -649,11 +644,7 @@ mod game {
         add_safe(unit, at, snap);
     }
 
-    /// `NextWaypoint()`: the first dropped (7: none); the collision count reset either way.
-    ///
-    /// # Safety
-    /// `unit` is a live complex unit.
-    pub unsafe fn next(unit: u64) -> i32 {
+    pub(crate) fn next_safe(unit: u64) -> i32 {
         let t = token();
         let r = if with_list(unit, |l| l.pop_front().is_some()).unwrap_or(false) { 0 } else { EE_UNITS_WAYPOINTS_NONE };
         if let Some(u) = unit_view(&t, unit) {
@@ -662,7 +653,15 @@ mod game {
         r
     }
 
-    fn drop_path_safe(unit: u64) {
+    /// `NextWaypoint()`: the first dropped (7: none); the collision count reset either way.
+    ///
+    /// # Safety
+    /// `unit` is a live complex unit.
+    pub unsafe fn next(unit: u64) -> i32 {
+        next_safe(unit)
+    }
+
+    pub(crate) fn drop_path_safe(unit: u64) {
         let t = token();
         with_list(unit, |l| l.clear());
         if let Some(u) = unit_view(&t, unit) {
@@ -745,20 +744,14 @@ mod game {
                     *path = kept.iter().map(|&i| path[i as usize]).collect();
                 }
             }
-            4 => {
-                // SAFETY: the caller's live class and unit
-                unsafe { crate::units::ucg_sea::sea_animal_path(class, unit, path) }
-            }
+            4 => crate::units::ucg_sea::sea_animal_path(class, unit, path),
             _ => {}
         }
     }
 
     /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
     /// start (and the unit's own tile).
-    ///
-    /// # Safety
-    /// `unit` is a live complex unit.
-    pub unsafe fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
+    pub fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
         let t = token();
         let tile = unit_view(&t, unit).map_or((0, 0), |u| u.tile_xy());
         let skip = take_path_skip(tile, path);
@@ -779,8 +772,7 @@ mod game {
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
 pub unsafe fn ee_units_waypoints_next(unit: u64) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { next(unit) }
+    next_safe(unit)
 }
 
 /// `DropPath()` of the complex unit `unit`.
@@ -789,8 +781,7 @@ pub unsafe fn ee_units_waypoints_next(unit: u64) -> i32 {
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
 pub unsafe fn ee_units_waypoints_drop(unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe { drop_path(unit) }
+    drop_path_safe(unit)
 }
 
 /// `SetGroupPathGoals(path)` of complex unit `unit`.
