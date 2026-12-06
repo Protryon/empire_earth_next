@@ -7,8 +7,6 @@
 // (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_long, c_ulong};
-
 use crate::screens::game_calls::string;
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut, EeScreensShimText as Text, EeScreensShimULongOut as OutUL,
@@ -50,8 +48,8 @@ fn button_sound(second: bool) -> u32 {
 }
 
 /// The scenario editor's player combo box's selection (`GetCurrentSelection`'s; 0 when it has none).
-fn editor_player<C: Cpp + ?Sized>(c: &mut C) -> c_ulong {
-    let mut s: c_ulong = 0;
+fn editor_player<C: Cpp + ?Sized>(c: &mut C) -> u32 {
+    let mut s: u32 = 0;
     c.sh_editor_player(OutUL::of(&mut s));
     s
 }
@@ -219,7 +217,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             c.shim_tile_clear();
             c.shim_point_clear();
             if a == 1 {
-                let (mut x, mut y): (c_long, c_long) = (0, 0);
+                let (mut x, mut y): (i32, i32) = (0, 0);
                 let found = c.pick_tile_xy(f[0], f[1], OutL::of(&mut x), OutL::of(&mut y));
                 f[0] = x as f32;
                 f[1] = y as f32;
@@ -239,7 +237,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             found as i64
         }
         EE_SCREENS_SH_MAP_TILE => {
-            c.map_tile_load(a as c_ulong as u32, b as c_ulong as u32);
+            c.map_tile_load(a as u32 as u32, b as u32 as u32);
             let found = c.shim_map_tile_exists();
             f[0] = if found { c.shim_map_tile_height() } else { 0.0 };
             found as i64
@@ -273,7 +271,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
         EE_SCREENS_SH_APPEND_NUMBERED => {
             // string a printed with 1..=b
             c.sh_numbered_format(a);
-            for i in 1..=(b as c_ulong) {
+            for i in 1..=(b as u32) {
                 c.sh_numbered_print(i as u32);
                 c.sh_combo_append_text(ctl);
             }
@@ -287,7 +285,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         EE_SCREENS_SH_LIST_SELECTION => {
-            let mut s: c_ulong = 0;
+            let mut s: u32 = 0;
             if c.sh_form_list_selection(ctl, a, OutUL::of(&mut s)) != 0 {
                 -1
             } else {
@@ -300,7 +298,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         EE_SCREENS_SH_LIST_OF_COMBO_SELECTION => {
-            let mut s: c_ulong = 0;
+            let mut s: u32 = 0;
             c.sh_combo_list_selection(ctl, OutUL::of(&mut s));
             s as i64
         }
@@ -347,7 +345,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             0
         }
         EE_SCREENS_SH_LIST_CURRENT => {
-            let mut s: c_ulong = 0;
+            let mut s: u32 = 0;
             let r = c.sh_list_current(ctl, OutUL::of(&mut s));
             if a != 0 || r == 0 {
                 s as i64

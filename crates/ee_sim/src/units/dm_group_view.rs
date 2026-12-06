@@ -10,7 +10,7 @@
 
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -22,7 +22,7 @@ const RESOURCE_ANY: u64 = 1;
 /// `EEComplexUnit::CanTake(cargo, kind)`: the unit takes any resource or this one.
 fn can_take(u: &UnitView<'_>, kind: i64) -> i64 {
     let r = u.resource_type();
-    i64::from(r == RESOURCE_ANY || r == kind as c_ulong as u64)
+    i64::from(r == RESOURCE_ANY || r == kind as u32 as u64)
 }
 
 fn cu_body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
@@ -106,7 +106,7 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
             TileView::of(&t, a).map_or(0, |tl| crate::world::map::tile_cursor::first(tl.as_tile()) as i64)
         },
         // SAFETY: a live tile
-        EE_UNITS_DM_TILE_VISIBILITY => i64::from(unsafe { TileView::of(&t, a) }?.visibility(b as c_ulong as usize)),
+        EE_UNITS_DM_TILE_VISIBILITY => i64::from(unsafe { TileView::of(&t, a) }?.visibility(b as u32 as usize)),
         EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
         EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
         EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
@@ -139,9 +139,7 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
         EE_UNITS_DM_IS_CLOAKABLE => i64::from(u()?.complex_unit()?.cloakable()),
         EE_UNITS_DM_HAS_MAP => i64::from(w()?.map().is_some()),
         EE_UNITS_DM_MAP_SIZE => w()?.map()?.size(),
-        EE_UNITS_DM_MAP_TILE => {
-            w()?.map()?.tile(b as c_long as i64, c as c_long as i64).map_or(0, |k| k.handle() as i64)
-        }
+        EE_UNITS_DM_MAP_TILE => w()?.map()?.tile(b as i32 as i64, c as i32 as i64).map_or(0, |k| k.handle() as i64),
         _ => return None,
     })
 }
@@ -178,15 +176,15 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_CLEAR_QUEUE => {
-            cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, a, c as c_ulong as i64, 0, 0);
+            cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, a, c as u32 as i64, 0, 0);
             0
         }
         EE_UNITS_AG_CLEAR_GOALS => {
-            cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, a, c as c_long as i64, 0, 0);
+            cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, a, c as i32 as i64, 0, 0);
             0
         }
         EE_UNITS_AG_SET_GOAL => {
-            crate::units::goals::ee_units_unit_set_goal(a, b, false, c as c_long as i32);
+            crate::units::goals::ee_units_unit_set_goal(a, b, false, c as i32 as i32);
             0
         }
         EE_UNITS_AG_CLEAR_GATHERED => {
@@ -204,7 +202,7 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_START_ACTION => {
-            cu_body(EE_UNITS_CU_DO_START_ACTION, a, c as c_long as i64, 0, 0);
+            cu_body(EE_UNITS_CU_DO_START_ACTION, a, c as i32 as i64, 0, 0);
             0
         }
         EE_UNITS_AG_ACTION_CHANGED => {
@@ -228,7 +226,7 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
     let pl = || unsafe { PlayerView::of(&t, a) };
     Some(match op {
         EE_UNITS_GROUP_OP_SET_HIT_POINTS => {
-            set_hit_points(a, c as c_long as i64);
+            set_hit_points(a, c as i32 as i64);
             0
         }
         EE_UNITS_GROUP_OP_SET_FLIGHT_TIME => {
@@ -236,10 +234,10 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
             let u = unsafe { UnitView::of(&t, a) }?;
             let cx = crate::units::uc_view::complex_mut(&u);
             // SAFETY: the unit's member
-            unsafe { (*cx).mFlightTime = c as c_long };
+            unsafe { (*cx).mFlightTime = c as i32 };
             0
         }
-        EE_UNITS_GROUP_OP_CLASS_COUNT => ClassView::count(&t) as c_ulong as i64,
+        EE_UNITS_GROUP_OP_CLASS_COUNT => ClassView::count(&t) as u32 as i64,
         EE_UNITS_GROUP_OP_PLAYER_GROUP => {
             if !(0..20).contains(&c) {
                 return Some(0);

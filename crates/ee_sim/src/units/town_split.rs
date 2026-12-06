@@ -5,8 +5,6 @@
 //! player's body host (EEPlayer.cpp's `ee_units_player_body_host`, one statement a case), the file's primitives
 //! through save_prim.rs.
 
-use std::os::raw::c_long;
-
 use crate::units::player_lists::ListOp;
 use crate::units::player_rest::{
     EE_UNITS_PLAYER_BODY_HULL_COUNT, EE_UNITS_PLAYER_BODY_HULL_POINT, EE_UNITS_PLAYER_BODY_TOWN_ADD_AREA,
@@ -135,22 +133,22 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
                 if town == 0 {
                     return 0;
                 }
-                io.id = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_ID, p, town, 0, 0) as c_long;
+                io.id = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_ID, p, town, 0, 0) as i32;
                 io.points = self.h.body(EE_UNITS_PLAYER_BODY_HULL_COUNT, p, town, 0, 0) as u32;
                 for c in 0..COUNTERS {
-                    io.counters[c] = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_COUNTER, p, town, c as i64, 0) as c_long;
+                    io.counters[c] = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_COUNTER, p, town, c as i64, 0) as i32;
                 }
                 io.near_water = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER, p, town, 0, 0) as u8;
                 io.near_map_edge = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE, p, town, 0, 0) as u8;
-                io.continent = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, p, town, 0, 0) as c_long;
+                io.continent = self.h.body(EE_UNITS_PLAYER_BODY_TOWN_CONTINENT, p, town, 0, 0) as i32;
                 1
             }
             EE_UNITS_TOWN_HULL_POINT => {
                 let p = self.player(player);
                 let town = self.town(p, index);
                 let point = self.h.body(EE_UNITS_PLAYER_BODY_HULL_POINT, p, town, io.prim.i as u32 as i64, 0);
-                io.x = (point >> 32) as i32 as c_long;
-                io.y = point as i32 as c_long;
+                io.x = (point >> 32) as i32 as i32;
+                io.y = point as i32 as i32;
                 0
             }
             EE_UNITS_TOWN_AREA => {
@@ -167,14 +165,14 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
                 0
             }
             EE_UNITS_TOWN_READ_BYTES => {
-                let mut read: std::os::raw::c_ulong = 0;
-                let r = self.h.file().read_bytes(io.bytes, io.len as std::os::raw::c_ulong, &mut read);
+                let mut read: u32 = 0;
+                let r = self.h.file().read_bytes(io.bytes, io.len as u32, &mut read);
                 io.prim.i = read as i64;
                 r as i32
             }
             EE_UNITS_TOWN_WRITE_BYTES => {
-                let mut written: std::os::raw::c_ulong = 0;
-                self.h.file().write_bytes(io.bytes, io.len as std::os::raw::c_ulong, &mut written) as i32
+                let mut written: u32 = 0;
+                self.h.file().write_bytes(io.bytes, io.len as u32, &mut written) as i32
             }
             EE_UNITS_TOWN_MAKE => {
                 let p = self.player(player);
@@ -273,7 +271,7 @@ pub mod game {
                 }
                 // SAFETY (the counter): gWorld's record, the towns' save and load on the game's thread
                 EE_UNITS_TOWN_COUNTER => io.prim.i = unsafe { (*world_fields()).mTownIDCounter } as i64,
-                EE_UNITS_TOWN_SET_COUNTER => unsafe { (*world_fields()).mTownIDCounter = io.prim.i as c_long },
+                EE_UNITS_TOWN_SET_COUNTER => unsafe { (*world_fields()).mTownIDCounter = io.prim.i as i32 },
                 EE_UNITS_TOWN_X_CONTEXT_PLAYER => io.prim.i = self.player as i64,
                 EE_UNITS_TOWN_X_AREA_CLEAR => self.area.clear(),
                 EE_UNITS_TOWN_X_AREA_WRITE => {

@@ -24,7 +24,7 @@ use crate::world::unit_fields::EeUnitsUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use std::cell::Cell;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::os::raw::c_void;
 
 /// `kResourceAny`
 const RESOURCE_ANY: u64 = 1;
@@ -35,7 +35,7 @@ thread_local! {
     static CAST: Cell<[f32; 3]> = const { Cell::new([0.0; 3]) };
     static EFFECT: Cell<u32> = const { Cell::new(0) };
     static BLOCKER: Cell<u64> = const { Cell::new(0) };
-    static BLOCK_TILE: Cell<[c_long; 2]> = const { Cell::new([0; 2]) };
+    static BLOCK_TILE: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
 }
 
 /// A cell's address for the C++ statement that still writes it (`io.i[7]`, which those statements leave unused).
@@ -101,7 +101,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_CLASS_DOMAINS => i64::from(world_field!(u()?.class()?.fields(), mDomains)),
         EE_UNITS_GOAL_HOST_X_CLASS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
         EE_UNITS_GOAL_HOST_X_CLASS_TABLE => {
-            ClassView::by_index(&t, i0 as c_long as usize).map_or(0, |k| k.handle() as i64)
+            ClassView::by_index(&t, i0 as i32 as usize).map_or(0, |k| k.handle() as i64)
         }
         // SAFETY: a live class
         EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => unsafe { ClassView::of(&t, a) }?.technology(),
@@ -120,12 +120,12 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
         EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_GOAL_HOST_X_GATHER_TIME => {
-            let times: [c_long; 7] = world_field!(u()?.stats()?.fields(), mGatherTimes);
+            let times: [i32; 7] = world_field!(u()?.stats()?.fields(), mGatherTimes);
             *times.get(i0 as usize)? as i64
         }
         EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => {
             // SAFETY: the unit's member
-            unsafe { (*complex_mut(&u()?)).mWorkTimer = i0 as c_long };
+            unsafe { (*complex_mut(&u()?)).mWorkTimer = i0 as i32 };
             0
         }
         EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT => {
@@ -145,11 +145,11 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         }
         EE_UNITS_GOAL_HOST_X_CAN_TAKE => {
             let kind = o()?.resource_type();
-            i64::from(kind == RESOURCE_ANY || kind == i0 as c_ulong as u64)
+            i64::from(kind == RESOURCE_ANY || kind == i0 as u32 as u64)
         }
         // the one-call members
         EE_UNITS_GOAL_HOST_X_START_ACTION => {
-            let action = i0 as c_ulong as c_long as i64;
+            let action = i0 as u32 as i32 as i64;
             // SAFETY: the member's call
             unsafe { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(a), action, 0, 0) };
             0
@@ -231,7 +231,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
 }
 
 fn long(v: i64) -> i64 {
-    v as c_long as i64
+    v as i32 as i64
 }
 
 /// A statement's answer: 0 (the member returned nothing).
@@ -278,7 +278,7 @@ pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         }
         EE_UNITS_GT_MAP_TILE => {
             let map = WorldView::global(&t)?.map()?;
-            map.tile(c as c_long as i64, d as c_long as i64).map_or(0, |k| k.handle() as i64)
+            map.tile(c as i32 as i64, d as i32 as i64).map_or(0, |k| k.handle() as i64)
         }
         // SAFETY: a live tile
         EE_UNITS_GT_FIRST_NODE => unsafe {

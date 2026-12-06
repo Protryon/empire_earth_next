@@ -93,7 +93,7 @@ impl WStr {
     }
     /// `UWideString(characters)` (capacity for that many characters).
     pub(crate) fn with_characters(characters: u32) -> WStr {
-        WStr::of(ee_uwstring_new_characters(characters as std::ffi::c_ulong))
+        WStr::of(ee_uwstring_new_characters(characters as u32))
     }
 }
 
@@ -226,8 +226,8 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
 pub(crate) fn with_ustrings(
     a: *const c_char,
     b: *const c_char,
-    f: impl FnOnce(*const c_void, *const c_void) -> std::ffi::c_long,
-) -> std::ffi::c_long {
+    f: impl FnOnce(*const c_void, *const c_void) -> i32,
+) -> i32 {
     use ee_base::ustring::{ee_ustring_new_text, EeUStringObj};
     // SAFETY: NUL-terminated texts (or NULL: an empty string)
     let (mut a, mut b) =

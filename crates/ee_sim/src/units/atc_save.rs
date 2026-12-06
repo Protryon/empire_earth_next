@@ -13,7 +13,6 @@
 use crate::units::atc::{EeUnitsAtc, Item, Slot, Unit};
 use crate::units::player_save::{EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost};
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 const OK: i32 = 0;
 
@@ -21,22 +20,22 @@ const OK: i32 = 0;
 /// read error.
 pub fn load<H: PlayerSaveHost + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
     let mut item = Item { unit: std::ptr::null_mut(), kind: 0 };
-    let mut slots: c_ulong = 0;
-    let mut items: c_ulong = 0;
-    let mut id: c_ulong = 0;
+    let mut slots: u32 = 0;
+    let mut items: u32 = 0;
+    let mut id: u32 = 0;
     a.slots.clear();
     let mut result = h.read_ulong(&mut slots);
     if result != OK {
         return result;
     }
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < slots && result == OK {
         result = h.read_ulong(&mut id);
         let mut slot = Slot::new(id as usize as Unit);
         if result == OK {
             result = h.read_ulong(&mut items);
             if result == OK {
-                let mut j: c_ulong = 0;
+                let mut j: u32 = 0;
                 while j < items && result == OK {
                     result = h.read_ulong(&mut id);
                     item.unit = id as usize as Unit;
@@ -69,8 +68,8 @@ pub fn load<H: PlayerSaveHost + ?Sized>(a: &mut EeUnitsAtc, h: &mut H) -> i32 {
 
 /// `EEAirTrafficControl::Save`: the airports (unit id, item count, then each landing's and takeoff's unit id and
 /// kind), then the cargo totals; the first write error. `ids` gives a unit's id.
-pub fn save<H: PlayerSaveHost + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn FnMut(Unit) -> c_ulong) -> i32 {
-    let mut result = h.write_ulong(a.slots.len() as c_ulong);
+pub fn save<H: PlayerSaveHost + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn FnMut(Unit) -> u32) -> i32 {
+    let mut result = h.write_ulong(a.slots.len() as u32);
     for slot in &a.slots {
         if result != OK {
             break;
@@ -79,7 +78,7 @@ pub fn save<H: PlayerSaveHost + ?Sized>(a: &EeUnitsAtc, h: &mut H, ids: &mut dyn
         if result != OK {
             break;
         }
-        result = h.write_ulong((slot.landing.len() + slot.takeoff.len()) as c_ulong);
+        result = h.write_ulong((slot.landing.len() + slot.takeoff.len()) as u32);
         for item in slot.landing.iter().chain(slot.takeoff.iter()) {
             if result != OK {
                 break;
@@ -123,7 +122,7 @@ pub unsafe fn ee_units_atc_load(p: *mut EeUnitsAtc, ctx: *mut c_void, f: EeUnits
 }
 
 /// A unit's id (`GetUnitID()`).
-pub type EeUnitsAtcUnitIdFn = unsafe extern "C" fn(*mut c_void) -> c_ulong;
+pub type EeUnitsAtcUnitIdFn = unsafe extern "C" fn(*mut c_void) -> u32;
 
 /// `EEAirTrafficControl::Save` of `p` over the file in `f`; `unit_id` gives each unit's id.
 ///
@@ -190,7 +189,7 @@ mod tests {
         id as Unit
     }
 
-    fn slot(airport: usize, landing: &[(usize, c_ulong)], takeoff: &[(usize, c_ulong)]) -> Slot {
+    fn slot(airport: usize, landing: &[(usize, u32)], takeoff: &[(usize, u32)]) -> Slot {
         let mut s = Slot::new(u(airport));
         s.landing = landing.iter().map(|&(id, kind)| Item { unit: u(id), kind }).collect();
         s.takeoff = takeoff.iter().map(|&(id, kind)| Item { unit: u(id), kind }).collect();
@@ -209,8 +208,8 @@ mod tests {
     }
 
     /// A test unit is its own id.
-    fn ids(unit: Unit) -> c_ulong {
-        unit as usize as c_ulong
+    fn ids(unit: Unit) -> u32 {
+        unit as usize as u32
     }
 
     #[test]

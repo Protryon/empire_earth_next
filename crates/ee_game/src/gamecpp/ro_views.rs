@@ -6,7 +6,7 @@
 //!
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
-use std::ffi::{c_long, c_ulong, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -47,7 +47,7 @@ const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
 /// The UI state of the free camera's full-window view (no panel clears).
 const GU_STATE_NO_PANELS: i64 = 0x11;
 /// `kUnitCategorySubmergedNaval`: no ground shadow.
-const GS_SUBMERGED_NAVAL: c_long = 0xa;
+const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
     if p.count == 0 {
@@ -172,10 +172,10 @@ extern "C" fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     let mesh = snapshot().mesh();
     // SAFETY: the frame's mesh
     unsafe {
-        if !ee_ge_tm_is_valid(mesh, x as c_ulong, y as c_ulong, true) {
+        if !ee_ge_tm_is_valid(mesh, x as u32, y as u32, true) {
             return -1;
         }
-        (*ee_ge_tm_tile(mesh, x as c_ulong, y as c_ulong)).water_info as i32
+        (*ee_ge_tm_tile(mesh, x as u32, y as u32)).water_info as i32
     }
 }
 
@@ -413,9 +413,9 @@ pub(crate) struct Snapshot {
     colored: Vec<EeMapColoredRectangle>,
     /// the scenario editor's brush highlight, in whole tiles (bottom, left, right, top)
     brush_shown: bool,
-    brush_tiles: [c_long; 4],
+    brush_tiles: [i32; 4],
     /// the map's tile runs as of the frame (four longs each)
-    grid_runs: Vec<[c_long; 4]>,
+    grid_runs: Vec<[i32; 4]>,
 }
 
 impl Snapshot {
@@ -491,7 +491,7 @@ pub fn ee_gamecpp_sn_take_terrain() {
         h(O::SnBrushRectangle, 0, &[ptr(&mut r)]);
         if h(O::SnBrushHighlightShown, 0, &[]) != 0 {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)
-            brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as c_long));
+            brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as i32));
         }
     }
     let mut s = snapshot();
@@ -526,15 +526,15 @@ const MO_POINTER_FILES: [&CStr; 14] = [
 /// engine's pointers (RTSMouse::Load); the first load error.
 #[cfg(not(test))]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
+pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
     use crate::rts::mouse::{load_pointer, MouseCpp};
     use ee_base::shim::ShimFfi;
-    let mut result: c_long = 0;
+    let mut result: i32 = 0;
     for (i, name) in MO_POINTER_FILES.iter().enumerate() {
         if result != 0 {
             break;
         }
-        let slot = ShimFfi.slot(mouse as usize, 10 + i as c_ulong);
+        let slot = ShimFfi.slot(mouse as usize, 10 + i as u32);
         // SAFETY: the live mouse's pointer slot and the game screen
         result = unsafe { load_pointer(&mut ShimFfi, name, screen as usize, slot) };
     }
@@ -547,7 +547,7 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> c_long {
 
 /// EEMouse::Release: the extra pointer images (the frame's op 5), then the engine's (RTSMouse::Release: op 6); 0.
 #[cfg(not(test))]
-pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
+pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> i32 {
     use crate::rts::mouse::MouseCpp;
     use ee_base::shim::ShimFfi;
     ShimFfi.frame_call(mouse as usize, 5, 0, std::ptr::null(), false);
@@ -589,17 +589,17 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
 /// A `U2DRectangle<long>` as the C++ stores it: bottom, left, right, top.
 #[repr(C)]
 pub struct EeGameCppTileBounds {
-    bottom: c_long,
-    left: c_long,
-    right: c_long,
-    top: c_long,
+    bottom: i32,
+    left: i32,
+    right: i32,
+    top: i32,
 }
 
 fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
-    out.left = b[0] as c_long;
-    out.top = b[1] as c_long;
-    out.right = b[2] as c_long;
-    out.bottom = b[3] as c_long;
+    out.left = b[0] as i32;
+    out.top = b[1] as i32;
+    out.right = b[2] as i32;
+    out.bottom = b[3] as i32;
 }
 
 /// EEEffect::Move (the weather storms'): every tile one step towards its place around the new centre, the storm
@@ -607,7 +607,7 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 ///
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
-pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: c_long, y: c_long, bounds: *mut EeGameCppTileBounds) {
+pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, bounds: *mut EeGameCppTileBounds) {
     // SAFETY: the function's contract
     let out = unsafe { &mut *bounds };
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];

@@ -6,7 +6,7 @@
 //! `ee_preload_mediacpp` (`src/Empire Earth/Data Pre-Loading Thread/EESoundObject.cpp`).
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
@@ -31,7 +31,7 @@ type P = usize;
 #[allow(non_snake_case)]
 pub struct EeRefCounter {
     pub mRefKind: usize,
-    pub mReferenceCount: c_ulong,
+    pub mReferenceCount: u32,
 }
 
 /// 3-word pointer vector matching MSVC `std::vector<T*>` (`first`, `last`, `end`).
@@ -150,7 +150,7 @@ pub struct EeGameGraphicEffect {
     pub mLinkedEffect1: *mut c_void,
     pub mLinkedEffect2: *mut c_void,
     pub mLinkedEffect3: *mut c_void,
-    pub mNumLoads: c_long,
+    pub mNumLoads: i32,
 }
 
 /// `EEMusicObject` (ee/EEMusicObject.h): exact C++ layout, Rust-allocated.
@@ -162,7 +162,7 @@ pub struct EeGameMusicObject {
     pub fields: ee_data::tables::EeDataMusicFields,
     pub usage: EeDataMediaUse,
     pub mFileName: ee_base::ustring::EeUWideStringObj,
-    pub mScoreID: c_long,
+    pub mScoreID: i32,
 }
 
 fn graphic_obj<'a>(object: P) -> &'a mut EeGameGraphicObject {
@@ -338,15 +338,15 @@ const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gob
     clear_parts,
 };
 
-extern "C" fn graphic_load_step(object: *mut c_void) -> c_long {
+extern "C" fn graphic_load_step(object: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
         let model_manager = crate::gamecpp::globals::get!(gModelManager);
         let texture_manager = crate::gamecpp::globals::get!(gTextureManager);
         // SAFETY: the game's live managers and preferences
         unsafe {
-            let pixel_depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong);
-            let mip_levels_to_drop = *(crate::gamecpp::global_objects::gTextureMipLevelsToDrop.0 as *const c_ulong);
+            let pixel_depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
+            let mip_levels_to_drop = *(crate::gamecpp::global_objects::gTextureMipLevelsToDrop.0 as *const u32);
             let trilinear = *(crate::gamecpp::global_objects::gTrilinearFilter.0 as *const bool);
             let load = ee_render::gfx::gobj_media::EeGfxGobjLoad {
                 model_manager,
@@ -366,20 +366,20 @@ extern "C" fn graphic_load_step(object: *mut c_void) -> c_long {
     }
 }
 
-extern "C" fn graphic_unload_step(object: *mut c_void) -> c_long {
+extern "C" fn graphic_unload_step(object: *mut c_void) -> i32 {
     // SAFETY: a live `EeGameGraphicObject`
     unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
     1
 }
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
-pub fn graphic_load_media(object: P) -> c_long {
+pub fn graphic_load_media(object: P) -> i32 {
     let load = step(object as *mut c_void, graphic_load_step);
     ee_data::media::acquire(&graphic_obj(object).usage, &rust_media_lock(), &load, &NO_STEP, false)
 }
 
 /// `EEGraphicObject::UnloadMedia`: releases the models, textures, sounds and parts on last use; 0.
-pub fn graphic_unload_media(object: P) -> c_long {
+pub fn graphic_unload_media(object: P) -> i32 {
     let unload = step(object as *mut c_void, graphic_unload_step);
     ee_data::media::release(&graphic_obj(object).usage, &rust_media_lock(), &unload);
     0
@@ -442,7 +442,7 @@ pub struct EeGameSoundMembers {
     /// The sample's file name.
     pub mName: EeUStringObj,
     /// The sound manager's sample (0 while unloaded).
-    pub mSampleID: c_ulong,
+    pub mSampleID: u32,
 }
 
 /// An `EESoundObject` (db\dbsounds.dat's row): its `EEMedia` kind, the record, the use count, the members.
@@ -482,21 +482,21 @@ fn sound_manager() -> usize {
 
 /// A sample id as the sound manager takes it (its low 32 bits: `(uint32_t)` on LP64).
 #[allow(clippy::unnecessary_cast)]
-fn sample32(id: c_ulong) -> u32 {
+fn sample32(id: u32) -> u32 {
     id as u32
 }
 
 /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
-fn sound_wide(value: u32) -> c_ulong {
+fn sound_wide(value: u32) -> u32 {
     if value >= 0xffff_fffe {
-        value as i32 as c_long as c_ulong
+        value as i32 as i32 as u32
     } else {
-        c_ulong::from(value)
+        u32::from(value)
     }
 }
 
 /// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`: the sample.
-fn sound_load_sample(sound: P) -> c_ulong {
+fn sound_load_sample(sound: P) -> u32 {
     let s = sound_obj(sound);
     // SAFETY: the name's text is a NUL-terminated C string
     let name = unsafe { std::ffi::CStr::from_ptr(s.members.mName.string()) }.to_bytes();
@@ -539,7 +539,7 @@ pub fn dump_graphic_objects(file: P) {
     for i in 0..media().len() {
         let object = media().at(i) as P;
         if object != 0 {
-            let count = table::media_count(object) as c_long;
+            let count = table::media_count(object) as i32;
             if count > 0 {
                 // SAFETY: a loaded object's `*mFileName` (its loader set every name)
                 let name = unsafe { (*graphic_name_slot(object, 0)).as_ref() }.map_or(&[][..], |n| n.bytes()).to_vec();
@@ -550,7 +550,7 @@ pub fn dump_graphic_objects(file: P) {
 }
 
 /// "\t<name><what> has a media count of <count>\n" (the dumps' `%s ... %ld`).
-pub fn media_count_line(name: &[u8], what: &[u8], count: c_long) -> Vec<u8> {
+pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
     [b"\t", name, what, format!(" has a media count of {count}\n").as_bytes()].concat()
 }
 
@@ -563,13 +563,13 @@ pub fn delete_media_table() {
 }
 
 /// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
-pub fn find_turret_part(object: P, model: P, index: &mut c_ulong) -> c_long {
+pub fn find_turret_part(object: P, model: P, index: &mut u32) -> i32 {
     match Gobj(object).find_turret_part(model) {
         (_, Some(i)) => {
-            *index = i as c_ulong;
+            *index = i as u32;
             0
         }
-        (result, None) => result as c_long,
+        (result, None) => result as i32,
     }
 }
 
@@ -592,13 +592,13 @@ pub fn link_effects(effects: &[P], links: &[EeDataGraphicEffectLinks]) {
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
 pub fn dump_effect_ids(file: P) {
     // SAFETY: a count only (no room)
-    let mut ids: Vec<c_ulong> = vec![0; unsafe { table::ee_gfx_geffect_ids(std::ptr::null_mut(), 0) }];
+    let mut ids: Vec<u32> = vec![0; unsafe { table::ee_gfx_geffect_ids(std::ptr::null_mut(), 0) }];
     // SAFETY: room for every id
     unsafe { table::ee_gfx_geffect_ids(ids.as_mut_ptr(), ids.len()) };
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
         let effect = table::ee_gfx_geffect_get(id) as P;
-        let id = GraphicEffect(effect).fields().mID as c_long;
+        let id = GraphicEffect(effect).fields().mID as i32;
         print(
             file,
             format!(
@@ -623,7 +623,7 @@ pub fn unload_effects() {
 }
 
 /// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
-pub fn effect_media(effect: P, kind_count: impl Fn(c_long) -> c_long, kind_at: impl Fn(c_long, c_long) -> P) -> P {
+pub fn effect_media(effect: P, kind_count: impl Fn(i32) -> i32, kind_at: impl Fn(i32, i32) -> P) -> P {
     let graphic = GraphicEffect(effect).object().map_or(0, |g| g.0);
     if graphic != 0 {
         return graphic;
@@ -642,7 +642,7 @@ pub fn dump_sounds(file: P) {
     for i in 0..sounds().len() {
         let sound = sounds().at(i) as P;
         if sound != 0 {
-            let count = sound_obj(sound).usage.count() as i64 as c_long;
+            let count = sound_obj(sound).usage.count() as i64 as i32;
             if count > 0 {
                 print(file, &media_count_line(sound_obj(sound).members.mName.bytes(), b"", count));
             }
@@ -660,7 +660,7 @@ pub fn unload_sounds() {
 
 /// `EESoundObject::Play(volume, pan, pitch)`: loads the sample and plays it once (registered as a one-shot; the
 /// sample unloaded again when it does not play); 9 when it fails.
-pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> c_long {
+pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
     let named = !sound_obj(sound).members.mName.bytes().is_empty();
     if !named || is_none32(sound_load_sample(sound) as i64) {
         return 9;
@@ -682,7 +682,7 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> c_long {
 ///
 /// # Safety
 /// `out` has room for a music record.
-pub unsafe fn read_new_music(out: *mut u8) -> c_long {
+pub unsafe fn read_new_music(out: *mut u8) -> i32 {
     use ee_base::fs::spec::{self as fs, TempSpec};
     let (volume, startup) = (ee_ustring_startup_path(false), ee_ustring_startup_path(true));
     let mut directory = TempSpec::new();
@@ -777,14 +777,14 @@ pub fn read_records<F: FsFile>(
     mut begin: impl FnMut(u32) -> bool,
     mut lead: impl FnMut(u32),
     mut each: impl FnMut(u32, &[u8]),
-) -> c_long {
+) -> i32 {
     let mut record = vec![0u8; size];
     let mut count = 0u32;
-    let mut result = file.read_u32(&mut count) as c_long;
+    let mut result = file.read_u32(&mut count) as i32;
     if result == 0 && begin(count) {
         for i in 0..count {
             lead(i);
-            result = file.read_bytes(&mut record).0 as c_long;
+            result = file.read_bytes(&mut record).0 as i32;
             each(i, &record);
         }
     }
@@ -798,7 +798,7 @@ fn read_table(
     begin: impl FnMut(u32) -> bool,
     lead: impl FnMut(u32),
     each: impl FnMut(u32, &[u8]),
-) -> c_long {
+) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let result = read_records(&mut CppFile(file as *mut c_void), size, begin, lead, each);
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
@@ -807,19 +807,19 @@ fn read_table(
 
 /// `gPhysics->GetRandom(minimum, maximum)`.
 #[cfg(not(test))]
-fn physics_random(minimum: c_long, maximum: c_long) -> c_long {
+fn physics_random(minimum: i32, maximum: i32) -> i32 {
     let physics = crate::gamecpp::globals::get!(gPhysics);
     // SAFETY: the game's live physics
     unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, minimum, maximum) }
 }
 
 #[cfg(test)]
-fn physics_random(_: c_long, _: c_long) -> c_long {
+fn physics_random(_: i32, _: i32) -> i32 {
     panic!("no physics in the tests")
 }
 
 /// `EESoundObject::Get`: the sound at a table index, NULL past the end.
-pub(crate) fn sound_get(index: c_ulong) -> P {
+pub(crate) fn sound_get(index: u32) -> P {
     if (index as u64) < sounds().len() as u64 {
         sounds().at(index as usize) as P
     } else {
@@ -835,7 +835,7 @@ pub(crate) fn sound_object_index(sound: P) -> i64 {
 }
 
 /// `EESoundObject::LoadTable`: each sound record after its sample's name.
-pub fn load_sounds(file: P) -> c_long {
+pub fn load_sounds(file: P) -> i32 {
     let sound = Cell::new(0 as P);
     read_table(
         file,
@@ -861,7 +861,7 @@ const GRAPHIC_NAMES: i64 = 32;
 
 /// `EEGraphicObject::LoadTable`: each graphic record after its 33 names (a skipped one, the file, the texture, the
 /// 14 parts' texture and model, the shadow's model and texture); a record with no media index is deleted again.
-pub fn load_graphic_objects(file: P) -> c_long {
+pub fn load_graphic_objects(file: P) -> i32 {
     let object = Cell::new(0 as P);
     let mut name = EeUStringObj { rec: ee_ustring_new() };
     let result = read_table(
@@ -902,9 +902,9 @@ pub fn load_graphic_objects(file: P) -> c_long {
                         unsafe {
                             let f = (o + gfx().gobj_fields as usize) as *mut ee_data::tables::EeDataGraphicObjectFields;
                             if which == 0 {
-                                (*f).mSound1Frames[k] = c_ulong::MAX;
+                                (*f).mSound1Frames[k] = u32::MAX;
                             } else {
-                                (*f).mSound2Frames[k] = c_ulong::MAX;
+                                (*f).mSound2Frames[k] = u32::MAX;
                             }
                         }
                     }
@@ -922,7 +922,7 @@ pub fn load_graphic_objects(file: P) -> c_long {
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
-pub fn load_effects(file: P) -> c_long {
+pub fn load_effects(file: P) -> i32 {
     let effects: RefCell<Vec<P>> = RefCell::new(Vec::new());
     let links: RefCell<Vec<EeDataGraphicEffectLinks>> = RefCell::new(Vec::new());
     let result = read_table(
@@ -952,7 +952,7 @@ pub fn load_effects(file: P) -> c_long {
 
 /// `EEMusicObject::LoadTable`: the songs by epoch (a "New Music.txt" override plays in every epoch instead of the
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
-pub fn load_music(file: P) -> c_long {
+pub fn load_music(file: P) -> i32 {
     let size = ee_data::tables::ee_data_music_record_size();
     let mut record = vec![0u8; size];
     ee_data::tables::ee_data_songs_reset(epoch_count());
@@ -1033,7 +1033,7 @@ pub fn sound_delete(sound: P) {
     if sound == 0 {
         return;
     }
-    if sound_obj(sound).usage.count() as i64 as c_ulong != 0 {
+    if sound_obj(sound).usage.count() as i64 as u32 != 0 {
         sound_obj(sound).usage.set_count(1);
         sound_unload_media(sound);
     }
@@ -1061,13 +1061,13 @@ extern "C" fn lock_sleep() {
     ee_base::plat_core::time::PlatSleep(1);
 }
 
-fn step(context: *mut c_void, call: extern "C" fn(*mut c_void) -> c_long) -> EeDataMediaStep {
+fn step(context: *mut c_void, call: extern "C" fn(*mut c_void) -> i32) -> EeDataMediaStep {
     EeDataMediaStep { context, call: Some(call) }
 }
 
 const NO_STEP: EeDataMediaStep = EeDataMediaStep { context: std::ptr::null_mut(), call: None };
 
-extern "C" fn sound_load_step(sound: *mut c_void) -> c_long {
+extern "C" fn sound_load_step(sound: *mut c_void) -> i32 {
     if sound_obj(sound as P).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound as P) as i64) {
         9
     } else {
@@ -1075,7 +1075,7 @@ extern "C" fn sound_load_step(sound: *mut c_void) -> c_long {
     }
 }
 
-extern "C" fn sound_unload_step(sound: *mut c_void) -> c_long {
+extern "C" fn sound_unload_step(sound: *mut c_void) -> i32 {
     let s = sound_obj(sound as P);
     managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
     s.members.mSampleID = 0;
@@ -1083,26 +1083,26 @@ extern "C" fn sound_unload_step(sound: *mut c_void) -> c_long {
 }
 
 /// `EESoundObject::LoadMedia`: the sample loaded on first use; 9 when it has no name or does not load.
-pub fn sound_load_media(sound: P) -> c_long {
+pub fn sound_load_media(sound: P) -> i32 {
     let load = step(sound as *mut c_void, sound_load_step);
     ee_data::media::acquire(&sound_obj(sound).usage, &rust_media_lock(), &load, &NO_STEP, false)
 }
 
 /// `EESoundObject::UnloadMedia`: the last use unloads the sample; 0.
-pub fn sound_unload_media(sound: P) -> c_long {
+pub fn sound_unload_media(sound: P) -> i32 {
     let unload = step(sound as *mut c_void, sound_unload_step);
     ee_data::media::release(&sound_obj(sound).usage, &rust_media_lock(), &unload);
     0
 }
 
-extern "C" fn music_load_step(song: *mut c_void) -> c_long {
+extern "C" fn music_load_step(song: *mut c_void) -> i32 {
     let m = music_obj(song as P);
     let mut id: i32 = 0;
     // SAFETY: song file name is a live UWString
     let name = unsafe { std::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(m.mFileName.rec)) }.to_bytes();
-    let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as c_long;
+    let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as i32;
     if result == 0 {
-        m.mScoreID = id as c_long;
+        m.mScoreID = id as i32;
     }
     result
 }
@@ -1110,17 +1110,17 @@ extern "C" fn music_load_step(song: *mut c_void) -> c_long {
 /// The music unload's song and the conductor's answer.
 struct MusicUnload {
     song: P,
-    result: c_long,
+    result: i32,
 }
 
-extern "C" fn music_unload_step(context: *mut c_void) -> c_long {
+extern "C" fn music_unload_step(context: *mut c_void) -> i32 {
     // SAFETY: `music_unload_score`'s local
     let unload = unsafe { &mut *(context as *mut MusicUnload) };
     let m = music_obj(unload.song);
     // SAFETY: live conductor
     #[allow(clippy::unnecessary_cast)]
     let score_id = m.mScoreID as i32;
-    unload.result = ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) as c_long;
+    unload.result = ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) as i32;
     if unload.result == 5 {
         return 0;
     }
@@ -1129,13 +1129,13 @@ extern "C" fn music_unload_step(context: *mut c_void) -> c_long {
 }
 
 /// `EEMusicObject::LoadScore`: the score loaded on first use (a failed load leaves the count at 0).
-pub fn music_load_score(song: P) -> c_long {
+pub fn music_load_score(song: P) -> i32 {
     let load = step(song as *mut c_void, music_load_step);
     ee_data::media::acquire(&music_obj(song).usage, &rust_media_lock(), &load, &NO_STEP, true)
 }
 
 /// `EEMusicObject::UnloadScore`: the last use unloads the score unless the conductor is busy with it (5).
-pub fn music_unload_score(song: P) -> c_long {
+pub fn music_unload_score(song: P) -> i32 {
     let mut unload = MusicUnload { song, result: 0 };
     let context = &mut unload as *mut MusicUnload as *mut c_void;
     let step = step(context, music_unload_step);
@@ -1155,7 +1155,7 @@ fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::EeURandom> 
     RANDOM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-extern "C" fn music_draw(_: *mut c_void, minimum: c_long, maximum: c_long) -> c_long {
+extern "C" fn music_draw(_: *mut c_void, minimum: i32, maximum: i32) -> i32 {
     // SAFETY: the generator, held for the draw
     unsafe { ee_base::random::ee_urandom_generate_int(&mut *music_random(), minimum, maximum) }
 }
@@ -1163,7 +1163,7 @@ extern "C" fn music_draw(_: *mut c_void, minimum: c_long, maximum: c_long) -> c_
 /// `EEMusicObject::GetRandom(epoch)`: the next song of the epoch's shuffled order (reshuffled when it runs out),
 /// NULL when the epoch has none (the music manager's, ee_audio music_ffi.rs).
 pub fn ee_musiccpp_random_song(epoch: i32) -> *mut c_void {
-    ee_data::tables::ee_data_songs_random(c_long::from(epoch), music_draw, std::ptr::null_mut())
+    ee_data::tables::ee_data_songs_random(i32::from(epoch), music_draw, std::ptr::null_mut())
 }
 
 // ---- the C++ forwards
@@ -1174,18 +1174,19 @@ pub fn ee_preload_delete_media_table() {
 
 /// # Safety
 /// `object` is a live `EEGraphicObject`; `index` is writable.
+#[allow(clippy::unnecessary_cast)]
 pub unsafe extern "C" fn ee_preload_find_turret_part(
     object: *mut c_void,
     model: *const c_void,
-    index: *mut c_ulong,
-) -> c_long {
+    index: *mut u32,
+) -> i32 {
     let mut found = 0;
     let result = find_turret_part(object as P, model as P, &mut found);
     if result == 0 {
         // SAFETY: the caller's guarantee
         unsafe { *index = found };
     }
-    result
+    result as i32
 }
 
 pub fn ee_preload_unload_effects() {
@@ -1197,7 +1198,7 @@ pub fn ee_preload_unload_effects() {
 pub unsafe fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_void {
     effect_media(
         effect as P,
-        |kind| table::ee_gfx_geffect_kind_count(kind) as c_long,
+        |kind| table::ee_gfx_geffect_kind_count(kind) as i32,
         |kind, at| table::ee_gfx_geffect_kind_at(kind, at) as P,
     ) as *mut c_void
 }
@@ -1208,55 +1209,55 @@ pub fn ee_preload_unload_sounds() {
 
 /// # Safety
 /// `sound` is a live `EESoundObject`.
-pub unsafe fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, pitch: f32) -> c_long {
+pub unsafe fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, pitch: f32) -> i32 {
     play_sound(sound as P, volume, pan, pitch)
 }
 
 /// # Safety
 /// `file` is a live `FSFile` (the table's).
-pub unsafe extern "C" fn ee_preload_load_sounds(file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_preload_load_sounds(file: *mut c_void) -> i32 {
     load_sounds(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-pub unsafe extern "C" fn ee_preload_load_graphic_objects(file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_preload_load_graphic_objects(file: *mut c_void) -> i32 {
     load_graphic_objects(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-pub unsafe fn ee_preload_load_effects(file: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_load_effects(file: *mut c_void) -> i32 {
     load_effects(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-pub unsafe extern "C" fn ee_preload_load_music(file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_preload_load_music(file: *mut c_void) -> i32 {
     load_music(file as P)
 }
 
 /// # Safety
 /// `sound` is a live `EESoundObject`.
-pub unsafe fn ee_preload_sound_load_media(sound: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_sound_load_media(sound: *mut c_void) -> i32 {
     sound_load_media(sound as P)
 }
 
 /// # Safety
 /// As [`ee_preload_sound_load_media`].
-pub unsafe fn ee_preload_sound_unload_media(sound: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_sound_unload_media(sound: *mut c_void) -> i32 {
     sound_unload_media(sound as P)
 }
 
 /// # Safety
 /// `song` is a live `EEMusicObject`.
-pub unsafe fn ee_preload_music_load_score(song: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_music_load_score(song: *mut c_void) -> i32 {
     music_load_score(song as P)
 }
 
 /// # Safety
 /// As [`ee_preload_music_load_score`].
-pub unsafe fn ee_preload_music_unload_score(song: *mut c_void) -> c_long {
+pub unsafe fn ee_preload_music_unload_score(song: *mut c_void) -> i32 {
     music_unload_score(song as P)
 }
 
@@ -1276,7 +1277,7 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
-pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long {
+pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
     // SAFETY: the caller's live object: its kind first
     let kind = unsafe { *(media as *const usize) };
     match kind {

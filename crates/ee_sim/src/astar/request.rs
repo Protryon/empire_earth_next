@@ -9,7 +9,7 @@
 //! `EELoadAutoPathRequest`; save 0.277).
 
 use std::collections::BTreeMap;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
@@ -18,7 +18,7 @@ use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathAsgFlags {
-    pub player: c_long,
+    pub player: i32,
     pub flags: [bool; 17],
 }
 
@@ -210,15 +210,15 @@ pub unsafe fn ee_path_request_done(h: *const c_void) -> bool {
 ///
 /// # Safety
 /// `h` a live request; `out` NULL or writable for `cap` pairs.
-pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut c_long, cap: u32) -> u32 {
+pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut i32, cap: u32) -> u32 {
     // SAFETY: the caller's contract
     let q = unsafe { get(h as u64) };
     if !out.is_null() {
         for (k, t) in q.path.iter().take(cap as usize).enumerate() {
             // SAFETY: within `cap`
             unsafe {
-                *out.add(2 * k) = t[0] as c_long;
-                *out.add(2 * k + 1) = t[1] as c_long;
+                *out.add(2 * k) = t[0] as i32;
+                *out.add(2 * k + 1) = t[1] as i32;
             }
         }
     }
@@ -339,7 +339,7 @@ mod tests {
             set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
             assert!(ee_path_request_done(h as *const c_void));
             assert_eq!(ee_path_request_tiles(h as *const c_void, std::ptr::null_mut(), 0), 3);
-            let mut out = [0 as c_long; 4];
+            let mut out = [0 as i32; 4];
             assert_eq!(ee_path_request_tiles(h as *const c_void, out.as_mut_ptr(), 2), 3);
             assert_eq!(out, [1, 1, 5, 6]);
             assert_eq!(record(h).r.length, 42);

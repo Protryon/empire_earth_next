@@ -13,7 +13,7 @@
 
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use ee_base::plat_sys::thread::imp as plat;
@@ -43,7 +43,7 @@ pub trait QueueSocketHost: Send + Sync {
     /// `op->SetCompletion(c)`, `->SetTimeout(t)`, `->RunAsync(t)`, `->Kill(true)`, `->ForceFinish(s)`
     fn op_set_completion(&self, op: WonObj, completion: WonObj);
     fn op_set_timeout(&self, op: WonObj, timeout: u32);
-    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_run_async(&self, op: WonObj, timeout: i32);
     fn op_kill(&self, op: WonObj);
     fn op_force_finish(&self, op: WonObj, status: Status);
     /// a socket op's `SetSocket(socket)` and the virtual `Duplicate()` (a new op, or `WonObj::NULL`)
@@ -204,7 +204,7 @@ impl EeWonQueueSocket {
         self.host.op_completion(op)
     }
 
-    fn op_run_async(&self, op: WonObj, timeout: c_long) {
+    fn op_run_async(&self, op: WonObj, timeout: i32) {
         self.host.op_run_async(op, timeout);
     }
 
@@ -233,7 +233,7 @@ impl EeWonQueueSocket {
     }
 
     /// `StartCloseTimer`: the timer restarted; after `timeout` the socket force-closes (0 just cancels it).
-    pub fn start_close_timer(&self, timeout: c_long) {
+    pub fn start_close_timer(&self, timeout: i32) {
         let _held = Held::new(self.lock);
         self.cancel_close_timer();
         if timeout != 0 {
@@ -366,7 +366,7 @@ impl EeWonQueueSocket {
     }
 
     /// `QueueOp`: the op (with the default completion when it has none) joins the queue; the queue runs if idle.
-    pub fn queue_op(&self, op: *mut c_void, timeout: c_long) {
+    pub fn queue_op(&self, op: *mut c_void, timeout: i32) {
         let _held = Held::new(self.lock);
         let o = WonObj::of(op);
         self.op_set_socket(o);
@@ -397,11 +397,11 @@ impl EeWonQueueSocket {
         self.route_to_socket(next);
         self.op_set_socket(next);
         let t = self.host.op_timeout(next);
-        self.op_run_async(next, t as i32 as c_long);
+        self.op_run_async(next, t as i32 as i32);
     }
 
     /// `QueueClose`: a close after the queued ops; the repeat op is killed; a forced-close timer when asked.
-    pub fn queue_close(&self, timeout: c_long) {
+    pub fn queue_close(&self, timeout: i32) {
         let _held = Held::new(self.lock);
         self.st().close_queued = true;
         let r = *self.slot(Slot::RepeatOp);
@@ -420,7 +420,7 @@ impl EeWonQueueSocket {
     pub fn queue_op_fast(&self, op: *mut c_void, timeout: u32) {
         let _held = Held::new(self.lock);
         if !self.slot(Slot::QueueOp).is_null() {
-            self.queue_op(op, timeout as i32 as c_long);
+            self.queue_op(op, timeout as i32 as i32);
             return;
         }
         let o = WonObj::of(op);
@@ -431,7 +431,7 @@ impl EeWonQueueSocket {
         }
         let fast = self.hold(self.host.new_fast_completion(self.socket, original.ptr), false);
         self.op_set_completion(o, fast.ptr);
-        self.op_run_async(o, timeout as i32 as c_long);
+        self.op_run_async(o, timeout as i32 as i32);
         if self.op_status(o) == WS_PENDING {
             self.assign(Slot::QueueOp, o);
             self.assign(Slot::Cur, original.ptr);
@@ -544,7 +544,7 @@ macro_rules! q {
 ///
 /// # Safety
 /// As `ee_won_queuesocket_set_repeat_completion`.
-pub unsafe fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: c_long) {
+pub unsafe fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: i32) {
     q!(q).queue_op(op, timeout)
 }
 /// `OpenHook`.

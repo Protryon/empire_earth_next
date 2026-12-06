@@ -66,7 +66,7 @@ impl StatusHost for ClsGame {
             return None;
         }
         // the modifier's input and radius, both 0, in a local pair (io.list)
-        let mut modifiers: [std::os::raw::c_long; 2] = [0; 2];
+        let mut modifiers: [i32; 2] = [0; 2];
         let mut io = EeUnitsClsIo { list: modifiers.as_mut_ptr().cast(), ..Default::default() };
         self.call(EE_UNITS_CLS_ST_AREA_CLOAK, unit, 0, 0, 0, &mut io);
         Some(modifiers[1] as i64)
@@ -95,8 +95,7 @@ impl StatusHost for ClsGame {
     fn no_vital_buildings(&mut self, unit: u64) -> bool {
         // mNumVitalBuildings < 1
         crate::units::unit_geom::with_unit(unit, |u| {
-            let n: std::ffi::c_long =
-                crate::world_field!(u.player().expect("a unit's player").saved(), mNumVitalBuildings);
+            let n: i32 = crate::world_field!(u.player().expect("a unit's player").saved(), mNumVitalBuildings);
             n < 1
         })
         .expect("a live unit")

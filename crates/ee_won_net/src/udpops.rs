@@ -15,7 +15,7 @@
 
 use std::cell::UnsafeCell;
 use std::cmp::Ordering;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::buffer::EeWonReadBuffer;
 use crate::ipobj::EeWonIpAddr;
@@ -36,10 +36,10 @@ pub trait UdpOpHost: Send + Sync {
     fn ref_release(&self, object: WonObj);
     /// an op's `GetMode()`, `GetTimeout()`, `GetStatus()`, `Finish(s)`, `RunAsync(t)`, `Kill(true)`
     fn op_mode(&self, op: WonObj) -> i32;
-    fn op_timeout(&self, op: WonObj) -> c_long;
+    fn op_timeout(&self, op: WonObj) -> i32;
     fn op_status(&self, op: WonObj) -> Status;
     fn op_finish(&self, op: WonObj, status: Status);
-    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_run_async(&self, op: WonObj, timeout: i32);
     fn op_kill(&self, op: WonObj);
     /// a receive op's virtual `CheckMessage` over the datagram (`None` for a `ReadBufferException`)
     fn recv_check(&self, op: WonObj, data: &[u8]) -> Option<Status>;
@@ -440,7 +440,7 @@ impl EeWonUdpSendRecvOp {
             }
         }
         if !wait.is_null() {
-            h.op_run_async(wait, self.st().timeout as c_long);
+            h.op_run_async(wait, self.st().timeout as i32);
         }
     }
 

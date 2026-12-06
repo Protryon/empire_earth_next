@@ -4,7 +4,7 @@
 //! ([`crate::cppcore`]). Every pointer is the C++ object's `RefCount*`; a null object is a no-op (or 0 / false /
 //! null), as are all calls before the table is bound ([`bound`]: the drivers without the C++ classes).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use crate::buffer::EeWonByteBuffer;
@@ -147,12 +147,12 @@ pub fn new_body_socket_op(body: Box<dyn crate::sockops::SocketBody>) -> *mut c_v
     o
 }
 /// `socket->QueueOp(op, timeout)`, `socket->QueueClose(timeout)` on a queue socket.
-pub fn queue_op(socket: *mut c_void, op: *mut c_void, timeout: c_long) {
+pub fn queue_op(socket: *mut c_void, op: *mut c_void, timeout: i32) {
     if let Some(q) = cppcore::queue(socket) {
         q.queue_op(op, timeout)
     }
 }
-pub fn queue_close(socket: *mut c_void, timeout: c_long) {
+pub fn queue_close(socket: *mut c_void, timeout: i32) {
     if let Some(q) = cppcore::queue(socket) {
         q.queue_close(timeout)
     }
@@ -190,7 +190,7 @@ pub fn servconn_set_auth(conn: *mut c_void, context: *mut c_void, auth_type: i32
 }
 /// `((ServerConnection*)conn)->ConnectAsync(*address, timeout)` (`address` the C++ `IPAddr*`).
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // the address reaches only the peer authentication op's maker
-pub fn servconn_connect_async(conn: *mut c_void, address: *const c_void, timeout: c_long) {
+pub fn servconn_connect_async(conn: *mut c_void, address: *const c_void, timeout: i32) {
     let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
     if !c.is_null() {
         // SAFETY: the connection's live Rust object

@@ -4,7 +4,6 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
-use std::os::raw::{c_long, c_ulong};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -127,33 +126,33 @@ struct Run {
     outcome: String,
     samples: Vec<Sample>,
     defeats: Vec<Defeat>,
-    results: Vec<c_ulong>,
-    epoch_ms: Vec<Vec<c_long>>,
-    next_sample_ms: c_long,
-    standing_since: c_long,
+    results: Vec<u32>,
+    epoch_ms: Vec<Vec<i32>>,
+    next_sample_ms: i32,
+    standing_since: i32,
     next_save: usize,
     next_dump: usize,
-    volcano_cast_ms: c_long,
-    volcano_second: c_long,
-    volcano_shots: c_ulong,
-    volcano_total: c_ulong,
-    volcano_seen: Vec<c_ulong>,
+    volcano_cast_ms: i32,
+    volcano_second: i32,
+    volcano_shots: u32,
+    volcano_total: u32,
+    volcano_seen: Vec<u32>,
 }
 
 /// The after-tick's schedules, kept over a batch's games (the C++ driver's function statics).
 struct Ticks {
-    next_sweep_ms: c_long,
+    next_sweep_ms: i32,
     message_sweep_done: bool,
-    next_cast_ms: c_long,
-    casts: c_long,
+    next_cast_ms: i32,
+    casts: i32,
     casts_aligned: bool,
-    next_unit_sweep_ms: c_long,
-    unit_sweeps: c_long,
-    next_minimap_ms: c_long,
+    next_unit_sweep_ms: i32,
+    unit_sweeps: i32,
+    next_minimap_ms: i32,
     app_sweeps: i32,
     swept: bool,
-    checksum_lines: c_ulong,
-    checksum_last_pt: c_ulong,
+    checksum_lines: u32,
+    checksum_last_pt: u32,
     next_tick_dump: usize,
 }
 
@@ -461,10 +460,10 @@ impl Driver {
         };
         let arg = if sweep {
             let o = self.opt();
-            1 + 2 * c_long::from(o.effect_sweep)
-                + 4 * c_long::from(o.group_sweep)
-                + 8 * c_long::from(o.app_sweep)
-                + 16 * c_long::from(o.missile_sweep)
+            1 + 2 * i32::from(o.effect_sweep)
+                + 4 * i32::from(o.group_sweep)
+                + 8 * i32::from(o.app_sweep)
+                + 16 * i32::from(o.missile_sweep)
         } else {
             0
         };
@@ -578,7 +577,7 @@ impl Driver {
             }
             for i in 1..count {
                 let p = player(i);
-                let result: c_ulong = p.as_ref().map_or(0, |p| ee_sim::world_field!(p.saved(), mGameResult));
+                let result: u32 = p.as_ref().map_or(0, |p| ee_sim::world_field!(p.saved(), mGameResult));
                 let epoch = p.as_ref().and_then(|p| p.tech_tree()).map_or(-1, |t| t.current_epoch());
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
@@ -598,7 +597,7 @@ impl Driver {
                 if result != run.results[i] {
                     run.results[i] = result;
                     if result == 2 {
-                        run.defeats.push(Defeat { player: i as c_ulong, game_ms: time, pt: physics.pt });
+                        run.defeats.push(Defeat { player: i as u32, game_ms: time, pt: physics.pt });
                     }
                     let what = match result {
                         1 => "victorious",
@@ -669,7 +668,7 @@ impl Driver {
             {
                 let mut run = lock(&self.run);
                 run.samples.push(s);
-                run.next_sample_ms += (options.sample_seconds * 1000.0) as c_long;
+                run.next_sample_ms += (options.sample_seconds * 1000.0) as i32;
             }
             if !options.quiet {
                 self.note(&format!("game s {} PT {pt}:{line}", time / 1000));
@@ -752,8 +751,8 @@ impl Driver {
                 if i as i64 == current {
                     continue;
                 }
-                let end_count: c_long = ee_sim::world_field!(p.saved(), mEndOfGameCount);
-                let result: c_ulong = ee_sim::world_field!(p.saved(), mGameResult);
+                let end_count: i32 = ee_sim::world_field!(p.saved(), mEndOfGameCount);
+                let result: u32 = ee_sim::world_field!(p.saved(), mGameResult);
                 if end_count > 0 {
                     alive += 1;
                 } else if result == 0 {
@@ -777,7 +776,7 @@ impl Driver {
             let mut all = count > 1;
             for i in 1..count {
                 if let Some(p) = player(i) {
-                    let result: c_ulong = ee_sim::world_field!(p.saved(), mGameResult);
+                    let result: u32 = ee_sim::world_field!(p.saved(), mGameResult);
                     if result == 0 {
                         all = false;
                     }
@@ -788,7 +787,7 @@ impl Driver {
                 return;
             }
         }
-        if time >= (options.game_seconds * 1000.0) as c_long {
+        if time >= (options.game_seconds * 1000.0) as i32 {
             self.finish_game("time-cap");
         }
     }
@@ -819,7 +818,7 @@ impl Driver {
         }
     }
 
-    fn select(&self, control: c_long, value: &str, label: &str) {
+    fn select(&self, control: i32, value: &str, label: &str) {
         let Some((mut lines, mut selection)) = self.game.combo_lines(control) else {
             self.fail(&format!("{label}: control {control} is not a combo on the lobby"))
         };
@@ -837,12 +836,12 @@ impl Driver {
             Ok(k) => k,
             Err(e) => self.fail(&e),
         };
-        if selection != index as c_long {
-            if !self.game.combo_select(control, index as c_ulong) {
+        if selection != index as i32 {
+            if !self.game.combo_select(control, index as u32) {
                 self.fail(&format!("{label}: the lobby went away"));
             }
             self.wait_for(&format!("{label} to stick"), 20.0, || {
-                self.game.combo_lines(control).is_some_and(|(_, s)| s == index as c_long)
+                self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
             sleep_ms(200); // the lobby's update round trip through the local server
         }
@@ -851,7 +850,7 @@ impl Driver {
             label: label.to_string(),
             value: value.to_string(),
             line: lines[index].clone(),
-            index: index as c_long,
+            index: index as i32,
         });
         self.note(&format!("LOBBY {label}: control {control} = {index} '{}'", lines[index]));
     }
@@ -859,7 +858,7 @@ impl Driver {
     fn set_up_lobby(&self) {
         let options = self.opt().clone();
         let n = options.computers;
-        let filled = |c: c_long| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
+        let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
             // each combo there and filled: the slots' lines come with the local server's first lobby update
             (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k)) && [177, 179, 207].iter().all(|&c| filled(c))
@@ -899,10 +898,10 @@ impl Driver {
     }
 
     /// The line of `name` in a screen's list (None: not listed or not on top) and the list's selection.
-    fn list_line(&self, which: i32, name: &str) -> (Option<usize>, c_ulong) {
+    fn list_line(&self, which: i32, name: &str) -> (Option<usize>, u32) {
         match self.game.list_lines(which) {
             Some((lines, selection)) => (lines.iter().position(|l| l == name), selection),
-            None => (None, c_ulong::MAX),
+            None => (None, u32::MAX),
         }
     }
 
@@ -910,12 +909,12 @@ impl Driver {
     fn select_listed(&self, which: i32, name: &str, listed: &str, stick: &str, gone: &str) {
         self.wait_for(listed, 60.0, || self.list_line(which, name).0.is_some());
         let line = self.list_line(which, name).0.unwrap_or(0);
-        if !self.game.list_select(which, line as c_ulong) {
+        if !self.game.list_select(which, line as u32) {
             self.fail(gone);
         }
         self.wait_for(stick, 20.0, || {
             let (l, s) = self.list_line(which, name);
-            l == Some(line) && s == line as c_ulong
+            l == Some(line) && s == line as u32
         });
         sleep_ms(200);
     }
@@ -1034,17 +1033,17 @@ impl Driver {
             if index as usize >= count {
                 self.fail(&format!("--scenario-index {index} outside the campaign's {count} scenarios"));
             }
-            if !self.game.list_select(EE_SIM_DRIVER_LIST_CAMPAIGN, index as c_ulong) {
+            if !self.game.list_select(EE_SIM_DRIVER_LIST_CAMPAIGN, index as u32) {
                 self.fail("--campaign: the scenario select form went away");
             }
             self.wait_for("the campaign scenario selection to stick", 20.0, || {
-                self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN).is_some_and(|(_, s)| s == index as c_ulong)
+                self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN).is_some_and(|(_, s)| s == index as u32)
             });
             sleep_ms(500);
         }
         let (selection, text) = match self.game.list_lines(EE_SIM_DRIVER_LIST_CAMPAIGN) {
             Some((l, s)) => (s, l.get(s as usize).cloned().unwrap_or_else(|| "?".into())),
-            None => (c_ulong::MAX, "?".into()),
+            None => (u32::MAX, "?".into()),
         };
         self.note(&format!("UI campaign {name} scenario {selection} of {count}: {text}"));
         self.click_screen_event(FORM_CAMPAIGN_SELECT, e.cs_start, "the scenario select form's Start");
@@ -1521,7 +1520,7 @@ impl Driver {
     }
 
     /// The PTs per second and the autosave period (EESimPreferences).
-    pub fn preferences(&self) -> (c_long, c_long) {
+    pub fn preferences(&self) -> (i32, i32) {
         let o = self.opt();
         (o.pt_rate, o.autosave_ms)
     }
@@ -1563,12 +1562,12 @@ pub struct SampleUnit {
     pub family: u64,
     pub wall: bool,
     pub tower: bool,
-    pub hit_points: c_long,
+    pub hit_points: i32,
     pub attack: Option<f32>,
 }
 
 /// A living unit counted into a player's sample (`value` its class's cost).
-pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: c_long) -> bool {
+pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: i32) -> bool {
     use kinds::*;
     if matches!(u.category, AMBIENT | RESOURCE | PROJECTILE) {
         return false; // the AI's path points (ambient units), resources, shots
@@ -1601,11 +1600,11 @@ pub fn count_unit(p: &mut PlayerSample, u: &SampleUnit, value: c_long) -> bool {
 fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, current: i64) -> PlayerSample {
     let saved = player.saved();
     let tree = player.tech_tree();
-    let caps: [c_long; 7] = ee_sim::world_field!(saved, mResourceCaps);
+    let caps: [i32; 7] = ee_sim::world_field!(saved, mResourceCaps);
     let mut p = PlayerSample {
-        index: i as c_ulong,
+        index: i as u32,
         human: i as i64 == current,
-        epoch: tree.as_ref().map_or(-1, |t| t.current_epoch() as c_long),
+        epoch: tree.as_ref().map_or(-1, |t| t.current_epoch() as i32),
         population: ee_sim::world_field!(player.saved(), mPopulationCount),
         victory_units: ee_sim::world_field!(player.saved(), mEndOfGameCount),
         result: ee_sim::world_field!(player.saved(), mGameResult),
@@ -1624,11 +1623,11 @@ fn sample_player(game: &dyn Game, player: &ee_sim::world::PlayerView, i: usize, 
             family: class.family(),
             wall: ee_sim::world_field!(fields, mIsWall),
             tower: ee_sim::world_field!(class.fields(), mIsTower),
-            hit_points: unit.hit_points() as c_long,
+            hit_points: unit.hit_points() as i32,
             attack: unit.stats().map(|s| ee_sim::world_field!(s.fields(), mAttack)),
         };
         let value = if tree.is_some() {
-            game.unit_value(player.handle(), class.technology() as c_long, class.unit_type() as c_ulong)
+            game.unit_value(player.handle(), class.technology() as i32, class.unit_type() as u32)
         } else {
             0
         };

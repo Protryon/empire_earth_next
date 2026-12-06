@@ -124,7 +124,7 @@ fn won_file(path: &[u8], which: i64) -> i64 {
                 }
                 if sys::PlatFileGetWriteTime(file, &mut time) != 0 && time >= FILETIME_1970 {
                     // `static_cast<long>`
-                    modify = ((time - FILETIME_1970) / 10_000_000) as std::ffi::c_long as i64;
+                    modify = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
                 }
                 sys::PlatFileClose(file);
             }

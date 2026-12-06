@@ -11,7 +11,7 @@ impl UcgSeaRust for Mock {
 #[test]
 fn only_cattails_find_their_water_tile() {
     let mut h = Mock::default().answer(EE_UNITS_UC_THIS_UNIT_TYPE, 7);
-    let mut out: [c_long; 2] = [-1, -1];
+    let mut out: [i32; 2] = [-1, -1];
     let tile = OutTile { x: &mut out[0], y: &mut out[1] };
     // SAFETY: a local out tile
     unsafe { ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], tile) };
@@ -41,7 +41,7 @@ fn a_submarine_tile_asks_the_ground_under_the_cruise_depth() {
     let mut h = Mock::default()
         .float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, [1.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UCG_GROUND_POINT, [0.0, 0.0, 0.5, 0.0]);
-    let mut out: [c_long; 2] = [-1, -1];
+    let mut out: [i32; 2] = [-1, -1];
     let tile = OutTile { x: &mut out[0], y: &mut out[1] };
     // SAFETY: a local out tile
     unsafe { submerged_location_to_tile(&mut h, 1, [6.5, 7.5, 3.0], tile) };
@@ -137,7 +137,7 @@ fn each_wheel_updates() {
 #[test]
 fn the_water_and_cruise_tiles() {
     let mut h = Mock::default().float(EE_UNITS_UCG_CRUISE_ALTITUDE_OF, [3.0, 0.0, 0.0, 0.0]);
-    let mut out: [c_long; 2] = [-1, -1];
+    let mut out: [i32; 2] = [-1, -1];
     let tile = OutTile { x: &mut out[0], y: &mut out[1] };
     // SAFETY: a local out tile
     unsafe { location_to_tile_at(&mut h, 1, [6.5, 7.5, 3.0], tile, true) };

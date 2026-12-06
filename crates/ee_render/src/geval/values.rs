@@ -1,7 +1,7 @@
 //! The value types' file codecs (`GETransformation`, `GE3DPoint`, `GEOrientation`, `GERectangle`, `GEColor`) and
 //! `GEViewport` copy.
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::geval::io::{CppFileIo, FieldIo, OK};
 use crate::geval::viewport::GeViewport;
@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge3DPoint, GeOrientation, GeRectangle, GeTransformati
 
 /// `Load(FSFile&)` (`write` false) or `Save(FSFile&)`: the sixteen elements row by row through the file's own
 /// float reads or writes, stopping at the first error (a load leaves the elements read so far).
-pub(crate) fn t_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool) -> c_long {
+pub(crate) fn t_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool) -> i32 {
     let mut result = OK;
     'rows: for row in t.m.iter_mut() {
         for element in row.iter_mut() {
@@ -27,7 +27,7 @@ pub(crate) fn t_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool)
 ///
 /// # Safety
 /// `t` is valid; `file` is a live C++ `FSFile*`.
-pub unsafe extern "C" fn ee_ge_t_load(t: *mut GeTransformation, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_t_load(t: *mut GeTransformation, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     t_io(unsafe { &mut *t }, &mut CppFileIo::from_raw(file), false)
 }
@@ -36,30 +36,24 @@ pub unsafe extern "C" fn ee_ge_t_load(t: *mut GeTransformation, file: *mut c_voi
 ///
 /// # Safety
 /// As [`ee_ge_t_load`].
-pub unsafe extern "C" fn ee_ge_t_save(t: *const GeTransformation, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_t_save(t: *const GeTransformation, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract (a save only reads the elements)
     let mut copy = unsafe { *t };
     t_io(&mut copy, &mut CppFileIo::from_raw(file), true)
 }
 
 /// `kErrorNotOpen`.
-const NOT_OPEN: c_long = 4;
+const NOT_OPEN: i32 = 4;
 
 /// The value types' file codecs (`GE3DPoint`, `GEOrientation`, `GERectangle`, `GEColor` `Load`/`Save`): the fields in
 /// the order given through the file's own float reads or writes, stopping at the first error. `open` is the file's
 /// `GetIsOpen()` (false: `kErrorNotOpen` with no access), or -1 for the codecs that do not ask (`GEColor`). `restore`:
 /// the position is read first (its error returned as is) and set back after a failed field.
-pub(crate) fn fields_io(
-    fields: &mut [&mut f32],
-    io: &mut impl FieldIo,
-    open: i32,
-    write: bool,
-    restore: bool,
-) -> c_long {
+pub(crate) fn fields_io(fields: &mut [&mut f32], io: &mut impl FieldIo, open: i32, write: bool, restore: bool) -> i32 {
     if open == 0 {
         return NOT_OPEN;
     }
-    let mut position: c_long = 0;
+    let mut position: i32 = 0;
     if restore {
         let result = io.get_position(&mut position);
         if result != OK {
@@ -80,7 +74,7 @@ pub(crate) fn fields_io(
 }
 
 /// [`fields_io`] over an `FSFile*`, asking `GetIsOpen()` first when `ask_open`, with no position to restore.
-fn file_fields_io(fields: &mut [&mut f32], file: *mut c_void, ask_open: bool, write: bool) -> c_long {
+fn file_fields_io(fields: &mut [&mut f32], file: *mut c_void, ask_open: bool, write: bool) -> i32 {
     let open = if ask_open { i32::from(CppFile(file).is_open()) } else { -1 };
     fields_io(fields, &mut CppFileIo::from_raw(file), open, write, false)
 }
@@ -89,7 +83,7 @@ fn file_fields_io(fields: &mut [&mut f32], file: *mut c_void, ask_open: bool, wr
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-pub unsafe extern "C" fn ee_ge_3d_point_load(value: *mut Ge3DPoint, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_3d_point_load(value: *mut Ge3DPoint, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
     file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, false)
@@ -99,7 +93,7 @@ pub unsafe extern "C" fn ee_ge_3d_point_load(value: *mut Ge3DPoint, file: *mut c
 ///
 /// # Safety
 /// As [`ee_ge_3d_point_load`].
-pub unsafe extern "C" fn ee_ge_3d_point_save(value: *const Ge3DPoint, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_3d_point_save(value: *const Ge3DPoint, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
     file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, true)
@@ -109,7 +103,7 @@ pub unsafe extern "C" fn ee_ge_3d_point_save(value: *const Ge3DPoint, file: *mut
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-pub unsafe extern "C" fn ee_ge_orientation_load(value: *mut GeOrientation, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_orientation_load(value: *mut GeOrientation, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
     file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, false)
@@ -119,7 +113,7 @@ pub unsafe extern "C" fn ee_ge_orientation_load(value: *mut GeOrientation, file:
 ///
 /// # Safety
 /// As [`ee_ge_orientation_load`].
-pub unsafe extern "C" fn ee_ge_orientation_save(value: *const GeOrientation, file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_orientation_save(value: *const GeOrientation, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
     file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, true)
@@ -129,7 +123,7 @@ pub unsafe extern "C" fn ee_ge_orientation_save(value: *const GeOrientation, fil
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-pub unsafe fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let v = unsafe { &mut *value };
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, false)
@@ -139,7 +133,7 @@ pub unsafe fn ee_ge_rect_load(value: *mut GeRectangle, file: *mut c_void) -> c_l
 ///
 /// # Safety
 /// As [`ee_ge_rect_load`].
-pub unsafe fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c_void) -> c_long {
+pub unsafe fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let mut v = unsafe { *value };
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, true)
@@ -149,7 +143,7 @@ pub unsafe fn ee_ge_rect_save(value: *const GeRectangle, file: *mut c_void) -> c
 ///
 /// # Safety
 /// `value` is valid; `file` is a live C++ `FSFile*`.
-pub unsafe extern "C" fn ee_ge_color_load(value: *mut [f32; 3], file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_color_load(value: *mut [f32; 3], file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let [r, g, b] = unsafe { &mut *value };
     file_fields_io(&mut [r, g, b], file, false, false)
@@ -159,7 +153,7 @@ pub unsafe extern "C" fn ee_ge_color_load(value: *mut [f32; 3], file: *mut c_voi
 ///
 /// # Safety
 /// As [`ee_ge_color_load`].
-pub unsafe extern "C" fn ee_ge_color_save(value: *const [f32; 3], file: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ge_color_save(value: *const [f32; 3], file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     let [mut r, mut g, mut b] = unsafe { *value };
     file_fields_io(&mut [&mut r, &mut g, &mut b], file, false, true)

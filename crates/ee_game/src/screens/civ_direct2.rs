@@ -4,7 +4,7 @@
 //! own exports on their records), the game variant's factor, a player's selection areas, a unit's sight, and the
 //! civilization manager's reads of its db file (any C++ file through ee_base's cppfile.rs).
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 
@@ -75,7 +75,7 @@ pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
     // SAFETY: the world's game variant record
     let v = unsafe { &*crate::tech_tree::host::world_variant() };
     for i in 0..10 {
-        if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as c_long as u32) {
+        if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as i32 as u32) {
             return v.mFactors[i];
         }
     }
@@ -115,7 +115,7 @@ pub(crate) fn civh_show_selection_areas(player: i32) {
 
 struct Chunk {
     bytes: [u8; 0x1000],
-    read: c_ulong,
+    read: u32,
     byte: u8,
 }
 
@@ -249,9 +249,9 @@ pub(crate) fn cbh_f_create() -> i32 {
 
 /// `gU565518.Write(bytes, length, written)`.
 pub(crate) fn cbh_f_write(t: EeScreensShimText) -> i32 {
-    let mut written: c_ulong = 0;
+    let mut written: u32 = 0;
     // SAFETY: the live global spec; the shim's bytes live for the call
-    unsafe { spec::ee_fs_spec_write(global_spec(), t.ptr, t.len as c_ulong, &mut written) as i32 }
+    unsafe { spec::ee_fs_spec_write(global_spec(), t.ptr, t.len as u32, &mut written) as i32 }
 }
 
 /// `gU565518.GetFile()`.
@@ -321,9 +321,9 @@ pub(crate) fn civl_buffer_resize(size: u64) {
 /// `spec->Read(buffer, size, read)`.
 pub(crate) fn civl_read(s: usize, size: u64) -> i32 {
     let mut b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
-    let mut got: c_ulong = 0;
+    let mut got: u32 = 0;
     // SAFETY: a live C++ file; the buffer holds `size` bytes (civl_buffer_resize)
-    unsafe { cppfile::file_read(s as *mut c_void, b.as_mut_ptr(), size as c_ulong, &mut got) }
+    unsafe { cppfile::file_read(s as *mut c_void, b.as_mut_ptr(), size as u32, &mut got) }
 }
 
 pub(crate) fn civl_buffer(o: EeScreensShimOut) {
@@ -354,7 +354,7 @@ pub extern "C" fn ee_screenscpp_civl_open(s: usize) -> i32 {
 }
 
 /// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-pub extern "C" fn ee_screenscpp_civl_length(s: usize, out: *mut c_ulong) -> i32 {
+pub extern "C" fn ee_screenscpp_civl_length(s: usize, out: *mut u32) -> i32 {
     // SAFETY: a live C++ file; the out number is writable
     unsafe { cppfile::file_length(s as *mut c_void, out) as i32 }
 }
@@ -519,7 +519,7 @@ pub(crate) fn civl_capture(
         &mut Ffi,
         raw_bytes(name),
         user,
-        result as c_long,
+        result as i32,
         civ_name,
         &upgrades_of(raw_bytes(upgrades)),
         &mut ee_sim::app::capture::commit,
@@ -538,7 +538,7 @@ fn raw_bytes<'a>(t: EeScreensShimText) -> &'a [u8] {
 
 /// `new EEMRecord(kind, {player, points, upgrades, name})` (`name` a `UWideString*`): a civilization's upgrades
 /// requested or purchased.
-pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: c_long, upgrades: &[u32], name: usize) -> usize {
+pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: usize) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V {
         list: upgrades.as_ptr() as *const u8,
@@ -660,7 +660,7 @@ mod cb_sys {
     pub(crate) use ee_ui::lle_hosts::ee_ui_table_setup_text;
 }
 
-static CB_PLAYERS: Mutex<Vec<c_ulong>> = Mutex::new(Vec::new());
+static CB_PLAYERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 fn shim_bytes(t: EeScreensShimText) -> &'static [u8] {
     if t.len == 0 || t.ptr.is_null() {
@@ -775,7 +775,7 @@ pub(crate) fn cbh_players_clear() {
 }
 
 pub(crate) fn cbh_players_push(player: u32) {
-    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player as c_ulong);
+    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player as u32);
 }
 
 pub(crate) fn cbh_reset_players_new() -> usize {
@@ -851,11 +851,11 @@ fn cbl_font_style(text: usize, bold: bool) {
         }
         let f = ee_render::ge::cppobj::counted::<EeGeFont>(font_cpp);
         let name = ee_ge_font_name(f);
-        let bit = ee_render::gestate::GEFontStyle::kFontStyleBold as c_ulong;
-        let cur = ee_ge_font_value(f, V::Style) as c_ulong;
+        let bit = ee_render::gestate::GEFontStyle::kFontStyleBold as u32;
+        let cur = ee_ge_font_value(f, V::Style) as u32;
         let style = if bold { cur | bit } else { cur & !bit };
-        let quality = ee_ge_font_value(f, V::Quality) as c_ulong;
-        let size = ee_ge_font_value(f, V::Size) as c_ulong;
+        let quality = ee_ge_font_value(f, V::Quality) as u32;
+        let size = ee_ge_font_value(f, V::Size) as u32;
         let next = ee_ui::fonttableobj::ee_ui_font_tables(
             ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
             name as isize,
@@ -1035,12 +1035,12 @@ pub(crate) fn civh_population_limit(player: i32) -> i64 {
             0,
             0,
             false,
-        ) as c_long as i64
+        ) as i32 as i64
     }
 }
 
 pub(crate) fn civh_sound(kind: i64) -> usize {
-    crate::preload_media::sound_get(kind as c_long as c_ulong)
+    crate::preload_media::sound_get(kind as i32 as u32)
 }
 
 pub(crate) fn civh_sound_load(sound: usize) {
@@ -1051,7 +1051,7 @@ pub(crate) fn civh_sound_load(sound: usize) {
 }
 
 pub(crate) fn civh_effect(kind: i64) -> usize {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as c_long as c_ulong) as usize
+    ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as i32 as u32) as usize
 }
 
 fn effect_to_media(effect: usize) -> usize {
@@ -1082,5 +1082,5 @@ pub(crate) fn civh_add_effect(player: i32, effect: usize) {
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {
-    crate::gamecpp::options::rule_long(&ee_data::ffi::game_rules().civ_builder.powers_cost) as c_long as i64
+    crate::gamecpp::options::rule_long(&ee_data::ffi::game_rules().civ_builder.powers_cost) as i32 as i64
 }

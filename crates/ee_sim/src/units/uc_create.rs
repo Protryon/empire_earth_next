@@ -17,7 +17,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
 use std::f32::consts::{FRAC_PI_2, PI};
-use std::os::raw::c_long;
 
 // ---- the statements (from 300; `class` the body's class, `unit` its unit, `a` an object, `b`, `c` values)
 /// `class->mIsComplex`
@@ -532,7 +531,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut s = S { h, class, unit: 0 };
     let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
-    let mut point = [x as c_long as f32, y as c_long as f32, 0.0f32];
+    let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
@@ -604,9 +603,9 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
         5 => 10,
         _ => 0,
     };
-    let left = center_x.wrapping_sub(offset) as c_long as i64;
+    let left = center_x.wrapping_sub(offset) as i32 as i64;
     let mut x = left;
-    let mut y = (offset + center_y) as c_long as i64;
+    let mut y = (offset + center_y) as i32 as i64;
     let mut row = 0i64;
     while row < 9 {
         for column in 0..3i64 {
@@ -915,8 +914,8 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if s.s(EE_UNITS_UC_GOAL_STATE_SELF) == 0 {
         s.b(EE_UNITS_UC_SET_PHYSICS_ACTION, 0);
         s.s(EE_UNITS_UC_DROP_PATH);
-        let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long as f32 + 0.5;
-        let y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long as f32 + 0.5;
+        let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
+        let y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + 0.5;
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 {
             s.float(EE_UNITS_UC_HEIGHT_FIELD, 0, 0)
         } else {
@@ -926,8 +925,8 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let goal = s.f(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut f);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {
-        let tx = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long as f32 + 0.5;
-        let ty = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long as f32 + 0.5;
+        let tx = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
+        let ty = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + 0.5;
         let mut here = [0.0f32; 3];
         s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
         let target = [tx, ty, here[2]];
@@ -1110,8 +1109,8 @@ pub mod game {
             class as usize as u64,
             player as usize as u64,
             [x, y, 0.0],
-            tile_x as c_long as i64,
-            tile_y as c_long as i64,
+            tile_x as i32 as i64,
+            tile_y as i32 as i64,
             map as usize as u64,
             heading,
         );

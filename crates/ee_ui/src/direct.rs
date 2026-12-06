@@ -15,7 +15,7 @@
 //! out re-enter, and may make or destroy controls).
 
 use core::any::Any;
-use core::ffi::{c_ulong, c_void};
+use core::ffi::c_void;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -292,7 +292,7 @@ pub fn cpp_of(kind: Kind, obj: *const c_void) -> Cpp {
 }
 
 /// The manager's `GetFormByID(id)`.
-pub fn form_by_id(manager: Cpp, id: c_ulong) -> Cpp {
+pub fn form_by_id(manager: Cpp, id: u32) -> Cpp {
     manager_call(manager, EeUiManagerCall::FormById, id as isize, 0, 0) as Cpp
 }
 
@@ -316,7 +316,7 @@ pub fn form_call(form: Cpp, call: EeUiFormCall, a: isize, b: isize) -> isize {
 }
 
 /// The form's `GetControl(index)`.
-pub fn control(form: Cpp, index: c_ulong) -> Cpp {
+pub fn control(form: Cpp, index: u32) -> Cpp {
     form_call(form, EeUiFormCall::Control, index as isize, 0) as Cpp
 }
 
@@ -397,13 +397,13 @@ pub fn combo_call_f(control: Cpp, call: EeUiComboCall, a: isize, b: isize, f: &m
 ///
 /// # Safety
 /// `out` is writable.
-pub unsafe fn combo_current_selection(control: Cpp, out: *mut c_ulong) -> core::ffi::c_long {
+pub unsafe fn combo_current_selection(control: Cpp, out: *mut u32) -> i32 {
     // SAFETY: the contract
     unsafe {
         match get_ref::<EeUiCombo>(Kind::Combo, control) {
             Some(c) => crate::comboobj::ee_ui_combo_current_selection(&c, out),
             None => {
-                *out = c_ulong::MAX;
+                *out = u32::MAX;
                 9
             }
         }
@@ -595,7 +595,7 @@ pub fn is_radio(control: Cpp) -> bool {
 pub fn is_bitmap(control: Cpp) -> bool {
     let r = peek(Kind::Control, control) as *const EeUiControlFields;
     // SAFETY: a live control record
-    !r.is_null() && unsafe { (*r).mControlType } == crate::ids::UIControlType::kControlTypeBitmap as c_ulong
+    !r.is_null() && unsafe { (*r).mControlType } == crate::ids::UIControlType::kControlTypeBitmap as u32
 }
 
 /// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
@@ -646,27 +646,27 @@ pub extern "C" fn EETestUILock(manager: *mut c_void) -> *mut c_void {
 }
 /// The number of forms on the manager's stack.
 #[no_mangle]
-pub extern "C" fn EETestUIFormCount(manager: *mut c_void) -> c_ulong {
-    manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0) as c_ulong
+pub extern "C" fn EETestUIFormCount(manager: *mut c_void) -> u32 {
+    manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0) as u32
 }
 /// The stacked form `index`.
 #[no_mangle]
-pub extern "C" fn EETestUIForm(manager: *mut c_void, index: c_ulong) -> *mut c_void {
+pub extern "C" fn EETestUIForm(manager: *mut c_void, index: u32) -> *mut c_void {
     manager_call(manager, EeUiManagerCall::StackedForm, index as isize, 0, 0) as *mut c_void
 }
 /// The form's id.
 #[no_mangle]
-pub extern "C" fn EETestUIFormID(form: *mut c_void) -> c_ulong {
-    form_call(form, EeUiFormCall::FormId, 0, 0) as c_ulong
+pub extern "C" fn EETestUIFormID(form: *mut c_void) -> u32 {
+    form_call(form, EeUiFormCall::FormId, 0, 0) as u32
 }
 /// The form's control count.
 #[no_mangle]
-pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> c_ulong {
-    form_call(form, EeUiFormCall::ControlCount, 0, 0) as c_ulong
+pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> u32 {
+    form_call(form, EeUiFormCall::ControlCount, 0, 0) as u32
 }
 /// The form's control `index`.
 #[no_mangle]
-pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: c_ulong) -> *mut c_void {
+pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: u32) -> *mut c_void {
     control(form, index)
 }
 /// `kUIFormManagerPostGame` (lle/UIFormManager.h): the post-game summary's manager, Rust-made (LLE/UI round 12).

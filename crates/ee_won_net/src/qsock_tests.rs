@@ -93,7 +93,7 @@ impl QueueSocketHost for FakeQueueHost {
     fn op_set_timeout(&self, op: WonObj, t: u32) {
         obj(op.ptr()).timeout = t;
     }
-    fn op_run_async(&self, op: WonObj, t: c_long) {
+    fn op_run_async(&self, op: WonObj, t: i32) {
         let o = obj(op.ptr());
         log(format!("run {} {} via {}", o.name, t, name(o.completion)));
         o.status = WS_PENDING;

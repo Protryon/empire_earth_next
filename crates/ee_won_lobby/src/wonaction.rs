@@ -14,7 +14,7 @@
 //!
 //! Golden: tests/won/won_action37a_test.cpp runs the original `Virtual4` and this one over a stand-in UI.
 
-use std::ffi::{c_char, c_long, c_ulong, CStr};
+use std::ffi::{c_char, CStr};
 use std::sync::Mutex;
 
 /// The host's ops: one C++ statement each. A control is a `UIControl*` (a form's `GetControl`), a text given is
@@ -95,9 +95,9 @@ pub struct EeWonActionLine {
     /// `EEUICWNRBLine::mDescription`.
     pub description: *const c_char,
     /// `EEUICWNGBLine::mHumans`, `EEUICWNRBLine::mNumPlayers`.
-    pub humans: c_long,
+    pub humans: i32,
     /// `EEUICWNGBLine::mPlayers`, `EEUICWNRBLine::mNumGames`.
-    pub players: c_long,
+    pub players: i32,
     /// `mHasPassword`.
     pub has_password: bool,
     /// `mIsPrivate`.
@@ -124,13 +124,13 @@ struct State {
     /// `sSelectedGame`: the games box's selected name when a refill began.
     selected_game: Vec<u8>,
     /// `sGameCount`: the lines of the refill so far.
-    game_count: c_ulong,
+    game_count: u32,
     /// `sGameSelection`: the line of the refill with the selected name.
-    game_selection: c_ulong,
+    game_selection: u32,
     /// `sGameDisplayLine`: the games box's first line shown when a refill began.
-    game_display_line: c_ulong,
+    game_display_line: u32,
     /// `sListDisplayLine`: the player list's.
-    list_display_line: c_ulong,
+    list_display_line: u32,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -148,7 +148,7 @@ pub struct EeWonAction {
     /// `mChat` (a `UITextLabel*`; type 7 finds its own).
     chat: isize,
     /// `mType`.
-    ty: c_long,
+    ty: i32,
     /// `mPrefix` (a chat line's speaker).
     prefix: Vec<u8>,
     /// `mRoomName` (type 2; no constructor sets it).
@@ -158,11 +158,11 @@ pub struct EeWonAction {
     /// `mText` ("@@@@" and "@@@" bracket a refill).
     text: Vec<u8>,
     /// `mHumans`.
-    humans: c_long,
+    humans: i32,
     /// `mPlayers`.
-    players: c_long,
+    players: i32,
     /// `mL8C` (types 2 and 8: the games).
-    l8c: c_long,
+    l8c: i32,
     /// `mHasPassword`.
     has_password: bool,
     /// `mIsFromMe`.
@@ -181,7 +181,7 @@ fn cz(bytes: &[u8]) -> Vec<u8> {
 }
 
 impl EeWonAction {
-    fn blank(ty: c_long, text: &[u8]) -> EeWonAction {
+    fn blank(ty: i32, text: &[u8]) -> EeWonAction {
         EeWonAction {
             list: 0,
             chat: 0,
@@ -201,16 +201,16 @@ impl EeWonAction {
     }
 
     /// `EEAWonNet(inType, inList, inText, inHasPassword)`: a list box line (the game room's player list).
-    pub fn new_list(ty: c_long, list: isize, text: &[u8], has_password: bool) -> EeWonAction {
+    pub fn new_list(ty: i32, list: isize, text: &[u8], has_password: bool) -> EeWonAction {
         EeWonAction { list, has_password, ..Self::blank(ty, text) }
     }
 
     /// `EEAWonNet(inType, inText, inHumans, inPlayers, inHasPassword, inIsPrivate, inIsInProgress)`: a game line.
     pub fn new_game(
-        ty: c_long,
+        ty: i32,
         text: &[u8],
-        humans: c_long,
-        players: c_long,
+        humans: i32,
+        players: i32,
         has_password: bool,
         is_private: bool,
         is_in_progress: bool,
@@ -219,7 +219,7 @@ impl EeWonAction {
     }
 
     /// `EEAWonNet(inType, inChat, inPrefix, inText, inIsFromMe)`: a chat line.
-    pub fn new_chat(ty: c_long, chat: isize, prefix: &[u8], text: &[u8], is_from_me: bool) -> EeWonAction {
+    pub fn new_chat(ty: i32, chat: isize, prefix: &[u8], text: &[u8], is_from_me: bool) -> EeWonAction {
         EeWonAction { chat, prefix: prefix.to_vec(), is_from_me, ..Self::blank(ty, text) }
     }
 
@@ -302,10 +302,10 @@ impl EeWonAction {
                 let list = self.list;
                 if list != 0 {
                     if self.text == b"@@@@" {
-                        st.list_display_line = h(Op::ListDisplayLine, list, 0) as c_ulong;
+                        st.list_display_line = h(Op::ListDisplayLine, list, 0) as u32;
                         h(Op::ListDeleteAll, list, 0);
                     } else if self.text == b"@@@" {
-                        if h(Op::ListLineCount, list, 0) as c_ulong > st.list_display_line {
+                        if h(Op::ListLineCount, list, 0) as u32 > st.list_display_line {
                             h(Op::ListSetLine, list, st.list_display_line as isize);
                         }
                     } else {
@@ -318,10 +318,10 @@ impl EeWonAction {
                 if h(Op::CurrentFormIs, FORM_AVAILABLE_GAMES, 0) != 0 {
                     let games = h(Op::GamesBox, 0, 0);
                     if self.text == b"@@@@" {
-                        if h(Op::GamesLineCount, games, 0) as c_ulong > 0 {
-                            st.game_display_line = h(Op::GamesDisplayLine, games, 0) as c_ulong;
-                            let mut selection: c_ulong = 0;
-                            if h(Op::GamesSelection, games, &mut selection as *mut c_ulong as isize) == ERROR_OK {
+                        if h(Op::GamesLineCount, games, 0) as u32 > 0 {
+                            st.game_display_line = h(Op::GamesDisplayLine, games, 0) as u32;
+                            let mut selection: u32 = 0;
+                            if h(Op::GamesSelection, games, &mut selection as *mut u32 as isize) == ERROR_OK {
                                 let name = h(Op::GamesName, games, selection as isize) as *const c_char;
                                 st.selected_game = CStr::from_ptr(name).to_bytes().to_vec();
                             } else {
@@ -334,7 +334,7 @@ impl EeWonAction {
                         }
                         st.game_count = 0;
                     } else if self.text == b"@@@" {
-                        if h(Op::GamesLineCount, games, 0) as c_ulong > st.game_display_line {
+                        if h(Op::GamesLineCount, games, 0) as u32 > st.game_display_line {
                             h(Op::GamesSetLine, games, st.game_display_line as isize);
                             h(Op::GamesSelect, games, st.game_selection as isize);
                         }

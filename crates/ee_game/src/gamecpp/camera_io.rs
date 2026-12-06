@@ -7,7 +7,7 @@
 //! compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -24,7 +24,7 @@ use super::camera_host::ee_gamecpp_camera_unit_point;
 use super::{h, hd, ptr, O, P};
 
 /// The tile coordinate of a unit off the map.
-const OFF_MAP: c_long = -10000;
+const OFF_MAP: i32 = -10000;
 
 /// The world's camera (the one `EECameraControl`, gWorld's): the object (the host's context) and its record.
 static CAMERA: AtomicUsize = AtomicUsize::new(0);
@@ -63,7 +63,7 @@ fn scenario_camera(op: u32, a: i64) -> i64 {
         EE_SCENARIO_CAMERA_CLEAR_B => clear_unit_b(),
         // SAFETY: the world's camera's record
         EE_SCENARIO_CAMERA_TURN_RESET => unsafe { (*fields()).mTurnYaw = 0.0 },
-        EE_SCENARIO_CAMERA_SET_MODE => set_mode(a as c_long),
+        EE_SCENARIO_CAMERA_SET_MODE => set_mode(a as i32),
         EE_SCENARIO_CAMERA_SET_CHANGED => set_changed(),
         // SAFETY (the eight): `a` the caller's live point or transformation; the world's camera's record
         EE_SCENARIO_CAMERA_SET_OFFSET => {
@@ -193,7 +193,7 @@ pub fn set_zoom(zoom: f32) {
 }
 
 /// `SetMode`.
-pub fn set_mode(mode: c_long) {
+pub fn set_mode(mode: i32) {
     with_camera(|c, h| camera::set_mode(c, h, mode));
 }
 
@@ -287,7 +287,7 @@ pub fn ee_screenscpp_camera_update(seconds: f32) {
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
-pub fn unit_state(exists: bool, hit_points: c_long, tile_x: c_long, tile_y: c_long) -> u32 {
+pub fn unit_state(exists: bool, hit_points: i32, tile_x: i32, tile_y: i32) -> u32 {
     if !exists {
         return 0;
     }
@@ -338,9 +338,9 @@ impl CameraHost for CameraIoHost {
         } else {
             unit_state(
                 true,
-                (crate::gamecpp::records::un(unit).mHitPoints as i64) as c_long,
-                (crate::gamecpp::records::rts(unit).mTileX as i64) as c_long,
-                (crate::gamecpp::records::rts(unit).mTileY as i64) as c_long,
+                (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
+                (crate::gamecpp::records::rts(unit).mTileX as i64) as i32,
+                (crate::gamecpp::records::rts(unit).mTileY as i64) as i32,
             )
         }
     }
@@ -484,7 +484,7 @@ impl CameraHost for CameraIoHost {
 }
 
 /// `AddKey`: a key appended to the camera's path -> 0, or 5 while a path plays (the camera locked).
-pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> c_long {
+pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> i32 {
     let _ = camera;
     // SAFETY: the camera's record
     let locked = unsafe { (*fields()).mLocked };
@@ -510,8 +510,8 @@ pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
     unsafe {
         ee_render::ge::tmobj::ee_ge_tm_is_valid(
             super::rast::world_mesh(),
-            ee_base::math::um::floor_unsigned(x) as std::ffi::c_ulong,
-            ee_base::math::um::floor_unsigned(y) as std::ffi::c_ulong,
+            ee_base::math::um::floor_unsigned(x) as u32,
+            ee_base::math::um::floor_unsigned(y) as u32,
             tile,
         )
     }

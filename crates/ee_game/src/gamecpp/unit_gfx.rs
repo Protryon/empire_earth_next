@@ -4,7 +4,6 @@
 //! instead of calling back into C++.
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_render::ge::cppobj;
@@ -67,7 +66,7 @@ pub unsafe extern "C" fn ee_units_gobj_tag_points(gobj: *const c_void, anim: usi
 ///
 /// # Safety
 /// `gobj` is a live `EEGraphicObject*`, `part < 14`.
-pub unsafe extern "C" fn ee_units_gobj_find_tags(gobj: *const c_void, part: usize, kind: c_long) -> *mut c_void {
+pub unsafe extern "C" fn ee_units_gobj_find_tags(gobj: *const c_void, part: usize, kind: i32) -> *mut c_void {
     // SAFETY: gobj_tags and gobj_models offsets from EeGfxLayout
     unsafe {
         let tags =
@@ -131,7 +130,7 @@ pub unsafe extern "C" fn ee_units_gobj_turret_part(
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-pub unsafe extern "C" fn ee_units_gemod_box_top(model: *const c_void, frame: c_ulong, out: *mut [f32; 3]) {
+pub unsafe extern "C" fn ee_units_gemod_box_top(model: *const c_void, frame: u32, out: *mut [f32; 3]) {
     // SAFETY: live GEModel and its bounding boxes
     unsafe {
         let r = cppobj::counted::<EeGeModel>(model as usize);
@@ -147,7 +146,7 @@ pub unsafe extern "C" fn ee_units_gemod_box_top(model: *const c_void, frame: c_u
 /// `model` is a live `GEModel*`, `t` is a valid 4x4 transformation.
 pub unsafe extern "C" fn ee_units_gemod_box_transform_top_z(
     model: *const c_void,
-    frame: c_ulong,
+    frame: u32,
     t: *const [[f32; 4]; 4],
 ) -> f32 {
     // SAFETY: live GEModel and its bounding boxes
@@ -163,11 +162,7 @@ pub unsafe extern "C" fn ee_units_gemod_box_transform_top_z(
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-pub unsafe extern "C" fn ee_units_gemod_internal_transform(
-    model: *const c_void,
-    frame: c_ulong,
-    out: *mut [[f32; 4]; 4],
-) {
+pub unsafe extern "C" fn ee_units_gemod_internal_transform(model: *const c_void, frame: u32, out: *mut [[f32; 4]; 4]) {
     // SAFETY: live GEModel and its internal transforms
     unsafe {
         let r = cppobj::counted::<EeGeModel>(model as usize);
@@ -192,11 +187,11 @@ pub unsafe extern "C" fn ee_units_gemod_parent(model: *const c_void) -> *mut c_v
 ///
 /// # Safety
 /// `model` is a live `GEModel*`.
-pub unsafe extern "C" fn ee_units_gemod_frame_count(model: *const c_void) -> c_ulong {
+pub unsafe extern "C" fn ee_units_gemod_frame_count(model: *const c_void) -> u32 {
     // SAFETY: live GEModel
     unsafe {
         let r = cppobj::counted::<EeGeModel>(model as usize);
-        ee_ge_mod_get(r, EeGeModVal::FrameCount) as c_ulong
+        ee_ge_mod_get(r, EeGeModVal::FrameCount) as u32
     }
 }
 
@@ -204,12 +199,7 @@ pub unsafe extern "C" fn ee_units_gemod_frame_count(model: *const c_void) -> c_u
 ///
 /// # Safety
 /// `model` is a live `GEModel*`, `out` is writable.
-pub unsafe extern "C" fn ee_units_gemod_tag_point(
-    model: *const c_void,
-    idx: c_ulong,
-    frame: c_ulong,
-    out: *mut [f32; 3],
-) {
+pub unsafe extern "C" fn ee_units_gemod_tag_point(model: *const c_void, idx: u32, frame: u32, out: *mut [f32; 3]) {
     // SAFETY: live GEModel and its frame tag points
     unsafe {
         let r = cppobj::counted::<EeGeModel>(model as usize);

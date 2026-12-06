@@ -4,7 +4,6 @@
 //! `EEFormationSlot`s.
 
 use std::ffi::c_void;
-use std::os::raw::c_long;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -131,7 +130,7 @@ pub struct EeFormationFields {
     pub mCenter: Vec3,
     pub mHeading: f32,
     /// 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward, outward circle
-    pub mType: c_long,
+    pub mType: i32,
     pub mB5C: bool,
     /// a circle's lower bound of the radius
     pub mMinRadius: f32,
@@ -148,7 +147,7 @@ struct Formation {
 /// `EEFormation::Create(kind)`: types 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward,
 /// outward circle (one reference; the identity orientation, centre 0, heading 0, `mB5C` set, a circle's minimum
 /// radius 0.5); 0 for another type.
-pub fn formation_new(kind: c_long) -> u64 {
+pub fn formation_new(kind: i32) -> u64 {
     if !(0..8).contains(&kind) {
         return 0;
     }

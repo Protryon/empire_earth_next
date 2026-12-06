@@ -15,7 +15,7 @@
 
 use std::cell::UnsafeCell;
 use std::cmp::Ordering;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use crate::ipobj::EeWonIpAddr;
 use crate::rc::WonObj;
@@ -34,7 +34,7 @@ pub trait UdpHost: Send + Sync {
     fn op_status(&self, op: WonObj) -> Status;
     fn op_completion(&self, op: WonObj) -> WonObj;
     fn op_set_completion(&self, op: WonObj, completion: WonObj);
-    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_run_async(&self, op: WonObj, timeout: i32);
     fn op_kill(&self, op: WonObj);
     fn op_finish(&self, op: WonObj, status: Status);
     fn op_force_finish(&self, op: WonObj, status: Status);
@@ -195,7 +195,7 @@ impl EeWonUdpManager {
         }
         let run = |m: &Self| {
             if m.status(op) != WS_PENDING {
-                m.host.op_run_async(op, timeout as i32 as c_long);
+                m.host.op_run_async(op, timeout as i32 as i32);
             }
         };
         if self.st().socket.is_null() {

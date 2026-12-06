@@ -3,8 +3,6 @@
 //! hosts (effect_rising.rs, effect_2d.rs) carry the effect's unit (`mUnit`) and the current player and answer these
 //! here; the calls into C++ objects stay `Ask`'s.
 
-use std::os::raw::{c_long, c_ulong};
-
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::{PlayerView, UnitView, WorldRead};
 use ee_sim::world_field;
@@ -114,9 +112,9 @@ pub unsafe fn unit_tile(unit: u64) -> EeGfxUnitTile {
     unsafe {
         with(unit, 0, |u, _| {
             let u = the(u);
-            let size: c_long = world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+            let size: i32 = world_field!(u.class().expect("a unit's class").fields(), mTileSize);
             let (x, y) = u.tile_xy();
-            EeGfxUnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as c_long as f32, y: y as c_long as f32 }
+            EeGfxUnitTile { on_map: u.has_tile_node(), size: size as f32, x: x as i32 as f32, y: y as i32 as f32 }
         })
     }
 }
@@ -129,7 +127,7 @@ pub unsafe fn vent_unit(unit: u64) -> EeGfxVentUnit {
     // SAFETY: the function's contract
     unsafe {
         with(unit, 0, |u, _| {
-            let max = the(u).stats().expect("a unit's stats").max_hit_points() as c_long;
+            let max = the(u).stats().expect("a unit's stats").max_hit_points() as i32;
             EeGfxVentUnit { dead: complex(u).command_type() == EE_GFX_FILL_ACTION_DEAD, max_hit_points: max as f32 }
         })
     }
@@ -171,8 +169,8 @@ pub unsafe fn farm_unit(unit: u64) -> EeGfxFarmUnit {
             let unit = the(u);
             let c = complex(u);
             let (x, y) = unit.tile_xy();
-            let size: c_long = world_field!(unit.class().expect("a unit's class").fields(), mTileSize);
-            let variant: c_ulong = world_field!(c.complex(), mCloaked);
+            let size: i32 = world_field!(unit.class().expect("a unit's class").fields(), mTileSize);
+            let variant: u32 = world_field!(c.complex(), mCloaked);
             EeGfxFarmUnit {
                 tile_x: x as i32,
                 tile_y: y as i32,

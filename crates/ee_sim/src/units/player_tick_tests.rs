@@ -19,14 +19,14 @@ struct Mock {
 }
 
 impl Mock {
-    fn with_queue(entries: &[(c_ulong, f32, Vec<c_ulong>)]) -> Self {
+    fn with_queue(entries: &[(u32, f32, Vec<u32>)]) -> Self {
         let mut m = Mock::default();
         for (k, f, v) in entries {
             m.queue.map.insert(*k, (*f, v.clone()));
         }
         m
     }
-    fn queued(&self) -> Vec<(c_ulong, f32, Vec<c_ulong>)> {
+    fn queued(&self) -> Vec<(u32, f32, Vec<u32>)> {
         self.queue.map.iter().map(|(k, e)| (*k, e.0, e.1.clone())).collect()
     }
 }
@@ -49,7 +49,7 @@ impl PlayerTickHost for Mock {
             EE_UNITS_PLAYER_TICK_QUEUED_APPLY => self.log.push(format!("apply {} {index}", io.i)),
             EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE => {
                 // the advance (player.rs) on the queue the walk reads
-                let e = self.queue.map.get_mut(&(io.i as c_ulong)).expect("the walk's entry");
+                let e = self.queue.map.get_mut(&(io.i as u32)).expect("the walk's entry");
                 if e.1.is_empty() || self.advance_empty {
                     self.log.push(format!("erase {}", io.i));
                     return 1;

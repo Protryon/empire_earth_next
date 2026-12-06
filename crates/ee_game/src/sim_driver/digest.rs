@@ -82,7 +82,7 @@ fn world_lines(world: &WorldView, mesh: *const EeGeTerrainMesh, out: &mut Vec<St
             if mesh.is_null() {
                 continue;
             }
-            let (ux, uy) = (x as std::os::raw::c_ulong, y as std::os::raw::c_ulong);
+            let (ux, uy) = (x as u32, y as u32);
             // SAFETY (each): the map's live mesh and a cell of it
             if unsafe { ee_ge_tm_is_valid(mesh, ux, uy, true) } {
                 let tile = unsafe { &*ee_ge_tm_tile(mesh, ux, uy) };

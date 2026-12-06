@@ -64,7 +64,7 @@ impl UdpOpHost for FakeUdpOpHost {
     fn op_mode(&self, x: WonObj) -> i32 {
         o(x).mode
     }
-    fn op_timeout(&self, _x: WonObj) -> c_long {
+    fn op_timeout(&self, _x: WonObj) -> i32 {
         500
     }
     fn op_status(&self, x: WonObj) -> Status {
@@ -74,7 +74,7 @@ impl UdpOpHost for FakeUdpOpHost {
         log(format!("{} finish {s}", o(x).name));
         *o(x).status.lock().unwrap() = s;
     }
-    fn op_run_async(&self, x: WonObj, t: c_long) {
+    fn op_run_async(&self, x: WonObj, t: i32) {
         log(format!("{} run {t}", o(x).name));
         *o(x).status.lock().unwrap() = WS_PENDING;
     }

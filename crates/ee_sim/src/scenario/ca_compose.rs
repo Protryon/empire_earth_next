@@ -8,8 +8,6 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use std::os::raw::{c_long, c_ulong};
-
 use crate::scenario::class_attribute::*;
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -70,8 +68,8 @@ const POWER_PLUS: i64 = 39;
 const ANIMAL_AI_ACTIVE_PLUS: i64 = 40;
 const CAMERA_FOCUS_PLUS: i64 = 41;
 // kSMEffectObject, kSMObjectActionUnitAttribute
-const EFFECT_OBJECT: c_ulong = 1;
-const OBJECT_ACTION_UNIT_ATTRIBUTE: c_ulong = 8;
+const EFFECT_OBJECT: u32 = 1;
+const OBJECT_ACTION_UNIT_ATTRIBUTE: u32 = 8;
 
 fn bits(v: f32) -> i64 {
     v.to_bits() as i64
@@ -83,7 +81,7 @@ fn float(v: i64) -> f32 {
 
 /// One upgrade number by attribute (`kSMEClassFields`): a `long`, a `float`, an armor, or the animal AI flag.
 enum Field {
-    Long(fn(&mut EeUnitsUnitClassUpgradeFields) -> &mut c_long),
+    Long(fn(&mut EeUnitsUnitClassUpgradeFields) -> &mut i32),
     Float(fn(&mut EeUnitsUnitClassUpgradeFields) -> &mut f32),
     Armor(usize),
     Flag,
@@ -158,16 +156,15 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
     };
     if op == EE_SCENARIO_WORLD_CA_CAPTURE {
         // TEST ONLY: SMCU (ee/EEScenarioCapture.h)
-        let id = if player != 0 { w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as c_long } else { -1 };
+        let id = if player != 0 { w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as i32 } else { -1 };
         let unit_type = if upgrade != 0 {
             let class = w(EE_SCENARIO_WK_CLASS, &[upgrade]);
             // SAFETY: the class's live record (the statement's answer)
-            unsafe { (*class_fields(&mut w, class)).mUnitType as c_long }
+            unsafe { (*class_fields(&mut w, class)).mUnitType as i32 }
         } else {
             -1
         };
-        let args: [c_long; 7] =
-            [a[2] as u32 as c_long, (a[2] >> 32) as c_long, id, unit_type, a[3] as c_long, a[4] as c_long, 0];
+        let args: [i32; 7] = [a[2] as u32 as i32, (a[2] >> 32) as i32, id, unit_type, a[3] as i32, a[4] as i32, 0];
         w(EE_SCENARIO_WK_CAPTURE, &[args.as_ptr() as usize as i64, player, upgrade, a[5] as u32 as i64]);
         return Some(0);
     }
@@ -175,21 +172,21 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
         let class = w(EE_SCENARIO_WK_CLASS, &[upgrade]);
         // SAFETY: the class's live record
         let unit_type = unsafe { (*class_fields(&mut w, class)).mUnitType };
-        let id = w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as c_long;
+        let id = w(EE_SCENARIO_WK_PLAYER_ID, &[player]) as i32;
         let effect = w(EE_SCENARIO_WK_EFFECT_NEW, &[]);
         let e = w(EE_SCENARIO_WK_EFFECT_FIELDS, &[effect]) as usize as *mut EeScenarioEffectFields;
         // SAFETY: the new effect's record, written before the next C++ call
         unsafe {
-            (*e).mAttributeUnit = c_ulong::MAX;
+            (*e).mAttributeUnit = u32::MAX;
             (*e).mType = EFFECT_OBJECT;
             (*e).mObjectAction = OBJECT_ACTION_UNIT_ATTRIBUTE;
             (*e).mAttributeUnitType = unit_type;
             (*e).mAttributePlayer = id;
             (*e).mObject = 0;
-            (*e).mAttribute = a[2] as c_ulong;
+            (*e).mAttribute = a[2] as u32;
             (*e).mUsesPercent = a[3] != 0;
-            (*e).mAttributeAmount = a[4] as c_ulong;
-            (*e).mAttributeMode = a[5] as c_ulong;
+            (*e).mAttributeAmount = a[4] as u32;
+            (*e).mAttributeMode = a[5] as u32;
         }
         w(EE_SCENARIO_WK_EFFECT_ADD, &[effect]);
         w(EE_SCENARIO_WK_EFFECT_FREE, &[effect]);
@@ -247,9 +244,9 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
             w(EE_SCENARIO_WK_HERDS_CLEAR, &[]);
             let c = class_fields(&mut w, class);
             // SAFETY: the class's live record
-            let unit_type = unsafe { (*c).mUnitType as c_long };
+            let unit_type = unsafe { (*c).mUnitType as i32 };
             w(EE_SCENARIO_WK_HERDS, &[player, unit_type as i64]);
-            let mut j = w(EE_SCENARIO_WK_HERD_COUNT, &[]) as c_long - 1;
+            let mut j = w(EE_SCENARIO_WK_HERD_COUNT, &[]) as i32 - 1;
             while j >= 0 {
                 let herd = w(EE_SCENARIO_WK_HERD_AT, &[j as i64]);
                 // SAFETY: the upgrade's live record
@@ -264,7 +261,7 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
             unsafe {
                 match f {
                     Some(Field::Armor(k)) => (*u).mArmor[k] = float(a[3]),
-                    Some(Field::Long(get)) => *get(&mut *u) = a[3] as c_long,
+                    Some(Field::Long(get)) => *get(&mut *u) = a[3] as i32,
                     Some(Field::Float(get)) => *get(&mut *u) = float(a[3]),
                     _ => {}
                 }

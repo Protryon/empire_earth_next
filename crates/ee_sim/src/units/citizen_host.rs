@@ -138,7 +138,7 @@ impl CzHost for Game {
         let _ = u;
         // SAFETY: the live storage's unit record
         let held = unsafe { (*crate::units::host_fwd::uf(storage)).mResourceType };
-        held == 1 || held as std::os::raw::c_ulong == resource_type as std::os::raw::c_ulong
+        held == 1 || held as u32 == resource_type as u32
     }
     fn empty_load(&mut self, u: u64, resource_type: u32) {
         // SetResourceAmount(0), SetResourceType(type): the unit record's member stores

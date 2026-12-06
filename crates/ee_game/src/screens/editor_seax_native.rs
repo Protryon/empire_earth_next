@@ -3,7 +3,7 @@
 //! cliffs, the mini map's redraws, the ghosts, the units', classes' and players' members and the units' calls.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use crate::gamecpp::records::{
     cx, g_player, g_rts, g_world, rts, stats, uc, uc_at, uc_fields, un, world_current_player,
@@ -46,8 +46,8 @@ mod sys {
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
-const PATH_POINT: c_ulong = 223;
-const CATEGORY_RESOURCE: c_ulong = 1;
+const PATH_POINT: u32 = 223;
+const CATEGORY_RESOURCE: u32 = 1;
 
 static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::new((Vec::new(), [0.0; 3]));
 
@@ -105,8 +105,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     // SAFETY: the statement's eight integers
     let i = |k: usize| unsafe { *i.add(k) };
     // the C++'s (long)i[k] (and its conversion to unsigned long)
-    let l = |k: usize| i(k) as c_long;
-    let u = |k: usize| i(k) as c_long as c_ulong;
+    let l = |k: usize| i(k) as i32;
+    let u = |k: usize| i(k) as i32 as u32;
     let map = || g_rts().mMap as *mut c_void;
     let minimap = || crate::gamecpp::globals::get!(gMiniMap);
     let pv = p as *mut c_void;
@@ -169,7 +169,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (*ee_sim::world::player_fields::rts_of(world_current_player(g_world()) as u64)).mPlayerID as i32
                     as isize
             }
-            SEP_GHOSTS | EE_SCREENS_SEAX_GHOST_COUNT => sys::ee_app_ghost_count() as c_ulong as isize,
+            SEP_GHOSTS | EE_SCREENS_SEAX_GHOST_COUNT => sys::ee_app_ghost_count() as u32 as isize,
             EE_SCREENS_SEAX_GHOST => sys::ee_app_ghost_at(i(0) as usize) as isize,
             CLEAR_GHOSTS => {
                 crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(g_world() as *mut c_void);
@@ -186,8 +186,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => !rts(p).mTileNode.is_null() as isize,
             SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => rts(p).mPlayer as isize,
             EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (rts(p).mPlayer as usize == q) as isize,
-            CARGO_COUNT => cx(p).mCargo.mCount as c_ulong as isize,
-            CARGO => *cx(p).mCargo.mData.add(q as c_ulong as usize) as isize,
+            CARGO_COUNT => cx(p).mCargo.mCount as u32 as isize,
+            CARGO => *cx(p).mCargo.mData.add(q as u32 as usize) as isize,
             KILL_CARGO => {
                 sys::ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, pv, 0, 0, 0);
                 0
@@ -244,11 +244,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
                 let lists = (*ee_sim::world::player_fields::objects_of(p as u64)).mLists;
-                sys::ee_units_lists_len(lists as *const _, EE_UNITS_LISTS_PENDING) as c_ulong as isize
+                sys::ee_units_lists_len(lists as *const _, EE_UNITS_LISTS_PENDING) as u32 as isize
             }
-            EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as c_ulong) as isize,
+            EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32) as isize,
             EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
-                let unit = crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as c_ulong);
+                let unit = crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32);
                 crate::rts::world::ffi::ee_rts_world_add_unit_entry(
                     g_world() as *mut c_void,
                     unit,
@@ -297,7 +297,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
-                let animation = i(0) as c_long as i64;
+                let animation = i(0) as i32 as i64;
                 sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, un(p).mComplexUnit.cast(), animation, -1, 0);
                 0
             }
@@ -344,7 +344,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_MESH_SET_WATER => {
-                tm::ee_ge_tm_tile_edit(mesh(), u(0), u(1), 5, (i(2) != 0) as c_ulong);
+                tm::ee_ge_tm_tile_edit(mesh(), u(0), u(1), 5, (i(2) != 0) as u32);
                 0
             }
             // the map's tiles and their unit lists
@@ -375,11 +375,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`
-            SEU_UNIT => crate::rts::world::g_world_unit(q as c_ulong) as isize,
-            EE_SCREENS_SEAX_UNIT_BY_ID => crate::rts::world::g_world_unit(i(0) as u32 as c_ulong) as isize,
+            SEU_UNIT => crate::rts::world::g_world_unit(q as u32) as isize,
+            EE_SCREENS_SEAX_UNIT_BY_ID => crate::rts::world::g_world_unit(i(0) as u32 as u32) as isize,
             SEU_PLAYER_UNIT => {
-                let player = crate::gamecpp::records::g_player(p as c_long as c_ulong as usize);
-                crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as c_ulong) as isize
+                let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
+                crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as u32) as isize
             }
             // `gWorld.mMap->PrepareSave()`
             PREPARE_SAVE => {
@@ -433,7 +433,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_RANDOM_MAP => {
                 let players = SEAX_RMAP.lock().unwrap().0.clone();
                 let seed = crate::gamecpp::records::user_interface().mRandomSeed as u32;
-                let gen = ee_sim::rmap::object::ee_rmap_generator_text(i(1) as u32 as c_ulong, false);
+                let gen = ee_sim::rmap::object::ee_rmap_generator_text(i(1) as u32 as u32, false);
                 let mut point = SEAX_RMAP.lock().unwrap().1;
                 crate::gamecpp::rmap_host::create_random_map(
                     p,
@@ -505,13 +505,13 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_BUILD_GATE => {
-                let xy0 = ((i(0) as c_long as u32) as i64) | (((i(1) as c_long as u32) as u64 as i64) << 32);
-                let xy1 = ((i(3) as c_long as u32) as i64) | (((i(4) as c_long as u32) as u64 as i64) << 32);
+                let xy0 = ((i(0) as i32 as u32) as i64) | (((i(1) as i32 as u32) as u64 as i64) << 32);
+                let xy1 = ((i(3) as i32 as u32) as i64) | (((i(4) as i32 as u32) as u64 as i64) << 32);
                 sys::ee_units_ucb_gate(
                     ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
                     n,
                     n,
-                    i(2) as c_long as u64,
+                    i(2) as i32 as u64,
                     xy0,
                     xy1,
                     0.0,

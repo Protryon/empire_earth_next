@@ -118,11 +118,11 @@ fn the_flag_setters_convert_as_the_forwards_did() {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].fun, EeWonCfgFun::Btn);
     assert_eq!(calls[0].op, EeWonBtnCall::SetButtonFlags as u32);
-    assert_eq!(calls[0].args[0], (-2i32) as std::ffi::c_ulong as isize);
+    assert_eq!(calls[0].args[0], (-2i32) as u32 as isize);
     assert_eq!(calls[0].args[1], 1);
     // ListArea::SetListFlags((unsigned long)i[1], ...): shown widened, passed back as an int
     let (_, args, calls) = traced(id(EE_WON_CFG_KEYS_LISTAREACONFIG_VIRTUAL24_ININSTRUCTION, 0), &[0, -3]).unwrap();
-    assert_eq!(args[0].1, (-3i32) as std::ffi::c_ulong as isize);
+    assert_eq!(args[0].1, (-3i32) as u32 as isize);
     assert_eq!(calls[0].args[0], -3);
     assert_eq!(calls[0].args[1], 0);
 }

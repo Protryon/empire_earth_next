@@ -8,7 +8,7 @@
 //! comes back through the same table. The behaviour is `golden_sockobj.txt`, recorded over the C++ classes.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, Ordering::Relaxed};
 
@@ -27,10 +27,10 @@ pub type EeWonSocketRefFn = Option<unsafe extern "C" fn(socket: *mut c_void)>;
 #[derive(Clone, Copy)]
 pub struct EeWonSocketOpBaseHooks {
     /// the virtual `Start()` and `Continue()`
-    pub start: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
-    pub continue_op: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub start: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
+    pub continue_op: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// `Finish(status)`
-    pub finish: Option<unsafe extern "C" fn(op: *mut c_void, status: c_long)>,
+    pub finish: Option<unsafe extern "C" fn(op: *mut c_void, status: i32)>,
     /// `GetMode()`
     pub mode: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// `WONAPICore::AddToSocketThread(op)`
@@ -48,7 +48,7 @@ pub struct EeWonSocketOpBaseHooks {
     pub bytes_adopt: Option<unsafe extern "C" fn(bytes: *mut EeWonByteBuffer) -> *mut c_void>,
     /// `socket->TransformSendMsg(*message)` / `TransformRecvMsg`: `*message` holds a reference, replaced by the
     /// result's
-    pub transform: Option<unsafe extern "C" fn(socket: *mut c_void, message: *mut *mut c_void, send: bool) -> c_long>,
+    pub transform: Option<unsafe extern "C" fn(socket: *mut c_void, message: *mut *mut c_void, send: bool) -> i32>,
     /// the target file: `PlatFOpen` (binary or text, appending or not; null on failure), `fwrite`, `fclose`, the
     /// modify time (`utime`)
     pub file_open:
@@ -59,7 +59,7 @@ pub struct EeWonSocketOpBaseHooks {
     /// a progress chunk: a `RecvChunkOp` of the op with the completion, run in the op's mode
     pub progress: Option<unsafe extern "C" fn(op: *mut c_void, completion: *mut c_void)>,
     /// `socket->Accept(out)`: on success `*out` is the new socket with a reference
-    pub accept: Option<unsafe extern "C" fn(socket: *mut c_void, out: *mut *mut c_void) -> c_long>,
+    pub accept: Option<unsafe extern "C" fn(socket: *mut c_void, out: *mut *mut c_void) -> i32>,
 }
 
 /// `SocketOp`'s state (and `RecvCRMsgOp`'s line).
@@ -169,7 +169,7 @@ impl EeWonSocketOp {
         self.event_index[i].store(index, Relaxed);
     }
 
-    fn status_call(&self, hook: Option<unsafe extern "C" fn(*mut c_void) -> c_long>) -> Status {
+    fn status_call(&self, hook: Option<unsafe extern "C" fn(*mut c_void) -> i32>) -> Status {
         // SAFETY: the hooks' contract: `op` is the live C++ op
         hook.map_or(WS_SUCCESS, |h| unsafe { h(self.op) } as Status)
     }
@@ -177,7 +177,7 @@ impl EeWonSocketOp {
     fn finish(&self, status: Status) {
         if let Some(h) = self.hooks.finish {
             // SAFETY: the hooks' contract
-            unsafe { h(self.op, status as c_long) };
+            unsafe { h(self.op, status as i32) };
         }
     }
 
@@ -324,17 +324,17 @@ mod tests {
         cont: Status,
         mode: i32,
     }
-    unsafe extern "C" fn start(op: *mut c_void) -> c_long {
+    unsafe extern "C" fn start(op: *mut c_void) -> i32 {
         let s = unsafe { &*(op as *const Script) };
         log(format!("start {}", s.start));
-        s.start as c_long
+        s.start as i32
     }
-    unsafe extern "C" fn cont(op: *mut c_void) -> c_long {
+    unsafe extern "C" fn cont(op: *mut c_void) -> i32 {
         let s = unsafe { &*(op as *const Script) };
         log(format!("continue {}", s.cont));
-        s.cont as c_long
+        s.cont as i32
     }
-    unsafe extern "C" fn finish(_op: *mut c_void, status: c_long) {
+    unsafe extern "C" fn finish(_op: *mut c_void, status: i32) {
         log(format!("finish {status}"));
     }
     unsafe extern "C" fn mode(op: *mut c_void) -> i32 {

@@ -73,7 +73,7 @@ impl UdpHost for FakeUdpHost {
     fn op_set_completion(&self, x: WonObj, c: WonObj) {
         *o(x.addr()).completion.lock().unwrap() = c.addr();
     }
-    fn op_run_async(&self, x: WonObj, t: c_long) {
+    fn op_run_async(&self, x: WonObj, t: i32) {
         log(format!("{} run {t}", o(x.addr()).name));
         *o(x.addr()).status.lock().unwrap() = WS_PENDING;
     }

@@ -11,8 +11,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_long, c_ulong};
-
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::astar::continent_grid::{ContinentGrid, EePoint};
@@ -32,7 +30,7 @@ fn host(op: i32, i: [i64; 4]) -> i64 {
 }
 
 fn hull_point(p: EePoint) -> EeHullPoint {
-    EeHullPoint { x: p.x as c_long, y: p.y as c_long }
+    EeHullPoint { x: p.x as i32, y: p.y as i32 }
 }
 
 impl EeAStarCmRecord {
@@ -112,10 +110,10 @@ impl EeAStarCmRecord {
                 if values[at] == 0 {
                     continue;
                 }
-                let cell = width.wrapping_mul(x as c_ulong).wrapping_add(y as c_ulong) as usize;
+                let cell = width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
                 if let Some(g) = self.tile_values.as_mut() {
                     if let Some(v) = g.get_mut(cell) {
-                        *v = values[at] as c_long;
+                        *v = values[at] as i32;
                     }
                 }
                 host(cm_io::EE_ASTAR_CM_SET_AI_VALUE, [x, y, bytes[at] as i64, 0]);
@@ -134,7 +132,7 @@ impl EeAStarCmRecord {
         rec.num_land_tiles = 0;
         rec.num_water_tiles = 0;
         rec.num_space_tiles = 0;
-        let mut counts: std::collections::BTreeMap<u16, c_long> = std::collections::BTreeMap::new();
+        let mut counts: std::collections::BTreeMap<u16, i32> = std::collections::BTreeMap::new();
         let (left, right, top, bottom) = (rec.rect.left, rec.rect.right, rec.rect.top, rec.rect.bottom);
         let mut x = left;
         while x <= right {
@@ -159,7 +157,7 @@ impl EeAStarCmRecord {
             x += 1;
         }
         let mut best = 0u16;
-        let mut most: c_long = 0;
+        let mut most: i32 = 0;
         for (&id, &n) in &counts {
             if n > most {
                 most = n;

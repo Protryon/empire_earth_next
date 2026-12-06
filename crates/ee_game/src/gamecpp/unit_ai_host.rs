@@ -3,7 +3,7 @@
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use core::cell::RefCell;
-use core::ffi::{c_long, c_ulong, c_void, CStr};
+use core::ffi::{c_void, CStr};
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
@@ -37,10 +37,10 @@ use crate::physics::EePhysicsObject;
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
 /// `kFileAccessRead` (lle/FSFile.h).
-const FILE_ACCESS_READ: c_ulong = 1;
+const FILE_ACCESS_READ: u32 = 1;
 /// `keeucwTotal` (ee/EEUnitClassKinds.h).
 #[allow(dead_code)]
-const WEAPON_TOTAL: c_long = 6;
+const WEAPON_TOTAL: i32 = 6;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -96,16 +96,11 @@ pub unsafe extern "C" fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, 
         }),
         EE_UNITS_SCRIPT_H_OPEN => ee_fs_file_open(a as usize as *mut EeFsSpec, FILE_ACCESS_READ) as i64,
         EE_UNITS_SCRIPT_H_GET_LENGTH => {
-            ee_fs_file_get_length(a as usize as *const EeFsSpec, b as usize as *mut c_ulong);
+            ee_fs_file_get_length(a as usize as *const EeFsSpec, b as usize as *mut u32);
             0
         }
         EE_UNITS_SCRIPT_H_READ => {
-            ee_fs_file_read(
-                a as usize as *mut EeFsSpec,
-                b as usize as *mut u8,
-                c as c_ulong,
-                d as usize as *mut c_ulong,
-            );
+            ee_fs_file_read(a as usize as *mut EeFsSpec, b as usize as *mut u8, c as u32, d as usize as *mut u32);
             0
         }
         EE_UNITS_SCRIPT_H_CLOSE => {
@@ -178,7 +173,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
                 let ev_id = (*data).mResearchedEvent;
                 let ev = ee_sim::scenario::event::ee_scenario_ev_event(ev_id);
                 let eff_idx = *(*ev).mEffects;
-                let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as c_ulong);
+                let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as u32);
                 (*eff).mNewUnitClass as i64
             }
             EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
@@ -261,7 +256,7 @@ pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mu
 pub unsafe extern "C" fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, io: *mut EeUnitsGroupIo) -> i64 {
     match op {
         EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO => {
-            crate::screens::ui_objects::ui_post(0x435, c as c_long as isize as *mut c_void, null_mut());
+            crate::screens::ui_objects::ui_post(0x435, c as i32 as isize as *mut c_void, null_mut());
             0
         }
         EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS => {
@@ -306,13 +301,13 @@ pub unsafe extern "C" fn uu_host_sound_view(which: i32, location: *const [f32; 3
     match which {
         EE_UNITS_UU_SOUND_SEEN => {
             let loc = *location;
-            let x = loc[0].floor() as i32 as c_ulong;
-            let y = loc[1].floor() as i32 as c_ulong;
+            let x = loc[0].floor() as i32 as u32;
+            let y = loc[1].floor() as i32 as u32;
             let map = rec::g_rts().mMap as P;
             let tile = if map == 0 {
                 0
             } else {
-                let sz = (*crate::gamecpp::map::map_rts(map)).mSize as c_ulong;
+                let sz = (*crate::gamecpp::map::map_rts(map)).mSize as u32;
                 if x < sz && y < sz {
                     crate::gamecpp::map::map_rts_tile(map, (y * sz + x) as i64)
                 } else {
@@ -382,7 +377,7 @@ pub unsafe extern "C" fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: 
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                 );
                 let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
-                crate::screens::editor_unit_ffi::ee_screens_seun_get(tab.cast(), 2) as c_long as i64 as u64
+                crate::screens::editor_unit_ffi::ee_screens_seun_get(tab.cast(), 2) as i32 as i64 as u64
             }
             #[cfg(test)]
             0
@@ -438,7 +433,7 @@ pub unsafe extern "C" fn upgrade_host(
     _upgrade: *mut c_void,
     _object: *mut c_void,
     _player: *mut c_void,
-) -> c_long {
+) -> i32 {
     use ee_sim::units::upgrade_media::{
         EE_UNITS_UPGRADE_OP_DATABASE_ENTER, EE_UNITS_UPGRADE_OP_DATABASE_LEAVE, EE_UNITS_UPGRADE_OP_UPGRADE_ENTER,
         EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE,
@@ -510,26 +505,26 @@ pub unsafe fn rtsucpp_link_delete(link: usize) {
 /// Scratch state for `ee_units_ub_host` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 #[derive(Default)]
 struct UbScratch {
-    cost: c_ulong,
-    attr: [c_ulong; 2],
-    string_id: c_long,
+    cost: u32,
+    attr: [u32; 2],
+    string_id: i32,
     category: Vec<u8>,
     attribute: Vec<u8>,
-    area: [c_long; 4], // [bottom, left, right, top]
+    area: [i32; 4], // [bottom, left, right, top]
     format: Vec<u8>,
     message: Vec<u8>,
     name: Vec<u8>,
     upgrades: Vec<u32>,
     units: Vec<u64>,
     tiles: Vec<[i32; 2]>,
-    corners: Vec<c_long>,
+    corners: Vec<i32>,
 }
 
 thread_local! {
     static UB_SCRATCH: RefCell<UbScratch> = RefCell::new(UbScratch::default());
 }
 
-unsafe fn res_string_bytes(id: c_long) -> Option<Vec<u8>> {
+unsafe fn res_string_bytes(id: i32) -> Option<Vec<u8>> {
     let s = wstr::WStr::new();
     let ok = wstr::resource(s.0, id as i64) == 0;
     let bytes = if ok {
@@ -563,7 +558,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         }
         EE_UNITS_UB_AVAILABLE_POINTS => crate::civilization::fields(player_civ(a) as P).mAvailablePoints as i64,
         EE_UNITS_UB_CAN_AFFORD => {
-            let mut cost: c_ulong = 0;
+            let mut cost: u32 = 0;
             let ok = crate::civilization::ee_gamecpp_civ_can_afford(player_civ(a) as *mut c_void, c as u32, &mut cost);
             UB_SCRATCH.with(|s| s.borrow_mut().cost = cost);
             i64::from(ok)
@@ -571,13 +566,13 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         EE_UNITS_UB_SET_POINTS_AND_MAX => {
             let cost = UB_SCRATCH.with(|s| s.borrow().cost);
             let f = crate::civilization::fields(player_civ(a) as P);
-            let max = f.mMaxPoints.wrapping_add(cost as u32);
+            let max = f.mMaxPoints.wrapping_add(cost);
             f.mAvailablePoints = max;
             f.mMaxPoints = max;
             0
         }
         EE_UNITS_UB_BUY => {
-            let pid = (*rec::pl_rts(a as usize)).mPlayerID as c_long;
+            let pid = (*rec::pl_rts(a as usize)).mPlayerID as i32;
             crate::civilization::ee_gamecpp_civ_buy(player_civ(a) as *mut c_void, c as u32, pid, true);
             0
         }
@@ -587,26 +582,26 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         }
         EE_UNITS_UB_NO_TARGET_TRACE => 0,
         EE_UNITS_UB_AREA_TOP => {
-            UB_SCRATCH.with(|s| s.borrow_mut().area[3] = c as c_long);
+            UB_SCRATCH.with(|s| s.borrow_mut().area[3] = c as i32);
             0
         }
         EE_UNITS_UB_AREA_BOTTOM => {
-            UB_SCRATCH.with(|s| s.borrow_mut().area[0] = c as c_long);
+            UB_SCRATCH.with(|s| s.borrow_mut().area[0] = c as i32);
             0
         }
         EE_UNITS_UB_AREA_LEFT => {
-            UB_SCRATCH.with(|s| s.borrow_mut().area[1] = c as c_long);
+            UB_SCRATCH.with(|s| s.borrow_mut().area[1] = c as i32);
             0
         }
         EE_UNITS_UB_AREA_RIGHT => {
-            UB_SCRATCH.with(|s| s.borrow_mut().area[2] = c as c_long);
+            UB_SCRATCH.with(|s| s.borrow_mut().area[2] = c as i32);
             0
         }
         EE_UNITS_UB_SUM_OTHERS_INFLUENCE => {
             let area = UB_SCRATCH.with(|s| s.borrow().area);
             let tbl_ptr = rec::g_fields().mInfluenceTable as *const usize;
             let rust_tbl = *tbl_ptr as *const ee_sim::cp::influence::EeCpInfluence;
-            let region_size = *(tbl_ptr.add(1) as *const c_long);
+            let region_size = *(tbl_ptr.add(1) as *const i32);
             let rect = ee_sim::cp::influence::EeCpRect {
                 left: (area[1] / region_size) as i32,
                 top: (area[3] / region_size) as i32,
@@ -619,23 +614,26 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             #[cfg(not(test))]
             {
                 let area = UB_SCRATCH.with(|s| s.borrow().area);
-                sys::ee_units_sr_search_target(
-                    a,
-                    area[1],
-                    area[3],
-                    area[2],
-                    area[0],
-                    c as c_long,
-                    d as c_long,
-                    f32::from_bits(e as u32),
-                ) as i64
+                #[allow(clippy::unnecessary_cast)]
+                {
+                    sys::ee_units_sr_search_target(
+                        a,
+                        area[1] as i32,
+                        area[3] as i32,
+                        area[2] as i32,
+                        area[0] as i32,
+                        c as i32,
+                        d as i32,
+                        f32::from_bits(e as u32),
+                    ) as i64
+                }
             }
             #[cfg(test)]
             0
         }
         EE_UNITS_UB_SPLIT_ATTRIBUTE => {
-            let mut cat: c_ulong = 0;
-            let mut idx: c_ulong = 0;
+            let mut cat: u32 = 0;
+            let mut idx: u32 = 0;
             #[cfg(not(test))]
             crate::screens::civ_manager_ffi::ee_screens_civm_split(c as u32, &mut cat, &mut idx);
             UB_SCRATCH.with(|s| {
@@ -652,7 +650,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         }
         EE_UNITS_UB_CATEGORY_NAME_ID => {
             let cat = UB_SCRATCH.with(|s| s.borrow().attr[0] as u32);
-            let mut sid: c_long = 0;
+            let mut sid: i32 = 0;
             #[cfg(not(test))]
             let ok = crate::screens::civ_manager_ffi::ee_screens_civm_category_name_id(cat, &mut sid);
             #[cfg(test)]
@@ -674,7 +672,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         }
         EE_UNITS_UB_LEVEL_NAME_ID => {
             let lvl = UB_SCRATCH.with(|s| s.borrow().attr[1] as u32);
-            let sid = ee_sim::tech::civ::ee_tech_civ_level_name_id(lvl) as c_long;
+            let sid = ee_sim::tech::civ::ee_tech_civ_level_name_id(lvl) as i32;
             UB_SCRATCH.with(|s| s.borrow_mut().string_id = sid);
             0
         }
@@ -698,7 +696,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
                 v.extend_from_slice(&b.category);
                 v.extend_from_slice(b": ");
                 v.extend_from_slice(&b.attribute);
-                v.extend_from_slice(format!(" {}%\0", c as c_long).as_bytes());
+                v.extend_from_slice(format!(" {}%\0", c as i32).as_bytes());
                 v
             });
             ee_base::ustring::ee_uwstring_assign_text(
@@ -730,7 +728,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             0
         }
         EE_UNITS_UB_POWER_NAME => {
-            let sid = (c as c_ulong as c_long).wrapping_add(32780); // IDS_CIV_POWER_BASE
+            let sid = (c as u32 as i32).wrapping_add(32780); // IDS_CIV_POWER_BASE
             if let Some(bytes) = res_string_bytes(sid) {
                 UB_SCRATCH.with(|s| s.borrow_mut().name = bytes);
             }
@@ -745,7 +743,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
         EE_UNITS_UB_UPGRADES_SHUFFLE => {
             let mut items = UB_SCRATCH.with(|s| core::mem::take(&mut s.borrow_mut().upgrades));
             ee_sim::units::uu_direct::ai_random_shuffle(&mut items, |lo, hi| {
-                crate::gamecpp::app_direct::random_long(lo as c_long, hi as c_long) as i32
+                crate::gamecpp::app_direct::random_long(lo as i32, hi as i32) as i32
             });
             UB_SCRATCH.with(|s| s.borrow_mut().upgrades = items);
             0
@@ -863,7 +861,7 @@ pub unsafe extern "C" fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64
             #[cfg(not(test))]
             {
                 let corners = UB_SCRATCH.with(|s| s.borrow().corners.clone());
-                let corners_hdr: [*const c_long; 3] =
+                let corners_hdr: [*const i32; 3] =
                     [corners.as_ptr(), corners.as_ptr().add(corners.len()), corners.as_ptr().add(corners.capacity())];
                 let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
                     tiles: a as usize as *const c_void,
@@ -908,8 +906,8 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
                     !crate::screens::civ_whole_ffi::ee_screens_aem_find(
                         addr_of!(gobj::gAEManager).cast_mut().cast(),
                         3,
-                        (b as c_long) as f32,
-                        (c as c_long) as f32,
+                        (b as i32) as f32,
+                        (c as i32) as f32,
                         pid,
                         true,
                         null_mut(),
@@ -949,7 +947,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
             0
         }
         EE_UNITS_GHOST_POINT_TILE_XY => {
-            let xy = c as usize as *mut c_long;
+            let xy = c as usize as *mut i32;
             crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
                 a as usize as *const c_void,
                 b as usize as *mut *mut c_void,
@@ -971,7 +969,7 @@ pub unsafe extern "C" fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64,
                     ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
                     obj.cast(),
                     b as usize as *mut c_void,
-                    i64::from(unit_type),
+                    unit_type as i64,
                     c,
                 );
                 obj as usize as i64

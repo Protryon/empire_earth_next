@@ -6,7 +6,7 @@
 // cppobj.rs), an `FSFileSpec` its record. Included by lle_cpp.rs as `gecalls` (the typed shims' `rust:` part) and
 // named by lle_hosts_tables.rs (the host ops).
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
 use ee_base::fs::spec::EeFsSpec;
@@ -30,7 +30,7 @@ use crate::lle_cpp::{EeUiShimF32Out, EeUiShimText, EeUiShimU8Out, EeUiShimULongO
 use crate::managerobj::EeUiManagerCall as M;
 
 /// `kFileAccessRead`.
-const READ: c_ulong = 1;
+const READ: u32 = 1;
 
 fn mgr_call(m: usize, call: M) -> isize {
     direct::manager_call(m as Cpp, call, 0, 0, 0)
@@ -44,8 +44,8 @@ fn ctl_mgr(control: usize) -> usize {
     form_mgr(direct::with_fields(control as Cpp, |r: &mut EeUiControlFields| r.mForm as usize).unwrap_or(0))
 }
 /// `m->GetScreen()`.
-fn screen(m: usize) -> c_ulong {
-    mgr_call(m, M::Screen) as c_ulong
+fn screen(m: usize) -> u32 {
+    mgr_call(m, M::Screen) as u32
 }
 /// The rasterizer's record of the manager's screen (`m->GetRasterizer()`'s `ee_ge_rast_screen`).
 unsafe fn rast_screen(m: usize) -> *mut EeGeRastScreen {
@@ -80,7 +80,7 @@ fn ui_description(depth: u32, alpha: bool) -> EeGeTextureDescription {
     EeGeTextureDescription {
         surface_volatility: 1,
         frame_format: 0,
-        pixel_depth: depth as c_ulong,
+        pixel_depth: depth as u32,
         num_mip_levels_to_drop: 0,
         is_3d_renderable: false,
         is_transparency_enabled: false,
@@ -165,7 +165,7 @@ pub(crate) fn bg_texture_load(record: usize, name: EeUiShimText, description: us
 }
 fn stage(t: usize, field: EeGeTexStageField, mode: u32) {
     // SAFETY: a live GETexture
-    unsafe { ee_ge_tex_set_stage(tex(t), field, mode as c_ulong) }
+    unsafe { ee_ge_tex_set_stage(tex(t), field, mode as u32) }
 }
 pub(crate) fn texture_stage_alpha(t: usize, mode: u32) {
     stage(t, EeGeTexStageField::AlphaMode, mode)
@@ -190,7 +190,7 @@ pub(crate) fn texture_stage_bias(t: usize, bias: f32) {
     unsafe { ee_ge_tex_set_stage_bias(tex(t), bias) }
 }
 /// `t->GetWidth()` (`height` false) or `GetHeight()`: its surface's logical size.
-fn texture_size(t: usize, height: bool) -> c_ulong {
+fn texture_size(t: usize, height: bool) -> u32 {
     // SAFETY: a live GETexture and its surface
     unsafe { surface_logical_size(ee_ge_tex_get(tex(t), EeGeTexVal::Surface) as usize, height) }
 }
@@ -206,11 +206,11 @@ pub(crate) fn bitmap_new() -> usize {
 }
 pub(crate) fn bitmap_set_texture(b: usize, t: usize, screen: u32) {
     // SAFETY: a live GEBitmap
-    unsafe { ee_ge_bmp_set_texture(bmp(b), t as *mut c_void, screen as c_ulong) }
+    unsafe { ee_ge_bmp_set_texture(bmp(b), t as *mut c_void, screen as u32) }
 }
 pub(crate) fn bitmap_texture(b: usize, screen: u32) -> usize {
     // SAFETY: a live GEBitmap
-    unsafe { ee_ge_bmp_texture(bmp(b), screen as c_ulong) as usize }
+    unsafe { ee_ge_bmp_texture(bmp(b), screen as u32) as usize }
 }
 pub(crate) fn bitmap_set_opacity(b: usize, opacity: f32) {
     // SAFETY: a live GEBitmap
@@ -235,9 +235,7 @@ pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f
 /// `b->ComputeStretchedCoordsAndScale(*rect, *rect, *texture_rect, screen)`.
 pub(crate) fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) {
     // SAFETY: a live GEBitmap; two live GERectangles
-    unsafe {
-        ee_ge_bmp_stretch(bmp(b), rect as *const _, rect as *const _, texture_rect as *const _, screen as c_ulong)
-    }
+    unsafe { ee_ge_bmp_stretch(bmp(b), rect as *const _, rect as *const _, texture_rect as *const _, screen as u32) }
 }
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open(file: usize) {
@@ -248,7 +246,7 @@ pub(crate) fn file_open(file: usize) {
 ///
 /// # Safety
 /// `count` is writable.
-pub(crate) unsafe fn file_read_count(file: usize, count: EeUiShimULongOut) -> c_long {
+pub(crate) unsafe fn file_read_count(file: usize, count: EeUiShimULongOut) -> i32 {
     // SAFETY: the contract; a live FSFileSpec
     unsafe { ee_fs_read_ulong(file as *mut c_void, count.0) }
 }
@@ -256,8 +254,8 @@ pub(crate) unsafe fn file_read_count(file: usize, count: EeUiShimULongOut) -> c_
 ///
 /// # Safety
 /// `data` holds `length` bytes.
-pub(crate) unsafe fn file_read(file: usize, data: EeUiShimU8Out, length: c_ulong) -> c_long {
-    let mut read: c_ulong = 0;
+pub(crate) unsafe fn file_read(file: usize, data: EeUiShimU8Out, length: u32) -> i32 {
+    let mut read: u32 = 0;
     // SAFETY: the contract; a live FSFileSpec
     unsafe { ee_fs_file_read(spec(file), data.0, length, &mut read) }
 }
@@ -312,7 +310,7 @@ ops! {
     /// `ee_dx7r_set_blending(m->GetRasterizer()->mDX7, a, b, m->GetScreen())` (o the manager).
     mgr_set_blending => |o, a, b, c, d, f| {
         let dx7 = *((mgr_call(o as usize, M::Rasterizer) as *const *mut EeDx7Rasterizer).add(1));
-        ee_dx7r_set_blending(dx7, a as c_ulong, b as c_ulong, screen(o as usize));
+        ee_dx7r_set_blending(dx7, a as u32, b as u32, screen(o as usize));
         0
     };
     /// `*(GE2DPoint*)f = (the manager's drag bar bitmap's x scale, y scale)` (o the slider).
@@ -325,7 +323,7 @@ ops! {
     };
     /// The database files' open, read (b the bytes, c their count) and close (o the file).
     file_open_o => |o, a, b, c, d, f| { file_open(o as usize); 0 };
-    file_read_o => |o, a, b, c, d, f| file_read(o as usize, EeUiShimU8Out(b as *mut u8), c as c_ulong) as isize;
+    file_read_o => |o, a, b, c, d, f| file_read(o as usize, EeUiShimU8Out(b as *mut u8), c as u32) as isize;
     file_close_o => |o, a, b, c, d, f| { file_close(o as usize); 0 };
     /// The same with the file `a` (the controls table's and the font table's).
     file_open_a => |o, a, b, c, d, f| { file_open(a as usize); 0 };
@@ -364,7 +362,7 @@ pub(crate) fn hot_key_set_double_pressed(key: usize, event: usize) {
 /// `callback` is such a C++ function.
 pub(crate) unsafe fn callback_manager(callback: usize, m: usize, id: u32) -> usize {
     // SAFETY: the contract
-    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(usize, c_ulong) -> usize>(callback)(m, id as c_ulong) }
+    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(usize, u32) -> usize>(callback)(m, id as u32) }
 }
 /// `((UIEvent* (*)(UIForm*, unsigned long))callback)(form, id)`.
 ///
@@ -385,11 +383,11 @@ use plat::PlatTextInputCancel;
 
 ops! {
     /// `((UIEntity*)a)->GetType() == kControlTypeButton` (the entity's type is its first member).
-    group_is_button => |o, a, b, c, d, f| (*(a as *const c_ulong) == crate::ids::UIControlType::kControlTypeButton as c_ulong) as isize;
+    group_is_button => |o, a, b, c, d, f| (*(a as *const u32) == crate::ids::UIControlType::kControlTypeButton as u32) as isize;
     /// `((UIControl*)a)->UIEntity::GetType()`.
-    form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const c_ulong) as isize;
+    form_ctl_entity_type => |o, a, b, c, d, f| *(a as *const u32) as isize;
     /// `theForm->GetManager()->GetStringTable()->GetString(b, *(UWideString*)a)` (o the control).
-    ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as c_ulong as u32, a as usize); 0 };
+    ctl_help_string => |o, a, b, c, d, f| { super::own::mgr_string(0, b as u32 as u32, a as usize); 0 };
     /// `ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex())`.
     ctl_draw_copied_bg => |o, a, b, c, d, f| {
         let m = ctl_mgr(o as usize);
@@ -418,11 +416,11 @@ ops! {
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
 
 /// `EeSoundWide`: preserves all-ones sentinel values (`-1`, `-2`) on LP64.
-fn sound_wide(v: u32) -> c_ulong {
+fn sound_wide(v: u32) -> u32 {
     if v >= 0xffff_fffe {
-        v as i32 as c_long as c_ulong
+        v as i32 as i32 as u32
     } else {
-        v as c_ulong
+        v as u32
     }
 }
 
@@ -525,7 +523,7 @@ fn fs_startup(directory: bool) -> *const ee_base::fs::spec::EeFsString {
 /// C++-layout `UIHotKey`: `UIEntity` (4 bytes + 4 pad) + `EeUiHotKeyFields`.
 #[repr(C)]
 struct RustHotKey {
-    entity_type: c_ulong,
+    entity_type: u32,
     fields: crate::hotkeyobj::EeUiHotKeyFields,
 }
 
@@ -562,7 +560,7 @@ pub(crate) fn key_copy(key: usize) {
     });
 }
 
-pub(crate) fn form_translated_key(form: usize, repeat: i32) -> c_long {
+pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
     let text = with_tl_wstr(&MANAGER_KEY, |s| {
         // SAFETY: live record
         unsafe { ee_base::ustring::ee_uwstring_text(s.rec) }
@@ -575,14 +573,14 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> c_long {
             text as isize,
             repeat as i16 as isize,
             core::ptr::null_mut(),
-        ) as c_long
+        ) as i32
     }
 }
 
 pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
     let expr = c_text(expression);
     // SAFETY: NUL-terminated C strings
-    unsafe { ee_base::error::ee_error_verify(c"User Interface.cpp".as_ptr(), line as c_ulong, expr.as_ptr()) };
+    unsafe { ee_base::error::ee_error_verify(c"User Interface.cpp".as_ptr(), line as u32, expr.as_ptr()) };
 }
 
 pub(crate) fn instance_reference(instance: usize) {
@@ -602,7 +600,7 @@ pub(crate) unsafe fn db_find(
     directory: usize,
     name: EeUiShimText,
     file: crate::lle_cpp::EeUiShimPtrOut,
-) -> c_long {
+) -> i32 {
     // SAFETY: the contract
     unsafe {
         let p = str_text(directory);
@@ -726,12 +724,12 @@ ops! {
     };
     /// `s->GetSoundManager()->Unload(a)`.
     button_sound_unload => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(ctl_mgr(o as usize)) as usize, a as c_ulong as u32);
+        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32);
         0
     };
     /// `s->GetSoundManager()->Play(a, 1.0, 0.0, 1.0, false, NULL)`.
     button_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as c_ulong as u32, 1.0, 0.0, 1.0, false);
+        ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32, 1.0, 0.0, 1.0, false);
         0
     };
     /// `((GEBitmap*)a)->ComputeStretchedCoordsAndScale(dest, dest, src, s->GetScreenIndex())`.
@@ -756,7 +754,7 @@ ops! {
         0
     };
     /// `((UIManager*)d)->GetFormByID(a)`.
-    tbl_form_by_id => |o, a, b, c, d, f| direct::form_by_id(d as Cpp, a as c_ulong) as isize;
+    tbl_form_by_id => |o, a, b, c, d, f| direct::form_by_id(d as Cpp, a as u32) as isize;
     /// `new UIControlsTable(...)`: unique heap token registered in `direct::REGISTRY`.
     tbl_wrap => |o, a, b, c, d, f| Box::into_raw(Box::new(0usize)) as isize;
     /// `delete (UIControlsTable*)a`.
@@ -796,7 +794,7 @@ ops! {
     fl_dir_first => |o, a, b, c, d, f| {
         let s = &mut *(a as *mut RustFileSearch);
         let rust = (*(b as *const ee_render::ge::cppobj::CppCounted)).rust;
-        ee_base::fs::path_obj::ee_fs_path_get(rust.cast(), true, c as c_ulong, (&mut s.directory.0 as *mut EeFsSpec).cast());
+        ee_base::fs::path_obj::ee_fs_path_get(rust.cast(), true, c as u32, (&mut s.directory.0 as *mut EeFsSpec).cast());
         ee_base::fs::spec::ee_fs_spec_first_file(
             &mut s.directory.0,
             c"*.*".as_ptr(),
@@ -844,7 +842,7 @@ ops! {
     font_name => |o, a, b, c, d, f| {
         let copy = ee_render::ge::cppobj::owned::str_new();
         with_tl_wstr(&FONT_FACE, |face| {
-            super::own::mgr_string(a as usize, b as c_ulong as u32, face as *mut _ as usize);
+            super::own::mgr_string(a as usize, b as u32 as u32, face as *mut _ as usize);
             let text = ee_base::ustring::ee_uwstring_text(face.rec);
             let len = ee_base::ustring::ee_uwstring_length(face.rec);
             ee_base::ustring::ee_ustring_copy_text(ee_render::ge::cppobj::ustr(copy), text, 0, len, 0, true);
@@ -861,9 +859,9 @@ ops! {
         ee_render::ge::smallobj::ee_ge_font_compare(
             counted(a as usize),
             b as *const c_void,
-            c as c_ulong,
-            (d as u32) as c_ulong,
-            ((d as u64) >> 32) as c_ulong,
+            c as u32,
+            (d as u32) as u32,
+            ((d as u64) >> 32) as u32,
         ) as isize
     };
     /// `static_cast<UITextLabel*>(a)->SetText(sUIFormHelpString, true)`.
@@ -985,7 +983,7 @@ ops! {
     };
     /// `SOUNDS->Unload((long)a)`.
     mgr_sound_unload => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(o as usize) as usize, a as c_long as u32);
+        ee_audio::sound::managerobj::ee_sound_manager_unload(mgr_sound(o as usize) as usize, a as i32 as u32);
         0
     };
     /// `SOUNDS->Load((const char*)a, 0, 1)`.
@@ -995,7 +993,7 @@ ops! {
     };
     /// `SOUNDS->PlayAndReturnReferencedNode((long)a, f[0], 0.0, 1.0, true, NULL)`.
     mgr_sound_play => |o, a, b, c, d, f| {
-        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as c_long as u32, f[0], 0.0, 1.0, true) as isize
+        ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as i32 as u32, f[0], 0.0, 1.0, true) as isize
     };
     /// `new GEFontBitmap(TM->GetRasterizer(), (GEFont*)a, TM->GetScreen())`.
     tbl_font_bitmap_new => |o, a, b, c, d, f| {
@@ -1005,7 +1003,7 @@ ops! {
     };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
-        let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as c_ulong, b as c_ulong, c as c_ulong);
+        let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);
         crate::lle_hosts::chains::ref_reference(font as usize);
         font as isize
     };

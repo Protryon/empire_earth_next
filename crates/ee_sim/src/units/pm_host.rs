@@ -75,7 +75,7 @@ fn pointer_at(base: u64, offset: u64) -> u64 {
 /// `EEUpdateUnitTile(&matrix, unit, &x, &y)` (the tile ignored; uu_body.rs)
 fn update_tile(obj: u64, m: &[f32; 16]) {
     let mut m = *m;
-    let mut tile: [std::ffi::c_long; 2] = [0; 2];
+    let mut tile: [i32; 2] = [0; 2];
     let [x, y] = &mut tile;
     // SAFETY: the live unit, this side's matrix and tile
     unsafe {
@@ -83,8 +83,8 @@ fn update_tile(obj: u64, m: &[f32; 16]) {
             crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
             m.as_mut_ptr() as usize as u64,
             obj,
-            x as *mut std::ffi::c_long as usize as i64,
-            y as *mut std::ffi::c_long as usize as i64,
+            x as *mut i32 as usize as i64,
+            y as *mut i32 as usize as i64,
             0,
         )
     };
@@ -652,12 +652,12 @@ impl PmHost for Game {
     }
     fn trample(&mut self, obj: u64, other: u64) {
         // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
-        let mut amount: std::ffi::c_long = 0;
+        let mut amount: i32 = 0;
         // `EECombatComputeDamage(kDamageTrample, unit, other, mStats->GetAttack(), mUnitClass->mAmmoType,
         // mUnitClass->mWeapon, 0.0f, amount)`
         let (class, attack, ammo, weapon) = with_unit(obj, |u| {
             let attack: f32 = u.stats().map_or(0.0, |s| world_field!(s.fields(), mAttack));
-            let (ammo, weapon): (std::ffi::c_long, std::ffi::c_long) =
+            let (ammo, weapon): (i32, i32) =
                 u.class().map_or((0, 0), |c| (world_field!(c.fields(), mAmmoType), world_field!(c.fields(), mWeapon)));
             (u.class().map_or(0, |c| c.handle()), attack, ammo, weapon)
         });

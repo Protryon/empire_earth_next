@@ -87,7 +87,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, C> {
         // its class's size and type, its stats' attack and maximum velocity
         with_unit(unit, |u| {
             let class = u.class().expect("a candidate's class");
-            let size: std::os::raw::c_long = crate::world_field!(class.fields(), mTileSize);
+            let size: i32 = crate::world_field!(class.fields(), mTileSize);
             let stats = u.stats().expect("a candidate's stats");
             EeCombatSearchTarget {
                 multiple: i32::from(size > 1),

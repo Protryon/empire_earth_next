@@ -565,8 +565,7 @@ fn tile_visible(e: EffectPtr, x: i64, y: i64) -> bool {
         let (alive, size, (tx, ty)) = unsafe {
             let t = WorldRead::begin();
             let u = UnitView::of(&t, unit).expect("the farm's unit");
-            let size: std::os::raw::c_long =
-                ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+            let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
             (u.hit_points() > 0, size as u64, u.tile_xy())
         };
         if alive {
@@ -1617,7 +1616,7 @@ extern "C" fn a_emitter_place(context: *mut c_void) {
     let (location, size, (tx, ty)) = unsafe {
         let t = WorldRead::begin();
         let u = UnitView::of(&t, head(e).unit).expect("the emitter's unit");
-        let size: std::os::raw::c_long = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
+        let size: i32 = ee_sim::world_field!(u.class().expect("a unit's class").fields(), mTileSize);
         (u.complex_unit().map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
     };
     let t = match location {
@@ -1630,11 +1629,7 @@ extern "C" fn a_emitter_place(context: *mut c_void) {
         }
         None => {
             let half = size as f32 * 0.5;
-            let mut at = Ge3DPoint {
-                x: tx as std::os::raw::c_long as f32 + half,
-                y: ty as std::os::raw::c_long as f32 + half,
-                z: 0.0,
-            };
+            let mut at = Ge3DPoint { x: tx as i32 as f32 + half, y: ty as i32 as f32 + half, z: 0.0 };
             // SAFETY: the map's live terrain mesh
             if unsafe { crate::ge::tmobj::ee_ge_tm_is_valid((world().mesh)(), tx as _, ty as _, true) } {
                 at.z = (world().height)(&at);

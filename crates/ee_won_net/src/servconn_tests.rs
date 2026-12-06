@@ -90,7 +90,7 @@ impl ServerConnHost for FakeServerConnHost {
         log(format!("{} completion {}", name(op), name(c)));
         obj(op.ptr()).completion = c;
     }
-    fn op_run_async(&self, op: WonObj, timeout: c_long) {
+    fn op_run_async(&self, op: WonObj, timeout: i32) {
         log(format!("run async {} {timeout}", name(op)));
     }
     fn op_run_block(&self, op: WonObj, timeout: u32) {

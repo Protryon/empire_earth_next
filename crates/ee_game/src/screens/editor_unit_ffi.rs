@@ -26,7 +26,7 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
             &*((*ee_sim::tech::tree_objects::node(p[1] as usize)).mData
                 as *const ee_sim::tech::nodes::EeTechNodeDataFields)
         };
-        const GATE: core::ffi::c_ulong = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as core::ffi::c_ulong;
+        const GATE: u32 = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
         // `gUnitClassTable[k]` (None for an empty slot)
         let table = |k: i32| {
             let t = WorldRead::begin();
@@ -203,7 +203,7 @@ impl SeplHost for Host {
                         // player p1's GetTechTree()->Get(i0) into the out slot (the tree is Rust's)
                         if op == crate::screens::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {
                             use crate::tech_tree::objects::{get, player_tree};
-                            *(p[0] as *mut usize) = get(player_tree(p[1]), i[0] as core::ffi::c_long);
+                            *(p[0] as *mut usize) = get(player_tree(p[1]), i[0] as i32);
                             return 0;
                         }
                         0

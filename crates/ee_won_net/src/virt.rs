@@ -9,7 +9,7 @@
 //! the classes and override the virtuals: their tables keep the C++ virtual calls
 //! (tests/won/drv/won_drv_Routing_hooks.inl).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use crate::cppcore::{object_of, ref_add, EeWonCoreObject as K};
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn ee_won_virt_op_cleanup(o: *mut c_void) {
     unsafe {
         if let Some(x) = of(o, K::SocketOp) {
             let status = crate::cppcore::op(o).map_or(WS_NONE, |a| a.status());
-            crate::sockops::ee_won_socketop_cleanup(x.cast(), o, status as c_long);
+            crate::sockops::ee_won_socketop_cleanup(x.cast(), o, status as i32);
         } else if let Some(x) = of(o, K::UdpRecv) {
             crate::udpops::ee_won_udprecvop_cleanup(x.cast());
         } else if let Some(x) = of(o, K::UdpSendRecv) {
@@ -80,8 +80,8 @@ pub unsafe extern "C" fn ee_won_virt_op_callback(o: *mut c_void, child: *mut c_v
 ///
 /// # Safety
 /// `o` is a live C++ socket op.
-unsafe fn socketop_step(o: *mut c_void, cont: bool) -> c_long {
-    let (Some(x), Some(a)) = (of(o, K::SocketOp), crate::cppcore::op(o)) else { return WS_NONE as c_long };
+unsafe fn socketop_step(o: *mut c_void, cont: bool) -> i32 {
+    let (Some(x), Some(a)) = (of(o, K::SocketOp), crate::cppcore::op(o)) else { return WS_NONE as i32 };
     // SAFETY: the op's live Rust object
     unsafe {
         if cont {
@@ -96,7 +96,7 @@ unsafe fn socketop_step(o: *mut c_void, cont: bool) -> c_long {
 ///
 /// # Safety
 /// As [`socketop_step`].
-pub unsafe extern "C" fn ee_won_virt_socketop_start(o: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_won_virt_socketop_start(o: *mut c_void) -> i32 {
     // SAFETY: the contract
     unsafe { socketop_step(o, false) }
 }
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn ee_won_virt_socketop_start(o: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// As [`socketop_step`].
-pub unsafe extern "C" fn ee_won_virt_socketop_continue(o: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_won_virt_socketop_continue(o: *mut c_void) -> i32 {
     // SAFETY: the contract
     unsafe { socketop_step(o, true) }
 }

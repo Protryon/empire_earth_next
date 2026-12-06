@@ -40,9 +40,9 @@ fn replay(golden: &str) -> usize {
     r.run(|r, w| match w[0] {
         "new" => {
             let (o, h) = r.host();
-            let line_height: c_ulong = w[1].parse().unwrap();
+            let line_height: u32 = w[1].parse().unwrap();
             let auto = w[2] == "1";
-            let border: c_ulong = w[3].parse().unwrap();
+            let border: u32 = w[3].parse().unwrap();
             let l = std::sync::Arc::new(EeUiList::new(Host::new(o, h), line_height, auto, border));
             let mut f = [0.0f32; 4];
             // SAFETY: made above

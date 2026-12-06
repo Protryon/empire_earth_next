@@ -200,7 +200,7 @@ fn the_save_writes_every_part_in_order() {
     let mut w = sample();
     save_live(&mut w);
     let words: Vec<i64> = w.file.iter().copied().collect();
-    const NONE: i64 = c_ulong::MAX as i64;
+    const NONE: i64 = u32::MAX as i64;
     let f15 = 1.5f32.to_bits() as i64;
     let mut expect = vec![
         3, 5, 2, 9, // the chain
@@ -237,8 +237,8 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
     assert_eq!(*pending[0], Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
     assert_eq!(*pending[1], Pending::Forests(vec![(1200, vec![(1, 2), (1, 3)]), (3400, vec![(8, -1)])]));
     assert_eq!(*pending[2], Pending::AiSchedule(1, 4500));
-    assert_eq!(*pending[3], Pending::TileOrder(vec![(1, vec![5, 2]), (3, vec![2, c_ulong::MAX, 9])]));
-    assert_eq!(*pending[4], Pending::RegionOrder(vec![(3, vec![7, c_ulong::MAX]), (5, vec![])]));
+    assert_eq!(*pending[3], Pending::TileOrder(vec![(1, vec![5, 2]), (3, vec![2, u32::MAX, 9])]));
+    assert_eq!(*pending[4], Pending::RegionOrder(vec![(3, vec![7, u32::MAX]), (5, vec![])]));
     assert_eq!(*pending[5], Pending::Ghosts);
     assert_eq!(*pending[6], Pending::PlayerUnitOrder(vec![vec![], vec![2, 0x82, 5]]));
     let mut found = EeUnitsWorldGhost::default();

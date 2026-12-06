@@ -12,15 +12,15 @@ use crate::world::layout::layout;
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_base::math::types::{GeTransformation, U2DPointLong};
 use std::cell::Cell;
-use std::ffi::{c_int, c_long, c_ulong, c_void};
+use std::ffi::{c_int, c_void};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
 struct Context {
     unit: u64,
     file: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
+    major: u32,
+    minor: u32,
     spare: *mut crate::units::goals::EeUnitsGoalQueue,
 }
 
@@ -44,10 +44,10 @@ pub unsafe extern "C" fn ee_units_unit_file(
     load: bool,
     unit: *mut c_void,
     depth: c_int,
-    major: c_ulong,
-    minor: c_ulong,
+    major: u32,
+    minor: u32,
     file: *mut c_void,
-) -> c_long {
+) -> i32 {
     let u = unit as usize as u64;
     let rts = crate::units::rec::rts(u);
     let fields = if depth >= 1 { crate::units::rec::unit(u) } else { std::ptr::null_mut() };
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn ee_units_unit_file(
         // SAFETY: the queue made above
         unsafe { crate::units::goals::ee_units_gq_free(spare) };
     }
-    r as c_long
+    r as i32
 }
 
 /// The host of [`ee_units_unit_file`]'s bodies (the original's `EEUnitSaveOperation`): 0 for a statement it has not.
@@ -109,7 +109,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
         let waypoints =
             *((unit as usize + l.complex_waypoints as usize) as *const *mut crate::units::waypoints::EeUnitsWaypoints);
         let p = |x: *const u8| x as *const c_void;
-        let r: c_long = match op {
+        let r: i32 = match op {
             EE_UNITS_UNIT_SAVE_PART => match index {
                 EE_UNITS_UNIT_SAVE_PART_PROJECTILE_START => (crate::host::game().ee_ge_3d_point_save)(
                     (p((&raw const (*cx).mProjectileStart).cast())).cast(),
@@ -130,7 +130,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 EE_UNITS_UNIT_SAVE_PART_COLOR => {
                     (crate::host::game().ee_ge_color_save)((p((&raw const (*cx).mColor).cast())).cast(), file)
                 }
-                EE_UNITS_UNIT_SAVE_PART_FIRE_EFFECT => f.write_u32((*cx).mFireEffect.mValue) as c_long,
+                EE_UNITS_UNIT_SAVE_PART_FIRE_EFFECT => f.write_u32((*cx).mFireEffect.mValue) as i32,
                 EE_UNITS_UNIT_SAVE_PART_LAST_MAP_POSITION => (crate::host::game().ee_ge_3d_point_save)(
                     (p((&raw const (*cx).mLastMapPosition).cast())).cast(),
                     file,
@@ -169,7 +169,7 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                     _ => None,
                 };
                 let (x, y) = goal.unwrap_or((0, 0));
-                GOAL_TILE.set(U2DPointLong { x: x as c_long, y: y as c_long });
+                GOAL_TILE.set(U2DPointLong { x: x as i32, y: y as i32 });
                 io.b = u8::from(goal.is_none());
                 0
             }
@@ -253,10 +253,10 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
             EE_UNITS_DOPS_SPARE_QUEUE_LOAD => {
                 crate::units::goals::ee_units_gq_load_file(ctx.spare, file, ctx.major, ctx.minor)
             }
-            EE_UNITS_DOPS_READ_CONVERSION_EFFECT => f.read_u32(&mut (*cx).mConversionEffect.mValue) as c_long,
-            EE_UNITS_DOPS_READ_HEAL_EFFECT => f.read_u32(&mut (*cx).mHealEffect.mValue) as c_long,
+            EE_UNITS_DOPS_READ_CONVERSION_EFFECT => f.read_u32(&mut (*cx).mConversionEffect.mValue) as i32,
+            EE_UNITS_DOPS_READ_HEAL_EFFECT => f.read_u32(&mut (*cx).mHealEffect.mValue) as i32,
             // ---- the loads (unit_load.rs)
-            EE_UNITS_UNIT_LOAD_TURRET_ANGLE => f.read_f32(&mut *(*cx).mTurretAngles.add(index as usize)) as c_long,
+            EE_UNITS_UNIT_LOAD_TURRET_ANGLE => f.read_f32(&mut *(*cx).mTurretAngles.add(index as usize)) as i32,
             EE_UNITS_UNIT_LOAD_PART => match index {
                 EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START => {
                     (crate::host::game().ee_ge_3d_point_load)((&raw mut (*cx).mProjectileStart).cast(), file)
@@ -273,20 +273,20 @@ unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSave
                 EE_UNITS_UNIT_LOAD_PART_COLOR => {
                     (crate::host::game().ee_ge_color_load)((&raw mut (*cx).mColor).cast(), file)
                 }
-                EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT => f.read_u32(&mut (*cx).mFireEffect.mValue) as c_long,
+                EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT => f.read_u32(&mut (*cx).mFireEffect.mValue) as i32,
                 EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION => {
                     (crate::host::game().ee_ge_3d_point_load)((&raw mut (*cx).mLastMapPosition).cast(), file)
                 }
-                EE_UNITS_UNIT_LOAD_PART_CONTACT_X => f.read_f32(&mut (*cx).mInitialContactLocation.x) as c_long,
-                EE_UNITS_UNIT_LOAD_PART_CONTACT_Y => f.read_f32(&mut (*cx).mInitialContactLocation.y) as c_long,
-                EE_UNITS_UNIT_LOAD_PART_CONTACT_Z => f.read_f32(&mut (*cx).mInitialContactLocation.z) as c_long,
+                EE_UNITS_UNIT_LOAD_PART_CONTACT_X => f.read_f32(&mut (*cx).mInitialContactLocation.x) as i32,
+                EE_UNITS_UNIT_LOAD_PART_CONTACT_Y => f.read_f32(&mut (*cx).mInitialContactLocation.y) as i32,
+                EE_UNITS_UNIT_LOAD_PART_CONTACT_Z => f.read_f32(&mut (*cx).mInitialContactLocation.z) as i32,
                 _ => 0,
             },
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
                 crate::units::cu_more::game::ee_units_cu_more(
                     crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
                     unit as usize as *mut c_void,
-                    io.i as c_long as c_ulong as i64,
+                    io.i as i32 as u32 as i64,
                     0,
                     0,
                     0.0,

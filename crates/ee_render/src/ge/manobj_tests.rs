@@ -36,7 +36,7 @@ pub(crate) fn cat(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// The seven numbers of a replayed `create` / `create_sub` as the forwarders' record.
-fn create_args(n: &[c_ulong]) -> EeGeModelCreate {
+fn create_args(n: &[u32]) -> EeGeModelCreate {
     EeGeModelCreate { counts: [n[0], n[1], n[2], n[3], n[4], n[5]], flags: n[6] }
 }
 
@@ -207,7 +207,7 @@ impl Replay {
             O::LockVerify => 0,
             O::ModelNew | O::ModelNewSub => {
                 // SAFETY: the replay's calls pass seven counts
-                let n = unsafe { std::slice::from_raw_parts(a as *const c_ulong, 7) };
+                let n = unsafe { std::slice::from_raw_parts(a as *const u32, 7) };
                 let name = if op == O::ModelNew { cstr(b) } else { self.world.names[&(b as usize)].clone() };
                 let line = self.peek().to_vec();
                 let (before, got_name, after) = split_named(&line);
@@ -226,7 +226,7 @@ impl Replay {
             // the parent's name: the fake's own token, which ModelNewSub looks up
             O::ModelName => obj as isize,
             O::ModelSetSub => {
-                let index = (b as c_ulong).to_string();
+                let index = (b as u32).to_string();
                 self.expect(&cat(&[b"SetSubModel ", &o, b" ", &tok(a as usize), b" ", index.as_bytes()]));
                 0
             }
@@ -293,13 +293,13 @@ impl Replay {
                 }
                 b"create" => {
                     let (before, name, _) = split_named(&line);
-                    let n: Vec<c_ulong> = before[2..].iter().map(|v| num(v) as c_ulong).collect();
+                    let n: Vec<u32> = before[2..].iter().map(|v| num(v) as u32).collect();
                     let cname = c_string(&name);
                     tok(EeGeModelManager::create_model(p, &create_args(&n), cname.as_ptr().cast()))
                 }
                 b"create_sub" => {
-                    let n: Vec<c_ulong> = t[2..9].iter().map(|v| num(v) as c_ulong).collect();
-                    let index = num(t[9]) as c_ulong;
+                    let n: Vec<u32> = t[2..9].iter().map(|v| num(v) as u32).collect();
+                    let index = num(t[9]) as u32;
                     tok(EeGeModelManager::create_sub_model(p, &create_args(&n), index, id(t[10])))
                 }
                 b"load" => {

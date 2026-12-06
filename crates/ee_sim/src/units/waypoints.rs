@@ -220,7 +220,6 @@ mod game {
     use crate::units::unit_fields::EeUnitsComplexUnitFields;
     use crate::world::layout::layout;
     use crate::world::{UnitView, WorldRead, WorldView};
-    use std::os::raw::c_long;
 
     /// the path bodies' C++ calls (`EE_UNITS_WP_*`: statements of the unit host, EEComplexUnit.cpp)
     unsafe fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: *mut f32) -> i64 {
@@ -325,7 +324,7 @@ mod game {
     /// The path sector at a tile (`GetPathSector`: 0 off the map) and its centre.
     fn sector_at(x: i64, y: i64) -> u64 {
         let Some(r) = crate::astar::world_view::cm() else { return 0 };
-        match r.sector_index(x as c_long, y as c_long) {
+        match r.sector_index(x as i32, y as i32) {
             Some(i) => {
                 r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
             }
@@ -452,7 +451,7 @@ mod game {
                 #[repr(C)]
                 struct Closest {
                     p: [f32; 4],
-                    xy: [std::os::raw::c_long; 2],
+                    xy: [i32; 2],
                 }
                 let mut q = Closest { p: [p[0], p[1], p[2], 0.0], xy: [0, 0] };
                 // SAFETY: the record's floats and longs
@@ -481,7 +480,7 @@ mod game {
             let bomber = u.class().is_some_and(|c| crate::world_field!(c.fields(), mIsParatrooperBomber));
             !bomber || u.cargo_len() != 0
         };
-        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as c_long as i32, next[1] as c_long as i32) {
+        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as i32 as i32, next[1] as i32 as i32) {
             unsafe { drop_path(unit) };
             let mut target = next;
             // SAFETY: a live unit, three floats
@@ -655,9 +654,9 @@ mod game {
         let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return };
         if !snap {
             if let Some(m) = WorldView::global(&t).and_then(|w| w.map()) {
-                let (x, y) = (um::floor(at[0]) as c_long, um::floor(at[1]) as c_long);
+                let (x, y) = (um::floor(at[0]) as i32, um::floor(at[1]) as i32);
                 let f = m.rts();
-                let (a, b, c): (c_long, c_long, c_long) = (
+                let (a, b, c): (i32, i32, i32) = (
                     crate::world_field!(f, mL195608),
                     crate::world_field!(f, mL19560C),
                     crate::world_field!(f, mL195610),
@@ -842,7 +841,7 @@ pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
 /// # Safety
 /// `unit` is a live complex unit.
 #[cfg(not(test))]
-pub unsafe fn waypoint_at_tile(unit: u64, x: std::os::raw::c_long, y: std::os::raw::c_long) -> Option<EeUnitsWaypoint> {
+pub unsafe fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
     // SAFETY: the caller's contract
     let i = unsafe { at_tile(unit, x as i64, y as i64) }?;
     // SAFETY: as above

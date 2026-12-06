@@ -13,7 +13,6 @@ use crate::units::player_save::{
     EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
 };
 use std::collections::{BTreeMap, VecDeque};
-use std::os::raw::c_long;
 
 const PLAYER: u64 = 0x5000;
 const OTHER_PLAYER: u64 = 0x5100;
@@ -37,7 +36,7 @@ struct World {
     next_path: u64,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
-    time: c_long,
+    time: i32,
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
@@ -46,8 +45,8 @@ struct World {
     keeps: BTreeMap<u32, bool>,
     selections: [u64; 2],
     viewed: u64,
-    acks: (c_long, c_long),
-    upgrade_values: (c_long, c_long, c_long, i64),
+    acks: (i32, i32),
+    upgrade_values: (i32, i32, i32, i64),
     // the player's bodies (player_body.rs)
     body_answers: BTreeMap<i32, VecDeque<i64>>,
     selected_viewed: u64,
@@ -197,14 +196,14 @@ impl GroupHost for World {
     fn clear_build_targets(&mut self, unit: u64) {
         self.log.push(format!("clear targets {unit:#x}"));
     }
-    fn time(&mut self) -> c_long {
+    fn time(&mut self) -> i32 {
         self.time += 1;
         self.time
     }
     fn post_selection(&mut self) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, index: c_long) {
+    fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
     fn current_player(&mut self) -> u64 {
@@ -460,7 +459,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         let e = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
         let mut f2 = File::default();
         save(&mut w, e, &mut f2);
-        assert_eq!(f2.values.back().unwrap().1, std::os::raw::c_ulong::MAX as i64);
+        assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
         load(&mut w, e2, &mut f2);
         repair_pointers(&mut w, e2);
@@ -700,7 +699,7 @@ impl crate::units::selection::SelectionHost for World {
     fn play_sound(&mut self, _player: u64, unit: u64, which: u32) {
         self.log.push(format!("sound {which} {unit:#x}"));
     }
-    fn acknowledgement_delay(&mut self) -> std::os::raw::c_ulong {
+    fn acknowledgement_delay(&mut self) -> u32 {
         5
     }
     fn viewed_unit(&mut self, _player: u64) -> u64 {
@@ -712,10 +711,10 @@ impl crate::units::selection::SelectionHost for World {
     fn sees_all(&mut self, _player: u64) -> bool {
         false
     }
-    fn acknowledged(&mut self, _player: u64) -> (c_long, c_long) {
+    fn acknowledged(&mut self, _player: u64) -> (i32, i32) {
         self.acks
     }
-    fn set_acknowledged(&mut self, _player: u64, group: c_long, time: c_long) {
+    fn set_acknowledged(&mut self, _player: u64, group: i32, time: i32) {
         self.acks = (group, time);
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
@@ -789,19 +788,19 @@ impl crate::units::selection::UpgradesHost for World {
     fn upgrade(&mut self, _player: u64, _class: u64) -> u64 {
         0x900
     }
-    fn upgrade_values(&mut self, _upgrade: u64) -> (c_long, c_long, c_long, i64) {
+    fn upgrade_values(&mut self, _upgrade: u64) -> (i32, i32, i32, i64) {
         self.upgrade_values
     }
     fn init_upgrade(&mut self, _upgrade: u64) {
         self.upgrade_values = (20, 30, 0, 7);
     }
-    fn flight_time(&mut self, _complex: u64) -> c_long {
+    fn flight_time(&mut self, _complex: u64) -> i32 {
         5
     }
-    fn set_hit_points(&mut self, unit: u64, value: c_long) {
+    fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.log.push(format!("hp {unit:#x} {value}"));
     }
-    fn set_flight_time(&mut self, complex: u64, value: c_long) {
+    fn set_flight_time(&mut self, complex: u64, value: i32) {
         self.log.push(format!("flight {complex:#x} {value}"));
     }
     fn make_area_effects(&mut self, complex: u64) {
@@ -905,7 +904,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn reset_record(&mut self, _player: u64, part: u32) {
         self.log.push(format!("record {part}"));
     }
-    fn reset_fields(&mut self, _player: u64, starting_citizens: c_long, mining_limit: c_long) {
+    fn reset_fields(&mut self, _player: u64, starting_citizens: i32, mining_limit: i32) {
         self.log.push(format!("fields {starting_citizens} {mining_limit}"));
     }
     fn list_op(&mut self, _player: u64, list: u32, op: ListOp) -> u64 {

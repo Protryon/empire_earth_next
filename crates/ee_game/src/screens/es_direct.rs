@@ -6,7 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::ts::{
@@ -40,15 +40,15 @@ fn plain<T>(slot: S) -> *mut T {
 }
 
 /// `gUserInterface->Post(message, p1, p2)`.
-fn ui_post(message: u32, p1: usize, p2: usize) -> c_long {
+fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
     let ui = get!(gUserInterface) as *const _;
     // SAFETY: the live UI object (its record heads it)
     unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui, message, p1 as *mut c_void, p2 as *mut c_void) }
 }
 
 /// A global reference's storage (`gobj::gX.0`: the member it names).
-fn long_at(r: &gobj::EeRef) -> *mut c_long {
-    r.0 as *mut c_long
+fn long_at(r: &gobj::EeRef) -> *mut i32 {
+    r.0 as *mut i32
 }
 
 // ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
@@ -104,7 +104,7 @@ pub fn lobby_options_set_defaults() {
 
 /// `gWorld.GetLobbyOptions().SetLoadType(type)`.
 pub fn lobby_options_set_load_type(load_type: i32) {
-    records::lobby_options().mLoadType = load_type as u32 as c_ulong;
+    records::lobby_options().mLoadType = load_type as u32 as u32;
 }
 
 /// `&gWorld.mLobbyOptions`.
@@ -149,13 +149,13 @@ pub fn gv_max_zoom() -> f32 {
 /// `gDifficultyLevel = level` (the settings' computer player difficulty).
 pub fn set_difficulty_level(level: i32) {
     // SAFETY: the reference's member of gGamePreferences
-    unsafe { *long_at(&gobj::gDifficultyLevel) = level as c_long }
+    unsafe { *long_at(&gobj::gDifficultyLevel) = level as i32 }
 }
 
 /// `gDifficultyLevel2 = level` (the last game options' difficulty).
 pub fn set_difficulty_level2(level: i32) {
     // SAFETY: as set_difficulty_level
-    unsafe { *long_at(&gobj::gDifficultyLevel2) = level as c_long }
+    unsafe { *long_at(&gobj::gDifficultyLevel2) = level as i32 }
 }
 
 /// `gDifficultyLevel`.
@@ -167,7 +167,7 @@ pub fn gv_difficulty() -> i32 {
 /// `gHiddenUnitsMode = mode`.
 pub fn sc_mg_set_hidden_mode(mode: u32) {
     // SAFETY: as set_difficulty_level
-    unsafe { *long_at(&gobj::gHiddenUnitsMode) = mode as c_long }
+    unsafe { *long_at(&gobj::gHiddenUnitsMode) = mode as i32 }
 }
 
 /// `gHiddenUnitsMode`.
@@ -185,7 +185,7 @@ pub fn gv_zoom_enabled() -> bool {
 /// `gGameStateLoadType = type`.
 pub fn set_game_state_load_type(load_type: i32) {
     // SAFETY: the reference's member of gGameState
-    unsafe { *long_at(&gobj::gGameStateLoadType) = load_type as c_long }
+    unsafe { *long_at(&gobj::gGameStateLoadType) = load_type as i32 }
 }
 
 /// `gGameState.mGameOptions.SetIsMultiplayer(false)`.
@@ -212,7 +212,7 @@ pub fn gv_comms() -> bool {
 /// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
 pub fn lobby_start_time_now() {
     // SAFETY: the plain slot
-    unsafe { *plain::<c_ulong>(S::kScratchLobbyStartTime) = ee_base::time::ee_time_get() as c_ulong }
+    unsafe { *plain::<u32>(S::kScratchLobbyStartTime) = ee_base::time::ee_time_get() as u32 }
 }
 
 // ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
@@ -361,7 +361,7 @@ pub fn rc_mip_filter(mode: u32) {
     // SAFETY: the live texture manager (its one member is its Rust object)
     unsafe {
         let manager = *texture_manager;
-        ee_render::ge::texobj::ee_ge_texman_update_mip_filter(manager, mode as c_ulong)
+        ee_render::ge::texobj::ee_ge_texman_update_mip_filter(manager, mode as u32)
     }
 }
 
@@ -840,7 +840,7 @@ pub fn current_player() -> usize {
 
 /// `EEFormation::Create(kind)` (ee_sim formations units.rs).
 pub fn formation_new(kind: i32) -> usize {
-    ee_sim::formations::units::formation_new(kind as c_long) as usize
+    ee_sim::formations::units::formation_new(kind as i32) as usize
 }
 
 /// `formation->mB5C = true`.
@@ -862,7 +862,7 @@ pub fn mg_formation_type() -> i64 {
 
 /// `gWorld.GetUnit(id)`.
 pub fn world_unit(id: u64) -> usize {
-    crate::rts::world::g_world_unit(id as c_ulong)
+    crate::rts::world::g_world_unit(id as u32)
 }
 
 /// `gGamePreferences.GetSettings().mWindowMode`.
@@ -1299,7 +1299,7 @@ pub fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 {
 
 /// `gRasterizer->GetScreen(screen)->GetCurrentMode()`.
 fn current_mode(screen: u32) -> crate::gamecpp::utilities::EeGamecppVideoMode {
-    let dx7 = crate::gamecpp::rast::screen_dx7(crate::gamecpp::rast::rast_on(screen as c_ulong).screen_object());
+    let dx7 = crate::gamecpp::rast::screen_dx7(crate::gamecpp::rast::rast_on(screen as u32).screen_object());
     if dx7.is_null() {
         return Default::default();
     }
@@ -1515,7 +1515,7 @@ fn lobby_wide(offset: usize) -> *mut EeUWideString {
 }
 
 pub fn options_campaign_difficulty() {
-    records::lobby_options().mDifficulty = cfm().mDifficultyLevel as c_ulong;
+    records::lobby_options().mDifficulty = cfm().mDifficultyLevel as u32;
 }
 
 pub fn options_campaign_name() {
@@ -1539,7 +1539,7 @@ pub fn campaign_background_image(out: EeScreensShimOut) {
 }
 
 pub fn campaign_set_difficulty(level: i32) {
-    cfm().mDifficultyLevel = level as c_long;
+    cfm().mDifficultyLevel = level as i32;
 }
 
 pub fn gv_campaign_checksum() -> u32 {
@@ -1650,7 +1650,7 @@ pub fn player_is_human(index: u32) -> bool {
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
     let mut rgb = [1.0f32; 3];
-    ee_data::tables::ee_data_player_color(player as c_ulong as usize, 0, &mut rgb);
+    ee_data::tables::ee_data_player_color(player as u32 as usize, 0, &mut rgb);
     rgb[k]
 }
 
@@ -1779,7 +1779,7 @@ fn game_time_value() -> V {
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).
 fn long(v: i64) -> V {
-    V::integer(v as c_long as i64)
+    V::integer(v as i32 as i64)
 }
 
 pub fn send_scenario_start_loading() {
@@ -1983,12 +1983,12 @@ pub fn le_map_display(options: usize, o: EeScreensShimOut) {
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
 pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
-    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, true));
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as u32, true));
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
 pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
-    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, false));
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as u32, false));
 }
 
 /// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.

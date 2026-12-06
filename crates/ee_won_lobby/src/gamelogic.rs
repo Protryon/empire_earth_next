@@ -1,7 +1,7 @@
 //! Game-side logic hosts in Rust (R6 WON round 57): replaces `InitHost`, `AccountHost`, `PingLogicHost`,
 //! `RoutingHost`, `ee_won_lobbycpp_call` (`StagingLogic` / `LanLogic`), and `EELobbyGameHost` in `WONLobbyPrv.cpp`.
 
-use std::ffi::{c_long, c_void, CString};
+use std::ffi::{c_void, CString};
 use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -130,7 +130,7 @@ fn file_modify_time(path: &[u8]) -> isize {
         let f = ee_won_file_new(path.as_ptr(), path.len());
         let t = ee_won_file_op(f, EE_WON_FILE_MODIFY_TIME, 0, null(), 0);
         ee_won_file_free(f);
-        t as c_long as isize
+        t as i32 as isize
     }
 }
 
@@ -387,7 +387,7 @@ pub(crate) fn game_init_host(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: is
         }
         O::LoadPrefs => {
             persist_call(EeWonPersistCall::LoadGlobal, 0, 0);
-            let adapter = persist_call(EeWonPersistCall::NetworkAdapter, 0, 0) as c_long;
+            let adapter = persist_call(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
             ee_won_ipaddr_set_local_host(adapter, true);
             0
         }
@@ -621,7 +621,7 @@ pub fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize
             let u = a as *const crate::persistobj::EeWonPersistUser;
             // SAFETY: `u` is a live `EeWonPersistUser*`
             let (sys, game) =
-                unsafe { (ee_won_persist_user_number(u, 1) as c_long, ee_won_persist_user_number(u, 2) as c_long) };
+                unsafe { (ee_won_persist_user_number(u, 1) as i32, ee_won_persist_user_number(u, 2) as i32) };
             isize::from(ee_won_lobbyprv_tou_newer(sys, game))
         }
         O::AuthSetUserNameOf => {

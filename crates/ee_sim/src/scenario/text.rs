@@ -13,7 +13,7 @@
 //! messages (the language's formats) are the host's ([`Text`]). Version 0 files name effects "<id>_<name>".
 
 use std::ffi::{c_void, CStr};
-use std::os::raw::{c_char, c_long, c_ulong};
+use std::os::raw::c_char;
 
 use crate::scenario::lists::EeScenarioListHost;
 use crate::scenario::lists::{self, Element, HostLists, Lists, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS};
@@ -71,7 +71,7 @@ pub const EE_SCENARIO_TEXT_OP_ERROR_PRINT_TEXTS: u32 = 14;
 pub const EE_SCENARIO_TEXT_OP_ERROR_PUSH: u32 = 15;
 /// The errors' format strings by `EE_SCENARIO_TEXT_ERROR_*` (`IDS_IS_INVALID_TOKEN` .. `IDS_INVALID_PLAYER_NUMBER_FOR_
 /// THIS_SCENARIO`, ee/EEStringIDs.h).
-pub(crate) const ERROR_FORMATS: [c_long; 8] = [10027, 10028, 10029, 10030, 10054, 10053, 10055, 10056];
+pub(crate) const ERROR_FORMATS: [i32; 8] = [10027, 10028, 10029, 10030, 10054, 10053, 10055, 10056];
 
 /// The media strings' sections (`EESMMediaStrings`' `mHints`, `mAftermath`, `mHistory`, `mInstructions`) by the
 /// number of their tag.
@@ -79,33 +79,33 @@ pub const MEDIA_TAGS: [&[u8]; 4] = [b"0_Hints", b"1_After Math", b"2_History", b
 
 /// `kSMEffectObject`, `kSMEffectMedia`, `kSMMediaActionChangeText` .. `kSMMediaActionSendChatMessage`,
 /// `kSMObjectActionClassName`, `kSMConditionChatMessageContains` (ee_sim scenario::ids).
-const EFFECT_OBJECT: c_ulong = 1;
-const EFFECT_MEDIA: c_ulong = 4;
-const MEDIA_CHANGE_TEXT: c_ulong = 1;
-const MEDIA_SEND_DIALOGUE: c_ulong = 2;
-const MEDIA_SEND_CHAT: c_ulong = 3;
-const OBJECT_CLASS_NAME: c_ulong = 10;
-const CONDITION_CHAT: c_ulong = 7;
+const EFFECT_OBJECT: u32 = 1;
+const EFFECT_MEDIA: u32 = 4;
+const MEDIA_CHANGE_TEXT: u32 = 1;
+const MEDIA_SEND_DIALOGUE: u32 = 2;
+const MEDIA_SEND_CHAT: u32 = 3;
+const OBJECT_CLASS_NAME: u32 = 10;
+const CONDITION_CHAT: u32 = 7;
 
 /// The C++ side: the elements' texts, the players, the file, the error list, the media strings.
 pub trait Text {
     fn text(&mut self, slot: u32, element: Element) -> Vec<u8>;
     fn set_text(&mut self, slot: u32, element: Element, text: &[u8]);
-    fn players(&mut self) -> c_ulong;
-    fn player_name(&mut self, player: c_ulong) -> Option<Vec<u8>>;
-    fn set_player_name(&mut self, player: c_ulong, name: &[u8]);
+    fn players(&mut self) -> u32;
+    fn player_name(&mut self, player: u32) -> Option<Vec<u8>>;
+    fn set_player_name(&mut self, player: u32, name: &[u8]);
     /// false on a write error
     fn write(&mut self, text: &[u8]) -> bool;
     fn eof(&mut self) -> bool;
     fn read_line(&mut self) -> Option<Vec<u8>>;
     fn clear_errors(&mut self);
-    fn error(&mut self, kind: u32, id: c_long, line: &[u8], name: &[u8]);
+    fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]);
     fn media(&mut self, slot: u32) -> Vec<u8>;
     fn set_media(&mut self, slot: u32, text: &[u8]);
 }
 
 /// `EESMMediaStrings::Export`: the aftermath, hints, instructions and history sections; 9 on a write error.
-fn media_export<T: Text + ?Sized>(t: &mut T) -> c_long {
+fn media_export<T: Text + ?Sized>(t: &mut T) -> i32 {
     for slot in [1, 0, 3, 2] {
         let text = t.media(slot as u32);
         if !t.write(&[b"{", MEDIA_TAGS[slot], b"}\n"].concat()) || !t.write(&[&text[..], b"\n\n"].concat()) {
@@ -121,8 +121,8 @@ fn media_slot(line: &[u8]) -> Option<u32> {
 }
 
 /// `sprintf("%ld")` of an `unsigned long` id.
-fn num(value: c_ulong) -> Vec<u8> {
-    (value as c_long).to_string().into_bytes()
+fn num(value: u32) -> Vec<u8> {
+    (value as i32).to_string().into_bytes()
 }
 
 /// The C runtime's `atoi`: white space, a sign, decimal digits; saturating as the Windows C runtime's.
@@ -164,13 +164,13 @@ fn effect_text<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, e: Ele
 }
 
 /// One entry: its "{<id>_<kind>:<name>}" line and its text; false on a write error (the text not written then).
-fn write_entry<T: Text + ?Sized>(t: &mut T, id: c_ulong, kind: &[u8], name: &[u8], text: &[u8]) -> bool {
+fn write_entry<T: Text + ?Sized>(t: &mut T, id: u32, kind: &[u8], name: &[u8], text: &[u8]) -> bool {
     t.write(&[b"{", &num(id)[..], b"_", kind, b":", name, b"}\n"].concat()) && t.write(&[text, b"\n\n"].concat())
 }
 
 /// `ExportText`: the media strings, the effects' and conditions' texts, the players' names; 9 on a write error
 /// (the players' loop goes on after one).
-pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> c_long {
+pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> i32 {
     let mut result = media_export(t);
     if result != 0 {
         return result;
@@ -207,7 +207,7 @@ pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> c_lo
             result = 9;
         }
     }
-    let mut p: c_ulong = 1;
+    let mut p: u32 = 1;
     while p < t.players() {
         if let Some(name) = t.player_name(p) {
             if !t.write(&[b"{", &num(p)[..], b"_Player Name:", &name, b"}\n"].concat()) {
@@ -237,11 +237,11 @@ pub struct Entries {
 
 /// `ImportTriggerText`'s read: the entries, or 9 for a file whose texts and tags do not pair up. Text before the
 /// first entry and lines of three or more tokens are dropped.
-pub fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, c_long> {
+pub fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
     let mut e = Entries { lines: Vec::new(), texts: Vec::new() };
     let mut text: Vec<u8> = Vec::new();
     let mut in_entry = false;
-    let mut result: c_long = 0;
+    let mut result: i32 = 0;
     while !t.eof() && result == 0 {
         match t.read_line() {
             Some(read) => {
@@ -278,18 +278,18 @@ pub fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, c_long> {
 /// `Parse*ID`: "<id><tag><name>": the id (`atoi` of the line's first `index` characters, `index` the tag's byte
 /// position) and the name after `skip` characters (None when the tag ends the line: the caller's name kept); None
 /// when the tag is not in the line after its first byte.
-fn parse(line: &[u8], tag: &[u8], skip: usize) -> Option<(c_long, Option<Vec<u8>>)> {
+fn parse(line: &[u8], tag: &[u8], skip: usize) -> Option<(i32, Option<Vec<u8>>)> {
     let index = ee_base::ustring::find(line, tag, 0) as usize;
     if index == 0 || index >= line.len() {
         return None;
     }
-    let id = atoi(&line[..utf8::bytes_of_chars(line, index)]) as c_long;
+    let id = atoi(&line[..utf8::bytes_of_chars(line, index)]) as i32;
     let rest = (index + 1 < line.len()).then(|| line[utf8::bytes_of_chars(line, index + skip)..].to_vec());
     Some((id, rest))
 }
 
 /// `ParseEffectID`: "<id>_Effect:<name>", version 0 "<id>_<name>".
-fn parse_effect(line: &[u8], kind: c_ulong) -> Option<(c_long, Option<Vec<u8>>)> {
+fn parse_effect(line: &[u8], kind: u32) -> Option<(i32, Option<Vec<u8>>)> {
     if kind == 0 {
         parse(line, b"_", 1)
     } else {
@@ -297,16 +297,16 @@ fn parse_effect(line: &[u8], kind: c_ulong) -> Option<(c_long, Option<Vec<u8>>)>
     }
 }
 
-fn parse_condition(line: &[u8]) -> Option<(c_long, Option<Vec<u8>>)> {
+fn parse_condition(line: &[u8]) -> Option<(i32, Option<Vec<u8>>)> {
     parse(line, b"_Condition:", 11)
 }
 
-fn parse_player(line: &[u8]) -> Option<(c_long, Option<Vec<u8>>)> {
+fn parse_player(line: &[u8]) -> Option<(i32, Option<Vec<u8>>)> {
     parse(line, b"_Player Name:", 13)
 }
 
 /// The parsed id, the name kept from the last entry when the line has none.
-fn take(parsed: (c_long, Option<Vec<u8>>), name: &mut Vec<u8>) -> c_long {
+fn take(parsed: (i32, Option<Vec<u8>>), name: &mut Vec<u8>) -> i32 {
     if let Some(rest) = parsed.1 {
         *name = rest;
     }
@@ -322,7 +322,7 @@ fn effect_has_text<L: Lists + ?Sized>(l: &mut L, e: Element) -> bool {
 
 /// `ValidateText`: an error for every entry that is not a media string's, names no element of a kind that takes a
 /// text, names it differently, or names no player but nature; 9 when there are any.
-pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines: &[Vec<u8>], kind: c_ulong) -> c_long {
+pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines: &[Vec<u8>], kind: u32) -> i32 {
     let mut name: Vec<u8> = Vec::new();
     let mut errors = false;
     t.clear_errors();
@@ -360,7 +360,7 @@ pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines
             }
         } else if let Some(p) = parse_player(line) {
             let id = take(p, &mut name);
-            if id != 0 && (id as c_ulong) < t.players() {
+            if id != 0 && (id as u32) < t.players() {
                 continue;
             }
             (EE_SCENARIO_TEXT_ERROR_PLAYER, id, Vec::new())
@@ -385,10 +385,10 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
     t: &mut T,
     lines: &[Vec<u8>],
     texts: &[Vec<u8>],
-    kind: c_ulong,
-) -> c_long {
+    kind: u32,
+) -> i32 {
     let mut name: Vec<u8> = Vec::new();
-    let mut result: c_long = 0;
+    let mut result: i32 = 0;
     let none: Vec<u8> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         if result != 0 {
@@ -442,7 +442,7 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
             result = 9;
             continue;
         };
-        let id = take(p, &mut name) as c_ulong;
+        let id = take(p, &mut name) as u32;
         result = 0;
         if id == 0 || id >= t.players() {
             continue;
@@ -457,7 +457,7 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
 }
 
 /// `ImportTriggerText`: the file's entries, validated first on request, then applied.
-pub fn import<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, kind: c_ulong, check: bool) -> c_long {
+pub fn import<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, kind: u32, check: bool) -> i32 {
     let entries = match read_entries(t) {
         Ok(e) => e,
         Err(r) => return r,
@@ -484,7 +484,7 @@ pub struct EeScenarioTextHost {
         ctx: *mut c_void,
         op: u32,
         slot: u32,
-        value: c_long,
+        value: i32,
         element: *mut c_void,
         text: *const c_char,
         text2: *const c_char,
@@ -494,7 +494,7 @@ pub struct EeScenarioTextHost {
 struct HostText<'a>(&'a EeScenarioTextHost);
 
 impl HostText<'_> {
-    fn call(&mut self, op: u32, slot: u32, value: c_long, element: Element, text: &[u8], text2: &[u8]) -> *mut c_void {
+    fn call(&mut self, op: u32, slot: u32, value: i32, element: Element, text: &[u8], text2: &[u8]) -> *mut c_void {
         let (mut a, mut b) = (text.to_vec(), text2.to_vec());
         a.push(0);
         b.push(0);
@@ -516,15 +516,15 @@ impl Text for HostText<'_> {
     fn set_text(&mut self, slot: u32, element: Element, text: &[u8]) {
         self.call(EE_SCENARIO_TEXT_OP_SET, slot, 0, element, text, b"");
     }
-    fn players(&mut self) -> c_ulong {
-        self.call(EE_SCENARIO_TEXT_OP_PLAYERS, 0, 0, std::ptr::null_mut(), b"", b"") as usize as c_ulong
+    fn players(&mut self) -> u32 {
+        self.call(EE_SCENARIO_TEXT_OP_PLAYERS, 0, 0, std::ptr::null_mut(), b"", b"") as usize as u32
     }
-    fn player_name(&mut self, player: c_ulong) -> Option<Vec<u8>> {
-        let p = self.call(EE_SCENARIO_TEXT_OP_PLAYER_NAME, 0, player as c_long, std::ptr::null_mut(), b"", b"");
+    fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
+        let p = self.call(EE_SCENARIO_TEXT_OP_PLAYER_NAME, 0, player as i32, std::ptr::null_mut(), b"", b"");
         (!p.is_null()).then(|| Self::c_text(p))
     }
-    fn set_player_name(&mut self, player: c_ulong, name: &[u8]) {
-        self.call(EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME, 0, player as c_long, std::ptr::null_mut(), name, b"");
+    fn set_player_name(&mut self, player: u32, name: &[u8]) {
+        self.call(EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME, 0, player as i32, std::ptr::null_mut(), name, b"");
     }
     fn write(&mut self, text: &[u8]) -> bool {
         !self.call(EE_SCENARIO_TEXT_OP_WRITE, 0, 0, std::ptr::null_mut(), text, b"").is_null()
@@ -539,7 +539,7 @@ impl Text for HostText<'_> {
     fn clear_errors(&mut self) {
         self.call(EE_SCENARIO_TEXT_OP_CLEAR_ERRORS, 0, 0, std::ptr::null_mut(), b"", b"");
     }
-    fn error(&mut self, kind: u32, id: c_long, line: &[u8], name: &[u8]) {
+    fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
         // the format, then the id and the line or the line and the name, the message kept
         let none = std::ptr::null_mut();
         self.call(EE_SCENARIO_TEXT_OP_ERROR_FORMAT, 0, ERROR_FORMATS[kind as usize], none, b"", b"");
@@ -565,7 +565,7 @@ impl Text for HostText<'_> {
 ///
 /// # Safety
 /// `host` must be a valid host table over the live manager and an open file.
-pub unsafe fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> c_long {
+pub unsafe fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> i32 {
     // SAFETY: the caller's contract
     let h = unsafe { &*host };
     // SAFETY: the caller's contract (the lists' host is valid with it)
@@ -576,7 +576,7 @@ pub unsafe fn ee_scenario_text_export(host: *const EeScenarioTextHost) -> c_long
 ///
 /// # Safety
 /// As [`ee_scenario_text_export`].
-pub unsafe fn ee_scenario_text_import(host: *const EeScenarioTextHost, kind: c_ulong, validate: bool) -> c_long {
+pub unsafe fn ee_scenario_text_import(host: *const EeScenarioTextHost, kind: u32, validate: bool) -> i32 {
     // SAFETY: the caller's contract
     let h = unsafe { &*host };
     // SAFETY: the caller's contract
@@ -591,7 +591,7 @@ mod tests {
     #[test]
     fn a_host_error_is_formatted_printed_and_kept() {
         use std::cell::RefCell;
-        type Op = (u32, c_long, Vec<u8>, Vec<u8>);
+        type Op = (u32, i32, Vec<u8>, Vec<u8>);
         thread_local! {
             static OPS: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
         }
@@ -599,7 +599,7 @@ mod tests {
             _: *mut c_void,
             op: u32,
             _: u32,
-            value: c_long,
+            value: i32,
             _: *mut c_void,
             text: *const c_char,
             text2: *const c_char,
@@ -634,7 +634,7 @@ mod tests {
     #[derive(Default)]
     struct El {
         name: Vec<u8>,
-        id: c_ulong,
+        id: u32,
         condition: EeScenarioConditionFields,
         effect: EeScenarioEffectFields,
     }
@@ -661,7 +661,7 @@ mod tests {
         out: Vec<u8>,
         fail_writes_after: Option<usize>,
         writes: usize,
-        errors: Vec<(u32, c_long, String, String)>,
+        errors: Vec<(u32, i32, String, String)>,
         media: [Vec<u8>; 4],
     }
 
@@ -727,10 +727,10 @@ mod tests {
         fn set_name(&mut self, _: u32, e: Element, name: &[u8]) {
             self.els[un(e)].name = name.to_vec();
         }
-        fn id(&mut self, _: u32, e: Element) -> c_ulong {
+        fn id(&mut self, _: u32, e: Element) -> u32 {
             self.els[un(e)].id
         }
-        fn set_id(&mut self, _: u32, _: Element, _: c_ulong) {
+        fn set_id(&mut self, _: u32, _: Element, _: u32) {
             unimplemented!()
         }
         fn condition(&mut self, e: Element) -> &mut EeScenarioConditionFields {
@@ -742,22 +742,22 @@ mod tests {
         fn object(&mut self, _: Element) -> &mut EeScenarioObjectFields {
             unimplemented!()
         }
-        fn effect_objects(&mut self, _: Element) -> &mut [c_ulong] {
+        fn effect_objects(&mut self, _: Element) -> &mut [u32] {
             unimplemented!()
         }
         fn entry_count(&mut self, _: Element, _: bool) -> usize {
             unimplemented!()
         }
-        fn entry(&mut self, _: Element, _: bool, _: usize) -> &mut c_ulong {
+        fn entry(&mut self, _: Element, _: bool, _: usize) -> &mut u32 {
             unimplemented!()
         }
         fn resource(&mut self, _: usize) -> Vec<u8> {
             unimplemented!()
         }
-        fn set_anchor(&mut self, _: Element, _: std::os::raw::c_long, _: std::os::raw::c_long) {
+        fn set_anchor(&mut self, _: Element, _: i32, _: i32) {
             unimplemented!()
         }
-        fn load_media(&mut self, _: i32, _: std::os::raw::c_ulong) {
+        fn load_media(&mut self, _: i32, _: u32) {
             unimplemented!()
         }
         fn out_name(&mut self, _: &[u8]) {
@@ -778,13 +778,13 @@ mod tests {
         fn set_text(&mut self, slot: u32, e: Element, text: &[u8]) {
             self.texts[un(e)][slot as usize] = text.to_vec();
         }
-        fn players(&mut self) -> c_ulong {
-            self.players.len() as c_ulong
+        fn players(&mut self) -> u32 {
+            self.players.len() as u32
         }
-        fn player_name(&mut self, p: c_ulong) -> Option<Vec<u8>> {
+        fn player_name(&mut self, p: u32) -> Option<Vec<u8>> {
             self.players.get(p as usize).cloned().flatten()
         }
-        fn set_player_name(&mut self, p: c_ulong, name: &[u8]) {
+        fn set_player_name(&mut self, p: u32, name: &[u8]) {
             self.players[p as usize] = Some(name.to_vec());
         }
         fn write(&mut self, text: &[u8]) -> bool {
@@ -817,7 +817,7 @@ mod tests {
         fn clear_errors(&mut self) {
             self.errors.clear();
         }
-        fn error(&mut self, kind: u32, id: c_long, line: &[u8], name: &[u8]) {
+        fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
             self.errors.push((kind, id, s(line), s(name)));
         }
         fn media(&mut self, slot: u32) -> Vec<u8> {
@@ -840,16 +840,7 @@ mod tests {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn effect(
-        l: &mut Mock,
-        t: &mut Host,
-        id: c_ulong,
-        name: &str,
-        kind: c_ulong,
-        action: c_ulong,
-        slot: usize,
-        text: &str,
-    ) {
+    fn effect(l: &mut Mock, t: &mut Host, id: u32, name: &str, kind: u32, action: u32, slot: usize, text: &str) {
         let mut e = El { name: name.as_bytes().to_vec(), id, ..Default::default() };
         e.effect.mType = kind;
         if kind == EFFECT_MEDIA {
@@ -864,7 +855,7 @@ mod tests {
         t.texts.push(texts);
     }
 
-    fn condition(l: &mut Mock, t: &mut Host, id: c_ulong, name: &str, kind: c_ulong, chat: &str) {
+    fn condition(l: &mut Mock, t: &mut Host, id: u32, name: &str, kind: u32, chat: &str) {
         let mut e = El { name: name.as_bytes().to_vec(), id, ..Default::default() };
         e.condition.mType = kind;
         l.els.push(e);

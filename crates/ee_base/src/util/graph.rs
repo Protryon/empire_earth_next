@@ -14,19 +14,17 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::c_long;
-
 /// `0x7fffffff`: the minimum of an empty range.
-const EMPTY_MIN: c_long = 0x7fff_ffff;
+const EMPTY_MIN: i32 = 0x7fff_ffff;
 /// `INT32_MIN` (0x80000000 in the 32-bit original): the maximum of an empty range.
-const EMPTY_MAX: c_long = i32::MIN as c_long;
+const EMPTY_MAX: i32 = i32::MIN as i32;
 
 /// A data point, laid out as the C++ `U2DPoint<long>`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUtilPoint {
-    pub x: c_long,
-    pub y: c_long,
+    pub x: i32,
+    pub y: i32,
 }
 
 /// A colour, laid out as the C++ `GEColor` (red, green, blue).
@@ -41,10 +39,10 @@ pub struct EeUtilColor {
 /// A range of x and y values (`GetMinX`.. `GetMaxY`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUtilRange {
-    pub min_x: c_long,
-    pub max_x: c_long,
-    pub min_y: c_long,
-    pub max_y: c_long,
+    pub min_x: i32,
+    pub max_x: i32,
+    pub min_y: i32,
+    pub max_y: i32,
 }
 
 impl EeUtilRange {
@@ -160,7 +158,7 @@ impl EeUtilSeries {
 
     /// `UGGetValueAt`: the y of the last point at or before x; false when the series is empty or x is below its
     /// (stored) minimum. Past the last point, the last point's y.
-    fn value_at(&self, x: c_long) -> Option<c_long> {
+    fn value_at(&self, x: i32) -> Option<i32> {
         if self.points.is_empty() || x < self.range.min_x {
             return None;
         }
@@ -275,7 +273,7 @@ impl EeUtilGraph {
         for source in &self.series {
             let mut series = source.clone();
             series.clear();
-            let mut xs: Vec<c_long> = Vec::new();
+            let mut xs: Vec<i32> = Vec::new();
             for point in &source.points {
                 if xs.contains(&point.x) {
                     continue;
@@ -303,7 +301,7 @@ impl EeUtilGraph {
 mod tests {
     use super::*;
 
-    fn p(x: c_long, y: c_long) -> EeUtilPoint {
+    fn p(x: i32, y: i32) -> EeUtilPoint {
         EeUtilPoint { x, y }
     }
 

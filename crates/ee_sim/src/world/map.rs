@@ -16,9 +16,6 @@ pub const fn words_per_tile(players: u32) -> usize {
 /// A single map tile owned by [`Map`].
 #[derive(Clone, Debug, Default)]
 pub struct Tile {
-    /// Mirror of `units.len()` (0 when empty, non-zero otherwise), kept in sync for transitional
-    /// `layout.tile_units` emptiness checks in unmigrated callers.
-    pub units_len: usize,
     /// Terrain kind (`mTerrainType`).
     pub terrain_type: i32,
     /// Tile elevation (`mHeight`).
@@ -37,7 +34,6 @@ impl Tile {
     /// Creates a zeroed tile with `vis_words` cleared visibility words.
     pub fn with_visibility_words(vis_words: usize) -> Self {
         Self {
-            units_len: 0,
             terrain_type: 0,
             height: 0.0,
             ai_value: 0,
@@ -112,7 +108,6 @@ impl Tile {
     /// Prepends `unit` to the front of this tile's unit list (without touching refcounts).
     pub fn add_unit_raw(&mut self, unit: u64) {
         self.units.insert(0, unit);
-        self.units_len = self.units.len();
     }
 
     /// Prepends `unit` to the front of this tile's unit list, referencing `unit` when non-zero.
@@ -128,7 +123,6 @@ impl Tile {
     pub fn remove_unit_raw(&mut self, unit: u64) -> bool {
         if let Some(pos) = self.units.iter().position(|&u| u == unit) {
             self.units.remove(pos);
-            self.units_len = self.units.len();
             true
         } else {
             false
@@ -148,7 +142,6 @@ impl Tile {
     /// Clears all units from this tile, dereferencing each non-zero unit in list order.
     pub fn remove_all_units(&mut self) {
         let removed = std::mem::take(&mut self.units);
-        self.units_len = 0;
         #[cfg(not(test))]
         for u in removed {
             if u != 0 {
@@ -593,26 +586,22 @@ mod tests {
     fn tile_unit_list_preserves_h5_prepend_order() {
         let mut t = Tile::with_visibility_words(2);
         assert!(t.is_units_empty());
-        assert_eq!(t.units_len, 0);
 
         t.add_unit_raw(10);
         t.add_unit_raw(20);
         t.add_unit_raw(30);
         assert_eq!(t.units(), &[30, 20, 10]);
-        assert_eq!(t.units_len, 3);
         assert!(t.has_unit(20));
         assert!(!t.has_unit(99));
 
         assert!(t.remove_unit_raw(20));
         assert_eq!(t.units(), &[30, 10]);
-        assert_eq!(t.units_len, 2);
 
         t.set_unit_at(1, 100);
         assert_eq!(t.units(), &[30, 100]);
 
         t.remove_all_units();
         assert!(t.is_units_empty());
-        assert_eq!(t.units_len, 0);
     }
 
     #[test]

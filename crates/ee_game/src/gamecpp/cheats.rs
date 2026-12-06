@@ -8,7 +8,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use crate::gamecpp::pobj;
-use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
@@ -23,8 +23,8 @@ use super::{h, Owned, O, P};
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
-const CATEGORY_RESOURCE: c_ulong = 1;
-const EPOCH_PREHISTORIC: c_long = 0;
+const CATEGORY_RESOURCE: u32 = 1;
+const EPOCH_PREHISTORIC: i32 = 0;
 
 fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: a live unit's record, used before the next C++ call
@@ -128,7 +128,7 @@ fn kill(pl: P, all: bool) {
 
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
 fn research_all(pl: P) {
-    let classes = crate::tech_tree::objects::class_count() as c_long;
+    let classes = crate::tech_tree::objects::class_count() as i32;
     for i in 0..classes {
         let class = crate::tech_tree::objects::class_at(i as i64);
         if class == 0 {
@@ -140,8 +140,8 @@ fn research_all(pl: P) {
                 if super::msg_direct::player_econ(pl, EE_UNITS_ECON_CAN_IMPROVE, 0, i as i64, j, 0, 0.0, 0) == 0 {
                     continue;
                 }
-                let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as c_long;
-                let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as c_long).wrapping_add(1);
+                let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as i32;
+                let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as i32).wrapping_add(1);
                 while n != 0 {
                     super::msg_direct::player_econ(pl, EE_UNITS_ECON_APPLY_IMPROVEMENT, 0, i as i64, j, 0, 0.0, 0);
                     n = n.wrapping_sub(1);
@@ -149,14 +149,12 @@ fn research_all(pl: P) {
             }
         }
         // SAFETY: the player's live queued improvements
-        unsafe {
-            ee_sim::units::player::ee_units_queued_op((*super::records::pl_fields(pl)).mQueued, 0, i as c_ulong, 0)
-        };
+        unsafe { ee_sim::units::player::ee_units_queued_op((*super::records::pl_fields(pl)).mQueued, 0, i as u32, 0) };
     }
 }
 
 /// One cheat's work for a player (below the player count).
-fn action(action: CheatAction, player: c_ulong) {
+fn action(action: CheatAction, player: u32) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
@@ -173,10 +171,9 @@ fn action(action: CheatAction, player: c_ulong) {
         }
         CheatAction::ResearchAll => research_all(pl),
         CheatAction::AdvanceEpoch(epoch) => {
-            if epoch < ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long
+            if epoch < ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32
                 && epoch > EPOCH_PREHISTORIC
-                && epoch
-                    > crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl)) as c_long
+                && epoch > crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl)) as i32
             {
                 crate::tech_tree::objects::tree_walk(
                     crate::tech_tree::objects::player_tree(pl),
@@ -243,8 +240,8 @@ fn action(action: CheatAction, player: c_ulong) {
             unsafe {
                 ee_sim::units::player_kind::ee_units_player_add_resource(
                     pl as *mut std::ffi::c_void,
-                    resource as std::ffi::c_long,
-                    amount as std::ffi::c_long,
+                    resource as i32,
+                    amount as i32,
                 )
             };
         }
@@ -279,7 +276,7 @@ impl CheatHost for Host {
     fn cheats_enabled(&mut self) -> bool {
         super::records::g_fields().mCheatsEnabled
     }
-    fn players(&mut self) -> c_ulong {
+    fn players(&mut self) -> u32 {
         super::records::g_rts().mNumPlayers
     }
     fn chat(&mut self, line: &[u8]) {
@@ -291,7 +288,7 @@ impl CheatHost for Host {
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
-        let (mut tx, mut ty): (c_long, c_long) = (0, 0);
+        let (mut tx, mut ty): (i32, i32) = (0, 0);
         let map = super::map::world_map();
         if map != 0 && {
             // SAFETY: the live map's mesh; our outputs
@@ -303,7 +300,7 @@ impl CheatHost for Host {
             camera_to(tx as f32, ty as f32);
         }
     }
-    fn find(&mut self, id: c_ulong) {
+    fn find(&mut self, id: u32) {
         // the camera to the unit's tile
         let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
@@ -312,7 +309,7 @@ impl CheatHost for Host {
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }
-    fn action(&mut self, action: CheatAction, player: c_ulong) {
+    fn action(&mut self, action: CheatAction, player: u32) {
         self::action(action, player);
     }
 }
@@ -326,7 +323,7 @@ pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
 ///
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: c_long, player: c_long, parameter: c_long) {
+pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: i32, player: i32, parameter: i32) {
     // SAFETY: the function's contract
     unsafe { (*cheats).apply(&mut Host, code, player, parameter) };
 }
@@ -338,8 +335,8 @@ pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: c_long, 
 pub unsafe fn ee_gamecpp_cheats_parse(
     cheats: *const EeAppCheats,
     text: *const c_char,
-    code: *mut c_long,
-    parameter: *mut c_long,
+    code: *mut i32,
+    parameter: *mut i32,
 ) {
     // SAFETY: the function's contract
     unsafe {
@@ -356,12 +353,12 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
     unsafe { *(*std::ptr::addr_of!(super::globals::gCheatCodes) as *const *const EeAppCheats) }
 }
 
-unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut c_long, parameter: *mut c_long) {
+unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut i32, parameter: *mut i32) {
     // SAFETY: the sweep's text and outputs
     unsafe { ee_gamecpp_cheats_parse(game_cheats(), line, code, parameter) };
 }
 
-unsafe extern "C" fn sweep_apply(_: *mut c_void, code: c_long, player: c_long, parameter: c_long) {
+unsafe extern "C" fn sweep_apply(_: *mut c_void, code: i32, player: i32, parameter: i32) {
     // SAFETY: the game's cheats
     unsafe { ee_gamecpp_cheats_apply(game_cheats(), code, player, parameter) };
 }

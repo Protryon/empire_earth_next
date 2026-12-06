@@ -83,6 +83,16 @@ STAGE = ROOT / 'build' / 'fixture_game' / 'stage'
 EXE = 'EE-AOC.exe' if WINDOWS else 'ee-aoc'
 
 
+def default_exe():
+    if WINDOWS:
+        return ROOT / 'build' / 'clang-test' / 'exe' / 'EE-AOC.exe'
+    for d in ('rust-test', 'rust'):
+        p = ROOT / 'build' / d / 'release' / EXE
+        if p.exists():
+            return p
+    return ROOT / 'build' / 'rust-test' / 'release' / EXE
+
+
 def use_slot(a):
     """a.slot (--slot, else EE_HARNESS_SLOT) -> this run's stage (STAGE) and default evidence directory (a.out)."""
     global STAGE
@@ -227,19 +237,58 @@ def trigger(g, form, control, then_form, what):
 
 
 def input_check(g):
-    """F3 (the game form's pause hot key) twice, posted to the game window as WM_KEYDOWN/UP: paused, then running
-    again, read from the fixture's telemetry -> evidence; raises on failure (session_exercise.input_check's test).
-    Each press is held until the telemetry shows the pause change (up to 5 s; the release then, and up to 15 s more
-    for the change): a fixed 0.3 s hold could end before a loaded UI thread read the key."""
-    if not WINDOWS:
-        raise RuntimeError('--input-check posts window messages: Windows only')
+    """F3 (the game form's pause hot key) twice, posted to the game window as WM_KEYDOWN/UP (Windows) or via XTest
+    (Linux/Xvfb): paused, then running again, read from the fixture's telemetry -> evidence; raises on failure
+    (session_exercise.input_check's test). Each press is held until the telemetry shows the pause change (up to 5 s;
+    the release then, and up to 15 s more for the change): a fixed 0.3 s hold could end before a loaded UI thread read
+    the key."""
     import ctypes
-    from session_exercise import game_window
-    hwnd = game_window(g.proc.pid)
-    if not hwnd:
-        raise RuntimeError('input check: no visible game window')
-    post = ctypes.windll.user32.PostMessageW
-    VK_F3, SCAN_F3 = 0x72, 0x3d
+    if WINDOWS:
+        from session_exercise import game_window
+        hwnd = game_window(g.proc.pid)
+        if not hwnd:
+            raise RuntimeError('input check: no visible game window')
+        post = ctypes.windll.user32.PostMessageW
+        VK_F3, SCAN_F3 = 0x72, 0x3d
+
+        def key_down():
+            post(hwnd, 0x100, VK_F3, 1 | (SCAN_F3 << 16))   # WM_KEYDOWN
+
+        def key_up():
+            post(hwnd, 0x101, VK_F3, 1 | (SCAN_F3 << 16) | 0xC0000000)   # WM_KEYUP
+
+        def cleanup():
+            pass
+    elif sys.platform.startswith('linux'):
+        x11 = ctypes.CDLL('libX11.so.6')
+        xtst = ctypes.CDLL('libXtst.so.6')
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XKeysymToKeycode.restype = ctypes.c_uint
+        x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XFlush.argtypes = [ctypes.c_void_p]
+        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+        dpy = x11.XOpenDisplay(None)
+        if not dpy:
+            raise RuntimeError('input check: XOpenDisplay failed (is DISPLAY set / xvfb-run active?)')
+        keycode = x11.XKeysymToKeycode(dpy, 0xFFC0)   # XK_F3
+        if not keycode:
+            x11.XCloseDisplay(dpy)
+            raise RuntimeError('input check: XKeysymToKeycode(XK_F3) returned 0')
+
+        def key_down():
+            xtst.XTestFakeKeyEvent(dpy, keycode, 1, 0)
+            x11.XFlush(dpy)
+
+        def key_up():
+            xtst.XTestFakeKeyEvent(dpy, keycode, 0, 0)
+            x11.XFlush(dpy)
+
+        def cleanup():
+            x11.XCloseDisplay(dpy)
+    else:
+        raise RuntimeError('--input-check posts window messages: Windows and Linux/X11 only')
 
     def paused():
         return g.state()['telemetry'].get('paused')
@@ -253,20 +302,25 @@ def input_check(g):
                 return now
             time.sleep(0.1)
         return before
-    end = time.monotonic() + 30
-    while paused() and time.monotonic() < end:
-        fixture_driver.dismiss(g, g.state())
-        time.sleep(1)
-    states, held = [paused()], []
-    for _ in range(2):
-        start = time.monotonic()
-        post(hwnd, 0x100, VK_F3, 1 | (SCAN_F3 << 16))   # WM_KEYDOWN
-        now = until_change(states[-1], 5)
-        held.append(round(time.monotonic() - start, 2))
-        post(hwnd, 0x101, VK_F3, 1 | (SCAN_F3 << 16) | 0xC0000000)   # WM_KEYUP
-        if now == states[-1]:
-            now = until_change(states[-1], 15)
-        states.append(now)
+    try:
+        end = time.monotonic() + 30
+        while paused() and time.monotonic() < end:
+            fixture_driver.dismiss(g, g.state())
+            time.sleep(1)
+        states, held = [paused()], []
+        for i in range(2):
+            if i > 0 and not WINDOWS:
+                time.sleep(0.5)
+            start = time.monotonic()
+            key_down()
+            now = until_change(states[-1], 5)
+            held.append(round(time.monotonic() - start, 2))
+            key_up()
+            if now == states[-1]:
+                now = until_change(states[-1], 15)
+            states.append(now)
+    finally:
+        cleanup()
     ok = states == [0, 1, 0]
     g.note(f'INPUT CHECK F3 paused {states[0]} -> {states[1]} -> {states[2]}: {"ok" if ok else "FAILED"} '
            f'(held {held[0]} s, {held[1]} s)')
@@ -818,7 +872,7 @@ def run(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n', 2)[2])
-    ap.add_argument('--exe', type=pathlib.Path, default=ROOT / 'build' / 'clang-test' / 'exe' / 'EE-AOC.exe',
+    ap.add_argument('--exe', type=pathlib.Path, default=default_exe(),
                     help='the game (default: the test-profile build)')
     ap.add_argument('--data', help='the unified open data tree to stage (default: build/open_data/tree)')
     ap.add_argument('--tree', choices=['open'], help='(kept for old command lines: open is the only tree)')

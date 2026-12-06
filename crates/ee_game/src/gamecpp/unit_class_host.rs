@@ -4,7 +4,7 @@
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
@@ -23,7 +23,7 @@ use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
 
 /// `kFileAccessRead` (lle/FSFile.h).
-const FILE_ACCESS_READ: c_ulong = 1;
+const FILE_ACCESS_READ: u32 = 1;
 
 #[repr(C)]
 struct ImpCtx {
@@ -59,7 +59,7 @@ unsafe fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
     &mut *(cls as *mut UnitClass)
 }
 
-unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: c_long, delta: c_long) {
+unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
         let cls = (*upg).links.mUnitClass as usize;
@@ -96,21 +96,23 @@ unsafe extern "C" fn improvement_host(
     let c = &*(ctx as *const ImpCtx);
     match op {
         EE_UNITS_IMPROVEMENT_CHANGE_LEVEL => {
-            change_level(c.upgrade, index as c_long, (*io).i as c_long);
+            change_level(c.upgrade, index as i32, (*io).i as i32);
             0
         }
         EE_UNITS_IMPROVEMENT_NAME_LOAD => {
             #[cfg(not(test))]
+            #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_load_file((*c.upgrade).name.rec.cast(), c.file)
+                sys::ee_uwstring_load_file((*c.upgrade).name.rec.cast(), c.file) as i32
             }
             #[cfg(test)]
             0
         }
         EE_UNITS_IMPROVEMENT_NAME_SAVE => {
             #[cfg(not(test))]
+            #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_save_file((*c.upgrade).name.rec.cast(), c.file)
+                sys::ee_uwstring_save_file((*c.upgrade).name.rec.cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -129,7 +131,7 @@ unsafe extern "C" fn improvement_host(
 pub(crate) unsafe fn upgrade_media(
     upg: *mut UnitClassUpgrade,
     op: i32,
-    arg: c_long,
+    arg: i32,
     player: *mut c_void,
     value: *mut c_void,
 ) -> u64 {
@@ -188,7 +190,7 @@ pub unsafe extern "C" fn uc_host(
         }
         EE_UNITS_UC_RESEARCH_SET => {
             let rec = &*(unit as *const ee_data::tables::DbUnitClass);
-            uc_mut(cls).set_research(b as usize, rec.mAttributes[b as usize] as c_long);
+            uc_mut(cls).set_research(b as usize, rec.mAttributes[b as usize] as i32);
             0
         }
         EE_UNITS_UC_LOS_WARNING => 0,
@@ -208,7 +210,7 @@ pub unsafe extern "C" fn uc_host(
             let rec = &*(unit as *const ee_data::tables::DbUnitClass);
             crate::tech_tree::objects::ee_gamecpp_tech_obj_get(
                 addr_of!(gobj::gTechTree) as *mut c_void,
-                rec.mTechnology as c_long,
+                rec.mTechnology as i32,
             ) as usize as i64
         }
         EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => uc_ref(cls).research_technologies().len() as i64,
@@ -243,7 +245,7 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_VERIFY => {
             #[cfg(not(test))]
             if b == 0 {
-                sys::ee_error_verify(c"EEUnitClass.cpp".as_ptr(), c as c_ulong, c"verify".as_ptr());
+                sys::ee_error_verify(c"EEUnitClass.cpp".as_ptr(), c as u32, c"verify".as_ptr());
             }
             0
         }
@@ -253,13 +255,13 @@ pub unsafe extern "C" fn uc_host(
             let rec_size = ee_data::tables::ee_data_object_record_size();
             let mut buf = vec![0u8; rec_size];
             let mut count: u32 = 0;
-            let mut read: c_ulong = 0;
+            let mut read: u32 = 0;
             ee_fs_file_open(file, FILE_ACCESS_READ);
             let mut res = ee_fs_file_read(file, (&mut count as *mut u32).cast(), 4, &mut read);
             if res == 0 {
                 ee_data::tables::ee_data_objects_begin(count as usize);
                 for i in 0..count as usize {
-                    res = ee_fs_file_read(file, buf.as_mut_ptr().cast(), rec_size as c_ulong, &mut read);
+                    res = ee_fs_file_read(file, buf.as_mut_ptr().cast(), rec_size as u32, &mut read);
                     ee_data::tables::ee_data_objects_load(i, &buf);
                     if res != 0 {
                         break;
@@ -283,13 +285,13 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_NEW_CLASS => {
             #[cfg(not(test))]
             {
-                let pm = if b >= 0 { sys::ee_units_pm_model(b as core::ffi::c_long) } else { null_mut() };
+                let pm = if b >= 0 { sys::ee_units_pm_model(b as i32) } else { null_mut() };
                 let handle = crate::sim_world::with_world_mut(|w| w.unit_classes_mut().alloc_pending());
                 sys::ee_units_uc_class(
                     EE_UNITS_UC_DO_CONSTRUCT,
                     handle as usize as *mut c_void,
                     a as usize as *mut c_void,
-                    i64::from(c_long::from(b >= 0)),
+                    i64::from(i32::from(b >= 0)),
                     pm,
                 );
                 handle as i64
@@ -358,7 +360,7 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_EFFECT_COVERS => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_screens_ae_covers(a as usize, c as c_ulong as u64, b as usize, f[0], f[1]))
+                i64::from(sys::ee_screens_ae_covers(a as usize, c as u32 as u64, b as usize, f[0], f[1]))
             }
             #[cfg(test)]
             0
@@ -376,7 +378,7 @@ pub unsafe extern "C" fn uc_host(
         EE_UNITS_UC_SIMPLE_CREATE => {
             #[cfg(not(test))]
             {
-                super::unit_objs::unit_create(cls, b as c_long, c as c_long, a as usize as *mut c_void) as i64
+                super::unit_objs::unit_create(cls, b as i32, c as i32, a as usize as *mut c_void) as i64
             }
             #[cfg(test)]
             0
@@ -395,7 +397,7 @@ pub unsafe extern "C" fn uc_host(
                 + layout().complex_location as usize
                 + core::mem::size_of::<GeTransformation>()
                 + core::mem::size_of::<usize>()
-                + 4) as *const c_ulong);
+                + 4) as *const u32);
             let launch_in = &mut *(b as usize as *mut ee_sim::combat::launch::EeCombatLaunchIn);
             let mut local = [0.0f32; 3];
             crate::gamecpp::unit_gfx::ee_units_gemod_tag_point((*tp).mModel.cast(), (*tp).mIndex, frame, &mut local);
@@ -473,7 +475,7 @@ pub unsafe extern "C" fn uc_host(
                 let rules = ee_data::ffi::game_rules();
                 let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                 let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
-                let geff = sys::ee_gfx_geffect_get(eff_id as c_ulong);
+                let geff = sys::ee_gfx_geffect_get(eff_id as u32);
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
                 crate::gamecpp::fx_world::ee_gamecpp_fw_placed(
                     crate::gamecpp::fx_world::current(),
@@ -509,7 +511,7 @@ pub unsafe extern "C" fn uc_host(
 
 /// `ee_units_upgrade_call` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64 {
+pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut c_void) -> u64 {
     use ee_sim::units::improvement::*;
     use ee_sim::units::upgrade_media::*;
     let upg = upgrade as *mut UnitClassUpgrade;
@@ -594,7 +596,7 @@ pub unsafe extern "C" fn upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long
             0
         }
         7 => {
-            change_level(upg, arg, value as usize as isize as c_long);
+            change_level(upg, arg, value as usize as isize as i32);
             0
         }
         8 => upgrade_media(

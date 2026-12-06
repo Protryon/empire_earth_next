@@ -11,7 +11,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
-use std::os::raw::{c_char, c_long, c_ulong, c_void};
+use std::os::raw::{c_char, c_void};
 
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
@@ -28,12 +28,12 @@ thread_local! {
     static POSITION: Cell<[f32; 3]> = const { Cell::new([0.0; 3]) };
     /// the picked tile (an `EETile*`, not read) and the picked x and y
     static TILE: Cell<usize> = const { Cell::new(0) };
-    static XY: Cell<[c_long; 2]> = const { Cell::new([0; 2]) };
+    static XY: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
     /// `EEGetWallPiecePart`'s flag
     static PIECE: Cell<bool> = const { Cell::new(false) };
     /// the load's and save's file (an `FSFile*`) and the value read
     static FILE: Cell<u64> = const { Cell::new(0) };
-    static VALUE: Cell<c_ulong> = const { Cell::new(0) };
+    static VALUE: Cell<u32> = const { Cell::new(0) };
     /// the gate part's turned copy of the ghost's transformation (units round 15: was `sGhostTransform`)
     static TRANSFORM: Cell<GeTransformation> = Cell::new(GeTransformation::default());
     /// the gate preview's tiles (units round 16: was `sGhostPoints`)
@@ -43,13 +43,13 @@ thread_local! {
 }
 
 /// The ghost's player's `mPlayerID` (`%ld`).
-fn player_id(ghost: u64) -> c_long {
+fn player_id(ghost: u64) -> i32 {
     // the record is the ghost's first base, at offset 0 (units round 19: no vtable)
     let fields = ghost as usize as *const EeUnitsGhostFields;
     // SAFETY: the live ghost's record and its live player, on the simulation thread
     unsafe {
         let t = WorldRead::begin();
-        PlayerView::of(&t, (*fields).mPlayer as usize as u64).map_or(0, |p| p.id() as c_long)
+        PlayerView::of(&t, (*fields).mPlayer as usize as u64).map_or(0, |p| p.id() as i32)
     }
 }
 
@@ -92,14 +92,14 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         // `UMCeil(b)` (round to nearest, then up when below), as a float
         EE_UNITS_GHOST_UM_CEIL => {
             let v = fl(b);
-            let mut r = ee_base::math::um::lrintf(v) as c_long;
+            let mut r = ee_base::math::um::lrintf(v) as i32;
             if (r as f32) < v {
                 r += 1;
             }
             i64::from((r as f32).to_bits())
         }
         // `EEIsLandTerrain(b)`: not deep or shallow water, cliff or space
-        EE_UNITS_GHOST_IS_LAND_TERRAIN => i64::from(!matches!(b as c_long, 1 | 10 | 9 | 12)),
+        EE_UNITS_GHOST_IS_LAND_TERRAIN => i64::from(!matches!(b as i32, 1 | 10 | 9 | 12)),
         EE_UNITS_GHOST_POSITION_FROM_TRANSFORM => {
             let m = &t().m;
             FILL.set([m[0][3], m[1][3], m[2][3]]);
@@ -129,7 +129,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             t().m[row][3] = fl(b);
             0
         }
-        EE_UNITS_GHOST_NUM_GHOSTS => crate::app::ghosts::ee_app_ghost_count() as c_ulong as i64,
+        EE_UNITS_GHOST_NUM_GHOSTS => crate::app::ghosts::ee_app_ghost_count() as u32 as i64,
         EE_UNITS_GHOST_ADD => {
             crate::app::ghosts::ee_app_ghost_push(ghost as usize as *mut c_void);
             0
@@ -140,7 +140,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
                 crate::units::player_rest::game::ee_units_player_rest(
                     a as usize as *mut c_void,
                     crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK,
-                    b as c_long as i64 as u64,
+                    b as i32 as i64 as u64,
                     0,
                     0,
                 )
@@ -169,7 +169,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             // SAFETY: the flag's cell (units round 15, fork D: the Rust body without the C++ case)
             let part = unsafe {
                 crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(
-                    b as c_long as i32,
+                    b as i32 as i32,
                     PIECE.with(|c| c.as_ptr()),
                 )
             };
@@ -198,7 +198,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_ORIENT_WALL => {
             // `EEOrientWallGhost`: the piece's facing on the ghost's transformation, then its animation
             // SAFETY: the live ghost's member
-            let set = crate::units::uu_ffi::orient_wall_piece(unsafe { &mut *transform(ghost) }, b as c_long as i32);
+            let set = crate::units::uu_ffi::orient_wall_piece(unsafe { &mut *transform(ghost) }, b as i32 as i32);
             more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, set as i64)
         }
         EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR => {
@@ -207,12 +207,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         }
         EE_UNITS_GHOST_GATE_TILES => {
             POINTS.with_borrow_mut(|p| {
-                crate::units::ucn_noted::wall_gate_tiles_into(
-                    b as c_long as i32,
-                    c as c_long as i32,
-                    a as c_long as i32,
-                    p,
-                )
+                crate::units::ucn_noted::wall_gate_tiles_into(b as i32 as i32, c as i32 as i32, a as i32 as i32, p)
             });
             0
         }
@@ -234,7 +229,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             // SAFETY: `a` is a live `ESChecksum` (its set pointer first, no vtable: EEComplexUnit.cpp asserts it)
             let set = unsafe { *(a as usize as *const *mut EeErrorChecksum) };
             #[allow(clippy::unnecessary_cast)] // the original's `(long)` into an `unsigned long`, kept in 32 bits
-            let value = b as c_long as c_ulong as u32;
+            let value = b as i32 as u32 as u32;
             // SAFETY: the live set
             TEXT.with_borrow(|t| unsafe { (*set).add(t, value) });
             0

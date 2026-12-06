@@ -9,7 +9,7 @@
 //! across a call into C++: each walk copies its list first.
 
 use std::collections::BTreeSet;
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::{Mutex, RwLock};
 
 use ee_data::media::EeDataMediaUse;
@@ -30,13 +30,13 @@ pub struct EeGfxGeffectHost {
 
 static EFFECTS: RwLock<Vec<usize>> = RwLock::new(Vec::new());
 static BY_KIND: RwLock<Vec<Vec<usize>>> = RwLock::new(Vec::new());
-static IDS: Mutex<BTreeSet<c_ulong>> = Mutex::new(BTreeSet::new());
+static IDS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
 // ---- the tables (no C++ object)
 
 /// The kinds' lists, filed in media table order: each graphic of a kind below 0x48 (`kinds[i]`: None for an empty
 /// slot of the media table).
-pub fn file_by_kind(media: &[(usize, Option<c_ulong>)]) -> Vec<Vec<usize>> {
+pub fn file_by_kind(media: &[(usize, Option<u32>)]) -> Vec<Vec<usize>> {
     let mut by_kind = vec![Vec::new(); EE_GFX_GEFFECT_KINDS];
     for &(m, kind) in media {
         if let Some(k) = kind.filter(|&k| (k as usize) < EE_GFX_GEFFECT_KINDS) {
@@ -46,7 +46,7 @@ pub fn file_by_kind(media: &[(usize, Option<c_ulong>)]) -> Vec<Vec<usize>> {
     by_kind
 }
 
-fn kind_list(kind: c_long) -> Vec<usize> {
+fn kind_list(kind: i32) -> Vec<usize> {
     let by_kind = BY_KIND.read().unwrap();
     usize::try_from(kind).ok().and_then(|k| by_kind.get(k)).cloned().unwrap_or_default()
 }
@@ -74,15 +74,15 @@ impl Effect {
         let l = layout();
         [self.word(l.geffect_linked, 0), self.word(l.geffect_linked, 1), self.word(l.geffect_linked, 2)]
     }
-    fn count_load(self, delta: c_long) {
-        let at = (self.0 + layout().geffect_num_loads as usize) as *mut c_long;
+    fn count_load(self, delta: i32) {
+        let at = (self.0 + layout().geffect_num_loads as usize) as *mut i32;
         // SAFETY: the effect's `mNumLoads`
         unsafe { std::ptr::write_unaligned(at, std::ptr::read_unaligned(at).wrapping_add(delta)) }
     }
 }
 
 /// A graphic object's `mMediaCount` (its `EeDataMediaUse` base).
-pub fn media_count(object: usize) -> c_ulong {
+pub fn media_count(object: usize) -> u32 {
     // SAFETY: a live graphic object's use count base
     unsafe { (&*((object + layout().gobj_media_use as usize) as *const EeDataMediaUse)).count() }
 }
@@ -149,19 +149,19 @@ pub unsafe fn ee_gfx_geffect_table_set(effects: *const *mut c_void, count: usize
 }
 
 /// `EEGraphicEffect::Get(index)`: NULL past the end.
-pub fn ee_gfx_geffect_get(index: c_ulong) -> *mut c_void {
+pub fn ee_gfx_geffect_get(index: u32) -> *mut c_void {
     EFFECTS.read().unwrap().get(index as usize).copied().unwrap_or(0) as *mut c_void
 }
 
 /// `EEGraphicEffect::GetCount()`.
-pub fn ee_gfx_geffect_count() -> c_ulong {
-    EFFECTS.read().unwrap().len() as c_ulong
+pub fn ee_gfx_geffect_count() -> u32 {
+    EFFECTS.read().unwrap().len() as u32
 }
 
 /// The effect's table index (the captures' `std::find`): the count when it is not in the table.
-pub fn ee_gfx_geffect_index_of(effect: *const c_void) -> c_ulong {
+pub fn ee_gfx_geffect_index_of(effect: *const c_void) -> u32 {
     let effects = EFFECTS.read().unwrap();
-    effects.iter().position(|&e| e == effect as usize).unwrap_or(effects.len()) as c_ulong
+    effects.iter().position(|&e| e == effect as usize).unwrap_or(effects.len()) as u32
 }
 
 /// `SortMediaByKind`: every graphic object of the media table (`count` `EEGraphicObject*`s, NULL for none) filed
@@ -175,7 +175,7 @@ pub unsafe fn ee_gfx_geffect_sort_media(media: *const *mut c_void, count: usize)
     }
     let l = layout();
     // SAFETY: the caller's contract
-    let entries: Vec<(usize, Option<c_ulong>)> = unsafe { std::slice::from_raw_parts(media, count) }
+    let entries: Vec<(usize, Option<u32>)> = unsafe { std::slice::from_raw_parts(media, count) }
         .iter()
         .map(|&m| {
             let m = m as usize;
@@ -197,12 +197,12 @@ pub unsafe fn ee_gfx_geffect_sort_media(media: *const *mut c_void, count: usize)
 }
 
 /// The number of graphics filed under `kind` (`sMediaByKind[kind].size()`; 0 for a kind out of range).
-pub fn ee_gfx_geffect_kind_count(kind: c_long) -> c_ulong {
-    kind_list(kind).len() as c_ulong
+pub fn ee_gfx_geffect_kind_count(kind: i32) -> u32 {
+    kind_list(kind).len() as u32
 }
 
 /// The graphic `index` of `kind` (`GetMedia`'s random pick; NULL out of range).
-pub fn ee_gfx_geffect_kind_at(kind: c_long, index: c_long) -> *mut c_void {
+pub fn ee_gfx_geffect_kind_at(kind: i32, index: i32) -> *mut c_void {
     let list = kind_list(kind);
     usize::try_from(index).ok().and_then(|i| list.get(i)).copied().unwrap_or(0) as *mut c_void
 }
@@ -230,7 +230,7 @@ pub unsafe fn ee_gfx_geffect_unload(effect: *mut c_void, host: *const EeGfxGeffe
 ///
 /// # Safety
 /// `out` has room for `room` ids (or `room` is 0).
-pub unsafe fn ee_gfx_geffect_ids(out: *mut c_ulong, room: usize) -> usize {
+pub unsafe fn ee_gfx_geffect_ids(out: *mut u32, room: usize) -> usize {
     let ids = IDS.lock().unwrap();
     for (i, &id) in ids.iter().take(room).enumerate() {
         // SAFETY: the caller's room

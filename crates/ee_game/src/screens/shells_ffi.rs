@@ -22,12 +22,12 @@ impl ShellHost for CppHost {
             // the tech lists' epoch of an id and gTechTree.Get(a)->mData->mID (the trees are Rust's)
             #[allow(clippy::unnecessary_cast)]
             crate::screens::shells_tech::EE_SCREENS_SH_TECH_EPOCH => {
-                i64::from(ee_sim::tech::tech_ids::epoch_of(a as core::ffi::c_long as i32))
+                i64::from(ee_sim::tech::tech_ids::epoch_of(a as i32 as i32))
             }
             crate::screens::shells_tech::EE_SCREENS_SH_TECH_DATA_ID => {
                 use crate::tech_tree::objects::{get, global_tree, node_data};
                 // SAFETY: the database tree's live node and its data
-                unsafe { (*node_data(get(global_tree(), a as core::ffi::c_long))).mID as i64 }
+                unsafe { (*node_data(get(global_tree(), a as i32))).mID as i64 }
             }
             // SAFETY: the shell's form
             EE_SCREENS_SH_MAP_KIND => {
@@ -97,8 +97,7 @@ fn form_control(ctl: Cpp, id: i64) -> Cpp {
     if form.is_null() {
         return core::ptr::null_mut();
     }
-    ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as core::ffi::c_ulong as isize, 0)
-        as Cpp
+    ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp
 }
 
 /// A string list shell's member `op` (`a` its argument) on its Rust list (0 for a control that is no list).
@@ -125,7 +124,7 @@ fn list_member(ctl: Cpp, op: u32, a: isize) -> i64 {
         t::EE_SCREENS_SH_LIST_LINE_COUNT => op_(O::ListLineCount, 0, 0, 0),
         t::EE_SCREENS_SH_LIST_START_LINE => call(L::SetScrollValue, a),
         // ChangeSelectionIndex(a, no event, scrolled to)
-        _ => op_(O::ListChangeSelection, a as core::ffi::c_ulong as isize, 0, 1),
+        _ => op_(O::ListChangeSelection, a as u32 as isize, 0, 1),
     }
 }
 

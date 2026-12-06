@@ -110,7 +110,7 @@ fn op_calls_on_the_rust_object() {
         assert!(n_op_killed(cpp));
         // no Rust object: the defaults, nothing called
         let none = 0x3000usize as *mut c_void;
-        assert_eq!(n_op_status(none), WS_NONE as c_long);
+        assert_eq!(n_op_status(none), WS_NONE as i32);
         assert!(!n_op_killed(none));
         assert_eq!(n_op_completion(none), null_mut());
         n_op_kill(none);

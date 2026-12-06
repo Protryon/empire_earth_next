@@ -18,7 +18,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::ffi::{c_long, c_void, CString};
+use std::ffi::{c_void, CString};
 use std::sync::{Arc, Mutex};
 
 use ee_won_gui::guistring;
@@ -300,7 +300,7 @@ impl EeWonPersist {
         self.op_units(EeWonPersistOp::ResText, r as isize)
     }
     fn now(&self) -> i64 {
-        self.op(EeWonPersistOp::Now, 0, 0, 0) as c_long as i64
+        self.op(EeWonPersistOp::Now, 0, 0, 0) as i32 as i64
     }
     fn friend_release(&self, shell: isize) {
         if shell != 0 {
@@ -860,7 +860,7 @@ impl EeWonPersist {
                 self.prefs.change_number(EeWonPrefsNumber::LanBroadcastPort, a as u16);
                 0
             }
-            C::NetworkAdapter => self.prefs.network_adapter() as c_long as isize,
+            C::NetworkAdapter => self.prefs.network_adapter() as i32 as isize,
             C::SaveNetworkAdapter => {
                 self.prefs.save_network_adapter(i64::from(ipobj::local_host()));
                 0
@@ -898,7 +898,7 @@ impl EeWonPersist {
             C::CurrentUser => self.current_user() as isize,
             C::UserCount => self.users.len() as isize,
             C::UserNameAt => return self.give(self.users.units_at(a as usize).to_vec(), out),
-            C::UserLastUseAt => self.users.at(a as usize).last_use as c_long as isize,
+            C::UserLastUseAt => self.users.at(a as usize).last_use as i32 as isize,
             C::FindUser => match self.users.find(&Key::Units(t1)) {
                 Some(i) => self.users.at_mut(i) as *mut EeWonPersistUser as isize,
                 None => 0,
@@ -1307,8 +1307,8 @@ pub fn made_persist(p: *const c_void) -> Option<PersistRef> {
 }
 
 /// `time(NULL)` as a `long` (the C++ `long`: 32 bits on Windows).
-fn time_now() -> c_long {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as c_long)
+fn time_now() -> i32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i32)
 }
 
 /// Whether the game gave its function (the drivers' hosts answer these ops themselves).
@@ -1402,8 +1402,8 @@ pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isiz
     let p = lobby();
     match op {
         O::NameIgnored => isize::from(text_call(p.as_ref(), C::IsIgnored, a, 0, 0) != 0),
-        O::CdKeyBlocked => isize::from(num_call(p.as_ref(), C::IsCDKeyBlocked, a as std::ffi::c_ulong as i64, 0) != 0),
-        _ => num_call(p.as_ref(), C::FindFriend, a as std::ffi::c_ulong as i64, 0),
+        O::CdKeyBlocked => isize::from(num_call(p.as_ref(), C::IsCDKeyBlocked, a as u32 as i64, 0) != 0),
+        _ => num_call(p.as_ref(), C::FindFriend, a as u32 as i64, 0),
     }
 }
 
@@ -1623,8 +1623,8 @@ pub(crate) fn route_op(
                 F::FilterDirtyWords,
             ][a as usize - 1],
         ),
-        O::FindFriend => lobby_call(C::FindFriend, a as std::ffi::c_ulong as i64, 0),
-        O::RemoveFriend => lobby_call(C::RemoveFriend, a as std::ffi::c_ulong as i64, 0),
+        O::FindFriend => lobby_call(C::FindFriend, a as u32 as i64, 0),
+        O::RemoveFriend => lobby_call(C::RemoveFriend, a as u32 as i64, 0),
         O::FriendCount => lobby_call(C::FriendCount, 0, 0),
         O::FriendAt => lobby_call(C::FriendAt, a as i64, 0),
         // `LobbyGetReconnectId(S(a)->GetAddress())`, `LobbySetReconnectId(S(a)->GetAddress(), (unsigned long)b)`
@@ -1635,7 +1635,7 @@ pub(crate) fn route_op(
             if op == O::ReconnectId {
                 lobby_call(C::ReconnectId, at, 0)
             } else {
-                lobby_call(C::SetReconnectId, at, i64::from(b as std::ffi::c_ulong as i32));
+                lobby_call(C::SetReconnectId, at, i64::from(b as u32 as i32));
                 0
             }
         }

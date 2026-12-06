@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use std::ffi::c_void;
-use std::os::raw::{c_char, c_long};
+use std::os::raw::c_char;
 
 use ee_sim::app::capture;
 use ee_sim::world::{PlayerView, WorldRead, WorldView};
@@ -24,9 +24,9 @@ use crate::app::map_capture::{tag, Fnv, Payload};
 pub struct EeAppCheatSweepHost {
     pub ctx: *mut c_void,
     /// `gCheatCodes->ParseCheatCode(line)` -> the code and the parameter
-    pub parse: unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_long, *mut c_long),
+    pub parse: unsafe extern "C" fn(*mut c_void, *const c_char, *mut i32, *mut i32),
     /// `gCheatCodes->ApplyCheatCode(code, player, parameter)`
-    pub apply: unsafe extern "C" fn(*mut c_void, c_long, c_long, c_long),
+    pub apply: unsafe extern "C" fn(*mut c_void, i32, i32, i32),
     /// `gWorld.mCheatsEnabled = on`; the value before
     pub set_enabled: unsafe extern "C" fn(*mut c_void, bool) -> bool,
     /// upgrade `index` of player `player` (an `EEPlayer*`): its 16 improvement levels into `out` -> 1; 0 no upgrade
@@ -40,10 +40,10 @@ pub struct EeAppCheatSweepHost {
 struct Line {
     text: &'static str,
     apply: bool,
-    other: c_long,
+    other: i32,
 }
 
-const fn line(text: &'static str, apply: bool, other: c_long) -> Line {
+const fn line(text: &'static str, apply: bool, other: i32) -> Line {
     Line { text, apply, other }
 }
 
@@ -98,7 +98,7 @@ const RESOURCES: std::ops::RangeInclusive<usize> = 2..=6;
 
 /// A player's part of CHEF.
 fn player_state(h: &EeAppCheatSweepHost, r: &mut Payload, p: &PlayerView<'_>) {
-    let caps: [c_long; 7] = world_field!(p.saved(), mResourceCaps);
+    let caps: [i32; 7] = world_field!(p.saved(), mResourceCaps);
     for i in RESOURCES {
         r.i32(caps[i] as i32);
     }
@@ -110,13 +110,13 @@ fn player_state(h: &EeAppCheatSweepHost, r: &mut Payload, p: &PlayerView<'_>) {
     for u in p.units() {
         count += 1;
         units.i32(u.id() as i32);
-        let hit_points: c_long = world_field!(u.fields(), mHitPoints);
+        let hit_points: i32 = world_field!(u.fields(), mHitPoints);
         units.bytes(&hit_points.to_le_bytes());
-        let amount: c_long = world_field!(u.fields(), mResourceAmount);
+        let amount: i32 = world_field!(u.fields(), mResourceAmount);
         units.i32(amount as i32);
         if let Some(x) = u.complex_unit() {
-            let flight: c_long = world_field!(x.complex(), mFlightTime);
-            let power: c_long = world_field!(x.complex(), mPower);
+            let flight: i32 = world_field!(x.complex(), mFlightTime);
+            let power: i32 = world_field!(x.complex(), mPower);
             let commandable: bool = world_field!(x.complex(), mIsCommandable);
             units.bytes(&flight.to_le_bytes());
             units.bytes(&power.to_le_bytes());
@@ -163,10 +163,10 @@ fn effect(h: &EeAppCheatSweepHost, text: &str) {
 }
 
 /// The local player's id (`gWorld.GetCurrentPlayer()->mPlayerID`).
-fn local_player() -> c_long {
+fn local_player() -> i32 {
     // SAFETY: as effect
     let t = unsafe { WorldRead::begin() };
-    WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.id() as c_long)
+    WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.id() as i32)
 }
 
 /// The sweep (the caller checks there are cheat codes).
@@ -184,7 +184,7 @@ pub unsafe fn ee_app_capture_cheat_sweep(host: *const EeAppCheatSweepHost) {
     let local = local_player();
     for l in &CHEAT_LINES {
         let text = std::ffi::CString::new(l.text).unwrap_or_default();
-        let (mut code, mut parameter): (c_long, c_long) = (0, 0);
+        let (mut code, mut parameter): (i32, i32) = (0, 0);
         unsafe { (h.parse)(h.ctx, text.as_ptr(), &mut code, &mut parameter) };
         let mut r = Payload::default();
         r.0.extend_from_slice(l.text.as_bytes());

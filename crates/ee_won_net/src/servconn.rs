@@ -13,7 +13,7 @@
 //! `set_connect_completion`). The behaviour is `golden_servconn.txt`, recorded over the C++ class.
 
 use std::cell::UnsafeCell;
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 
 use ee_base::plat_sys::thread::imp as plat;
 
@@ -32,7 +32,7 @@ pub trait ServerConnHost: Send + Sync {
     fn op_killed(&self, op: WonObj) -> bool;
     fn op_kill(&self, op: WonObj);
     fn op_set_completion(&self, op: WonObj, completion: WonObj);
-    fn op_run_async(&self, op: WonObj, timeout: c_long);
+    fn op_run_async(&self, op: WonObj, timeout: i32);
     fn op_run_block(&self, op: WonObj, timeout: u32);
     /// `completion->Complete(AsyncOpPtr(op))`
     fn complete(&self, completion: WonObj, op: WonObj);
@@ -170,7 +170,7 @@ impl EeWonServerConn {
         self.host.op_set_completion(op, completion);
     }
 
-    fn op_run_async(&self, op: WonObj, timeout: c_long) {
+    fn op_run_async(&self, op: WonObj, timeout: i32) {
         self.host.op_run_async(op, timeout);
     }
 
@@ -186,7 +186,7 @@ impl EeWonServerConn {
         if let Some(ms) = keep_alive_ms(self.st().keep_alive_period) {
             let timer = self.host.new_keep_alive(self.conn);
             self.assign(Slot::KeepAliveOp, timer);
-            self.op_run_async(timer, ms as c_long);
+            self.op_run_async(timer, ms as i32);
         }
     }
 
@@ -209,9 +209,7 @@ impl EeWonServerConn {
         held.leave();
         // (a Rust-made completion runs here: opobj.rs)
         // SAFETY: the local reference keeps the completion alive
-        if !completion.ptr.is_null()
-            && !unsafe { crate::opobj::run_rust_completion(completion.ptr.ptr(), op.ptr()) }
-        {
+        if !completion.ptr.is_null() && !unsafe { crate::opobj::run_rust_completion(completion.ptr.ptr(), op.ptr()) } {
             self.host.complete(completion.ptr, op);
         }
         if self.op_status(op) == WS_SUCCESS {
@@ -291,7 +289,7 @@ impl EeWonServerConn {
 
     /// `ConnectAsync(address, timeout)`: the socket closed, a new peer authentication run asynchronously; returns it
     /// (borrowed: the connection's reference).
-    pub fn connect_async(&self, address: *const c_void, timeout: c_long) -> *mut c_void {
+    pub fn connect_async(&self, address: *const c_void, timeout: i32) -> *mut c_void {
         let _held = Held::new(self.lock);
         self.host.close(self.conn);
         let op = self.new_peer_op(address);
@@ -414,7 +412,7 @@ pub unsafe fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
 pub unsafe fn ee_won_servconn_connect_async(
     c: *const EeWonServerConn,
     address: *const c_void,
-    timeout: c_long,
+    timeout: i32,
 ) -> *mut c_void {
     c!(c).connect_async(address, timeout)
 }

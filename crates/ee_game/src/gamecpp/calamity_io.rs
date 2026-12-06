@@ -6,7 +6,6 @@
 //! EEContagionManager.cpp's `EECore11OpC5` cases).
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use ee_sim::tech::calamity_record::*;
 use ee_sim::tech::calamity_update::EeCalamityParams;
@@ -22,8 +21,8 @@ use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save, ee_ge_r
 use super::P;
 
 /// `kErrorOK`, `kErrorFailed` (lle_enums.h).
-const ERROR_OK: c_long = 0;
-const ERROR_FAILED: c_long = 9;
+const ERROR_OK: i32 = 0;
+const ERROR_FAILED: i32 = 9;
 
 /// The I/O context of one calamity's Load or Save.
 struct CalamityIo {
@@ -34,19 +33,19 @@ struct CalamityIo {
 
 /// The calamity record's I/O (ee_sim calamity_record.rs `EE_CALAMITY_IO_*`): the numbers through the FSFile overload
 /// the original called, the members by part.
-unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) -> c_long {
+unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) -> i32 {
     let io = &*(ctx as *const CalamityIo);
     let (c, f, l) = (io.calamity, io.file, io.loading);
     let file = f.0 as *mut c_void;
     match op {
-        EE_CALAMITY_IO_READ_ULONG => f.read_ulong(value as *mut c_ulong) as c_long,
-        EE_CALAMITY_IO_READ_LONG => f.read_long(value as *mut c_long) as c_long,
-        EE_CALAMITY_IO_READ_FLOAT => f.read_f32(value as *mut f32) as c_long,
-        EE_CALAMITY_IO_READ_BOOL => f.read_bool(value as *mut bool) as c_long,
-        EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const c_ulong)) as c_long,
-        EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const c_long)) as c_long,
-        EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as c_long,
-        EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as c_long,
+        EE_CALAMITY_IO_READ_ULONG => f.read_ulong(value as *mut u32) as i32,
+        EE_CALAMITY_IO_READ_LONG => f.read_long(value as *mut i32) as i32,
+        EE_CALAMITY_IO_READ_FLOAT => f.read_f32(value as *mut f32) as i32,
+        EE_CALAMITY_IO_READ_BOOL => f.read_bool(value as *mut bool) as i32,
+        EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)) as i32,
+        EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const i32)) as i32,
+        EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as i32,
+        EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as i32,
         EE_CALAMITY_IO_RECTANGLE => {
             let r = &raw mut crate::gamecpp::records::cal_links(c).mRectangle;
             if l {
@@ -64,11 +63,11 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
         EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
         EE_CALAMITY_IO_TARGET_ID => {
-            *(value as *mut c_ulong) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mTargetUnit as P);
+            *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mTargetUnit as P);
             ERROR_OK
         }
         EE_CALAMITY_IO_CASTER_ID => {
-            *(value as *mut c_ulong) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mCasterUnit as P);
+            *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mCasterUnit as P);
             ERROR_OK
         }
         EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
@@ -77,12 +76,12 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
             // `Read`/`Write` of the handle's 32-bit value
             let handle = &mut crate::gamecpp::records::cal_links(c).mEffectHandle;
             if l {
-                let mut v = handle.mValue as c_ulong;
-                let r = f.read_ulong(&mut v) as c_long;
+                let mut v = handle.mValue as u32;
+                let r = f.read_ulong(&mut v) as i32;
                 handle.mValue = v as u32;
                 r
             } else {
-                f.write_ulong(handle.mValue as c_ulong) as c_long
+                f.write_ulong(handle.mValue as u32) as i32
             }
         }
         _ => ERROR_FAILED,
@@ -90,7 +89,7 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
 }
 
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
-unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> c_long {
+unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
         ee_ge_3d_point_load(p, file)
     } else {
@@ -99,9 +98,9 @@ unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, l
 }
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
-fn unit_id_or_none(unit: P) -> c_ulong {
+fn unit_id_or_none(unit: P) -> u32 {
     if unit == 0 {
-        c_ulong::MAX
+        u32::MAX
     } else {
         crate::gamecpp::records::rts(unit).mUnitID
     }
@@ -109,25 +108,25 @@ fn unit_id_or_none(unit: P) -> c_ulong {
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
 /// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
-fn effect_generations(c: P, f: Pf, loading: bool) -> c_long {
+fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
     use ee_sim::world::unit_arrays::RawArray;
     if loading {
-        let mut size: c_ulong = 0;
-        let mut result = f.read_ulong(&mut size) as c_long;
-        let mut element: c_long = 0;
+        let mut size: u32 = 0;
+        let mut result = f.read_ulong(&mut size) as i32;
+        let mut element: i32 = 0;
         for _ in 0..size {
-            result = f.read_long(&mut element) as c_long;
+            result = f.read_long(&mut element) as i32;
             super::records::cal_tail(c).mEffectGeneration.push(element);
         }
         return result;
     }
     let values = super::records::cal_tail(c).mEffectGeneration.as_slice().to_vec();
-    let mut result = f.write_ulong(values.len() as c_ulong) as c_long;
+    let mut result = f.write_ulong(values.len() as u32) as i32;
     for v in values {
         if result != ERROR_OK {
             break;
         }
-        result = f.write_long(v) as c_long;
+        result = f.write_long(v) as i32;
     }
     result
 }
@@ -137,7 +136,7 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> c_long {
 ///
 /// # Safety
 /// `calamity` and `file` are live.
-pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
+pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
     let c = calamity as P;
     let mut io = CalamityIo { calamity: c, file: Pf(file as P), loading };
     let ffi = EeCalamityIoFfi { ctx: &mut io as *mut CalamityIo as *mut c_void, call: Some(calamity_io_call) };
@@ -165,7 +164,7 @@ pub struct CalHost {
 
 /// A class's run (`which`: ee_sim calamity_class.rs `EE_CALAMITY_RUN_*`) over its host: the class, the calamity and
 /// the two sounds in a new [`CalHost`], the calamity's members read before and written after.
-pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> c_long {
+pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> i32 {
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     // SAFETY: the live calamity; the host lives through the run
@@ -173,14 +172,12 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
         let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
         let ffi = EeCalamityHostFfi { ctx: &mut host as *mut CalHost as *mut c_void, call: ee_gamecpp_calamity_call };
         let r = match which {
-            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => {
-                ee_calamity_start(params, &mut state, &ffi) as c_long
-            }
+            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, &ffi) as i32,
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
                 ee_calamity_stop(params, &mut state, &ffi);
                 0
             }
-            _ => ee_calamity_update(params, &mut state, elapsed, &ffi) as c_long,
+            _ => ee_calamity_update(params, &mut state, elapsed, &ffi) as i32,
         };
         ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
         r
@@ -209,11 +206,11 @@ fn float_bits(v: f32) -> i64 {
 /// `value` points at the number of the op's type.
 unsafe fn contagion_file(f: Pf, op: u64, value: *mut c_void) -> i64 {
     match op as u32 {
-        EE_CONTAGION_IO_READ_ULONG => f.read_ulong(value as *mut c_ulong),
-        EE_CONTAGION_IO_READ_LONG => f.read_long(value as *mut c_long),
+        EE_CONTAGION_IO_READ_ULONG => f.read_ulong(value as *mut u32),
+        EE_CONTAGION_IO_READ_LONG => f.read_long(value as *mut i32),
         EE_CONTAGION_IO_READ_FLOAT => f.read_f32(value as *mut f32),
-        EE_CONTAGION_IO_WRITE_ULONG => f.write_ulong(*(value as *const c_ulong)),
-        EE_CONTAGION_IO_WRITE_LONG => f.write_long(*(value as *const c_long)),
+        EE_CONTAGION_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)),
+        EE_CONTAGION_IO_WRITE_LONG => f.write_long(*(value as *const i32)),
         EE_CONTAGION_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)),
         _ => ERROR_FAILED as i64,
     }
@@ -279,9 +276,9 @@ pub(crate) mod world {
             EE_CONTAGION_WORLD_CAPTURE => {
                 // CONT (TEST ONLY)
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(
-                    a as i32 as c_long,
-                    b as i32 as c_long,
-                    c as i32 as c_long,
+                    a as i32 as i32,
+                    b as i32 as i32,
+                    c as i32 as i32,
                     x,
                     *(io as *const f32),
                 );

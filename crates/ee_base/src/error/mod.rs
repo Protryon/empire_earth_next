@@ -21,7 +21,7 @@ mod golden;
 #[cfg(test)]
 mod golden_checksum;
 
-use std::ffi::{c_char, c_ulong, CStr};
+use std::ffi::{c_char, CStr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -111,11 +111,11 @@ static VERIFY_HOOK: Mutex<Option<EeErrorVerifyHook>> = Mutex::new(None);
 
 /// A verify handler: the file, line and expression of [`ee_error_verify`].
 /// cbindgen:ignore
-pub type EeErrorVerifyHook = unsafe extern "C" fn(file: *const c_char, line: c_ulong, expression: *const c_char);
+pub type EeErrorVerifyHook = unsafe extern "C" fn(file: *const c_char, line: u32, expression: *const c_char);
 
 /// Sets (or with `None` clears) the verify handler of [`VERIFY_HOOK`] (test drivers only).
 pub fn ee_error_set_verify_hook(
-    hook: Option<unsafe extern "C" fn(file: *const c_char, line: c_ulong, expression: *const c_char)>,
+    hook: Option<unsafe extern "C" fn(file: *const c_char, line: u32, expression: *const c_char)>,
 ) {
     *VERIFY_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
@@ -159,7 +159,7 @@ pub unsafe fn ee_error_debug_out(
 
 /// `ESDebugOut`'s buffer for its formatted text (`UFormat`, lle/LowLevelEngineCore.h): `size` bytes (at least 1),
 /// freed by [`ee_error_debug_end`].
-pub fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: c_ulong) -> *mut c_char {
+pub fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: u32) -> *mut c_char {
     Box::into_raw(vec![0u8; (size as usize).max(1)].into_boxed_slice()).cast()
 }
 
@@ -171,7 +171,7 @@ pub fn ee_error_debug_buffer(_state: *mut std::ffi::c_void, size: c_ulong) -> *m
 /// [`ee_error_debug_out`] for `volume` and `directory`.
 pub unsafe fn ee_error_debug_end(
     text: *mut c_char,
-    size: c_ulong,
+    size: u32,
     volume: *const std::ffi::c_void,
     directory: *const std::ffi::c_void,
 ) {
@@ -205,7 +205,7 @@ pub fn ee_error_shutdown() {
 
 /// `ESRecordNativeError`: a nonzero native error is remembered; returns it unchanged.
 #[no_mangle]
-pub extern "C" fn ee_error_record_native(error: c_ulong) -> c_ulong {
+pub extern "C" fn ee_error_record_native(error: u32) -> u32 {
     if error != 0 {
         NATIVE_ERROR.store(error as u64, Ordering::Relaxed);
     }
@@ -213,13 +213,13 @@ pub extern "C" fn ee_error_record_native(error: c_ulong) -> c_ulong {
 }
 
 /// `ESGetNativeError`: the last nonzero native error recorded.
-pub fn ee_error_native() -> c_ulong {
-    NATIVE_ERROR.load(Ordering::Relaxed) as c_ulong
+pub fn ee_error_native() -> u32 {
+    NATIVE_ERROR.load(Ordering::Relaxed) as u32
 }
 
 /// A verification failure's report ("<file> (<line>) : Verification failure (<expression>)"); `None` for a failure
 /// inside another (it is ignored).
-pub fn verify_report(file: &[u8], line: c_ulong, expression: &[u8]) -> Option<Vec<u8>> {
+pub fn verify_report(file: &[u8], line: u32, expression: &[u8]) -> Option<Vec<u8>> {
     if IN_VERIFY.swap(true, Ordering::AcqRel) {
         return None;
     }
@@ -237,7 +237,7 @@ pub fn verify_report(file: &[u8], line: c_ulong, expression: &[u8]) -> Option<Ve
 ///
 /// # Safety
 /// `file` and `expression` are NULL or NUL-terminated strings.
-pub unsafe fn ee_error_verify(file: *const c_char, line: c_ulong, expression: *const c_char) {
+pub unsafe fn ee_error_verify(file: *const c_char, line: u32, expression: *const c_char) {
     if let Some(hook) = verify_hook() {
         // SAFETY: the handler takes the caller's strings as they are
         unsafe { hook(file, line, expression) };
@@ -259,7 +259,7 @@ pub fn verify(file: &str, line: u32, expression: &str) {
     let f = std::ffi::CString::new(file).unwrap_or_default();
     let e = std::ffi::CString::new(expression).unwrap_or_default();
     // SAFETY: `f` and `e` are valid NUL-terminated CStrings.
-    unsafe { ee_error_verify(f.as_ptr(), line as c_ulong, e.as_ptr()) }
+    unsafe { ee_error_verify(f.as_ptr(), line as u32, e.as_ptr()) }
 }
 
 /// The original's `__debugbreak` (`int3`): a debugger stops here; without one the process ends.
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn verify_calls_the_hook_and_returns() {
         static SEEN: AtomicU64 = AtomicU64::new(0);
-        unsafe extern "C" fn hook(_file: *const c_char, line: c_ulong, _expression: *const c_char) {
+        unsafe extern "C" fn hook(_file: *const c_char, line: u32, _expression: *const c_char) {
             SEEN.store(u64::from(line), Ordering::Relaxed);
         }
         ee_error_set_verify_hook(Some(hook));

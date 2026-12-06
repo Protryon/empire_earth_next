@@ -16,7 +16,7 @@
 //! `SmartPtr<RefCount>` parameters held for the call, so the reference counts inside a callback are the original's
 //! (`golden_core.txt`).
 
-use std::ffi::{c_long, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -150,24 +150,24 @@ pub struct EeWonCoreHooks {
     pub new_udp_recv_op: Option<unsafe extern "C" fn(addr: *const EeWonIpAddr) -> *mut c_void>,
     /// a receive op's virtual `CheckMessage` over the datagram (`*threw` for a `ReadBufferException`)
     pub udp_check:
-        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> c_long>,
+        Option<unsafe extern "C" fn(op: *mut c_void, data: *const u8, length: usize, threw: *mut bool) -> i32>,
     /// `UDPManagerSendRecvOp::StaticCheckResponse`, a reply wait's message check (kept as the C++ function's address)
     pub udp_response_check: *mut c_void,
     /// a socket's `Fn2B0D90(port, reuse)`: bound to the local host
-    pub socket_bind_local: Option<unsafe extern "C" fn(socket: *mut c_void, port: u16, reuse: bool) -> c_long>,
+    pub socket_bind_local: Option<unsafe extern "C" fn(socket: *mut c_void, port: u16, reuse: bool) -> i32>,
     /// a `ByteBuffer`'s bytes (its `mBytes`)
     pub bytes_of: Option<unsafe extern "C" fn(buffer: *mut c_void) -> *const EeWonByteBuffer>,
     /// a socket op's virtual `Continue()`
-    pub socketop_continue: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub socketop_continue: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// a socket op's virtual `Start()`
-    pub socketop_start: Option<unsafe extern "C" fn(op: *mut c_void) -> c_long>,
+    pub socketop_start: Option<unsafe extern "C" fn(op: *mut c_void) -> i32>,
     /// `WONAPICore::AddToSocketThread(op)`
     pub socket_thread_add: EeWonCoreFn,
     /// a new `ByteBuffer` adopting Rust's bytes, a reference taken
     pub bytes_adopt: Option<unsafe extern "C" fn(bytes: *mut EeWonByteBuffer) -> *mut c_void>,
     /// `socket->TransformSendMsg(*message)` / `TransformRecvMsg`: `*message` holds a reference, replaced by the
     /// result's
-    pub transform: Option<unsafe extern "C" fn(socket: *mut c_void, message: *mut *mut c_void, send: bool) -> c_long>,
+    pub transform: Option<unsafe extern "C" fn(socket: *mut c_void, message: *mut *mut c_void, send: bool) -> i32>,
     /// the socket's virtual `Duplicate()`: a new, unopened socket of its class (no reference yet)
     pub socket_duplicate: Option<unsafe extern "C" fn(socket: *mut c_void) -> *mut c_void>,
     /// the socket's virtual `OpenHook` (0), `CloseHook` (1) or `KillHook` (2)
@@ -369,9 +369,9 @@ fn new_udp_recv_op(addr: *const EeWonIpAddr) -> *mut c_void {
     // SAFETY: the table's contract
     core().and_then(|c| c.new_udp_recv_op).map_or(null_mut(), |h| unsafe { h(addr) })
 }
-pub(crate) fn bind_local(s: *mut c_void, port: u16) -> c_long {
+pub(crate) fn bind_local(s: *mut c_void, port: u16) -> i32 {
     // SAFETY: the table's contract
-    core().and_then(|c| c.socket_bind_local).map_or(WS_NONE as c_long, |h| unsafe { h(s, port, false) })
+    core().and_then(|c| c.socket_bind_local).map_or(WS_NONE as i32, |h| unsafe { h(s, port, false) })
 }
 
 // ---- an op's, a completion's and a socket's calls
@@ -410,8 +410,8 @@ pub(crate) unsafe extern "C" fn n_completion_call(c: *mut c_void, o: *mut c_void
         unsafe { h(c, o) };
     }
 }
-pub(crate) unsafe extern "C" fn n_op_status(o: *mut c_void) -> c_long {
-    op(o).map_or(WS_NONE, EeWonAsyncOp::status) as c_long
+pub(crate) unsafe extern "C" fn n_op_status(o: *mut c_void) -> i32 {
+    op(o).map_or(WS_NONE, EeWonAsyncOp::status) as i32
 }
 pub(crate) unsafe extern "C" fn n_op_killed(o: *mut c_void) -> bool {
     op(o).is_some_and(EeWonAsyncOp::killed)
@@ -429,7 +429,7 @@ pub(crate) unsafe extern "C" fn n_op_set_completion(o: *mut c_void, c: *mut c_vo
     }
 }
 /// `RunAsync(t)`: `Run(OP_MODE_ASYNC, t)` with the `long` taken as the unsigned timeout
-pub(crate) unsafe extern "C" fn n_op_run_async(o: *mut c_void, t: c_long) {
+pub(crate) unsafe extern "C" fn n_op_run_async(o: *mut c_void, t: i32) {
     if let Some(x) = op(o) {
         x.run(1, t as u32);
     }
@@ -439,12 +439,12 @@ pub(crate) unsafe extern "C" fn n_op_kill(o: *mut c_void) {
         x.kill(true);
     }
 }
-pub(crate) unsafe extern "C" fn n_op_finish(o: *mut c_void, s: c_long) {
+pub(crate) unsafe extern "C" fn n_op_finish(o: *mut c_void, s: i32) {
     if let Some(x) = op(o) {
         x.finish(s as Status);
     }
 }
-pub(crate) unsafe extern "C" fn n_op_force_finish(o: *mut c_void, s: c_long) {
+pub(crate) unsafe extern "C" fn n_op_force_finish(o: *mut c_void, s: i32) {
     if let Some(x) = op(o) {
         x.force_finish(s as Status);
     }
@@ -543,7 +543,7 @@ impl QueueSocketHost for NativeQueueHost {
             x.set_timeout(t);
         }
     }
-    fn op_run_async(&self, o: WonObj, t: c_long) {
+    fn op_run_async(&self, o: WonObj, t: i32) {
         if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
@@ -743,7 +743,7 @@ impl UdpHost for NativeUdpHost {
             unsafe { x.set_completion(c.ptr()) };
         }
     }
-    fn op_run_async(&self, o: WonObj, t: c_long) {
+    fn op_run_async(&self, o: WonObj, t: i32) {
         if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
@@ -866,8 +866,8 @@ impl UdpOpHost for NativeUdpOpHost {
     fn op_mode(&self, o: WonObj) -> i32 {
         op(o.ptr()).map_or(0, EeWonAsyncOp::run_mode)
     }
-    fn op_timeout(&self, o: WonObj) -> c_long {
-        op(o.ptr()).map_or(0, EeWonAsyncOp::timeout) as c_long
+    fn op_timeout(&self, o: WonObj) -> i32 {
+        op(o.ptr()).map_or(0, EeWonAsyncOp::timeout) as i32
     }
     fn op_status(&self, o: WonObj) -> Status {
         op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
@@ -877,7 +877,7 @@ impl UdpOpHost for NativeUdpOpHost {
             x.finish(s);
         }
     }
-    fn op_run_async(&self, o: WonObj, t: c_long) {
+    fn op_run_async(&self, o: WonObj, t: i32) {
         if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }
@@ -1016,9 +1016,9 @@ pub fn native_container() -> Box<dyn ContainerHost> {
     Box::new(NativeContainerHost)
 }
 
-unsafe extern "C" fn n_t_continue(o: *mut c_void) -> c_long {
+unsafe extern "C" fn n_t_continue(o: *mut c_void) -> i32 {
     // SAFETY: the table's contract: a live socket op
-    core().and_then(|c| c.socketop_continue).map_or(WS_NONE as c_long, |h| unsafe { h(o) })
+    core().and_then(|c| c.socketop_continue).map_or(WS_NONE as i32, |h| unsafe { h(o) })
 }
 
 pub struct NativeSocketThreadHost;
@@ -1078,7 +1078,7 @@ macro_rules! pass {
         }
     };
 }
-pass!(n_so_start, socketop_start, (o: *mut c_void) -> c_long, WS_NONE as c_long);
+pass!(n_so_start, socketop_start, (o: *mut c_void) -> i32, WS_NONE as i32);
 pass!(n_so_thread_add, socket_thread_add, (o: *mut c_void));
 pass!(n_bytes_of, bytes_of, (b: *mut c_void) -> *const EeWonByteBuffer, std::ptr::null());
 /// A new `ByteBuffer` adopting the bytes, with one reference (the C++ makes it, the reference is taken here).
@@ -1092,17 +1092,17 @@ pub(crate) unsafe extern "C" fn n_bytes_adopt(b: *mut EeWonByteBuffer) -> *mut c
 /// chain's `ByteBufferPtr*` as it is: one pointer holding one reference (AsyncOp.cpp's CoreTransform made a second
 /// smart pointer of it and gave its reference back, until R6 WON lobby and network round 37). A table that still
 /// has the C++ call (the drivers') is asked instead.
-pub(crate) unsafe extern "C" fn n_transform(s: *mut c_void, m: *mut *mut c_void, send: bool) -> c_long {
+pub(crate) unsafe extern "C" fn n_transform(s: *mut c_void, m: *mut *mut c_void, send: bool) -> i32 {
     if let Some(h) = core().and_then(|c| c.transform) {
         // SAFETY: the table's contract
         return unsafe { h(s, m, send) };
     }
     match socket(s) {
         // SAFETY: the live socket; the caller's message slot
-        Some(k) if send => unsafe { k.transform_send(m as *mut c_void) as c_long },
+        Some(k) if send => unsafe { k.transform_send(m as *mut c_void) as i32 },
         // SAFETY: as above
-        Some(k) => unsafe { k.transform_recv(m as *mut c_void) as c_long },
-        None => WS_NONE as c_long,
+        Some(k) => unsafe { k.transform_recv(m as *mut c_void) as i32 },
+        None => WS_NONE as i32,
     }
 }
 // a receive op's target file (the deleted CoreFileOpen / Write / Close / SetTime of AsyncOp.cpp)
@@ -1152,10 +1152,10 @@ unsafe extern "C" fn n_progress(o: *mut c_void, c: *mut c_void) {
 /// under the socket's lock the system accept, then a new socket of the same class (the virtual `Duplicate`) that
 /// adopts the handle and takes the peer as its destination. On success `*out` is the new socket with one
 /// reference; a failure leaves `*out`.
-pub(crate) unsafe extern "C" fn n_accept(s: *mut c_void, out: *mut *mut c_void) -> c_long {
-    let Some(x) = socket(s) else { return WS_NONE as c_long };
+pub(crate) unsafe extern "C" fn n_accept(s: *mut c_void, out: *mut *mut c_void) -> i32 {
+    let Some(x) = socket(s) else { return WS_NONE as i32 };
     x.with_lock(|| match x.accept() {
-        Err(e) => e as c_long,
+        Err(e) => e as i32,
         Ok((handle, peer)) => {
             // SAFETY: the table's contract: the live socket
             let n = core().and_then(|c| c.socket_duplicate).map_or(null_mut(), |h| unsafe { h(s) });
@@ -1211,7 +1211,7 @@ pub(crate) fn add_crypt(socket_obj: *mut c_void, session: *mut c_void) {
 
 /// The session's `Encrypt` (send) or `Decrypt` (receive) on the message in `*m` (a `ByteBufferPtr`: its one
 /// pointer, a reference held), replaced when the session made a new one.
-fn transform_call(t: *mut c_void, m: *mut c_void, send: bool) -> c_long {
+fn transform_call(t: *mut c_void, m: *mut c_void, send: bool) -> i32 {
     // SAFETY: a transform `add_crypt` made
     let session = unsafe { (*(t as *const CoreTransform)).0 };
     // SAFETY: `m` the socket's `ByteBufferPtr*`, alive during the call
@@ -1243,16 +1243,16 @@ fn transform_call(t: *mut c_void, m: *mut c_void, send: bool) -> c_long {
         let new = unsafe { n_bytes_adopt(ee_won_bytes_copy(o.as_ptr(), o.len() as _)) };
         ref_release(std::mem::replace(slot, new));
     }
-    st as c_long
+    st as i32
 }
 unsafe extern "C" fn collect_bytes(context: *mut c_void, data: *const u8, length: usize) {
     // SAFETY: `transform_call`'s `Option<Vec<u8>>`; the session's bytes
     unsafe { *(context as *mut Option<Vec<u8>>) = Some(crate::ffi::bytes(data, length).to_vec()) };
 }
-unsafe extern "C" fn n_transform_send(t: *mut c_void, m: *mut c_void) -> c_long {
+unsafe extern "C" fn n_transform_send(t: *mut c_void, m: *mut c_void) -> i32 {
     transform_call(t, m, true)
 }
-unsafe extern "C" fn n_transform_recv(t: *mut c_void, m: *mut c_void) -> c_long {
+unsafe extern "C" fn n_transform_recv(t: *mut c_void, m: *mut c_void) -> i32 {
     transform_call(t, m, false)
 }
 
@@ -1383,7 +1383,7 @@ pub unsafe fn ee_won_servconn_connect_op_run(conn: *mut c_void, op: *mut c_void,
     // SAFETY: the connection's live Rust object; it takes the completion's reference
     unsafe {
         (*c).set_connect_completion(done);
-        (*c).connect_async(address, timeout as i32 as c_long);
+        (*c).connect_async(address, timeout as i32 as i32);
     }
 }
 
@@ -1470,7 +1470,7 @@ impl ServerConnHost for NativeServerConnHost {
             unsafe { x.set_completion(c.ptr()) };
         }
     }
-    fn op_run_async(&self, o: WonObj, t: c_long) {
+    fn op_run_async(&self, o: WonObj, t: i32) {
         if let Some(x) = op(o.ptr()) {
             x.run(1, t as u32);
         }

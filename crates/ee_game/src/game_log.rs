@@ -14,7 +14,7 @@
 //! `ee_game_log_host`, game core lane round 11, lane B).
 
 use crate::gamecpp::pobj;
-use std::os::raw::{c_char, c_long, c_ulong};
+use std::os::raw::c_char;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 
@@ -35,7 +35,7 @@ fn physics() -> (u64, bool) {
         return (0, false);
     }
     (
-        (crate::gamecpp::records::physics_saved(ph).mGameTime as c_ulong as i64) as c_ulong as u64,
+        (crate::gamecpp::records::physics_saved(ph).mGameTime as u32 as i64) as u32 as u64,
         (crate::gamecpp::records::physics_saved(ph).mGameOver as i64) != 0,
     )
 }
@@ -251,7 +251,7 @@ fn open(l: &mut Log) {
         narrow(&wide_text(lobby + gobj::OPT_MAP_TYPE)),
         o.mMapSize,
         o.mDifficulty,
-        world.num_players() as c_ulong
+        world.num_players() as u32
     ));
     l.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
@@ -290,7 +290,7 @@ fn open(l: &mut Log) {
                 crate::gamecpp::pcolor(pl)[0],
                 crate::gamecpp::pcolor(pl)[1],
                 crate::gamecpp::pcolor(pl)[2]
-            ) as c_ulong,
+            ) as u32,
             crate::gamecpp::pcolor(pl)[0],
             crate::gamecpp::pcolor(pl)[1],
             crate::gamecpp::pcolor(pl)[2],
@@ -309,15 +309,15 @@ fn open(l: &mut Log) {
 /// A player's sample's counts (the units in its list).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Counts {
-    pub citizens: c_long,
-    pub boats: c_long,
-    pub idle: c_long,
-    pub builders: c_long,
-    pub army: c_long,
-    pub buildings: c_long,
-    pub unfinished: c_long,
-    pub towers: c_long,
-    pub gather: [c_long; 7],
+    pub citizens: i32,
+    pub boats: i32,
+    pub idle: i32,
+    pub builders: i32,
+    pub army: i32,
+    pub buildings: i32,
+    pub unfinished: i32,
+    pub towers: i32,
+    pub gather: [i32; 7],
 }
 
 /// One living unit of the player's counted: its kind, whether it is built and a tower, its active goal's kind
@@ -381,8 +381,8 @@ fn sample(l: &mut Log, world: &WorldView, time: u64) {
             let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
             count(&mut c, kind, x.is_built(), tower, goal_kind, || gather_type(goal as P));
         }
-        let s: [c_long; 7] = ee_sim::world_field!(p.saved(), mResourceCaps);
-        let population: c_long = ee_sim::world_field!(p.saved(), mPopulationCount);
+        let s: [i32; 7] = ee_sim::world_field!(p.saved(), mResourceCaps);
+        let population: i32 = ee_sim::world_field!(p.saved(), mPopulationCount);
         let take = |a: &AtomicI64| a.swap(0, Ordering::SeqCst);
         let got: Vec<i64> = INCOME[i].iter().map(take).collect();
         let lost: Vec<i64> = LOST[i].iter().map(take).collect();
@@ -426,7 +426,7 @@ fn sample(l: &mut Log, world: &WorldView, time: u64) {
 }
 
 /// A player's id.
-fn player_id(pl: P) -> c_ulong {
+fn player_id(pl: P) -> u32 {
     // SAFETY: the player's record, read at once
     unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID }
 }
@@ -470,7 +470,7 @@ pub fn ee_game_log_on() -> bool {
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(time: c_ulong) {
+pub fn ee_game_log_tick(time: u32) {
     let time = u64::from(time);
     let mut l = log();
     if !l.started || time + 1000 < l.last_time {
@@ -545,12 +545,12 @@ pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8
 /// cbindgen:ignore
 #[cfg_attr(windows, export_name = "?EEGameLogIncome@@YAXPEAVEEPlayer@@JJ@Z")]
 #[cfg_attr(not(windows), export_name = "_Z15EEGameLogIncomeP8EEPlayerll")]
-pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource: c_long, amount: c_long) {
+pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource: i32, amount: i32) {
     ee_game_log_income(player as usize as u64, resource, amount);
 }
 
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
-pub extern "C" fn ee_game_log_income(player: u64, resource: c_long, amount: c_long) {
+pub extern "C" fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || amount <= 0 || !(0..=6).contains(&resource) {
         return;
     }
@@ -595,7 +595,7 @@ pub extern "C" fn ee_game_log_unit_lost(player: u64, unit: u64) {
 ///
 /// # Safety
 /// `text` is NUL ended or NULL.
-pub unsafe fn ee_game_log_chat(player: c_ulong, text: *const c_char) {
+pub unsafe fn ee_game_log_chat(player: u32, text: *const c_char) {
     let _l = log();
     if !OPEN.load(Ordering::SeqCst) || text.is_null() {
         return;

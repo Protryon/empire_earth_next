@@ -7,7 +7,6 @@
 //!
 //! Windows only: the native error numbers and the search order are the system's.
 
-use std::ffi::{c_long, c_ulong};
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
@@ -194,7 +193,7 @@ impl Replay {
         let k: usize = w[1].parse().unwrap();
         let n = |i: usize| -> i64 { w[i].parse().unwrap() };
         let x = if op.starts_with("new") { std::ptr::null_mut() } else { self.spec(k) };
-        let ok = |r: c_long| r.to_string();
+        let ok = |r: i32| r.to_string();
         match op {
             "newd" | "newp" | "newc" => {
                 let fresh = match op {
@@ -257,7 +256,7 @@ impl Replay {
                 if !(*x).handle.is_null() {
                     ee_fs_spec_close_search(x);
                 }
-                let r = ee_fs_spec_open(x, n(2) as c_ulong);
+                let r = ee_fs_spec_open(x, n(2) as u32);
                 format!("open {k} {} = {} {}", w[2], ok(r), self.state(k))
             }
             "fopen" => {
@@ -267,8 +266,8 @@ impl Replay {
             "read" => {
                 let len = n(2) as usize;
                 let mut data = vec![0xccu8; len + 1];
-                let mut read: c_ulong = 0xdead;
-                let r = ee_fs_spec_read(x, data.as_mut_ptr(), len as c_ulong, &mut read);
+                let mut read: u32 = 0xdead;
+                let r = ee_fs_spec_read(x, data.as_mut_ptr(), len as u32, &mut read);
                 let shown = if read as usize <= len { self.hex(&data[..(read as usize).min(64)]) } else { "?".into() };
                 format!("read {k} {len} = {} {read} {shown} {}", ok(r), self.state(k))
             }
@@ -278,8 +277,8 @@ impl Replay {
                 let data: Vec<u8> = (0..=len)
                     .map(|i| (seed.wrapping_add((i as u32).wrapping_mul(2_654_435_761)) >> 13) as u8)
                     .collect();
-                let mut written: c_ulong = 0xdead;
-                let r = ee_fs_spec_write(x, data.as_ptr(), len as c_ulong, &mut written);
+                let mut written: u32 = 0xdead;
+                let r = ee_fs_spec_write(x, data.as_ptr(), len as u32, &mut written);
                 format!("write {k} {len} {seed} = {} {written} {}", ok(r), self.state(k))
             }
             "rds" => {
@@ -297,21 +296,21 @@ impl Replay {
                 format!("wrs {k} {t} {} = {} {}", w[3], ok(r), self.state(k))
             }
             "len" => {
-                let mut l: c_ulong = 0xdead;
+                let mut l: u32 = 0xdead;
                 let r = ee_fs_spec_get_length(x, &mut l);
                 format!("len {k} = {} {l} {}", ok(r), self.state(k))
             }
             "pos" => {
-                let mut p: c_long = 0xdead;
+                let mut p: i32 = 0xdead;
                 let r = ee_fs_spec_get_position(x, &mut p);
                 format!("pos {k} = {} {p} {}", ok(r), self.state(k))
             }
             "setlen" => {
-                let r = ee_fs_spec_set_length(x, n(2) as c_ulong);
+                let r = ee_fs_spec_set_length(x, n(2) as u32);
                 format!("setlen {k} {} = {} {}", w[2], ok(r), self.state(k))
             }
             "setpos" => {
-                let r = ee_fs_spec_set_position(x, n(2) as c_long, n(3) as c_ulong, n(4) != 0);
+                let r = ee_fs_spec_set_position(x, n(2) as i32, n(3) as u32, n(4) != 0);
                 format!("setpos {k} {} {} {} = {} {}", w[2], w[3], w[4], ok(r), self.state(k))
             }
             "first" => {
@@ -342,16 +341,16 @@ impl Replay {
             }
             "lenc" => {
                 // GetLengthFromClosedFile (C++: the virtuals Open, GetLength, Close)
-                let l: c_ulong;
-                let r = if ee_fs_spec_open(x, FS_ACCESS_READ) != status::OK as c_long {
+                let l: u32;
+                let r = if ee_fs_spec_open(x, FS_ACCESS_READ) != status::OK as i32 {
                     l = 0;
-                    status::OK as c_long
+                    status::OK as i32
                 } else {
-                    let mut length: c_ulong = 0;
+                    let mut length: u32 = 0;
                     ee_fs_spec_get_length(x, &mut length);
                     ee_fs_spec_close(x);
                     l = length;
-                    status::OK as c_long
+                    status::OK as i32
                 };
                 format!("lenc {k} = {} {l} {}", ok(r), self.state(k))
             }
@@ -359,10 +358,10 @@ impl Replay {
                 // operator< on one spec (C++: the virtuals Open and Close)
                 let mut opened_this = false;
                 let mut opened_other = false;
-                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as c_long {
+                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as i32 {
                     opened_this = true;
                 }
-                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as c_long {
+                if (*x).handle.is_null() && ee_fs_spec_open(x, 1) == status::OK as i32 {
                     opened_other = true;
                 }
                 let result = (*x).handle.is_null(); // both handles set: the same time, not less

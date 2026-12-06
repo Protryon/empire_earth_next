@@ -4,7 +4,7 @@
 #![allow(non_snake_case)]
 #![cfg_attr(test, allow(unused_imports, dead_code))]
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use core::mem::{align_of, offset_of, size_of};
 use core::ptr::{addr_of_mut, null_mut};
 use std::alloc::{alloc, dealloc, realloc, Layout};
@@ -88,7 +88,7 @@ pub(crate) struct EeGePhysicalModel {
     pub location: GeTransformation,
     pub model: *mut c_void,
     pub scale: f32,
-    pub frame: c_ulong,
+    pub frame: u32,
 }
 
 impl EeGePhysicalModel {
@@ -100,7 +100,7 @@ impl EeGePhysicalModel {
 /// `EEUnit` layout (`RTSUnitReferenceCount`, `EeUnitsRtsUnitFields`, `EeUnitsUnitFields`).
 #[repr(C)]
 pub(crate) struct EeUnitObj {
-    pub reference_count: c_ulong,
+    pub reference_count: u32,
     pub rts: EeUnitsRtsUnitFields,
     pub unit: EeUnitsUnitFields,
 }
@@ -364,7 +364,7 @@ mod runtime {
         p as usize as u64
     }
 
-    pub(crate) unsafe fn unit_create(cls: *mut c_void, x: c_long, y: c_long, player: *mut c_void) -> u64 {
+    pub(crate) unsafe fn unit_create(cls: *mut c_void, x: i32, y: i32, player: *mut c_void) -> u64 {
         let u = unit_new() as usize as *mut c_void;
         let xy = ((x as u32) as i64) | (((y as u32) as u64) << 32) as i64;
         ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, u, cls, xy, player as usize as i64);
@@ -394,14 +394,14 @@ mod runtime {
                 }
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE => {
-                ee_util_pool_set_size(node_pool(), b as c_ulong, c as c_ulong, 3);
+                ee_util_pool_set_size(node_pool(), b as u32, c as u32, 3);
                 0
             }
             EE_UNITS_CU_T_NODE_POOL_DUMP_STATS => {
                 ee_util_pool_dump_stats(node_pool(), c"UListNode<EEComplexUnit*>".as_ptr(), false);
                 0
             }
-            EE_UNITS_CU_T_POOL_SET_SIZE => i64::from(ee_util_pool_set_size(cu_pool(), b as c_ulong, c as c_ulong, 1)),
+            EE_UNITS_CU_T_POOL_SET_SIZE => i64::from(ee_util_pool_set_size(cu_pool(), b as u32, c as u32, 1)),
             EE_UNITS_CU_T_POOL_DUMP_STATS => {
                 ee_util_pool_dump_stats(cu_pool(), c"EEComplexUnit".as_ptr(), false);
                 0
@@ -494,6 +494,7 @@ mod runtime {
         all(windows, target_arch = "x86_64"),
         export_name = "?EEPointUnitOrTile@@YA_NAEBVGE2DPoint@@AEAPEAVEETile@@AEAVGE3DPoint@@_N@Z"
     )]
+    #[allow(dead_code)]
     #[inline(never)]
     pub unsafe extern "C" fn ee_point_unit_or_tile_hook(
         in_point: *const c_void,

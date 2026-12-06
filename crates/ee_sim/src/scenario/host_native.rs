@@ -8,7 +8,6 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::ai_store::{EE_SCENARIO_WK_AI_FIELDS, EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW};
 use crate::scenario::ca_compose::{EE_SCENARIO_WK_CAPTURE, EE_SCENARIO_WK_SIGHT_OFF, EE_SCENARIO_WK_SIGHT_ON};
@@ -97,7 +96,7 @@ pub unsafe fn world(
     };
     let w = WorldView::global(&t);
     // `gWorld.GetPlayer((unsigned long)i)`
-    let player_at = |i: i64| w.and_then(|w| w.player(i as c_ulong as usize)).map_or(0, |p| p.handle());
+    let player_at = |i: i64| w.and_then(|w| w.player(i as u32 as usize)).map_or(0, |p| p.handle());
     // SAFETY (the three): the operation's context (a host context, an effect run's for the run's operations)
     let context = || unsafe { &mut *(ctx as *mut EeScenarioHostContext) };
     let run_state =
@@ -107,7 +106,7 @@ pub unsafe fn world(
     let cp = |player: u64| unsafe { &mut *crate::cp::fields::fields_of(player) };
     // `gWorld.mScenarioManager->GetScenarioObject((unsigned long)i)` (NULL past the end)
     let object_at = |i: i64| {
-        manager_lists(manager()).list(EE_SCENARIO_LIST_OBJECTS).get(i as c_ulong as usize).map_or(0, |&o| o as u64)
+        manager_lists(manager()).list(EE_SCENARIO_LIST_OBJECTS).get(i as u32 as usize).map_or(0, |&o| o as u64)
     };
     // `EEUnitClassOfKind<kind>(class)`: the class when its category's kinds have the bit, else NULL
     let class_of_kind = |class: u64, kind: u64| {
@@ -119,7 +118,7 @@ pub unsafe fn world(
             (*((class as usize + layout().unit_class_fields as usize)
                 as *const crate::world::unit_class_fields::EeUnitsUnitClassFields))
                 .mCategory
-        } as c_ulong;
+        } as u32;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
         if kinds & kind != 0 {
             class
@@ -137,19 +136,19 @@ pub unsafe fn world(
             let c = complex_of(u);
             match a[0] {
                 // `SetResourceAmount(value)` (it writes only a changed value: the same)
-                EE_SCENARIO_CU_RESOURCE_AMOUNT => unit_rec(u).mResourceAmount = a[1] as c_long,
-                EE_SCENARIO_CU_RESOURCE_TYPE => unit_rec(u).mResourceType = a[1] as c_ulong,
+                EE_SCENARIO_CU_RESOURCE_AMOUNT => unit_rec(u).mResourceAmount = a[1] as i32,
+                EE_SCENARIO_CU_RESOURCE_TYPE => unit_rec(u).mResourceType = a[1] as u32,
                 EE_SCENARIO_CU_GARRISON => {
                     let population = complex_rec(c).mGarrisonPopulation as i64;
-                    sys::ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, p(c), a[1] as c_long as i64, population, 0);
+                    sys::ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, p(c), a[1] as i32 as i64, population, 0);
                 }
                 // `SetFlightTime(value)` (it writes only a changed value: the same)
-                EE_SCENARIO_CU_FLIGHT_TIME => complex_rec(c).mFlightTime = a[1] as c_long,
+                EE_SCENARIO_CU_FLIGHT_TIME => complex_rec(c).mFlightTime = a[1] as i32,
                 EE_SCENARIO_CU_BUILT => {
                     sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(c), (a[1] != 0) as i64, 1, 1);
                 }
                 f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                    *complex_rec(c).mUnitVariables.mData.add((f - EE_SCENARIO_CU_VARIABLE) as usize) = a[1] as c_long;
+                    *complex_rec(c).mUnitVariables.mData.add((f - EE_SCENARIO_CU_VARIABLE) as usize) = a[1] as i32;
                 }
                 _ => return None,
             }
@@ -161,7 +160,7 @@ pub unsafe fn world(
                 // TEST ONLY: SMCU
                 ee_scenario_en_cap_unit_change(
                     1,
-                    a[0] as usize as *const c_long,
+                    a[0] as usize as *const i32,
                     std::ptr::null(),
                     p(a[1] as u64),
                     p(a[2] as u64),
@@ -187,7 +186,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW => {
                 let time = w.map_or(0, |w| w.game_time());
-                sys::ee_cp_pl_set_next_attack_time(player_at(a[0]), time as c_long as c_ulong);
+                sys::ee_cp_pl_set_next_attack_time(player_at(a[0]), time as i32 as u32);
                 0
             }
             // the effect run's single statements (world_compose.rs; units by id, players by index)
@@ -203,7 +202,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WX_START_ACTION => {
                 let c = complex_of(unit(a[0]));
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[1] as c_long as i64, 0, 0);
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[1] as i32 as i64, 0, 0);
                 0
             }
             EE_SCENARIO_WX_ACTION_CHANGED => {
@@ -231,15 +230,15 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_AI_FAVORITE_AIR => {
-                cp(player_at(a[0])).mFavoriteAirType = a[1] as c_ulong;
+                cp(player_at(a[0])).mFavoriteAirType = a[1] as u32;
                 0
             }
             EE_SCENARIO_WX_AI_FAVORITE_LAND => {
-                cp(player_at(a[0])).mFavoriteLandType = a[1] as c_ulong;
+                cp(player_at(a[0])).mFavoriteLandType = a[1] as u32;
                 0
             }
             EE_SCENARIO_WX_AI_FAVORITE_SEA => {
-                cp(player_at(a[0])).mFavoriteSeaType = a[1] as c_ulong;
+                cp(player_at(a[0])).mFavoriteSeaType = a[1] as u32;
                 0
             }
             EE_SCENARIO_WX_U0DC_X => bits(complex_rec(complex_of(unit(a[0]))).mU0DC.x),
@@ -264,12 +263,12 @@ pub unsafe fn world(
                 (r != 0) as i64
             }
             // the object reads' (object_reads.rs): the context's unit's previous location
-            EE_SCENARIO_WZ_PREVIOUS_X => complex_rec(complex_of(context().unit as u64)).mU0DC.x as c_long as i64,
-            EE_SCENARIO_WZ_PREVIOUS_Y => complex_rec(complex_of(context().unit as u64)).mU0DC.y as c_long as i64,
+            EE_SCENARIO_WZ_PREVIOUS_X => complex_rec(complex_of(context().unit as u64)).mU0DC.x as i32 as i64,
+            EE_SCENARIO_WZ_PREVIOUS_Y => complex_rec(complex_of(context().unit as u64)).mU0DC.y as i32 as i64,
             // the effect run's texts' Change Unit statements (effect_text.rs) on the context's unit
             EE_SCENARIO_WY_CU_START_ACTION => {
                 let c = complex_of(context().unit as u64);
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[0] as c_long as i64, 0, 0);
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(c), a[0] as i32 as i64, 0, 0);
                 0
             }
             EE_SCENARIO_WY_CU_ACTION_CHANGED => {
@@ -301,12 +300,12 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WORLD_CLEAR_GOALS => {
                 let c = complex_of(unit(a[0]));
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, p(c), a[1] as c_ulong as c_long as i64, 0, 0);
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, p(c), a[1] as u32 as i32 as i64, 0, 0);
                 0
             }
             EE_SCENARIO_WORLD_CLEAR_QUEUE => {
                 let c = complex_of(unit(a[0]));
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, p(c), a[1] as c_ulong as i64, 0, 0);
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, p(c), a[1] as u32 as i64, 0, 0);
                 0
             }
             EE_SCENARIO_WORLD_SET_DISABLED => {
@@ -315,7 +314,7 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WORLD_COMPUTER_SET_ACTIVE => {
-                let player = w.and_then(|w| w.player(a[0] as c_ulong as usize));
+                let player = w.and_then(|w| w.player(a[0] as u32 as usize));
                 sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), a[1] != 0);
                 0
             }
@@ -405,8 +404,8 @@ pub unsafe fn world(
             EE_SCENARIO_WORLD_GROUP_SPREAD => {
                 ag::ee_units_ag_spread_around_tile(
                     run_state().mGroup as u64,
-                    a[0] as c_long as i32,
-                    a[1] as c_long as i32,
+                    a[0] as i32 as i32,
+                    a[1] as i32 as i32,
                     0,
                 );
                 0
@@ -428,7 +427,7 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_GROUP_ACTION => {
-                (*run_state().mGroup).mFields.mAction = a[0] as c_long;
+                (*run_state().mGroup).mFields.mAction = a[0] as i32;
                 (*run_state().mGroup).mFields.mAction as i64
             }
             EE_SCENARIO_WX_GROUP_PLAN => {
@@ -440,7 +439,7 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_GROUP_UNIT_IS_NOT => {
-                (go::ee_units_group_unit(run_state().mGroup, a[0] as c_ulong as c_long) as u64 != unit(a[1])) as i64
+                (go::ee_units_group_unit(run_state().mGroup, a[0] as u32 as i32) as u64 != unit(a[1])) as i64
             }
             EE_SCENARIO_WX_FIRST_TILE_X | EE_SCENARIO_WX_FIRST_TILE_Y => {
                 let (x, y) =
@@ -453,7 +452,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WORLD_GROUP_COUNT => go::ee_units_group_len(run_state().mGroup) as i64,
             EE_SCENARIO_WORLD_GROUP_UNIT | EE_SCENARIO_WORLD_GROUP_FIRST => {
-                let i = if op == EE_SCENARIO_WORLD_GROUP_UNIT { a[0] as c_ulong as c_long } else { 0 };
+                let i = if op == EE_SCENARIO_WORLD_GROUP_UNIT { a[0] as u32 as i32 } else { 0 };
                 // `SMEID(unit)`: its id as 32 bits, -1 for none
                 view(go::ee_units_group_unit(run_state().mGroup, i) as u64).map_or(-1, |u| u.id() as i64)
             }
@@ -470,19 +469,19 @@ pub unsafe fn world(
             EE_SCENARIO_WX_CAL_HAS => !run_state().mCalamity.is_null() as i64,
             EE_SCENARIO_WX_CAL_KIND | EE_SCENARIO_WY_CAL_TARGET_KIND => {
                 let class = run_state().mCalamity as *const crate::tech::calamity_class::EeCalamityClassFields;
-                crate::tech::calamity_class::ee_calamity_class_target_kind((*class).mClassEnum as i32) as c_long as i64
+                crate::tech::calamity_class::ee_calamity_class_target_kind((*class).mClassEnum as i32) as i32 as i64
             }
             // the calamity's tile walk: `gWorld.mMap->GetTile((long)x, (long)y)` (the task placement's point for
             // PLACE_TILE), its height, its unit nodes (the members at the world layout's offsets)
             EE_SCENARIO_WX_MAP_TILE | EE_SCENARIO_WX_PLACE_TILE => {
                 let (x, y) = if op == EE_SCENARIO_WX_MAP_TILE {
-                    (a[0] as c_long, a[1] as c_long)
+                    (a[0] as i32, a[1] as i32)
                 } else {
-                    (run_state().mPlace.x as c_long, run_state().mPlace.y as c_long)
+                    (run_state().mPlace.x as i32, run_state().mPlace.y as i32)
                 };
                 let tile = w
                     .and_then(|w| w.map())
-                    .and_then(|m| m.tile(x as c_ulong as i64, y as c_ulong as i64))
+                    .and_then(|m| m.tile(x as u32 as i64, y as u32 as i64))
                     .map_or(0, |k| k.handle());
                 run_state().mMapTile = tile as usize as *mut _;
                 tile as i64
@@ -549,7 +548,7 @@ pub unsafe fn world(
             }
             EE_SCENARIO_WX_REARM | EE_SCENARIO_WC_REARM => {
                 let u = if op == EE_SCENARIO_WX_REARM { complex_of(unit(a[0])) } else { a[0] as u64 };
-                complex_rec(complex_of(u)).mAmmunition = (*crate::units::rec::class(u)).mAmmunition as c_ulong;
+                complex_rec(complex_of(u)).mAmmunition = (*crate::units::rec::class(u)).mAmmunition as u32;
                 0
             }
             EE_SCENARIO_WC_SET_BUILT => {
@@ -559,19 +558,19 @@ pub unsafe fn world(
             EE_SCENARIO_WC_FIND_PLACEMENT => {
                 let s = run_state();
                 let (x, y) = (&mut s.mCreateLocation.x as *mut f32, &mut s.mCreateLocation.y as *mut f32);
-                ee_scenario_en_find_placement(context().object, a[0] as c_ulong, x, y, true) as i64
+                ee_scenario_en_find_placement(context().object, a[0] as u32, x, y, true) as i64
             }
             // `class->CreateUnit(NULL, (long)x, (long)y, player, false)` at the run's location
             EE_SCENARIO_WC_CREATE => {
                 let l = run_state().mCreateLocation;
-                let xy = (l.x as c_long as u32) as i64 | (((l.y as c_long as u32) as u64) << 32) as i64;
+                let xy = (l.x as i32 as u32) as i64 | (((l.y as i32 as u32) as u64) << 32) as i64;
                 sys::ee_units_uck_dispatch(
                     crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
                     p(a[0] as u64),
                     std::ptr::null_mut(),
                     0,
                     xy,
-                    (a[1] as c_long as i64) * 2,
+                    (a[1] as i32 as i64) * 2,
                     std::ptr::null_mut(),
                 )
             }
@@ -645,8 +644,8 @@ pub unsafe fn world(
                     }
                     EE_SCENARIO_WX_GOAL_TILE => gc::ee_units_goal_new_location(
                         true,
-                        a[0] as c_long as f32,
-                        a[1] as c_long as f32,
+                        a[0] as i32 as f32,
+                        a[1] as i32 as f32,
                         0.0,
                         true,
                         false,
@@ -713,8 +712,8 @@ pub unsafe fn world(
                         crate::units::rust_goal::EE_UNITS_GOAL_NEW_UNLOAD,
                         complex_of(unit(a[0])),
                         0,
-                        fb(a[1]) as c_long as i64,
-                        fb(a[2]) as c_long as i64,
+                        fb(a[1]) as i32 as i64,
+                        fb(a[2]) as i32 as i64,
                         0,
                     ),
                     _ => gc::ee_units_goal_new_location(true, fb(a[0]), fb(a[1]), 0.0, true, false, 0.0, false, 0),
@@ -792,7 +791,7 @@ pub unsafe fn world(
                 let f = |i| {
                     gc::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, run_state().mGoal, i)
                 };
-                crate::scenario::world_route::ee_scenario_pack_xy(f(2) as c_long, f(3) as c_long)
+                crate::scenario::world_route::ee_scenario_pack_xy(f(2) as i32, f(3) as i32)
             }
             // the patrol goal's group: its points, the first unit's player's patrol list
             EE_SCENARIO_WX_PATROL_ADD_FIRST | EE_SCENARIO_WX_PATROL_ADD | EE_SCENARIO_WX_FIRST_ADD_PATROL => {
@@ -810,8 +809,8 @@ pub unsafe fn world(
                         let (x, y) = view(first).map_or((0, 0), |u| u.tile_xy());
                         crate::units::patrol_group::game_add_point(
                             group as usize as u64,
-                            x as c_long as f32,
-                            y as c_long as f32,
+                            x as i32 as f32,
+                            y as i32 as f32,
                             a[0] as u32,
                         );
                     }
@@ -837,11 +836,7 @@ pub unsafe fn world(
             EE_SCENARIO_WX_QUEUE_LOCATION => {
                 let goal =
                     gc::ee_units_goal_new_location(true, fb(a[1]), fb(a[2]), 0.0, a[3] != 0, false, 0.0, false, 0);
-                crate::units::goals::ee_units_unit_queue_goal(
-                    complex_of(unit(a[0])),
-                    goal as u64,
-                    a[4] as c_ulong as u32,
-                );
+                crate::units::goals::ee_units_unit_queue_goal(complex_of(unit(a[0])), goal as u64, a[4] as u32 as u32);
                 0
             }
             EE_SCENARIO_WX_OBJECT_EVALUATE => {
@@ -916,7 +911,7 @@ pub unsafe fn world(
             // the object reads' (on handles)
             crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => manager_lists(manager())
                 .list(crate::scenario::lists::EE_SCENARIO_LIST_AREAS)
-                .get(a[0] as c_ulong as usize)
+                .get(a[0] as u32 as usize)
                 .map_or(0, |&e| e as i64),
             crate::scenario::object_reads::EE_SCENARIO_WZ_AREA_CONTAINS_UNIT => {
                 crate::scenario::entry::ee_scenario_en_area_contains_unit(p(a[0] as u64), p(a[1] as u64)) as i64
@@ -925,8 +920,8 @@ pub unsafe fn world(
                 crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(
                     p(a[0] as u64),
                     p(a[1] as u64),
-                    a[2] as usize as *mut c_long,
-                    a[3] as usize as *mut c_long,
+                    a[2] as usize as *mut i32,
+                    a[3] as usize as *mut i32,
                 );
                 0
             }
@@ -945,7 +940,7 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT => {
-                let u = go::ee_units_group_unit(run_state().mGroup, a[0] as c_ulong as c_long) as u64;
+                let u = go::ee_units_group_unit(run_state().mGroup, a[0] as u32 as i32) as u64;
                 run_state().lists().load.push(u);
                 0
             }
@@ -1022,7 +1017,7 @@ pub unsafe fn world(
             EE_SCENARIO_WC_OBJECT_UNIT_CLASS => {
                 use crate::world::unit_arrays::RawArray;
                 let o = &*(context().object as *const crate::scenario::elements::EESMObject);
-                let id = o.mUnits.as_slice()[a[0] as c_ulong as usize];
+                let id = o.mUnits.as_slice()[a[0] as u32 as usize];
                 class_of(unit(id as i64)) as i64
             }
             _ => return crate::world::game_hooks::scenario_world(ctx, op, a),
@@ -1081,7 +1076,7 @@ pub unsafe fn read(
     // SAFETY: a live unit of the operation
     let complex_of = |h: u64| unsafe { UnitView::of(&t, h) }.map_or(0, |u| u.complex_unit_handle());
     // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry = |list: u32| manager_lists(manager()).list(list).get(a as c_ulong as usize).map_or(0, |&e| e as u64);
+    let entry = |list: u32| manager_lists(manager()).list(list).get(a as u32 as usize).map_or(0, |&e| e as u64);
     // `Player(inA)`: NULL outside the array
     let human = || {
         let player = if a >= 0 { WorldView::global(&t).and_then(|w| w.player(a as usize)) } else { None };
@@ -1100,9 +1095,9 @@ pub unsafe fn read(
             EE_SCENARIO_READ_OBJ_EVALUATE => {
                 ee_scenario_en_object_evaluate(p(entry(EE_SCENARIO_LIST_OBJECTS)), b != 0) as i64
             }
-            EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as c_ulong, c != 0, p(by_id(a))) as i64,
+            EE_SCENARIO_READ_UNIT_ATTRIBUTE => ee_scenario_en_unit_attribute(b as u32, c != 0, p(by_id(a))) as i64,
             EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
-                ee_scenario_en_area_contains_tile(p(entry(EE_SCENARIO_LIST_AREAS)), b as c_long, c as c_long) as i64
+                ee_scenario_en_area_contains_tile(p(entry(EE_SCENARIO_LIST_AREAS)), b as i32, c as i32) as i64
             }
             EE_SCENARIO_READ_BLOCK_TAKES => crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64,
             EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => {
@@ -1125,20 +1120,14 @@ pub unsafe fn read(
 ///
 /// # Safety
 /// As [`world`]: `ctx` the live host context.
-pub unsafe fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) -> bool {
+pub unsafe fn write(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
     use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
     if op != EE_SCENARIO_WRITE_SET_ATTRIBUTE {
         return false;
     }
     // SAFETY: the host context (its effect: the plan's)
     let effect = unsafe { (*(ctx as *const EeScenarioHostContext)).effect };
-    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
-        effect,
-        player,
-        b as c_ulong,
-        c as c_long,
-        d as c_long,
-    );
+    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(effect, player, b as u32, c as i32, d as i32);
     true
 }
 
@@ -1162,7 +1151,7 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
     // SAFETY: the caller's contract
     let t = unsafe { WorldRead::begin() };
     // `gWorld.GetPlayer((unsigned long)a)`
-    let player = || WorldView::global(&t).and_then(|w| w.player(a as c_ulong as usize));
+    let player = || WorldView::global(&t).and_then(|w| w.player(a as u32 as usize));
     let handle = || player().map_or(0, |p| p.handle());
     // `mSelectedGroup`, `mActiveGroup`
     let groups = || {
@@ -1193,13 +1182,7 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
                 0
             }
             EE_SCENARIO_ROUND_DELAY_WONDERS => {
-                sys::ee_units_player_rest(
-                    p(handle()),
-                    EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS,
-                    0,
-                    b as c_long as i64,
-                    0,
-                );
+                sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as i32 as i64, 0);
                 0
             }
             EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
@@ -1250,7 +1233,7 @@ pub unsafe fn capture(op: u32, object: u64) -> Option<i64> {
                 ee_units_player_groups_len(group_lists(), list) as i64
             }
             EE_SCENARIO_CAP_UNIT_CHECKSUM => {
-                sys::ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, p(object), 3, 0, 0, 0) as c_long as i64
+                sys::ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, p(object), 3, 0, 0, 0) as i32 as i64
             }
             EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,
             _ => return None,

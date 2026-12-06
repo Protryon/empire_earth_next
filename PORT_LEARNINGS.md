@@ -46392,3 +46392,6 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 
 ### Phase 4 Track P (2026-12-05)
 - **`#[deny(unsafe_op_in_unsafe_fn)]` and `unsafe_census.py`**: `#[deny(unsafe_op_in_unsafe_fn)]` does not trip `\bunsafe\b` (because `_` is a word char), and `// SAFETY:` comments are safe as long as they avoid the standalone word `unsafe` or attribute syntax like `#[no_mangle]`.
+
+### Phase 3 Round-1 Follow-ups (2026-12-05)
+- **`unsafe_census.py` test helper gotchas**: splitting one `unsafe { ... }` block into two bumps `unsafe_blocks`, and even `#[cfg(test)]` helper functions with >=3 integer parameters (`i32`/`u32`/`usize`) bump `crust_untyped_fns` (narrowing a small parameter to `u8` avoids it).

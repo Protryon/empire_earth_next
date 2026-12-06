@@ -7,8 +7,6 @@
 //! A 32-bit surface is written as A8R8G8B8 whatever its format (the original's `(a << 24) | (r << 16) | ...`); a
 //! 16-bit one through `GEPackColor` (`pixel::pack`). Pixels are read and written unaligned, in the machine's order.
 
-use std::ffi::c_ulong;
-
 use crate::ge::pixel::{pack, unpack_alpha, unpack_blue, unpack_green, unpack_red};
 
 /// The 3-byte order of `ee_ge_surf_row_out`.
@@ -27,13 +25,13 @@ pub enum EeGeSurfRow {
 ///
 /// # Safety
 /// The row holds pixel `x`.
-unsafe fn read(row: *const u8, depth32: bool, x: usize) -> c_ulong {
+unsafe fn read(row: *const u8, depth32: bool, x: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe {
         if depth32 {
-            c_ulong::from(row.cast::<u32>().add(x).read_unaligned())
+            u32::from(row.cast::<u32>().add(x).read_unaligned())
         } else {
-            c_ulong::from(row.cast::<u16>().add(x).read_unaligned())
+            u32::from(row.cast::<u16>().add(x).read_unaligned())
         }
     }
 }
@@ -43,7 +41,7 @@ unsafe fn read(row: *const u8, depth32: bool, x: usize) -> c_ulong {
 /// # Safety
 /// The row holds pixel `x`.
 #[allow(clippy::unnecessary_cast)] // `c_ulong` is `u32` on Windows, `u64` on Linux and macOS
-unsafe fn write(row: *mut u8, depth32: bool, x: usize, value: c_ulong) {
+unsafe fn write(row: *mut u8, depth32: bool, x: usize, value: u32) {
     // SAFETY: the caller's contract
     unsafe {
         if depth32 {
@@ -60,10 +58,10 @@ unsafe fn write(row: *mut u8, depth32: bool, x: usize, value: c_ulong) {
 /// # Safety
 /// `row` holds `width` pixels; `out` has room for `width * 3` bytes.
 pub unsafe fn ee_ge_surf_row_out(
-    format: c_ulong,
-    depth: c_ulong,
+    format: u32,
+    depth: u32,
     row: *const u8,
-    width: c_ulong,
+    width: u32,
     order: EeGeSurfRow,
     out: *mut u8,
 ) {
@@ -102,20 +100,20 @@ pub unsafe fn ee_ge_surf_row_out(
 /// # Safety
 /// `src` holds `stride` bytes; the surface holds the row's pixels and the skip from `dst`.
 pub unsafe fn ee_ge_surf_row_in(
-    format: c_ulong,
-    depth: c_ulong,
+    format: u32,
+    depth: u32,
     src: *const u8,
-    stride: c_ulong,
+    stride: u32,
     alpha: bool,
     dst: *mut u8,
-    skip: c_ulong,
+    skip: u32,
 ) -> *mut u8 {
     let depth32 = depth == 32;
     let size = if depth32 { 4 } else { 2 };
     let stride = stride as usize;
     // a byte past the scanline (a one-component JPEG's last pixels) reads 0 (the original read past the buffer)
     // SAFETY: the function's contract
-    let byte = |i: usize| if i < stride { c_ulong::from(unsafe { *src.add(i) }) } else { 0 };
+    let byte = |i: usize| if i < stride { u32::from(unsafe { *src.add(i) }) } else { 0 };
     let mut x = 0usize;
     let mut index = 0usize;
     while index < stride {
@@ -129,9 +127,9 @@ pub unsafe fn ee_ge_surf_row_in(
                 let a = byte(index);
                 let p = read(dst, depth32, x);
                 let (r, g, b) = (
-                    c_ulong::from(unpack_red(format, p)),
-                    c_ulong::from(unpack_green(format, p)),
-                    c_ulong::from(unpack_blue(format, p)),
+                    u32::from(unpack_red(format, p)),
+                    u32::from(unpack_green(format, p)),
+                    u32::from(unpack_blue(format, p)),
                 );
                 let v = if depth32 { (a << 24) | (r << 16) | (g << 8) | b } else { pack(format, r, g, b, a) };
                 write(dst, depth32, x, v);
@@ -151,14 +149,14 @@ pub unsafe fn ee_ge_surf_row_in(
 /// `src` holds the picture; the surface (`bytes_per_row` a row) holds its rows.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_ge_surf_png_store(
-    format: c_ulong,
-    depth: c_ulong,
+    format: u32,
+    depth: u32,
     no_alpha: bool,
     src: *const u8,
-    width: c_ulong,
-    height: c_ulong,
+    width: u32,
+    height: u32,
     memory: *mut u8,
-    bytes_per_row: c_ulong,
+    bytes_per_row: u32,
 ) {
     let depth32 = depth == 32;
     let mut s = src;
@@ -167,8 +165,8 @@ pub unsafe fn ee_ge_surf_png_store(
         unsafe {
             let row = memory.add(y * bytes_per_row as usize);
             for x in 0..width as usize {
-                let (b, g, r) = (c_ulong::from(*s), c_ulong::from(*s.add(1)), c_ulong::from(*s.add(2)));
-                let a = if no_alpha { 0xff } else { c_ulong::from(*s.add(3)) };
+                let (b, g, r) = (u32::from(*s), u32::from(*s.add(1)), u32::from(*s.add(2)));
+                let a = if no_alpha { 0xff } else { u32::from(*s.add(3)) };
                 let v = if depth32 { (a << 24) | (r << 16) | (g << 8) | b } else { pack(format, r, g, b, a) };
                 write(row, depth32, x, v);
                 s = s.add(4);

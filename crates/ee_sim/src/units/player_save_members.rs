@@ -6,7 +6,6 @@
 //! pending units and the units' save.
 
 use std::ffi::c_void;
-use std::os::raw::c_ulong;
 
 use crate::units::player_save::{
     EeUnitsPlayerSaveIo, SaveFile, EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD, EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE,
@@ -40,8 +39,8 @@ pub unsafe extern "C" fn file_primitive(file: *mut c_void, op: i32, _: u32, io: 
 }
 
 /// A unit's id (`GetUnitID()`: the air traffic's save).
-unsafe extern "C" fn unit_id(unit: *mut c_void) -> c_ulong {
-    crate::units::player_lists::unit_id(unit as u64) as c_ulong
+unsafe extern "C" fn unit_id(unit: *mut c_void) -> u32 {
+    crate::units::player_lists::unit_id(unit as u64) as u32
 }
 
 /// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` over `file`: the name, then the series and the end
@@ -125,14 +124,16 @@ pub unsafe fn answer(
                 let g = pl.objects.mGroups[index as usize].cast();
                 crate::units::group_host::ee_units_group_file(g, save, f, file_primitive) as i32
             }
+            #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_LOAD => (crate::host::game().ee_gamecpp_civ_load)(
                 std::ptr::from_mut(&mut pl.civilization).cast(),
-                major as c_ulong,
-                minor as c_ulong,
+                major as u32,
+                minor as u32,
                 f,
-            ),
+            ) as i32,
+            #[allow(clippy::unnecessary_cast)]
             EE_UNITS_PLAYER_SAVE_CIV_SAVE => {
-                (crate::host::game().ee_gamecpp_civ_save)(std::ptr::from_mut(&mut pl.civilization).cast(), f)
+                (crate::host::game().ee_gamecpp_civ_save)(std::ptr::from_mut(&mut pl.civilization).cast(), f) as i32
             }
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => {
                 ee_base::ustring::ee_ustring_load_file(pl.names.mCivilizationFile.rec, f) as i32
@@ -176,8 +177,10 @@ pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: Sa
         let color = std::ptr::from_mut(&mut pl.objects.mColor).cast();
         let name = pl.names.mName.rec;
         Some(match op {
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color, f),
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color, f),
+            #[allow(clippy::unnecessary_cast)]
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color, f) as i32,
+            #[allow(clippy::unnecessary_cast)]
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
                 let c = pl.objects.mColor;
                 pl.objects.mShadeColor.red = c.red * 0.6;
@@ -191,8 +194,9 @@ pub unsafe fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: Sa
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, pl.objects.mGroupLists.cast(), true, false);
                 0
             }
+            #[allow(clippy::unnecessary_cast)]
             EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS => {
-                (crate::host::game().ee_rts_player_save_units)(pv, file.major as c_ulong, file.minor as c_ulong, f)
+                (crate::host::game().ee_rts_player_save_units)(pv, file.major as u32, file.minor as u32, f) as i32
             }
             EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT => return None,
             _ => crate::units::save_prim::game::ee_units_save_primitive(f, op, io),

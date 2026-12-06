@@ -76,7 +76,7 @@ static CIVF_COST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 /// `ee_gamecpp_civ_can_afford(civilization, upgrade, &cost)`, the cost kept for [`civf_cost`]
 pub(crate) fn civf_civ_can_afford(ctx: usize, upgrade: u32) {
     let (_, civ) = civf_player(ctx);
-    let mut cost: std::ffi::c_ulong = CIVF_COST.load(std::sync::atomic::Ordering::Relaxed) as _;
+    let mut cost: u32 = CIVF_COST.load(std::sync::atomic::Ordering::Relaxed) as _;
     crate::civilization::ee_gamecpp_civ_can_afford(civ.cast(), upgrade, &mut cost);
     CIVF_COST.store(cost as u64, std::sync::atomic::Ordering::Relaxed);
 }
@@ -90,7 +90,7 @@ pub(crate) fn civf_civ_buy(ctx: usize, upgrade: u32) {
     let (player, civ) = civf_player(ctx);
     // SAFETY: the context's live player
     let id = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID };
-    crate::civilization::ee_gamecpp_civ_buy(civ.cast(), upgrade, id as std::ffi::c_long, true);
+    crate::civilization::ee_gamecpp_civ_buy(civ.cast(), upgrade, id as i32, true);
 }
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the

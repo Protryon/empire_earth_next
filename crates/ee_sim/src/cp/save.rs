@@ -25,7 +25,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::os::raw::{c_long, c_ulong};
 
 use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
@@ -56,11 +55,11 @@ pub struct EeCpLoaded {
     pub favorites_ok: bool,
     /// the running state below was read
     pub running: bool,
-    pub population_cap: c_long,
+    pub population_cap: i32,
     pub enable_time_set: bool,
     pub regroup_pending: bool,
-    pub next_population_time: c_long,
-    pub last_damaged_time: c_long,
+    pub next_population_time: i32,
+    pub last_damaged_time: i32,
 }
 
 /// The save versions' predicates (ee/EESaveGameFiles.h).
@@ -79,19 +78,19 @@ pub trait Prim: Copy {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self);
     fn save(f: &mut SaveFile, v: Self) -> i32;
 }
-impl Prim for c_long {
+impl Prim for i32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
         let (r, v) = f.read_long(old as i32);
-        (r, v as c_long)
+        (r, v as i32)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
         f.write_long(v as i32)
     }
 }
-impl Prim for c_ulong {
+impl Prim for u32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
         let (r, v) = f.read_ulong(old as u32);
-        (r, v as c_ulong)
+        (r, v as u32)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
         f.write_ulong(v as u32)
@@ -327,11 +326,11 @@ pub unsafe fn load(
             history.resize(count as usize, (0, 0));
             for entry in history.iter_mut() {
                 let (rf, first) = f.read_ulong(entry.0 as u32);
-                entry.0 = first as c_ulong;
+                entry.0 = first as u32;
                 r = rf;
                 if r == OK {
                     let (rs, second) = f.read_long(entry.1 as i32);
-                    entry.1 = second as c_long;
+                    entry.1 = second as i32;
                     r = rs;
                 }
             }
@@ -354,7 +353,7 @@ pub unsafe fn load(
         let mut v = EeCpLoaded { favorites_ok: true, ..Default::default() };
         let mut word = 0i32;
         (r, word) = f.read_long(word);
-        v.population_cap = word as c_long;
+        v.population_cap = word as i32;
         if r == OK {
             (r, v.enable_time_set) = f.read_bool(false);
         }
@@ -363,11 +362,11 @@ pub unsafe fn load(
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.next_population_time = word as c_long;
+            v.next_population_time = word as i32;
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.last_damaged_time = word as c_long;
+            v.last_damaged_time = word as i32;
         }
         if r == OK {
             v.running = true;

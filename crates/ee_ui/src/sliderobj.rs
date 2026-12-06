@@ -10,7 +10,7 @@
 //!
 //! The arithmetic is round 1's (`slider.rs`, pinned by its golden); this object is its [`SliderHost`].
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::obj::{read_buf, rect_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -98,7 +98,7 @@ impl SliderHost for H<'_> {
     fn set_dirty(&mut self) {
         self.0.host.op(Op::SetDirty, 1, 0, 0, 0);
     }
-    fn change_range(&mut self, value: c_ulong) {
+    fn change_range(&mut self, value: u32) {
         self.0.host.op(Op::SliderChangeRange, value as isize, 0, 0, 0);
     }
     fn base_set_location(&mut self, at: UiPoint) {
@@ -113,7 +113,7 @@ impl EeUiSlider {
     /// The original called `SetRange(0, 0)` on members it had not set; whichever way its first test went the result
     /// is this one (range 0, both scales 0, the value 0 inside). The copied thumb starts zeroed (the original's was
     /// unset until the first `CopyData`).
-    pub fn new(host: Host, style: c_ulong) -> Self {
+    pub fn new(host: Host, style: u32) -> Self {
         let zero = UiRect::default();
         let mut f = SliderFields {
             thumb: zero,
@@ -180,8 +180,8 @@ impl EeUiSlider {
         });
     }
 
-    pub fn change_range(&self, value: c_ulong) {
-        self.with_fields(|f| f.current = value as c_long);
+    pub fn change_range(&self, value: u32) {
+        self.with_fields(|f| f.current = value as i32);
         self.host.op(Op::FireTrigger, crate::obj::TRIGGER_RANGE_CHANGED, 0, 0, 0);
     }
 
@@ -209,7 +209,7 @@ impl EeUiSlider {
             C::LocFromRange => {
                 let rect = self.host.rect();
                 let mut p = at;
-                self.fields().loc_from_range(&rect, a as c_long, &mut p);
+                self.fields().loc_from_range(&rect, a as i32, &mut p);
                 buf[0] = p.x;
                 buf[1] = p.y;
             }
@@ -222,15 +222,15 @@ impl EeUiSlider {
             C::Range => return self.fields().range as isize,
             C::Style => return self.fields().style as isize,
             C::ThumbRectangle => *buf = rect_buf(self.fields().thumb),
-            C::SetCurrentRangeValue => slider::set_current_range_value(&mut H(self), a as c_long),
+            C::SetCurrentRangeValue => slider::set_current_range_value(&mut H(self), a as i32),
             C::SetLocation => self.set_location(at),
-            C::SetPageSize => self.with_fields(|f| f.page_size = a as c_ulong),
-            C::SetRange => slider::set_range(&mut H(self), a as c_ulong, b as c_ulong),
+            C::SetPageSize => self.with_fields(|f| f.page_size = a as u32),
+            C::SetRange => slider::set_range(&mut H(self), a as u32, b as u32),
             C::ButtonUp => {
                 let mouse = self.host.mouse();
                 slider::button_up(&mut H(self), mouse);
             }
-            C::ChangeRange => self.change_range(a as c_ulong),
+            C::ChangeRange => self.change_range(a as u32),
             C::DecrementByPageSize => slider::decrement_by_page_size(&mut H(self)),
             C::IncrementByPageSize => slider::increment_by_page_size(&mut H(self)),
             C::MouseLButtonDown => return self.mouse_l_button_down(),
@@ -259,7 +259,7 @@ impl EeUiSlider {
 // ---- the C ABI
 
 /// A new Rust slider for the C++ `slider` (its `UIControl` part constructed), its calls out through `host`.
-pub fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: c_ulong) -> SliderRef {
+pub fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: u32) -> SliderRef {
     crate::direct::made_ref(
         crate::direct::Kind::Slider,
         slider,

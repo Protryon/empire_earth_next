@@ -5,8 +5,6 @@
 //! which one is next, which aircraft is closest) are here. The events have no state: the original's objects held
 //! only their constructor's arguments, which are the event's code here.
 
-use core::ffi::c_long;
-
 // ---- the events (EEScreenEvent::mEvent)
 
 /// `EEUIEHKSelectGroup(group, false)` / `(group, true)`: the number keys (with Alt: the true one).
@@ -263,7 +261,7 @@ fn select_aircraft<H: HotKeyHost + ?Sized>(h: &mut H, kind: u32) {
 }
 
 /// One of the hot key events; `None` for another form's, else its `ProcessEvent` result (always `kErrorOK`).
-pub fn dispatch<H: HotKeyHost + ?Sized>(h: &mut H, event: u32) -> Option<c_long> {
+pub fn dispatch<H: HotKeyHost + ?Sized>(h: &mut H, event: u32) -> Option<i32> {
     if !is_hot_key_event(event) {
         return None;
     }

@@ -33,16 +33,16 @@ struct Mesh {
     color_index: Vec<usize>,
     table: Vec<[f32; 3]>,
     water_color: [f32; 3],
-    start: (c_ulong, c_ulong),
-    size: (c_ulong, c_ulong),
+    start: (u32, u32),
+    size: (u32, u32),
     rows: bool,
     space: bool,
-    tile_rows: c_ulong,
-    tile_row_count: c_ulong,
+    tile_rows: u32,
+    tile_row_count: u32,
 }
 
 impl Mesh {
-    fn new(startx: c_ulong, starty: c_ulong, w: c_ulong, h: c_ulong, rows: bool) -> Mesh {
+    fn new(startx: u32, starty: u32, w: u32, h: u32, rows: bool) -> Mesh {
         let mut z = vec![0.0f32; 12 * 12];
         let mut normals = vec![[0.0f32; 3]; 12 * 12];
         let mut color_index = vec![0usize; 12 * 12];
@@ -145,23 +145,23 @@ impl Host {
 }
 
 impl TerrainHost for Host {
-    fn mesh_z(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> f32 {
+    fn mesh_z(&mut self, mesh: Handle, x: u32, y: u32) -> f32 {
         let m = unsafe { &*(mesh as *mut Mesh) };
         m.z[(y as usize) * 12 + x as usize]
     }
-    fn mesh_normal(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3] {
+    fn mesh_normal(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3] {
         let m = unsafe { &*(mesh as *mut Mesh) };
         m.normals[(y as usize) * 12 + x as usize]
     }
-    fn mesh_vertex_color(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> [f32; 3] {
+    fn mesh_vertex_color(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3] {
         let m = unsafe { &*(mesh as *mut Mesh) };
         m.table[m.color_index[(y as usize) * 12 + x as usize]]
     }
-    fn mesh_water_color(&mut self, mesh: Handle, _x: c_ulong, _y: c_ulong) -> [f32; 3] {
+    fn mesh_water_color(&mut self, mesh: Handle, _x: u32, _y: u32) -> [f32; 3] {
         let m = unsafe { &*(mesh as *mut Mesh) };
         m.water_color
     }
-    fn mesh_valid_tile(&mut self, mesh: Handle, x: c_ulong, y: c_ulong) -> bool {
+    fn mesh_valid_tile(&mut self, mesh: Handle, x: u32, y: u32) -> bool {
         let m = unsafe { &*(mesh as *mut Mesh) };
         y < m.tile_row_count && x < m.tile_rows
     }
@@ -288,11 +288,11 @@ impl MaterialData {
         MaterialView {
             texture: self.texture,
             polygons: self.polygons.as_ptr(),
-            polygon_count: self.polygons.len() as c_ulong,
+            polygon_count: self.polygons.len() as u32,
             indices: self.indices.as_mut_ptr(),
-            indices_length: self.indices.len() as c_ulong,
+            indices_length: self.indices.len() as u32,
             strips: self.strips.as_mut_ptr(),
-            strips_length: self.strips.len() as c_ulong,
+            strips_length: self.strips.len() as u32,
         }
     }
 }
@@ -368,7 +368,7 @@ fn no_visible_rows_draws_two_black_quads() {
 fn grid_lines_skip_lines_outside_the_visible_window() {
     let mut mesh = Mesh::new(1, 1, 4, 4, true);
     mesh.tvis[N + 1] = false; // [1][1]
-    let lines: [[c_long; 4]; 4] = [[1, 1, 2, 1], [2, 2, 3, 2], [0, 2, 3, 2], [3, 3, 4, 4]];
+    let lines: [[i32; 4]; 4] = [[1, 1, 2, 1], [2, 2, 3, 2], [0, 2, 3, 2], [3, 3, 4, 4]];
     let mut h = Host::new();
     let r = draw_grid_lines(&mut h, &mesh.view(), &lines, 0x1000usize as Handle, 0.5, &viewport(), false);
     check(h, "gridlines", Some(r));
@@ -389,7 +389,7 @@ fn terrain_grid_draws_a_cell_per_visible_tile() {
     check(h, "terraingrid", Some(r));
 }
 
-fn highlight_mesh(w: c_ulong, h: c_ulong, points: usize) -> Mesh {
+fn highlight_mesh(w: u32, h: u32, points: usize) -> Mesh {
     let mut mesh = Mesh::new(0, 0, w, h, true);
     for cx in 0..points {
         for cy in 0..points {
@@ -592,7 +592,7 @@ fn run_to_camera(name: &str, ortho: bool, water_only: bool, mut time: f32) {
     let mut rv = vec![blank_vertex(); 12];
     let rvb = rv.as_mut_ptr();
     let pts = |i: usize| unsafe { rvb.add(i) };
-    let flags: [(usize, usize, c_ulong); 12] = [
+    let flags: [(usize, usize, u32); 12] = [
         (1, 0, 1),
         (1, 1, 0),
         (1, 2, 0),

@@ -6,14 +6,14 @@
 //! Every call out is an [`EeUiOp`] (640..649) on an entity `a`, through the group's host (`UIEntityGroup::HostOp`,
 //! `UIForm.cpp`): the questions (pure) and calls `Disable`/`Enable` make on a button or a hot key.
 
-use core::ffi::{c_long, c_ulong, c_void};
+use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use crate::entity_group::{self, GroupHost};
 use crate::obj::{EeUiHostFn, EeUiOp as Op, Host};
 
-const ERROR_OK: c_long = 0;
-const ERROR_NOT_FOUND: c_long = 3;
+const ERROR_OK: i32 = 0;
+const ERROR_NOT_FOUND: i32 = 3;
 
 /// UIEntityGroup's inward calls.
 #[repr(u32)]
@@ -37,7 +37,7 @@ pub enum EeUiEntityGroupCall {
 
 struct GroupState {
     entities: Vec<usize>,
-    disable_count: c_ulong,
+    disable_count: u32,
 }
 
 /// The Rust UIEntityGroup.

@@ -10,7 +10,7 @@
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
 use crate::gamecpp::{cpf, pobj};
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_ALLIES};
@@ -108,7 +108,7 @@ pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) 
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
-pub fn ee_gamecpp_state_player(i: c_long) -> *mut c_void {
+pub fn ee_gamecpp_state_player(i: i32) -> *mut c_void {
     player(i as usize) as *mut c_void
 }
 
@@ -158,7 +158,7 @@ fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 }
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
-fn opt_slot(opt: P, i: c_ulong) -> P {
+fn opt_slot(opt: P, i: u32) -> P {
     hp(O::OptPlayer, opt, &[i as i64])
 }
 
@@ -167,12 +167,12 @@ fn copy_slot(dst: P, src: P) {
     h(O::OptPlayerAssign, dst, &[pa(src)]);
 }
 
-fn player_at(_st: P, i: c_ulong) -> P {
+fn player_at(_st: P, i: u32) -> P {
     player(i as usize)
 }
 
-fn player_count(_st: P) -> c_ulong {
-    players_len() as c_ulong
+fn player_count(_st: P) -> u32 {
+    players_len() as u32
 }
 
 /// The state's `mMapCenter`.
@@ -260,7 +260,7 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < player_count(st) {
         super::player_alloc::delete(player_at(st, i));
         i += 1;
@@ -350,12 +350,12 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     } else if opts(opt).mLoadType == 4 {
         h(O::FxFileSpecDelete, *file, &[]);
         *file = 0;
-        let error = h(O::DataPathFindFile, 0, &[pa(hp(O::OptMapType, opt, &[])), ptr(file)]) as c_long;
+        let error = h(O::DataPathFindFile, 0, &[pa(hp(O::OptMapType, opt, &[])), ptr(file)]) as i32;
         if error != 0 {
             h(O::CampaignFileName, l.campaign_file.0, &[pa(opt)]);
             if h(O::CampaignLoad, l.campaign.0, &[pa(l.campaign_file.0), pa(err)]) != 0 {
                 let mut archive_file: P = 0;
-                let error = h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(&mut archive_file)]) as c_long;
+                let error = h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(&mut archive_file)]) as i32;
                 if error == 0 {
                     add_archive(l.archive.0, archive_file);
                     h(O::FxFileSpecDelete, archive_file, &[]);
@@ -377,7 +377,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         h(O::FileSpecSetFileW, *file, &[pa(hp(O::OptMapType, opt, &[]))]);
     }
     let mut result = false;
-    let error = if *file != 0 { super::db_text::file_open_read(*file) as c_long } else { 9 };
+    let error = if *file != 0 { super::db_text::file_open_read(*file) as i32 } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
             // (EEGameStateLoader(&gGameState).Load(*file))
@@ -424,8 +424,8 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         opts(mine).mDifficulty = opts(opt).mDifficulty;
     } else {
         opts(mine).mIsScenarioGame = true;
-        let mut player_index: c_ulong = 1;
-        for i in 0..16 as c_ulong {
+        let mut player_index: u32 = 1;
+        for i in 0..16 as u32 {
             copy_slot(l.slot.0, opt_slot(opt, i));
             let kind = slot_fields(l.slot.0).mType;
             if kind != 1 && kind != 2 {
@@ -458,7 +458,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     h(O::UiSetLoadingText, 0, &[IDS_CREATING_WORLD]);
     let mut used = [false; 16];
-    for i in 0..16 as c_ulong {
+    for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
         if slot_fields(l.slot.0).mType == 1 {
             if let Some(u) = used.get_mut(slot_fields(l.slot.0).mColor as usize) {
@@ -472,10 +472,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
     player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, &world_name as *const _ as P, 0));
     // SAFETY: the name Rust made, copied by the player
     unsafe { world_name.free() };
-    let mut player_id: c_ulong = 1;
-    let mut color: c_ulong = 0;
-    let mut engines = [-1 as c_long; 16];
-    for i in 0..16 as c_ulong {
+    let mut player_id: u32 = 1;
+    let mut color: u32 = 0;
+    let mut engines = [-1 as i32; 16];
+    for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
         let kind = slot_fields(l.slot.0).mType;
         if kind != 1 && kind != 0 && kind != 2 {
@@ -494,10 +494,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
             let seed = super::records::user_interface().mRandomSeed as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
-                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
-            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
+                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
+            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as u32 as i64;
             crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
-            engines[i as usize] = choice as c_ulong as c_long;
+            engines[i as usize] = choice as u32 as i32;
             pl = computer;
         } else {
             if kind == 2 {
@@ -513,7 +513,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
                 player_id as u32,
             );
             if slot_fields(l.slot.0).mIsLocal {
-                tail(st).mLocalPlayer = player_id as c_long;
+                tail(st).mLocalPlayer = player_id as i32;
             }
             if kind == 2 {
                 prts(pl).mObserverMode = true;
@@ -523,33 +523,31 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         h(O::PlSetPlayerColor, pl, &[slot_fields(l.slot.0).mColor as i64]);
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
-            let points = ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue
-                as std::ffi::c_ulong as i64;
+            let points =
+                ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32 as i64;
             h(O::PlSetCivilizationPoints, pl, &[points]);
         }
-        pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
+        pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as i32;
         for j in 1..6i64 {
-            let amount = super::app_direct::resource_level_amount(
-                opts(opt).mResources as i64 as c_long as usize,
-                (j - 1) as usize,
-            );
-            psaved(pl).mResourceCaps[(j + 1) as usize] = amount as c_long;
+            let amount =
+                super::app_direct::resource_level_amount(opts(opt).mResources as i64 as i32 as usize, (j - 1) as usize);
+            psaved(pl).mResourceCaps[(j + 1) as usize] = amount as i32;
         }
         players_resize(player_id as usize + 1);
-        tail(st).mNumPlayersMade = (player_id + 1) as c_long;
+        tail(st).mNumPlayersMade = (player_id + 1) as i32;
         player_set(player_id as usize, pl);
         player_id += 1;
     }
-    let mut player_id: c_ulong = 1;
-    for i in 0..16 as c_ulong {
+    let mut player_id: u32 = 1;
+    for i in 0..16 as u32 {
         copy_slot(l.slot.0, opt_slot(opt, i));
         let kind = slot_fields(l.slot.0).mType;
         if kind != 1 && kind != 0 && kind != 2 {
             continue;
         }
         if slot_fields(l.slot.0).mTeam > 0 && kind != 2 {
-            let mut other_id: c_ulong = 1;
-            for j in 0..16 as c_ulong {
+            let mut other_id: u32 = 1;
+            for j in 0..16 as u32 {
                 copy_slot(l.other.0, opt_slot(opt, j));
                 let other_kind = slot_fields(l.other.0).mType;
                 if other_kind != 1 && other_kind != 0 && other_kind != 2 {
@@ -567,7 +565,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         player_id += 1;
     }
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
@@ -581,20 +579,20 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
     let rules = super::options::option_rules();
-    let speeds = rules.speeds.len() as c_ulong;
-    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as c_ulong };
+    let speeds = rules.speeds.len() as u32;
+    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as u32 };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
-    let (mut width, mut height): (c_long, c_long) = (0, 0);
+    let (mut width, mut height): (i32, i32) = (0, 0);
     // SAFETY: the live options; our outputs
     unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
     tail(st).mMap = hp(O::StNewMap, 0, &[width as i64, height as i64, player_count(st) as i64]) as *mut _;
-    let middle = 0.5f32 + ((width + height) as c_ulong) as f32 * 0.5f32;
+    let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = hp(O::StNewScenarioManager, 0, &[]) as *mut _;
     tail(st).mEffectManager = hp(O::StNewEffectManager, 0, &[]) as *mut _;
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     tail(st).mEnvironmentManager = hp(O::StNewEnvironmentManager, 0, &[]) as *mut _;
-    let mut i: c_ulong = 0;
+    let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);
         if i == 0 {
@@ -607,19 +605,19 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     if opts(opt).mLoadType == 0 {
         let mut rmap_players = Vec::new();
-        let mut local_index: c_ulong = 0;
-        let mut i: c_ulong = 0;
+        let mut local_index: u32 = 0;
+        let mut i: u32 = 0;
         while i < player_count(st) {
             let pl = player_at(st, i);
             if !prts(pl).mObserverMode {
                 rmap_players.push(pl);
-                if i as c_long == tail(st).mLocalPlayer {
-                    local_index = (rmap_players.len() - 1) as c_ulong;
+                if i as i32 == tail(st).mLocalPlayer {
+                    local_index = (rmap_players.len() - 1) as u32;
                 }
             }
             i += 1;
         }
-        tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as c_long;
+        tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as i32;
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let gen = unsafe {
@@ -636,10 +634,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
         if engines[i] >= 0 {
-            slot_fields(opt_slot(mine, i as c_ulong)).mEngine = engines[i] as c_ulong;
+            slot_fields(opt_slot(mine, i as u32)).mEngine = engines[i] as u32;
         }
     }
-    if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
+    if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32 {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
         let mut random = ee_base::random::EeURandom {
@@ -650,7 +648,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         };
         // SAFETY: our own generator
         opts(mine).mEpochStart =
-            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as c_long) };
+            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as i32) };
     }
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;
@@ -718,7 +716,7 @@ mod tests {
     fn the_tail_is_the_classes_order() {
         // +0x4c0..+0x502 of the 32-bit original; the pointers' and longs' widths are the platform's
         let p = std::mem::size_of::<usize>();
-        let l = std::mem::size_of::<c_long>();
+        let l = std::mem::size_of::<i32>();
         assert_eq!(offset_of!(EeGameStateTail, mZoom), 5 * p);
         assert_eq!(offset_of!(EeGameStateTail, mLocalPlayer), 5 * p + 12);
         assert_eq!(offset_of!(EeGameStateTail, mHerdIDCounter), 5 * p + 12 + 6 * l);

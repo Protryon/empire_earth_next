@@ -264,22 +264,22 @@ impl PlayerSaveHost for Mock {
 fn sample() -> EeUnitsPlayerSaved {
     let mut s = EeUnitsPlayerSaved::default();
     for (i, v) in s.mScenarioVariables.iter_mut().enumerate() {
-        *v = 100 + i as c_ulong;
+        *v = 100 + i as u32;
     }
     for (i, v) in s.mEnemies.iter_mut().enumerate() {
-        *v = (i % 2) as c_ulong;
+        *v = (i % 2) as u32;
     }
     for (i, v) in s.mTributes.iter_mut().enumerate() {
-        *v = 200 + i as c_ulong;
+        *v = 200 + i as u32;
     }
     for (i, v) in s.mResourceCaps.iter_mut().enumerate() {
-        *v = -300 - i as c_long;
+        *v = -300 - i as i32;
     }
     for (i, v) in s.mResourceTrade.iter_mut().enumerate() {
-        *v = 400 + i as c_long;
+        *v = 400 + i as i32;
     }
     for (i, v) in s.mInsuranceRefunds.iter_mut().enumerate() {
-        *v = 500 + i as c_long;
+        *v = 500 + i as i32;
     }
     for (i, v) in s.mSendChatMessage.iter_mut().enumerate() {
         *v = i % 3 == 0;

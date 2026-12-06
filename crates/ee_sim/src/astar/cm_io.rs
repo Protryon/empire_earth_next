@@ -15,7 +15,7 @@
 // `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use crate::astar::area::EeAStarAreaRecord;
@@ -143,27 +143,27 @@ pub(crate) unsafe fn forest<'a>(h: u64) -> &'a mut EeAStarForestRecord {
 }
 
 /// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
-pub fn forest_resource_kind(h: u64) -> std::ffi::c_long {
+pub fn forest_resource_kind(h: u64) -> i32 {
     // SAFETY: a live forest of the continent manager
-    unsafe { forest(h).resource_kind as std::ffi::c_long }
+    unsafe { forest(h).resource_kind as i32 }
 }
 
 /// The forest `h`'s next renewal (`GetNextRenewal`; player/tech round 12: was EESaveLoad.cpp's case).
-pub fn forest_next_renewal(h: u64) -> c_ulong {
+pub fn forest_next_renewal(h: u64) -> u32 {
     // SAFETY: a live forest of the continent manager
     unsafe { forest(h).next_renewal }
 }
 
 /// `SetNextRenewal`.
-pub fn set_forest_next_renewal(h: u64, time: c_ulong) {
+pub fn set_forest_next_renewal(h: u64, time: u32) {
     // SAFETY: a live forest of the continent manager
     unsafe { forest(h).next_renewal = time };
 }
 
 /// The area `h`'s tile count (`GetNumTiles`).
-pub fn area_tile_count(h: u64) -> c_long {
+pub fn area_tile_count(h: u64) -> i32 {
     // SAFETY: a live area of the continent manager
-    unsafe { area_tiles(h).set.size() as c_long }
+    unsafe { area_tiles(h).set.size() as i32 }
 }
 
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`).
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sub_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).
-pub(crate) fn contains(h: u64, x: c_long, y: c_long) -> bool {
+pub(crate) fn contains(h: u64, x: i32, y: i32) -> bool {
     host1(EE_ASTAR_CM_CONTAINS, h, [x as i64, y as i64, 0, 0]).0 != 0
 }
 
@@ -212,14 +212,14 @@ pub(crate) fn contains(h: u64, x: c_long, y: c_long) -> bool {
 
 impl EeAStarCmRecord {
     /// The listed sector of tile (x, y), none off the map or past the table.
-    fn listed_sector(&self, x: c_long, y: c_long) -> Option<u64> {
+    fn listed_sector(&self, x: i32, y: i32) -> Option<u64> {
         let index = self.sector_index(x, y)?;
         self.table(EeAStarCmTable::PathSectors).get(index).copied().filter(|&s| s != 0)
     }
 
     /// `FindContinent`: the continent among the tile's sector's neighbours (from the last) that contains it, 0 if
     /// none.
-    pub fn find_continent(&self, x: c_long, y: c_long) -> u64 {
+    pub fn find_continent(&self, x: i32, y: i32) -> u64 {
         let Some(s) = self.listed_sector(x, y) else { return 0 };
         // SAFETY: a listed sector is a live object
         let neighbors = unsafe { sector(s).lists.as_ref() }.map(|l| l.neighbors.clone()).unwrap_or_default();
@@ -227,7 +227,7 @@ impl EeAStarCmRecord {
     }
 
     /// The inline `GetContinentID(x, y)`: the grid's id, or `FindContinentID` without the grid; 0 off the map.
-    pub fn continent_id_at(&self, x: c_long, y: c_long) -> u16 {
+    pub fn continent_id_at(&self, x: i32, y: i32) -> u16 {
         match self.grid_continent_id(x, y) {
             Some(id) => id,
             None => match self.find_continent(x, y) {
@@ -239,7 +239,7 @@ impl EeAStarCmRecord {
     }
 
     /// `FindPathSubSector`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
-    pub fn find_sub_sector(&self, x: c_long, y: c_long) -> u64 {
+    pub fn find_sub_sector(&self, x: i32, y: i32) -> u64 {
         let Some(s) = self.listed_sector(x, y) else { return 0 };
         let tile = EePoint { x: x as i32, y: y as i32 };
         // SAFETY: a listed sector and its sub sectors are live objects
@@ -250,12 +250,12 @@ impl EeAStarCmRecord {
     }
 
     /// The inline `GetPathSubSectorID(x, y)`: the grid's id, or `FindPathSubSectorID` without it; 0 off the map.
-    pub fn sub_sector_id_at(&self, x: c_long, y: c_long) -> u16 {
-        if !((x as c_ulong) < self.width && (y as c_ulong) < self.height) {
+    pub fn sub_sector_id_at(&self, x: i32, y: i32) -> u16 {
+        if !((x as u32) < self.width && (y as u32) < self.height) {
             return 0;
         }
         if let Some(g) = self.sub_sector_ids.as_ref() {
-            let at = self.width.wrapping_mul(x as c_ulong).wrapping_add(y as c_ulong) as usize;
+            let at = self.width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
             return g.get(at).copied().unwrap_or(0);
         }
         match self.find_sub_sector(x, y) {
@@ -281,7 +281,7 @@ impl Out {
     fn i32(&mut self, v: i32) {
         self.u32(v as u32);
     }
-    fn long(&mut self, v: c_long) {
+    fn long(&mut self, v: i32) {
         self.i32(v as i32);
     }
     fn u16(&mut self, v: u16) {
@@ -323,13 +323,13 @@ impl Out {
             self.u16(v);
         }
     }
-    fn longs(&mut self, vs: &[c_long]) {
+    fn longs(&mut self, vs: &[i32]) {
         self.count(vs.len());
         for &v in vs {
             self.long(v);
         }
     }
-    fn ulongs(&mut self, vs: &[c_ulong]) {
+    fn ulongs(&mut self, vs: &[u32]) {
         self.count(vs.len());
         for &v in vs {
             self.u32(v as u32);
@@ -706,10 +706,10 @@ unsafe fn write_fields(o: &mut Out, h: u64, kind: i32) {
 }
 
 /// `EEContinentRegionsDigest`: the block's FNV-1a in an `unsigned long` (32 bits on Windows, 64 on LP64).
-pub fn regions_digest(r: &EeAStarCmRecord) -> c_ulong {
-    let mut hash: c_ulong = 2_166_136_261;
+pub fn regions_digest(r: &EeAStarCmRecord) -> u32 {
+    let mut hash: u32 = 2_166_136_261;
     for b in write_regions(r) {
-        hash = (hash ^ b as c_ulong).wrapping_mul(16_777_619);
+        hash = (hash ^ b as u32).wrapping_mul(16_777_619);
     }
     hash
 }
@@ -767,11 +767,11 @@ pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
     o.i32(r.sub_sector_ids.is_some() as i32);
     o.i32(r.tile_values.is_some() as i32);
     o.i32(r.tile_flags.is_some() as i32);
-    for x in 0..r.width as c_long {
-        for y in 0..r.height as c_long {
+    for x in 0..r.width as i32 {
+        for y in 0..r.height as i32 {
             o.u32(r.continent_id_at(x, y) as u32);
             o.u32(r.sub_sector_id_at(x, y) as u32);
-            let at = (x as c_ulong).wrapping_mul(r.width).wrapping_add(y as c_ulong) as usize;
+            let at = (x as u32).wrapping_mul(r.width).wrapping_add(y as u32) as usize;
             o.long(r.tile_values.as_ref().map_or(0, |g| g.get(at).copied().unwrap_or(0)));
         }
     }
@@ -984,8 +984,8 @@ impl In<'_> {
     fn i32(&mut self) -> Option<i32> {
         self.u32().map(|v| v as i32)
     }
-    fn long(&mut self) -> Option<c_long> {
-        self.i32().map(|v| v as c_long)
+    fn long(&mut self) -> Option<i32> {
+        self.i32().map(|v| v as i32)
     }
     fn u16(&mut self) -> Option<u16> {
         self.u32().map(|v| v as u16)
@@ -1012,13 +1012,13 @@ impl In<'_> {
         let n = self.count()?;
         (0..n).map(|_| self.u16()).collect()
     }
-    fn longs(&mut self) -> Option<Vec<c_long>> {
+    fn longs(&mut self) -> Option<Vec<i32>> {
         let n = self.count()?;
         (0..n).map(|_| self.long()).collect()
     }
-    fn ulongs(&mut self) -> Option<Vec<c_ulong>> {
+    fn ulongs(&mut self) -> Option<Vec<u32>> {
         let n = self.count()?;
-        (0..n).map(|_| self.u32().map(|v| v as c_ulong)).collect()
+        (0..n).map(|_| self.u32().map(|v| v as u32)).collect()
     }
 }
 
@@ -1058,7 +1058,7 @@ unsafe fn read_area(i: &mut In, h: u64) -> Option<()> {
     let a = area(h);
     a.set_hull_raw(&points, bounds, center, hull);
     a.bounds = i.rect()?;
-    a.serial = serial as c_ulong;
+    a.serial = serial as u32;
     a.area_type = kind;
     Some(())
 }
@@ -1090,7 +1090,7 @@ unsafe fn read_fields(i: &mut In, h: u64, kind: i32) -> Option<()> {
             r.num_resources2 = i.long()?;
             r.num_resources3 = i.long()?;
             r.l78 = i.long()?;
-            r.next_renewal = i.u32()? as c_ulong;
+            r.next_renewal = i.u32()? as u32;
             r.continent_id = i.u16()?;
             r.id = i.u16()?;
         }
@@ -1170,7 +1170,7 @@ unsafe fn read_table(i: &mut In, r: &mut EeAStarCmRecord, t: EeAStarCmTable, kin
 /// serial table named (player, id, serial).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
-    pub last_serial: c_ulong,
+    pub last_serial: u32,
     pub clearing: bool,
     pub towns: Vec<[i64; 3]>,
     pub herds: Vec<[i64; 3]>,
@@ -1204,10 +1204,10 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
     let mut loaded = Loaded::default();
     // the counters, read straight in (a short block leaves them half read, as the C++'s)
     let ok = (|| -> Option<()> {
-        r.width = i.u32()? as c_ulong;
-        r.height = i.u32()? as c_ulong;
+        r.width = i.u32()? as u32;
+        r.height = i.u32()? as u32;
         r.state = i.long()?;
-        r.last_serial = i.u32()? as c_ulong;
+        r.last_serial = i.u32()? as u32;
         r.l118 = i.long()?;
         r.next_path_area_id = i.u16()?;
         r.last_sub_sector_id = i.u16()?;
@@ -1234,7 +1234,7 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
     let map = host1(EE_ASTAR_CM_MAP_SIZE, 0, [0; 4]).0;
     ok?;
     let region = region?;
-    if map < 0 || r.width != map as c_ulong || r.height != map as c_ulong {
+    if map < 0 || r.width != map as u32 || r.height != map as u32 {
         return None;
     }
     host1(EE_ASTAR_CM_SET_REGION_SIZE, 0, [region as i64, 0, 0, 0]);
@@ -1458,7 +1458,7 @@ pub unsafe fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Load
     // the serial table: the manager's own areas now, the herds and towns returned to the C++
     let n = i.count()?;
     for _ in 0..n {
-        let serial = i.u32()? as c_ulong;
+        let serial = i.u32()? as u32;
         let owner = i.i32()?;
         let index = i.i32()?;
         let player = i.i32()?;

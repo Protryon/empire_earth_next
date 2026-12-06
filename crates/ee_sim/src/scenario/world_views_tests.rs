@@ -38,7 +38,7 @@ impl Lookups for Look<'_> {
     fn trigger(&self, _: i64) -> *const crate::scenario::fields::EeScenarioTriggerFields {
         std::ptr::null()
     }
-    fn change_unit(&self, _: c_ulong, _: bool, _: u64, _: c_long, _: c_ulong, _: bool, _: c_long) {}
+    fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
 }
 
 /// `answer(op, a)` over the fixture (the world registered), on a context whose unit is `unit`.
