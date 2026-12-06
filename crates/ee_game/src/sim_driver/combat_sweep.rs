@@ -15,7 +15,7 @@ use std::ffi::c_void;
 use ee_sim::app::capture;
 use ee_sim::combat::ffi::*;
 use ee_sim::combat::*;
-use ee_sim::world::{UnitView, WorldRead, WorldView};
+use ee_sim::world::{UnitView, WorldView};
 
 /// `EECanHeal(a, b)` (the C++ records CBCH)
 pub const EE_SIM_DRIVER_COMBAT_CAN_HEAL: u32 = 1;
@@ -25,7 +25,6 @@ pub const EE_SIM_DRIVER_COMBAT_POSITION: u32 = 2;
 pub const EE_SIM_DRIVER_COMBAT_PROJECTILE: u32 = 3;
 
 /// The sweep's inputs from the C++: the physics' tick, the rules' and the world table's numbers, the host.
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct EeSimDriverCombatSweep {
     /// `gPhysics->mTickTimeMs`
@@ -232,7 +231,7 @@ pub unsafe fn ee_sim_driver_combat_sweep(input: *const EeSimDriverCombatSweep) {
     // SAFETY: the caller's contract
     let h = Host(unsafe { &*input });
     // SAFETY: the caller holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let Some(world) = WorldView::global(&token) else { return };
     let mut other: Option<u64> = None;
     for p in 1..world.num_players() as usize {

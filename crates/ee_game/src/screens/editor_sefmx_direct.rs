@@ -700,7 +700,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             path.extend_from_slice(b"ScenarioTriggers.txt\0");
             // SAFETY: a C string and mode
-            return Some(out(i, unsafe { sys::PlatFOpen(path.as_ptr() as *const c_char, c"w".as_ptr()) } as usize));
+            return Some(out(i, unsafe { sys::PlatFOpen(path.as_ptr().cast::<c_char>(), c"w".as_ptr()) } as usize));
         }
         // SAFETY: the open stream p2 and the bytes at p0
         EE_SCREENS_SEFMX_TEXT_WRITE => unsafe {
@@ -1356,7 +1356,7 @@ pub fn ee_screens_sefx_text() -> *const c_char {
     if t.is_empty() {
         t.push(0);
     }
-    t.as_ptr() as *const c_char
+    t.as_ptr().cast::<c_char>()
 }
 
 /// The map tab's statements on the text (`gSefxText`): the map sizes' names (the rules'), the pending lines, the
@@ -1372,7 +1372,7 @@ fn sempx_texts(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option
         EE_SCREENS_SEMPX_PUSH_TEXT => {
             let t = text_of(&SEFX_TEXT);
             // SAFETY: a NUL-terminated text
-            unsafe { crate::screens::editor_shells::ee_screens_sepl_line_push(t.as_ptr() as *const c_char) };
+            unsafe { crate::screens::editor_shells::ee_screens_sepl_line_push(t.as_ptr().cast::<c_char>()) };
         }
         EE_SCREENS_SEMPX_NEW_RADIO => {
             // 100 x f2 (whole) at (f0, f1)

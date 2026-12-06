@@ -146,7 +146,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             if player != 0 {
                 // `gUnitClassTable[parameter2]`
                 // SAFETY: the pre-loader's read of the class table (the classes live for the game)
-                let token = unsafe { ee_sim::world::WorldRead::begin() };
+                let token = crate::gamecpp::records::world_read();
                 let class = ee_sim::world::ClassView::by_index(&token, parameter2 as isize as usize)
                     .map_or(0, |c| c.handle() as P);
                 drop(token);

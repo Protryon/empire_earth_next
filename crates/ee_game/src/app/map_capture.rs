@@ -14,7 +14,7 @@ use std::cell::Cell;
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile, EeGeTerrainMesh};
 use ee_sim::app::capture;
 use ee_sim::units::uu_tiles::tiles_near_point;
-use ee_sim::world::{MapView, WorldRead, WorldView};
+use ee_sim::world::{MapView, WorldView};
 
 const FNV_BASIS: u64 = 0xcbf29ce484222325;
 
@@ -161,7 +161,7 @@ pub unsafe fn ee_app_capture_map_leave(
     // SAFETY: the caller's contract
     let (args, rect) = unsafe { (*(args as *const [i32; 6]), *(rect as *const [i32; 4])) };
     // SAFETY: the caller holds the map
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let view = unsafe { MapView::of(&token, map) };
     let mut r = Payload::default();
     r.u32(kind);
@@ -189,7 +189,7 @@ pub unsafe fn ee_app_capture_sight(
         return;
     }
     // SAFETY: the caller holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let Some(map) = WorldView::global(&token).and_then(|w| w.map()) else { return };
     let mut tiles = Vec::new();
     tiles_near_point(x, y, radius, &mut tiles);

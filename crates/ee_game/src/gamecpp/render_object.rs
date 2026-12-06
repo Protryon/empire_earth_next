@@ -309,9 +309,7 @@ fn model_in_view(model: P, t: &GeTransformation, scale: f32) -> bool {
     // (the temporary's model reference taken and dropped: the model stays live)
     let placed = PlacedModel { location: *t, model: model as *mut c_void, scale, frame: 0 };
     // SAFETY: a live model; the game's viewport
-    unsafe {
-        ee_ge_pm_visible(&placed as *const PlacedModel as *const c_void, super::rast::game_viewport(), orthographic())
-    }
+    unsafe { ee_ge_pm_visible(core::ptr::from_ref(&placed).cast(), super::rast::game_viewport(), orthographic()) }
 }
 
 // ---------------------------------------------------------------------------------------------- the scene
@@ -428,7 +426,7 @@ pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
-pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
@@ -651,7 +649,7 @@ pub unsafe fn ee_gamecpp_ro_load_texture(name: *const u8, load: *const c_void) -
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub extern "C" fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
+pub fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
     let mesh = world_mesh();
     let count = mesh_visible_rows(mesh);
     let mut rows = vec![0i64; count * 3];
@@ -816,7 +814,7 @@ pub fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
-pub extern "C" fn ee_gamecpp_ro_post_render_objects(all: bool) {
+pub fn ee_gamecpp_ro_post_render_objects(all: bool) {
     crate::rts::render_objects::post_clear();
     for k in 0..if all { 6 } else { 5 } {
         crate::rts::render_objects::post_push(k);
@@ -1371,7 +1369,7 @@ fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
 fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> bool {
     let mut ask = DrawnAsk { unit, drawn };
     let mut host = EeGfxDrawnHost {
-        context: &mut ask as *mut DrawnAsk as *mut c_void,
+        context: core::ptr::from_mut(&mut ask).cast(),
         first_drawn: drawn_first,
         complex_in_view: drawn_complex,
         model_in_view: drawn_model,
@@ -1402,7 +1400,7 @@ fn select_units_of(control: *mut c_void) -> P {
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
+pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<P> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;

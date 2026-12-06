@@ -455,12 +455,16 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return ee_sim::units::goals::unit_queues(a).len() as i64,
                 EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return ee_sim::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
                 EE_UNITS_PLAYER_BODY_CHAT_RESULT => {
-                    let text = |x: u64| std::ffi::CStr::from_ptr(x as usize as *const c_char).to_bytes().to_vec();
+                    let text = |x: u64| {
+                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(x as usize))
+                            .to_bytes()
+                            .to_vec()
+                    };
                     let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
                     crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], &text(a), &text(b as u64), time, 0);
                 }
                 EE_UNITS_PLAYER_BODY_MOVE_TO => {
-                    let point = b as usize as *const f32;
+                    let point = core::ptr::with_exposed_provenance::<f32>(b as usize);
                     let mut t = GeTransformation::default();
                     crate::gamecpp::gameops_direct::cx_location(ua, &[pa(&mut t as *mut GeTransformation as P)], &[]);
                     t.m[0][3] = *point;
@@ -503,7 +507,10 @@ pub(crate) mod hosts {
                     h(O::PlDumpCount, b as P, &[a as i64]);
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_TEXT => {
-                    crate::preload_media::print(ua, std::ffi::CStr::from_ptr(b as usize as *const c_char).to_bytes());
+                    crate::preload_media::print(
+                        ua,
+                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(b as usize)).to_bytes(),
+                    );
                 }
                 _ => {}
             }
@@ -533,8 +540,11 @@ pub(crate) mod hosts {
                 use ee_base::ustring::{ee_ustring_assign, ee_ustring_new_text, EeUStringObj};
                 // SAFETY: the file's NUL-terminated name; the player's live name record
                 unsafe {
-                    let mut name = EeUStringObj { rec: ee_ustring_new_text(a as usize as *const c_char) };
-                    let file = std::ffi::CStr::from_ptr(a as usize as *const c_char).to_bytes();
+                    let mut name = EeUStringObj {
+                        rec: ee_ustring_new_text(core::ptr::with_exposed_provenance::<c_char>(a as usize)),
+                    };
+                    let file =
+                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes();
                     let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
                     ee_ustring_assign(player_mut(p).names.mCivilizationFile.rec, name.rec);
                     name.free();

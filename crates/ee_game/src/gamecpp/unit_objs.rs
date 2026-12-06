@@ -6,12 +6,11 @@
 #![cfg_attr(test, allow(unused_imports, dead_code))]
 
 use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
+use core::mem::offset_of;
 use core::ptr::{addr_of_mut, null_mut};
 
 use ee_base::record_head::EeRecordBase;
 use ee_sim::world::unit::Unit;
-use ee_sim::world::EeWorldLayout;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -114,7 +113,7 @@ mod runtime {
 
     pub(crate) unsafe fn unit_new() -> u64 {
         let handle = alloc_unit(false, false);
-        init_unit(handle as usize as *mut Unit);
+        init_unit(core::ptr::with_exposed_provenance_mut::<Unit>(handle as usize));
         handle
     }
 
@@ -143,7 +142,7 @@ mod runtime {
         match op {
             EE_UNITS_CU_T_POOL_NEW => {
                 let new_handle = alloc_unit(true, b == 0);
-                init_complex(new_handle as usize as *mut Unit);
+                init_complex(core::ptr::with_exposed_provenance_mut::<Unit>(new_handle as usize));
                 new_handle as i64
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
@@ -214,18 +213,18 @@ mod runtime {
         }
     }
 
-    /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill`.
-    pub(crate) unsafe fn world_layout_fill(out: *mut EeWorldLayout) {
+    /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill` record-base check.
+    pub(crate) fn world_record_bases_check() {
         let bases = [EeRecordBase {
             class: c"EEServer".as_ptr(),
             record: c"EeServerFields".as_ptr(),
             offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
         }];
         assert!(
-            ee_world_record_bases_check(bases.as_ptr(), bases.len()),
+            // SAFETY: `bases` is a valid slice of `EeRecordBase` descriptors.
+            unsafe { ee_world_record_bases_check(bases.as_ptr(), bases.len()) },
             "EE-WORLD-LAYOUT: a record base is not where its Rust head puts it"
         );
-        *out = EeWorldLayout { size: size_of::<EeWorldLayout>() as u64, ..Default::default() };
     }
 
     /// Kept out of line for `tools/harness/human/human.py` (`EEPointUnitOrTile`).

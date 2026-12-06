@@ -319,10 +319,10 @@ pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
     ee_gamecpp_point_unit_or_tile(
         screen,
         &mut tile as *mut P as *mut *mut c_void,
-        &mut point as *mut _ as *mut c_void,
+        core::ptr::from_mut(&mut point).cast::<c_void>(),
         true,
     );
-    ee_gamecpp_make_click_effect(&point as *const _ as *const c_void, unit);
+    ee_gamecpp_make_click_effect(core::ptr::from_ref(&point).cast::<c_void>(), unit);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.

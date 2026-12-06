@@ -111,7 +111,11 @@ pub(crate) mod rust {
     use ee_base::fs::FsWrite;
 
     pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
-        physics as *mut EeRtsPhysicsFields
+        core::ptr::with_exposed_provenance_mut(physics)
+    }
+    fn p<'a>(physics: usize) -> &'a mut EeRtsPhysicsFields {
+        // SAFETY: the live physics object's record.
+        unsafe { &mut *f(physics) }
     }
     /// `gPhysicsThreadName` ("Physics")
     pub fn thread_name() -> *const c_char {
@@ -152,48 +156,37 @@ pub(crate) mod rust {
         super::server_queue_pop_front(physics)
     }
     pub fn thread_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: the live object's record
-        unsafe { addr_of_mut!((*f(physics)).mThread).cast() }
+        core::ptr::from_mut(&mut p(physics).mThread).cast()
     }
     pub fn created_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(physics)).mThreadCreated).cast() }
+        core::ptr::from_mut(&mut p(physics).mThreadCreated).cast()
     }
     pub fn start_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(physics)).mStartThreadMainLoop).cast() }
+        core::ptr::from_mut(&mut p(physics).mStartThreadMainLoop).cast()
     }
     pub fn done_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(physics)).mThreadDone).cast() }
+        core::ptr::from_mut(&mut p(physics).mThreadDone).cast()
     }
     pub fn tick_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(physics)).mTimerTick).cast() }
+        core::ptr::from_mut(&mut p(physics).mTimerTick).cast()
     }
     pub fn lock_slot(physics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(physics)).mServerMessageQueueLock).cast() }
+        core::ptr::from_mut(&mut p(physics).mServerMessageQueueLock).cast()
     }
     pub fn set_graphics(physics: usize, graphics: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(physics)).mGraphics = graphics as *mut EeCxxRtsGraphics };
+        p(physics).mGraphics = core::ptr::with_exposed_provenance_mut(graphics);
     }
     pub fn render_now(physics: usize) -> *mut c_void {
-        // SAFETY: the live object's graphics, and the graphics' record
-        unsafe {
-            let graphics = (*f(physics)).mGraphics as usize;
-            let g = crate::rts::graphics::GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics);
-            (*g).mRenderNow.cast()
-        }
+        let graphics = p(physics).mGraphics as usize;
+        let g = crate::rts::graphics::GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics);
+        // SAFETY: the live object's graphics record.
+        unsafe { (*g).mRenderNow.cast() }
     }
     pub fn set_timer(physics: usize, timer: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(physics)).mTimer = timer as *mut EeCxxTimeTimer };
+        p(physics).mTimer = core::ptr::with_exposed_provenance_mut(timer);
     }
     pub fn timer(physics: usize) -> *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(physics)).mTimer.cast() }
+        p(physics).mTimer.cast()
     }
     pub fn message_dereference(message: usize) {
         crate::lle::nemsg::release(message)

@@ -1263,11 +1263,11 @@ pub fn ee_gamecpp_calamity_class_valid_location(kl: *mut c_void, cx: *mut c_void
 /// `EEContagionFunctor::CanInfect(unit)` (every kind's `CanInfectType`, the ICF-shared 0xb6c4d): the unit's class's
 /// type is in the functor's unit set.
 pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
-    use ee_sim::world::view::{UnitView, WorldRead};
+    use ee_sim::world::view::UnitView;
     // SAFETY: a live functor, whose record is its first base
     let set = unsafe { (*(functor as *const ee_sim::tech::contagion_functor::EeContagionFunctorFields)).mUnitSet };
     // SAFETY: a live unit, read on the simulation thread
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     let kind = unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i32);
     ee_sim::app::unit_sets::ee_unit_sets_contains(set as usize, kind as u32)
 }
@@ -1773,7 +1773,7 @@ fn cast_of(kl: P, cx: P, x: u32, y: u32) -> EeCalamityCast {
 
 fn with_cast_host<R>(host: CastHost, run: impl FnOnce(&ee_sim::tech::ffi::EeCalamityHostFfi) -> R) -> R {
     let mut host = host;
-    let ffi = ee_sim::tech::ffi::EeCalamityHostFfi { ctx: &mut host as *mut CastHost as *mut c_void, call: cast_call };
+    let ffi = ee_sim::tech::ffi::EeCalamityHostFfi { ctx: core::ptr::from_mut(&mut host).cast(), call: cast_call };
     run(&ffi)
 }
 

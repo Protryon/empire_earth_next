@@ -222,10 +222,11 @@ mod rust {
     use ee_ui::managerobj::EeUiManagerCall;
 
     pub fn fields(graphics: usize) -> *mut EeRtsGraphicsFields {
-        graphics as *mut EeRtsGraphicsFields
+        core::ptr::with_exposed_provenance_mut(graphics)
     }
-    fn f(graphics: usize) -> *mut EeRtsGraphicsFields {
-        fields(graphics)
+    fn g<'a>(graphics: usize) -> &'a mut EeRtsGraphicsFields {
+        // SAFETY: the live graphics object's record (owned by the graphics thread).
+        unsafe { &mut *fields(graphics) }
     }
     pub fn game_handle_message(graphics: usize, message: u32, first: usize, second: usize) {
         let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
@@ -253,33 +254,24 @@ mod rust {
         game::ee_gamecpp_gfx_frame_done(graphics as *mut c_void)
     }
     pub fn objects_size(graphics: usize) -> usize {
-        // SAFETY: the live object's record (the graphics thread's)
-        unsafe { (*f(graphics)).mRenderObjectCount }
+        g(graphics).mRenderObjectCount
     }
     pub fn object_at(graphics: usize, index: usize) -> usize {
-        // SAFETY: as `objects_size`
-        unsafe { (*f(graphics)).mRenderObjects[index] as usize }
+        g(graphics).mRenderObjects[index] as usize
     }
     pub fn objects_push(graphics: usize, object: usize) {
-        // SAFETY: as `objects_size`; a full list (the game pushes six kinds at most) keeps its objects
-        unsafe {
-            let r = &mut *f(graphics);
-            if r.mRenderObjectCount < r.mRenderObjects.len() {
-                r.mRenderObjects[r.mRenderObjectCount] = object as u8;
-                r.mRenderObjectCount += 1;
-            }
+        let r = g(graphics);
+        if r.mRenderObjectCount < r.mRenderObjects.len() {
+            r.mRenderObjects[r.mRenderObjectCount] = object as u8;
+            r.mRenderObjectCount += 1;
         }
     }
     pub fn objects_pop(graphics: usize) {
-        // SAFETY: as `objects_size`
-        unsafe {
-            let r = &mut *f(graphics);
-            r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1);
-        }
+        let r = g(graphics);
+        r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1);
     }
     pub fn objects_clear(graphics: usize) {
-        // SAFETY: as `objects_size`
-        unsafe { (*f(graphics)).mRenderObjectCount = 0 };
+        g(graphics).mRenderObjectCount = 0;
     }
     pub fn object_pass(object: usize, which: u32) {
         crate::rts::render_objects::pass(object as u8, which)
@@ -291,68 +283,52 @@ mod rust {
         ee_ui::direct::manager_call(manager as _, EeUiManagerCall::RedrawAll, 0, 0, 0);
     }
     pub fn thread_slot(graphics: usize) -> *mut *mut c_void {
-        // SAFETY: the live object's record
-        unsafe { addr_of_mut!((*f(graphics)).mThread).cast() }
+        core::ptr::from_mut(&mut g(graphics).mThread).cast()
     }
     pub fn render_now_slot(graphics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(graphics)).mRenderNow).cast() }
+        core::ptr::from_mut(&mut g(graphics).mRenderNow).cast()
     }
     pub fn created_slot(graphics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(graphics)).mThreadCreated).cast() }
+        core::ptr::from_mut(&mut g(graphics).mThreadCreated).cast()
     }
     pub fn done_slot(graphics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(graphics)).mThreadDone).cast() }
+        core::ptr::from_mut(&mut g(graphics).mThreadDone).cast()
     }
     pub fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void {
-        // SAFETY: as `thread_slot`
-        unsafe { addr_of_mut!((*f(graphics)).mLobbyFrame).cast() }
+        core::ptr::from_mut(&mut g(graphics).mLobbyFrame).cast()
     }
     pub fn rasterizer(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mRasterizer as usize }
+        g(graphics).mRasterizer as usize
     }
     pub fn set_rasterizer(graphics: usize, rasterizer: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mRasterizer = rasterizer as *mut EeCxxGeRasterizer };
+        g(graphics).mRasterizer = core::ptr::with_exposed_provenance_mut(rasterizer);
     }
     pub fn surface(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mSurface as usize }
+        g(graphics).mSurface as usize
     }
     pub fn set_surface_field(graphics: usize, surface: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mSurface = surface as *mut EeCxxGeSurface };
+        g(graphics).mSurface = core::ptr::with_exposed_provenance_mut(surface);
     }
     pub fn u38(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mU38 as usize }
+        g(graphics).mU38 as usize
     }
     pub fn set_u38(graphics: usize, surface: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mU38 = surface as *mut EeCxxGeSurface };
+        g(graphics).mU38 = core::ptr::with_exposed_provenance_mut(surface);
     }
     pub fn mouse(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mMouse as usize }
+        g(graphics).mMouse as usize
     }
     pub fn set_mouse(graphics: usize, mouse: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mMouse = mouse as *mut EeCxxRtsMouse };
+        g(graphics).mMouse = core::ptr::with_exposed_provenance_mut(mouse);
     }
     pub fn ui_manager(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mUIManager as usize }
+        g(graphics).mUIManager as usize
     }
     pub fn set_ui_manager(graphics: usize, manager: usize) {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mUIManager = manager as *mut EeCxxUiManager };
+        g(graphics).mUIManager = core::ptr::with_exposed_provenance_mut(manager);
     }
     pub fn lobby_frame(graphics: usize) -> usize {
-        // SAFETY: as `thread_slot`
-        unsafe { (*f(graphics)).mLobbyFrame as usize }
+        g(graphics).mLobbyFrame as usize
     }
 }
 
@@ -700,7 +676,7 @@ pub unsafe fn render_lobby<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P
                 no_alpha: false,
             };
             let slot = c.lobby_frame_slot(graphics);
-            let d = &description as *const _ as *const c_void;
+            let d = core::ptr::from_ref(&description).cast::<c_void>();
             if c.raster_create_surface(rasterizer, screen, d, slot) != OK {
                 unsafe { *slot = core::ptr::null_mut() };
             } else {

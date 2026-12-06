@@ -9,7 +9,6 @@ use std::os::raw::c_char;
 pub type EeSimDriverPushFn = unsafe extern "C" fn(*mut c_void, *const c_char);
 
 /// The physics' clock and state (`gPhysics`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
     /// `gPhysics != NULL`
@@ -21,7 +20,6 @@ pub struct EeSimDriverPhysics {
 }
 
 /// A flare's or a volcano's target: the player's first living building and what was done there.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverSpot {
     pub found: bool,
@@ -32,7 +30,6 @@ pub struct EeSimDriverSpot {
 }
 
 /// The platform switches EE-SIM sets (platform/PlatSim.h).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverSwitches {
     pub seed_set: i32,

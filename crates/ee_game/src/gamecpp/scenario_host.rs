@@ -49,7 +49,7 @@ use crate::physics::{ee_physics_out_of_synch_checksum, EePhysicsObject};
 use crate::rts::graphics::EeRtsGraphicsFields;
 use crate::rts::mouse::EeRtsMouseFields;
 
-/// `EEScenarioManager` layout (ee/EEScenarioManager.h; no vtable, pure `#[repr(C)]`).
+/// `EEScenarioManager` layout (ee/EEScenarioManager.h; no vtable, pure C-layout).
 /// cbindgen:ignore
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
         EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as u32 as u32) as usize as i64,
         EE_SCENARIO_EN_STRING_TEXT => ee_uwstring_text(wstr::state(p as usize)) as usize as i64,
         EE_SCENARIO_EN_STRING_SET_TEXT => {
-            ee_uwstring_assign_text(wstr::state(p as usize), a as usize as *const c_char);
+            ee_uwstring_assign_text(wstr::state(p as usize), core::ptr::with_exposed_provenance::<c_char>(a as usize));
             0
         }
         EE_SCENARIO_EN_STRING_ASSIGN => {
@@ -461,7 +461,7 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
         EE_SCENARIO_EN_CAPTURE_SEED => capture(EE_SCENARIO_CAP_SEED, core::ptr::null(), 0, 0),
         EE_SCENARIO_EN_DATA_FIND => {
             let mut s = EeFsString::blank();
-            ee_ustring_init_text(s.us(), a as usize as *const c_char);
+            ee_ustring_init_text(s.us(), core::ptr::with_exposed_provenance::<c_char>(a as usize));
             let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
             let r = path_obj::ee_fs_path_find_file(path, &s, null_mut(), null_mut()) as i64;
             s.free();
@@ -472,12 +472,12 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
             ee_base::ustring::ee_ustring_text(rec) as usize as i64
         }
         EE_SCENARIO_EN_STRING_APPEND_TEXT => {
-            ee_uwstring_append(wstr::state(p as usize), a as usize as *const c_char);
+            ee_uwstring_append(wstr::state(p as usize), core::ptr::with_exposed_provenance::<c_char>(a as usize));
             0
         }
         EE_SCENARIO_EN_VERIFY => {
             #[cfg(not(test))]
-            sys::ee_error_verify(p.cast(), a as u32, b as usize as *const c_char);
+            sys::ee_error_verify(p.cast(), a as u32, core::ptr::with_exposed_provenance::<c_char>(b as usize));
             0
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_TILES_ASSIGN => {
@@ -487,7 +487,11 @@ pub(crate) unsafe extern "C" fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_STRINGS_PUSH_TEXT => {
             #[cfg(not(test))]
-            crate::campaign_host::ee_campaign_vec_op(3, p as usize, a as usize as *const c_char);
+            crate::campaign_host::ee_campaign_vec_op(
+                3,
+                p as usize,
+                core::ptr::with_exposed_provenance::<c_char>(a as usize),
+            );
             0
         }
         _ => 0,
@@ -545,7 +549,8 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
                 let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
                     .and_then(|u| u.goal_queues().get(a as usize).copied())
                     .unwrap_or(0);
-                (*(q as usize as *const ee_sim::units::goals::EeUnitsGoalQueue)).len() as i64
+                (*(core::ptr::with_exposed_provenance::<ee_sim::units::goals::EeUnitsGoalQueue>(q as usize))).len()
+                    as i64
             }
             #[cfg(test)]
             0
@@ -557,7 +562,9 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
                 let q = ee_sim::world::view::UnitView::of(&t, p as usize as u64)
                     .and_then(|u| u.goal_queues().get(a as usize).copied())
                     .unwrap_or(0);
-                (*(q as usize as *const ee_sim::units::goals::EeUnitsGoalQueue)).goal(b as usize).unwrap_or(0) as i64
+                (*(core::ptr::with_exposed_provenance::<ee_sim::units::goals::EeUnitsGoalQueue>(q as usize)))
+                    .goal(b as usize)
+                    .unwrap_or(0) as i64
             }
             #[cfg(test)]
             0
@@ -567,7 +574,7 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             {
                 sys::ee_scenario_en_manager_save(
                     p as *mut c_void,
-                    a as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                     (b >> 32) as u32,
                     b as u32 as u32,
                 ) as i64
@@ -579,7 +586,11 @@ pub(crate) unsafe extern "C" fn capture(op: u32, p: *const c_void, a: i64, b: i6
             #[cfg(not(test))]
             {
                 let sg = ee_sim::units::player_objects::statistics_of(p as usize as u64);
-                sys::ee_units_statistics_file(sg.cast(), a as usize as *mut c_void, true) as i64
+                sys::ee_units_statistics_file(
+                    sg.cast(),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                    true,
+                ) as i64
             }
             #[cfg(test)]
             0
@@ -654,7 +665,7 @@ pub(crate) unsafe extern "C" fn list_op(
             let opt = cell.borrow();
             match opt.as_ref() {
                 Some(s) => ee_uwstring_text(s.rec) as *mut c_void,
-                None => c"".as_ptr() as *mut c_void,
+                None => c"".as_ptr().cast_mut().cast::<c_void>(),
             }
         }),
         EE_SCENARIO_LIST_OP_MEDIA => {
@@ -724,9 +735,10 @@ pub(crate) unsafe extern "C" fn world_read(_ctx: *mut c_void, op: u32, a: *const
     let a = core::slice::from_raw_parts(a, 2);
     match op {
         EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
-        EE_SCENARIO_RX_SET_CONTAINS => {
-            ee_sim::app::unit_sets::ee_unit_set_contains(a[0] as usize as *const _, a[1] as u32 as u32) as i64
-        }
+        EE_SCENARIO_RX_SET_CONTAINS => ee_sim::app::unit_sets::ee_unit_set_contains(
+            core::ptr::with_exposed_provenance(a[0] as usize),
+            a[1] as u32 as u32,
+        ) as i64,
         _ => 0,
     }
 }
@@ -1208,7 +1220,7 @@ pub(crate) unsafe extern "C" fn host_world(run: *mut c_void, op: u32, a: *const 
         }
         EE_SCENARIO_WORLD_RUN_NEW => {
             let ctx = ee_sim::scenario::entry::EeScenarioHostContext {
-                effect: args[0] as usize as *mut c_void,
+                effect: core::ptr::with_exposed_provenance_mut::<c_void>(args[0] as usize),
                 ..Default::default()
             };
             let obj = Box::new(EeScenarioRunHead {
@@ -1406,8 +1418,8 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
             crate::gamecpp::startup::ee_gamecpp_startup_load_sound(
                 s.0 as *const c_void,
                 0x31,
-                a[0] as usize as *mut u32,
-                a[1] as usize as *mut u32,
+                core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<u32>(a[1] as usize),
                 0,
             );
             0
@@ -1426,7 +1438,9 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
         EE_SCENARIO_WY_MSG_TEXT => {
             let a = args(1);
             let head = head();
-            let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
+            let msg = &mut *(core::ptr::with_exposed_provenance_mut::<ee_sim::scenario::elements::EESMDialogMessage>(
+                a[0] as usize,
+            ));
             let mut text = wstr::bytes(&msg.mText as *const _ as P);
             text.extend_from_slice(&wstr::bytes(&head.text as *const _ as P));
             wstr::assign(&mut msg.mText as *mut _ as P, &text);
@@ -1435,7 +1449,9 @@ pub(crate) unsafe extern "C" fn world_y(ctx: *mut c_void, op: u32, a: *const i64
         EE_SCENARIO_WY_MSG_SOUND => {
             let a = args(1);
             let eff = eff(head());
-            let msg = &mut *(a[0] as usize as *mut ee_sim::scenario::elements::EESMDialogMessage);
+            let msg = &mut *(core::ptr::with_exposed_provenance_mut::<ee_sim::scenario::elements::EESMDialogMessage>(
+                a[0] as usize,
+            ));
             let mut text = sme_sound_path();
             text.extend_from_slice(&wstr::bytes(&eff.mFileName as *const _ as P));
             wstr::assign(&mut msg.mSound as *mut _ as P, &text);
@@ -1511,8 +1527,8 @@ pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *cons
                 a[0] as u64,
                 a[1] as i32,
                 a[2] as i32,
-                a[3] as usize as *mut i32,
-                a[4] as usize as *mut i32,
+                core::ptr::with_exposed_provenance_mut::<i32>(a[3] as usize),
+                core::ptr::with_exposed_provenance_mut::<i32>(a[4] as usize),
             );
             ee_scenario_f32_bits(d)
         }
@@ -1642,7 +1658,7 @@ pub(crate) unsafe extern "C" fn world_object(ctx: *mut c_void, op: u32, a: *cons
                 ) as *const ee_sim::astar::area::EeAStarAreaRecord;
                 let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
                 let n = tiles.len();
-                sys::ee_astar_area_get_tiles(town.cast(), n, (&mut tiles as *mut Vec<[i32; 2]>).cast(), wz_tiles_push);
+                sys::ee_astar_area_get_tiles(town.cast(), n, core::ptr::from_mut(&mut tiles).cast(), wz_tiles_push);
                 WZ_TILES.with(|t| *t.borrow_mut() = tiles);
             }
             0

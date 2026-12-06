@@ -464,7 +464,7 @@ unsafe extern "C" fn forward_event(event: *const c_void) {
         crate::screens::ui_thread_ffi::ee_screens_ui_event(
             e.event_type,
             key,
-            text.text.as_ptr() as *const std::ffi::c_char,
+            text.text.as_ptr().cast::<std::ffi::c_char>(),
             text.cursor,
             text.length,
         )
@@ -882,7 +882,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
     use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
     use ee_base::fs::spec::EeFsSpec;
     use ee_won_lobby::gluesplit::game as lobby_game;
-    let spec = |f: isize| f as usize as *mut EeFsSpec;
+    let spec = |f: isize| core::ptr::with_exposed_provenance_mut::<EeFsSpec>(f as usize);
     let message = |m: isize| m as *mut Vec<u8>;
     Some(match op {
         // EELobbyRunSierraUpdate's file and message

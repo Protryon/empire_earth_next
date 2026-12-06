@@ -101,7 +101,7 @@ fn path_of(path: usize) -> *mut EeFsPath {
 }
 
 fn cbytes(addr: i64) -> &'static [u8] {
-    let p = addr as usize as *const c_char;
+    let p = core::ptr::with_exposed_provenance::<c_char>(addr as usize);
     if p.is_null() {
         b""
     } else {
@@ -181,9 +181,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MpFileReadUlong => {
                 let mut v: u32 = 0;
                 let mut read: u32 = 0;
-                let r = cppfile::file_read(p as *mut c_void, (&mut v as *mut u32).cast(), 4, &mut read) as i64;
+                let r = cppfile::file_read(
+                    core::ptr::with_exposed_provenance_mut(p),
+                    core::ptr::from_mut(&mut v).cast(),
+                    4,
+                    &mut read,
+                ) as i64;
                 if r == 0 {
-                    *(a[0] as usize as *mut u32) = v as u32;
+                    *(core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize)) = v as u32;
                 }
                 r
             }
@@ -209,7 +214,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::MpTerrainTextureSetOf => (*(p as *const EeGameTerrain)).members.mTextureSetID as u32 as i64,
             O::MpTerrainAttach => {
-                db_media::ee_gamecpp_db_terrain_attach(p as *mut c_void, a[0] as usize as *mut c_void);
+                db_media::ee_gamecpp_db_terrain_attach(
+                    core::ptr::with_exposed_provenance_mut(p),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                );
                 0
             }
             O::MpTerrainSetTextureSet => {
@@ -237,29 +245,31 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MpOrthographic => gobj::with_pref(|p| p.mB5D6) as i64,
             O::MpDenormalizePerspective => {
                 let vp = &*super::rast::game_viewport();
-                let pt = *(a[0] as usize as *const Ge3DPoint);
-                *(a[1] as usize as *mut Ge3DPoint) = vp.denormalize_perspective_point(pt, f[0]);
+                let pt = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize));
+                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[1] as usize)) =
+                    vp.denormalize_perspective_point(pt, f[0]);
                 0
             }
             O::MpDenormalizeOrthographic => {
                 let vp = &*super::rast::game_viewport();
-                let pt = *(a[0] as usize as *const Ge3DPoint);
-                *(a[1] as usize as *mut Ge3DPoint) = vp.denormalize_orthographic_point(pt);
+                let pt = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize));
+                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[1] as usize)) =
+                    vp.denormalize_orthographic_point(pt);
                 0
             }
             O::MpLineDefine => {
-                let line = &mut *(a[0] as usize as *mut Ge3DLine);
-                let p0 = *(a[1] as usize as *const Ge3DPoint);
-                let p1 = *(a[2] as usize as *const Ge3DPoint);
+                let line = &mut *(core::ptr::with_exposed_provenance_mut::<Ge3DLine>(a[0] as usize));
+                let p0 = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[1] as usize));
+                let p1 = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[2] as usize));
                 *line = Ge3DLine { start: p0, direction: GeVector::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z) };
                 0
             }
             O::MpLineSolveForZ => {
-                let line = &*(a[0] as usize as *const Ge3DLine);
+                let line = &*(core::ptr::with_exposed_provenance::<Ge3DLine>(a[0] as usize));
                 match line.solve_for_z_point(f[0]) {
                     Some((t, pt)) => {
-                        *(a[1] as usize as *mut f32) = t;
-                        *(a[2] as usize as *mut Ge3DPoint) = pt;
+                        *(core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize)) = t;
+                        *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[2] as usize)) = pt;
                         1
                     }
                     None => 0,
@@ -276,7 +286,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MmUnitMemory => ee_dx7sf_memory(ge::sf(mm_fields(p).mUnitSurface as usize)) as usize as i64,
             O::MmUnitBytesPerRow => ee_dx7sf_bytes_per_row(ge::sf(mm_fields(p).mUnitSurface as usize)) as i64,
             O::MmUnitCopyToWorld => {
-                let rect = a[0] as usize as *const f32;
+                let rect = core::ptr::with_exposed_provenance::<f32>(a[0] as usize);
                 let dst = tex_surface(mm_fields(p).mWorldTexture.cast());
                 ee_dx7sf_copy_to(ge::sf(mm_fields(p).mUnitSurface as usize), dst as *mut c_void, rect, rect, false);
                 0
@@ -285,7 +295,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_dx7sf_clear(
                     ge::sf(mm_fields(p).mUnitSurface as usize),
                     core::ptr::null(),
-                    a[0] as usize as *const f32,
+                    core::ptr::with_exposed_provenance::<f32>(a[0] as usize),
                     1.0,
                 );
                 0
@@ -313,11 +323,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MmTileDoppCount => super::map::tile_doppelgangers(p).len() as i64,
             O::MmTileDopp => super::map::tile_doppelgangers(p)[a[0] as usize] as i64,
             O::MmTerrainColor => {
-                *(a[1] as usize as *mut GeColor) = db_media::terrain_color(a[0] as i32);
+                *(core::ptr::with_exposed_provenance_mut::<GeColor>(a[1] as usize)) =
+                    db_media::terrain_color(a[0] as i32);
                 0
             }
             O::TlImageSetTile => {
-                (*(p as *mut ee_sim::units::obj_fields::EeUnitsDopFields)).mTile = a[0] as usize as *mut _;
+                (*(p as *mut ee_sim::units::obj_fields::EeUnitsDopFields)).mTile =
+                    core::ptr::with_exposed_provenance_mut(a[0] as usize);
                 0
             }
             O::TlDumpImage => {
@@ -328,17 +340,25 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::TlWriteUlong => {
                 let v = a[0] as u32;
                 let mut written: u32 = 0;
-                cppfile::file_write(p as *mut c_void, (&v as *const u32).cast(), 4, &mut written) as i64
+                cppfile::file_write(
+                    core::ptr::with_exposed_provenance_mut(p),
+                    core::ptr::from_ref(&v).cast(),
+                    4,
+                    &mut written,
+                ) as i64
             }
 
             // ---- Empire Earth.cpp (EECommandLineOp)
             O::EntrySetPlayerName => {
-                ee_uwstring_assign_text(wide_global_rec(gobj::gPlayerName.0.cast()), a[0] as usize as *const c_char);
+                ee_uwstring_assign_text(
+                    wide_global_rec(gobj::gPlayerName.0.cast()),
+                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+                );
                 0
             }
             O::EntrySetHostGameName => {
                 let host = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as P;
-                ee_uwstring_assign_text(wstr::state(host), a[0] as usize as *const c_char);
+                ee_uwstring_assign_text(wstr::state(host), core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
                 0
             }
             O::EntryPushMainMenu => {
@@ -388,18 +408,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::UsgDelete => {
-                cppfile::file_delete(p as *mut c_void);
+                cppfile::file_delete(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::UsgCreate => {
-                cppfile::file_create(p as *mut c_void);
+                cppfile::file_create(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::UsgFOpenWrite => cppfile::ee_fs_file_fopen(p as *mut EeFsSpec, c"w".as_ptr()) as i64,
             O::UsgPuts => {
                 let fp = (*(p as *const EeFsSpec)).stream;
                 if !fp.is_null() {
-                    libc::fputs(a[0] as usize as *const c_char, fp.cast());
+                    libc::fputs(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize), fp.cast());
                 }
                 0
             }
@@ -412,8 +432,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::UsgFirstFile => cppfile::ee_fs_file_first_file(
                 p as *mut EeFsSpec,
-                a[0] as usize as *const c_char,
-                a[1] as usize as *mut EeFsSpec,
+                core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
                 startup(false),
                 startup(true),
             ) as i64,
@@ -514,11 +534,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::CampaignLoad => {
                 let file = ee_uwstring_text(wstr::state(a[0] as usize));
-                sys::ee_campaign_load(p as *mut c_void, file, a[1] as usize as *mut c_void, false) as i64
+                sys::ee_campaign_load(
+                    core::ptr::with_exposed_provenance_mut(p),
+                    file,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                    false,
+                ) as i64
             }
-            O::ValidateSaveGameFile => {
-                sys::ee_gamecpp_ps_validate(p as *mut c_void, a[0] as usize as *mut c_void) as i64
-            }
+            O::ValidateSaveGameFile => sys::ee_gamecpp_ps_validate(
+                core::ptr::with_exposed_provenance_mut(p),
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+            ) as i64,
             O::PlSetNameFromSlot => {
                 let dst = &(*ee_sim::units::player_objects::names_of(p as u64)).mName;
                 let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
@@ -677,8 +703,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::DisplayLogicalSize => sys::PlatWindowGetDisplayLogicalSize(
                 core::ptr::null_mut(),
-                a[0] as usize as *mut i32,
-                a[1] as usize as *mut i32,
+                core::ptr::with_exposed_provenance_mut::<i32>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut::<i32>(a[1] as usize),
             ) as i64,
             O::GameSizeFromPreferences => {
                 let pr = gobj::settings();
@@ -691,7 +717,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::RectRoundToNearest => {
-                let r = &mut *(a[0] as usize as *mut ee_base::math::types::GeRectangle);
+                let r =
+                    &mut *(core::ptr::with_exposed_provenance_mut::<ee_base::math::types::GeRectangle>(a[0] as usize));
                 r.left = r.left.round_ties_even();
                 r.top = r.top.round_ties_even();
                 r.right = r.right.round_ties_even();
@@ -713,7 +740,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DebugVideoModeChanged => {
-                let m = &*(a[0] as usize as *const super::utilities::EeGamecppVideoMode);
+                let m = &*(core::ptr::with_exposed_provenance::<super::utilities::EeGamecppVideoMode>(a[0] as usize));
                 let s = format!(
                     "!::EESetVideoMode: Video mode changed to {}x{}x{} at {}Hz.\n",
                     m.width, m.height, m.bit_count, m.refresh_rate
@@ -734,7 +761,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::FsPathAddArchive => {
-                path_obj::ee_fs_path_add_archive(path_of(p), a[0] as usize as *const EeFsArchiveObj, true);
+                path_obj::ee_fs_path_add_archive(
+                    path_of(p),
+                    core::ptr::with_exposed_provenance::<EeFsArchiveObj>(a[0] as usize),
+                    true,
+                );
                 0
             }
             O::FsPathAddDirectory => {
@@ -773,11 +804,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
             }
             O::SetDataPath => {
-                g::set!(gDataPath, p as *mut c_void);
+                g::set!(gDataPath, core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::SetCivPath => {
-                g::set!(gCivilizationDataPath, p as *mut c_void);
+                g::set!(gCivilizationDataPath, core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::StrFormatMusicFolder => {
@@ -800,27 +831,34 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 wstr::narrow::assign(p, &b);
                 0
             }
-            O::DbLoadGfxEffects => crate::preload_media::ee_preload_load_effects(p as *mut c_void) as i64,
-            O::DbLoadTechTree => {
-                sys::ee_gamecpp_tech_load_file(addr_of!(gobj::gTechTree) as *mut c_void, p as *mut c_void) as i64
+            O::DbLoadGfxEffects => {
+                crate::preload_media::ee_preload_load_effects(core::ptr::with_exposed_provenance_mut(p)) as i64
             }
+            O::DbLoadTechTree => sys::ee_gamecpp_tech_load_file(
+                addr_of!(gobj::gTechTree) as *mut c_void,
+                core::ptr::with_exposed_provenance_mut(p),
+            ) as i64,
             O::DbLoadPremadeCivs => sys::ee_screens_civm_load(p, 1) as i64,
             O::EntrySpecFirstFile => {
                 let pat = ee_ustring_text(wstr::narrow::state(a[0] as usize));
                 cppfile::ee_fs_file_first_file(
                     p as *mut EeFsSpec,
                     pat,
-                    a[1] as usize as *mut EeFsSpec,
+                    core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
                     startup(false),
                     startup(true),
                 ) as i64
             }
-            O::EntrySpecNextFile => {
-                cppfile::ee_fs_file_next_file(p as *mut EeFsSpec, a[0] as usize as *mut EeFsSpec) as i64
-            }
+            O::EntrySpecNextFile => cppfile::ee_fs_file_next_file(
+                p as *mut EeFsSpec,
+                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize),
+            ) as i64,
             O::EntrySpecFileIsNot => {
                 let f = ee_ustring_text((*(p as *const EeFsSpec)).file.rec);
-                (ee_base::plat_core::string::PlatStrICmp(f, a[0] as usize as *const c_char) != 0) as i64
+                (ee_base::plat_core::string::PlatStrICmp(
+                    f,
+                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+                ) != 0) as i64
             }
             O::EntrySpecFullPath => {
                 let s = &*(p as *const EeFsSpec);
@@ -832,7 +870,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntryUStrData => ee_ustring_text(wstr::narrow::state(p)) as usize as i64,
             O::EntryUStrSet => {
-                ee_ustring_assign_text(wstr::narrow::state(p), a[0] as usize as *const c_char);
+                ee_ustring_assign_text(
+                    wstr::narrow::state(p),
+                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+                );
                 0
             }
             O::EntryStrData => ee_uwstring_text(wstr::state(p)) as usize as i64,
@@ -852,7 +893,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntryVersionAppend => {
                 ee_base::ustring::ee_uwstring_append(
                     *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>(),
-                    a[0] as usize as *const c_char,
+                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
                 );
                 0
             }
@@ -871,15 +912,15 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuCameraInverseApply => {
                 let inv = (*super::rast::frame_viewport()).camera_inverse;
                 let pt = *(p as *const Ge3DPoint);
-                *(a[0] as usize as *mut Ge3DPoint) = inv.apply_point(pt);
+                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[0] as usize)) = inv.apply_point(pt);
                 0
             }
             O::DuCameraNormalize => {
                 let vp = &*super::rast::frame_viewport();
-                let pt = *(a[0] as usize as *const Ge3DPoint);
+                let pt = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize));
                 let (out, depth) = vp.normalize_camera_point(pt, !gobj::with_pref(|p| p.mB5D6));
-                *(a[1] as usize as *mut Ge3DPoint) = out;
-                *(a[2] as usize as *mut f32) = depth;
+                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[1] as usize)) = out;
+                *(core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize)) = depth;
                 0
             }
             O::DuIsClient => (crate::gamecpp::net::global().is_client()) as i64,
@@ -937,7 +978,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::MpColorAt => {
                 let colors = ee_data::db_tables::terrain_colors();
                 let entry = colors.at(a[0] as u32 as usize) as *const db_media::EeGameTerrainColor;
-                *(a[1] as usize as *mut ee_base::records::GeColor) = (*entry).mColor;
+                *(core::ptr::with_exposed_provenance_mut::<ee_base::records::GeColor>(a[1] as usize)) = (*entry).mColor;
                 0
             }
             O::DkModelCenter => {
@@ -945,11 +986,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
                 let center = ee_render::ge::modobj::ee_ge_mod_ptr(m, ee_render::ge::modobj::EeGeModPtr::Center)
                     as *const ee_base::math::types::Ge3DPoint;
-                *(a[0] as usize as *mut ee_base::math::types::Ge3DPoint) = *center;
+                *(core::ptr::with_exposed_provenance_mut::<ee_base::math::types::Ge3DPoint>(a[0] as usize)) = *center;
                 0
             }
             O::OptAssign => {
-                super::options::ee_gamecpp_options_assign(p as *mut c_void, a[0] as usize as *const c_void);
+                super::options::ee_gamecpp_options_assign(
+                    core::ptr::with_exposed_provenance_mut(p),
+                    core::ptr::with_exposed_provenance::<c_void>(a[0] as usize),
+                );
                 0
             }
             O::UiSetLoadingText => {
@@ -969,7 +1013,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PlAddPendingUnits => {
                 let lists = (*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists;
                 crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
-                    p as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut(p),
                     lists as *mut c_void,
                     a[0] != 0,
                     a[1] != 0,
@@ -1331,20 +1375,20 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ScreenCurrentMode => {
                 let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as u32).screen_object());
                 let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
-                *(a[1] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                *(core::ptr::with_exposed_provenance_mut::<ee_render::dx7::screen::VideoMode>(a[1] as usize)) = *mode;
                 0
             }
             O::ScreenMode => {
                 let scr = super::rast::screen_dx7(super::rast::rast_on(a[0] as u32).screen_object());
                 let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, a[1] as u32);
-                *(a[2] as usize as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                *(core::ptr::with_exposed_provenance_mut::<ee_render::dx7::screen::VideoMode>(a[2] as usize)) = *mode;
                 0
             }
             O::ScreenDesktopRect => {
                 let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let scr = super::rast::screen_dx7(super::rast::rast_on(sid).screen_object());
                 let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
-                core::ptr::copy_nonoverlapping(rect, a[0] as usize as *mut f32, 4);
+                core::ptr::copy_nonoverlapping(rect, core::ptr::with_exposed_provenance_mut::<f32>(a[0] as usize), 4);
                 0
             }
             O::UiSetLeftHandedPref => {
@@ -1401,13 +1445,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::WindowClientOrigin => {
                 let origin = *ee_render::ge::smallobj::ee_ge_win_origin(game_window_rust());
-                *(a[0] as usize as *mut ee_base::math::types::Ge2DPoint) = origin;
+                *(core::ptr::with_exposed_provenance_mut::<ee_base::math::types::Ge2DPoint>(a[0] as usize)) = origin;
                 0
             }
             O::ViewportSetViewRectangle => {
                 ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
                     gobj::gViewport.as_mut_ptr().cast(),
-                    a[0] as usize as *const ee_base::math::types::GeRectangle,
+                    core::ptr::with_exposed_provenance::<ee_base::math::types::GeRectangle>(a[0] as usize),
                 );
                 0
             }
@@ -1448,21 +1492,37 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count((*head).record) as i64
             }
             O::DsRectLoad => {
-                let file = a[0] as usize as *mut c_void;
-                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, false)
-                    as i64
+                let file = core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize);
+                ee_base::math::u2d::ee_u2d_rect_io(
+                    file,
+                    cppfile::file_is_open(file),
+                    core::ptr::with_exposed_provenance_mut(p),
+                    false,
+                    false,
+                ) as i64
             }
             O::DsRectSave => {
-                let file = a[0] as usize as *mut c_void;
-                ee_base::math::u2d::ee_u2d_rect_io(file, cppfile::file_is_open(file), p as *mut c_void, false, true)
-                    as i64
+                let file = core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize);
+                ee_base::math::u2d::ee_u2d_rect_io(
+                    file,
+                    cppfile::file_is_open(file),
+                    core::ptr::with_exposed_provenance_mut(p),
+                    false,
+                    true,
+                ) as i64
             }
-            O::DsPointLoad => {
-                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, false) as i64
-            }
-            O::DsPointSave => {
-                ee_base::math::u2d::ee_u2d_point_io(a[0] as usize as *mut c_void, p as *mut c_void, false, true) as i64
-            }
+            O::DsPointLoad => ee_base::math::u2d::ee_u2d_point_io(
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut(p),
+                false,
+                false,
+            ) as i64,
+            O::DsPointSave => ee_base::math::u2d::ee_u2d_point_io(
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                core::ptr::with_exposed_provenance_mut(p),
+                false,
+                true,
+            ) as i64,
             O::DuDebugOut => {
                 debug_out_bytes(cbytes(a[0]));
                 0
@@ -1553,7 +1613,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             ),
             O::DbLoadCalamity => {
                 let mgr = super::calamity_objects::calamity_manager_get_or_init() as *mut c_void;
-                super::calamity_objects::ee_gamecpp_calamity_load_classes(mgr, p as *mut c_void) as i64
+                super::calamity_objects::ee_gamecpp_calamity_load_classes(
+                    mgr,
+                    core::ptr::with_exposed_provenance_mut(p),
+                ) as i64
             }
             O::DbLoadUnitSet => {
                 ee_sim::app::unit_sets::ee_unit_sets_clear();
@@ -1568,9 +1631,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_sim::app::unit_sets::ee_unit_sets_link();
                 res
             }
-            O::DbLoadAreaEffect => {
-                sys::ee_screens_aes_load_templates(gobj::gAEManager.as_mut_ptr().cast(), p as *mut c_void) as i64
-            }
+            O::DbLoadAreaEffect => sys::ee_screens_aes_load_templates(
+                gobj::gAEManager.as_mut_ptr().cast(),
+                core::ptr::with_exposed_provenance_mut(p),
+            ) as i64,
             O::DbLoadCPBehavior => db_media::read_records(
                 p,
                 ee_data::tables::ee_data_cp_behavior_record_size(),
@@ -1688,13 +1752,13 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     0,
                     map,
                     p as *const ee_sim::astar::hull::EeHullPoint,
-                    a[4] as usize as *const ee_sim::astar::hull::EeHullPoint,
-                    a[0] as usize as *const ee_sim::astar::area_geom::EeHullRect,
+                    core::ptr::with_exposed_provenance::<ee_sim::astar::hull::EeHullPoint>(a[4] as usize),
+                    core::ptr::with_exposed_provenance::<ee_sim::astar::area_geom::EeHullRect>(a[0] as usize),
                     4,
                     0x6e,
                     a[2] as u64,
-                    a[1] as usize as *mut c_void,
-                    a[3] as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[3] as usize),
                     ds_push_tile,
                     ds_clear_tiles,
                 );
@@ -1709,8 +1773,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     eff_mgr,
                     ptr,
                     tiles.len(),
-                    a[0] as usize as *mut c_void,
-                    a[1] as usize as *mut u32,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+                    core::ptr::with_exposed_provenance_mut::<u32>(a[1] as usize),
                 );
                 0
             }
@@ -1740,7 +1804,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 Box::into_raw(Box::new(ee_base::error::checksum::ee_error_checksum_new(verbose))) as usize as i64
             }
             O::DuWorldChecksum => {
-                crate::rts::world::ffi::ee_rts_world_checksum(gobj::gWorld.as_mut_ptr().cast(), p as *mut c_void);
+                crate::rts::world::ffi::ee_rts_world_checksum(
+                    gobj::gWorld.as_mut_ptr().cast(),
+                    core::ptr::with_exposed_provenance_mut(p),
+                );
                 let seed = rec::user_interface().mRandomSeed;
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
                 ee_base::error::checksum::ee_error_checksum_add(c, c"EEWorld".as_ptr(), seed);
@@ -1757,7 +1824,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     c1,
                     c2,
                     du_push_error,
-                    a[1] as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
                 ))
             }
             O::DuChecksumVerbose => {
@@ -1781,7 +1848,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DuErrorCount => (*(p as *const Vec<std::ffi::CString>)).len() as i64,
             O::DuErrorAt => (&*(p as *const Vec<std::ffi::CString>))[a[0] as usize].as_ptr() as usize as i64,
             O::DuSetErrorString => {
-                let ws = EeUWideStringObj::from_bytes(CStr::from_ptr(a[0] as usize as *const c_char).to_bytes());
+                let ws = EeUWideStringObj::from_bytes(
+                    CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)).to_bytes(),
+                );
                 crate::screens::hud_more_ffi::ee_screens_mff_set_error(
                     crate::screens::ui_objects::main_game_form() as usize,
                     0x1c,
@@ -1836,7 +1905,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let b = Box::from_raw(old);
                     ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
                 }
-                rec::world(p).mEffectManager = a[0] as usize as *mut _;
+                rec::world(p).mEffectManager = core::ptr::with_exposed_provenance_mut(a[0] as usize);
                 0
             }
             O::CampaignProgressNew => {
@@ -1904,7 +1973,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::EntrySpecVecPush => {
                 let s = ee_base::fs::path_obj::spec_object_new() as *mut EeFsSpec;
-                ee_base::fs::spec::ee_fs_spec_init_copy(s, a[0] as usize as *const EeFsSpec);
+                ee_base::fs::spec::ee_fs_spec_init_copy(
+                    s,
+                    core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
+                );
                 (&mut *(p as *mut Vec<*mut EeFsSpec>)).push(s);
                 0
             }
@@ -1919,7 +1991,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntrySpecVecSize => (&*(p as *const Vec<*mut EeFsSpec>)).len() as i64,
             O::EntrySpecVecGet => {
                 let src = (&*(p as *const Vec<*mut EeFsSpec>))[a[0] as usize];
-                ee_base::fs::spec::ee_fs_spec_assign(a[1] as usize as *mut EeFsSpec, src);
+                ee_base::fs::spec::ee_fs_spec_assign(
+                    core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
+                    src,
+                );
                 0
             }
             O::EntryArchiveTimestamp => {
@@ -1930,7 +2005,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                         (*arch).table,
                         c"Timestamp".as_ptr(),
                         assign_wstr_tag,
-                        p as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut(p),
                     ) == 0,
                 )
             }
@@ -1938,7 +2013,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let lang = ee_base::util::strings::ee_util_resource_strings_language();
                 let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
                 let ptr = Box::into_raw(Box::new(ResourceFileObj {
-                    module: a[0] as usize as *mut c_void,
+                    module: core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
                     language: lang,
                     owns_module: false,
                 }))
@@ -2021,7 +2096,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::TlLoadImage => sys::ee_units_dm_body(
                 ee_sim::units::dm_body::EE_UNITS_DM_DO_LOAD,
-                a[2] as usize as *mut c_void,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
                 a[0],
                 a[1],
                 0,
@@ -2039,7 +2114,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 if old != 0 {
                     super::h(O::StDeleteMap, old, &[]);
                 }
-                (*rts).mMap = (a[0] as usize as *mut c_void).cast();
+                (*rts).mMap = (core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize)).cast();
                 0
             }
             O::PlUpgradeLoadMedia => {
@@ -2050,7 +2125,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                         upg,
                         ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                         a[1] as i32,
-                        p as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut(p),
                         core::ptr::null_mut(),
                     );
                 }
@@ -2064,7 +2139,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                         upg,
                         ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                         0,
-                        p as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut(p),
                         core::ptr::null_mut(),
                     );
                 }
@@ -2076,7 +2151,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 if count > 0 {
                     let cls = (*upg).links.mUnitClass as *const ee_sim::world::UnitClass;
                     let name = (*cls).name_str().as_bytes();
-                    let file = (*(a[0] as usize as *const EeFsSpec)).stream as P;
+                    let file = (*(core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize))).stream as P;
                     let mut out = Vec::with_capacity(name.len() + 40);
                     out.push(b'\t');
                     out.extend_from_slice(name);
@@ -2089,7 +2164,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pl = rec::g_player(a[0] as usize);
                 let pl_name_obj =
                     (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, names)) as *const EeUWideStringObj;
-                let cmp_name_obj = a[1] as usize as *const EeUWideStringObj;
+                let cmp_name_obj = core::ptr::with_exposed_provenance::<EeUWideStringObj>(a[1] as usize);
                 let pl_text = ee_uwstring_text((*pl_name_obj).rec);
                 let cmp_text = ee_uwstring_text((*cmp_name_obj).rec);
                 let same_name = if pl_text.is_null() || cmp_text.is_null() {
@@ -2099,7 +2174,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 };
                 let stats_ptr = *((pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, statistics))
                     as *const *mut ee_sim::units::player_stats::EeUnitsPlayerStats);
-                let out = a[2] as usize as *mut ee_sim::app::statistics_ffi::EeAppStatsPlayer;
+                let out = core::ptr::with_exposed_provenance_mut::<ee_sim::app::statistics_ffi::EeAppStatsPlayer>(
+                    a[2] as usize,
+                );
                 *out = ee_sim::app::statistics_ffi::EeAppStatsPlayer {
                     id: (*rec::pl_rts(pl)).mPlayerID,
                     human: ee_sim::units::player_kind::kind_of(pl as u64)
@@ -2174,7 +2251,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::StDeleteEnvironment => {
                 if p != 0 {
-                    super::weather::ee_gamecpp_env_delete_storms(p as *mut c_void);
+                    super::weather::ee_gamecpp_env_delete_storms(core::ptr::with_exposed_provenance_mut(p));
                     drop(Box::from_raw(p as *mut ee_sim::records::EeEnvironmentFields));
                 }
                 0
@@ -2222,7 +2299,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
                 let screen_idx = *(gobj::gScreenIndex.0 as *const u32);
                 let screen = ge::rs(rast, screen_idx).screen;
-                let state = a[0] as usize as *const ee_sim::records::EeGameStateFields;
+                let state = core::ptr::with_exposed_provenance::<ee_sim::records::EeGameStateFields>(a[0] as usize);
                 let player = super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
                 sys::ee_rts_minimap_construct(mm.cast(), player, screen);
                 super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
@@ -2422,8 +2499,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
                         as *mut super::game_actions_cpp_host::EeARustObj;
                     (*act).fields.mJoinMode = a[0] as i32;
-                    ee_uwstring_assign_text((*act).player_name.rec, a[1] as usize as *const c_char);
-                    ee_uwstring_assign_text((*act).game_name.rec, a[2] as usize as *const c_char);
+                    ee_uwstring_assign_text(
+                        (*act).player_name.rec,
+                        core::ptr::with_exposed_provenance::<c_char>(a[1] as usize),
+                    );
+                    ee_uwstring_assign_text(
+                        (*act).game_name.rec,
+                        core::ptr::with_exposed_provenance::<c_char>(a[2] as usize),
+                    );
                     act as usize as i64
                 }
                 #[cfg(test)]
@@ -2451,7 +2534,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::StDeleteMap => {
-                super::map_more::map_delete(p as *mut c_void);
+                super::map_more::map_delete(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::StNewMap => {
@@ -2461,45 +2544,29 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
             // ---- Sim Round 10: last 17 EeGameCpp ops from Empire Earth.cpp
             O::WorldLayoutRegister => {
-                use crate::gamecpp::scenario_host::EeScenarioManagerLayout;
-                use crate::physics::{EePhysicsMembers, EePhysicsObject};
-                use crate::preload_media::{
-                    EeGameGraphicEffect, EeGameGraphicObject, EeGameMusicObject, EeGameSound, EeGameSoundMembers,
-                };
+                use crate::physics::EePhysicsObject;
+                use crate::preload_media::{EeGameGraphicEffect, EeGameGraphicObject, EeGameSound, EeGameSoundMembers};
                 use core::mem::{offset_of, size_of};
-                use ee_sim::scenario::elements::EeScenarioManagerData;
-                use ee_sim::world::{UnitClass, UnitClassUpgrade};
-                let mut layout = ee_sim::world::EeWorldLayout::default();
-                super::unit_objs::world_layout_fill(&mut layout);
-                layout.size = size_of::<ee_sim::world::EeWorldLayout>() as u64;
-                layout.unit_class_fields = offset_of!(UnitClass, fields) as u64;
-                layout.class_links = offset_of!(UnitClass, links) as u64;
-                layout.rts_world_fields = offset_of!(gobj::WorldM, rts) as u64;
-                layout.world_fields = offset_of!(gobj::WorldM, fields) as u64;
-                layout.world_game_options = offset_of!(gobj::WorldM, mGameOptions) as u64;
-                layout.world_lobby_options = offset_of!(gobj::WorldM, mLobbyOptions) as u64;
-                layout.world_voting = offset_of!(gobj::WorldM, mVoting) as u64;
-                layout.world_units_first = offset_of!(gobj::WorldM, mUnits) as u64;
-                layout.world_address = addr_of!(gobj::gWorld) as u64;
-                layout.tech_host = crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64;
-                layout.physics_pointer = addr_of!(g::gPhysics) as u64;
-                layout.physics_saved = offset_of!(EePhysicsObject, saved) as u64;
-                layout.physics_random = offset_of!(EePhysicsObject, random) as u64;
-                layout.physics_inputs = (offset_of!(EePhysicsObject, members)
-                    + offset_of!(EePhysicsMembers, mInputMessagesProcessed))
-                    as u64;
-                layout.effect_detail = gobj::gEffectDetail.0 as usize as u64;
-                layout.stats_links = offset_of!(UnitClassUpgrade, links) as u64;
-                layout.stats_fields = offset_of!(UnitClassUpgrade, fields) as u64;
-                layout.upgrade_levels = offset_of!(UnitClassUpgrade, levels) as u64;
-                layout.scenario_last_chat = (offset_of!(EeScenarioManagerLayout, mData)
-                    + offset_of!(EeScenarioManagerData, mLastChatText))
-                    as u64;
-                layout.graphic_effect_fields = offset_of!(EeGameGraphicEffect, fields) as u64;
-                layout.graphic_object_fields = offset_of!(EeGameGraphicObject, fields) as u64;
-                layout.music_fields = offset_of!(EeGameMusicObject, fields) as u64;
-                layout.sound_sample_id =
-                    (offset_of!(EeGameSound, members) + offset_of!(EeGameSoundMembers, mSampleID)) as u64;
+                super::unit_objs::world_record_bases_check();
+                let layout = ee_sim::world::EeWorldLayout {
+                    size: size_of::<ee_sim::world::EeWorldLayout>() as u64,
+                    rts_world_fields: offset_of!(gobj::WorldM, rts) as u64,
+                    world_fields: offset_of!(gobj::WorldM, fields) as u64,
+                    world_game_options: offset_of!(gobj::WorldM, mGameOptions) as u64,
+                    world_lobby_options: offset_of!(gobj::WorldM, mLobbyOptions) as u64,
+                    world_units_first: offset_of!(gobj::WorldM, mUnits) as u64,
+                    world_address: addr_of!(gobj::gWorld) as u64,
+                    tech_host: crate::tech_tree::host::ee_gamecpp_tech_host as *const () as usize as u64,
+                    physics_pointer: addr_of!(g::gPhysics) as u64,
+                    physics_saved: offset_of!(EePhysicsObject, saved) as u64,
+                    physics_random: offset_of!(EePhysicsObject, random) as u64,
+                    effect_detail: gobj::gEffectDetail.0 as usize as u64,
+                    graphic_effect_fields: offset_of!(EeGameGraphicEffect, fields) as u64,
+                    graphic_object_fields: offset_of!(EeGameGraphicObject, fields) as u64,
+                    sound_sample_id: (offset_of!(EeGameSound, members) + offset_of!(EeGameSoundMembers, mSampleID))
+                        as u64,
+                    ..Default::default()
+                };
                 assert!(
                     ee_sim::world::layout::set(layout),
                     "EE-WORLD-LAYOUT: Rust refused the layout (stale rust/sim/world.h or second different layout)"
@@ -2525,7 +2592,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PersistRegister => {
-                super::persistent::register_persistent(p as *mut c_void);
+                super::persistent::register_persistent(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
             O::NewFsPath => path_obj::path_object_new() as usize as i64,
@@ -2746,7 +2813,7 @@ pub unsafe extern "C" fn ee_units_cgq_intersects(
     scale: f32,
 ) -> i32 {
     let a = &(*(*(context as *const usize) as *const ee_sim::world::unit::Unit)).physical_model;
-    let b = &(*(candidate as usize as *const ee_sim::world::unit::Unit)).physical_model;
+    let b = &(*(core::ptr::with_exposed_provenance::<ee_sim::world::unit::Unit>(candidate as usize))).physical_model;
     let l = if segment != 0 {
         let f = *line;
         Ge3DLine { start: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, direction: GeVector { x: f[3], y: f[4], z: f[5] } }

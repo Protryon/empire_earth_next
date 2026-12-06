@@ -1060,7 +1060,7 @@ pub(crate) unsafe fn make_shell(
                 (*ctl).rust = ee_ui_combo_construct(
                     ctl.cast(),
                     m.style as u32,
-                    (&vec as *const CppWideVec).cast(),
+                    core::ptr::from_ref(&vec).cast(),
                     font,
                     &rect,
                     m.list_height as u32,
@@ -1077,7 +1077,7 @@ pub(crate) unsafe fn make_shell(
                 init_lbstring_in_place::<RustShellList>(
                     addr_of_mut!((*ctl).base),
                     m.id,
-                    (&vec as *const CppWideVec).cast(),
+                    core::ptr::from_ref(&vec).cast(),
                     font,
                     m.flag_a,
                     rect,
@@ -1158,8 +1158,7 @@ pub(crate) unsafe fn make_shell(
             }
             EE_SCREENS_SHELL_TRISTATE => {
                 let text = CppUWideString { rec: ee_uwstring_new_text(text_cstr) };
-                let ctl =
-                    make_tristate(m.id, (&text as *const CppUWideString).cast(), font, rect, form, m.index, m.border);
+                let ctl = make_tristate(m.id, core::ptr::from_ref(&text).cast(), font, rect, form, m.index, m.border);
                 ee_uwstring_delete(text.rec);
                 ctl
             }

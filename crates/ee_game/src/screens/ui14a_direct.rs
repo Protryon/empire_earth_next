@@ -262,7 +262,7 @@ pub(crate) fn uh_local_player() -> i32 {
 }
 pub(crate) fn unit_class_count() -> u32 {
     // SAFETY: a read of the class table
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     ee_sim::world::view::ClassView::count(&t) as u32
 }
 /// `gUnitClassTable[kind] != NULL`.
@@ -832,7 +832,7 @@ fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
     let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
-    let result = f(&mut call as *mut FormCallHead as *mut c_void);
+    let result = f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
@@ -916,7 +916,7 @@ pub(crate) fn upx_can_buy(call: usize, a: i64, _b: i64) -> i64 {
 }
 pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     // SAFETY: a read of the unit's stats
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: the unit's live stats
     let class = unsafe { ee_sim::world::view::StatsView::of(&t, r::un(a as usize).mStats as u64) }
         .map_or(0, |s| s.class_handle() as usize);
@@ -1190,7 +1190,7 @@ pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
 /// `gWorld.mMap->GetTile(x, y) != NULL` (the unsigned compare: none off the map).
 fn tile_exists(x: i32, y: i32) -> bool {
     // SAFETY: a read of the world's map
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     ee_sim::world::view::WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x as i64, y as i64)).is_some()
 }
 /// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).
@@ -1258,12 +1258,12 @@ pub(crate) fn su_click(ctl: usize, mode: u32) {
 pub(crate) fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, _mode: i64) {
     let rect = GeRectangle { bottom, left, right, top };
     // SAFETY: the control's live lasso action; the rectangle lives for the call
-    unsafe { gaf::ee_screens_ga_select_in_rectangle(ga(su(ctl).mLasso), &rect as *const GeRectangle as *const c_void) }
+    unsafe { gaf::ee_screens_ga_select_in_rectangle(ga(su(ctl).mLasso), core::ptr::from_ref(&rect).cast()) }
 }
 /// The lasso's `SelectUnits` of every type in the rectangle.
 pub(crate) fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) {
     let rect = GeRectangle { bottom, left, right, top };
-    let (rect, mode) = (&rect as *const GeRectangle as *const c_void, mode as i32 as i32);
+    let (rect, mode) = (core::ptr::from_ref(&rect).cast(), mode as i32 as i32);
     // SAFETY: the control's live lasso action; the rectangle lives for the call (`kAnyUnitType`, no patrol group)
     unsafe { gaf::ee_screens_ga_select_units(ga(su(ctl).mLasso), rect, mode, 0xffff_ffff, 0) }
 }
@@ -1309,7 +1309,7 @@ pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
     // SAFETY: a read of the live target's tile
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     crate::gamecpp::records::arena_unit_view(&t, cur(ctx).target as u64)
         .and_then(|u| u.tile())
         .map_or(0.0, |tile| tile.height())
@@ -1326,7 +1326,7 @@ fn with_up_call<R>(button: usize, out: *mut c_void, f: impl FnOnce(*mut c_void) 
         mLocation: core::ptr::null(),
     };
     let mut call = UpCall { o, text: wide(), reason: wide() };
-    let result = f(&mut call as *mut UpCall as *mut c_void);
+    let result = f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the two records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);

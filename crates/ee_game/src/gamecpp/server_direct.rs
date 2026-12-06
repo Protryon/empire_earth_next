@@ -73,8 +73,7 @@ pub(crate) fn lobby_player(i: i64) -> P {
 
 /// A lobby slot player's plain members.
 pub(crate) fn lobby_player_fields(i: i64) -> *mut EeAppOptionsPlayerFields {
-    // SAFETY: the lobby's live slot
-    unsafe { records::opt_player_fields(lobby_player(i)) }
+    records::opt_player_fields(lobby_player(i))
 }
 
 /// `PlatMbsICmp(a.mName, b.mName) == 0`.
@@ -240,7 +239,7 @@ pub(crate) fn error_display(
     flag: bool,
 ) {
     let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(text);
-    error_display_at(manager, kind, &w as *const _ as *const c_void, data, first, second, flag);
+    error_display_at(manager, kind, core::ptr::from_ref(&w).cast::<c_void>(), data, first, second, flag);
     // SAFETY: this call's own string (the box copied it)
     unsafe { w.free() };
 }
@@ -397,9 +396,9 @@ pub(crate) fn load_sound(name: &[u8]) {
     let (mut sample, mut instance): (u32, u32) = (0, 0);
     // SAFETY: a live UString, a C string, the outputs
     unsafe {
-        ee_ustring_assign_text(s.us(), text.as_ptr() as *const c_char);
+        ee_ustring_assign_text(s.us(), text.as_ptr().cast::<c_char>());
         super::startup::ee_gamecpp_startup_load_sound(
-            &s as *const EeUStringObj as *const c_void,
+            core::ptr::from_ref(&s).cast(),
             0x31,
             &mut sample,
             &mut instance,
@@ -478,7 +477,7 @@ pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     unsafe {
         let dir = spec(file).directory.us();
         ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
-        ee_ustring_append_text(dir, d.as_ptr() as *const c_char);
+        ee_ustring_append_text(dir, d.as_ptr().cast::<c_char>());
     }
 }
 
@@ -486,7 +485,7 @@ pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
 pub(crate) fn file_set_file(file: P, name: &[u8]) {
     let n = z(name);
     // SAFETY: a live spec, a C string
-    unsafe { ee_ustring_assign_text(spec(file).file.us(), n.as_ptr() as *const c_char) }
+    unsafe { ee_ustring_assign_text(spec(file).file.us(), n.as_ptr().cast::<c_char>()) }
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).

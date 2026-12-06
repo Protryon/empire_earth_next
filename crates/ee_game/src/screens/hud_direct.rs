@@ -51,7 +51,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
 pub(crate) unsafe fn wide_assign(w: *mut CppWide, text: &[u8]) {
     let t = direct::c_text(text);
     // SAFETY: the contract; the text is NUL-terminated
-    unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr() as *const c_char) }
+    unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr().cast::<c_char>()) }
 }
 
 /// `UWCompare(a, b) != 0` (`PlatMbsCmp` of the two strings).
@@ -519,7 +519,7 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
     }
     if op == EE_SCREENS_BOX_OP_IN_CINEMATIC {
         // SAFETY: the UI thread holds the world's lock over the box's update
-        let t = unsafe { ee_sim::world::WorldRead::begin() };
+        let t = crate::gamecpp::records::world_read();
         return Some(ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic()) as i64);
     }
     if rec.is_null() {
@@ -593,7 +593,7 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
         EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
             let shown = direct::with_fields(ctl(form, MF_CTL_DIALOG_MESSAGE), |r| r.mDisplayMode == 1).unwrap_or(false);
             // SAFETY: the UI thread holds the world over its events
-            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            let t = crate::gamecpp::records::world_read();
             Some((shown || ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic())) as u32)
         }
         _ => None,
@@ -698,7 +698,6 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
 /// it): the form, the local player, its selected group, the group's first unit and the picked target.
 ///
 /// cbindgen:field-names=[mForm, mPlayer, mGroup, mFirst, mTarget]
-#[repr(C)]
 pub struct EeScreensCursorRead {
     pub(crate) form: *mut c_void,
     pub(crate) player: *mut c_void,
@@ -730,9 +729,9 @@ pub(crate) unsafe fn cursor(
     f: &mut [f32; 3],
 ) -> Option<i32> {
     use crate::screens::cursor::*;
-    use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
+    use ee_sim::world::{GroupView, PlayerView, UnitView};
     // SAFETY: the UI thread holds the world's read or write lock over the cursor's update
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: the contract
     let (player, group, first, target) = unsafe { ((*read).player, (*read).group, (*read).first, (*read).target) };
     let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);

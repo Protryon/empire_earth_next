@@ -1261,7 +1261,7 @@ extern "C" fn run_code(ctx: *mut c_void) {
 pub fn run_step(mut code: StepCode<'_>, out: &mut Vec<String>) -> bool {
     let mut ctx = StepContext { code: &mut *code, out };
     // SAFETY: the host runs `run_code` on the UI thread while this thread waits for it
-    super::sed_run::run(run_code, &mut ctx as *mut StepContext as *mut c_void)
+    super::sed_run::run(run_code, core::ptr::from_mut(&mut ctx).cast())
 }
 
 #[cfg(test)]

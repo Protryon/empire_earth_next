@@ -155,7 +155,12 @@ type P = usize;
 /// `PlatMbsICmp` of two C strings (their addresses).
 fn mbs_icmp(a: i64, b: i64) -> i32 {
     // SAFETY: two live NUL-terminated strings
-    unsafe { ee_base::plat_core::string::PlatMbsICmp(a as usize as *const u8, b as usize as *const u8) }
+    unsafe {
+        ee_base::plat_core::string::PlatMbsICmp(
+            core::ptr::with_exposed_provenance::<u8>(a as usize),
+            core::ptr::with_exposed_provenance::<u8>(b as usize),
+        )
+    }
 }
 
 fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -862,7 +867,7 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
             result = true;
             let mut missing = Vec::new();
             let effects = ee_sim::scenario::entry::manager_list(
-                manager as usize as *mut std::ffi::c_void,
+                core::ptr::with_exposed_provenance_mut::<std::ffi::c_void>(manager as usize),
                 ee_sim::scenario::lists::EE_SCENARIO_LIST_EFFECTS,
             );
             for effect in effects {

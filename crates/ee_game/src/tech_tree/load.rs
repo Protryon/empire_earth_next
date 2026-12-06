@@ -434,7 +434,7 @@ pub(crate) fn ee_gamecpp_tech_tree_save(
     // SAFETY: the context outlives the walk; the tree's record is live
     unsafe {
         ee_tech_walk_tree(
-            &mut context as *mut TbSave as *mut c_void,
+            core::ptr::from_mut(&mut context).cast(),
             tb_save_host,
             op,
             tree_fields(tree as P),

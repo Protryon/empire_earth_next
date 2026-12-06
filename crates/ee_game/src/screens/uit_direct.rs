@@ -631,7 +631,7 @@ use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldR
 
 pub(crate) fn token() -> WorldRead {
     // SAFETY: the UI thread's calls run where the C++ shims read the same objects
-    unsafe { WorldRead::begin() }
+    crate::gamecpp::records::world_read()
 }
 
 /// The unit `unit`'s view handed to `f` (`default` for 0).

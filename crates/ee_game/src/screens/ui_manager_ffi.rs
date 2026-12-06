@@ -72,7 +72,7 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
                 mManager: manager as *mut c_void,
                 mMouse: core::ptr::null(),
             };
-            ui_manager::update_keyboard(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
+            ui_manager::update_keyboard(&mut ManagerHost(core::ptr::from_mut(&mut call).cast::<c_void>())) as isize
         }
         unsafe fn db_find_file(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32 {
             crate::gamecpp::db_text::ee_gamecpp_db_find_file(path, name, out)
@@ -81,9 +81,9 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
             let pt = ee_base::math::types::Ge2DPoint { x, y };
             let mut call = crate::screens::hud_fields::EeScreensManagerCallObjects {
                 mManager: manager as *mut c_void,
-                mMouse: (&pt as *const ee_base::math::types::Ge2DPoint).cast(),
+                mMouse: core::ptr::from_ref(&pt).cast(),
             };
-            ui_manager::update_mouse(&mut ManagerHost(&mut call as *mut _ as *mut c_void)) as isize
+            ui_manager::update_mouse(&mut ManagerHost(core::ptr::from_mut(&mut call).cast::<c_void>())) as isize
         }
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
             create_background: create_bg,
@@ -99,7 +99,7 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
     unsafe { ui_objects::ee_screens_ui_manager_fields(rec) };
     let mut call =
         crate::screens::hud_fields::EeScreensManagerCallObjects { mManager: rec.cast(), mMouse: core::ptr::null() };
-    ee_screens_ui_manager_construct(&mut call as *mut _ as *mut c_void);
+    ee_screens_ui_manager_construct(core::ptr::from_mut(&mut call).cast::<c_void>());
 }
 
 /// `EEUIManager::StartScenarioEditor` on the host's call record `call`.

@@ -1098,7 +1098,7 @@ pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
         // SAFETY: the entry's length, then its text into a buffer one longer
         let len = unsafe { ee_error_checksum_entry(set, i, std::ptr::null_mut(), 0, &mut value) };
         let mut text = vec![0u8; len + 1];
-        unsafe { ee_error_checksum_entry(set, i, text.as_mut_ptr() as *mut _, text.len(), &mut value) };
+        unsafe { ee_error_checksum_entry(set, i, text.as_mut_ptr().cast(), text.len(), &mut value) };
         let text = CStr::from_bytes_until_nul(&text).map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
         // SAFETY: a fresh string from the entry's text, saved to the live file and freed
         r = unsafe {

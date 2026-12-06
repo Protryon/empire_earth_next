@@ -12,7 +12,7 @@ use super::message::*;
 use super::{h, pobj, O, P};
 use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
-use ee_sim::world::view::{UnitView, WorldRead, WorldView};
+use ee_sim::world::view::{UnitView, WorldView};
 
 /// A unit's fact (`EE_NETMSG_UNIT_*`) its class or the engine answers (`set` the unit set's index); None for another.
 fn unit_call_fact(which: i64, u: P, set: i64) -> Option<i64> {
@@ -118,7 +118,7 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_TILE_NODE | EE_NETMSG_UNIT_OWNER | EE_NETMSG_UNIT_NEXT => {
             // the RTSUnit's pointer members (the world layout's: the view's reads)
             // SAFETY: the host's call holds the world; `u` a live unit
-            let token = unsafe { WorldRead::begin() };
+            let token = crate::gamecpp::records::world_read();
             // SAFETY: as above
             let v = unsafe { UnitView::of(&token, u as u64) }?;
             match which {
@@ -151,7 +151,7 @@ fn player_record_fact(which: i64, pl: P, index: i64) -> Option<i64> {
 /// The world's facts its members hold (the world view's reads); None for the others.
 fn world_record_fact(which: i64, message: P) -> Option<i64> {
     // SAFETY: the host's call holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     let w = WorldView::global(&token)?;
     Some(match which {
         EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as u32 as i64,

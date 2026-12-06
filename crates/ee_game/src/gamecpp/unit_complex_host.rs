@@ -61,7 +61,7 @@ thread_local! {
 
 /// Callback for `EEComplexUnit::sMemoryPool.GetUsed` (called from `ee_units_cu_cpp_pool`).
 /// cbindgen:ignore
-pub extern "C" fn cu_leaked_push(unit: usize) {
+pub fn cu_leaked_push(unit: usize) {
     CU_LEAKED.with(|v| v.borrow_mut().push(unit));
 }
 
@@ -115,7 +115,10 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
         }
         EE_UNITS_CU_S_LEAKED_COUNT => CU_LEAKED.with(|v| v.borrow().len() as i64),
         EE_UNITS_CU_S_LEAKED_HEADER => {
-            write_fs_str(a as usize as *mut EeFsSpec, b"\n\n**********LEAKED UNITS*********\n\n");
+            write_fs_str(
+                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize),
+                b"\n\n**********LEAKED UNITS*********\n\n",
+            );
             0
         }
         EE_UNITS_CU_S_LEAKED_LINE => {
@@ -132,13 +135,13 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                     "Leaking Unit: {} at ({},{}). UnitID: {} with action:{}, with {:.6} growth rate\n",
                     cname, r.mTileX, r.mTileY, r.mUnitID, aname, cx.mGrowth
                 );
-                write_fs_str(a as usize as *mut EeFsSpec, line.as_bytes());
+                write_fs_str(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize), line.as_bytes());
             }
             0
         }
         EE_UNITS_CU_S_INSURANCE_CHAT_LINE => {
             let pl = a as usize;
-            let text = CStr::from_ptr(b as usize as *const c_char).to_bytes();
+            let text = CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(b as usize)).to_bytes();
             wstr::add_chat_line(crate::gamecpp::pcolor(pl), b"", text, 5000, 2);
             0
         }
@@ -216,9 +219,9 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                     rec::cx(u) as *const _,
                     rec::uc(un.mUnitClass as usize) as *const _,
                     rec::stats(un.mStats as usize) as *const _,
-                    (c as usize as *const c_void).cast(),
+                    (core::ptr::with_exposed_provenance::<c_void>(c as usize)).cast(),
                     dump_write,
-                    a as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                 );
             }
             0
@@ -230,7 +233,10 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                     as *const ee_sim::units::goals::EeUnitsGoalQueue;
                 let goal =
                     (*q).goal(c as usize).unwrap_or(0) as usize as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
-                crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(goal, a as usize as *mut c_void);
+                crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(
+                    goal,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                );
             }
             0
         }
@@ -245,13 +251,21 @@ pub unsafe extern "C" fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: 
                     "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
                     b as i32, wp.location[0] as f64, wp.location[1] as f64, wp.location[2] as f64
                 );
-                sys::fwrite(line.as_ptr().cast(), 1, line.len(), a as usize as *mut c_void);
+                sys::fwrite(
+                    line.as_ptr().cast(),
+                    1,
+                    line.len(),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                );
             }
             0
         }
         EE_UNITS_CU_DESCRIBE_GOAL => {
             let goal = rec::cx(u).mGoalState as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
-            crate::gamecpp::unit_ai_host::ee_gamecpp_goal_debug_line(goal, a as usize as *mut c_void);
+            crate::gamecpp::unit_ai_host::ee_gamecpp_goal_debug_line(
+                goal,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+            );
             0
         }
         EE_UNITS_CU_COLLECT_EFFECTS => {
@@ -419,7 +433,7 @@ pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
         EE_UNITS_DM_COMPLEX_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let ptr = a as usize as *mut ComplexDoppelgangerObj;
+                let ptr = core::ptr::with_exposed_provenance_mut::<ComplexDoppelgangerObj>(a as usize);
                 ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr.cast(), core::ptr::null_mut(), 0, 0);
                 (*ptr).base.mIsComplex = false;
                 drop(Box::from_raw(ptr));
@@ -429,7 +443,8 @@ pub unsafe extern "C" fn dm_host(op: i32, a: u64, b: i64, _c: i64) -> i64 {
         EE_UNITS_DM_POOL_DELETE => {
             #[cfg(not(test))]
             if a != 0 {
-                let ptr = a as usize as *mut ee_sim::units::obj_fields::EeUnitsDopFields;
+                let ptr =
+                    core::ptr::with_exposed_provenance_mut::<ee_sim::units::obj_fields::EeUnitsDopFields>(a as usize);
                 ee_sim::units::dop_calls::ee_units_dop_call(EE_UNITS_DC_CLEAR, ptr.cast(), core::ptr::null_mut(), 0, 0);
                 drop(Box::from_raw(ptr));
             }

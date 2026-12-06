@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use ee_sim::world::{WorldRead, WorldView};
+use ee_sim::world::WorldView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
@@ -180,7 +180,7 @@ fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64) {
 /// The game's telemetry lines (plain reads: the scroll check compares polls a second apart).
 fn telemetry(out: &mut String) {
     // SAFETY: the C++ read the world's members with no lock here too (the UI's copy lock is held)
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     let world = WorldView::global(&t);
     let players = world.map_or(0, |w| w.num_players());
     let physics = Call::new(Op::Physics).run();

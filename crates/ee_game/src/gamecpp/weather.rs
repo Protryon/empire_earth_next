@@ -43,7 +43,6 @@ const WIND_MAXIMUM: f32 = 1.4285714e-06;
 const WIND_STEP_MINIMUM: f32 = 1e-08;
 
 /// `U2DRectangle<long>` in its member order (bottom, left, right, top).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGamecppStormRect {
     pub bottom: i32,

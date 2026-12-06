@@ -210,7 +210,7 @@ impl MenuHost for Form {
 }
 
 /// `EEScreenEvent::ProcessEvent`: the screen event `event` on `form` (`UIForm*`) from `entity`; `kErrorOK` (0).
-pub unsafe extern "C" fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_void) -> i32 {
+pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_void) -> i32 {
     let mut host = Form(form, entity);
     // (first: its posted loads' codes carry a slot in bits 16..23)
     if let Some(result) = crate::screens::civ_choice_ffi::dispatch(&mut host, event) {

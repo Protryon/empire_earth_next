@@ -408,7 +408,7 @@ pub unsafe fn ee_gamecpp_session(
     let registers = [hp(O::OptionsPlayerNew, 0, &[]), hp(O::OptionsPlayerNew, 0, &[])];
     let mut frame =
         Frame { comms: comms as P, server, registers, player: player as P, version: version as P, protocol: 0 };
-    let r = ee_netmsg_session(session_host, &mut frame as *mut Frame as *mut c_void, server, what, a, b, c, d);
+    let r = ee_netmsg_session(session_host, core::ptr::from_mut(&mut frame).cast(), server, what, a, b, c, d);
     for register in registers {
         h(O::OptionsPlayerDelete, register, &[]);
     }
@@ -748,8 +748,7 @@ pub unsafe fn ee_gamecpp_client_game_host(
             // SAFETY: the transfer's NUL-terminated name
             let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
             let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
-            let file =
-                super::server::ee_gamecpp_client_xfer_file(&wide as *const EeUWideStringObj as *const c_void, b as u32);
+            let file = super::server::ee_gamecpp_client_xfer_file(core::ptr::from_ref(&wide).cast(), b as u32);
             // SAFETY: the name made above, not kept by the call
             unsafe { wide.free() };
             file as isize

@@ -67,33 +67,37 @@ fn scenario_camera(op: u32, a: i64) -> i64 {
         EE_SCENARIO_CAMERA_SET_CHANGED => set_changed(),
         // SAFETY (the eight): `a` the caller's live point or transformation; the world's camera's record
         EE_SCENARIO_CAMERA_SET_OFFSET => {
-            let pt = unsafe { *(a as usize as *const Ge3DPoint) };
+            let pt = unsafe { *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a as usize)) };
             with_camera(|c, h| camera::set_offset(c, h, pt, true));
         }
-        EE_SCENARIO_CAMERA_SET_LOCATION => set_location(a as usize as *const Ge3DPoint, true, false),
+        EE_SCENARIO_CAMERA_SET_LOCATION => {
+            set_location(core::ptr::with_exposed_provenance::<Ge3DPoint>(a as usize), true, false)
+        }
         EE_SCENARIO_CAMERA_SET_VIEW_TURN => {
-            let t = unsafe { *(a as usize as *const GeTransformation) };
+            let t = unsafe { *(core::ptr::with_exposed_provenance::<GeTransformation>(a as usize)) };
             set_view_turn(&t, true);
         }
         EE_SCENARIO_CAMERA_SET_OFFSET_TURN => {
-            let t = unsafe { *(a as usize as *const GeTransformation) };
+            let t = unsafe { *(core::ptr::with_exposed_provenance::<GeTransformation>(a as usize)) };
             set_offset_turn(&t, true);
         }
         EE_SCENARIO_CAMERA_GET_OFFSET => unsafe {
             let f = &*fields();
-            *(a as usize as *mut Ge3DPoint) = camera::offset(f, f.mFraction);
+            *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a as usize)) = camera::offset(f, f.mFraction);
         },
         EE_SCENARIO_CAMERA_GET_LOCATION => unsafe {
             let f = &*fields();
-            *(a as usize as *mut Ge3DPoint) = camera::location(f, f.mFraction);
+            *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a as usize)) = camera::location(f, f.mFraction);
         },
         EE_SCENARIO_CAMERA_GET_VIEW_TURN => unsafe {
             let f = &*fields();
-            *(a as usize as *mut GeTransformation) = camera::view_turn(f, f.mFraction);
+            *(core::ptr::with_exposed_provenance_mut::<GeTransformation>(a as usize)) =
+                camera::view_turn(f, f.mFraction);
         },
         EE_SCENARIO_CAMERA_GET_OFFSET_TURN => unsafe {
             let f = &*fields();
-            *(a as usize as *mut GeTransformation) = camera::offset_turn(f, f.mFraction);
+            *(core::ptr::with_exposed_provenance_mut::<GeTransformation>(a as usize)) =
+                camera::offset_turn(f, f.mFraction);
         },
         EE_SCENARIO_CAMERA_UPDATE => update(0.0),
         // SAFETY: as above

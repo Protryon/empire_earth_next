@@ -24,14 +24,17 @@ use super::P;
 
 /// The record at a head's `offset` in `object` (ee_sim world heads.rs: an `offset_of!`, checked at start-up).
 fn at_head<T>(object: P, offset: usize) -> *mut T {
-    (object + offset) as *mut T
+    core::ptr::with_exposed_provenance_mut(object + offset)
+}
+
+/// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
+pub(crate) fn world_read() -> ee_sim::world::WorldRead {
+    // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
+    unsafe { ee_sim::world::WorldRead::begin() }
 }
 
 /// A calamity's plain members (`EeCalamityFields`, its first base).
-///
-/// # Safety
-/// `c` is a live `EECalamity`.
-pub unsafe fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
+pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
 }
 
@@ -54,50 +57,32 @@ pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFie
 }
 
 /// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
-///
-/// # Safety
-/// `m` is a live `EEEnvironmentManager`.
-pub unsafe fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
+pub fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
     at_head(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
 }
 
 /// The game state's plain members (`EeGameStateFields`, after `TSLockable`).
-///
-/// # Safety
-/// `st` is a live `EEGameState`.
-pub unsafe fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
+pub fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
     at_head(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
 /// An `EEServer`'s plain tail (`EeServerFields`, after `NESynchronousServer`).
-///
-/// # Safety
-/// `server` is a live `EEServer`.
-pub unsafe fn server_fields(server: P) -> *mut ee_sim::records::EeServerFields {
+pub fn server_fields(server: P) -> *mut ee_sim::records::EeServerFields {
     at_head(server, core::mem::offset_of!(ServerHead, fields))
 }
 
 /// An `EEClient`'s plain tail (`EeClientFields`, after `NESynchronousClient`).
-///
-/// # Safety
-/// `client` is a live `EEClient`.
-pub unsafe fn client_fields(client: P) -> *mut ee_sim::records::EeClientFields {
+pub fn client_fields(client: P) -> *mut ee_sim::records::EeClientFields {
     at_head(client, core::mem::offset_of!(ClientHead, fields))
 }
 
 /// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).
-///
-/// # Safety
-/// `opt` is a live `EEGameOptions`.
-pub unsafe fn opt_fields(opt: P) -> *mut EeAppOptionsFields {
+pub fn opt_fields(opt: P) -> *mut EeAppOptionsFields {
     at_head(opt, core::mem::offset_of!(GameOptionsHead, fields))
 }
 
 /// A game options slot's plain members (`EeAppOptionsPlayerFields`, the first base of `EEGameOptionsPlayer`).
-///
-/// # Safety
-/// `slot` is a live `EEGameOptionsPlayer`.
-pub unsafe fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
+pub fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
     at_head(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
 }
 
@@ -107,12 +92,8 @@ pub fn world_options_ptr(w: P) -> P {
 }
 
 /// The world's game options' plain members.
-///
-/// # Safety
-/// `w` is the live world.
-pub unsafe fn world_options_at(w: P) -> *mut EeAppOptionsFields {
-    // SAFETY: the caller's contract
-    unsafe { opt_fields(world_options_ptr(w)) }
+pub fn world_options_at(w: P) -> *mut EeAppOptionsFields {
+    opt_fields(world_options_ptr(w))
 }
 
 /// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
@@ -132,41 +113,29 @@ pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
 }
 
 /// A unit's `RTSUnit` record.
-///
-/// # Safety
-/// `u` is a live unit (an `RTSUnit*`, `EEUnit*` or `EEComplexUnit*`: the same address).
-pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
+pub fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
     at_head(u, core::mem::offset_of!(Unit, rts))
 }
 
 /// An `EEUnit`'s record.
-///
-/// # Safety
-/// `u` is a live `EEUnit` (or `EEComplexUnit`).
-pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
+pub fn un_fields(u: P) -> *mut EeUnitsUnitFields {
     at_head(u, core::mem::offset_of!(Unit, unit))
 }
 
 /// An `EEComplexUnit`'s record.
-///
-/// # Safety
-/// `cx` is a live `EEComplexUnit`.
-pub unsafe fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
+pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
 pub fn uc_at(k: usize) -> P {
     // SAFETY: a read of the table (a listed class is live while the world is)
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = world_read();
     ee_sim::world::view::ClassView::by_index(&t, k).map_or(0, |c| c.handle() as P)
 }
 
 /// An `EEUnitClass`'s record.
-///
-/// # Safety
-/// `uc` is a live unit class.
-pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
+pub fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at_head(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
 }
 
@@ -181,35 +150,23 @@ pub fn upgrade_ptr(up: P) -> *const ee_sim::world::UnitClassUpgrade {
 }
 
 /// A player's `RTSPlayer` record.
-///
-/// # Safety
-/// `pl` is a live `EEPlayer`.
-pub unsafe fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
+pub fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
     at_head(pl, core::mem::offset_of!(Player, rts))
 }
 
 /// A player's saved numbers.
-///
-/// # Safety
-/// As [`pl_rts`].
-pub unsafe fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
+pub fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
     at_head(pl, core::mem::offset_of!(Player, saved))
 }
 
 /// A player's other plain members.
-///
-/// # Safety
-/// As [`pl_rts`].
-pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
+pub fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
     at_head(pl, core::mem::offset_of!(Player, fields))
 }
 
 /// An `EEGhostUnit`'s record (its first base, at offset 0 since units round 19 took its vtable: EEComplexUnit.cpp
 /// checks the offset).
-///
-/// # Safety
-/// `g` is a live ghost.
-pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
+pub fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
     g as *mut EeUnitsGhostFields
 }
 
@@ -234,7 +191,7 @@ pub fn ui_event<'a>(event: P) -> &'a mut ee_ui::eventobj::EeUiEventFields {
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
 pub fn world_computer(index: usize) -> P {
     // SAFETY: a read of the world's player and its pointer member (the C++'s read of them)
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = world_read();
     ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
         // SAFETY: the live player's pointer member
         unsafe { (*ee_sim::world::player_fields::objects_of(pl.handle())).mComputerPlayer as P }
@@ -244,10 +201,9 @@ pub fn world_computer(index: usize) -> P {
 /// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
 pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
     // SAFETY: a read of the world's member address (the world lives while it is registered)
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    let t = world_read();
     let options = ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as P;
-    // SAFETY: the record's address only
-    unsafe { opt_fields(options) }
+    opt_fields(options)
 }
 
 // ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++

@@ -196,7 +196,7 @@ fn class_has_rally_point(class: i64) -> bool {
         return false;
     }
     // SAFETY: a read of the class table
-    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     // SAFETY: a live class
     let Some(v) = (unsafe { ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
     let f = &v.unit_class().fields;
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
         EE_TECH_HOST_PLAYER_INDEX => v[0] = load::player_index(tree) as i64 as i32,
         EE_TECH_HOST_UNIT_ID => {
             // the complex unit's mUnitID
-            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            let t = crate::gamecpp::records::world_read();
             // SAFETY: the host's live unit
             let id = unsafe { ee_sim::world::UnitView::of(&t, unit as u64) }.map(|u| u.id());
             v[0] = if unit != 0 { id.unwrap_or(0) as i32 } else { -1 };
@@ -516,7 +516,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
         input.has_upgrade = stats != 0;
         if stats != 0 {
             // SAFETY: a read of the player's upgrades
-            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            let t = crate::gamecpp::records::world_read();
             // SAFETY: a live upgrade
             input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
                 .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;

@@ -142,7 +142,11 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         h(O::MemFree, memory, &[]);
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };
-    if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0
+    if result != 0
+        || gc::persist_parts::ee_gamecpp_hdr_load(
+            header as *mut c_void,
+            core::ptr::with_exposed_provenance_mut::<c_void>(memory as usize),
+        ) != 0
     {
         done(out, "  unreadable");
         return;
@@ -1298,7 +1302,10 @@ pub fn condition_state(out: &mut Vec<String>) {
         let words = std::mem::offset_of!(EeScenarioConditionFields, mIsTriggerOn);
         // SAFETY: the fields' bytes (a plain repr(C) struct)
         let bytes = unsafe {
-            std::slice::from_raw_parts(&f as *const _ as *const u8, std::mem::size_of::<EeScenarioConditionFields>())
+            std::slice::from_raw_parts(
+                core::ptr::from_ref(&f).cast::<u8>(),
+                std::mem::size_of::<EeScenarioConditionFields>(),
+            )
         };
         let mut s = format!("  condition {} '{}' n", num(i as u32), ht(O::ConditionName, c, 0));
         s += &word_list(&bytes[..words]);
@@ -1317,7 +1324,10 @@ pub fn effect_state(out: &mut Vec<String>) {
         let f = with_effect_fields(e, |f| *f);
         // SAFETY: as condition_state
         let bytes = unsafe {
-            std::slice::from_raw_parts(&f as *const _ as *const u8, std::mem::size_of::<EeScenarioEffectFields>())
+            std::slice::from_raw_parts(
+                core::ptr::from_ref(&f).cast::<u8>(),
+                std::mem::size_of::<EeScenarioEffectFields>(),
+            )
         };
         let mut s = format!("  effect {} '{}' n", num(i as u32), ht(O::EffectName, e, 0));
         s += &word_list(bytes);

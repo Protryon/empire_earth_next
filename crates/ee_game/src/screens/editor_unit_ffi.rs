@@ -267,7 +267,7 @@ pub const EE_SCREENS_SEUN_GET_SELECT_UNITS: u32 = 27;
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-pub unsafe extern "C" fn ee_screens_seun_new(
+pub unsafe fn ee_screens_seun_new(
     shell: *mut c_void,
     form: *mut c_void,
     players: *mut c_void,
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn ee_screens_seun_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL) and is not used again.
-pub unsafe extern "C" fn ee_screens_seun_free(tab: *mut EeScreensSeUnit) {
+pub unsafe fn ee_screens_seun_free(tab: *mut EeScreensSeUnit) {
     if tab.is_null() {
         return;
     }

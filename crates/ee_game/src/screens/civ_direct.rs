@@ -304,7 +304,7 @@ pub(crate) fn cbb_copied_no_selection(list: usize) {
 
 fn token() -> WorldRead {
     // SAFETY: these calls come from C++ hosts that hold the world (the module's threads)
-    unsafe { WorldRead::begin() }
+    crate::gamecpp::records::world_read()
 }
 
 /// `gWorld.mPlayers[index]` (0: an empty slot or no world).

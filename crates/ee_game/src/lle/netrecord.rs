@@ -511,7 +511,7 @@ fn codec_slots<C: RecordCpp>(
                 }
                 parts.push(part);
             }
-            let data = if parts.is_empty() { core::ptr::null_mut() } else { parts.as_mut_ptr() as *mut u8 };
+            let data = if parts.is_empty() { core::ptr::null_mut() } else { parts.as_mut_ptr().cast::<u8>() };
             slot = EeNetMsgSlot { data, size: 0, count: parts.len() as u32, offset: 0 };
         }
         slots[4 + i as usize] = slot;
@@ -592,7 +592,9 @@ unsafe fn walk_inputs(data: *const u8, each: &mut dyn FnMut(*const u8) -> u32) {
     }
     let mut each = each;
     // SAFETY: the received list; the trampoline takes the closure
-    unsafe { ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, trampoline, &mut each as *mut _ as *mut c_void) };
+    unsafe {
+        ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, trampoline, core::ptr::from_mut(&mut each).cast::<c_void>())
+    };
 }
 
 /// `BuildNEMessage`: a record for an engine type, else the verify (NULL).

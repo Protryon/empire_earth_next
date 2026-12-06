@@ -219,13 +219,13 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => {
                 let m = mouse();
                 let what = EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT;
-                let a = &m as *const _ as *const c_void;
+                let a = core::ptr::from_ref(&m).cast::<c_void>();
                 sys::ee_units_ghost_body(what, core::ptr::null_mut(), a, core::ptr::null_mut());
             }
             EE_SCREENS_SEUNX_PREVIEW_GATE => {
                 let m = mouse();
                 let what = EE_UNITS_GHOST_DO_PREVIEW_GATE;
-                let a = &m as *const _ as *const c_void;
+                let a = core::ptr::from_ref(&m).cast::<c_void>();
                 sys::ee_units_ghost_body(what, core::ptr::null_mut(), a, p[2] as *mut i32);
             }
             EE_SCREENS_SEUNX_FIND_GATE_WALL => {

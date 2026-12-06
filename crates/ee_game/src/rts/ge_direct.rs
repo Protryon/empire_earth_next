@@ -91,9 +91,7 @@ pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: u32) {}
 pub fn raster_clear_view(rasterizer: usize, screen: u32) {
     let rect = rs(rasterizer, screen).viewport.view_rectangle;
     // SAFETY: a GERectangle's four floats; the live DX7 rasterizer
-    unsafe {
-        ee_dx7r_clear(dx7r(rasterizer), (&rect as *const ee_base::math::types::GeRectangle).cast(), &BLACK, 0.0, screen)
-    };
+    unsafe { ee_dx7r_clear(dx7r(rasterizer), core::ptr::from_ref(&rect).cast(), &BLACK, 0.0, screen) };
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {

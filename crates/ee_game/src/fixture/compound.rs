@@ -18,7 +18,7 @@ use ee_ui::direct as ui;
 
 /// `dynamic_cast<T*>(control)` for `class`'s `T` (each a primary base chain: the same address), by the kind.
 fn as_kind(control: u64, class: K) -> u64 {
-    if ui::control_is(control as usize as *mut c_void, class) {
+    if ui::control_is(core::ptr::with_exposed_provenance_mut::<c_void>(control as usize), class) {
         control
     } else {
         0
@@ -457,7 +457,11 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 );
                 // SAFETY: a live patrol group (the world's lock is the caller's)
                 let p = unsafe {
-                    ee_sim::units::patrol_group::ee_units_pg_nearest(route as usize as *mut _, x as i32, y as i32)
+                    ee_sim::units::patrol_group::ee_units_pg_nearest(
+                        core::ptr::with_exposed_provenance_mut(route as usize),
+                        x as i32,
+                        y as i32,
+                    )
                 };
                 p as u64
             } else {
@@ -536,7 +540,13 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         Op::ScreenEvent => {
             // as a dialog's answer posts it (the editor exercise's "exit without saving")
             // SAFETY: a live form (or NULL), as the C++'s call
-            unsafe { crate::screens::menus_ffi::ee_screens_event(i[0] as u32, c.h as usize as *mut c_void, null()) };
+            unsafe {
+                crate::screens::menus_ffi::ee_screens_event(
+                    i[0] as u32,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize),
+                    null(),
+                )
+            };
             0
         }
         Op::UiUpdate => {
@@ -545,14 +555,30 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         }
         Op::FxCurrentForm => ui::manager_call(ui::manager_of(null()), M::CurrentForm, 0, 0, 0) as i64,
         Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as u32 as i64,
-        Op::FxFormMouseOver => {
-            ui::form_call(c.h as usize as *mut c_void, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as i64
+        Op::FxFormMouseOver => ui::form_call(
+            core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize),
+            ee_ui::formobj::EeUiFormCall::MouseOverControl,
+            0,
+            0,
+        ) as i64,
+        Op::FxControlIndex => {
+            ui::with_fields(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize), |r| r.mIndex as i32 as i64)
+                .unwrap_or(0)
         }
-        Op::FxControlIndex => ui::with_fields(c.h as usize as *mut c_void, |r| r.mIndex as i32 as i64).unwrap_or(0),
-        Op::FxAsRadio => (if ui::is_radio(c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
-        Op::FxAsEdit => (if ui::is(ui::Kind::Edit, c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
+        Op::FxAsRadio => {
+            (if ui::is_radio(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize)) { c.h } else { 0 }) as i64
+        }
+        Op::FxAsEdit => {
+            (if ui::is(ui::Kind::Edit, core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize)) {
+                c.h
+            } else {
+                0
+            }) as i64
+        }
         Op::FxListLine => {
-            if let Some(line) = ui::list_line(c.h as usize as *mut c_void, i[0] as u32 as isize) {
+            if let Some(line) =
+                ui::list_line(core::ptr::with_exposed_provenance_mut::<c_void>(c.h as usize), i[0] as u32 as isize)
+            {
                 sink.texts.push(line);
             }
             0

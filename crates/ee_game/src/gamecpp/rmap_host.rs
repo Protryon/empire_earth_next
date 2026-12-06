@@ -107,7 +107,7 @@ pub(crate) fn create_random_map(
     // SAFETY: live options, map, generator C string, and 3-float out_location
     unsafe {
         ee_sim::rmap::object::ee_rmap_create_random_map(
-            (&mut world as *mut RmapWorld).cast(),
+            core::ptr::from_mut(&mut world).cast(),
             map as *mut c_void,
             options as *mut c_void,
             local_index,

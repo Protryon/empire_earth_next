@@ -46,7 +46,7 @@ fn c_text(text: &[u8]) -> Vec<u8> {
 pub(crate) fn assign(s: P, text: &[u8]) {
     let z = c_text(text);
     // SAFETY: a live string's record, a NUL-terminated text
-    unsafe { ee_uwstring_assign_text(state(s), z.as_ptr() as *const c_char) }
+    unsafe { ee_uwstring_assign_text(state(s), z.as_ptr().cast::<c_char>()) }
 }
 
 /// `s = other` (two live strings).
@@ -59,7 +59,7 @@ pub(crate) fn assign_from(s: P, other: P) {
 pub(crate) fn append(s: P, text: &[u8]) {
     let z = c_text(text);
     // SAFETY: a live string's record, a NUL-terminated text
-    unsafe { ee_uwstring_append(state(s), z.as_ptr() as *const c_char) }
+    unsafe { ee_uwstring_append(state(s), z.as_ptr().cast::<c_char>()) }
 }
 
 unsafe extern "C" fn assign_resource(target: *mut c_void, text: *const c_char) {
@@ -89,7 +89,7 @@ impl WStr {
     pub(crate) fn from_text(text: &[u8]) -> WStr {
         let z = c_text(text);
         // SAFETY: a NUL-terminated text
-        WStr::of(unsafe { ee_uwstring_new_text(z.as_ptr() as *const c_char) })
+        WStr::of(unsafe { ee_uwstring_new_text(z.as_ptr().cast::<c_char>()) })
     }
     /// `UWideString(characters)` (capacity for that many characters).
     pub(crate) fn with_characters(characters: u32) -> WStr {
@@ -140,7 +140,7 @@ pub(crate) mod narrow {
     pub(crate) fn assign(s: P, text: &[u8]) {
         let z = super::c_text(text);
         // SAFETY: a live string's record, a NUL-terminated text
-        unsafe { ee_ustring_assign_text(state(s), z.as_ptr() as *const c_char) }
+        unsafe { ee_ustring_assign_text(state(s), z.as_ptr().cast::<c_char>()) }
     }
 
     /// `s = other` (two live strings: the other's capacity too).
@@ -195,8 +195,8 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: u3
     crate::screens::ui_objects::ui_post_with(0x418, || {
         crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
             head,
-            name.as_ptr() as *const c_char,
-            text.as_ptr() as *const c_char,
+            name.as_ptr().cast::<c_char>(),
+            text.as_ptr().cast::<c_char>(),
         ) as *mut c_void
     });
 }

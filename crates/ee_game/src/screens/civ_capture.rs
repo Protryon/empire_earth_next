@@ -112,7 +112,7 @@ fn matches(file: *const c_char, name: &[u8], characters: u32, upgrades: &[u32]) 
     let m = unsafe {
         ee_sim::tech::civ::ee_tech_civ_matches_premade(
             file,
-            name.as_ptr() as *const c_char,
+            name.as_ptr().cast::<c_char>(),
             characters,
             upgrades.as_ptr(),
             upgrades.len(),

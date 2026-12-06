@@ -146,12 +146,12 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             }
             EE_AI_NEXT_HOST_GAME_LOG_ON => i64::from(crate::game_log::ee_game_log_on()),
             EE_AI_NEXT_HOST_GAME_LOG => {
-                crate::game_log::ee_game_log_line(a as usize as *const c_char);
+                crate::game_log::ee_game_log_line(core::ptr::with_exposed_provenance::<c_char>(a as usize));
                 0
             }
             EE_AI_NEXT_HOST_SIM_MODE => i64::from(ee_base::plat_core::sim::gPlatSimMode.get() != 0),
             EE_AI_NEXT_HOST_ENGINE_LOG => {
-                engine_log_bytes(CStr::from_ptr(a as usize as *const c_char).to_bytes());
+                engine_log_bytes(CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes());
                 0
             }
             EE_AI_NEXT_HOST_GAME_SEED => crate::gamecpp::records::user_interface().mRandomSeed as i64,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 1
             }
             EE_AI_NEXT_HOST_AI_SCRIPT => {
-                let id = CStr::from_ptr(a as usize as *const c_char).to_bytes();
+                let id = CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes();
                 let e = ee_cp_engine_by_id(id.as_ptr(), id.len());
                 if e.is_null() {
                     return 0;
@@ -178,14 +178,14 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             EE_AI_NEXT_HOST_RC_COUNT => (*crate::gamecpp::records::cp_fields(me as usize)).lists().centers.len() as i64,
             EE_AI_NEXT_HOST_RESOURCE_USERS => crate::gamecpp::world::ee_gamecpp_world_resource_users(
                 std::ptr::null_mut(),
-                a as usize as *mut c_void,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                 0,
             ) as i64,
             EE_AI_NEXT_HOST_CONTINENT_OF => {
                 ee_sim::astar::world_view::cm().map_or(0, |r| i64::from(r.unit_region_id(a as u64, PATH_LAND_MASS)))
             }
             EE_AI_NEXT_HOST_NEAREST_AREA => ee_sim::units::player_rest::game::ee_units_player_rest(
-                a as usize as *mut c_void,
+                core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                 ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_NEAREST_AREA,
                 1,
                 b as i32 as i64,
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             EE_AI_NEXT_HOST_UNIT => crate::rts::world::g_world_unit(a as u32) as i64,
             EE_AI_NEXT_HOST_NODE_COST => {
                 let cost = crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
-                    a as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                     b as i32,
                     c as i32,
                     1.0,
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
                 {
                     ee_sim::units::cu_body::game::ee_units_cu_body(
                         ee_sim::units::cu_life::EE_UNITS_CU_DO_GET_CHECKSUM,
-                        a as usize as *mut c_void,
+                        core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                         3,
                         0,
                         0,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
             EE_AI_UNITS_HOST_FILLS_GARRISON => i64::from(ee_cp_engine_fills_garrison(me)),
             EE_AI_UNITS_HOST_NODE_COST => {
                 let cost = crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
-                    a as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                     b as i32,
                     c as i32,
                     1.0,
@@ -361,14 +361,18 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
             }
             EE_AI_UNITS_HOST_TAKE_RESOURCE => {
                 ee_sim::units::player_kind::ee_units_player_take_resource(
-                    a as usize as *mut c_void,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                     b as i32,
                     c as i32,
                 );
                 0
             }
             EE_AI_UNITS_HOST_ADD_RESOURCE => {
-                ee_sim::units::player_kind::ee_units_player_add_resource(a as usize as *mut c_void, b as i32, c as i32);
+                ee_sim::units::player_kind::ee_units_player_add_resource(
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                    b as i32,
+                    c as i32,
+                );
                 0
             }
             EE_AI_UNITS_HOST_ADD_TRIBUTE => {

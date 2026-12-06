@@ -30,7 +30,7 @@ use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::save_prim::game::ee_units_save_primitive;
 use ee_sim::units::world_save::*;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use ee_sim::world::view::{ClassView, MapView, WorldRead};
+use ee_sim::world::view::{ClassView, MapView};
 
 use super::persistent::{after_load, Pf, PF_BEYOND_END, PF_OK};
 use super::{h, hp, O, P};
@@ -55,7 +55,6 @@ pub struct EePWorldHelperFields {
 }
 
 /// The host's context: the file and its version (null at the first tick's restore).
-#[repr(C)]
 struct PwCtx {
     file: P,
     major: u32,
@@ -106,7 +105,7 @@ fn map() -> P {
 /// The map's `mSize` (tiles per side).
 fn map_size(map: P) -> i64 {
     // SAFETY: the world's map, read on the thread that holds the world
-    let token = unsafe { WorldRead::begin() };
+    let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
     unsafe { MapView::of(&token, map as u64) }.map_or(0, |m| m.size())
 }
@@ -215,7 +214,7 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
         // SAFETY: the context lives for the call; the host answers its operations
-        unsafe { ee_units_world_load_live(&mut ctx as *mut PwCtx as *mut c_void, ee_gamecpp_pworld_host) };
+        unsafe { ee_units_world_load_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host) };
     }
     // SAFETY: the live file (the chat log's; the tests have no screens)
     #[cfg(not(test))]
@@ -270,7 +269,7 @@ pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *m
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
         // SAFETY: as Load's
-        unsafe { ee_units_world_save_live(&mut ctx as *mut PwCtx as *mut c_void, ee_gamecpp_pworld_host) };
+        unsafe { ee_units_world_save_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host) };
     }
     // SAFETY: the live file (the chat log's; the tests have no screens)
     #[cfg(not(test))]
@@ -851,7 +850,7 @@ pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
     }
     let class = {
         // SAFETY: the loading thread holds the world
-        let token = unsafe { WorldRead::begin() };
+        let token = crate::gamecpp::records::world_read();
         ClassView::by_index(&token, g.unit_type as usize).map_or(0, |c| c.handle() as P)
     };
     let pl = if g.player < num_players() { player(g.player as u64) } else { 0 };

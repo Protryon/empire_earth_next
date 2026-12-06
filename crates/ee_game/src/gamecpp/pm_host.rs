@@ -13,7 +13,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_mesh_z, ee_ge_tm_plane};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
 use ee_render::gfx::tags::{ee_gfx_tag_point, ee_gfx_tags_scale, EeGfxTagList, EeGfxTagPoint};
-use ee_sim::world::view::{UnitView, WorldRead};
+use ee_sim::world::view::UnitView;
 
 use super::{map, rast, records as rec, P};
 
@@ -26,7 +26,7 @@ const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     // SAFETY: the physics' call runs on the simulation thread inside the C++ caller's hold of the world
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::gamecpp::records::world_read();
     match unsafe { UnitView::of(&t, obj) } {
         Some(u) => f(&u),
         None => R::default(),
@@ -121,10 +121,13 @@ pub extern "C" fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32)
         }
         1 => {
             let effect = class_effect(CLASS_EFFECT_DEATH);
-            let unit = obj as usize as *mut c_void;
+            let unit = core::ptr::with_exposed_provenance_mut::<c_void>(obj as usize);
             super::fx_world::ee_gamecpp_fw_unit_effect(effects(), unit, effect, std::ptr::null_mut(), false, 0, 0);
         }
-        2 => super::effect_host::ee_gamecpp_fx_place_impact_decal(obj as usize as *mut c_void, at),
+        2 => super::effect_host::ee_gamecpp_fx_place_impact_decal(
+            core::ptr::with_exposed_provenance_mut::<c_void>(obj as usize),
+            at,
+        ),
         _ => {
             let effect = ee_gfx_geffect_get(GRAPHIC_EFFECT_LAND_RIPPLE);
             super::fx_world::ee_gamecpp_fw_placed(effects(), at, effect, std::ptr::null_mut());
@@ -149,7 +152,7 @@ pub extern "C" fn ee_units_pm_host_carrier(which: i32, of: u64, index: i32, m: *
     match which {
         0 => carrier_tags(of) as u64,
         // SAFETY: a live tag list
-        1 => unsafe { (*(of as usize as *const EeGfxTagList)).len as u64 },
+        1 => unsafe { (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len as u64 },
         2 => {
             let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
             // SAFETY: the caller's transformation
