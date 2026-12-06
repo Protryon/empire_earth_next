@@ -255,7 +255,8 @@ fn outer(unit: P) -> P {
     if carrier == 0 {
         return unit;
     }
-    ee_sim::world::unit::with_units(|units| {
+    crate::sim_world::with_world(|w| {
+        let units = w.units();
         let mut cur = carrier as u64;
         loop {
             let prev = units.get_by_handle(cur).expect("live carrier").complex.mPreviousPart as u64;
@@ -274,7 +275,8 @@ fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
 fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
     let unit = unit as P;
     let o = outer(unit);
-    let (cls, alive, outer_cls) = ee_sim::world::unit::with_units(|units| {
+    let (cls, alive, outer_cls) = crate::sim_world::with_world(|w| {
+        let units = w.units();
         let u = units.get_by_handle(unit as u64).expect("live picked unit");
         let ou = units.get_by_handle(o as u64).expect("live outer unit");
         (u.unit.mUnitClass as usize, u.unit.mHitPoints > 0, ou.unit.mUnitClass as P)

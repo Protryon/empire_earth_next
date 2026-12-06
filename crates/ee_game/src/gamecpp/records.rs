@@ -256,18 +256,18 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
 
 /// Safe `UnitView` lookup for any unit registered in the `Units` arena.
 pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Option<ee_sim::world::UnitView<'t>> {
-    let id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten()?;
+    let id = (handle != 0).then(|| crate::sim_world::with_world(|w| w.units().id_of_handle(handle))).flatten()?;
     ee_sim::world::UnitView::of_id(t, id)
 }
 
 /// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R {
-    ee_sim::world::unit::with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
+    crate::sim_world::with_world(|w| f(w.units().get_by_handle(u as u64).expect("live unit")))
 }
 
 /// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
 pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
-    ee_sim::world::unit::with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
+    crate::sim_world::with_world_mut(|w| f(w.units_mut().get_by_handle_mut(u as u64).expect("live unit")))
 }
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
@@ -306,7 +306,8 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    ee_sim::world::unit::with_units(|units| {
+    crate::sim_world::with_world(|w| {
+        let units = w.units();
         let g = units.get_by_handle(gate as u64).expect("live gate");
         let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
         previous != 0 && (next == 0 || units.get_by_handle(next).expect("live gate next").complex.mNextPart.is_null())

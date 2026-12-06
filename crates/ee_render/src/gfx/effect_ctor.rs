@@ -79,7 +79,7 @@ struct ComplexReads {
 }
 
 fn read(unit: u64) -> Reads {
-    let unit_id = (unit != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(unit))).flatten();
+    let unit_id = effect_reads::resolve_unit_id(unit);
     // SAFETY: an entry's unit is live; the world is held by the effects' callers
     unsafe {
         let t = WorldRead::begin();
@@ -276,7 +276,7 @@ fn between_units(e: EffectPtr, from: u64, to: u64, g: u64, kind: i32) {
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
-            (*e).target_id = (to != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(to))).flatten();
+            (*e).target_id = effect_reads::resolve_unit_id(to);
         }
         if to != 0 {
             (world().unit_reference)(to);

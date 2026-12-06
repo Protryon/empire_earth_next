@@ -10,7 +10,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr::{addr_of_mut, null_mut};
 
 use ee_base::record_head::EeRecordBase;
-use ee_sim::world::unit::{with_units, Unit, UnitPhysicalModel, Units};
+use ee_sim::world::unit::{Unit, UnitPhysicalModel};
 use ee_sim::world::EeWorldLayout;
 
 /// cbindgen:ignore
@@ -107,7 +107,7 @@ mod runtime {
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
 
     pub(crate) unsafe fn unit_new() -> u64 {
-        let (_, handle) = with_units(|units| units.insert(Box::new(Unit::new(false)), false));
+        let (_, handle) = crate::sim_world::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(false)), false));
         init_unit(handle as usize as *mut Unit);
         handle
     }
@@ -123,7 +123,7 @@ mod runtime {
         if !unit.is_null() {
             let handle = unit as usize as u64;
             drop_unit(unit as *mut Unit);
-            let _ = with_units(|units| units.remove_by_handle(handle));
+            let _ = crate::sim_world::with_world_mut(|w| w.units_mut().remove_by_handle(handle));
         }
     }
 
@@ -137,17 +137,18 @@ mod runtime {
         match op {
             EE_UNITS_CU_T_POOL_NEW => {
                 let pooled = b == 0;
-                let (_, new_handle) = with_units(|units| units.insert(Box::new(Unit::new(true)), pooled));
+                let (_, new_handle) =
+                    crate::sim_world::with_world_mut(|w| w.units_mut().insert(Box::new(Unit::new(true)), pooled));
                 init_complex(new_handle as usize as *mut Unit);
                 new_handle as i64
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
             EE_UNITS_CU_T_POOL_SET_SIZE => {
-                with_units(|units| units.preallocate(b.max(0) as usize));
+                crate::sim_world::with_world_mut(|w| w.units_mut().preallocate(b.max(0) as usize));
                 1
             }
             EE_UNITS_CU_T_POOL_RELEASE => {
-                let mut entries = with_units(Units::drain_all);
+                let mut entries = crate::sim_world::with_world_mut(|w| w.units_mut().drain_all());
                 for entry in entries.iter_mut().rev() {
                     let ptr: *mut Unit = &mut *entry.unit;
                     if entry.unit.is_complex_alloc() {
@@ -160,7 +161,7 @@ mod runtime {
                 0
             }
             EE_UNITS_CU_S_LEAKED_GET => {
-                let handles = with_units(|units| units.pooled_handles());
+                let handles = crate::sim_world::with_world(|w| w.units().pooled_handles());
                 for h in handles {
                     ee_units_cu_leaked_push(h as usize);
                 }
@@ -169,29 +170,29 @@ mod runtime {
             EE_UNITS_CU_S_POOL_DELETE => {
                 if !unit.is_null() {
                     drop_complex(unit as *mut Unit);
-                    let _ = with_units(|units| units.remove_by_handle(handle));
+                    let _ = crate::sim_world::with_world_mut(|w| w.units_mut().remove_by_handle(handle));
                 }
                 0
             }
             EE_UNITS_CU_CONTACT_ADD_HEAD => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
+                crate::sim_world::with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(handle) {
                         u.add_contact_head(a);
                     }
                 });
                 0
             }
             EE_UNITS_CU_CONTACTS_CLEAR => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
+                crate::sim_world::with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(handle) {
                         u.clear_contacts();
                     }
                 });
                 0
             }
             EE_UNITS_CU_CONTACTS_REMOVE => {
-                with_units(|units| {
-                    if let Some(u) = units.get_by_handle_mut(handle) {
+                crate::sim_world::with_world_mut(|w| {
+                    if let Some(u) = w.units_mut().get_by_handle_mut(handle) {
                         u.remove_contact(a);
                     }
                 });
