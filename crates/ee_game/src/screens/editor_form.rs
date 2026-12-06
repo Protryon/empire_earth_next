@@ -1366,7 +1366,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
         out.extend_from_slice(b"\n\tThen ");
         for &[delay, effect, oper] in &effects_of[t] {
             if delay != 0 {
-                line(&mut out, &[b" (Delay ", ld(delay as i32).as_bytes(), b" sec) "]);
+                line(&mut out, &[b" (Delay ", ld(delay).as_bytes(), b" sec) "]);
             }
             if r.effect(effect as u32 as usize).is_some() && (effect as u32 as usize) < n_effects {
                 let name = r.text(EE_SCREENS_SEFM_LIST_EFFECTS, effect as u32 as usize, 0);
@@ -1421,7 +1421,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R) -> Vec<u8> {
                 break;
             }
             let Some(e) = e else { continue };
-            if effect_objects[j].iter().any(|o| o[0] as u32 as u32 == iv) {
+            if effect_objects[j].iter().any(|o| o[0] as u32 == iv) {
                 unused = false;
             }
             if unused

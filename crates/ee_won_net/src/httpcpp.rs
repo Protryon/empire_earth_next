@@ -79,7 +79,7 @@ impl HttpConnHost for NativeHttpConn {
     }
     fn op_status(&self, o: HttpObj) -> i32 {
         // SAFETY: the op
-        unsafe { n_op_status(o.ptr()) as i32 }
+        unsafe { n_op_status(o.ptr()) }
     }
     fn op_kill(&self, o: HttpObj) {
         // SAFETY: the op

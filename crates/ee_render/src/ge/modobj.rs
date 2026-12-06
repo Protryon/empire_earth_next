@@ -846,13 +846,13 @@ impl EeGeModel {
         // SAFETY: the caller's contract; every host call is a statement of its own
         unsafe {
             let m = md(p);
-            m.polygon_count = c.polygon as u32;
-            m.vertex_count = c.vertex as u32;
-            m.tag_count = c.tag_point as u32;
-            m.material_count = c.material as u32;
-            m.frame_count = c.frame as u32;
-            m.sub_count = c.sub_model as u32;
-            m.lod_count = c.lod as u32;
+            m.polygon_count = c.polygon;
+            m.vertex_count = c.vertex;
+            m.tag_count = c.tag_point;
+            m.material_count = c.material;
+            m.frame_count = c.frame;
+            m.sub_count = c.sub_model;
+            m.lod_count = c.lod;
             Self::allocate(p, 0, shared);
             if !model.name.is_empty() {
                 let name = md(p).name;
@@ -894,7 +894,7 @@ impl EeGeModel {
                 }
                 let lods = md(p).lod_count as usize;
                 for (k, value) in material.values.iter().enumerate() {
-                    let v = *value as u32 as isize;
+                    let v = *value as isize;
                     let (which, lod) = if k == 0 {
                         (0, 0)
                     } else if k <= 2 * lods {
@@ -932,7 +932,7 @@ impl EeGeModel {
                 if let Some(radius) = frame.radius {
                     put(&mut md(p).radii, i, radius);
                 }
-                let target = frame.target as u32;
+                let target = frame.target;
                 let array = at(&md(p).vertices, target);
                 for (k, point) in frame.points.iter().enumerate().filter(|_| array != 0) {
                     Self::op(p, EeGeModOp::VertexSetPoint, array, k as isize, point as *const Ge3DPoint as isize, 0);
@@ -1306,7 +1306,7 @@ impl EeGeModel {
         let name_size = cppobj::str_size_of(name);
         let m = md(p);
         let shared = m.shared.len() as u32;
-        let mut size = 0xd8u32 as u32;
+        let mut size = 0xd8u32;
         size = size.wrapping_add(name_size);
         size = size.wrapping_add(shared.wrapping_mul(8));
         size = size.wrapping_add(m.frame_count.wrapping_mul(0x40));
@@ -1376,7 +1376,7 @@ impl EeGeModel {
         }
         let order = model_geom::tag_point_order(&first);
         for i in 0..count {
-            let minimum = order[i as usize] as u32;
+            let minimum = order[i as usize];
             if minimum == i {
                 continue;
             }
@@ -1416,9 +1416,9 @@ impl EeGeModel {
         for j in 0..materials {
             let material = at(&md(p).materials, j);
             let m = mat(material);
-            let start = ee_ge_mat_get(m, EeGeMatField::PolygonStart, 0) as u32;
-            let length = ee_ge_mat_get(m, EeGeMatField::PolygonLength, 0) as u32;
-            let vertex = ee_ge_mat_get(m, EeGeMatField::VertexStart, 0) as u32;
+            let start = ee_ge_mat_get(m, EeGeMatField::PolygonStart, 0);
+            let length = ee_ge_mat_get(m, EeGeMatField::PolygonLength, 0);
+            let vertex = ee_ge_mat_get(m, EeGeMatField::VertexStart, 0);
             ranges.push([start, length, vertex]);
         }
         for i in 0..frames {
@@ -1510,8 +1510,7 @@ pub unsafe fn ee_ge_mod_store_loaded(
     model: *const CemModel,
     shared: *const EeGeSharedFrames,
 ) -> i32 {
-    let entries: Vec<(u32, i32)> =
-        EeGeSharedFrames::entries(shared).iter().map(|e| (e.frame as u32, e.offset as i32)).collect();
+    let entries: Vec<(u32, i32)> = EeGeSharedFrames::entries(shared).iter().map(|e| (e.frame, e.offset)).collect();
     EeGeModel::store_loaded(p, &*model, &entries)
 }
 

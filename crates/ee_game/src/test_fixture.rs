@@ -318,7 +318,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if rec::g_rts().mMap.is_null() {
                     0
                 } else {
-                    rec::world_map_rts().mSize as i32 as i64
+                    rec::world_map_rts().mSize as i64
                 }
             }
             Op::FxActiveGroup => {
@@ -1210,7 +1210,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 // SAFETY: ae is a live Rust-owned EEAreaEffect
                 let u = { (*ae).fields.mUnit } as usize;
                 if u != 0 {
-                    rec::rts(u).mUnitID as u32 as i64
+                    rec::rts(u).mUnitID as i64
                 } else {
                     0
                 }
@@ -1242,7 +1242,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     return Some(0);
                 }
                 // SAFETY: pm is a live EEPhysicsModel* (mKind is its first field) and a[0] is a live EEComplexUnit*
-                sys::ee_units_pm_step0(*pm as i32, ptr(a[0] as usize));
+                sys::ee_units_pm_step0(*pm, ptr(a[0] as usize));
                 0
             }
             O::GroupCommandSweep => {
@@ -1270,7 +1270,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 let cl = rec::cal_links(p).mClass as usize;
                 if cl != 0 {
                     // SAFETY: cl is a live EECalamityClass*
-                    (*rec::kl_fields(cl)).mClassEnum as i32 as i64
+                    (*rec::kl_fields(cl)).mClassEnum as i64
                 } else {
                     -1
                 }
@@ -2083,7 +2083,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if uc == 0 {
                     0
                 } else {
-                    rec::uc(uc).mTileSize as i32 as i64
+                    rec::uc(uc).mTileSize as i64
                 }
             }
             O::GhostSetFarmSlot => {
@@ -2151,7 +2151,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 } else if unit == 0 {
                     0
                 } else {
-                    rec::rts(unit).mUnitID as u32 as i64
+                    rec::rts(unit).mUnitID as i64
                 }
             }
             O::FormSetLoadText => {

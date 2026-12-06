@@ -83,7 +83,7 @@ mod ffi {
                     if let Some(ev) =
                         (*rec).payload::<std::sync::Mutex<Option<crate::screens::editor_events::SeeKind>>>()
                     {
-                        crate::screens::editor_whole_ffi::ee_screens_see_process(&ev, form, entity) as i32
+                        crate::screens::editor_whole_ffi::ee_screens_see_process(&ev, form, entity)
                     } else {
                         0
                     }

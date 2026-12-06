@@ -352,7 +352,7 @@ mod tests {
                 ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), std::ptr::null_mut(), 0),
                 3
             );
-            let mut out = [0 as i32; 4];
+            let mut out = [0_i32; 4];
             assert_eq!(ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), out.as_mut_ptr(), 2), 3);
             assert_eq!(out, [1, 1, 5, 6]);
         }

@@ -88,12 +88,12 @@ pub fn ee_screens_actions_process() {
 
 /// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.
 pub fn ee_screens_actions_undo() -> i32 {
-    ACTIONS.undo(&mut Host) as i32
+    ACTIONS.undo(&mut Host)
 }
 
 /// `EEUserInterface::Redo`: 0, or 7 when there is nothing to redo.
 pub fn ee_screens_actions_redo() -> i32 {
-    ACTIONS.redo(&mut Host) as i32
+    ACTIONS.redo(&mut Host)
 }
 
 /// `EEUserInterface::ClearQueue`: releases every action of a queue (0 the action queue, 1 the undo list, 2 the redo

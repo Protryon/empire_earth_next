@@ -42,11 +42,11 @@ pub unsafe fn path_find(
     for &d in directories {
         let mut directory = TempSpec::copy_of(d);
         if ee_fs_spec_first_file(&mut directory.0, (*name).string(), found, startup_volume, startup_directory)
-            == status::OK as i32
+            == status::OK
         {
             ee_fs_spec_assign(out_directory, found);
             ee_fs_spec_close_search(&mut directory.0);
-            return status::OK as i32;
+            return status::OK;
         }
     }
     for (i, &archive) in archives.iter().enumerate() {
@@ -57,18 +57,18 @@ pub unsafe fn path_find(
         let mut member: *mut EeFsMemFile = std::ptr::null_mut();
         let result = ee_fs_arch_find(archive, lowered.string(), &mut member);
         lowered.free();
-        if result == status::OK as i32 {
+        if result == status::OK {
             ee_fs_spec_assign(out_directory, &(*archive).archive_file);
             *out_member = member;
             *out_archive = i;
-            return status::OK as i32;
+            return status::OK;
         }
         if !member.is_null() {
             // a member that failed to decompress (the original leaked its FSMemoryFile)
             drop(Box::from_raw(member));
         }
     }
-    status::NOT_FOUND as i32
+    status::NOT_FOUND
 }
 
 /// `ListFiles`' walk of the directories: every match of `pattern` in each directory, named relative to it (as a
@@ -96,7 +96,7 @@ pub unsafe fn path_list_directories(
         let root_length = (*root).volume.length().wrapping_add((*root).directory.length());
         let mut directory = TempSpec::copy_of(root);
         result = ee_fs_spec_first_file(&mut directory.0, pattern, &mut file.0, startup_volume, startup_directory);
-        while result == status::OK as i32 {
+        while result == status::OK {
             let mut path = Vec::new();
             for s in [&file.0.volume, &file.0.directory, &file.0.file] {
                 path.extend_from_slice(s.bytes());

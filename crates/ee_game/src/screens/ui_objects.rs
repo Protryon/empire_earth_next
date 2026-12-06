@@ -257,12 +257,7 @@ pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
 /// The constructor's stores (0x276631): the thread, the flags, the seed; the event is the caller's
 /// (`TSScheduler::CreateEvent`).
 pub(crate) fn construct(rec: &mut EeScreensUserInterfaceFields, thread: *mut c_void, time: u32) {
-    *rec = EeScreensUserInterfaceFields {
-        mThread: thread,
-        mIsUpdating: 1,
-        mRandomSeed: time as u32,
-        ..Default::default()
-    };
+    *rec = EeScreensUserInterfaceFields { mThread: thread, mIsUpdating: 1, mRandomSeed: time, ..Default::default() };
 }
 
 /// `PostStartLoading`'s message: 0x407, 0x413 from the scenario editor.

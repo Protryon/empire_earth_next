@@ -181,7 +181,7 @@ impl EeGfxRaster {
     fn rast(&self) -> raster_direct::Rast {
         let mut ge = std::ptr::null_mut();
         let dx7 = (self.rasterizer)(&mut ge);
-        raster_direct::Rast { dx7: dx7 as _, ge: ge as _, screen: (self.screen)() as u32 }
+        raster_direct::Rast { dx7: dx7 as _, ge: ge as _, screen: (self.screen)() }
     }
 }
 

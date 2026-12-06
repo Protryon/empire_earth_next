@@ -116,7 +116,7 @@ unsafe extern "C" fn aes_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
 pub fn ee_screens_aes_load_templates(manager: *mut c_void, file: *mut c_void) -> i32 {
     let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::area_effect_running::load_templates(ffi, manager as usize, file as usize) as i32
+    crate::screens::area_effect_running::load_templates(ffi, manager as usize, file as usize)
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.

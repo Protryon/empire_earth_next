@@ -515,7 +515,7 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defau
         Kind::Long | Kind::Percent => {
             let mut read = false;
             if let Some(v) = cfg.get_int(r.block, r.key) {
-                let mut v = v as i32;
+                let mut v = v;
                 if r.clamp {
                     v = clamp(v, r);
                 }

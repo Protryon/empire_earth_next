@@ -1795,7 +1795,7 @@ impl EeWonNet {
         let show_firewalled = checked(AG_PRIVATE_TOGGLE);
         // `new EEAWonNet(3, text, humans, players, bits & 1, bits & 2, bits & 4)` (a game row)
         let row = |text: &[u8], humans: u32, players: u32, bits: isize| {
-            let (humans, players) = (humans as i32 as i32, players as i32 as i32);
+            let (humans, players) = ((humans as i32), (players as i32));
             self.post_won(EeWonAction::new_game(
                 3,
                 c_text(text),
@@ -2254,7 +2254,7 @@ impl EeWonNet {
         self.op0(Op::LockEnter);
         let mut sel_out: u32 = 0;
         let no_selection = self.op2(Op::RoomsBoxSelection, rooms_box, &mut sel_out as *mut u32 as isize) as i32;
-        let selection = sel_out as u32;
+        let selection = sel_out;
         for g in self.games.borrow().values() {
             if g.flags & 1 != 0 {
                 let c = game_counts.entry(g.room).or_insert(0);

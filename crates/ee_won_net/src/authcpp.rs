@@ -67,7 +67,7 @@ impl AuthFlowHost for NativeAuthHost {
     }
     fn op_status(&self, o: WonObj) -> i32 {
         // SAFETY: the op
-        unsafe { n_op_status(o.ptr()) as i32 }
+        unsafe { n_op_status(o.ptr()) }
     }
     fn op_run_async(&self, o: WonObj, timeout: i32) {
         // SAFETY: the op

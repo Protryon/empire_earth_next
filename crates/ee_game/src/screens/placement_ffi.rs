@@ -16,7 +16,7 @@ fn pl_wall_media(player: i32, technology: i32, load: bool) {
     let unit_class = unsafe {
         (*crate::tech_tree::objects::node_data(crate::tech_tree::objects::get(
             crate::tech_tree::objects::player_tree(p),
-            technology as i32,
+            technology,
         )))
         .mUnitClass as i64
     };

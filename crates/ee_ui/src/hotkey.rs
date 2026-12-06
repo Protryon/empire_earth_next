@@ -322,14 +322,14 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
                 for m in 0..3 {
                     let code = record.modifiers[m];
                     if code != KEY_NONE {
-                        h.get_entity(k, code as u32, m);
-                        let s = h.state(k) | h.modifier_state(code as u32);
+                        h.get_entity(k, code, m);
+                        let s = h.state(k) | h.modifier_state(code);
                         h.set_state(k, s);
                     } else {
                         h.clear_modifier(k, m);
                     }
                 }
-                result = h.get_entity(k, record.key as u32, KEY_SLOT);
+                result = h.get_entity(k, record.key, KEY_SLOT);
                 h.count_keys(k);
                 k
             } else {

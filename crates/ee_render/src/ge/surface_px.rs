@@ -29,7 +29,7 @@ unsafe fn read(row: *const u8, depth32: bool, x: usize) -> u32 {
     // SAFETY: the caller's contract
     unsafe {
         if depth32 {
-            u32::from(row.cast::<u32>().add(x).read_unaligned())
+            row.cast::<u32>().add(x).read_unaligned()
         } else {
             u32::from(row.cast::<u16>().add(x).read_unaligned())
         }

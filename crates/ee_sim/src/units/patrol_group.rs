@@ -594,7 +594,7 @@ impl PatrolGroupHost for Ffi {
     fn distance_squared_to_tile(&mut self, unit: u64, x: i64, y: i64) -> f32 {
         // the unit's location's squared distance to the tile's centre
         let m = with_unit_or(unit, |u| u.physical_model.location.m);
-        crate::units::u12a_small::distance_squared_to_tile([m[0][3], m[1][3]], x as i32 as i32, y as i32 as i32)
+        crate::units::u12a_small::distance_squared_to_tile([m[0][3], m[1][3]], x as i32, y as i32)
     }
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
@@ -682,7 +682,7 @@ impl PatrolGroupHost for Ffi {
         crate::world::game_hooks::world_complex(id)
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
-        crate::save_versions::EESaveHasLiveState(major as u32, minor as u32)
+        crate::save_versions::EESaveHasLiveState(major, minor)
     }
     fn write_u32(&mut self, value: u32) -> i32 {
         ee_base::fs::FsWrite::write_u32(&mut self.file(), value)

@@ -454,7 +454,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
-        u.rts.mUnitID = k.id as u32;
+        u.rts.mUnitID = k.id;
         u.rts.mTileX = k.tile.0;
         u.rts.mTileY = k.tile.1;
         u.rts.mIsEditorSelected = k.editor;

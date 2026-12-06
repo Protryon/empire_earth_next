@@ -381,20 +381,20 @@ pub fn change_level_records(
         2..=7 => u.mArmor = s.armor,
         8 => {
             if s.upgrade_has_flight_time {
-                u.mFlightTime = s.flight_time as i32;
+                u.mFlightTime = s.flight_time;
             } else {
-                u.mPower = s.power as i32;
+                u.mPower = s.power;
             }
         }
-        9 => u.mMaxHitPoints = s.max_hit_points as i32,
+        9 => u.mMaxHitPoints = s.max_hit_points,
         10 => u.mLeadership = s.leadership,
         11 => {
             set_range(u, own, projectile, s.range);
             u.mLineOfSight = s.line_of_sight;
         }
-        12 => u.mRepairRate = s.repair_rate as i32,
+        12 => u.mRepairRate = s.repair_rate,
         14 => crate::units::stats::set_max_velocity(u, own, s.max_velocity),
-        15 => u.mCarryAmount = s.carry_amount as i32,
+        15 => u.mCarryAmount = s.carry_amount,
         _ => {}
     }
 }

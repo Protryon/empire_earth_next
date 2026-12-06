@@ -646,7 +646,7 @@ fn obj(h: H) -> *mut EeDx7Surface {
 
 fn width_of(h: H, height: bool) -> u32 {
     let l = unsafe { (*surface(h)).logical };
-    unsafe { EeDx7Surface::logical_size(obj(h), u32::from(if height { l.1 } else { l.0 }), u32::from(l.2), height) }
+    unsafe { EeDx7Surface::logical_size(obj(h), if height { l.1 } else { l.0 }, l.2, height) }
 }
 
 fn bits(f: f32) -> u32 {
@@ -825,13 +825,13 @@ fn create_surface(p: *mut EeDx7Screen, owner: H) {
         let f = Z[(r() % 7) as usize];
         (f, if r() % 2 != 0 { 16 } else { 32 })
     } else {
-        let f = if r() % 12 == 0 { 8 } else { u32::from(r() % 8) };
+        let f = if r() % 12 == 0 { 8 } else { r() % 8 };
         (f, if f < 2 { 32 } else { 16 })
     };
-    let volatility = u32::from(r() % 3);
+    let volatility = r() % 3;
     let width = if r() % 3 != 0 { 4 << (r() % 4) } else { 3 + r() % 30 };
     let height = if r() % 3 != 0 { 4 << (r() % 4) } else { 3 + r() % 30 };
-    let back = u32::from(r() % 3);
+    let back = r() % 3;
     let mips = 1 + (r() % 4) as i32;
     let d3 = r() % 2 != 0;
     let transparent = r() % 2 != 0;
@@ -840,8 +840,8 @@ fn create_surface(p: *mut EeDx7Screen, owner: H) {
         mType: kind,
         mPixelFormat: format,
         mSurfaceVolatility: volatility,
-        mWidth: u32::from(width),
-        mHeight: u32::from(height),
+        mWidth: width,
+        mHeight: height,
         m14: back,
         mMipLevelCount: mips,
         mPixelDepth: depth,
@@ -1035,7 +1035,7 @@ fn sequence(seed: u64) -> u64 {
                     match r() % 3 {
                         0 => {
                             if n > 0 {
-                                let i = u32::from(r()) % n as u32;
+                                let i = r() % n as u32;
                                 let res = unsafe { EeDx7Screen::set_mode(p, &mut ReplayGx, &mut ReplayHost, i) };
                                 trace(format!("set mode {} {i} -> {res}", screen_serial(owner)));
                             }

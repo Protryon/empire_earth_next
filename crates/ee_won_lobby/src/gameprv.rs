@@ -927,14 +927,14 @@ pub fn ee_won_lobby_bind_udp_port() {
 /// `LobbySetNetworkAdapter(address)`.
 pub fn ee_won_lobby_set_network_adapter(address: i32) {
     let mut changed = false;
-    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != address as i32 {
+    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != address {
         changed = true;
-        if !ee_won_net::ipobj::ee_won_ipaddr_set_local_host(address as i32, true) {
+        if !ee_won_net::ipobj::ee_won_ipaddr_set_local_host(address, true) {
             return;
         }
     }
     let saved = persistobj::lobby_call_num(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
-    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != saved as i32 {
+    if ee_won_net::ipobj::ee_won_ipaddr_local_host() != saved {
         persistobj::lobby_call_num(EeWonPersistCall::SaveNetworkAdapter, 0, 0);
     }
     if changed {

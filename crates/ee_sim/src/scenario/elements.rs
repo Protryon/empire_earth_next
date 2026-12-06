@@ -836,7 +836,7 @@ mod tests {
             assert_eq!(o.mFields, object_defaults());
             assert_eq!(o.mName.bytes(), b"<NONE>");
             o.mUnits.push(5);
-            assert_eq!(o.mUnits.as_slice(), &[5 as u32][..]);
+            assert_eq!(o.mUnits.as_slice(), &[5_u32][..]);
         });
     }
 
@@ -856,7 +856,7 @@ mod tests {
             EESMEffect::copy(q.cast(), q.cast());
             let c = of::<EESMEffect>(q);
             assert_eq!((c.mFileName.bytes(), c.mFields.mObject), (&b"boom.wav"[..], 3));
-            assert_eq!(c.mObjects.as_slice(), [4 as u32]);
+            assert_eq!(c.mObjects.as_slice(), [4_u32]);
             *id(EE_SCENARIO_LIST_PENDING, q) = 6;
             assert_eq!(c.mFields.mID, 6);
             free(EE_SCENARIO_LIST_EFFECTS, p);

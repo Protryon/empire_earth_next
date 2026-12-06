@@ -128,7 +128,7 @@ pub unsafe fn file_open(file: *mut c_void, access: u32) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
-            Some(m) => (*m).open() as i32,
+            Some(m) => (*m).open(),
             None => crate::fs::spec::ee_fs_spec_open(file as *mut EeFsSpec, access),
         }
     }
@@ -144,7 +144,7 @@ pub unsafe fn file_close(file: *mut c_void) -> i32 {
         match memory(file) {
             Some(m) => {
                 let o = file as *mut EeFsMemFileObj;
-                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name) as i32
+                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name)
             }
             None => crate::fs::spec::ee_fs_spec_close(file as *mut EeFsSpec),
         }
@@ -159,7 +159,7 @@ pub unsafe fn file_delete(file: *mut c_void) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         match memory(file) {
-            Some(m) => (*m).delete() as i32,
+            Some(m) => (*m).delete(),
             None => crate::fs::spec::ee_fs_basic_delete(file as *const EeFsSpec),
         }
     }
@@ -242,7 +242,7 @@ pub unsafe fn ee_fs_file_copy(s: *mut EeFsSpec, destination: *const c_char, over
     // SAFETY: the function's contract
     unsafe {
         match memory_obj(s) {
-            Some(o) => crate::fs::ffi::ee_fs_mem_copy_disk((*o).state, destination, overwrite) as i32,
+            Some(o) => crate::fs::ffi::ee_fs_mem_copy_disk((*o).state, destination, overwrite),
             None => crate::fs::spec::ee_fs_spec_copy(s, destination, overwrite, keep_times),
         }
     }
@@ -270,7 +270,7 @@ pub unsafe fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> i32 {
                 mode,
                 &mut (*o).spec.stream,
                 &mut (*o).temporary_file_name,
-            ) as i32,
+            ),
             None => crate::fs::spec::ee_fs_spec_fopen(s, mode),
         }
     }
@@ -362,7 +362,7 @@ pub unsafe fn ee_fs_file_open(s: *mut EeFsSpec, access: u32) -> i32 {
 /// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
 pub unsafe fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: u32, read: *mut u32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { file_read(s.cast(), out, length, read) as i32 }
+    unsafe { file_read(s.cast(), out, length, read) }
 }
 
 /// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
@@ -387,7 +387,7 @@ pub unsafe fn ee_fs_file_set_position(s: *mut EeFsSpec, offset: i32, origin: u32
 /// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
 pub unsafe fn ee_fs_file_write(s: *mut EeFsSpec, data: *const u8, length: u32, written: *mut u32) -> i32 {
     // SAFETY: the function's contract
-    unsafe { file_write(s.cast(), data, length, written) as i32 }
+    unsafe { file_write(s.cast(), data, length, written) }
 }
 
 unsafe fn read_value<T>(file: *mut c_void, value: &mut T) -> i32 {

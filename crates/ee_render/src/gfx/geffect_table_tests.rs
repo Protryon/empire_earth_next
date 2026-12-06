@@ -98,7 +98,7 @@ fn the_tables_and_the_loads() {
     );
     assert_eq!((first.num_loads, follow.num_loads, second.num_loads), (0, 0, 1));
     // only the first effect's graphic was not loaded when used on demand
-    let mut ids = [0 as u32; 4];
+    let mut ids = [0_u32; 4];
     // SAFETY: room for four
     let n = unsafe { ee_gfx_geffect_ids(ids.as_mut_ptr(), ids.len()) };
     assert_eq!((n, ids[0]), (1, 20));

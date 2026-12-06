@@ -294,7 +294,7 @@ fn release(h: &mut dyn ListsHost, r: &EeUnitsOffMapInfo) {
 pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn PlayerSaveHost) -> i32 {
     let mut id: u32 = u32::MAX;
     let mut result = f.read_ulong(&mut id);
-    r.mUnit = (id as u32 as usize) as *mut c_void;
+    r.mUnit = (id as usize) as *mut c_void;
     if result != 0 {
         return result;
     }

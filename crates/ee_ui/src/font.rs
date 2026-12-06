@@ -65,13 +65,7 @@ pub fn entry(record: &DbFont) -> FontEntry {
     if record.bold != 0 {
         style |= STYLE_BOLD;
     }
-    FontEntry {
-        present: true,
-        string_id: record.string_id as u32,
-        style,
-        quality: record.quality as u32,
-        size: record.size as u32,
-    }
+    FontEntry { present: true, string_id: record.string_id, style, quality: record.quality, size: record.size }
 }
 
 /// The screen's `LOGPIXELSY` as the game saw it (a DPI-unaware process): fonts are sized in game pixels.

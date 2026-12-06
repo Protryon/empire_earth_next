@@ -185,7 +185,7 @@ impl Replay {
                 }
                 let mut out = String::new();
                 for &(first, last) in &pairs {
-                    let mut s = fresh(|p| ee_ustring_indexed_substring(p, k, u32::from(first), u32::from(last)));
+                    let mut s = fresh(|p| ee_ustring_indexed_substring(p, k, first, last));
                     out += &state(&s);
                     ee_ustring_free(&mut s);
                 }

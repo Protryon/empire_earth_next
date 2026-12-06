@@ -816,7 +816,7 @@ fn bg_table_file_count(o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isiz
     use crate::lle_cpp::{Cpp, EeUiShimULongOut};
     let mut count: u32 = 0;
     let result = crate::lle_cpp::Ffi.file_read_count(o as usize, EeUiShimULongOut::of(&mut count));
-    f[0] = f32::from_bits(count as u32);
+    f[0] = f32::from_bits(count);
     result as isize
 }
 

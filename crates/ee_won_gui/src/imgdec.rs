@@ -73,7 +73,7 @@ pub fn png_attributes(r: &mut EeWonFileReader) -> Result<(i32, i32), Stop> {
             break;
         }
         // unsigned long arithmetic (32 bits in the Windows build)
-        let length = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u32;
+        let length = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         if (available(r)? as u32) < length.wrapping_add(4) {
             return Err(Stop::Fail);
         }

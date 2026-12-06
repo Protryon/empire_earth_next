@@ -166,7 +166,7 @@ pub unsafe fn path_find_file(path: *mut c_void, name: *const c_char) -> *mut c_v
         let mut found: *mut EeFsSpec = std::ptr::null_mut();
         let r = ee_fs_path_find_file((*(path as *mut PathObj)).rust, &n, &mut found, std::ptr::null_mut());
         n.free();
-        if r != status::OK as i32 {
+        if r != status::OK {
             return std::ptr::null_mut();
         }
         found as *mut c_void
@@ -343,7 +343,7 @@ impl EeFsPath {
                 ee_ustring_startup_path(true),
             )
         };
-        if result == status::OK as i32 {
+        if result == status::OK {
             if !member.is_null() {
                 // SAFETY: the member found; the archive it came from; a lower-cased copy of the name
                 unsafe {
@@ -381,7 +381,7 @@ impl EeFsPath {
         // SAFETY: the caller's contract
         unsafe {
             let result = self.find_file(name, &mut found, &mut directory.0);
-            if result == status::OK as i32 {
+            if result == status::OK {
                 rust_spec_delete(found);
             }
             result
@@ -398,7 +398,7 @@ impl EeFsPath {
         let mut found = std::ptr::null_mut();
         // SAFETY: the caller's contract
         unsafe {
-            if self.find_file(name, &mut found, &mut directory.0) != status::OK as i32 {
+            if self.find_file(name, &mut found, &mut directory.0) != status::OK {
                 return false;
             }
             let d = &directory.0;
@@ -419,7 +419,7 @@ impl EeFsPath {
     unsafe fn list_into(&self, pattern: *const c_char, sink: EeFsPathNameSink, context: *mut c_void) -> i32 {
         // SAFETY: the caller's contract; the lists hold live records
         unsafe {
-            let mut result = status::OK as i32;
+            let mut result = status::OK;
             let pat_bytes = std::ffi::CStr::from_ptr(pattern).to_bytes();
             for &a in &self.archives {
                 for name in (*(*a).table).list_matching(pat_bytes) {
@@ -428,7 +428,7 @@ impl EeFsPath {
                     owned.push(0);
                     sink(context, owned.as_ptr().cast());
                 }
-                result = status::OK as i32;
+                result = status::OK;
             }
             path_list_directories(
                 &self.directories,
@@ -596,15 +596,15 @@ pub unsafe fn ee_fs_path_get(p: *const EeFsPath, directory: bool, index: u32, ou
         if directory {
             match p.directories.get(index as usize) {
                 Some(&d) => ee_fs_spec_assign(out.cast(), d),
-                None => return status::BEYOND_END as i32,
+                None => return status::BEYOND_END,
             }
         } else {
             match p.archives.get(index as usize) {
                 Some(&a) => ee_fs_arch_assign(out.cast(), a),
-                None => return status::BEYOND_END as i32,
+                None => return status::BEYOND_END,
             }
         }
-        status::OK as i32
+        status::OK
     }
 }
 
@@ -661,10 +661,7 @@ mod tests {
             let mut out = spec(c"");
             assert_eq!(ee_fs_path_get(&p, true, 0, &mut out.0 as *mut EeFsSpec as *mut c_void), 0);
             assert_eq!(out.0.file.bytes(), b"c");
-            assert_eq!(
-                ee_fs_path_get(&p, true, 3, &mut out.0 as *mut EeFsSpec as *mut c_void),
-                status::BEYOND_END as i32
-            );
+            assert_eq!(ee_fs_path_get(&p, true, 3, &mut out.0 as *mut EeFsSpec as *mut c_void), status::BEYOND_END);
             // an archive (never opened: no file) is copied in and deleted with the path
             let archive = new_archive();
             ee_fs_path_add_archive(&mut p, &archive, true);

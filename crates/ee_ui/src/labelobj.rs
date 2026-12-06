@@ -710,7 +710,7 @@ impl EeUiLabel {
             }
             C::ScrollText => {
                 if let Some(s) = self.scrolling() {
-                    let (start, end) = (buf[1].to_bits() as i32 as i32, buf[2].to_bits() as i32 as i32);
+                    let (start, end) = ((buf[1].to_bits() as i32), (buf[2].to_bits() as i32));
                     scrolling::scroll_text(&mut Scrolling(self, s), buf[0], a as i32, b as i32, start, end);
                 }
             }

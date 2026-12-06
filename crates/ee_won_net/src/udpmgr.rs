@@ -195,7 +195,7 @@ impl EeWonUdpManager {
         }
         let run = |m: &Self| {
             if m.status(op) != WS_PENDING {
-                m.host.op_run_async(op, timeout as i32 as i32);
+                m.host.op_run_async(op, timeout as i32);
             }
         };
         if self.st().socket.is_null() {

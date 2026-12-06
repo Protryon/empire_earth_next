@@ -58,7 +58,7 @@ impl StatusHost for ClsGame {
                 w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32);
             let cls = w.unit_classes().by_handle(u.unit.mUnitClass as u64);
             Some(st::UnitMeta {
-                id: u.rts.mUnitID as u32,
+                id: u.rts.mUnitID,
                 hit_points: u.unit.mHitPoints,
                 unit_type: cls.map_or(0, |c| c.fields.mUnitType as u64),
                 is_projectile: cls.is_some_and(|c| c.fields.mIsProjectile),

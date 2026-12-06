@@ -230,9 +230,9 @@ impl AgHost for AgGame {
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
         with_complex_fields(u, |c| {
             if let Some(s) = slot {
-                c.mFormationSlot = s as u32;
+                c.mFormationSlot = s;
             }
-            c.mFormationRank = rank as i32;
+            c.mFormationRank = rank;
         });
     }
     fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {

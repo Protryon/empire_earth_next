@@ -373,7 +373,7 @@ pub unsafe fn ee_ge_va_vertices(a: *mut EeGeVertexArray) -> *mut c_void {
 /// `a` is live.
 pub unsafe fn ee_ge_va_type(a: *const EeGeVertexArray) -> u32 {
     if let Some(kind) = capture::on().then(|| capture::with_va(a as usize, |s| s.kind)).flatten() {
-        return kind as u32;
+        return kind;
     }
     // SAFETY: the caller's contract
     match unsafe { &*a } {
@@ -392,7 +392,8 @@ pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> u32 {
         return (if size_of { n * 48 } else { n }) as u32;
     }
     // SAFETY: the caller's contract
-    let n = match unsafe { &*a } {
+
+    match unsafe { &*a } {
         EeGeVertexArray::Standard(v) => {
             if size_of {
                 v.size_of()
@@ -407,8 +408,7 @@ pub unsafe fn ee_ge_va_size(a: *const EeGeVertexArray, size_of: bool) -> u32 {
                 v.len()
             }
         }
-    };
-    n as u32
+    }
 }
 
 /// `CopyFrom(b)`: as many vertices as both hold (the original cast `b` to its own class: arrays of two types
@@ -576,7 +576,11 @@ pub unsafe fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> u32 {
     }
     // SAFETY: the caller's contract
     let p = unsafe { &(*p).0 };
-    (if size_of { p.size_of() } else { p.size() }) as u32
+    if size_of {
+        p.size_of()
+    } else {
+        p.size()
+    }
 }
 
 /// `GetVertexIndex{corner + 1}(polygon)`.
@@ -586,10 +590,10 @@ pub unsafe fn ee_ge_pa_size(p: *const EeGePolygonArray, size_of: bool) -> u32 {
 pub unsafe fn ee_ge_pa_index(p: *const EeGePolygonArray, polygon: u32, corner: u32) -> u32 {
     let i = polygon as usize * 3 + corner as usize;
     if let Some(v) = capture::on().then(|| capture::with_pa(p as usize, |s| s.indices.get(i).copied())).flatten() {
-        return v.unwrap_or(0) as u32;
+        return v.unwrap_or(0);
     }
     // SAFETY: the caller's contract
-    unsafe { (*p).0.vertex_index(polygon, corner) as u32 }
+    unsafe { (*p).0.vertex_index(polygon, corner) }
 }
 
 /// `GEPolygonArray::SetVertexIndices(polygon, first, second, third)`: the three corners in turn

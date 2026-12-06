@@ -1243,7 +1243,7 @@ fn transform_call(t: *mut c_void, m: *mut c_void, send: bool) -> i32 {
         let new = unsafe { n_bytes_adopt(ee_won_bytes_copy(o.as_ptr(), o.len() as _)) };
         ref_release(std::mem::replace(slot, new));
     }
-    st as i32
+    st
 }
 unsafe extern "C" fn collect_bytes(context: *mut c_void, data: *const u8, length: usize) {
     // SAFETY: `transform_call`'s `Option<Vec<u8>>`; the session's bytes
@@ -1383,7 +1383,7 @@ pub unsafe fn ee_won_servconn_connect_op_run(conn: *mut c_void, op: *mut c_void,
     // SAFETY: the connection's live Rust object; it takes the completion's reference
     unsafe {
         (*c).set_connect_completion(done);
-        (*c).connect_async(address, timeout as i32 as i32);
+        (*c).connect_async(address, timeout as i32);
     }
 }
 

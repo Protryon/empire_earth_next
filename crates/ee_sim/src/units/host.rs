@@ -544,7 +544,7 @@ pub mod game {
         }
         fn random(&mut self, low: i32, high: i32) -> i32 {
             // `gPhysics->GetRandom((long)low, (long)high)` (units round 20: the C++ shims of this impl went)
-            crate::units::uc_view::physics_random_range(low as _, high as _) as i32
+            crate::units::uc_view::physics_random_range(low as _, high as _)
         }
         fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
             // SAFETY: a live group the host handed out

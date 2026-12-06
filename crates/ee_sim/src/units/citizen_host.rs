@@ -26,7 +26,7 @@ impl CzHost for Game {
             u16::try_from(unit_type)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .map_or(0, |c| c.fields.mTileSize as i32)
+                .map_or(0, |c| c.fields.mTileSize)
         })
     }
     fn map_size(&mut self) -> (u32, u32) {
@@ -144,7 +144,7 @@ impl CzHost for Game {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
         let _ = u;
         let held = crate::units::rec::with_unit(storage, |u| u.unit.mResourceType).unwrap_or(0);
-        held == 1 || held as u32 == resource_type as u32
+        held == 1 || held == resource_type
     }
     fn empty_load(&mut self, u: u64, resource_type: u32) {
         // SetResourceAmount(0), SetResourceType(type): the unit record's member stores

@@ -147,8 +147,8 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
                 let p = self.player(player);
                 let town = self.town(p, index);
                 let point = self.h.body(EE_UNITS_PLAYER_BODY_HULL_POINT, p, town, io.prim.i as u32 as i64, 0);
-                io.x = (point >> 32) as i32 as i32;
-                io.y = point as i32 as i32;
+                io.x = (point >> 32) as i32;
+                io.y = point as i32;
                 0
             }
             EE_UNITS_TOWN_AREA => {
@@ -168,11 +168,11 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
                 let mut read: u32 = 0;
                 let r = self.h.file().read_bytes(io.bytes, io.len as u32, &mut read);
                 io.prim.i = read as i64;
-                r as i32
+                r
             }
             EE_UNITS_TOWN_WRITE_BYTES => {
                 let mut written: u32 = 0;
-                self.h.file().write_bytes(io.bytes, io.len as u32, &mut written) as i32
+                self.h.file().write_bytes(io.bytes, io.len as u32, &mut written)
             }
             EE_UNITS_TOWN_MAKE => {
                 let p = self.player(player);

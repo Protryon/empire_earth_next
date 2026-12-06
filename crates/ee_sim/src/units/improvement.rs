@@ -74,7 +74,7 @@ pub fn reset(r: Record) {
 pub fn copy_levels_to<H: ImprovementHost>(h: &mut H, r: Record) {
     for i in 0..LEVELS {
         let mut j: i32 = 0;
-        while j < r.level(i) as i32 - 1 {
+        while j < r.level(i) - 1 {
             change_level(h, i, 1);
             j += 1;
         }

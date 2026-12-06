@@ -407,7 +407,7 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             }
             c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
             out.values.extend(upgrades.iter().map(|&u| u as i64));
-            result as i32 as i64
+            result as i64
         }
         _ => 0,
     }

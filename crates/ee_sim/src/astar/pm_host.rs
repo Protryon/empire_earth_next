@@ -268,7 +268,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
         EE_PATH_REBUILD => {
             // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
             let map = WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle());
-            let region = crate::astar::modifier_obj::influence_region_size() as i32;
+            let region = crate::astar::modifier_obj::influence_region_size();
             // SAFETY: the registered global record; the rebuild reads the world as the C++ member did
             i64::from(crate::astar::cm_passes::rebuild(map, region))
         }

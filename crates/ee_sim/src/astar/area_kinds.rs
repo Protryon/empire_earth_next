@@ -209,8 +209,8 @@ mod tests {
     #[test]
     fn choke_serials_append() {
         let mut r = EeAStarChokeRecord::new();
-        r.add_area_serials(&[4 as u32, 3], false);
-        r.add_area_serials(&[4 as u32], false);
+        r.add_area_serials(&[4_u32, 3], false);
+        r.add_area_serials(&[4_u32], false);
         assert_eq!(r.area_serials(), &[4, 3, 4]);
         r.add_area_serials(&[], true);
         assert!(r.area_serials().is_empty());

@@ -239,7 +239,7 @@ pub fn sound_slot(selection: bool, index: i32) -> usize {
         let turn = if selection { &SELECTION_TURN } else { &ACKNOWLEDGE_TURN };
         let i = turn.load(Ordering::Relaxed);
         turn.store(i.wrapping_sub(1) & 1, Ordering::Relaxed);
-        i as u32 as usize
+        i as usize
     } else {
         index as usize
     };

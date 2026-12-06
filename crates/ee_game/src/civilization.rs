@@ -117,7 +117,7 @@ pub fn ee_gamecpp_civ_load(civilization: *mut c_void, major: u32, minor: u32, fi
         let mut value: u32 = 0;
         r = f.read_ulong(&mut value);
         if r == OK {
-            fields(cv).mPurchasedUpgrades.push(value as u32);
+            fields(cv).mPurchasedUpgrades.push(value);
         }
         i += 1;
     }
@@ -168,7 +168,7 @@ pub fn ee_gamecpp_civ_save(civilization: *mut c_void, file: *mut c_void) -> i32 
         return r as i32;
     }
     for &u in &list {
-        r = f.write_ulong(u as u32);
+        r = f.write_ulong(u);
         if r != OK {
             return r as i32;
         }

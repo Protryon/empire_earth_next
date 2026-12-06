@@ -218,7 +218,7 @@ fn pick_at(x: f32, y: f32, flags: u32) -> usize {
         crate::gamecpp::picker::ee_gamecpp_picker_pick(
             crate::gamecpp::picker::unit_picker() as *mut c_void,
             p.as_ptr(),
-            flags as u32 as i32,
+            flags as i32,
             true,
         ) as usize
     }
@@ -478,10 +478,10 @@ fn bg_call(b: usize, call: Bg, a: isize, c: isize, row: u32) {
     unsafe { ee_ui_bg_call(bg(b), call, a, c, f.as_mut_ptr()) };
 }
 pub(crate) fn mb_columns_rows(b: usize, columns: u32, rows: u32) {
-    bg_call(b, Bg::BFullSetGrid, columns as u32 as isize, rows as u32 as isize, 0);
+    bg_call(b, Bg::BFullSetGrid, columns as isize, rows as isize, 0);
 }
 pub(crate) fn mb_cell_texture_set(b: usize, texture: usize, column: u32, row: u32) {
-    bg_call(b, Bg::BFullSetBitmapTexture, texture as isize, column as u32 as isize, row);
+    bg_call(b, Bg::BFullSetBitmapTexture, texture as isize, column as isize, row);
 }
 /// `SetTextureDescription({cell's volatility, 0, the game's bit depth, 0, cell's 3D, cell's transparency, alpha,
 /// mip maps, the texture pack})`.
@@ -560,7 +560,7 @@ pub(crate) fn fpu_rounding_mode() -> u32 {
     ee_base::util::fp::ee_util_fp_rounding() as u32
 }
 pub(crate) fn fpu_set_rounding_mode(mode: u32) {
-    ee_base::util::fp::ee_util_fp_set_rounding(mode as u32);
+    ee_base::util::fp::ee_util_fp_set_rounding(mode);
 }
 
 fn game_window() -> *mut ee_render::ge::smallobj::EeGeWin {
@@ -636,7 +636,7 @@ pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimTex
         let c = ee_ui::managerobj::EeUiImeComposition {
             string: core::ptr::from_ref(&w).cast(),
             attributes: core::ptr::from_ref(&s).cast(),
-            cursor: cursor as u32,
+            cursor,
         };
         ee_ui::managerobj::ee_ui_manager_change_composition(&m, &c);
         s.free();
@@ -693,7 +693,7 @@ pub(crate) fn bars_rhombus_rect(r: usize, left: f32, top: f32, right: f32, botto
 /// `control->GetRasterizer()->Draw(rhombus, control->GetScreenIndex())`.
 pub(crate) fn bars_draw(control: usize, r: usize) -> i64 {
     let rasterizer = crate::screens::obj_direct::sh_rasterizer(control);
-    let screen = crate::screens::obj_direct::sh_screen_index(control) as u32;
+    let screen = crate::screens::obj_direct::sh_screen_index(control);
     // SAFETY: the control's live rasterizer; a live rhombus (its C++ object's layout)
     unsafe {
         ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(
@@ -769,7 +769,7 @@ fn rec_form(rec: usize) -> Cpp {
 }
 /// The main game form's `GetBackgroundByID(id)`.
 pub(crate) fn mf_background(rec: usize, id: u32) -> usize {
-    direct::form_call(rec_form(rec), ee_ui::formobj::EeUiFormCall::BackgroundById, id as u32 as isize, 0) as usize
+    direct::form_call(rec_form(rec), ee_ui::formobj::EeUiFormCall::BackgroundById, id as isize, 0) as usize
 }
 /// `mUnitInfoBackground = GetBackgroundByID(0x64)`.
 pub(crate) fn mf_unit_info_background(rec: usize) {
@@ -859,7 +859,7 @@ pub(crate) fn mf_add_hot_key(
         return;
     };
     let e = |e: usize| e as *mut c_void;
-    let u = |v: u32| v as u32;
+    let u = |v: u32| v;
     // SAFETY: the live form
     unsafe {
         ee_ui::formobj::ee_ui_form_add_hot_key(
@@ -951,7 +951,7 @@ pub(crate) fn sbt_mouse_inside(rec: usize) -> bool {
 
 /// The main group's owner's (the main game form's) control `control`.
 fn mg_control_of(group: usize, control: u32) -> Cpp {
-    direct::control(crate::screens::ui15a_direct::mg_owner(group) as Cpp, control as u32)
+    direct::control(crate::screens::ui15a_direct::mg_owner(group) as Cpp, control)
 }
 fn display_mode(c: Cpp, mode: i64) {
     direct::control_call(c, C::SetDisplayMode, mode as isize, 0);

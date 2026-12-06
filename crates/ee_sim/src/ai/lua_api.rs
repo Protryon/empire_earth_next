@@ -209,12 +209,12 @@ impl<'a> LuaCtx<'a> {
 
     #[inline(always)]
     pub(crate) fn is_nil(self, idx: i32) -> bool {
-        self.type_of(idx) == LUA_TNIL as i32
+        self.type_of(idx) == LUA_TNIL
     }
 
     #[inline(always)]
     pub(crate) fn is_table(self, idx: i32) -> bool {
-        self.type_of(idx) == LUA_TTABLE as i32
+        self.type_of(idx) == LUA_TTABLE
     }
 
     #[inline(always)]
@@ -321,7 +321,7 @@ impl<'a> LuaCtx<'a> {
 
     #[inline(always)]
     pub(crate) fn push_global_table(self) {
-        self.raw_geti(LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS as i64);
+        self.raw_geti(LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
     }
 
     #[inline(always)]

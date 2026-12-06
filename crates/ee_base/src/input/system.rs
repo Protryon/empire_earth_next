@@ -61,7 +61,7 @@ fn set_relative(relative: c_int) {
 }
 
 fn now() -> u32 {
-    crate::time::ee_time_get() as u32
+    crate::time::ee_time_get()
 }
 
 /// The keys' names from the resource strings `first_id`, `first_id + 1`, ... (`ISInitialize`'s loop over

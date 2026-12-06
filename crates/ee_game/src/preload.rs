@@ -331,7 +331,7 @@ fn receive(p: P) -> (i64, u32, usize, usize) {
             &mut parameter2 as *mut usize as *mut *mut c_void,
         )
     } as i64;
-    (result, message as u32, parameter1, parameter2)
+    (result, message, parameter1, parameter2)
 }
 
 /// `Main`: the thread drains its messages (queueing or handling each, 1 ms apart) until told to quit.
@@ -433,8 +433,7 @@ pub fn ee_preload_reset() {
 pub fn ee_preload_wait_for_queue(p: *mut c_void) -> i64 {
     let p = p as P;
     // SAFETY: the pre-loader's live thread
-    let result =
-        unsafe { ee_ts_thread_post(thread(p), MESSAGE_QUEUE_DONE as u32, null_mut(), null_mut(), true) } as i64;
+    let result = unsafe { ee_ts_thread_post(thread(p), MESSAGE_QUEUE_DONE, null_mut(), null_mut(), true) } as i64;
     if result == 0 {
         event_wait(p, 2);
         event_clear(p, 2);
