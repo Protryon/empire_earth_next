@@ -18,22 +18,16 @@ use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP
 use crate::units::rust_goal;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
-use crate::world::heads::UNIT_FIELDS;
 use crate::world::layout::layout;
 use crate::world::unit_class_fields::EeUnitsUnitClassLinks;
-use crate::world::unit_fields::EeUnitsUnitFields;
 
 fn long(v: i64) -> i64 {
     v as i32 as i64
 }
 
 /// `mComplexUnit`
-///
-/// # Safety
-/// A live unit.
-unsafe fn complex_of(unit: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*((unit as usize + UNIT_FIELDS) as *const EeUnitsUnitFields)).mComplexUnit as u64 }
+fn complex_of(unit: u64) -> u64 {
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mComplexUnit as u64))
 }
 
 /// `class->FindAction(key) != NULL`

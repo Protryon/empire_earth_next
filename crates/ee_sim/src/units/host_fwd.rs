@@ -266,13 +266,20 @@ pub(crate) fn class_at(index: usize) -> u64 {
     crate::world::view::ClassView::by_index(&t, index).map_or(0, |k| k.handle())
 }
 
+fn with_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map(f))
+}
+
+fn with_unit_mut<R>(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit) -> R) -> Option<R> {
+    crate::world::unit::with_units(|units| units.get_by_handle_mut(unit).map(f))
+}
+
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
 ///
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
-    // SAFETY: the caller's contract
-    unsafe { *at::<[[f32; 4]; 4]>(unit, crate::world::layout::layout().complex_location as usize) }
+    with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4])
 }
 
 /// `EEUnitStoreMoved(&unit->mPhysicalModel)`.
@@ -280,18 +287,17 @@ pub(crate) unsafe fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_store_moved(unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe {
-        if (*rts(unit)).mInUnitStore {
-            let loc = unit_location(unit);
-            crate::units::ffi::ee_units_store_set_location(
-                (*rts(unit)).mUnitID as u32,
-                unit,
-                loc[0].to_bits(),
-                loc[1].to_bits(),
-                loc[2].to_bits(),
-            );
+    let moved = with_unit(unit, |u| {
+        if u.rts.mInUnitStore {
+            let m = &u.physical_model.location.m;
+            Some((u.rts.mUnitID as u32, [m[0][3], m[1][3], m[2][3]]))
+        } else {
+            None
         }
+    })
+    .flatten();
+    if let Some((id, loc)) = moved {
+        crate::units::ffi::ee_units_store_set_location(id, unit, loc[0].to_bits(), loc[1].to_bits(), loc[2].to_bits());
     }
 }
 
@@ -300,11 +306,9 @@ pub(crate) unsafe fn unit_store_moved(unit: u64) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
-    // SAFETY: the caller's contract
-    unsafe {
-        *at::<[[f32; 4]; 4]>(unit, crate::world::layout::layout().complex_location as usize) = m;
-        unit_store_moved(unit);
-    }
+    with_unit_mut(unit, |u| u.physical_model.location.m = m);
+    // SAFETY: unit is a live complex unit
+    unsafe { unit_store_moved(unit) };
 }
 
 /// `unit->mPhysicalModel.SetLocationXY(x, y)`.
@@ -312,13 +316,12 @@ pub(crate) unsafe fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn set_unit_location_xy(unit: u64, x: f32, y: f32) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let m = &mut *at::<[[f32; 4]; 4]>(unit, crate::world::layout::layout().complex_location as usize);
-        m[0][3] = x;
-        m[1][3] = y;
-        unit_store_moved(unit);
-    }
+    with_unit_mut(unit, |u| {
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+    });
+    // SAFETY: unit is a live complex unit
+    unsafe { unit_store_moved(unit) };
 }
 
 /// `unit->mPhysicalModel.SetLocationXYZ(x, y, z)`.
@@ -326,14 +329,13 @@ pub(crate) unsafe fn set_unit_location_xy(unit: u64, x: f32, y: f32) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn set_unit_location_xyz(unit: u64, x: f32, y: f32, z: f32) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let m = &mut *at::<[[f32; 4]; 4]>(unit, crate::world::layout::layout().complex_location as usize);
-        m[0][3] = x;
-        m[1][3] = y;
-        m[2][3] = z;
-        unit_store_moved(unit);
-    }
+    with_unit_mut(unit, |u| {
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+        u.physical_model.location.m[2][3] = z;
+    });
+    // SAFETY: unit is a live complex unit
+    unsafe { unit_store_moved(unit) };
 }
 
 /// `unit->mPhysicalModel.SetModel(model)`.
@@ -355,8 +357,7 @@ pub(crate) unsafe fn set_unit_pm_model(unit: u64, model: *mut c_void) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_pm_model(unit: u64) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { *at::<*mut c_void>(unit, crate::world::layout::layout().complex_location as usize + 64) }
+    with_unit(unit, |u| u.physical_model.model as *mut c_void).unwrap_or(null_mut())
 }
 
 /// `unit->mPhysicalModel.GetScale()` / `SetScale(s)`.
@@ -364,14 +365,12 @@ pub(crate) unsafe fn unit_pm_model(unit: u64) -> *mut c_void {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_scale(unit: u64) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe { *at::<f32>(unit, crate::world::layout::layout().complex_scale as usize) }
+    with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
 }
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn set_unit_scale(unit: u64, s: f32) {
-    // SAFETY: the caller's contract
-    unsafe { *at::<f32>(unit, crate::world::layout::layout().complex_scale as usize) = s };
+    with_unit_mut(unit, |u| u.physical_model.scale = s);
 }
 
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
@@ -379,14 +378,12 @@ pub(crate) unsafe fn set_unit_scale(unit: u64, s: f32) {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_frame(unit: u64) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { *at::<u32>(unit, crate::world::layout::layout().complex_frame as usize) }
+    with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn set_unit_frame(unit: u64, frame: u32) {
-    // SAFETY: the caller's contract
-    unsafe { *at::<u32>(unit, crate::world::layout::layout().complex_frame as usize) = frame };
+    with_unit_mut(unit, |u| u.physical_model.frame = frame);
 }
 
 /// `EEUnit::GetModel()`: foundation uses `EEGetPlayerClassGraphic(player, class)`, else `mStats->mModel`.
@@ -422,9 +419,11 @@ pub(crate) unsafe fn unit_model(unit: u64) -> u64 {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn unit_location(unit: u64) -> [f32; 3] {
-    // SAFETY: the caller's contract
-    let m = unsafe { unit_transform(unit) };
-    [m[0][3], m[1][3], m[2][3]]
+    with_unit(unit, |u| {
+        let m = &u.physical_model.location.m;
+        [m[0][3], m[1][3], m[2][3]]
+    })
+    .unwrap_or([0.0; 3])
 }
 
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
@@ -432,17 +431,23 @@ pub(crate) unsafe fn unit_location(unit: u64) -> [f32; 3] {
 /// # Safety
 /// `unit` is a live `EEUnit*`.
 pub(crate) unsafe fn unit_position(unit: u64) -> [f32; 3] {
-    // SAFETY: the caller's contract
-    unsafe {
-        let complex = (*uf(unit)).mComplexUnit as u64;
-        if complex != 0 {
-            unit_location(complex)
-        } else {
-            let r = &*rts(unit);
+    let info = with_unit(unit, |u| (u.unit.mComplexUnit as u64, u.rts.mTile as u64, u.rts.mTileX, u.rts.mTileY));
+    let Some((complex, tile_ptr, tx, ty)) = info else {
+        return [0.0; 3];
+    };
+    if complex != 0 {
+        with_unit(complex, |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        })
+        .unwrap_or([0.0; 3])
+    } else {
+        // SAFETY: live tile under the caller's world hold
+        let h = unsafe {
             let t = crate::world::WorldRead::begin();
-            let h = crate::world::view::TileView::of(&t, r.mTile as u64).map_or(0.0, |tile| tile.height());
-            [r.mTileX as f32 + 0.5, r.mTileY as f32 + 0.5, h]
-        }
+            crate::world::view::TileView::of(&t, tile_ptr).map_or(0.0, |tile| tile.height())
+        };
+        [tx as f32 + 0.5, ty as f32 + 0.5, h]
     }
 }
 
@@ -457,9 +462,10 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 /// # Safety
 /// `unit` is a live `EEComplexUnit*`.
 pub(crate) unsafe fn is_protected(unit: u64) -> bool {
-    // SAFETY: the caller's contract
-    let c = unsafe { &*cx(unit) };
-    c.mIsDisabled && (c.mDisabledReason == 0x1a || c.mDisabledReason == 0x1c)
+    with_unit(unit, |u| {
+        u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
+    })
+    .unwrap_or(false)
 }
 
 /// `EEComplexUnit::IsRepairable()`.
@@ -793,26 +799,17 @@ unsafe fn influence(add: bool, unit: u64, x: i32, y: i32) -> i64 {
     0
 }
 
-/// `mGoalQueues[i]`'s Rust queue (an `EEUnitVectorItem` is its queue's pointer: world view.rs `goal_queues`)
+/// `mGoalQueues[i]`'s Rust queue.
 ///
 /// # Safety
 /// A live complex unit with more than `i` queues.
 pub(crate) unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
-    let l = crate::world::layout::layout();
-    // SAFETY: the caller's contract: the vector's begin, then its element
-    unsafe {
-        let begin = *((unit + l.complex_goal_queues) as usize as *const usize);
-        *((begin + i as usize * std::mem::size_of::<usize>()) as *const *mut crate::units::goals::EeUnitsGoalQueue)
-    }
+    with_unit(unit, |u| u.goal_queues().get(i as usize).copied().unwrap_or(0) as *mut _).unwrap_or(null_mut())
 }
 
 /// `GetGoal()`: the unit's `mGoalState`
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn state(unit: u64) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*cx(unit)).mGoalState as usize as u64 }
+fn state(unit: u64) -> u64 {
+    with_unit(unit, |u| u.complex.mGoalState as usize as u64).unwrap_or(0)
 }
 
 /// `mGoalQueues[i].mGoals[j]`
@@ -828,13 +825,9 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 use crate::units::rust_goal as rg;
 
-/// `mWaypoints`' Rust list (an `EEWaypointList` is its list's pointer: the layout's `complex_waypoints`)
-///
-/// # Safety
-/// A live complex unit.
-unsafe fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints {
-    // SAFETY: the caller's contract
-    unsafe { *((unit + crate::world::layout::layout().complex_waypoints) as usize as *const *mut _) }
+/// `mWaypoints`' Rust list.
+fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints {
+    with_unit(unit, |u| u.waypoints as *mut _).unwrap_or(null_mut())
 }
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's

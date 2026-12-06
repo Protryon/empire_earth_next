@@ -555,7 +555,8 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
-                let list = crate::units::uc_view::word(a, layout().complex_waypoints);
+                let list =
+                    crate::world::unit::with_units(|units| units.get_by_handle(a).map_or(0, |u| u.waypoints as u64));
                 let list = &*(list as usize as *const crate::units::waypoints::EeUnitsWaypoints);
                 return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
                     list.len() as i64
@@ -989,14 +990,21 @@ pub unsafe fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
-                (*((a0 as usize + crate::world::heads::UNIT_FIELDS)
-                    as *mut crate::world::unit_fields::EeUnitsUnitFields))
-                    .mResourceAmount = 0;
+                crate::world::unit::with_units(|units| {
+                    if let Some(u) = units.get_by_handle_mut(a0 as u64) {
+                        u.unit.mResourceAmount = 0;
+                    }
+                });
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_CLOAKED_NOW => {
                 let t = WorldRead::begin();
-                (*complex(a0 as u64)).mCloaked = WorldView::global(&t)?.game_time() as _;
+                let gt = WorldView::global(&t)?.game_time() as _;
+                crate::world::unit::with_units(|units| {
+                    if let Some(u) = units.get_by_handle_mut(a0 as u64) {
+                        u.complex.mCloaked = gt;
+                    }
+                });
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_TABLE_STEP | EE_UNITS_PLAYER_X_TABLE_COST_FACTOR | EE_UNITS_PLAYER_X_TABLE_MAX_LEVEL => {

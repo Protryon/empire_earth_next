@@ -192,7 +192,6 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
 }
 
 /// `EEBuildWallGhosts`' arguments (more than `ee_units_ghost_body` carries).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsGhostWalls {
     pub tiles: *const std::ffi::c_void,

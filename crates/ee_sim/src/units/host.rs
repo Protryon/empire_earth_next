@@ -424,7 +424,6 @@ pub mod game {
     /// A plain read of the unit `id` (the registry's, as `EEUnitHandleResolve`: None for none or a freed unit) over
     /// the world views (the units' round 1: the host's plain reads moved here).
     use crate::units::patrol_group as pg;
-    use crate::world::layout::layout;
 
     /// The player's id (`mPlayerID`)
     fn player_id(player: HostRef) -> u32 {
@@ -468,11 +467,9 @@ pub mod game {
         if id == u32::MAX {
             return None;
         }
-        let object = crate::units::ffi::ee_units_resolve(id) as u64;
         // SAFETY: a decision runs inside the C++ call that holds the world; a registered unit is live
         let t = unsafe { crate::world::WorldRead::begin() };
-        // SAFETY: as above
-        let u = unsafe { crate::world::UnitView::of(&t, object) }?;
+        let u = crate::world::UnitView::by_id(&t, id)?;
         Some(f(&u))
     }
 
@@ -816,7 +813,7 @@ pub mod game {
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
-            HostRef(crate::units::goal_spec::unit_member(unit, layout().unit_player()) as usize as *mut c_void)
+            HostRef(view_of(unit, |u| u.player().map_or(0, |p| p.handle())).unwrap_or(0) as usize as *mut c_void)
         }
         fn group_split_calamity_casters(
             &mut self,
@@ -993,9 +990,11 @@ pub mod game {
         }
         fn unit_action_changed(&mut self, unit: u32) {
             let complex = by_id(unit);
+            let class = crate::world::unit::with_units(|units| {
+                units.get_by_handle(complex as u64).map_or(std::ptr::null_mut(), |u| u.unit.mUnitClass as *mut c_void)
+            });
             // SAFETY: a registered unit is live; its class's ActionChanged
             unsafe {
-                let class = (*crate::units::rec::unit(complex as u64)).mUnitClass as *mut c_void;
                 crate::units::uck_kinds::game::ee_units_uck_call(
                     crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
                     class,

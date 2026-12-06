@@ -72,16 +72,15 @@ impl LevelHost for ClsGame {
         self.0.class_of_type(unit_type as i32).obj
     }
     fn unit_tile(&mut self, unit: u64) -> [i64; 2] {
-        let r = self.0.unit(unit);
-        // SAFETY: the unit's live record
-        unsafe { [(*r.rts).mTileX as i64, (*r.rts).mTileY as i64] }
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(unit).map_or([0, 0], |u| [u.rts.mTileX as i64, u.rts.mTileY as i64])
+        })
     }
     fn unit_facing(&mut self, unit: u64) -> u64 {
-        // SAFETY: the unit's live record
-        unsafe { (*self.0.unit(unit).cx).mFacing as u64 }
+        crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.complex.mFacing as u64))
     }
     fn unit_class(&mut self, unit: u64) -> u64 {
-        self.0.unit(unit).class_obj
+        crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mUnitClass as u64))
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
         let mut io = EeUnitsClsIo { a: player, b: i64::from(foundation), ..Default::default() };

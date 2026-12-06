@@ -36,9 +36,9 @@ pub(crate) unsafe fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut E
             }
             // `inUnit->mLastAttacker->Dereference()`
             EE_UNITS_CLS_MV_DEREFERENCE_LAST_ATTACKER => {
-                let t = crate::world::WorldRead::begin();
-                let attacker = crate::world::UnitView::of(&t, a)?.last_attacker_handle();
-                drop(t);
+                let attacker = crate::world::unit::with_units(|units| {
+                    units.get_by_handle(a).map(|u| u.complex.mLastAttacker as u64)
+                })?;
                 crate::units::cu_fwd_view::unit_dereference(attacker);
                 0
             }

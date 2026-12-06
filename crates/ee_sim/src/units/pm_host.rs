@@ -276,34 +276,6 @@ pub(crate) unsafe fn passable_by(unit: u64, obj: u64) -> bool {
     unsafe { unit_call(EE_UNITS_VC_IS_PASSABLE_BY, vp(unit), obj as i64, 0, 0, 0) != 0 }
 }
 
-/// The unit's `GEOrientation` member at `offset` (`mAngularVelocity`, `mOrientation`): yaw, pitch, roll.
-/// A member of the complex unit's record: its offset in the object (the record's at its head's: world heads.rs).
-macro_rules! cx_at {
-    ($member:ident) => {
-        (crate::world::heads::COMPLEX_UNIT_FIELDS
-            + std::mem::offset_of!(crate::units::unit_fields::EeUnitsComplexUnitFields, $member)) as u64
-    };
-}
-
-fn read_orientation(obj: u64, offset: u64) -> [f32; 3] {
-    // SAFETY: a live complex unit's member (the physics' caller holds the world)
-    unsafe { std::ptr::read_unaligned((obj as usize + offset as usize) as *const [f32; 3]) }
-}
-
-/// The member's store (`= GEOrientation(yaw, pitch, roll)`).
-fn write_orientation(obj: u64, offset: u64, o: GeOrientation) {
-    // SAFETY: as above; no reference to the member is held
-    unsafe { std::ptr::write_unaligned((obj as usize + offset as usize) as *mut [f32; 3], [o.yaw, o.pitch, o.roll]) }
-}
-
-fn matrix(m: &[f32; 16]) -> GeTransformation {
-    let mut t = GeTransformation::default();
-    for r in 0..4 {
-        t.m[r].copy_from_slice(&m[r * 4..r * 4 + 4]);
-    }
-    t
-}
-
 fn flat(t: &GeTransformation) -> [f32; 16] {
     let mut out = [0.0f32; 16];
     for r in 0..4 {
@@ -314,10 +286,6 @@ fn flat(t: &GeTransformation) -> [f32; 16] {
 
 fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
-}
-
-fn orientation(o: [f32; 3]) -> GeOrientation {
-    GeOrientation { yaw: o[0], pitch: o[1], roll: o[2] }
 }
 
 /// The game's host: the C++ functions.
@@ -406,12 +374,9 @@ impl PmHost for Game {
         })
     }
     fn location(&mut self, obj: u64) -> GeTransformation {
-        let rows = with_unit(obj, |u| u.transform());
-        let mut m = [0.0f32; 16];
-        for (r, row) in rows.iter().enumerate() {
-            m[r * 4..r * 4 + 4].copy_from_slice(row);
-        }
-        matrix(&m)
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(obj).map_or_else(GeTransformation::default, |u| u.physical_model.location)
+        })
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
         let m = flat(t);
@@ -419,7 +384,8 @@ impl PmHost for Game {
     }
     fn refresh_transformation(&mut self, obj: u64) {
         // `SetTransformation(mPhysicalModel.GetLocation(), true)`: the member itself (the body reads it after moving)
-        set_transformation_at(obj, (obj as usize + layout().complex_location as usize) as *const f32)
+        let t = PmHost::location(self, obj);
+        self.set_transformation(obj, &t)
     }
     fn set_location(&mut self, obj: u64, t: &GeTransformation) {
         // `mPhysicalModel.SetLocation(transformation)`
@@ -441,20 +407,35 @@ impl PmHost for Game {
     }
     fn set_scale(&mut self, obj: u64, s: f32) {
         // `mPhysicalModel.SetScale(s)`
-        // SAFETY: the live complex unit's physical model scale (a float)
-        unsafe { std::ptr::write_unaligned((obj as usize + layout().complex_scale as usize) as *mut f32, s) }
+        crate::world::unit::with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(obj) {
+                u.physical_model.scale = s;
+            }
+        });
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        orientation(read_orientation(obj, cx_at!(mAngularVelocity)))
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mAngularVelocity)
+        })
     }
     fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        write_orientation(obj, cx_at!(mAngularVelocity), o)
+        crate::world::unit::with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(obj) {
+                u.complex.mAngularVelocity = o;
+            }
+        });
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        orientation(read_orientation(obj, cx_at!(mOrientation)))
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(obj).map_or_else(GeOrientation::default, |u| u.complex.mOrientation)
+        })
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        write_orientation(obj, cx_at!(mOrientation), o)
+        crate::world::unit::with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(obj) {
+                u.complex.mOrientation = o;
+            }
+        });
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
         pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY)
@@ -679,7 +660,7 @@ impl PmHost for Game {
         crate::world::unit::contact_cursor::data(node)
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
-        with_unit(obj, |u| u.contacts().0 as i32)
+        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0, |u| u.contacts().len() as i32))
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         // 0 none, 1 a gate the unit collides with, 2 a closed gate
@@ -873,31 +854,31 @@ impl PmHost for Game {
     }
 }
 
-/// The unit's complex record (the live unit the physics hands in).
-fn cx(obj: u64) -> *mut crate::units::unit_fields::EeUnitsComplexUnitFields {
-    (obj as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut _
-}
-
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game {
     fn location(&mut self, obj: u64) -> [f32; 16] {
         flat(&PmHost::location(self, obj))
     }
     fn set_contact_location(&mut self, obj: u64, p: [f32; 3]) {
-        // SAFETY: the live unit's GE3DPoint member (`mInitialContactLocation = p`)
-        unsafe {
-            std::ptr::write_unaligned((obj as usize + cx_at!(mInitialContactLocation) as usize) as *mut [f32; 3], p)
-        }
+        crate::world::unit::with_units(|units| {
+            if let Some(u) = units.get_by_handle_mut(obj) {
+                u.complex.mInitialContactLocation = point(p);
+            }
+        });
     }
     fn flight_time(&mut self, obj: u64) -> i32 {
-        // SAFETY: the live unit's record
-        unsafe { (*cx(obj)).mFlightTime as i32 }
+        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0, |u| u.complex.mFlightTime))
     }
     fn class_gravity(&mut self, obj: u64) -> f32 {
         with_unit(obj, |u| u.class().map_or(0.0, |c| world_field!(c.fields(), mAcceleration)))
     }
     fn orientation(&mut self, obj: u64) -> [f32; 3] {
-        read_orientation(obj, cx_at!(mOrientation))
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(obj).map_or([0.0; 3], |u| {
+                let o = u.complex.mOrientation;
+                [o.yaw, o.pitch, o.roll]
+            })
+        })
     }
     fn is_meteor(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| u.class().is_some_and(|c| c.unit_type() == UNIT_TYPE_METEOR))
@@ -919,7 +900,12 @@ impl FlightHost for Game {
             .map_or(0.0, |s| world_field!(s.fields(), mLaunchSpeed))
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
-        read_orientation(obj, cx_at!(mProjectileStart))
+        crate::world::unit::with_units(|units| {
+            units.get_by_handle(obj).map_or([0.0; 3], |u| {
+                let p = u.complex.mProjectileStart;
+                [p.x, p.y, p.z]
+            })
+        })
     }
     fn tick_seconds(&mut self) -> f32 {
         PmHost::tick(self).tick_seconds
@@ -928,8 +914,7 @@ impl FlightHost for Game {
         self.ground_point(point(p)).z
     }
     fn velocity(&mut self, obj: u64) -> f32 {
-        // SAFETY: the live unit's record
-        unsafe { (*cx(obj)).mVelocity }
+        crate::world::unit::with_units(|units| units.get_by_handle(obj).map_or(0.0, |u| u.complex.mVelocity))
     }
     fn stats(&mut self, obj: u64) -> [f32; 3] {
         let s = PmHost::stats(self, obj);
@@ -971,18 +956,22 @@ const HEIGHT_EPSILON: f32 = 0.01;
 pub fn note_step(kind: i32, obj: u64, action: u32) {
     let unit = Game.view(obj);
     let m = flat(&PmHost::location(&mut Game, obj));
-    let angular = read_orientation(obj, cx_at!(mAngularVelocity));
-    let contact = read_orientation(obj, cx_at!(mInitialContactLocation));
-    let orient = read_orientation(obj, cx_at!(mOrientation));
+    let (angular, contact, orient, blocker) = crate::world::unit::with_units(|units| {
+        let Some(u) = units.get_by_handle(obj) else {
+            return ([0.0; 3], [0.0; 3], [0.0; 3], 0xffff_fffe);
+        };
+        let a = u.complex.mAngularVelocity;
+        let p = u.complex.mInitialContactLocation;
+        let o = u.complex.mOrientation;
+        let blocker = if u.complex.mBlockingUnit.is_null() {
+            0xffff_fffe
+        } else {
+            units.get_by_handle(u.complex.mBlockingUnit as u64).map_or(0xffff_fffe, |b| b.rts.mUnitID as u32)
+        };
+        ([a.yaw, a.pitch, a.roll], [p.x, p.y, p.z], [o.yaw, o.pitch, o.roll], blocker)
+    });
     // SAFETY: the live unit's records (the step's caller holds the world)
     let (rts, fields, c) = unsafe { (&*unit.rts, &*unit.unit, &*unit.cx) };
-    // the blocking unit's id, 0xfffffffe for none (an EEUnit or EEComplexUnit: RTSUnit's record at the same place)
-    let blocker = if c.mBlockingUnit.is_null() {
-        0xffff_fffe
-    } else {
-        // SAFETY: the blocker is a live unit (the world holds it)
-        unsafe { (*Game.view(c.mBlockingUnit as u64).rts).mUnitID as u32 }
-    };
     let floats = [
         c.mVelocity,
         angular[0],

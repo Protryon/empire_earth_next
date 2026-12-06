@@ -102,7 +102,6 @@ impl Kind {
 }
 
 /// A complex unit: the object and its three records (the C++ object's bases; `static_cast`s of one pointer).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeUnitsPmUnit {
     /// the `EEComplexUnit*` (its `EEUnit` and `RTSUnit` bases at the same address)
@@ -113,7 +112,6 @@ pub struct EeUnitsPmUnit {
 }
 
 /// The tick's values (`gPhysics`'s, `gWorld`'s and the unit's globals), read once per call from the C++.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTick {
     /// `mTickSeconds`, `mTicksPerGameSecond`, `GetTickTime()` (the tick in game ms, a float)
@@ -131,7 +129,6 @@ pub struct EeUnitsPmTick {
 }
 
 /// A unit class's values the models read (`EEUnitClass`'s getters and members; the three effects: set or not).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmClass {
     pub category: u32,
@@ -162,7 +159,6 @@ pub struct EeUnitsPmClass {
 }
 
 /// A unit's statistics (`mStats`: `EEUnitClassUpgrade`'s getters).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmStats {
     pub max_velocity: f32,
@@ -173,7 +169,6 @@ pub struct EeUnitsPmStats {
 }
 
 /// A tile's values (`RTSTile`'s; zeros for no tile).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTile {
     pub terrain_type: i32,

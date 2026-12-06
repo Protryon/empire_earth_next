@@ -293,10 +293,13 @@ impl AgHost for AgGame {
         unsafe { UnitView::of(&t, u) }.map_or(0, |v| v.command_type() as i32)
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
+        use crate::world::unit_arrays::RawArray;
         // `GetComplexUnit()->GetNumCargoUnits()`
-        // SAFETY: as above; `u` is a live unit
-        let t = unsafe { WorldRead::begin() };
-        unsafe { UnitView::of(&t, u) }.and_then(|v| v.complex_unit()).map_or(0, |c| c.cargo_len() as u32)
+        crate::world::unit::with_units(|units| {
+            let cx = units.get_by_handle(u)?.unit.mComplexUnit as u64;
+            units.get_by_handle(cx).map(|c| c.complex.mCargo.len() as u32)
+        })
+        .unwrap_or(0)
     }
     fn position(&mut self, u: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of(u)
@@ -589,8 +592,11 @@ fn with_group_fields<R: Default>(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupF
 
 /// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
 fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    // SAFETY: a live EEComplexUnit's record base; the borrow ends inside `f`
-    f(unsafe { &mut *((u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) })
+    crate::world::unit::with_units(|units| {
+        if let Some(unit) = units.get_by_handle_mut(u) {
+            f(&mut unit.complex);
+        }
+    });
 }
 
 /// `kGoalGather`

@@ -116,12 +116,7 @@ impl ClsGame {
 
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
 fn tile_of(unit: u64) -> (i32, i32) {
-    // SAFETY: the simulation thread holds the world; a live unit
-    let t = unsafe { crate::world::WorldRead::begin() };
-    unsafe { crate::world::UnitView::of(&t, unit) }.map_or((0, 0), |u| {
-        let (x, y) = u.tile_xy();
-        (x as i32, y as i32)
-    })
+    crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY)))
 }
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
@@ -330,11 +325,11 @@ impl MoveHost for ClsGame {
     }
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
-        // SAFETY: the simulation thread holds the world; a live unit
-        let (from, map) = {
+        let from = tile_of(unit);
+        let map = {
+            // SAFETY: the simulation thread holds the world
             let t = unsafe { crate::world::WorldRead::begin() };
-            let from = unsafe { crate::world::UnitView::of(&t, unit) }.map_or((0, 0), |u| u.tile_xy());
-            (from, crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle()))
+            crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
         };
         // SAFETY: as above
         let (_, path) = unsafe {

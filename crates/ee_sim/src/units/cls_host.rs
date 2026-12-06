@@ -378,8 +378,8 @@ impl TrHost for ClsGame {
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
-        // SAFETY: the body's live unit
-        let class = unsafe { (*crate::units::rec::unit(unit)).mUnitClass } as u64;
+        let class =
+            crate::world::unit::with_units(|units| units.get_by_handle(unit).map_or(0, |u| u.unit.mUnitClass as u64));
         crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
