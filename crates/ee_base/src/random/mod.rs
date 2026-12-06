@@ -74,13 +74,19 @@ impl EeURandom {
     }
 }
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 /// `gURandomTraceHook` (TEST ONLY, EESim.cpp's RNG trace): called after each `Generate` draw.
 pub type EeURandomTraceHook = Option<unsafe extern "C" fn(random: *mut EeURandom)>;
 
-/// The trace hook (NULL in the game; EE-SIM's --rng-trace sets it: sim_driver stdio.rs). It reads only.
-/// cbindgen:ignore
-#[allow(non_upper_case_globals)]
-pub static mut gURandomTraceHook: EeURandomTraceHook = None;
+/// The trace hook (null in the game; EE-SIM's --rng-trace sets it: sim_driver stdio.rs). Stored as a function
+/// pointer address in an atomic so reads on the hot draw path are lock-free with no mutable static.
+static TRACE_HOOK: AtomicUsize = AtomicUsize::new(0);
+
+/// Sets or clears the RNG trace hook (TEST ONLY).
+pub fn set_trace_hook(hook: EeURandomTraceHook) {
+    TRACE_HOOK.store(hook.map_or(0, |f| f as usize), Ordering::Release);
+}
 
 /// `URandom::Generate()`: the next value in [0, 1), divided in `double` by the generator's modulus; the trace hook
 /// sees the generator after the draw.
@@ -88,10 +94,11 @@ pub static mut gURandomTraceHook: EeURandomTraceHook = None;
 /// # Safety
 /// `r` is a live `URandom`.
 pub unsafe fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
-    // SAFETY: the caller's contract
+    // SAFETY: the caller's contract; TRACE_HOOK only stores 0 or a valid EeURandomTraceHook fn pointer
     unsafe {
         (*r).next_in_series();
-        if let Some(trace) = *core::ptr::addr_of!(gURandomTraceHook) {
+        let addr = TRACE_HOOK.load(Ordering::Acquire);
+        if let Some(trace) = std::mem::transmute::<usize, EeURandomTraceHook>(addr) {
             trace(r);
         }
         (f64::from((*r).seed) / f64::from((*r).modulus)) as f32
