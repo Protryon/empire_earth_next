@@ -250,7 +250,6 @@ pub fn sound_slot(selection: bool, index: c_long) -> usize {
 // ---- the game's host (EEUnitClassUpgrade.cpp)
 
 /// What one entry point call sees of the C++ object.
-#[repr(C)]
 pub struct EeUnitsUpgradeMedia {
     /// `&mButton`: the eight media members
     pub slots: *mut *mut std::ffi::c_void,

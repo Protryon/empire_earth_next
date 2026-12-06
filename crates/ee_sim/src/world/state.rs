@@ -12,11 +12,14 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
+use crate::ids::ClassId;
+use crate::world::unit_class::{UnitClass, UnitClassTable};
+
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Default, Debug)]
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
-    // (populated by WP-A)
+    unit_classes: UnitClassTable,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     // (populated by WP-B)
@@ -52,6 +55,43 @@ impl World {
     /// Advances the world's tick counter (called by the simulation tick entry point).
     pub(crate) fn note_tick(&mut self) {
         self.tick_count = self.tick_count.wrapping_add(1);
+    }
+
+    // ---- WP-A: Unit classes ----
+
+    /// Shared access to the owned unit-class table.
+    pub fn unit_classes(&self) -> &UnitClassTable {
+        &self.unit_classes
+    }
+
+    /// Mutable access to the owned unit-class table.
+    pub fn unit_classes_mut(&mut self) -> &mut UnitClassTable {
+        &mut self.unit_classes
+    }
+
+    /// Looks up a unit class by [`ClassId`].
+    pub fn class(&self, id: ClassId) -> Option<&UnitClass> {
+        self.unit_classes.get(id)
+    }
+
+    /// Mutably looks up a unit class by [`ClassId`].
+    pub fn class_mut(&mut self, id: ClassId) -> Option<&mut UnitClass> {
+        self.unit_classes.get_mut(id)
+    }
+
+    /// Number of slots in the unit-class table (`EEUnitClassCount()`).
+    pub fn class_count(&self) -> usize {
+        self.unit_classes.len()
+    }
+
+    /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.
+    pub fn classes(&self) -> impl Iterator<Item = (ClassId, &UnitClass)> {
+        self.unit_classes.iter()
+    }
+
+    /// Releases every unit class and clears the unit-class table (process shutdown).
+    pub fn clear_unit_classes(&mut self) {
+        self.unit_classes.clear();
     }
 }
 

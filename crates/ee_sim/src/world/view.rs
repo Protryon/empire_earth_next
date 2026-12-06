@@ -195,28 +195,6 @@ macro_rules! world_field {
     }};
 }
 
-/// `gUnitClassTable`'s begin and end.
-fn class_table() -> (usize, usize) {
-    let at = layout().unit_class_table as usize;
-    if at == 0 {
-        return (0, 0);
-    }
-    let w = std::mem::size_of::<usize>() as u64;
-    // SAFETY: the registered vector's first two words (EEWorldLayout.cpp checks the library's layout)
-    unsafe { (pointer(at, 0), pointer(at, w)) }
-}
-
-/// `gUnitClassTable[index] = class` (CreateUnitClasses' registration; the C++ subscript had no check).
-///
-/// # Safety
-/// `index` is inside the table, on the thread that holds the world.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) unsafe fn class_table_set(index: usize, class: u64) {
-    let (begin, _) = class_table();
-    // SAFETY: the caller's contract
-    unsafe { *((begin + index * std::mem::size_of::<usize>()) as *mut usize) = class as usize };
-}
-
 /// The value of type `T` at `object + offset`.
 ///
 /// # Safety
@@ -765,19 +743,15 @@ impl<'t> ClassView<'t> {
     fn at(object: usize) -> Option<Self> {
         (object != 0).then_some(ClassView { object, _t: PhantomData })
     }
-    /// `gUnitClassTable.size()` (`EEUnitClassCount()`).
+    /// Number of unit-class slots (`World::class_count()`, `EEUnitClassCount()`).
     pub fn count(token: &'t WorldRead) -> usize {
         let _ = token;
-        let (begin, end) = class_table();
-        (end - begin) / std::mem::size_of::<usize>()
+        crate::world::unit_class::class_table_len()
     }
-    /// `gUnitClassTable[index]` (None for an empty slot or past the table).
+    /// Unit class at `index` (`None` for an empty slot or past the table).
     pub fn by_index(token: &'t WorldRead, index: usize) -> Option<Self> {
-        if index >= Self::count(token) {
-            return None;
-        }
-        // SAFETY: an element of the table; a listed class is live while the world is read
-        Self::at(unsafe { pointer(class_table().0, (index * std::mem::size_of::<usize>()) as u64) })
+        let _ = token;
+        crate::world::unit_class::class_handle_at(index).and_then(|h| Self::at(h as usize))
     }
     /// The view of the class `handle` (an `EEUnitClass*`; None for 0).
     ///
@@ -809,27 +783,22 @@ impl<'t> ClassView<'t> {
         unsafe { pointer(self.object, at) as u64 }
     }
     pub fn category(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mCategory);
-        v as u64
+        crate::world_field!(self.fields(), mCategory) as u64
     }
     pub fn unit_type(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mUnitType);
-        v as u64
+        crate::world_field!(self.fields(), mUnitType) as u64
     }
     pub fn family(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mFamily);
-        v as u64
+        crate::world_field!(self.fields(), mFamily) as u64
     }
     pub fn range(&self) -> f32 {
         crate::world_field!(self.fields(), mRange)
     }
     pub fn technology(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mTechnology);
-        v as i64
+        crate::world_field!(self.fields(), mTechnology) as i64
     }
     pub fn ai_kind(&self) -> u64 {
-        let v: c_ulong = crate::world_field!(self.fields(), mAIKind);
-        v as u64
+        crate::world_field!(self.fields(), mAIKind) as u64
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {
@@ -852,11 +821,16 @@ impl<'t> ClassView<'t> {
     }
     /// `mTileSize` (tiles per side)
     pub fn tile_size(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mTileSize);
-        v as i64
+        crate::world_field!(self.fields(), mTileSize) as i64
     }
     pub fn unload_range(&self) -> f32 {
         crate::world_field!(self.fields(), mUnloadRange)
+    }
+    pub fn inner_collision_sphere(&self) -> f32 {
+        crate::world_field!(self.fields(), mInnerCollisionSphere)
+    }
+    pub fn domains(&self) -> u8 {
+        crate::world_field!(self.fields(), mDomains)
     }
 }
 
@@ -893,8 +867,10 @@ impl<'t> StatsView<'t> {
         crate::world_field!(self.fields(), mScale)
     }
     pub fn max_hit_points(&self) -> i64 {
-        let v: c_long = crate::world_field!(self.fields(), mMaxHitPoints);
-        v as i64
+        crate::world_field!(self.fields(), mMaxHitPoints) as i64
+    }
+    pub fn power(&self) -> i64 {
+        crate::world_field!(self.fields(), mPower) as i64
     }
     /// `mUnitClass`'s handle (the stats' own class: an upgraded unit's stats keep their class)
     pub fn class_handle(&self) -> u64 {

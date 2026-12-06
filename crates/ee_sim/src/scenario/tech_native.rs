@@ -223,12 +223,10 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
             1
         }
         EE_SCENARIO_WX_TECH_KIND => data_of(n()).mKind as i64,
-        // gUnitClassTable[the node's mData->mUnitClass] != NULL (unchecked, as the C++'s operator[])
+        // Whether unit class for the node's mData->mUnitClass exists in World's class table
         EE_SCENARIO_WX_TECH_CLASS_EXISTS => {
-            let table = crate::world::layout::get()?.unit_class_table as usize;
-            let i = data_of(n()).mUnitClass as i64 as usize;
-            // SAFETY: the registered vector's begin and its element i
-            i64::from(unsafe { *((*(table as *const usize) + i * std::mem::size_of::<usize>()) as *const usize) } != 0)
+            let i = usize::try_from(data_of(n()).mUnitClass as i64).ok();
+            i64::from(i.and_then(crate::world::unit_class::class_handle_at).is_some())
         }
         _ => {
             // EE_SCENARIO_WX_TECH_RESEARCH

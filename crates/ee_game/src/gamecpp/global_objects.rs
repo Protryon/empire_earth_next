@@ -72,7 +72,6 @@ pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 8;
 pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
 pub const EE_GAME_SIZE_gScenarioEditorThreadName: usize = 8;
 pub const EE_GAME_SIZE_gMultiplayerString: usize = 8;
-pub const EE_GAME_SIZE_gUnitClassTable: usize = 24;
 pub const EE_GAME_SIZE_gGameVariants: usize = 1;
 
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
@@ -149,10 +148,6 @@ ee_objects! {
         => "?gScenarioEditorThreadName@@3VUString@@A", "gScenarioEditorThreadName";
     // 0x562fd8 the WON password the UI thread keeps (constructed in UI Events/EEScreens.cpp)
     gMultiplayerString: EE_GAME_SIZE_gMultiplayerString => "?gMultiplayerString@@3VUString@@A", "gMultiplayerString";
-    // the unit classes by type and the registered unit types (constructed in EEUnitClass.cpp; ee/EEUnit.h)
-    gUnitClassTable: EE_GAME_SIZE_gUnitClassTable
-        => "?gUnitClassTable@@3V?$vector@PEAVEEUnitClass@@V?$allocator@PEAVEEUnitClass@@@std@@@std@@A",
-           "gUnitClassTable";
     // the game variants: ee_data's list, an empty class (ee/EEDbList.h), never constructed
     gGameVariants: EE_GAME_SIZE_gGameVariants => "?gGameVariants@@3U?$EEDbList@VEEGameVariant@@$00@@A", "gGameVariants";
 }
@@ -669,7 +664,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 38);
+        assert_eq!(OBJECTS.len(), 37);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
             assert!(msvc.starts_with(&format!("?{name}@")), "{name}: {msvc}");

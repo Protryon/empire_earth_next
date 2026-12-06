@@ -327,15 +327,15 @@ fn picked(frame: &EeGfxFillFrame, id: u32) -> bool {
 }
 
 fn tile_size(class: ClassView<'_>) -> c_long {
-    world_field!(class.fields(), mTileSize)
+    class.tile_size() as _
 }
 
 fn max_hit_points(stats: StatsView<'_>) -> c_long {
-    world_field!(stats.fields(), mMaxHitPoints)
+    stats.max_hit_points() as _
 }
 
 fn stats_power(stats: StatsView<'_>) -> c_long {
-    world_field!(stats.fields(), mPower)
+    stats.power() as _
 }
 
 /// `(float)a / b` of two C++ longs (the division in float)

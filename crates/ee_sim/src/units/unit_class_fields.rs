@@ -18,8 +18,7 @@ use std::os::raw::{c_long, c_ulong};
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
-/// What the constructor looks up outside the row: the C++ fills it before [`fill`].
-#[repr(C)]
+/// What the constructor looks up outside the row before [`fill`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassFillIn {
     /// the constructor's first argument
@@ -516,23 +515,6 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> c_long {
         k |= UNIT_KIND_CAN_ENTER_SPACE_TRANSPORTS;
     }
     k
-}
-
-/// `EEUnitClass::EEUnitClass`'s plain stores: `out` (the class's record base) set from the db row `row`
-/// (an `EEUnitClassRecord`, ee_data tables.rs `DbUnitClass`, the layout ee_data's generated record asserts).
-///
-/// # Safety
-/// `out` is a writable `EeUnitsUnitClassFields`; `row` a readable `EEUnitClassRecord`; `input` readable.
-pub unsafe fn ee_units_unit_class_fill(
-    out: *mut EeUnitsUnitClassFields,
-    row: *const std::ffi::c_void,
-    input: *const EeUnitsUnitClassFillIn,
-) {
-    // SAFETY: the caller's contract; the row's bytes are any values of its fields' types (ints, floats, bytes)
-    let (row, input) = unsafe { (&*row.cast::<EEUnitClassRecord>(), &*input) };
-    let value = fill(row, input);
-    // SAFETY: the caller's contract (a write, never a read of the old, possibly unset, bytes)
-    unsafe { out.write(value) };
 }
 
 #[cfg(test)]

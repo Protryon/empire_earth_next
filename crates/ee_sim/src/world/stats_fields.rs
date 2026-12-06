@@ -12,7 +12,6 @@ use crate::world::unit_fields::EeCxxUnitClass;
 use std::os::raw::{c_long, c_ulong};
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassUpgradeFields {
     pub mAreaEffectScale: f32,

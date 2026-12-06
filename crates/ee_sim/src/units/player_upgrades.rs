@@ -72,16 +72,9 @@ pub fn upgrade(player: u64, class: i64) -> u64 {
     usize::try_from(class).ok().filter(|&c| c < slots(player)).map_or(0, |c| at(player, c))
 }
 
-/// `EEUnitClassCount()`: `gUnitClassTable`'s size.
+/// `EEUnitClassCount()`: number of slots in `World`'s unit-class table.
 fn class_count() -> usize {
-    let Some(l) = crate::world::layout::get() else { return 0 };
-    let t = l.unit_class_table as usize;
-    if t == 0 {
-        return 0;
-    }
-    // SAFETY: the registered vector's begin and end
-    let (b, e) = unsafe { (*(t as *const usize), *((t + std::mem::size_of::<usize>()) as *const usize)) };
-    (e - b) / std::mem::size_of::<usize>()
+    crate::world::unit_class::class_table_len()
 }
 
 /// The body host's statement `op` of player `p` (EEPlayer.cpp `ee_units_player_body_host`).

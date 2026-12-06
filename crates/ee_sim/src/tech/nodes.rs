@@ -1445,8 +1445,6 @@ impl Default for UnitClassInfo {
 
 type UnitClassTable = std::collections::BTreeMap<i32, UnitClassInfo>;
 
-static UNIT_CLASS_INFO: std::sync::Mutex<UnitClassTable> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-
 fn class_type<H: TechHost + ?Sized>(h: &mut H, class: i32) -> Option<i32> {
     let mut io = EeTechHostIo::default();
     io.v[0] = class;
@@ -1740,8 +1738,7 @@ pub unsafe fn ee_tech_walk_tree(
         EeTechTreeOp::Save => return tree_save(h, t),
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
         EeTechTreeOp::BuildUnitClassInfo => {
-            let mut table = UNIT_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner());
-            build_unit_class_info(h, &mut table);
+            crate::world::unit_class::with_tech_class_info_mut(|table| build_unit_class_info(h, table));
         }
     }
     0
@@ -1760,7 +1757,7 @@ pub unsafe fn ee_tech_is_latest_effect(
     kind: i32,
 ) -> bool {
     // the table is read under its lock only: the host's calls run without it
-    let list = UNIT_CLASS_INFO.lock().unwrap_or_else(|e| e.into_inner()).get(&unit_type).cloned();
+    let list = crate::world::unit_class::tech_class_info_get(unit_type);
     let mut table = UnitClassTable::new();
     if let Some(info) = list {
         table.insert(unit_type, info);

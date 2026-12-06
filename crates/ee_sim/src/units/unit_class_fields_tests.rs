@@ -11,21 +11,6 @@ fn input() -> EeUnitsUnitClassFillIn {
 }
 
 #[test]
-fn the_record_has_the_c_layout_of_its_members() {
-    let long = std::mem::size_of::<c_long>();
-    let f = EeUnitsUnitClassFields::default();
-    let base = std::ptr::addr_of!(f) as usize;
-    assert_eq!(std::ptr::addr_of!(f.mAirTrafficType) as usize - base, 0);
-    assert_eq!(std::ptr::addr_of!(f.mCommands) as usize - base, long);
-    assert_eq!(std::ptr::addr_of!(f.mCruiseAltitude) as usize - base, 10 * long);
-    // the floats to mLaunchPitch, then a long
-    assert_eq!(std::ptr::addr_of!(f.mL180) as usize - base, (10 * long + 25 * 4).next_multiple_of(long));
-    // the bools end the record, mDomains first
-    assert!(std::ptr::addr_of!(f.mHasSpecialAttack) as usize > std::ptr::addr_of!(f.mDomains) as usize);
-    assert_eq!(std::ptr::addr_of!(f.mB2D1) as usize, std::ptr::addr_of!(f.mDomains) as usize + 1);
-}
-
-#[test]
 fn a_zero_row_takes_the_constructors_defaults() {
     let f = fill(&row(), &input());
     assert_eq!(f.mIsComplex, 1);
@@ -194,14 +179,9 @@ fn behaviour_and_patrol_from_the_first_eight_commands() {
 }
 
 #[test]
-fn the_ffi_writes_the_whole_record() {
+fn fill_populates_hit_points_and_fields() {
     let mut r = row();
     r.hit_points = 250;
-    let mut out = std::mem::MaybeUninit::<EeUnitsUnitClassFields>::uninit();
-    // SAFETY: a writable record, a readable row and input
-    unsafe { ee_units_unit_class_fill(out.as_mut_ptr(), std::ptr::addr_of!(r).cast(), &input()) };
-    // SAFETY: written whole by the call
-    let out = unsafe { out.assume_init() };
-    assert_eq!(out, fill(&r, &input()));
+    let out = fill(&r, &input());
     assert_eq!(out.mHitPoints, 250);
 }

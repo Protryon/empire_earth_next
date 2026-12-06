@@ -13,7 +13,6 @@ use crate::world::unit_fields::{EeCxxUnitBehavior, EeCxxUnitClass};
 use std::os::raw::{c_long, c_ulong, c_void};
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitClassFields {
     pub mAirTrafficType: c_long,
@@ -300,7 +299,7 @@ impl EeUnitsUnitClassLinks {
             _ => i,
         };
         assert!(member < EE_UNIT_CLASS_EFFECTS, "a class has 29 effects");
-        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (repr(C), the test below)
+        // SAFETY: the 29 effect pointers are contiguous from mAttachedEffect (verified by links_tests below)
         unsafe { &mut *(&raw mut self.mAttachedEffect).add(member) }
     }
 
@@ -356,33 +355,6 @@ pub fn record_effect(r: &ee_data::tables::DbUnitClass, i: usize) -> i32 {
 /// The record's related unit type `k` ([`EeUnitsUnitClassLinks::related_slot`]'s order).
 pub fn record_related(r: &ee_data::tables::DbUnitClass, k: usize) -> i32 {
     [r.mProjectileType, r.mScaffoldingType, r.mDeathType, r.mDeathSpawnType, r.mPackedType, r.mRemainsType][k]
-}
-
-/// `&class->` related class `k`.
-///
-/// # Safety
-/// `links` is a live class's record; `k` below 6.
-pub unsafe fn ee_units_uc_related_slot(links: *mut EeUnitsUnitClassLinks, k: i32) -> *mut *mut EeCxxUnitClass {
-    // SAFETY: the caller's contract
-    unsafe { (*links).related_slot(k as usize) }
-}
-
-/// The record's effect id `i`.
-///
-/// # Safety
-/// `record` is a live record; `i` below 29.
-pub unsafe fn ee_units_uc_record_effect(record: *const ee_data::tables::DbUnitClass, i: i32) -> i32 {
-    // SAFETY: the caller's contract
-    record_effect(unsafe { &*record }, i as usize)
-}
-
-/// The record's related unit type `k`.
-///
-/// # Safety
-/// `record` is a live record; `k` below 6.
-pub unsafe fn ee_units_uc_record_related(record: *const ee_data::tables::DbUnitClass, k: i32) -> i32 {
-    // SAFETY: the caller's contract
-    record_related(unsafe { &*record }, k as usize)
 }
 
 #[cfg(test)]

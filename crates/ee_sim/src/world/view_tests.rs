@@ -133,7 +133,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         world_game_options: offset_of!(FakeWorld, options) as u64,
         world_lobby_options: 0,
         world_address: 0,
-        unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,
         map_tile_array: 0,
         map_visibility_words: 0,
@@ -544,12 +543,10 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [Box::<FakeClass>::default(), Box::<FakeClass>::default()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
-    // the vector's first two words: begin and end (as EEWorldLayout.cpp checks the library's)
-    let words: [usize; 2] = [table.as_ptr() as usize, table.as_ptr() as usize + 3 * std::mem::size_of::<usize>()];
     let mut l = fake_layout();
     l.world_address = addr(&*w) as u64;
-    l.unit_class_table = words.as_ptr() as u64;
     let _guard = with_test_layout(l);
+    let _classes_guard = crate::world::unit_class::with_test_class_handles(&table);
     // SAFETY: the fakes live
     let t = unsafe { WorldRead::begin() };
     let world = WorldView::global(&t).unwrap();
@@ -562,8 +559,8 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     assert_eq!(ClassView::by_index(&t, 2).unwrap().handle(), addr(&*classes[1]) as u64);
     assert!(ClassView::by_index(&t, 3).is_none());
     // no registered table: an empty one
-    drop(_guard);
-    let _guard = with_test_layout(fake_layout());
+    drop(_classes_guard);
+    let _empty_guard = crate::world::unit_class::with_test_class_handles(&[]);
     assert_eq!(ClassView::count(&t), 0);
 }
 
