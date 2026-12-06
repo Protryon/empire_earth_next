@@ -16,7 +16,8 @@
 //! `heal_work` (the original's `Work` already called it).
 
 use crate::combat::goal_objects::{EeCombatGoalArgs, GoalHost, EE_COMBAT_G_TELL_GROUP, EE_COMBAT_G_UNIT_LOCATION};
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
 
@@ -50,14 +51,14 @@ pub struct EeCombatHealGoal {
 }
 
 pub fn heal_of(goal: u64) -> EeCombatHealGoal {
-    with_goals(|g| match g.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::Heal(x)) => *x,
         _ => EeCombatHealGoal::default(),
     })
 }
 
 fn put(goal: u64, x: EeCombatHealGoal) {
-    with_goals(|g| g.set_kind_state(goal, GoalKind::Heal(x)));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Heal(x)));
 }
 
 fn op<H: GoalHost>(h: &mut H, code: i32, unit: u64, a0: i64, a1: i64) -> i64 {

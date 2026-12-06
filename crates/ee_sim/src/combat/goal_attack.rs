@@ -8,7 +8,8 @@
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use crate::combat::goal_objects::{EeCombatGoalArgs, GoalHost};
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 // ---- the host's operations (goal_objects.rs's numbering goes on)
 
@@ -96,14 +97,14 @@ pub struct EeCombatAttackGoal {
 }
 
 pub fn attack_of(goal: u64) -> EeCombatAttackGoal {
-    with_goals(|g| match g.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::AttackUnit(a)) => *a,
         _ => EeCombatAttackGoal::default(),
     })
 }
 
 pub(crate) fn put(goal: u64, a: EeCombatAttackGoal) {
-    with_goals(|g| g.set_kind_state(goal, GoalKind::AttackUnit(a)));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(a)));
 }
 
 fn op<H: GoalHost>(h: &mut H, code: i32, unit: u64, a0: i64, a1: i64) -> i64 {
@@ -184,7 +185,7 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
         }
         op(h, EE_COMBAT_G_DEREFERENCE, a.target, 0, 0);
     }
-    with_goals(|g| g.clear_kind_state(goal));
+    with_world_mut(|w| w.goals_mut().clear_kind_state(goal));
 }
 
 /// `SetTarget(inTarget)`: the reference moved, the target's tile (-10000 without one).

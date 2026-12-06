@@ -10,10 +10,10 @@
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{LazyLock, Mutex};
 
 use crate::arena::Arena;
 use crate::ids::PatrolGroupId;
+use crate::world::game_hooks::{with_world, with_world_mut};
 
 /// The patrol group's fields that the bodies read and write (`mID`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -378,7 +378,7 @@ pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
 
 /// A patrol group: its reference count (`UReferenceCounter`'s, 1 when made), its points (unit handles; between a
 /// load and `RepairPointers` the saved ids in their place) and its fields.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct EeUnitsPatrolGroup {
     refs: u64,
     points: Vec<u64>,
@@ -431,23 +431,20 @@ impl PatrolGroups {
     pub fn is_empty(&self) -> bool {
         self.arena.is_empty()
     }
-}
 
-static PATROL_GROUPS: LazyLock<Mutex<PatrolGroups>> = LazyLock::new(|| Mutex::new(PatrolGroups::new()));
-
-/// Runs `f` with exclusive access to the live [`PatrolGroups`] arena (never held across a host call).
-pub fn with_patrol_groups<R>(f: impl FnOnce(&mut PatrolGroups) -> R) -> R {
-    let mut guard = PATROL_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut guard)
+    /// Clears all patrol groups.
+    pub fn clear(&mut self) {
+        self.arena.clear();
+    }
 }
 
 /// The group behind a handle, for one access (no lock outlives the closure, so a host call may come back).
 fn with_group<R>(group: u64, f: impl FnOnce(&mut EeUnitsPatrolGroup) -> R) -> R {
-    with_patrol_groups(|pg| f(pg.get_raw_mut(group).expect("live patrol group handle")))
+    with_world_mut(|w| f(w.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle")))
 }
 
 fn try_group<R>(group: u64, f: impl FnOnce(&EeUnitsPatrolGroup) -> R) -> Option<R> {
-    with_patrol_groups(|pg| pg.get_raw(group).map(f))
+    with_world(|w| w.patrol_groups().get_raw(group).map(f))
 }
 
 /// `new EEPPatrolGroup`: an empty, open group with the counter's next id and one reference.
@@ -457,7 +454,7 @@ pub fn new_group() -> u64 {
         points: Vec::new(),
         fields: GroupFields { id: next_id(), is_loop: false, is_town_patrol: false },
     };
-    with_patrol_groups(|pg| pg.alloc(g).to_raw())
+    with_world_mut(|w| w.patrol_groups_mut().alloc(g).to_raw())
 }
 
 /// `Reference()`
@@ -477,7 +474,7 @@ pub fn dereference(group: u64, host: &mut dyn PatrolGroupHost) -> bool {
         return false;
     }
     destroy(group, host);
-    with_patrol_groups(|pg| pg.remove_raw(group));
+    with_world_mut(|w| w.patrol_groups_mut().remove_raw(group));
     true
 }
 

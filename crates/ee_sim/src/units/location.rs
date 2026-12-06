@@ -20,7 +20,8 @@ use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 /// `kGoalLocation`
 pub const GOAL_LOCATION: u8 = 1;
@@ -55,18 +56,18 @@ pub struct EeUnitsLocationGoal {
 
 /// The goal's record (zeros for none).
 pub fn get(goal: u64) -> EeUnitsLocationGoal {
-    with_goals(|goals| match goals.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::Location(l)) => *l,
         _ => EeUnitsLocationGoal::default(),
     })
 }
 
 pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal) {
-    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Location(x)));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Location(x)));
 }
 
 fn remove(goal: u64) {
-    with_goals(|goals| goals.clear_kind_state(goal));
+    with_world_mut(|w| w.goals_mut().clear_kind_state(goal));
 }
 
 /// The location goal's host calls beyond the common ones.

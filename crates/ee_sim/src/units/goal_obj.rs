@@ -27,7 +27,7 @@ use crate::units::rust_goal::{
     EE_UNITS_GOAL_HOST_SET_ACTIVE, EE_UNITS_GOAL_HOST_SET_GOAL, EE_UNITS_GOAL_HOST_WRITE, EE_UNITS_GOAL_NEW_GATHER,
     EE_UNITS_GOAL_NEW_LOCATION, EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
 };
-use crate::world::goal::with_goals;
+use crate::world::game_hooks::{with_world, with_world_mut};
 
 /// Opaque handle marker for unit goals stored in [`crate::world::goal::Goals`].
 ///
@@ -39,28 +39,28 @@ pub struct EeUnitsGoalBase {
 
 /// A goal object's `mKind` (0 for none/stale).
 pub fn goal_kind_at(goal: usize) -> u8 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.kind))
+    with_world(|w| w.goals().get_raw(goal as u64).map_or(0, |x| x.kind))
 }
 
 /// A goal object's `mID` (0 for none/stale).
 pub fn goal_id_at(goal: usize) -> u32 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.id))
+    with_world(|w| w.goals().get_raw(goal as u64).map_or(0, |x| x.id))
 }
 
 /// A goal object's `mB1C` flag (false for none/stale).
 pub fn goal_b1c(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1c))
+    with_world(|w| w.goals().get_raw(goal).is_some_and(|x| x.b1c))
 }
 
 /// A goal object's `mB1D` flag (false for none/stale).
 pub fn goal_b1d(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1d))
+    with_world(|w| w.goals().get_raw(goal).is_some_and(|x| x.b1d))
 }
 
 /// Sets a goal object's `mB1D` flag.
 pub fn goal_set_b1d(goal: u64, value: bool) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.b1d = value;
         }
     });
@@ -68,13 +68,13 @@ pub fn goal_set_b1d(goal: u64, value: bool) {
 
 /// A goal object's `mPathAttempts` (0 for none/stale).
 pub fn goal_path_attempts(goal: u64) -> i32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.path_attempts))
+    with_world(|w| w.goals().get_raw(goal).map_or(0, |x| x.path_attempts))
 }
 
 /// Sets a goal object's `mPathAttempts`.
 pub fn goal_set_path_attempts(goal: u64, value: i32) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.path_attempts = value;
         }
     });
@@ -82,8 +82,8 @@ pub fn goal_set_path_attempts(goal: u64, value: i32) {
 
 /// Adds `delta` (wrapping) to a goal object's `mPathAttempts`.
 pub fn goal_add_path_attempts(goal: u64, delta: i32) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.path_attempts = x.path_attempts.wrapping_add(delta);
         }
     });
@@ -91,23 +91,23 @@ pub fn goal_add_path_attempts(goal: u64, delta: i32) {
 
 /// A goal object's `mIsActive` flag (false for none/stale).
 pub fn goal_is_active(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.is_active))
+    with_world(|w| w.goals().get_raw(goal).is_some_and(|x| x.is_active))
 }
 
 /// A goal object's `mStartTime` (0 for none/stale).
 pub fn goal_start_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.start_time))
+    with_world(|w| w.goals().get_raw(goal).map_or(0, |x| x.start_time))
 }
 
 /// A goal object's `mCreationTime` (0 for none/stale).
 pub fn goal_creation_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.creation_time))
+    with_world(|w| w.goals().get_raw(goal).map_or(0, |x| x.creation_time))
 }
 
 /// Sets a goal object's `mAction`.
 pub fn goal_set_action(goal: u64, value: u32) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.action = value;
         }
     });
@@ -115,8 +115,8 @@ pub fn goal_set_action(goal: u64, value: u32) {
 
 /// Sets a goal object's `mStartTime`.
 pub fn goal_set_start_time(goal: u64, value: u32) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.start_time = value;
         }
     });
@@ -124,8 +124,8 @@ pub fn goal_set_start_time(goal: u64, value: u32) {
 
 /// Sets a goal object's `mID`.
 pub fn goal_set_id(goal: u64, value: u32) {
-    with_goals(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+    with_world_mut(|w| {
+        if let Some(x) = w.goals_mut().get_raw_mut(goal) {
             x.id = value;
         }
     });
@@ -149,8 +149,8 @@ pub struct GoalBaseSnapshot {
 
 /// Returns a copy of a live goal's base fields, if present.
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
-    with_goals(|g| {
-        let x = g.get_raw(goal)?;
+    with_world(|w| {
+        let x = w.goals().get_raw(goal)?;
         Some(GoalBaseSnapshot {
             is_active: x.is_active,
             kind: x.kind,
@@ -191,7 +191,7 @@ thread_local! {
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
     let time = game_time() as u32;
-    with_goals(|g| g.alloc(kind, arg, time).to_raw())
+    with_world_mut(|w| w.goals_mut().alloc(kind, arg, time).to_raw())
 }
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
@@ -213,16 +213,16 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
         EE_UNITS_GOAL_HOST_NEW_GOAL => goal_new(a as u8, b != 0) as i64,
         EE_UNITS_GOAL_HOST_GOAL_ARG => i64::from(goal_b1c(a)),
         EE_UNITS_GOAL_HOST_SET_ACTIVE => {
-            with_goals(|goals| {
-                if let Some(g) = goals.get_raw_mut(a) {
+            with_world_mut(|w| {
+                if let Some(g) = w.goals_mut().get_raw_mut(a) {
                     g.is_active = io.i[0] != 0;
                 }
             });
             0
         }
         EE_UNITS_GOAL_HOST_BASE_FIELDS => {
-            with_goals(|goals| {
-                let Some(g) = goals.get_raw_mut(a) else { return };
+            with_world_mut(|w| {
+                let Some(g) = w.goals_mut().get_raw_mut(a) else { return };
                 if b == 0 {
                     io.i[..6].copy_from_slice(&[
                         g.action as i64,
@@ -245,8 +245,8 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
         }
         EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS => {
             // SetPathAttempts(0): the base goal's count, then the kind's
-            let kind = with_goals(|goals| {
-                let Some(g) = goals.get_raw_mut(a) else { return 0 };
+            let kind = with_world_mut(|w| {
+                let Some(g) = w.goals_mut().get_raw_mut(a) else { return 0 };
                 g.path_attempts = 0;
                 g.kind
             });
@@ -434,7 +434,7 @@ pub unsafe fn goal_delete(goal: u64) {
 /// Frees the goal object `goal` without its destroy.
 pub fn dealloc(goal: u64) {
     if goal != 0 {
-        with_goals(|g| g.remove_raw(goal));
+        with_world_mut(|w| w.goals_mut().remove_raw(goal));
     }
 }
 
@@ -445,17 +445,17 @@ pub fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
 
 /// `EEUnitGoal::CreateGoal`'s id hand-back: the counter one lower (a loaded goal's id is its record's).
 pub fn ee_units_goal_counter_back() -> u32 {
-    with_goals(|g| g.counter_back())
+    with_world_mut(|w| w.goals_mut().counter_back())
 }
 
 /// `sGoalCounter` (the player's save).
 pub fn ee_units_goal_counter() -> u32 {
-    with_goals(|g| g.counter())
+    with_world(|w| w.goals().counter())
 }
 
 /// `sGoalCounter = value` (the player's load).
 pub fn ee_units_goal_counter_set(value: u32) {
-    with_goals(|g| g.set_counter(value));
+    with_world_mut(|w| w.goals_mut().set_counter(value));
 }
 
 /// Removes a goal object from the arena without its destroy.

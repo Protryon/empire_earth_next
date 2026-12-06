@@ -10,7 +10,8 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 /// `kActionPrepareToMove`, `kActionUnloadTransport`, `kActionIdle`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
@@ -46,14 +47,14 @@ pub struct Unload {
 const EMPTY: Unload = Unload { transport: Held::None, unload: (0, 0), first: (0, 0), destination: (0, 0), range: 0.0 };
 
 fn get(goal: u64) -> Unload {
-    with_goals(|goals| match goals.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::Unload(u)) => *u,
         _ => EMPTY,
     })
 }
 
 fn put(goal: u64, state: Unload) {
-    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Unload(state)));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Unload(state)));
 }
 
 /// The transport classes' calls (the FFI adapter; the tests' mock).
@@ -128,7 +129,7 @@ pub fn create_empty(goal: u64) {
 
 /// The destructor: the transport released.
 pub fn destroy(goal: u64, host: &mut dyn UnloadHost) {
-    let Some(GoalKind::Unload(u)) = with_goals(|goals| goals.take_kind_state(goal)) else { return };
+    let Some(GoalKind::Unload(u)) = with_world_mut(|w| w.goals_mut().take_kind_state(goal)) else { return };
     if let Held::Object(t) = u.transport {
         host.dereference(t, false);
     }

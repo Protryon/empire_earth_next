@@ -14,8 +14,9 @@
 
 use crate::astar::objects::{Area, AreaTable};
 use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
-use crate::world::goal::{with_goals, Goals};
-use crate::world::group::{with_groups, Groups};
+use crate::units::patrol_group::PatrolGroups;
+use crate::world::goal::Goals;
+use crate::world::group::Groups;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{with_units, UnitLife, Units};
@@ -35,8 +36,10 @@ pub struct World {
     map: Option<Box<Map>>,
     areas: AreaTable,
 
-    // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>) ----
-    // (populated by WP-D)
+    // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>, Arena<PatrolGroupId, _>) ----
+    goals: Goals,
+    groups: Groups,
+    patrol_groups: PatrolGroups,
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     // (populated by WP-E)
@@ -52,6 +55,9 @@ impl Default for World {
             cp_timers: crate::cp::timers::State::new(),
             map: None,
             areas: AreaTable::default(),
+            goals: Goals::new(),
+            groups: Groups::new(),
+            patrol_groups: PatrolGroups::new(),
             tick_count: 0,
         }
     }
@@ -74,6 +80,9 @@ impl World {
             *slot = None;
         }
         self.cp_timers = crate::cp::timers::State::new();
+        self.goals.clear();
+        self.groups.clear();
+        self.patrol_groups.clear();
         self.tick_count = 0;
     }
 
@@ -148,7 +157,7 @@ impl World {
     }
 
     /// Advances the world's tick counter (called by the simulation tick entry point).
-    pub(crate) fn note_tick(&mut self) {
+    pub fn note_tick(&mut self) {
         self.tick_count = self.tick_count.wrapping_add(1);
     }
 
@@ -230,34 +239,49 @@ impl World {
 
     // ---- WP-D: Goals and groups ----
 
-    /// Runs `f` with exclusive access to the simulation's [`Goals`] arena.
-    pub fn with_goals<R>(&self, f: impl FnOnce(&mut Goals) -> R) -> R {
-        with_goals(f)
+    /// Shared access to the owned [`Goals`] arena.
+    pub fn goals(&self) -> &Goals {
+        &self.goals
+    }
+
+    /// Mutable access to the owned [`Goals`] arena.
+    pub fn goals_mut(&mut self) -> &mut Goals {
+        &mut self.goals
     }
 
     /// Returns the kind tag of a live goal, if present.
     pub fn goal_kind(&self, id: GoalId) -> Option<u8> {
-        with_goals(|g| g.get(id).map(|goal| goal.kind))
+        self.goals.get(id).map(|goal| goal.kind)
     }
 
     /// Returns the monotonic `sGoalCounter` value.
     pub fn goal_counter(&self) -> u32 {
-        with_goals(|g| g.counter())
+        self.goals.counter()
     }
 
-    /// Runs `f` with exclusive access to the simulation's [`Groups`] arena.
-    pub fn with_groups<R>(&self, f: impl FnOnce(&mut Groups) -> R) -> R {
-        with_groups(f)
+    /// Shared access to the owned [`Groups`] arena.
+    pub fn groups(&self) -> &Groups {
+        &self.groups
+    }
+
+    /// Mutable access to the owned [`Groups`] arena.
+    pub fn groups_mut(&mut self) -> &mut Groups {
+        &mut self.groups
     }
 
     /// Returns the number of units in a live group, if present.
     pub fn group_len(&self, id: GroupId) -> Option<usize> {
-        with_groups(|g| g.get(id).map(|gr| gr.units.len()))
+        self.groups.get(id).map(|gr| gr.units.len())
     }
 
-    /// Runs `f` with exclusive access to the simulation's [`PatrolGroups`](crate::units::patrol_group::PatrolGroups) arena.
-    pub fn with_patrol_groups<R>(&self, f: impl FnOnce(&mut crate::units::patrol_group::PatrolGroups) -> R) -> R {
-        crate::units::patrol_group::with_patrol_groups(f)
+    /// Shared access to the owned [`PatrolGroups`] arena.
+    pub fn patrol_groups(&self) -> &PatrolGroups {
+        &self.patrol_groups
+    }
+
+    /// Mutable access to the owned [`PatrolGroups`] arena.
+    pub fn patrol_groups_mut(&mut self) -> &mut PatrolGroups {
+        &mut self.patrol_groups
     }
 
     // ---- WP-E: Units ----
@@ -352,5 +376,26 @@ mod tests {
         assert!(w.player(p2).is_none());
         w.clear();
         assert!(w.player(p0).is_none());
+    }
+
+    #[test]
+    fn world_owns_goals_groups_and_patrol_groups() {
+        let mut w = World::new();
+        let gid = w.goals_mut().alloc(4, true, 123);
+        assert_eq!(w.goal_kind(gid), Some(4));
+        assert_eq!(w.goal_counter(), 1);
+
+        let group_id = w.groups_mut().alloc(crate::world::Group { units: vec![1, 2, 3], ..Default::default() });
+        assert_eq!(w.group_len(group_id), Some(3));
+
+        let pg_id = w.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::default());
+        assert_eq!(w.patrol_groups().len(), 1);
+        assert!(w.patrol_groups().get(pg_id).is_some());
+
+        w.clear();
+        assert!(w.goals().is_empty());
+        assert_eq!(w.goal_counter(), 0);
+        assert!(w.groups().is_empty());
+        assert!(w.patrol_groups().is_empty());
     }
 }

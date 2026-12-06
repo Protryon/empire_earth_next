@@ -9,7 +9,8 @@
 //! `RepairPointers` they are the saved ids, as the original kept them in its pointer fields.
 
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
-use crate::world::goal::{with_goals, GoalKind};
+use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::goal::GoalKind;
 
 /// `kActionGetNextPatrolPoint`, `kActionPrepareToMove`
 const ACTION_GET_NEXT_PATROL_POINT: i64 = 8020;
@@ -24,14 +25,14 @@ pub struct Patrol {
 }
 
 fn get(goal: u64) -> Patrol {
-    with_goals(|goals| match goals.kind_state(goal) {
+    with_world(|w| match w.goals().kind_state(goal) {
         Some(GoalKind::Patrol(p)) => *p,
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
     })
 }
 
 fn put(goal: u64, state: Patrol) {
-    with_goals(|goals| goals.set_kind_state(goal, GoalKind::Patrol(state)));
+    with_world_mut(|w| w.goals_mut().set_kind_state(goal, GoalKind::Patrol(state)));
 }
 
 /// The patrol group's calls (the FFI adapter; the tests' mock).
@@ -70,7 +71,7 @@ pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
 
 /// The destructor: the group and the point released.
 pub fn destroy(goal: u64, host: &mut dyn PatrolHost) {
-    let Some(GoalKind::Patrol(p)) = with_goals(|goals| goals.take_kind_state(goal)) else { return };
+    let Some(GoalKind::Patrol(p)) = with_world_mut(|w| w.goals_mut().take_kind_state(goal)) else { return };
     if let Held::Object(g) = p.group {
         host.dereference(g, true);
     }
