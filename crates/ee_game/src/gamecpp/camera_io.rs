@@ -234,8 +234,7 @@ pub fn set_location(location: *const Ge3DPoint, immediate: bool, follow_terrain:
 /// `EECameraID`: a unit's handle id, or none.
 fn unit_id(unit: P) -> u32 {
     if unit != 0 {
-        // SAFETY: the live unit's record
-        unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(unit)) }
+        crate::gamecpp::records::with_unit(unit, |u| u.rts.mUnitID as u32)
     } else {
         EE_APP_CAMERA_NO_UNIT
     }
@@ -336,20 +335,20 @@ impl CameraHost for CameraIoHost {
         if unit == 0 {
             0
         } else {
-            unit_state(
-                true,
-                (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
-                (crate::gamecpp::records::rts(unit).mTileX as i64) as i32,
-                (crate::gamecpp::records::rts(unit).mTileY as i64) as i32,
-            )
+            let (hp, tx, ty) = crate::gamecpp::records::with_unit(unit, |u| {
+                (u.unit.mHitPoints as i32, u.rts.mTileX as i32, u.rts.mTileY as i32)
+            });
+            unit_state(true, hp, tx, ty)
         }
     }
     fn container(&mut self, id: u32) -> u32 {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as P } else { 0 };
-        if complex != 0 && !crate::gamecpp::records::cx(complex).mContainer.is_null() {
-            // SAFETY: EEUnitHandleID of the live container
-            unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::cx(complex).mContainer.cast()) }
+        let complex =
+            if unit != 0 { crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit as P) } else { 0 };
+        let cont =
+            if complex != 0 { crate::gamecpp::records::with_unit(complex, |u| u.complex.mContainer as P) } else { 0 };
+        if cont != 0 {
+            crate::gamecpp::records::with_unit(cont, |u| u.rts.mUnitID as u32)
         } else {
             id
         }
@@ -362,10 +361,12 @@ impl CameraHost for CameraIoHost {
     }
     fn unit_location(&mut self, id: u32) -> Option<GeTransformation> {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as P } else { 0 };
-        let ok = complex != 0
-            && (crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mFacesCamera as i64)
-                == 0;
+        let (complex, cls) = if unit != 0 {
+            crate::gamecpp::records::with_unit(unit, |u| (u.unit.mComplexUnit as P, u.unit.mUnitClass as usize))
+        } else {
+            (0, 0)
+        };
+        let ok = complex != 0 && (crate::gamecpp::records::uc(cls).mFacesCamera as i64) == 0;
         if ok {
             let mut t = GeTransformation::IDENTITY;
             crate::gamecpp::gameops_direct::cx_location(complex, &[ptr(&mut t)], &[]);
@@ -376,9 +377,11 @@ impl CameraHost for CameraIoHost {
     }
     fn follow_rate(&mut self, id: u32) -> Option<f32> {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as P } else { 0 };
+        let complex =
+            if unit != 0 { crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit as P) } else { 0 };
         if complex != 0 && !super::records::g_fields().mInCinematic {
-            Some(crate::gamecpp::records::cx(complex).mVelocity * super::records::g_rts().mGameSpeed)
+            let vel = crate::gamecpp::records::with_unit(complex, |u| u.complex.mVelocity);
+            Some(vel * super::records::g_rts().mGameSpeed)
         } else {
             None
         }

@@ -41,8 +41,8 @@ use ee_sim::app::capture::{
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
+use ee_sim::world::unit::{with_units, Unit};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
 
@@ -86,19 +86,20 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
     unsafe { &mut *e }
 }
 
-fn unit_fields<'a>(u: P) -> &'a EeUnitsUnitFields {
-    // SAFETY: a live unit's record
-    unsafe { &*crate::gamecpp::records::un_fields(u) }
+fn with_unit<R>(u: P, f: impl FnOnce(&Unit) -> R) -> R {
+    with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
 }
 
-fn rts_fields<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
-    // SAFETY: a live unit's record
-    unsafe { &*crate::gamecpp::records::un_rts(u) }
+fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
+    with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
 }
 
-fn cx_fields<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: a live complex unit's record
-    unsafe { &mut *crate::gamecpp::records::cx_fields(cx) }
+fn unit_complex(u: P) -> P {
+    with_unit(u, |unit| unit.unit.mComplexUnit as P)
+}
+
+fn unit_class(u: P) -> P {
+    with_unit(u, |unit| unit.unit.mUnitClass as P)
 }
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
@@ -263,7 +264,7 @@ unsafe extern "C" fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
 pub extern "C" fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool) {
     let e = eff(ask);
-    let cx = crate::gamecpp::records::un(head(e).unit as P).mComplexUnit as P;
+    let cx = unit_complex(head(e).unit as P);
     let at = position(&cx_location(cx));
     let (object, sound) = (head(e).graphic_object as P, head(e).sound);
     let node = play_animation_sound(&at, object, sound, frame, changed);
@@ -276,7 +277,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_gate_posts(
     first: *mut Ge3DPoint,
     second: *mut Ge3DPoint,
 ) -> bool {
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
+    let cx = unit_complex(head(eff(ask)).unit as P);
     let class = hp(O::FxCxGetClass, cx, &[]);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return false;
@@ -295,7 +296,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_gate_posts(
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -> bool {
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
+    let cx = unit_complex(head(eff(ask)).unit as P);
     let owner = player_id(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize);
     let mut found = false;
     let (_, units) = ee_sim::units::uu_ffi::units_on_tile(x, y);
@@ -303,7 +304,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: 
         let other = hp(O::FxDynComplex, u as P, &[]);
         if other == 0
             || player_id(crate::gamecpp::gameops_direct::un_player(other, &[], &[]) as usize) != owner
-            || unit_fields(other).mHitPoints <= 0
+            || with_unit(other, |unit| unit.unit.mHitPoints) <= 0
             || h(O::FxIsFoundation, other, &[]) != 0
         {
             continue;
@@ -439,12 +440,12 @@ pub extern "C" fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain
 
 /// The farm's drop site: the first drop site's tile.
 pub extern "C" fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) -> bool {
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
+    let cx = unit_complex(head(eff(ask)).unit as P);
     let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites(cx as u64);
     if !found {
         return false;
     }
-    let first = crate::gamecpp::records::un(units[0] as P).mComplexUnit as P;
+    let first = unit_complex(units[0] as P);
     let (tx, ty) = (h(O::FxCxTileX, first, &[]), h(O::FxCxTileY, first, &[]));
     // SAFETY: the caller's ints
     unsafe {
@@ -475,7 +476,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 /// The farm's draw opacity (Fn23CEE2).
 pub extern "C" fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
+    let cx = unit_complex(head(eff(ask)).unit as P);
     crate::gamecpp::sim_calls::ck_translucent(cx, ptr(&mut o) as u64, false);
     o
 }
@@ -537,7 +538,7 @@ pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
-    let cx = crate::gamecpp::records::un(unit).mComplexUnit as P;
+    let cx = unit_complex(unit);
     if cx == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
@@ -558,7 +559,7 @@ pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i
         }
         return if h(O::FxGoalForcedMove, goal, &[]) != 0 { EeGfxConfirmGoal::Forced } else { EeGfxConfirmGoal::Move };
     }
-    let active = crate::gamecpp::records::cx(cx).mActiveGoal as usize;
+    let active = with_unit(cx, |unit| unit.complex.mActiveGoal as usize);
     if active != 0 && (ee_sim::units::goal_obj::goal_kind_at(active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {
@@ -577,14 +578,14 @@ pub extern "C" fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, fram
 
 /// The unit's area effects count set (`FnE123D` at 0).
 pub extern "C" fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
-    cx_fields(cx).mNumAreaEffects = count as u32;
+    let cx = unit_complex(head(eff(ask)).unit as P);
+    with_unit_mut(cx, |unit| unit.complex.mNumAreaEffects = count as u32);
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
 pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
-    let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
-    let kind = class_fields(crate::gamecpp::records::un(cx).mUnitClass as P).mUnitType;
+    let cx = unit_complex(head(eff(ask)).unit as P);
+    let kind = class_fields(unit_class(cx)).mUnitType;
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
     let has = |kind: i64| {
         // SAFETY: a live group
@@ -614,15 +615,8 @@ pub extern "C" fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
     h(O::FxVisibleBottomLeft, 0, &[ptr(&mut x), ptr(&mut y)]);
     h(O::FxVisibleDimensions, 0, &[ptr(&mut w), ptr(&mut ht)]);
     let unit = head(eff(ask)).unit as P;
-    let r = rts_fields(unit);
-    EeGfxGlowArea {
-        x: x as u32,
-        y: y as u32,
-        width: w as u32,
-        height: ht as u32,
-        tile_x: r.mTileX as i32,
-        tile_y: r.mTileY as i32,
-    }
+    let (tile_x, tile_y) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
+    EeGfxGlowArea { x: x as u32, y: y as u32, width: w as u32, height: ht as u32, tile_x, tile_y }
 }
 
 // ---- the damage controller's tick facts (EeGfxManagerWorld::damaged_tick)
@@ -640,8 +634,7 @@ pub extern "C" fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
         tick.has_unit = true;
         if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
             loop {
-                let previous =
-                    crate::gamecpp::records::cx(crate::gamecpp::records::un(unit).mComplexUnit as P).mPreviousPart as P;
+                let previous = with_unit(unit_complex(unit), |u| u.complex.mPreviousPart as P);
                 if previous == 0 {
                     break;
                 }
@@ -651,7 +644,7 @@ pub extern "C" fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
         let kind = h(O::FxGeffLinked1TagKind, geff, &[]);
         let list = if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            let animation = h(O::FxCxGetAnimation, crate::gamecpp::records::un(unit).mComplexUnit as P, &[]);
+            let animation = h(O::FxCxGetAnimation, unit_complex(unit), &[]);
             hp(O::FxTagPoints, model, &[animation, kind])
         } else {
             hp(O::FxTagPoints, model, &[0, kind])
@@ -700,13 +693,14 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    let class = class_fields(crate::gamecpp::records::un(cx).mUnitClass as P);
+    let (cls, held) = with_unit(cx, |u| (u.unit.mUnitClass as P, !u.complex.mContainer.is_null()));
+    let class = class_fields(cls);
     EeGfxGoalUnit {
         category: class.mCategory as u32,
         unit_type: class.mUnitType as u32,
         air_traffic_type: class.mAirTrafficType as i32,
         on_tile: hp(O::FxUnitTile, cx, &[]) != 0,
-        held: !crate::gamecpp::records::cx(cx).mContainer.is_null(),
+        held,
         queue_count: crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as u32,
     }
 }
@@ -762,7 +756,7 @@ pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: 
 
 pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
-    let at = if on_tile { cx } else { crate::gamecpp::records::cx(cx).mContainer as usize };
+    let at = if on_tile { cx } else { with_unit(cx, |u| u.complex.mContainer as usize) };
     position(&cx_location(at))
 }
 
@@ -770,9 +764,9 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
     let mut t = target as P;
     if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
-        let mut outer = crate::gamecpp::records::un(t).mComplexUnit as P;
+        let mut outer = unit_complex(t);
         loop {
-            let previous = crate::gamecpp::records::cx(outer).mPreviousPart as P;
+            let previous = with_unit(outer, |u| u.complex.mPreviousPart as P);
             if previous == 0 {
                 break;
             }
@@ -780,10 +774,10 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
         }
         t = outer;
     }
-    let class = crate::gamecpp::records::un(t).mUnitClass as P;
+    let class = unit_class(t);
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
-            let at = cx_location(crate::gamecpp::records::un(t).mComplexUnit as P);
+            let at = cx_location(unit_complex(t));
             // SAFETY: the caller's point
             unsafe {
                 (*to).x = at.x();
@@ -875,7 +869,7 @@ pub extern "C" fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
 /// The current player's doppelganger of the unit (or its complex unit) on the tile at (x, y).
 pub extern "C" fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex: bool) -> bool {
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
-    let u = if complex { crate::gamecpp::records::un(unit as P).mComplexUnit as P } else { unit as P };
+    let u = if complex { unit_complex(unit as P) } else { unit as P };
     h(O::FxHasDoppelganger, tile, &[pa(u)]) != 0
 }
 
@@ -884,12 +878,9 @@ pub extern "C" fn ee_gamecpp_fx_doppelganger(x: i64, y: i64, unit: u64, complex:
 pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged: *mut bool) -> Ge3DPoint {
     let u = unit as P;
     let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
-    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-    let list = hp(
-        O::FxModelTagList,
-        crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize,
-        &[cx_fields(cx).mAnimation as i64],
-    );
+    let cx = unit_complex(u);
+    let anim = with_unit(cx, |unit| unit.complex.mAnimation as i64);
+    let list = hp(O::FxModelTagList, crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize, &[anim]);
     let has = list != 0 && h(O::FxTagCount, list, &[]) != 0;
     // SAFETY: the caller's flag
     unsafe { *tagged = has };
@@ -1007,8 +998,7 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
     if !super::global_objects::pref().mDisplayBattlefieldAmbients {
         return;
     }
-    let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx as P).mUnitClass as usize)
-        .mShellHoleEffect as usize;
+    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect as usize;
     if geff != 0 {
         // SAFETY: the caller's point
         unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };
@@ -1022,13 +1012,13 @@ pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     if !super::global_objects::pref().mDisplayBattlefieldAmbients || !super::global_objects::pref().mShowBlood {
         return;
     }
-    let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx).mUnitClass as usize).mBloodStainEffect
-        as usize;
+    let cls = unit_class(cx);
+    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect as usize;
     if geff == 0 {
         return;
     }
     let at = unit_position(cx);
-    let kind = class_fields(crate::gamecpp::records::un(cx).mUnitClass as P).mUnitType;
+    let kind = class_fields(cls).mUnitType;
     let t = cx_location(cx);
     let track = track_kind(kind);
     // SAFETY: the graphic effect is live

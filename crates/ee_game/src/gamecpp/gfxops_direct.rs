@@ -228,15 +228,13 @@ mod imp {
         scene().lines[i as usize]
     }
 
-    /// A complex unit's physical model's scale and frame (the registered object layout's places).
+    /// A complex unit's physical model's scale and frame (from the `Units` arena).
     fn physical_frame(cx: P) -> u32 {
-        // SAFETY: a live complex unit's member
-        unsafe { *((cx + object_layout().complex_frame as usize) as *const u32) }
+        rec::with_unit(cx, |u| u.physical_model.frame)
     }
 
     fn physical_scale(cx: P) -> f32 {
-        // SAFETY: a live complex unit's member
-        unsafe { *((cx + object_layout().complex_scale as usize) as *const f32) }
+        rec::with_unit(cx, |u| u.physical_model.scale)
     }
 
     /// `gUIManager`'s Rust manager call.
@@ -371,12 +369,12 @@ mod imp {
 
     /// `unit->mComplexUnit`.
     fn complex(unit: P) -> P {
-        rec::un(unit).mComplexUnit as P
+        rec::with_unit(unit, |u| u.unit.mComplexUnit as P)
     }
 
     /// `unit->GetUnitClass()`'s record.
     fn class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
-        rec::uc(rec::un(unit).mUnitClass as P)
+        rec::uc(rec::with_unit(unit, |u| u.unit.mUnitClass as P))
     }
 
     /// `unit->GetUnitID()` (0 for no unit, as the callers' `!= NULL ? ... : 0`).
@@ -384,7 +382,7 @@ mod imp {
         if unit == 0 {
             0
         } else {
-            rec::rts(unit).mUnitID as i64
+            rec::with_unit(unit, |u| u.rts.mUnitID as i64)
         }
     }
 
@@ -393,7 +391,7 @@ mod imp {
         if u == 0 {
             return 0;
         }
-        let kind = rec::rts(u).mObjectKind.mValue as usize;
+        let kind = rec::with_unit(u, |unit| unit.rts.mObjectKind.mValue as usize);
         if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
             u
         } else {
@@ -438,19 +436,19 @@ mod imp {
                 O::RoUnitIsTree => class_of(p).mIsTree as i64,
                 O::RoUnitTileSize => class_of(p).mTileSize as i64,
                 O::RoUnitIsObstacle => class_of(p).mIsObstacle as i64,
-                O::RoUnitComplexIsFoundation => rec::cx(complex(p)).mIsFoundation as i64,
-                O::RoUnitNextPart => rec::cx(complex(p)).mNextPart as i64,
-                O::RoUnitHitPoints | O::FxUnGetHitPoints => rec::un(p).mHitPoints as i64,
-                O::RoUnitHitPointsIsOne => (rec::un(p).mHitPoints == 1) as i64,
-                O::RoComplexIsFoundation | O::FxIsFoundation => rec::cx(p).mIsFoundation as i64,
+                O::RoUnitComplexIsFoundation => rec::with_unit(complex(p), |u| u.complex.mIsFoundation as i64),
+                O::RoUnitNextPart => rec::with_unit(complex(p), |u| u.complex.mNextPart as i64),
+                O::RoUnitHitPoints | O::FxUnGetHitPoints => rec::with_unit(p, |u| u.unit.mHitPoints as i64),
+                O::RoUnitHitPointsIsOne => rec::with_unit(p, |u| (u.unit.mHitPoints == 1) as i64),
+                O::RoComplexIsFoundation | O::FxIsFoundation => rec::with_unit(p, |u| u.complex.mIsFoundation as i64),
                 O::RoClassUnitType => rec::uc(p).mUnitType as i32 as i64,
                 O::RoNodeNext => map::node_next(p) as i64,
                 O::RoNodeUnit => map::node_unit(p) as i64,
                 O::RoNodeUnitIsTree => class_of(map::node_unit(p)).mIsTree as i64,
-                O::FxCxTileX => rec::rts(p).mTileX as i64,
-                O::FxCxTileY => rec::rts(p).mTileY as i64,
-                O::FxUnitTile => rec::rts(p).mTile as i64,
-                O::FxCxGetPlayer => rec::rts(p).mPlayer as i64,
+                O::FxCxTileX => rec::with_unit(p, |u| u.rts.mTileX as i64),
+                O::FxCxTileY => rec::with_unit(p, |u| u.rts.mTileY as i64),
+                O::FxUnitTile => rec::with_unit(p, |u| u.rts.mTile as i64),
+                O::FxCxGetPlayer => rec::with_unit(p, |u| u.rts.mPlayer as i64),
                 O::FxDynComplex => complex_cast(p) as i64,
                 // ---- the players and their groups
                 O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,

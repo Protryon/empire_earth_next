@@ -736,7 +736,7 @@ pub(crate) unsafe fn cursor(
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the contract
     let (player, group, first, target) = unsafe { ((*read).player, (*read).group, (*read).first, (*read).target) };
-    let unit = |h: *mut c_void| unsafe { UnitView::of(&t, h as u64) };
+    let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);
     let selected = || {
         let g = unsafe { GroupView::of(&t, group as u64) }?;
         unit(g.unit_handle(a as usize) as *mut c_void)

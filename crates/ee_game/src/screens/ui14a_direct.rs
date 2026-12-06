@@ -1291,11 +1291,10 @@ pub(crate) fn mf_form_gate_create_ghost(rec: usize) {
 }
 /// `unit->mGoalQueues[queue].mGoals` (the complex unit's Rust queue; NULL past the queues).
 fn goal_queue(complex: usize, queue: usize) -> *mut ee_sim::units::goals::EeUnitsGoalQueue {
-    // SAFETY: a read of the live complex unit's queues
-    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
-    // SAFETY: the live complex unit
-    let queues = unsafe { ee_sim::world::view::UnitView::of(&t, complex as u64) }.map(|u| u.goal_queues());
-    queues.and_then(|q| q.get(queue).copied()).unwrap_or(0) as usize as *mut _
+    ee_sim::world::unit::with_units(|units| {
+        units.get_by_handle(complex as u64).and_then(|u| u.goal_queues().get(queue).copied())
+    })
+    .unwrap_or(0) as *mut _
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     // SAFETY: the unit's live queue
@@ -1313,8 +1312,7 @@ pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
 pub(crate) fn cur_t_tile_height(ctx: usize) -> f32 {
     // SAFETY: a read of the live target's tile
     let t = unsafe { ee_sim::world::view::WorldRead::begin() };
-    // SAFETY: the cursor's live target
-    unsafe { ee_sim::world::view::UnitView::of(&t, cur(ctx).target as u64) }
+    crate::gamecpp::records::arena_unit_view(&t, cur(ctx).target as u64)
         .and_then(|u| u.tile())
         .map_or(0.0, |tile| tile.height())
 }

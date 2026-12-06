@@ -83,7 +83,7 @@ fn hides_units(category: u32, unit_type: u32, resource: i32) -> bool {
 /// the units' dots after it (a wall's facing for its next three segments).
 fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     let unit = crate::gamecpp::records::dop::unit(d);
-    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
+    let (class, cx) = crate::gamecpp::records::with_unit(unit, |u| (u.unit.mUnitClass as P, u.unit.mComplexUnit as P));
     let c = *class_fields(class);
     let mut item = EeAppMiniMapItem { shown: c.mMiniMapColor != MM_NO_COLOR, ..Default::default() };
     if item.shown {
@@ -97,10 +97,7 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     item.tile_size = c.mTileSize;
     item.wall = wall;
     if wall {
-        // SAFETY: the complex unit's record
-        item.facing = unsafe {
-            (*crate::gamecpp::records::cx_fields(crate::gamecpp::records::un(unit).mComplexUnit as P)).mFacing
-        } as i32;
+        item.facing = crate::gamecpp::records::with_unit(cx, |u| u.complex.mFacing as i32);
     }
     item
 }
@@ -108,10 +105,16 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
 /// A unit's dot (none for a class without a mini map colour or another player's foundation): gaia's in its class
 /// colour, others' in the owner's.
 fn unit_item(u: P) -> EeAppMiniMapItem {
-    let c = *class_fields(crate::gamecpp::records::un(u).mUnitClass as P);
-    // SAFETY: the unit's record
-    let resource = unsafe { (*crate::gamecpp::records::un_fields(u)).mResourceType } as i32;
-    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
+    let (cls, resource, cx, tile_x, tile_y) = crate::gamecpp::records::with_unit(u, |unit| {
+        (
+            unit.unit.mUnitClass as P,
+            unit.unit.mResourceType as i32,
+            unit.unit.mComplexUnit as P,
+            unit.rts.mTileX,
+            unit.rts.mTileY,
+        )
+    });
+    let c = *class_fields(cls);
     let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     let mut item = EeAppMiniMapItem {
         shown: c.mMiniMapColor != MM_NO_COLOR
@@ -130,10 +133,8 @@ fn unit_item(u: P) -> EeAppMiniMapItem {
     }
     item.tile_size = c.mTileSize;
     item.unit = true;
-    // SAFETY: the unit's record
-    let r = unsafe { *crate::gamecpp::records::un_rts(u) };
-    item.x = r.mTileX;
-    item.y = r.mTileY;
+    item.x = tile_x;
+    item.y = tile_y;
     item
 }
 
@@ -183,23 +184,17 @@ impl MiniMapHost for MiniMapIoHost {
                 && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
             {
                 let unit = crate::gamecpp::records::dop::unit(d);
-                let airport =
-                    class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType == MM_TYPE_AIRPORT;
+                let cls = crate::gamecpp::records::with_unit(unit, |u| u.unit.mUnitClass as P);
+                let airport = class_fields(cls).mUnitType == MM_TYPE_AIRPORT;
                 out.push(building_item(d, airport));
             }
         }
         let mut node = crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize;
         while node != 0 {
             let unit = super::map::node_unit(node);
-            // SAFETY: the unit's records
-            let (hit_points, r) = unsafe {
-                ((*crate::gamecpp::records::un_fields(unit)).mHitPoints, *crate::gamecpp::records::un_rts(unit))
-            };
-            if hit_points != 0
-                && r.mTileX == x
-                && r.mTileY == y
-                && ee_units_uu_cloaked_enemy(unit as u64, player as u64) == 0
-            {
+            let (hit_points, tx, ty) =
+                crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY));
+            if hit_points != 0 && tx == x && ty == y && ee_units_uu_cloaked_enemy(unit as u64, player as u64) == 0 {
                 out.push(unit_item(unit));
             }
             node = super::map::node_next(node);

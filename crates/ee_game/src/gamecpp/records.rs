@@ -254,9 +254,25 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// Safe `UnitView` lookup for any unit registered in the `Units` arena.
+pub fn arena_unit_view<'t>(t: &'t ee_sim::world::WorldRead, handle: u64) -> Option<ee_sim::world::UnitView<'t>> {
+    let id = (handle != 0).then(|| ee_sim::world::unit::with_units(|u| u.id_of_handle(handle))).flatten()?;
+    ee_sim::world::UnitView::of_id(t, id)
+}
+
+/// Runs `f` on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
+pub fn with_unit<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R) -> R {
+    ee_sim::world::unit::with_units(|units| f(units.get_by_handle(u as u64).expect("live unit")))
+}
+
+/// Runs `f` mutably on the live `Unit` in the `Units` arena for `u` (never hold across host or `with_store` calls).
+pub fn with_unit_mut<R>(u: P, f: impl FnOnce(&mut ee_sim::world::unit::Unit) -> R) -> R {
+    ee_sim::world::unit::with_units(|units| f(units.get_by_handle_mut(u as u64).expect("live unit")))
+}
+
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
 pub fn unit_next(u: P) -> P {
-    rts(u).mNext as P
+    with_unit(u, |unit| unit.rts.mNext as P)
 }
 
 /// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
@@ -290,8 +306,11 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
 pub fn gate_is_side_part(gate: P) -> bool {
-    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
-    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
+    ee_sim::world::unit::with_units(|units| {
+        let g = units.get_by_handle(gate as u64).expect("live gate");
+        let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
+        previous != 0 && (next == 0 || units.get_by_handle(next).expect("live gate next").complex.mNextPart.is_null())
+    })
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -618,19 +637,18 @@ pub mod dop {
 
     /// `GetIsValid()`: the unit's `mIsValid`
     pub fn is_valid(d: P) -> bool {
-        // SAFETY: a live doppelganger's unit
-        unsafe { (*super::un_rts(unit(d))).mIsValid }
+        super::with_unit(unit(d), |u| u.rts.mIsValid)
     }
 
     /// `GetPlayer()`: the unit's owner
     pub fn player(d: P) -> P {
-        // SAFETY: as above
-        unsafe { (*super::un_rts(unit(d))).mPlayer as P }
+        super::with_unit(unit(d), |u| u.rts.mPlayer as P)
     }
 
     /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
     pub fn upgrade(d: P) -> P {
-        super::player_upgrade(player(d), super::uc(super::un(unit(d)).mUnitClass as P).mUnitType)
+        let cls = super::with_unit(unit(d), |u| u.unit.mUnitClass as P);
+        super::player_upgrade(player(d), super::uc(cls).mUnitType)
     }
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
@@ -640,6 +658,6 @@ pub mod dop {
 
     /// `GetScale()`: a complex one's, else the unit class's
     pub fn scale(d: P) -> f32 {
-        complex(d).map_or_else(|| super::uc(super::un(unit(d)).mUnitClass as P).mScale, |c| c.mScale)
+        complex(d).map_or_else(|| super::uc(super::with_unit(unit(d), |u| u.unit.mUnitClass as P)).mScale, |c| c.mScale)
     }
 }

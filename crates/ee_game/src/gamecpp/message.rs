@@ -54,7 +54,7 @@ use ee_sim::units::player_econ::{
 };
 use ee_sim::units::player_rest::game::ee_units_player_rest;
 use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT;
-use ee_sim::world::view::{PlayerView, UnitView, WorldRead};
+use ee_sim::world::view::{PlayerView, WorldRead};
 
 // ---- the constants the bodies pass (EEMessage.cpp static_asserts them)
 /// `kGraphicEffectCommandConfirmationMove`, `...Attack`, `...GatherOther`, `kGraphicEffectDisbandUnitEmitter`.
@@ -163,21 +163,15 @@ fn viewed_unit(pl: P) -> u64 {
     unsafe { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.viewed_unit_handle())
 }
 
-/// A complex unit's patrol group (`mPatrolGroup`), read through the world view.
+/// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
 fn patrol_group(u: P) -> u64 {
-    // SAFETY: as viewed_unit
-    let token = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&token, u as u64) }.map_or(0, |v| v.patrol_group_handle())
+    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.complex.mPatrolGroup as u64))
 }
 
-/// A unit's `mUnitID` (`u` a live unit), read through the world view (the game actions' host's).
+/// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
-    // SAFETY: the caller holds the world (a host call's thread); `u` a live unit
-    let token = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    unsafe { UnitView::of(&token, u as u64) }.map_or(0, |v| v.id() as u32)
+    ee_sim::world::unit::with_units(|units| units.get_by_handle(u as u64).map_or(0, |v| v.rts.mUnitID as u32))
 }
 
 // ---- the complex units' bodies (ee_sim units cu_body.rs, cu_small.rs: EEComplexUnit's inline members call them)
@@ -192,8 +186,7 @@ pub(super) fn cu(what: i32, u: P, a: i64) -> i64 {
 fn cargo(u: P) -> Vec<u64> {
     // SAFETY: the world's thread; `u` a live complex unit
     let token = unsafe { WorldRead::begin() };
-    // SAFETY: as above
-    let v = unsafe { UnitView::of(&token, u as u64) }.expect("a unit");
+    let v = crate::gamecpp::records::arena_unit_view(&token, u as u64).expect("a unit");
     (0..v.cargo_len()).map(|i| v.cargo_handle(i)).collect()
 }
 
