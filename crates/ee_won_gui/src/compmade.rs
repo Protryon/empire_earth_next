@@ -1418,8 +1418,9 @@ pub fn sub_of_arc<T: Send + Sync + 'static>(c: isize) -> Option<Arc<T>> {
     Arc::clone(&entry.obj).downcast::<T>().ok()
 }
 
-static WIDGET_ARCS: Mutex<Option<HashMap<(usize, crate::registry::EeWonGuiKind), Arc<dyn Any + Send + Sync>>>> =
-    Mutex::new(None);
+type WidgetArcMap = HashMap<(usize, crate::registry::EeWonGuiKind), Arc<dyn Any + Send + Sync>>;
+
+static WIDGET_ARCS: Mutex<Option<WidgetArcMap>> = Mutex::new(None);
 
 /// Attaches a typed `Arc`-backed widget object to component `c` (owned until [`detach_widget`]).
 pub(crate) fn attach_widget<T: Send + Sync + crate::registry::Registered>(c: isize, obj: Arc<T>) {

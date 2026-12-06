@@ -57,7 +57,7 @@ fn row_call(item: isize, call: crate::rowobj::EeWonRowCall, list: isize, a: isiz
     let Some(row) = crate::rowobj::row_of(item as *mut c_void) else {
         return 0;
     };
-    row.call(call, item as *mut c_void, list as *mut c_void, a, b, c)
+    row.call(call, item, list, a, b, c)
 }
 
 fn node_call(item: isize, list: isize, call: crate::treeobj::EeWonTNodeCall, a: isize, b: isize, c: isize) -> isize {

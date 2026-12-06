@@ -139,7 +139,7 @@ fn model(obj: isize, f: u32, v: isize) {
 
 fn call(item: isize, c: EeWonRowCall, list: isize, a: isize, b: isize) -> isize {
     let row = rowobj::row_of(item as *mut c_void).expect("bound row");
-    row.call(c, item as *mut c_void, list as *mut c_void, a, b, 0)
+    row.call(c, item, list, a, b, 0)
 }
 
 fn free(item: isize) {

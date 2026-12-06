@@ -68,17 +68,11 @@ impl RowRef {
     }
 
     /// Calls a virtual of the row's table.
-    pub fn call(
-        &self,
-        call: EeWonRowCall,
-        item: *mut c_void,
-        list: *mut c_void,
-        a: isize,
-        b: isize,
-        c: isize,
-    ) -> isize {
+    pub fn call(&self, call: EeWonRowCall, item: isize, list: isize, a: isize, b: isize, c: isize) -> isize {
         // SAFETY: the table's own contract over its state
-        unsafe { (self.0.table.call)(self.0.state as *mut c_void, call, item, list, a, b, c) }
+        unsafe {
+            (self.0.table.call)(self.0.state as *mut c_void, call, item as *mut c_void, list as *mut c_void, a, b, c)
+        }
     }
 
     /// The state of this row when it is of `table`.
@@ -180,7 +174,7 @@ mod tests {
         assert_eq!(of(0x1234 as *mut c_void, &OTHER), None);
         assert_eq!(of(0x9999 as *mut c_void, &TABLE), None);
         assert_eq!(state(id, &TABLE), Some(0x40 as *mut c_void));
-        let r = found.call(EeWonRowCall::Compare, 0x1234 as *mut c_void, std::ptr::null_mut(), 2, 0, 0);
+        let r = found.call(EeWonRowCall::Compare, 0x1234, 0, 2, 0, 0);
         assert_eq!(r, 0x42);
         assert_eq!(LOG.with(|l| l.borrow().clone()), vec![(2, 2)]);
         drop(found);

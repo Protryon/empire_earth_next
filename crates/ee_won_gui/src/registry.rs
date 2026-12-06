@@ -191,12 +191,11 @@ pub fn lookup_arc<T: Send + Sync + Registered>(widget: isize) -> Option<Arc<T>> 
     weak.upgrade()?.downcast::<T>().ok()
 }
 
+/// Layer dispatch function for an `Arc`-backed widget object.
+pub(crate) type ArcLayerFn<T> = fn(isize, &T, crate::compobj::EeWonCompCall, [isize; 3], &mut bool) -> isize;
+
 /// Registers a typed `Arc`-backed widget object and pushes its game layer in `compkind`.
-pub(crate) fn register_widget<T: Send + Sync + Registered>(
-    widget: usize,
-    obj: &Arc<T>,
-    layer: Option<fn(isize, &T, crate::compobj::EeWonCompCall, [isize; 3], &mut bool) -> isize>,
-) {
+pub(crate) fn register_widget<T: Send + Sync + Registered>(widget: usize, obj: &Arc<T>, layer: Option<ArcLayerFn<T>>) {
     if widget == 0 {
         return;
     }
