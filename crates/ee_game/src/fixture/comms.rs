@@ -86,7 +86,7 @@ pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]
     {
         use crate::gamecpp::globals::get;
-        use ee_base::ts::{ee_ts_section_leave, ee_ts_section_try_enter, EeTsSection};
+        use ee_base::ts::{ee_ts_section_leave, EeTsSection, PlatHost};
         use ee_net::net::ffi_comms::{ee_net_comms_get, EeNetComms, EeNetCommsField as F};
         let manager = get!(gUIManager);
         if manager.is_null() {
@@ -95,7 +95,7 @@ pub extern "C" fn EETestCommsRefresh() {
         let lock = ee_ui::direct::manager_call(manager.cast(), ee_ui::managerobj::EeUiManagerCall::UiLock, 0, 0, 0)
             as *const EeTsSection;
         // SAFETY: the UI manager's live section
-        if lock.is_null() || !unsafe { ee_ts_section_try_enter(lock) } {
+        if lock.is_null() || !unsafe { (*lock).try_enter(&PlatHost) } {
             return;
         }
         let communications = get!(gCommunications) as *const u8;

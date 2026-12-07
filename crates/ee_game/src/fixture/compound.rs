@@ -678,12 +678,8 @@ pub fn debug_line(text: &[u8]) -> Vec<u8> {
 }
 
 /// PlatDebugSetHandler's handler: the line on the C library's stderr, flushed.
-///
-/// # Safety
-/// `text` is NULL or NUL-ended.
-unsafe extern "C" fn debug_to_stderr(text: *const std::ffi::c_char) {
-    let text = if text.is_null() { &[][..] } else { unsafe { std::ffi::CStr::from_ptr(text) }.to_bytes() };
-    crate::sim_driver::stdio::write(2, &debug_line(text), true);
+fn debug_to_stderr(text: &std::ffi::CStr) {
+    crate::sim_driver::stdio::write(2, &debug_line(text.to_bytes()), true);
 }
 
 /// gEEMessageExecutedTestHook (EEPhysics::DrainInput, the world's write lock held): an input message before (phase

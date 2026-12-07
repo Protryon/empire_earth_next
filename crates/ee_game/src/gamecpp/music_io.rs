@@ -281,7 +281,7 @@ pub unsafe extern "C" fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
     // SAFETY: the manager's members (its events live until the destructor has waited for this thread)
     unsafe {
         ts::ee_ts_event_set((*m).mEvents[CREATED]);
-        let events: [*const EeTsEvent; WAKE_UPS] = std::array::from_fn(|k| (*m).mEvents[EXIT + k] as *const EeTsEvent);
+        let events: [&EeTsEvent; WAKE_UPS] = std::array::from_fn(|k| &*((*m).mEvents[EXIT + k] as *const EeTsEvent));
         ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
         loop {
             if ee_base::util::fp::ee_util_fp_precision() != PRECISION_53 {
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
                 ee_base::util::fp::ee_util_fp_set_rounding(0);
             }
             let timeout = read_volatile(addr_of!((*m).mTimeToNextSong));
-            let result = ts::ee_ts_event_wait_any(events.as_ptr(), WAKE_UPS as u32, timeout as u32);
+            let result = EeTsEvent::wait_any(&ts::PlatHost, &events, timeout as u32);
             let now = ee_base::time::ee_time_get();
             let elapsed = now.wrapping_sub(last);
             last = now;

@@ -82,7 +82,7 @@ pub struct PlatHost;
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 impl Host for PlatHost {
     fn current_thread_id(&self) -> u32 {
-        unsafe { sys::PlatCurrentThreadId() }
+        sys::current_thread_id()
     }
     fn last_error(&self) -> u32 {
         crate::plat_sys::thread::last_error()
@@ -109,7 +109,7 @@ impl Host for PlatHost {
         unsafe { sys::PlatMutexTryLock(mutex.cast()) != 0 }
     }
     fn event_create(&self, manual: bool, set: bool) -> *mut c_void {
-        unsafe { sys::PlatEventCreate(i32::from(manual), i32::from(set)).cast() }
+        sys::event_create(manual, set).cast()
     }
     fn event_destroy(&self, event: *mut c_void) {
         unsafe { sys::PlatEventDestroy(event.cast()) }
@@ -130,7 +130,7 @@ impl Host for PlatHost {
         unsafe { sys::PlatThreadCreate(ee_ts_thread_main, thread, stack, i32::from(suspended), id).cast() }
     }
     fn thread_open_current(&self) -> *mut c_void {
-        unsafe { sys::PlatThreadOpenCurrent().cast() }
+        sys::thread_open_current().cast()
     }
     fn thread_close(&self, thread: *mut c_void) {
         unsafe { sys::PlatThreadClose(thread.cast()) }
@@ -815,11 +815,6 @@ pub unsafe fn ee_ts_section_enter(section: *const EeTsSection) {
 pub unsafe fn ee_ts_section_leave(section: *const EeTsSection) {
     (*section).leave(&PlatHost)
 }
-/// # Safety
-/// `section` is live.
-pub unsafe fn ee_ts_section_try_enter(section: *const EeTsSection) -> bool {
-    (*section).try_enter(&PlatHost)
-}
 
 /// `TSScheduler::CreateEvent` -> the result; `*out` is set only on success.
 ///
@@ -863,21 +858,6 @@ pub unsafe fn ee_ts_event_wait(event: *const EeTsEvent, timeout: u32) -> i32 {
 pub unsafe fn ee_ts_event_handle(event: *const EeTsEvent) -> *mut c_void {
     (*event).handle()
 }
-/// `TSEvent::WaitAny`.
-///
-/// # Safety
-/// `events` holds `count` live events.
-pub unsafe fn ee_ts_event_wait_any(events: *const *const EeTsEvent, count: u32, timeout: u32) -> i32 {
-    if count as usize > WAIT_MAX {
-        return EE_TS_WAIT_FAILED;
-    }
-    let list: Vec<&EeTsEvent> = if count == 0 {
-        Vec::new()
-    } else {
-        std::slice::from_raw_parts(events, count as usize).iter().map(|&e| &*e).collect()
-    };
-    EeTsEvent::wait_any(&PlatHost, &list, timeout)
-}
 
 /// `TSScheduler::CreateReadWriteLock` -> the result; `*out` is set only on success.
 ///
@@ -890,13 +870,6 @@ pub unsafe fn ee_ts_lock_new(out: *mut *mut EeTsLock) -> i32 {
             EE_TS_OK
         }
         Err(r) => r,
-    }
-}
-/// # Safety
-/// `lock` is NULL or from [`ee_ts_lock_new`], not used again.
-pub unsafe fn ee_ts_lock_free(lock: *mut EeTsLock) {
-    if !lock.is_null() {
-        Box::from_raw(lock).destroy(&PlatHost);
     }
 }
 /// # Safety
@@ -947,11 +920,6 @@ pub unsafe fn ee_ts_thread_free(thread: *mut EeTsThread) -> i32 {
 /// `TSScheduler::GetCurrentThread`.
 pub fn ee_ts_thread_current() -> *mut EeTsThread {
     SCHEDULER.current(&PlatHost)
-}
-/// # Safety
-/// `thread` is live.
-pub unsafe fn ee_ts_thread_priority(thread: *const EeTsThread) -> i32 {
-    (*thread).priority(&PlatHost)
 }
 /// # Safety
 /// `thread` is live.

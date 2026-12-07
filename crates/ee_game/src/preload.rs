@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 use ee_base::ts::{
     ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait, ee_ts_thread_free,
-    ee_ts_thread_new, ee_ts_thread_post, ee_ts_thread_priority, ee_ts_thread_receive, ee_ts_thread_set_name,
-    ee_ts_thread_set_priority, EeTsThread,
+    ee_ts_thread_new, ee_ts_thread_post, ee_ts_thread_receive, ee_ts_thread_set_name, ee_ts_thread_set_priority,
+    EeTsThread,
 };
 use ee_base::util::fp;
 
@@ -200,7 +200,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     let (options, priority) = unsafe {
         let options =
             crate::gamecpp::global_objects::new_game_options_copy(crate::gamecpp::records::lobby_options_ptr());
-        let priority = ee_ts_thread_priority(thread(p));
+        let priority = (*thread(p)).priority(&ee_base::ts::PlatHost);
         ee_ts_thread_set_priority(thread(p), PRIORITY_ABOVE_NORMAL);
         (options, priority)
     };

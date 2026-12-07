@@ -512,22 +512,17 @@ extern "C" fn empty_shutdown(_shutdown: bool) {}
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
-///
-/// # Safety
-/// `line` is a terminated C string.
-unsafe extern "C" fn panic_line(line: *const c_char) {
+fn panic_line(line: &str) {
     use std::io::Write;
-    // SAFETY: the caller's contract
-    let mut text = unsafe { CStr::from_ptr(line) }.to_bytes().to_vec();
+    let mut text = line.as_bytes().to_vec();
     text.push(b'\n');
     let text = CString::new(text).unwrap_or_default();
-    // SAFETY: a terminated string of this call
-    unsafe { ee_base::plat_core::message::PlatDebugOutput(text.as_ptr()) };
+    ee_base::plat_core::message::PlatDebugOutput(&text);
     let mut stderr = std::io::stderr();
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
     if crate::game_log::ee_game_log_on() {
-        // SAFETY: as above
+        // SAFETY: `text` is NUL-terminated.
         unsafe { crate::game_log::ee_game_log_line(text.as_ptr()) };
     }
 }
@@ -540,8 +535,7 @@ unsafe extern "C" fn panic_line(line: *const c_char) {
 /// # Safety
 /// `command_line` is a terminated C string; `instance` the module's.
 pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
-    // SAFETY: panic_line is callable from any thread for the process' life
-    unsafe { crate::ee_rust_init(panic_line) }; // first: a panic anywhere after this reaches a log
+    crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
     #[cfg(not(test))]
     {
         // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
