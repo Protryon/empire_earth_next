@@ -991,6 +991,12 @@ impl EditorSubscreensScreen {
         s
     }
 
+    /// The rectangles that take the mouse (the dialog's frame, at `size`): a click outside it (on the dimmed game view)
+    /// goes on to the game, as off the HUD's panels.
+    pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
+        vec![theme::scale_frac_rect(RECT_DIALOG, size)]
+    }
+
     /// Builds the iced element tree for the active Scenario Editor sub-dialog.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sx = size.width / theme::DESIGN.width;

@@ -274,9 +274,10 @@ impl ScreenId {
         }
     }
 
-    /// Whether mouse events outside the screen's panels go on to the game (the HUD and the editors over the map).
+    /// Whether mouse events outside the screen's panels go on to the game (the HUD and the editors over the map:
+    /// see their `hit_rects`).
     const fn passes_through(self) -> bool {
-        matches!(self, ScreenId::Hud | ScreenId::ScenarioEditor | ScreenId::EditorTriggers)
+        matches!(self, ScreenId::Hud | ScreenId::ScenarioEditor | ScreenId::EditorTriggers | ScreenId::EditorSubscreens)
     }
 
     #[cfg(not(test))]
@@ -1773,7 +1774,12 @@ pub fn pump_begin() {
     let (stack, toolkit_drawn) = iced_stack();
     // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
     let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
-    ee_ui::iced_forms::replace(iced_drawn_forms(ALL_SCREENS.into_iter().filter(|s| s.is_enabled()), &toolkit_drawn));
+    // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
+    // toolkit's)
+    let drawn = ALL_SCREENS
+        .into_iter()
+        .filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+    ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
     let top_form = stack.last().map_or(0, |&(_, form)| form_id_of(form));
     let was = mailbox(|m| m.stack.clone());
     let mut opened = Vec::new();
@@ -1873,18 +1879,31 @@ fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
 #[cfg(not(test))]
 fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
-        if ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form) {
-            return Some(ScreenId::EditorTriggers);
-        }
-        if ScreenId::EditorSubscreens.is_enabled() {
-            let active_tab = scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form));
-            if !ScreenId::ScenarioEditor.is_enabled() || editor_subscreens::is_subscreen_tab(active_tab) {
-                return Some(ScreenId::EditorSubscreens);
-            }
-            return Some(ScreenId::ScenarioEditor);
-        }
+        let triggers_tab = ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form);
+        let tab = scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form));
+        return editor_screen(
+            triggers_tab,
+            ScreenId::EditorSubscreens.is_enabled() && editor_subscreens::is_subscreen_tab(tab),
+            ScreenId::ScenarioEditor.is_enabled(),
+        );
     }
     ScreenId::from_form(id).filter(|s| s.is_enabled())
+}
+
+/// The scenario editor's screen: the triggers dialog on the triggers tab, the sub-dialogs on a tab that covers the
+/// game view (map, players, instructions: `sub_dialog_tab`), else the main shell, if each is on (`None`: the
+/// toolkit draws the editor). The sub-dialogs never cover a tab that edits the map (terrain, units: they took its
+/// clicks).
+const fn editor_screen(triggers_tab: bool, sub_dialog_tab: bool, main_shell: bool) -> Option<ScreenId> {
+    if triggers_tab {
+        Some(ScreenId::EditorTriggers)
+    } else if sub_dialog_tab {
+        Some(ScreenId::EditorSubscreens)
+    } else if main_shell {
+        Some(ScreenId::ScenarioEditor)
+    } else {
+        None
+    }
 }
 
 /// The visible toolkit forms split: the iced layers and the forms the toolkit draws although their screens are iced.
@@ -3716,6 +3735,7 @@ pub fn draw_frame() {
             Screen::Hud(h) => h.hit_rects(logical_size),
             Screen::ScenarioEditor(se) => se.hit_rects(logical_size),
             Screen::EditorTriggers(et) => et.hit_rects(logical_size),
+            Screen::EditorSubscreens(e) => e.hit_rects(logical_size),
             _ => Vec::new(),
         };
         mailbox(|m| {
@@ -3907,6 +3927,25 @@ mod tests {
     }
 
     #[test]
+    fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
+        // (triggers tab, a sub-dialog tab, the main shell on)
+        assert_eq!(editor_screen(true, true, true), Some(ScreenId::EditorTriggers));
+        assert_eq!(editor_screen(false, true, false), Some(ScreenId::EditorSubscreens));
+        assert_eq!(editor_screen(false, true, true), Some(ScreenId::EditorSubscreens));
+        // a map-editing tab (terrain, units): the main shell, or the toolkit's editor, never the sub-dialogs
+        assert_eq!(editor_screen(false, false, true), Some(ScreenId::ScenarioEditor));
+        assert_eq!(editor_screen(false, false, false), None);
+        // the tabs that cover the game view
+        use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
+        for tab in [TAB_MAP, TAB_PLAYERS, TAB_INSTRUCTIONS] {
+            assert!(editor_subscreens::is_subscreen_tab(tab as usize));
+        }
+        for tab in [TAB_TERRAIN, TAB_UNITS] {
+            assert!(!editor_subscreens::is_subscreen_tab(tab as usize));
+        }
+    }
+
+    #[test]
     fn the_tests_text_uses_only_the_built_in_faces() {
         theme::load_test_fonts();
         let faces = ee_iced::font_faces();
@@ -3964,7 +4003,7 @@ mod tests {
 
     #[test]
     fn the_hud_and_the_editors_pass_clicks_through() {
-        for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::EditorTriggers] {
+        for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::EditorTriggers, ScreenId::EditorSubscreens] {
             assert!(screen.passes_through(), "{screen:?}");
         }
         for screen in [ScreenId::PauseMenu, ScreenId::MainMenu, ScreenId::Diplomacy] {
