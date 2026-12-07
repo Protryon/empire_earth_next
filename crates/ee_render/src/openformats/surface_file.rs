@@ -355,9 +355,11 @@ fn save_bmp(io: &mut Io<'_>) -> i32 {
                     let pitch = bytes_per_row / (depth / 8) * (depth / 8);
                     let last = height.wrapping_sub(1).wrapping_mul(pitch) as usize;
                     let mut row = io.memory().wrapping_add(last);
+                    let row_bytes = width as usize * (if depth == 32 { 4 } else { 2 });
                     for _ in 0..height {
                         // SAFETY: the locked surface holds `height` rows of `pitch` bytes
-                        unsafe { ee_ge_surf_row_out(format, depth, row, width, EeGeSurfRow::Bgr, buffer.as_mut_ptr()) };
+                        let src = unsafe { std::slice::from_raw_parts(row, row_bytes) };
+                        ee_ge_surf_row_out(format, depth, src, width, EeGeSurfRow::Bgr, &mut buffer);
                         io.write(&buffer);
                         row = row.wrapping_sub(pitch as usize);
                     }
@@ -423,6 +425,7 @@ fn read_jpeg(io: &Io<'_>, format: u32, stream: *mut c_void, alpha: bool) -> bool
     let depth = io.depth();
     let skip = io.skip(depth);
     let mut pixel = io.memory();
+    let px_size = if depth == 32 { 4 } else { 2 };
     for source in p.rows.chunks_exact(width * p.comps) {
         for (x, rgb) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             if p.comps < 3 {
@@ -431,8 +434,10 @@ fn read_jpeg(io: &Io<'_>, format: u32, stream: *mut c_void, alpha: bool) -> bool
                 rgb.copy_from_slice(&source[x * p.comps..x * p.comps + 3]);
             }
         }
-        // SAFETY: the locked surface holds the image's rows (checked above); `row` holds `width * 3` bytes
-        pixel = unsafe { ee_ge_surf_row_in(format, depth, row.as_ptr(), row.len() as u32, alpha, pixel, skip) };
+        // SAFETY: the locked surface holds the image's rows (checked above)
+        let dst = unsafe { std::slice::from_raw_parts_mut(pixel, width * px_size) };
+        let adv = ee_ge_surf_row_in(format, depth, &row, alpha, dst, skip);
+        pixel = pixel.wrapping_add(adv);
     }
     true
 }
@@ -574,12 +579,14 @@ fn jpeg_pixels(io: &Io<'_>, format: u32, width: u32, height: u32, locked: bool, 
     if locked && w3 != 0 {
         let bytes_per_row = io.bytes_per_row();
         let depth = io.depth();
+        let row_bytes = width as usize * (if depth == 32 { 4 } else { 2 });
         let mut buffer = vec![0u8; row_size(width) as usize];
         for (y, out) in data.chunks_exact_mut(w3).enumerate() {
             let offset = (y as u32).wrapping_mul(bytes_per_row / (depth / 8)).wrapping_mul(depth / 8);
             let row = io.memory().wrapping_add(offset as usize);
-            // SAFETY: the locked surface holds the row; the buffer holds `row_size(width)` bytes
-            unsafe { ee_ge_surf_row_out(format, depth, row, width, kind, buffer.as_mut_ptr()) };
+            // SAFETY: the locked surface holds the row
+            let src = unsafe { std::slice::from_raw_parts(row, row_bytes) };
+            ee_ge_surf_row_out(format, depth, src, width, kind, &mut buffer);
             out.copy_from_slice(&buffer[..w3]);
         }
     }
@@ -781,9 +788,12 @@ fn load_png(io: &mut Io<'_>) -> i32 {
     let bytes_per_row = io.bytes_per_row();
     let memory = io.memory();
     let depth = io.depth();
-    let data = if pixels.is_empty() { std::ptr::null() } else { pixels.as_ptr() };
-    // SAFETY: the locked surface holds the picture (checked above); `data` holds its pixels
-    unsafe { ee_ge_surf_png_store(format, depth, no_alpha, data, width, height, memory, bytes_per_row) };
+    let total = height as usize * bytes_per_row as usize;
+    if total > 0 {
+        // SAFETY: the locked surface holds `height` rows of `bytes_per_row` bytes
+        let mem = unsafe { std::slice::from_raw_parts_mut(memory, total) };
+        ee_ge_surf_png_store(format, depth, no_alpha, &pixels, width, height, mem, bytes_per_row);
+    }
     io.unlock()
 }
 

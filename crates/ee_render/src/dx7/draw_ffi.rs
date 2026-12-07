@@ -572,13 +572,20 @@ const _: () = {
 ///
 /// # Safety
 /// `mesh` is a live mesh.
-unsafe fn mesh_view(mesh: *mut EeGeTerrainMesh) -> TerrainMeshView {
+unsafe fn mesh_view<'a>(mesh: *mut EeGeTerrainMesh) -> TerrainMeshView<'a> {
+    let vis_len = draw_terrain::VISIBLE_POINTS * draw_terrain::VISIBLE_POINTS;
+    let edge_count = ee_ge_tm_get(mesh, EeGeTmVal::EdgeVertexCount) as usize;
+    let cliff_count = ee_ge_tm_get(mesh, EeGeTmVal::CliffVertexCount) as usize;
+    let edge_world_ptr = ee_ge_tm_edge_points(mesh, false).cast::<[f32; 3]>();
+    let edge_verts_ptr = ee_ge_tm_edge_vertices(mesh, false).cast::<*mut RenderVertex>();
+    let cliff_world_ptr = ee_ge_tm_edge_points(mesh, true).cast::<[f32; 3]>();
+    let cliff_verts_ptr = ee_ge_tm_edge_vertices(mesh, true).cast::<*mut RenderVertex>();
     TerrainMeshView {
         mesh: mesh.cast(),
         terrain_vertices: ee_ge_tm_render_vertices(mesh, false).cast::<RenderVertex>(),
         water_vertices: ee_ge_tm_render_vertices(mesh, true).cast::<RenderVertex>(),
-        terrain_visible: ee_ge_tm_point_visibility(mesh, false).cast::<bool>(),
-        water_visible: ee_ge_tm_point_visibility(mesh, true).cast::<bool>(),
+        terrain_visible: core::slice::from_raw_parts(ee_ge_tm_point_visibility(mesh, false).cast::<bool>(), vis_len),
+        water_visible: core::slice::from_raw_parts(ee_ge_tm_point_visibility(mesh, true).cast::<bool>(), vis_len),
         visible_tile_rows: ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileRows),
         start_x: ee_ge_tm_get(mesh, EeGeTmVal::BottomLeftX),
         start_y: ee_ge_tm_get(mesh, EeGeTmVal::BottomLeftY),
@@ -586,12 +593,10 @@ unsafe fn mesh_view(mesh: *mut EeGeTerrainMesh) -> TerrainMeshView {
         height: ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileHeight),
         water_percentage: ee_ge_tm_get_f(mesh, EeGeTmVal::VisibleWaterPercentage),
         is_space: ee_ge_tm_get(mesh, EeGeTmVal::SpaceTileCount) > 0,
-        edge_world: ee_ge_tm_edge_points(mesh, false).cast::<[f32; 3]>(),
-        edge_vertices: ee_ge_tm_edge_vertices(mesh, false).cast::<*mut RenderVertex>(),
-        edge_count: ee_ge_tm_get(mesh, EeGeTmVal::EdgeVertexCount),
-        cliff_world: ee_ge_tm_edge_points(mesh, true).cast::<[f32; 3]>(),
-        cliff_vertices: ee_ge_tm_edge_vertices(mesh, true).cast::<*mut RenderVertex>(),
-        cliff_count: ee_ge_tm_get(mesh, EeGeTmVal::CliffVertexCount),
+        edge_world: if edge_count == 0 { &[] } else { core::slice::from_raw_parts(edge_world_ptr, edge_count) },
+        edge_vertices: if edge_count == 0 { &[] } else { core::slice::from_raw_parts(edge_verts_ptr, edge_count) },
+        cliff_world: if cliff_count == 0 { &[] } else { core::slice::from_raw_parts(cliff_world_ptr, cliff_count) },
+        cliff_vertices: if cliff_count == 0 { &[] } else { core::slice::from_raw_parts(cliff_verts_ptr, cliff_count) },
     }
 }
 

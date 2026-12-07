@@ -103,7 +103,7 @@ pub(crate) fn cu_zcompare(screen: u32) -> u64 {
 }
 pub(crate) fn cu_depth_range(near: f32, far: f32) {
     // SAFETY: the frame's live viewport
-    unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_set_depth_range(view(), near, far) }
+    ee_render::geval::viewport_ffi::ee_ge_viewport_set_depth_range(&mut *view(), near, far)
 }
 pub(crate) fn cu_set_viewport_view(screen: u32) {
     on(screen).set_viewport(view())

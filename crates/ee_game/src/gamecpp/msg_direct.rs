@@ -135,7 +135,7 @@ pub(crate) fn mouse_set_position(position: Ge2DPoint) {
     let m = records::g_mouse_rts();
     m.mPosition = position;
     // SAFETY: the mouse's own members
-    unsafe { ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds) };
+    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
 }
 
 /// `gMouse->Update()`.

@@ -1385,8 +1385,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::ViewportSetViewRectangle => {
                 ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
-                    gobj::gViewport.as_mut_ptr().cast(),
-                    core::ptr::with_exposed_provenance::<ee_base::math::types::GeRectangle>(a[0] as usize),
+                    &mut *(gobj::gViewport.as_mut_ptr().cast::<ee_render::geval::viewport::GeViewport>()),
+                    &*core::ptr::with_exposed_provenance::<ee_base::math::types::GeRectangle>(a[0] as usize),
                 );
                 0
             }

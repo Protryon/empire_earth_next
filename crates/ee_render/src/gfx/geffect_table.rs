@@ -141,18 +141,9 @@ fn unload(effect: Effect, host: &EeGfxGeffectHost) {
 
 // ---- the C interface (EEGraphicEffect.cpp, ee/EEGraphicEffect.h)
 
-/// The table replaced by `count` effects (`LoadTable`, after its links; NULL and 0: `UnloadTable`'s clear).
-///
-/// # Safety
-/// `effects` holds `count` entries (each NULL or a live effect).
-pub unsafe fn ee_gfx_geffect_table_set(effects: *const *mut c_void, count: usize) {
-    let list = if effects.is_null() || count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(effects, count) }.iter().map(|&e| e as usize).collect()
-    };
-    *EFFECTS.write().unwrap() = list;
+/// The table replaced by `effects` (`LoadTable`, after its links; empty: `UnloadTable`'s clear).
+pub fn ee_gfx_geffect_table_set(effects: &[usize]) {
+    *EFFECTS.write().unwrap() = effects.to_vec();
 }
 
 /// `EEGraphicEffect::Get(index)`: NULL past the end.
@@ -236,17 +227,9 @@ pub unsafe fn ee_gfx_geffect_unload(effect: *mut c_void, host: *const EeGfxGeffe
     unload(Effect(effect as usize), unsafe { &*host });
 }
 
-/// The recorded ids in order (`DumpIDs`): `out` gets up to `room` of them; the number recorded.
-///
-/// # Safety
-/// `out` has room for `room` ids (or `room` is 0).
-pub unsafe fn ee_gfx_geffect_ids(out: *mut u32, room: usize) -> usize {
-    let ids = IDS.lock().unwrap();
-    for (i, &id) in ids.iter().take(room).enumerate() {
-        // SAFETY: the caller's room
-        unsafe { *out.add(i) = id };
-    }
-    ids.len()
+/// The recorded ids in order (`DumpIDs`).
+pub fn ee_gfx_geffect_ids() -> Vec<u32> {
+    IDS.lock().unwrap().iter().copied().collect()
 }
 
 #[cfg(test)]

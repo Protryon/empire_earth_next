@@ -1140,7 +1140,7 @@ mod imp {
                     Gobj(p).tag_points(a[0] as usize, a[1] as i32).map_or(0, |t| t as *const EeGfxTagList as i64)
                 }
                 O::FxModelTagList => Gobj(p).weapon_tags(a[0] as usize).map_or(0, |t| t as *const EeGfxTagList as i64),
-                O::FxTagCount => (*(p as *const EeGfxTagList)).len as u32 as i64,
+                O::FxTagCount => (*(p as *const EeGfxTagList)).len() as u32 as i64,
                 // ---- the game's viewport (its storage is Rust's) and the world's terrain mesh (its Rust object)
                 O::RtViewportViewRectangle => {
                     *(core::ptr::with_exposed_provenance_mut::<GeRectangle>(a[0] as usize)) =
@@ -1154,8 +1154,8 @@ mod imp {
                 }
                 O::RtSetViewportOrthoRectangle => {
                     ee_ge_viewport_set_orthographic_rectangle(
-                        rast::game_viewport(),
-                        core::ptr::with_exposed_provenance::<GeRectangle>(a[0] as usize),
+                        &mut *rast::game_viewport(),
+                        &*core::ptr::with_exposed_provenance::<GeRectangle>(a[0] as usize),
                     );
                     0
                 }
@@ -1244,10 +1244,10 @@ mod imp {
                 O::PzPlanesData => p as i64,
                 O::PzFrustumPlanes => {
                     ee_ge_viewport_frustum_planes(
-                        std::ptr::addr_of!(picker(p).viewport),
-                        core::ptr::with_exposed_provenance::<GeRectangle>(a[0] as usize),
+                        &picker(p).viewport,
+                        &*core::ptr::with_exposed_provenance::<GeRectangle>(a[0] as usize),
                         orthographic(),
-                        core::ptr::with_exposed_provenance_mut::<Ge3DPlane>(a[1] as usize),
+                        &mut *core::ptr::with_exposed_provenance_mut::<[Ge3DPlane; 6]>(a[1] as usize),
                     );
                     0
                 }

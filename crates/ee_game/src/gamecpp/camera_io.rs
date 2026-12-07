@@ -490,8 +490,8 @@ impl CameraHost for CameraIoHost {
         let viewport = super::rast::game_viewport();
         // SAFETY: the game's viewport (Rust's storage, for the program's life)
         unsafe {
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
+            ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(&mut *viewport, front);
+            ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(&mut *viewport, rear);
         }
     }
 }

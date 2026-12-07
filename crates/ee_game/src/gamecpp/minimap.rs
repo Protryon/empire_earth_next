@@ -384,7 +384,7 @@ pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
     let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
-    let view = unsafe { ee_gfx_minimap_view(viewport, orthographic, &mm_.mMapToPixel) };
+    let view = ee_gfx_minimap_view(unsafe { &*viewport }, orthographic, &mm_.mMapToPixel);
     [mm_.mCorner0, mm_.mCorner1, mm_.mCorner2, mm_.mCorner3] = view.corners;
 }
 

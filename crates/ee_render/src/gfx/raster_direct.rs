@@ -38,7 +38,7 @@ use crate::ge::vertarr::{ee_ge_va_get, ee_ge_va_set, ee_ge_va_size, EeGeVaField,
 use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::raster::{EeGfxFogAttributes, EeGfxModel};
-use crate::gfx::tags::{ee_gfx_tags_set_color, EeGfxGraphicTags};
+use crate::gfx::tags::{CppModels, EeGfxGraphicTags};
 
 fn model(m: EeGfxModel) -> *mut EeGeModel {
     // SAFETY: a live GEModel (the drawers')
@@ -432,7 +432,9 @@ pub(crate) fn group_color(object: EeGfxModel, c: EeGfxColor, part: u32) {
         let tags = std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<*const EeGfxGraphicTags>(
             object as usize + crate::gfx::effect_reads::layout().gobj_tags as usize,
         ));
-        ee_gfx_tags_set_color(tags, part as u32, [c.red, c.green, c.blue].as_ptr());
+        if let Some(tags) = tags.as_ref() {
+            tags.set_color(&CppModels, part as usize, [c.red, c.green, c.blue]);
+        }
     }
 }
 

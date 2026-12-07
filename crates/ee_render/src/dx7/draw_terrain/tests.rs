@@ -85,13 +85,14 @@ impl Mesh {
         }
     }
 
-    fn view(&mut self) -> TerrainMeshView {
+    fn view(&mut self) -> TerrainMeshView<'_> {
+        let mesh = self as *mut Mesh as Handle;
         TerrainMeshView {
-            mesh: self as *mut Mesh as Handle,
+            mesh,
             terrain_vertices: self.tv.as_mut_ptr(),
             water_vertices: self.wv.as_mut_ptr(),
-            terrain_visible: self.tvis.as_ptr(),
-            water_visible: self.wvis.as_ptr(),
+            terrain_visible: &self.tvis,
+            water_visible: &self.wvis,
             visible_tile_rows: if self.rows { 1 } else { 0 },
             start_x: self.start.0,
             start_y: self.start.1,
@@ -99,17 +100,15 @@ impl Mesh {
             height: self.size.1,
             water_percentage: 0.5,
             is_space: self.space,
-            edge_world: core::ptr::null(),
-            edge_vertices: core::ptr::null(),
-            edge_count: 0,
-            cliff_world: core::ptr::null(),
-            cliff_vertices: core::ptr::null(),
-            cliff_count: 0,
+            edge_world: &[],
+            edge_vertices: &[],
+            cliff_world: &[],
+            cliff_vertices: &[],
         }
     }
 
     fn t_at(&mut self, cx: usize, cy: usize) -> *mut RenderVertex {
-        unsafe { self.tv.as_mut_ptr().add(cx * N + cy) }
+        &mut self.tv[cx * N + cy]
     }
 }
 
@@ -616,12 +615,10 @@ fn run_to_camera(name: &str, ortho: bool, water_only: bool, mut time: f32) {
     let water_views: Vec<_> = water.iter_mut().map(MaterialData::view).collect();
     let vp = camera_viewport();
     let mut view = mesh.view();
-    view.edge_world = edge_world.as_ptr();
-    view.edge_vertices = edge_vertices.as_ptr();
-    view.edge_count = 1;
-    view.cliff_world = cliff_world.as_ptr();
-    view.cliff_vertices = cliff_vertices.as_ptr();
-    view.cliff_count = 1;
+    view.edge_world = &edge_world;
+    view.edge_vertices = &edge_vertices;
+    view.cliff_world = &cliff_world;
+    view.cliff_vertices = &cliff_vertices;
     let mut h = Host::new();
     h.um = parse_um(&golden);
     let ripple = WaterRipple { time_rate: 0.125, water_height: 0.5, terrain_height: 0.25 };

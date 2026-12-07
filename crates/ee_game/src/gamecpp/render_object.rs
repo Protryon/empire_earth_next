@@ -475,7 +475,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let (game, r) = (game_viewport(), rast());
     // SAFETY: the game's viewport and its frame copy (graphics thread), the world's camera
     unsafe {
-        ee_ge_viewport_set_camera(game, &super::records::g_rts().mTransformation);
+        ee_ge_viewport_set_camera(&mut *game, &super::records::g_rts().mTransformation);
         r.set_viewport(game);
         ee_ge_viewport_copy(&mut *frame_viewport(), &*game);
     }
@@ -739,7 +739,7 @@ pub unsafe fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
 pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
     let viewport = frame_viewport();
     // SAFETY: the frame's viewport (graphics thread)
-    unsafe { ee_ge_viewport_set_depth_range(viewport, near_z, far_z) };
+    ee_ge_viewport_set_depth_range(unsafe { &mut *viewport }, near_z, far_z);
     rast().set_viewport(viewport);
 }
 
@@ -748,14 +748,12 @@ pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
 /// # Safety
 /// The pointers are valid (`point` three floats).
 pub unsafe fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
-    let mut out = Ge2DPoint::default();
     // SAFETY: the frame's viewport, the function's contract
     unsafe {
-        ee_render::gfx::ffi::ee_gfx_units_screen_point(
-            super::rast::frame_viewport(),
+        let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(
+            &*super::rast::frame_viewport(),
             orthographic(),
-            point as *const Ge3DPoint,
-            &mut out,
+            *(point as *const Ge3DPoint),
         );
         *x = out.x;
         *y = out.y;
@@ -798,7 +796,7 @@ pub fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
     let viewport = frame_viewport();
     let old = rear_clipping(viewport);
     // SAFETY: the frame's viewport (graphics thread)
-    unsafe { ee_ge_viewport_set_rear(viewport, distance) };
+    ee_ge_viewport_set_rear(unsafe { &mut *viewport }, distance);
     old
 }
 

@@ -201,13 +201,7 @@ pub(crate) fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) 
 pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
     let m = crate::gamecpp::records::g_mouse_rts();
     m.mBounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
-    // SAFETY: the live mouse's position and bounds (two floats, a rectangle)
-    unsafe {
-        ee_render::gfx::ffi::ee_gfx_mouse_clamp(
-            core::ptr::addr_of_mut!(m.mPosition) as *mut _,
-            core::ptr::addr_of!(m.mBounds) as *const _,
-        )
-    };
+    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
@@ -585,13 +579,7 @@ pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::screens::obj_direct::window_size(height) >> 1) as f32;
     let m = crate::gamecpp::records::g_mouse_rts();
     m.mPosition = ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) };
-    // SAFETY: the live mouse's position and bounds
-    unsafe {
-        ee_render::gfx::ffi::ee_gfx_mouse_clamp(
-            core::ptr::addr_of_mut!(m.mPosition) as *mut _,
-            core::ptr::addr_of!(m.mBounds) as *const _,
-        )
-    };
+    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
 }
 pub(crate) fn mouse_input_lock_enter() {
     crate::rts::ge_direct::mouse_input_enter();

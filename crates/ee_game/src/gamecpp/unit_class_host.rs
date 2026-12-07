@@ -406,14 +406,14 @@ pub unsafe fn uc_host(
                 as *const crate::preload_media::EeGameGraphicObject;
             let anim = rec::cx(unit_p).mAnimation as usize;
             let list = (*model).mTagPoints[anim] as *const ee_render::gfx::tags::EeGfxTagList;
-            let tp = *(*list).points.add(c as usize);
+            let tp = (*list).point(c as usize);
             let frame = (*(unit_p as *const ee_sim::world::unit::Unit)).physical_model.frame;
             let launch_in =
                 &mut *(core::ptr::with_exposed_provenance_mut::<ee_sim::combat::launch::EeCombatLaunchIn>(b as usize));
             let mut local = [0.0f32; 3];
-            crate::gamecpp::unit_gfx::ee_units_gemod_tag_point((*tp).mModel.cast(), (*tp).mIndex, frame, &mut local);
+            crate::gamecpp::unit_gfx::ee_units_gemod_tag_point(tp.mModel.cast(), tp.mIndex, frame, &mut local);
             launch_in.point = local;
-            let mut link = (*tp).mModel as usize;
+            let mut link = tp.mModel as usize;
             UC_CHAIN.with(|ch| {
                 let mut chain = ch.borrow_mut();
                 while link != 0 {

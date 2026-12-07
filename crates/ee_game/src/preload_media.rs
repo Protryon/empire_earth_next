@@ -588,12 +588,7 @@ pub fn link_effects(effects: &[P], links: &[EeDataGraphicEffectLinks]) {
 
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
 pub fn dump_effect_ids(file: P) {
-    // SAFETY: first call queries count, second fills buffer of that exact length
-    let ids = unsafe {
-        let mut ids: Vec<u32> = vec![0; table::ee_gfx_geffect_ids(std::ptr::null_mut(), 0)];
-        table::ee_gfx_geffect_ids(ids.as_mut_ptr(), ids.len());
-        ids
-    };
+    let ids = table::ee_gfx_geffect_ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
         let effect = table::ee_gfx_geffect_get(id) as P;
@@ -617,8 +612,7 @@ pub fn unload_effects() {
             crate::screens::obj_direct::ref_release(effect);
         }
     }
-    // SAFETY: no entries
-    unsafe { table::ee_gfx_geffect_table_set(std::ptr::null(), 0) };
+    table::ee_gfx_geffect_table_set(&[]);
 }
 
 /// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
@@ -923,8 +917,7 @@ pub fn load_effects(file: P) -> i32 {
     );
     let effects = effects.into_inner();
     link_effects(&effects, &links.into_inner());
-    // SAFETY: `effects` holds its length of effects (or NULLs)
-    unsafe { table::ee_gfx_geffect_table_set(effects.as_ptr().cast(), effects.len()) };
+    table::ee_gfx_geffect_table_set(&effects);
     result
 }
 
