@@ -1009,11 +1009,16 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
                     EE_SCENARIO_CAP_LOCATION => id
                         .and_then(|id| world.units().get(id))
                         .map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64),
-                    EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
+                    EE_SCENARIO_CAP_UNIT_PLAYER => {
+                        u().and_then(|u| u.player_in(world)).map_or(0, |p| p.handle() as i64)
+                    }
                     EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
                     EE_SCENARIO_CAP_UNIT_TILE_X => u().map_or(0, |u| u.tile_xy().0),
                     EE_SCENARIO_CAP_UNIT_TILE_Y => u().map_or(0, |u| u.tile_xy().1),
-                    EE_SCENARIO_CAP_UNIT_COMPLEX => u().map_or(0, |u| u.complex_unit_handle() as i64),
+                    EE_SCENARIO_CAP_UNIT_COMPLEX => u()
+                        .and_then(|u| u.unit_fields().mComplexUnit)
+                        .and_then(|cid| world.units().handle_of(cid))
+                        .unwrap_or(0) as i64,
                     EE_SCENARIO_CAP_UNIT_ID => u().map_or(0, |u| u.id() as i64),
                     EE_SCENARIO_CAP_UNIT_RESOURCE_AMOUNT => u().map_or(0, |u| u.resource_amount()),
                     EE_SCENARIO_CAP_UNIT_RESOURCE_TYPE => u().map_or(0, |u| u.resource_type() as i64),
@@ -1026,7 +1031,10 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
                     EE_SCENARIO_CAP_LOCKED => c().is_some_and(|c| c.complex_fields().mIsLocked) as i64,
                     EE_SCENARIO_CAP_DETACHED => c().is_some_and(|c| c.complex_fields().mIsDetachedFromAI) as i64,
                     EE_SCENARIO_CAP_BEHAVIOR => c().map_or(0, |c| c.behavior_handle() as i64),
-                    EE_SCENARIO_CAP_CONTAINER => c().map_or(0, |c| c.container_handle() as i64),
+                    EE_SCENARIO_CAP_CONTAINER => {
+                        c().and_then(|c| c.container_id()).and_then(|cid| world.units().handle_of(cid)).unwrap_or(0)
+                            as i64
+                    }
                     EE_SCENARIO_CAP_FLIGHT_TIME => c().map_or(0, |c| c.complex_fields().mFlightTime as i64),
                     EE_SCENARIO_CAP_AMMUNITION => c().map_or(0, |c| c.complex_fields().mAmmunition as i64),
                     EE_SCENARIO_CAP_CARGO => c().map_or(0, |c| c.cargo_len() as i64),
