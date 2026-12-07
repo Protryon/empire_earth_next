@@ -299,7 +299,12 @@ impl Rast {
         self.dx7_mut().card_flags(self.screen).0
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
-    pub(crate) fn light_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField) {
+    /// The lights gathered (None with no visible tile row): the new renderer's terrain lights its points with them.
+    pub(crate) fn light_terrain(
+        self,
+        mesh: *const EeGeTerrainMesh,
+        terrain: &TerrainField,
+    ) -> Option<ee_render::renderer::terrain::TerrainLights> {
         // SAFETY: the live rasterizer and a live map's mesh
         unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
     }
@@ -377,7 +382,7 @@ impl Rast {
         scale: f32,
         water_only: bool,
         orthographic: bool,
-    ) {
+    ) -> (ee_render::renderer::terrain::Ripple, f32) {
         // SAFETY: the live rasterizer, a live map's mesh and viewport
         unsafe {
             ee_dx7r_transform_to_camera(
