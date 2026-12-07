@@ -265,6 +265,10 @@ fn the_browser_asks_the_lobby() {
     assert_eq!(s.update(Message::PlayerNameChanged("Octavian".into())), vec![Action::SetPlayerName("Octavian".into())]);
     let long = "x".repeat(40);
     assert_eq!(s.update(Message::PlayerNameChanged(long)), vec![Action::SetPlayerName("x".repeat(MAX_NAME))]);
+    // a cleared field stays cleared while the lobby keeps its last name
+    s.update(Message::PlayerNameChanged(String::new()));
+    s.refresh_snapshot(browser());
+    assert_eq!(s.snapshot().player_name, "");
     assert_eq!(s.update(Message::RefreshGames), vec![Action::RefreshGames]);
     assert_eq!(s.update(Message::Back), vec![Action::ExitLobby]);
     // an open game joins at once

@@ -518,7 +518,8 @@ impl LanLobbyScreen {
         self.chat_input.clear();
     }
 
-    /// A changed snapshot: the open form and the selection stay while the lobby is still on its browser.
+    /// A changed snapshot: the open form and the selection stay while the lobby is still on its browser, and the
+    /// name field keeps what is typed.
     pub fn refresh_snapshot(&mut self, mut snapshot: Snapshot) {
         let local_modal = matches!(self.snapshot.mode, ViewMode::CreateModal | ViewMode::PasswordPrompt);
         if local_modal && snapshot.mode == ViewMode::Browser {
@@ -529,6 +530,9 @@ impl LanLobbyScreen {
                 snapshot.selected_game = Some(key);
             }
         }
+        // the name field is this screen's while it is open (the lobby keeps no empty name, so a field being
+        // retyped would come back with its last letter)
+        snapshot.player_name = std::mem::take(&mut self.snapshot.player_name);
         self.snapshot = snapshot;
     }
 
