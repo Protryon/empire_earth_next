@@ -12,6 +12,7 @@
 //! trace in the golden (`golden_ts.txt`, from `tests/thread/ts_golden.cpp`; `golden.rs` replays it).
 
 #[cfg(test)]
+#[path = "golden_tests.rs"]
 mod golden;
 pub mod held;
 
