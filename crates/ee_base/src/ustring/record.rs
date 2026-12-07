@@ -66,11 +66,6 @@ pub(crate) unsafe fn release(p: *mut c_char, capacity: u32) {
     }
 }
 
-pub(crate) unsafe fn strlen(p: *const c_char) -> u32 {
-    CStr::from_ptr(p).to_bytes().len() as u32
-}
-
-/// The C string's bytes (`strcmp`'s view).
 pub(crate) unsafe fn text<'a>(p: *const c_char) -> &'a [u8] {
     CStr::from_ptr(p).to_bytes()
 }
@@ -92,6 +87,14 @@ pub fn compare_count(a: &[u8], b: &[u8], n: usize) -> c_int {
         }
     }
     0
+}
+
+/// Source slice and destination offset for `UString::Copy`.
+#[derive(Clone, Copy, Debug)]
+pub struct CopySpan {
+    pub start: u32,
+    pub count: u32,
+    pub destination: u32,
 }
 
 impl Default for EeUString {
@@ -321,8 +324,116 @@ impl EeUString {
             return;
         }
         self.buf_mut()[length as usize] = 0;
-        convert_loaded(&mut self.string, &mut self.capacity);
+        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes()) {
+            self.replace_buf(fresh, new_cap);
+        }
         self.measure();
+    }
+
+    /// `Copy`'s resize: an empty buffer of `count + 1` bytes when `resize` and the capacity is not `count`.
+    fn resize_for_copy(&mut self, count: u32, resize: bool) {
+        if resize && self.capacity != count {
+            let cap = count.wrapping_add(1);
+            self.replace_buf(allocate(cap), cap);
+            self.length = 0;
+        }
+    }
+
+    /// `Copy(const UString&, start, count, destination, resize)` from another record.
+    pub fn copy_from(&mut self, source: &EeUString, span: CopySpan, resize: bool) {
+        let CopySpan { start, mut count, destination } = span;
+        if start < source.capacity {
+            self.resize_for_copy(count, resize);
+            if start.wrapping_add(count) >= source.capacity {
+                count = source.capacity - start;
+            }
+            if destination < self.capacity {
+                let n = (self.capacity - destination - 1).min(count) as usize;
+                let (s, d) = (start as usize, destination as usize);
+                self.buf_mut()[d..d + n].copy_from_slice(&source.buf()[s..s + n]);
+                self.buf_mut()[d + n] = 0;
+                self.measure();
+            }
+        }
+    }
+
+    /// `Copy(*this, start, count, destination, resize)`: self-copy (matches original's post-resize read of self).
+    #[cfg(test)]
+    pub(crate) fn copy_within(&mut self, span: CopySpan, resize: bool) {
+        let CopySpan { start, mut count, destination } = span;
+        if start < self.capacity {
+            self.resize_for_copy(count, resize);
+            if start.wrapping_add(count) >= self.capacity {
+                count = self.capacity - start;
+            }
+            if destination < self.capacity {
+                let n = (self.capacity - destination - 1).min(count) as usize;
+                let (s, d) = (start as usize, destination as usize);
+                let buf = self.buf_mut();
+                buf.copy_within(s..s + n, d);
+                buf[d + n] = 0;
+                self.measure();
+            }
+        }
+    }
+
+    /// `Copy(const char*, start, count, destination, resize)` from a byte slice.
+    pub fn copy_bytes(&mut self, source: &[u8], span: CopySpan, resize: bool) {
+        let CopySpan { start, mut count, destination } = span;
+        let src = &source[..c_len(source)];
+        let length = src.len() as u32;
+        if start < length {
+            self.resize_for_copy(count, resize);
+            if start.wrapping_add(count) > length {
+                count = length - start;
+            }
+            if destination < self.capacity {
+                let n = (self.capacity - destination).min(count);
+                if destination + n >= self.capacity {
+                    let new_cap = destination + n + 1;
+                    let mut v = vec![0u8; (new_cap as usize).max(1)];
+                    let old_cap = self.capacity as usize;
+                    v[..old_cap].copy_from_slice(&self.buf()[..old_cap]);
+                    self.replace_buf(Box::into_raw(v.into_boxed_slice()).cast(), new_cap);
+                }
+                let (s, d, n) = (start as usize, destination as usize, n as usize);
+                let buf = self.buf_mut();
+                buf[d..d + n].copy_from_slice(&src[s..s + n]);
+                buf[d + n] = 0;
+                self.measure();
+            }
+        }
+    }
+
+    /// `GetSubstring(start, length)`: `length` bytes from `start`.
+    pub fn substring(&self, start: u32, length: u32) -> Self {
+        let mut out = Self::with_capacity(length.wrapping_add(1));
+        out.copy_from(self, CopySpan { start, count: length, destination: 0 }, false);
+        out
+    }
+
+    /// `GetIndexedSubstring(first, last)`: the bytes from `first` through `last`.
+    pub fn indexed_substring(&self, first: u32, last: u32) -> Self {
+        let length = last.wrapping_sub(first);
+        let mut out = Self::with_capacity(length.wrapping_add(2));
+        out.copy_from(self, CopySpan { start: first, count: length.wrapping_add(1), destination: 0 }, false);
+        out
+    }
+
+    /// `operator+(const UString&, const UString&)`.
+    pub fn concat(&self, right: &EeUString) -> Self {
+        let mut out = Self::with_capacity(self.length + right.length + 1);
+        out.assign_from(self);
+        out.append_from(right);
+        out
+    }
+
+    /// `operator+(const UString&, const char*)`.
+    pub fn concat_bytes(&self, right: &[u8]) -> Self {
+        let mut out = Self::with_capacity(self.length + c_len(right) as u32 + 1);
+        out.assign_from(self);
+        out.append_bytes(right);
+        out
     }
 
     /// `sprintf(UString&, ...)` equivalent: adopts `formatted` bytes, growing the buffer if needed.
@@ -341,76 +452,31 @@ impl EeUString {
 
 /// `UConvertLoadedText`: a loaded text (up to its terminator) that is not well-formed UTF-8, or any while a legacy
 /// load runs, is converted from Windows-1252 into a fresh buffer of exactly its size.
-pub(crate) fn convert_loaded(string: &mut *mut c_char, capacity: &mut u32) {
-    // SAFETY: `*string` points to `(*capacity).max(1)` bytes allocated by `allocate`.
-    let bytes = unsafe {
-        let b = std::slice::from_raw_parts((*string).cast::<u8>(), (*capacity as usize).max(1));
-        &b[..c_len(b)]
-    };
-    if ee_ustring_is_legacy_text_load() || !utf8::is_valid(bytes) {
+pub(crate) fn convert_loaded(bytes: &[u8]) -> Option<(*mut c_char, u32)> {
+    if is_legacy_text_load() || !utf8::is_valid(bytes) {
         let converted = utf8::from_cp1252(bytes);
         let new_cap = converted.len() as u32 + 1;
-        let fresh = allocate_bytes(&converted);
-        // SAFETY: `*string` was allocated with `*capacity`.
-        unsafe { release(*string, *capacity) };
-        *string = fresh;
-        *capacity = new_cap;
+        Some((allocate_bytes(&converted), new_cap))
+    } else {
+        None
     }
 }
 
-// ------------------------------------------------------------------------------------------- the constructors
-
-/// `UString()`: empty, the default capacity.
-///
-/// # Safety
-/// `s` points at a record to initialise (its old contents are ignored).
-pub unsafe fn ee_ustring_init(s: *mut EeUString) {
-    s.write(EeUString::new());
+/// `UString::SetDefaultAllocationLength`.
+#[cfg(test)]
+pub(crate) fn set_default_allocation(length: u32) {
+    DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
 
-/// `UString(unsigned long)`: empty, `capacity` bytes.
-///
-/// # Safety
-/// As [`ee_ustring_init`].
-pub unsafe fn ee_ustring_init_capacity(s: *mut EeUString, capacity: u32) {
-    s.write(EeUString::with_capacity(capacity));
-}
-
-/// `UString(const UString&)`: the source's length and capacity, its text up to the terminator.
-///
-/// # Safety
-/// As [`ee_ustring_init`]; `source` is a live record.
-pub unsafe fn ee_ustring_init_copy(s: *mut EeUString, source: *const EeUString) {
-    let cap = (*source).capacity;
-    let fresh = allocate(cap);
-    // strcpy, kept inside the buffer
-    let n = (strlen((*source).string) + 1).min(cap.max(1));
-    ptr::copy((*source).string, fresh, n as usize);
-    s.write(EeUString { string: fresh, length: (*source).length, capacity: cap });
-}
+// ------------------------------------------------------------------------------------------- the C interface
 
 /// `UString(const char*)`: sized to fit.
 ///
 /// # Safety
-/// As [`ee_ustring_init`]; `source` is a C string.
+/// `s` points at a record to initialise (its old contents are ignored); `source` is a C string.
 pub unsafe fn ee_ustring_init_text(s: *mut EeUString, source: *const c_char) {
     s.write(EeUString::from_bytes(text(source)));
 }
-
-/// `~UString()`.
-///
-/// # Safety
-/// `s` is a live record; it is dead afterwards.
-pub unsafe fn ee_ustring_free(s: *mut EeUString) {
-    (*s).free_buffer();
-}
-
-/// `UString::SetDefaultAllocationLength`.
-pub fn ee_ustring_set_default_allocation(length: u32) {
-    DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
-}
-
-// ------------------------------------------------------------------------------------------- assignment
 
 /// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's whole
 /// buffer (bytes past its terminator too) and measures.
@@ -418,20 +484,15 @@ pub fn ee_ustring_set_default_allocation(length: u32) {
 /// # Safety
 /// Both are live records (the same one allowed).
 pub unsafe fn ee_ustring_assign(s: *mut EeUString, source: *const EeUString) {
-    let mut size = (*source).capacity;
-    if size > (*s).capacity {
-        release((*s).string, (*s).capacity);
-        (*s).string = allocate((*source).capacity);
-        (*s).capacity = (*source).capacity;
-        size = (*source).capacity;
+    if ptr::eq(s, source) {
+        let size = (*s).capacity;
+        if size > 0 {
+            (*s).buf_mut()[(size - 1) as usize] = 0;
+            (*s).measure();
+        }
+        return;
     }
-    if !(*source).string.is_null() {
-        ptr::copy((*source).string, (*s).string, size as usize);
-    }
-    if size > 0 {
-        *(*s).string.add((size - 1) as usize) = 0;
-        (*s).measure();
-    }
+    (*s).assign_from(&*source);
 }
 
 /// `operator=(const char*)`: copies into the buffer when the text is shorter than the capacity less one, else
@@ -440,71 +501,8 @@ pub unsafe fn ee_ustring_assign(s: *mut EeUString, source: *const EeUString) {
 /// # Safety
 /// `s` is a live record, `source` a C string (inside the string's own buffer only if it fits).
 pub unsafe fn ee_ustring_assign_text(s: *mut EeUString, source: *const c_char) {
-    let n = strlen(source);
-    let mut old = None;
-    // (a capacity of 0 has a 1-byte buffer: the original's `capacity - 1` wrapped and it wrote past it)
-    if !(n < (*s).capacity.wrapping_sub(1) && (*s).capacity != 0) {
-        // the old buffer is freed after the copy: the source may lie in it
-        old = Some(((*s).string, (*s).capacity));
-        (*s).string = allocate(n + 1);
-        (*s).capacity = n + 1;
-    }
-    ptr::copy(source, (*s).string, (n + 1) as usize);
-    *(*s).string.add(n as usize) = 0;
-    (*s).measure();
-    if let Some(old) = old {
-        release(old.0, old.1);
-    }
-}
-
-// ------------------------------------------------------------------------------------------- reads
-
-/// `operator[]`: the byte at `index`, 0 outside the length.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_ustring_at(s: *const EeUString, index: c_int) -> c_char {
-    (*s).at(index) as c_char
-}
-
-/// `SizeOf`: the capacity plus the three members.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_ustring_size_of(s: *const EeUString) -> u32 {
-    (*s).size_of_record()
-}
-
-/// `strcmp(a, b)`'s sign: the comparison operators and `Equals`.
-///
-/// # Safety
-/// Both are C strings.
-pub unsafe fn ee_ustring_compare(a: *const c_char, b: *const c_char) -> c_int {
-    compare(text(a), text(b))
-}
-
-/// `ToLower` / `ToUpper` (the platform's in-place case change of UTF-8; the length is not re-measured).
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_ustring_change_case(s: *mut EeUString, upper: bool) {
-    (*s).change_case(upper);
-}
-
-// ------------------------------------------------------------------------------------------- edits
-
-/// `operator+=(const UString&)`.
-///
-/// # Safety
-/// Both are live records (the same one allowed).
-pub unsafe fn ee_ustring_append(s: *mut EeUString, source: *const EeUString) {
-    let space = if (*s).capacity == 0 { 0 } else { (*s).capacity.wrapping_sub((*s).length).wrapping_sub(1) };
-    if space != 0 {
-        let n = (*source).length.min(space);
-        ptr::copy((*source).string, (*s).string.add((*s).length as usize), n as usize);
-        *(*s).string.add(((*s).length + n) as usize) = 0;
-        (*s).measure();
-    }
+    let src = text(source).to_vec();
+    (*s).assign_bytes(&src);
 }
 
 /// `operator+=(const char*)`.
@@ -512,58 +510,11 @@ pub unsafe fn ee_ustring_append(s: *mut EeUString, source: *const EeUString) {
 /// # Safety
 /// `s` is a live record, `source` a C string.
 pub unsafe fn ee_ustring_append_text(s: *mut EeUString, source: *const c_char) {
-    let space = if (*s).capacity == 0 { 0 } else { (*s).capacity.wrapping_sub((*s).length).wrapping_sub(1) };
-    if space != 0 {
-        let n = strlen(source).min(space);
-        ptr::copy(source, (*s).string.add((*s).length as usize), n as usize);
-        *(*s).string.add(((*s).length + n) as usize) = 0;
-        (*s).measure();
-    }
+    let src = text(source).to_vec();
+    (*s).append_bytes(&src);
 }
 
-/// `Copy`'s resize: an empty buffer of `count + 1` bytes when `resize` and the capacity is not `count`.
-fn resize_for_copy(s: &mut EeUString, count: u32, resize: bool) -> Option<(*mut c_char, u32)> {
-    if resize && s.capacity != count {
-        let old = (s.string, s.capacity);
-        s.capacity = count.wrapping_add(1);
-        s.string = allocate(s.capacity);
-        s.length = 0;
-        return Some(old);
-    }
-    None
-}
-
-/// `Copy(const UString&, start, count, destination, resize)`: `count` bytes from `start` of the source's buffer
-/// (clamped to its capacity) to `destination`, clamped to the space before the last byte.
-///
-/// # Safety
-/// Both are live records (the same one allowed: it is read through its pointer, after a resize too, as the
-/// original read it).
-pub unsafe fn ee_ustring_copy(
-    s: *mut EeUString,
-    source: *const EeUString,
-    start: u32,
-    mut count: u32,
-    destination: u32,
-    resize: bool,
-) {
-    if start < (*source).capacity {
-        if let Some(old) = resize_for_copy(&mut *s, count, resize) {
-            release(old.0, old.1);
-        }
-        if start.wrapping_add(count) >= (*source).capacity {
-            count = (*source).capacity - start;
-        }
-        if destination < (*s).capacity {
-            let n = ((*s).capacity - destination - 1).min(count);
-            ptr::copy((*source).string.add(start as usize), (*s).string.add(destination as usize), n as usize);
-            *(*s).string.add((destination + n) as usize) = 0;
-            (*s).measure();
-        }
-    }
-}
-
-/// `Copy(const char*, start, count, destination, resize)`: as [`ee_ustring_copy`] from a C string (clamped to its
+/// `Copy(const char*, start, count, destination, resize)`: copies from a C string (clamped to its
 /// length); a copy that reaches the last byte grows the buffer by what it needs (the port's fix of the original's
 /// terminator written past the buffer).
 ///
@@ -573,76 +524,20 @@ pub unsafe fn ee_ustring_copy_text(
     s: *mut EeUString,
     source: *const c_char,
     start: u32,
-    mut count: u32,
+    count: u32,
     destination: u32,
     resize: bool,
 ) {
-    let length = strlen(source);
-    if start < length {
-        // a replaced buffer is freed at the end: the source may lie in it
-        let resized = resize_for_copy(&mut *s, count, resize);
-        let mut grown = None;
-        if start.wrapping_add(count) > length {
-            count = length - start;
-        }
-        if destination < (*s).capacity {
-            let n = ((*s).capacity - destination).min(count);
-            if destination + n >= (*s).capacity {
-                let fresh = allocate(destination + n + 1);
-                ptr::copy((*s).string, fresh, (*s).capacity as usize);
-                grown = Some(((*s).string, (*s).capacity));
-                (*s).string = fresh;
-                (*s).capacity = destination + n + 1;
-            }
-            ptr::copy(source.add(start as usize), (*s).string.add(destination as usize), n as usize);
-            *(*s).string.add((destination + n) as usize) = 0;
-            (*s).measure();
-        }
-        for old in [resized, grown].into_iter().flatten() {
-            release(old.0, old.1);
-        }
-    }
-}
-
-// ------------------------------------------------------------------------------------------- new strings
-
-/// `GetSubstring(start, length)`: `out` (uninitialised) becomes `length` bytes from `start`.
-///
-/// # Safety
-/// `out` is a record to initialise, `s` a live record.
-pub unsafe fn ee_ustring_substring(out: *mut EeUString, s: *const EeUString, start: u32, length: u32) {
-    ee_ustring_init_capacity(out, length.wrapping_add(1));
-    ee_ustring_copy(out, s, start, length, 0, false);
+    let src = text(source).to_vec();
+    (*s).copy_bytes(&src, CopySpan { start, count, destination }, resize);
 }
 
 /// `GetIndexedSubstring(first, last)`: `out` (uninitialised) becomes the bytes from `first` through `last`.
 ///
 /// # Safety
-/// As [`ee_ustring_substring`].
+/// `out` is a record to initialise, `s` a live record.
 pub unsafe fn ee_ustring_indexed_substring(out: *mut EeUString, s: *const EeUString, first: u32, last: u32) {
-    let length = last.wrapping_sub(first);
-    ee_ustring_init_capacity(out, length.wrapping_add(2));
-    ee_ustring_copy(out, s, first, length.wrapping_add(1), 0, false);
-}
-
-/// `operator+(const UString&, const UString&)`: `out` (uninitialised) becomes `left` then `right`.
-///
-/// # Safety
-/// `out` is a record to initialise, `left` and `right` live records.
-pub unsafe fn ee_ustring_concat(out: *mut EeUString, left: *const EeUString, right: *const EeUString) {
-    ee_ustring_init_capacity(out, (*left).length + (*right).length + 1);
-    ee_ustring_assign(out, left);
-    ee_ustring_append(out, right);
-}
-
-/// `operator+(const UString&, const char*)`.
-///
-/// # Safety
-/// As [`ee_ustring_concat`]; `right` is a C string.
-pub unsafe fn ee_ustring_concat_text(out: *mut EeUString, left: *const EeUString, right: *const c_char) {
-    ee_ustring_init_capacity(out, (*left).length + strlen(right) + 1);
-    ee_ustring_assign(out, left);
-    ee_ustring_append_text(out, right);
+    out.write((*s).indexed_substring(first, last));
 }
 
 // ------------------------------------------------------------------------------------------- Load
@@ -653,7 +548,7 @@ pub fn ee_ustring_set_legacy_text_load(legacy: bool) {
 }
 
 /// `UIsLegacyTextLoad`.
-pub fn ee_ustring_is_legacy_text_load() -> bool {
+pub(crate) fn is_legacy_text_load() -> bool {
     LEGACY_TEXT_LOAD.load(Ordering::Relaxed)
 }
 
@@ -675,7 +570,7 @@ mod tests {
         s.assign_bytes(b"hi");
         assert_eq!(s.buf(), b"hi\0lo\0");
         let mut t = EeUString::from_bytes(b"");
-        unsafe { ee_ustring_copy(&mut t, &s, 3, 2, 0, true) };
+        t.copy_from(&s, CopySpan { start: 3, count: 2, destination: 0 }, true);
         assert_eq!((t.length, t.capacity, t.buf()), (2, 3, &b"lo\0"[..]));
         s.free_buffer();
         t.free_buffer();

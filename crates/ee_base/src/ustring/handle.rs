@@ -10,8 +10,8 @@ use std::borrow::Cow;
 use std::ffi::{c_char, CStr};
 use std::ptr;
 
-use crate::ustring::record::{ee_ustring_free, ee_ustring_init_copy, text, EeUString};
-use crate::ustring::wide::{ee_uwstring_free, EeUWideString};
+use crate::ustring::record::{text, EeUString};
+use crate::ustring::wide::EeUWideString;
 
 fn blank() -> EeUString {
     EeUString { string: ptr::null_mut(), length: 0, capacity: 0 }
@@ -51,11 +51,11 @@ impl EeUStringObj {
     /// A handle to a fresh record no `ee_ustring_init*` has initialised yet (the target of one, or of a
     /// substring / concatenation); freed by [`EeUStringObj::free`].
     pub fn blank() -> Self {
-        EeUStringObj { rec: ee_ustring_blank() }
+        EeUStringObj { rec: Box::into_raw(Box::new(blank())) }
     }
     /// `UString(capacity)` (a local of the original's members; freed by [`EeUStringObj::free`]).
     pub fn with_capacity(capacity: u32) -> Self {
-        EeUStringObj { rec: ee_ustring_new_capacity(capacity) }
+        EeUStringObj { rec: Box::into_raw(Box::new(EeUString::with_capacity(capacity))) }
     }
     /// The record (an `ee_ustring_*` call's argument).
     pub fn us(&mut self) -> *mut EeUString {
@@ -175,19 +175,9 @@ pub fn ee_ustring_startup_path(directory: bool) -> *mut EeUStringObj {
         as *mut EeUStringObj
 }
 
-/// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
-pub fn ee_ustring_blank() -> *mut EeUString {
-    Box::into_raw(Box::new(blank()))
-}
-
 /// `UString()`.
 pub fn ee_ustring_new() -> *mut EeUString {
     Box::into_raw(Box::new(EeUString::new()))
-}
-
-/// `UString(unsigned long)`.
-pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
-    Box::into_raw(Box::new(EeUString::with_capacity(capacity)))
 }
 
 /// `UString(const UString&)`.
@@ -195,9 +185,7 @@ pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
 /// # Safety
 /// `source` is a live record.
 pub unsafe fn ee_ustring_new_copy(source: *const EeUString) -> *mut EeUString {
-    let s = ee_ustring_blank();
-    ee_ustring_init_copy(s, source);
-    s
+    Box::into_raw(Box::new((*source).clone_record()))
 }
 
 /// `UString(const char*)`.
@@ -216,7 +204,7 @@ pub unsafe fn ee_ustring_delete(s: *mut EeUString) {
     if s.is_null() {
         return;
     }
-    ee_ustring_free(s);
+    (*s).free_buffer();
     drop(Box::from_raw(s));
 }
 
@@ -253,11 +241,11 @@ mod tests {
         let mut s = EeUStringObj::from_str_bytes("abc");
         assert_eq!(s.bytes(), b"abc");
         assert_eq!((s.length(), s.capacity()), (3, 4));
-        let mut c = EeUStringObj { rec: unsafe { ee_ustring_new_copy(s.rec) } };
-        unsafe { s.free() };
-        assert!(s.bytes().is_empty());
-        assert_eq!(c.bytes(), b"abc");
+        let mut c = s.clone_handle();
         unsafe {
+            s.free();
+            assert!(s.bytes().is_empty());
+            assert_eq!(c.bytes(), b"abc");
             c.free();
             ee_ustring_delete(ptr::null_mut());
         }
@@ -289,7 +277,7 @@ impl EeUWideStringObj {
     }
     /// `UWideString(characters)` (room for `characters` characters; freed by [`EeUWideStringObj::free`]).
     pub fn with_characters(characters: u32) -> Self {
-        EeUWideStringObj { rec: ee_uwstring_new_characters(characters) }
+        EeUWideStringObj { rec: Box::into_raw(Box::new(EeUWideString::with_characters(characters))) }
     }
     /// `UWideString(text)` (a Rust-made string; freed by [`EeUWideStringObj::free`] or handed to C++, whose
     /// destructor frees it).
@@ -422,11 +410,6 @@ pub fn ee_uwstring_new() -> *mut EeUWideString {
     Box::into_raw(Box::new(EeUWideString::new()))
 }
 
-/// `UWideString(unsigned long)`: room for that many characters.
-pub fn ee_uwstring_new_characters(characters: u32) -> *mut EeUWideString {
-    Box::into_raw(Box::new(EeUWideString::with_characters(characters)))
-}
-
 /// `UWideString(const UWideString&)`.
 ///
 /// # Safety
@@ -451,7 +434,7 @@ pub unsafe fn ee_uwstring_delete(s: *mut EeUWideString) {
     if s.is_null() {
         return;
     }
-    ee_uwstring_free(s);
+    (*s).free_buffer();
     drop(Box::from_raw(s));
 }
 
@@ -501,10 +484,10 @@ mod wide_tests {
         assert_eq!(s.bytes(), "a\u{e9}".as_bytes());
         assert_eq!((s.length(), s.byte_length()), (2, 3));
         let mut c = s.clone_handle();
-        unsafe { s.free() };
-        assert!(s.bytes().is_empty());
-        assert_eq!(c.bytes(), "a\u{e9}".as_bytes());
         unsafe {
+            s.free();
+            assert!(s.bytes().is_empty());
+            assert_eq!(c.bytes(), "a\u{e9}".as_bytes());
             c.free();
             ee_uwstring_delete(ptr::null_mut());
         }

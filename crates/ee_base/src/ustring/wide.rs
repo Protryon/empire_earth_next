@@ -457,7 +457,9 @@ impl EeUWideString {
     /// `Load`'s end after the bytes were read: terminated at `size`, converted from Windows-1252 when needed, measured.
     pub fn load_end(&mut self, size: u32) {
         self.buf_mut()[size as usize] = 0;
-        convert_loaded(&mut self.string, &mut self.capacity);
+        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes()) {
+            self.replace_buf(fresh, new_cap);
+        }
         self.measure();
     }
 
@@ -475,37 +477,13 @@ impl EeUWideString {
     }
 }
 
-// ------------------------------------------------------------------------------------------- the constructors
-
-/// `UWideString()`: empty, the default capacity.
-///
-/// # Safety
-/// `s` points at a record to initialise.
-pub unsafe fn ee_uwstring_init(s: *mut EeUWideString) {
-    s.write(EeUWideString::new());
-}
-
-/// `UWideString(const char*)`: room for two bytes a character and the terminator, or the bytes and the terminator
-/// when they need more (port, decision D6).
-///
-/// # Safety
-/// As [`ee_uwstring_init`]; `source` is a C string.
-pub unsafe fn ee_uwstring_init_text(s: *mut EeUWideString, source: *const c_char) {
-    s.write(EeUWideString::from_bytes(text(source)));
-}
-
-/// `~UWideString()`.
-///
-/// # Safety
-/// `s` is a live record; it is dead afterwards.
-pub unsafe fn ee_uwstring_free(s: *mut EeUWideString) {
-    (*s).free_buffer();
-}
-
 /// `UWideString::SetDefaultAllocationLength`.
-pub fn ee_uwstring_set_default_allocation(length: u32) {
+#[cfg(test)]
+pub(crate) fn set_wide_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
+
+// ------------------------------------------------------------------------------------------- the C interface
 
 /// `Clear`: empty, the buffer kept.
 ///
@@ -606,25 +584,6 @@ pub unsafe fn ee_uwstring_import(s: *mut EeUWideString, data: *const u8) -> u32 
     let size = u32::from_le_bytes(size_bytes) as usize;
     let slice = std::slice::from_raw_parts(data, 4 + size);
     (*s).import_bytes(slice)
-}
-
-/// `GetChecksum`'s value: the bytes (signed) weighted by position plus 2 over the character length, times it.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_uwstring_checksum(s: *const EeUWideString) -> u32 {
-    (*s).checksum()
-}
-
-// ------------------------------------------------------------------------------------------- new strings
-
-/// `GetIndexedSubstring(first, last)`: `out` (uninitialised) becomes characters `first` through `last`; its
-/// lengths stay the whole tail's from `first` (the original did not measure the cut).
-///
-/// # Safety
-/// `out` is a record to initialise, `s` a live record.
-pub unsafe fn ee_uwstring_indexed_substring(out: *mut EeUWideString, s: *const EeUWideString, first: u32, last: u32) {
-    out.write((*s).indexed_substring(first, last));
 }
 
 /// `operator+`: `out` (uninitialised) is made with room for `characters` characters (the left's length plus the
