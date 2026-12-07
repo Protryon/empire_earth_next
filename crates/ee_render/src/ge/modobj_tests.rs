@@ -903,7 +903,7 @@ fn the_arrays_calls_go_to_their_rust_arrays() {
     // SAFETY: the arrays live until the end; the C++ objects are their layout (data, Rust array)
     unsafe {
         let v = ee_ge_va_new(0, 3);
-        let va = cppobj::CppArray { data: ee_ge_va_vertices(v), rust: v as *mut c_void };
+        let va = cppobj::CppArray { data: ee_ge_va_vertices(&mut *v), rust: v as *mut c_void };
         let obj = &va as *const cppobj::CppArray as usize;
         let point = Ge3DPoint::new(1.0, 2.0, 3.0);
         assert_eq!(
@@ -917,10 +917,10 @@ fn the_arrays_calls_go_to_their_rust_arrays() {
         assert_eq!(EeGeModel::array_op(EeGeModOp::VertexSizeOf, obj, 0, 0, 0), Some(3 * 0x20 + 8));
         assert_eq!(EeGeModel::array_op(EeGeModOp::MaterialNew, obj, 0, 0, 0), None);
         let p = ee_ge_pa_new(2);
-        let pa = cppobj::CppArray { data: ee_ge_pa_indices(p) as *mut c_void, rust: p as *mut c_void };
+        let pa = cppobj::CppArray { data: ee_ge_pa_indices(&mut *p) as *mut c_void, rust: p as *mut c_void };
         let obj = &pa as *const cppobj::CppArray as usize;
         EeGeModel::array_op(EeGeModOp::PolygonSetIndex, obj, 1, 7, 2);
-        assert_eq!(ee_ge_pa_index(p, 1, 1), 7);
+        assert_eq!(ee_ge_pa_index(&*p, 1, 1), 7);
         let mut indices = [0u32; 6];
         EeGeModel::array_op(EeGeModOp::PolygonGather, obj, 2, indices.as_mut_ptr() as isize, 0);
         assert_eq!(indices, [0, 0, 0, 0, 7, 0]);

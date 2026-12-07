@@ -26,7 +26,7 @@ const RU_LINES: i64 = 0x40;
 pub static RU_UNIT_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The rasterizer as the Rust draws call it (`gEERustRaster`, EERenderObject.cpp).
-pub fn raster() -> *const EeGfxRaster {
+pub fn raster() -> &'static EeGfxRaster {
     super::ro_raster::ee_gamecpp_ro_raster()
 }
 
@@ -135,28 +135,19 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
         camera_yaw: super::render_object::camera_yaw(),
         window_width: h(O::RuWindowWidth, 0, &[]) as u32,
         window_height: h(O::RuWindowHeight, 0, &[]) as u32,
-        units: std::ptr::null(),
-        unit_count: 0,
-        objects: std::ptr::null(),
-        object_count: 0,
-        units0: std::ptr::null(),
-        units0_count: 0,
-        units1: std::ptr::null(),
-        units1_count: 0,
-        selected_units: std::ptr::null(),
-        selected_unit_count: 0,
-        objects0: std::ptr::null(),
-        objects0_count: 0,
-        objects1: std::ptr::null(),
-        objects1_count: 0,
-        selected_objects: std::ptr::null(),
-        selected_object_count: 0,
+        units: &[],
+        objects: &[],
+        units0: &[],
+        units1: &[],
+        selected_units: &[],
+        objects0: &[],
+        objects1: &[],
+        selected_objects: &[],
         selected_unit: 0,
         selected_object: 0,
-        ghosts: std::ptr::null(),
-        ghost_count: 0,
+        ghosts: &[],
         debug_unit: 0,
-        debug_text: std::ptr::null(),
+        debug_text: &[],
         draw_effects: ru_units_effects,
     };
     // SAFETY: the raster table, the view and the scene live through the call
@@ -180,7 +171,7 @@ pub fn ee_gamecpp_ru_load_media() {
     crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[1]), 1823], &[]);
     crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[0]), 1824], &[]);
     // SAFETY: the raster table
-    unsafe { ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail)) };
+    ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail));
     h(O::RuLinesNew, 0, &[RU_LINES]);
     for i in 0..RU_LINES {
         h(O::RuLineInitColor, 0, &[i]);
@@ -195,7 +186,7 @@ pub fn ee_gamecpp_ru_release_media() {
     h(O::RuBarDelete, 0, &[0]);
     h(O::RuLinesDelete, 0, &[]);
     // SAFETY: the raster table
-    unsafe { ee_gfx_ro_units_release(raster()) };
+    ee_gfx_ro_units_release(raster());
 }
 
 #[cfg(test)]

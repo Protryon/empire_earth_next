@@ -261,26 +261,30 @@ mod imp {
     /// and polygon arrays (was EEEffectHost.cpp's EEStoreMesh): only the values each record says its builder set.
     fn store_mesh(m: P, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
         let (va, pa) = model_arrays(m);
-        // SAFETY: the model's live arrays; each value's floats
-        unsafe {
-            for (i, v) in vertices.iter().enumerate() {
-                let i = i as u32;
-                let set = |bit: u32, field: EeGeVaField, value: *const f32| {
-                    if v.set & bit != 0 {
-                        ee_ge_va_set(va, field, i, value);
-                    }
-                };
-                set(EE_GFX_MESH_POINT, EeGeVaField::Point, std::ptr::addr_of!(v.point).cast());
-                set(EE_GFX_MESH_NORMAL, EeGeVaField::Normal, std::ptr::addr_of!(v.normal).cast());
-                set(EE_GFX_MESH_COORD, EeGeVaField::Uv, std::ptr::addr_of!(v.coord).cast());
-                set(EE_GFX_MESH_COLOR, EeGeVaField::Color, std::ptr::addr_of!(v.color).cast());
-                set(EE_GFX_MESH_OPACITY, EeGeVaField::Opacity, &v.opacity);
+        // SAFETY: the model's live arrays
+        let (va, pa) = unsafe { (&mut *va, &mut *pa) };
+        for (i, v) in vertices.iter().enumerate() {
+            let i = i as u32;
+            if v.set & EE_GFX_MESH_POINT != 0 {
+                ee_ge_va_set(va, EeGeVaField::Point, i, &[v.point.x, v.point.y, v.point.z]);
             }
-            for (i, t) in triangles.iter().enumerate() {
-                if t.set != 0 {
-                    for (corner, &index) in t.v.iter().enumerate() {
-                        ee_ge_pa_set_index(pa, i as u32, corner as u32, index as u32);
-                    }
+            if v.set & EE_GFX_MESH_NORMAL != 0 {
+                ee_ge_va_set(va, EeGeVaField::Normal, i, &[v.normal.x, v.normal.y, v.normal.z]);
+            }
+            if v.set & EE_GFX_MESH_COORD != 0 {
+                ee_ge_va_set(va, EeGeVaField::Uv, i, &[v.coord.u, v.coord.v]);
+            }
+            if v.set & EE_GFX_MESH_COLOR != 0 {
+                ee_ge_va_set(va, EeGeVaField::Color, i, &[v.color.red, v.color.green, v.color.blue]);
+            }
+            if v.set & EE_GFX_MESH_OPACITY != 0 {
+                ee_ge_va_set(va, EeGeVaField::Opacity, i, &[v.opacity]);
+            }
+        }
+        for (i, t) in triangles.iter().enumerate() {
+            if t.set != 0 {
+                for (corner, &index) in t.v.iter().enumerate() {
+                    ee_ge_pa_set_index(pa, i as u32, corner as u32, index);
                 }
             }
         }
@@ -797,15 +801,15 @@ mod imp {
                     0
                 }
                 O::RoLightColor => {
-                    ee_ge_light_set_color(light(), f.as_ptr() as *const [f32; 3]);
+                    ee_ge_light_set_color(&mut *light(), [f[0], f[1], f[2]]);
                     0
                 }
                 O::RoLightIntensity => {
-                    ee_ge_light_set_intensity(light(), f[0]);
+                    ee_ge_light_set_intensity(&mut *light(), f[0]);
                     0
                 }
                 O::RoLightDirection => {
-                    ee_ge_light_set_direction(light(), f.as_ptr() as *const [f32; 3]);
+                    ee_ge_light_set_direction(&mut *light(), [f[0], f[1], f[2]]);
                     0
                 }
                 O::RoRastAddLight => {
@@ -1073,7 +1077,7 @@ mod imp {
                     0
                 }
                 O::FxPolygonSetIndices => {
-                    ee_ge_pa_set_indices(array(p), a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32);
+                    ee_ge_pa_set_indices(&mut *array(p), a[0] as u32, a[1] as u32, a[2] as u32, a[3] as u32);
                     0
                 }
                 // ---- the picker's entries (GEPhysicalModel's members; the model referenced, ee_ge_pm_set_model)

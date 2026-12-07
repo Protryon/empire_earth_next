@@ -529,7 +529,7 @@ pub unsafe fn ee_dx7r_transform_to_camera(
     water_only: bool,
     orthographic: bool,
 ) {
-    let (view, terrain, water) = (mesh_view(mesh), material_views(mesh, false), material_views(mesh, true));
+    let (view, mut terrain, mut water) = (mesh_view(mesh), material_views(mesh, false), material_views(mesh, true));
     let mut ripple = [0.0f32; 3];
     ee_ge_rast_ripple((&*rast).base(), &mut ripple, false);
     let ripple = WaterRipple { time_rate: ripple[0], water_height: ripple[1], terrain_height: ripple[2] };
@@ -540,8 +540,8 @@ pub unsafe fn ee_dx7r_transform_to_camera(
         draw_terrain::transform_to_camera(
             &mut host,
             &view,
-            &terrain,
-            &water,
+            &mut terrain,
+            &mut water,
             &info,
             scale,
             water_only,
@@ -604,7 +604,7 @@ unsafe fn mesh_view<'a>(mesh: *mut EeGeTerrainMesh) -> TerrainMeshView<'a> {
 ///
 /// # Safety
 /// `mesh` is a live mesh.
-unsafe fn material_views(mesh: *mut EeGeTerrainMesh, water: bool) -> Vec<MaterialView> {
+unsafe fn material_views<'a>(mesh: *mut EeGeTerrainMesh, water: bool) -> Vec<MaterialView<'a>> {
     let what = if water { EeGeTmVal::WaterMaterialCount } else { EeGeTmVal::TerrainMaterialCount };
     let count = ee_ge_tm_get(mesh, what);
     (0..count)
@@ -621,12 +621,21 @@ unsafe fn material_views(mesh: *mut EeGeTerrainMesh, water: bool) -> Vec<Materia
             ee_ge_tm_material(mesh, water, i, &mut m);
             MaterialView {
                 texture: m.texture,
-                polygons: m.polygons.cast::<*mut TerrainPolygon>().cast_const(),
-                polygon_count: m.polygon_count as u32,
-                indices: m.indices.cast::<*mut TerrainPolygon>(),
-                indices_length: m.indices_length as u32,
-                strips: m.strips.cast::<*mut TerrainPolygon>(),
-                strips_length: m.strips_length as u32,
+                polygons: if m.polygon_count == 0 {
+                    &[]
+                } else {
+                    core::slice::from_raw_parts(m.polygons.cast::<*mut TerrainPolygon>().cast_const(), m.polygon_count)
+                },
+                indices: if m.indices_length == 0 {
+                    &mut []
+                } else {
+                    core::slice::from_raw_parts_mut(m.indices.cast::<*mut TerrainPolygon>(), m.indices_length)
+                },
+                strips: if m.strips_length == 0 {
+                    &mut []
+                } else {
+                    core::slice::from_raw_parts_mut(m.strips.cast::<*mut TerrainPolygon>(), m.strips_length)
+                },
             }
         })
         .collect()

@@ -211,40 +211,40 @@ pub fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
 
 // ---- the terrain under a volcano and a farm field (their contexts: the world's map and its mesh)
 
-unsafe fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
+fn volcano_z(_: *mut c_void, x: u32, y: u32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
 }
 
-unsafe fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
+fn volcano_color(_: *mut c_void, x: u32, y: u32) -> EeGfxColor {
     let mut c = EeGfxColor::default();
     h(O::FxTerrainColor, 0, &[x as i64, y as i64, ptr(&mut c)]);
     c
 }
 
-unsafe fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
+fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
     crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
 }
 
 /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the mesh's colour at the tile's corner (0 bottom-left, 1
 /// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
-unsafe fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
+fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
     let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
     let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
     // SAFETY: the world's map's mesh (three floats at the colour)
     unsafe { *(ee_render::ge::tmobj::ee_ge_tm_vertex_color(super::rast::world_mesh(), vx, vy) as *const EeGfxColor) }
 }
 
-unsafe fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
+fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32
 }
 
-unsafe fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
+fn farm_normal(_: *mut c_void, x: u32, y: u32) -> GeVector {
     let mut n = GeVector::default();
     h(O::FxVertexNormal, 0, &[x as i64, y as i64, ptr(&mut n)]);
     n
 }
 
-unsafe fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
+fn farm_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
     crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
 }
 
@@ -345,11 +345,27 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     h(O::FxSurfaceLock, surface, &[]);
     let pixels = hp(O::FxSurfaceMemory, surface, &[]) as *const u32;
     let row = (h(O::FxSurfaceBytesPerRow, surface, &[]) as i32 / 4) as usize;
-    let colors_ptr = if colors.is_empty() { std::ptr::null_mut() } else { colors.as_mut_ptr() };
-    let heights = if count == 0 { std::ptr::null_mut() } else { heights };
-    let points = if count == 0 { std::ptr::null_mut() } else { points };
+    let img_side = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     // SAFETY: the locked image (19 rows) and the arrays of their counts
-    unsafe { ee_gfx_volcano_image(height_scale, sizes.side, pixels, row, colors_ptr, heights, colors.len()) };
+    let (image_slice, heights_slice, points_slice) = unsafe {
+        let image = if pixels.is_null() || row < img_side {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(pixels, row * (img_side - 1) + img_side)
+        };
+        let hs = if count == 0 || heights.is_null() {
+            &mut [][..]
+        } else {
+            std::slice::from_raw_parts_mut(heights, count as usize)
+        };
+        let ps = if count == 0 || points.is_null() {
+            &mut [][..]
+        } else {
+            std::slice::from_raw_parts_mut(points, count as usize)
+        };
+        (image, hs, ps)
+    };
+    ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     h(O::FxSurfaceUnlock, surface, &[]);
     h(O::FxSurfaceDereference, surface, &[]);
     let model = hp(O::FxCreateVolcanoModel, 0, &[sizes.polygons as i64, sizes.vertices as i64]);
@@ -368,24 +384,10 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     };
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
-    let mesh_ptr = |v: &mut Vec<EeGfxMeshVertex>| if v.is_empty() { std::ptr::null_mut() } else { v.as_mut_ptr() };
-    let tri_ptr = |t: &mut Vec<EeGfxMeshTriangle>| if t.is_empty() { std::ptr::null_mut() } else { t.as_mut_ptr() };
-    let (vp, tp) = (mesh_ptr(&mut vertices), tri_ptr(&mut triangles));
-    // SAFETY: the area, the colours and the arrays of their counts
-    let built = unsafe {
-        ee_gfx_volcano_build(
-            &area,
-            colors_ptr,
-            terrain,
-            points,
-            heights,
-            colors.len(),
-            vp,
-            vertices.len(),
-            tp,
-            triangles.len(),
-        )
-    };
+    let built =
+        ee_gfx_volcano_build(&area, &colors, terrain, points_slice, heights_slice, &mut vertices, &mut triangles);
+    let vp = if vertices.is_empty() { std::ptr::null_mut() } else { vertices.as_mut_ptr() };
+    let tp = if triangles.is_empty() { std::ptr::null_mut() } else { triangles.as_mut_ptr() };
     h(O::FxStoreMesh, model, &[vp as i64, vertices.len() as i64, tp as i64, triangles.len() as i64]);
     // SAFETY: the effect's record (no C++ call between)
     unsafe { (*record).volcano.area.center.z = built.center_z };
@@ -917,15 +919,13 @@ fn batch_vertices(which: u32) -> *mut EeGeVertexArray {
 /// A batch's quad: its four vertices from `index` on (the raster table's batch_quad; AddEffectQuad).
 pub fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index: u32) {
     // SAFETY: the caller's quad; the batch's live array
-    unsafe {
-        let q = &*quad;
-        for i in 0..4usize {
-            let color = &q.color as *const EeGfxColor as *const f32;
-            let (point, normal) =
-                (&q.points[i] as *const Ge3DPoint as *const f32, &q.normal as *const GeVector as *const f32);
-            let coord = std::ptr::addr_of!(q.coords[i]) as *const f32;
-            ee_ge_va_set_vertex(batch_vertices(which), color, point, normal, coord, q.opacities[i], index + i as u32);
-        }
+    let (q, va) = unsafe { (&*quad, &mut *batch_vertices(which)) };
+    let color = [q.color.red, q.color.green, q.color.blue];
+    let normal = [q.normal.x, q.normal.y, q.normal.z];
+    for i in 0..4usize {
+        let point = [q.points[i].x, q.points[i].y, q.points[i].z];
+        let coord = [q.coords[i].u, q.coords[i].v];
+        ee_ge_va_set_vertex(va, color, point, normal, coord, q.opacities[i], index + i as u32);
     }
 }
 
@@ -933,13 +933,12 @@ pub fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index:
 pub fn ee_gamecpp_fx_batch_create() {
     let polygons = ee_ge_pa_new(0x400);
     BATCH_POLYGONS.store(polygons as usize, Ordering::Relaxed);
+    // SAFETY: the array just made
+    let pa = unsafe { &mut *polygons };
     let mut j: u32 = 0;
-    for i in 0..0x200 as u32 {
-        // SAFETY: the array just made
-        unsafe {
-            ee_ge_pa_set_indices(polygons, j as u32, i * 4, i * 4 + 1, i * 4 + 2);
-            ee_ge_pa_set_indices(polygons, j as u32 + 1, i * 4, i * 4 + 2, i * 4 + 3);
-        }
+    for i in 0..0x200u32 {
+        ee_ge_pa_set_indices(pa, j, i * 4, i * 4 + 1, i * 4 + 2);
+        ee_ge_pa_set_indices(pa, j + 1, i * 4, i * 4 + 2, i * 4 + 3);
         j += 2;
     }
     for v in &BATCH_VERTICES {
@@ -971,14 +970,15 @@ pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
     let vertices = batch_vertices(which);
     // SAFETY: the live arrays and rasterizer, on the graphics thread
     unsafe {
+        let (pa, va) = (&mut *polygons, &mut *vertices);
         ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
             super::rast::rasterizer_objects().1,
             super::rast::screen_index(),
-            ee_ge_pa_indices(polygons),
-            (count / 2) as u32,
-            ee_ge_va_type(vertices),
-            ee_ge_va_vertices(vertices),
-            count as u32,
+            ee_ge_pa_indices(pa),
+            count / 2,
+            ee_ge_va_type(va),
+            ee_ge_va_vertices(va),
+            count,
             texture,
         ) as i32
     }

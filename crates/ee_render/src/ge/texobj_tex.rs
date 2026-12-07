@@ -361,17 +361,16 @@ impl EeGeTexture {
                 // the decoded file's reads (ee_openformats) and the rasterizer's texture handles (no handle is
                 // needed: CreateTextureHandle is kErrorOK, DestroyTextureHandle does nothing)
                 EeGeTexOp::FileInfo => {
-                    unsafe { crate::openformats::ffi::ee_of_texture_info(obj as *const _, a as *mut EeOfTextureInfo) };
+                    unsafe {
+                        *(a as *mut EeOfTextureInfo) = crate::openformats::ffi::ee_of_texture_info(&*(obj as *const _))
+                    };
                     return 0;
                 }
                 EeGeTexOp::FileFrame => {
                     unsafe {
-                        crate::openformats::ffi::ee_of_texture_frame(
-                            obj as *const _,
-                            a as u32,
-                            b as *mut EeOfTextureFrame,
-                        )
-                    };
+                        *(b as *mut EeOfTextureFrame) =
+                            crate::openformats::ffi::ee_of_texture_frame(&*(obj as *const _), a as u32);
+                    }
                     return 0;
                 }
                 EeGeTexOp::RasterCreate | EeGeTexOp::RasterDestroy => return 0,
@@ -502,7 +501,19 @@ impl EeGeTexture {
             }
             target.bytes_per_row = Self::surf(p, EeGeTexOp::SurfBytesPerRow, surface) as u32;
             let memory = Self::surf(p, EeGeTexOp::SurfMemory, surface) as *mut u8;
-            pixel::store_frame(&target, f.width, f.height, f.channels, f.pixels, memory);
+            let src_len = f.width as usize * f.height as usize * f.channels as usize;
+            let dst_len = target.bytes_per_row as usize * target.pixel_height as usize;
+            let pixels = if src_len == 0 || f.pixels.is_null() {
+                &[][..]
+            } else {
+                std::slice::from_raw_parts(f.pixels, src_len)
+            };
+            let dst = if dst_len == 0 || memory.is_null() {
+                &mut [][..]
+            } else {
+                std::slice::from_raw_parts_mut(memory, dst_len)
+            };
+            pixel::store_frame(&target, f.width, f.height, f.channels, pixels, dst);
             Self::surf(p, EeGeTexOp::SurfUnlock, surface) as i32
         }
     }

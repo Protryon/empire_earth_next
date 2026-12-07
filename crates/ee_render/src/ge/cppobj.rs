@@ -135,7 +135,9 @@ pub unsafe fn indices(array: usize) -> *const u16 {
 /// # Safety
 /// `array` is a live vertex array over a Rust array.
 pub unsafe fn vertex_type(array: usize) -> u32 {
-    crate::ge::vertarr::ee_ge_va_type((*(array as *const CppArray)).rust.cast::<crate::ge::vertarr::EeGeVertexArray>())
+    crate::ge::vertarr::ee_ge_va_type(
+        &*(*(array as *const CppArray)).rust.cast::<crate::ge::vertarr::EeGeVertexArray>(),
+    )
 }
 
 /// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
@@ -436,7 +438,7 @@ pub mod made {
         }
         let rust = crate::geval::vertarr::ee_ge_va_new(kind, count);
         // SAFETY: fresh vertex array
-        let data = unsafe { crate::geval::vertarr::ee_ge_va_vertices(rust) };
+        let data = crate::geval::vertarr::ee_ge_va_vertices(unsafe { &mut *rust });
         Box::into_raw(Box::new(CppArray { data, rust: rust.cast() })).cast()
     }
 
@@ -456,7 +458,7 @@ pub mod made {
     pub fn polygon_array_make(count: u32) -> *mut c_void {
         let rust = crate::geval::vertarr::ee_ge_pa_new(count);
         // SAFETY: fresh polygon array
-        let data = unsafe { crate::geval::vertarr::ee_ge_pa_indices(rust) };
+        let data = crate::geval::vertarr::ee_ge_pa_indices(unsafe { &mut *rust });
         Box::into_raw(Box::new(CppArray { data: data.cast(), rust: rust.cast() })).cast()
     }
 

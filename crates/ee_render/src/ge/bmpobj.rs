@@ -95,22 +95,22 @@ pub(crate) unsafe fn vertex_op(op: EeGeBmpOp, obj: usize, a: isize, b: isize) ->
     }
     let (i, value) = (a as u32, b as *mut f32);
     match op {
-        O::VertexGetColor => va::ee_ge_va_get(rust, F::Color, i, value),
-        O::VertexSetColor => va::ee_ge_va_set(rust, F::Color, i, value),
-        O::VertexGetPoint => va::ee_ge_va_get(rust, F::Point, i, value),
-        O::VertexSetPoint => va::ee_ge_va_set(rust, F::Point, i, value),
-        O::VertexSetNormal => va::ee_ge_va_set(rust, F::Normal, i, value),
+        O::VertexGetColor => va::ee_ge_va_get(&*rust, F::Color, i, std::slice::from_raw_parts_mut(value, 3)),
+        O::VertexSetColor => va::ee_ge_va_set(&mut *rust, F::Color, i, std::slice::from_raw_parts(value, 3)),
+        O::VertexGetPoint => va::ee_ge_va_get(&*rust, F::Point, i, std::slice::from_raw_parts_mut(value, 3)),
+        O::VertexSetPoint => va::ee_ge_va_set(&mut *rust, F::Point, i, std::slice::from_raw_parts(value, 3)),
+        O::VertexSetNormal => va::ee_ge_va_set(&mut *rust, F::Normal, i, std::slice::from_raw_parts(value, 3)),
         O::VertexGetOpacity => {
-            let mut opacity = 0.0f32;
-            va::ee_ge_va_get(rust, F::Opacity, i, &mut opacity);
-            return Some(opacity.to_bits() as isize);
+            let mut opacity = [0.0f32];
+            va::ee_ge_va_get(&*rust, F::Opacity, i, &mut opacity);
+            return Some(opacity[0].to_bits() as isize);
         }
-        O::VertexSetOpacity => va::ee_ge_va_set(rust, F::Opacity, i, &f32::from_bits(b as u32)),
-        O::VertexGetUv => va::ee_ge_va_get(rust, F::Uv, i, value),
-        O::VertexSetUv => va::ee_ge_va_set(rust, F::Uv, i, value),
+        O::VertexSetOpacity => va::ee_ge_va_set(&mut *rust, F::Opacity, i, &[f32::from_bits(b as u32)]),
+        O::VertexGetUv => va::ee_ge_va_get(&*rust, F::Uv, i, std::slice::from_raw_parts_mut(value, 2)),
+        O::VertexSetUv => va::ee_ge_va_set(&mut *rust, F::Uv, i, std::slice::from_raw_parts(value, 2)),
         _ => {
             let from = (*(b as *const cppobj::CppArray)).rust.cast::<va::EeGeVertexArray>();
-            va::ee_ge_va_copy_from(rust, from);
+            va::ee_ge_va_copy_from(&mut *rust, &*from);
         }
     }
     Some(0)

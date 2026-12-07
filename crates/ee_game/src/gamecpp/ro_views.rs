@@ -227,17 +227,14 @@ pub fn ee_gamecpp_gs_render_scene() {
     }
     let scene = EeGfxShadowScene {
         context: std::ptr::null_mut(),
-        shadows: if shadows.is_empty() { std::ptr::null() } else { shadows.as_ptr() },
-        shadow_count: shadows.len(),
-        units: if units.is_empty() { std::ptr::null() } else { units.as_ptr() },
-        unit_count: units.len(),
+        shadows: &shadows,
+        units: &units,
         draw_shadows: draw,
         space_map: snapshot().space_map,
         tile_water: gs_tile_water,
         draw_effects: gs_effects,
     };
-    // SAFETY: the raster table, the scene and its arrays live through the call
-    unsafe { ee_gfx_ground_shadows_render(raster(), &scene) };
+    ee_gfx_ground_shadows_render(raster(), &scene);
 }
 
 // ---- EEROTerrain
@@ -264,7 +261,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
         media: te_media(),
     };
     // SAFETY: the raster table and the frame live through the call
-    let out = unsafe { ee_gfx_ro_terrain_frame(raster(), &frame) };
+    let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     // SAFETY: gU4E9220 (a GEColor: red, green, blue)
     unsafe { *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog };
     super::render_object::set_cloud_offset(out.cloud_offset);
@@ -291,7 +288,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
 pub fn ee_gamecpp_te_create_sky_model() {
     let media = te_media();
     // SAFETY: the raster table and the media live through the call
-    let textures = unsafe { ee_gfx_ro_terrain_create(raster(), &media) };
+    let textures = ee_gfx_ro_terrain_create(raster(), &media);
     AREA_EFFECT_TEXTURE.store(textures.area_effect as usize, Ordering::Relaxed);
     CIRCLE_AREA_EFFECT_TEXTURE.store(textures.circle_area_effect as usize, Ordering::Relaxed);
 }
@@ -299,7 +296,7 @@ pub fn ee_gamecpp_te_create_sky_model() {
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 pub fn ee_gamecpp_te_release_sky_models() {
     // SAFETY: the raster table
-    unsafe { ee_gfx_ro_terrain_release(raster()) };
+    ee_gfx_ro_terrain_release(raster());
     AREA_EFFECT_TEXTURE.store(0, Ordering::Relaxed);
     CIRCLE_AREA_EFFECT_TEXTURE.store(0, Ordering::Relaxed);
 }
@@ -389,7 +386,7 @@ pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
         draw_effects: te_effects,
     };
     // SAFETY: the raster table and the scene live through the call
-    unsafe { ee_gfx_ro_terrain_render(raster(), &scene) };
+    ee_gfx_ro_terrain_render(raster(), &scene);
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)

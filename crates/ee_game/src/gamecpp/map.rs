@@ -340,31 +340,25 @@ pub fn ee_gamecpp_map_clear_runs(map: *mut c_void) {
 /// # Safety
 /// `areas` and `continents` hold `count` entries.
 pub fn ee_gamecpp_map_area_outlines(areas: &[[i32; 4]], continents: &[u16]) {
-    fn continent(_: *mut c_void, x: i32, y: i32) -> u16 {
-        ee_sim::astar::world_view::registered().region_id(x, y, 4)
-    }
-    fn run(map: *mut c_void, at: *const i32) {
-        // SAFETY: the run's four longs (start x, y, end x, y)
-        let r = unsafe { std::slice::from_raw_parts(at, 4) };
-        map_mut(map as P).tile_runs.push(EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] });
-    }
     let m = world_map();
-    let map = core::ptr::with_exposed_provenance_mut::<c_void>(m);
     let count = areas.len().min(continents.len());
     map_mut(m).tile_runs.clear();
-    // SAFETY: the map's mesh and the two slices' common length
-    unsafe {
-        let space = ee_ge_tm_get(mesh(m), EeGeTmVal::SpaceTileCount) > 0;
-        ee_render::ge::map_raise::ee_ge_map_area_outlines(
-            map,
-            areas.as_ptr().cast(),
-            continents.as_ptr(),
-            count,
-            space,
-            continent,
-            run,
-        );
+    if count == 0 {
+        return;
     }
+    // SAFETY: the map's live mesh
+    let space = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::SpaceTileCount) > 0 };
+    let rects: Vec<ee_render::ge::map_raise::EeGeAreaRect> = areas[..count]
+        .iter()
+        .map(|a| ee_render::ge::map_raise::EeGeAreaRect { bottom: a[0], left: a[1], right: a[2], top: a[3] })
+        .collect();
+    ee_render::ge::map_raise::area_outlines(
+        &rects,
+        &continents[..count],
+        space,
+        &mut |x, y| ee_sim::astar::world_view::registered().region_id(x, y, 4),
+        &mut |r| map_mut(m).tile_runs.push(EeMapTileRun { mStartX: r[0], mStartY: r[1], mEndX: r[2], mEndY: r[3] }),
+    );
 }
 
 /// The map's dimensions for ee_app map.rs.

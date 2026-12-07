@@ -560,8 +560,8 @@ fn the_vertex_calls_go_to_the_rust_array() {
     // SAFETY: the arrays live until the end; the C++ objects are their layout (data, Rust array)
     unsafe {
         let (v, w) = (ee_ge_va_new(1, 4), ee_ge_va_new(1, 4));
-        let a = cppobj::CppArray { data: ee_ge_va_vertices(v), rust: v as *mut c_void };
-        let b = cppobj::CppArray { data: ee_ge_va_vertices(w), rust: w as *mut c_void };
+        let a = cppobj::CppArray { data: ee_ge_va_vertices(&mut *v), rust: v as *mut c_void };
+        let b = cppobj::CppArray { data: ee_ge_va_vertices(&mut *w), rust: w as *mut c_void };
         let (oa, ob) = (&a as *const cppobj::CppArray as usize, &b as *const cppobj::CppArray as usize);
         let color = [1.0f32, 0.0, 1.0];
         assert_eq!(vertex_op(EeGeBmpOp::VertexSetColor, oa, 2, color.as_ptr() as isize), Some(0));

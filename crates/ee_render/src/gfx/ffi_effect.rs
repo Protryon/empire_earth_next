@@ -91,40 +91,35 @@ pub fn ee_gfx_effect_record_new(kind: i32) -> *mut EeGfxEffectRecord {
 /// # Safety
 /// `r` is null or from `ee_gfx_effect_record_new`, not used again.
 pub unsafe fn ee_gfx_effect_record_free(r: *mut EeGfxEffectRecord) {
-    if !r.is_null() {
-        // SAFETY: the function's contract
-        let record = unsafe { Box::from_raw(r) };
+    if r.is_null() {
+        return;
+    }
+    // SAFETY: `r` came from `ee_gfx_effect_record_new`, and each non-null sub-pointer is an owned `Box`
+    unsafe {
+        let record = Box::from_raw(r);
         if !record.damaged.lists.is_null() {
-            // SAFETY: the lists came from `take_lists`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.damaged.lists) });
+            drop(Box::from_raw(record.damaged.lists));
         }
         if !record.storm.lists.is_null() {
-            // SAFETY: the lists came from `put_storm`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.storm.lists) });
+            drop(Box::from_raw(record.storm.lists));
         }
         if !record.storm.draws.is_null() {
-            // SAFETY: the draws came from `effect_weather`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.storm.draws) });
+            drop(Box::from_raw(record.storm.draws));
         }
         if !record.orbit.orbitals.is_null() {
-            // SAFETY: the orbitals came from `effect_orbit`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.orbit.orbitals) });
+            drop(Box::from_raw(record.orbit.orbitals));
         }
         if !record.vent.parts.is_null() {
-            // SAFETY: the jets came from `effect_vent`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.vent.parts) });
+            drop(Box::from_raw(record.vent.parts));
         }
         if !record.volcano.mesh.is_null() {
-            // SAFETY: the mesh came from `effect_volcano`'s Box and is owned by the record
-            drop(unsafe { Box::from_raw(record.volcano.mesh) });
+            drop(Box::from_raw(record.volcano.mesh));
         }
         if !record.marching.lists.is_null() {
-            // SAFETY: the lists came from `effect_icons`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.marching.lists) });
+            drop(Box::from_raw(record.marching.lists));
         }
         if !record.glow.spots.is_null() {
-            // SAFETY: the spots came from `effect_glow`'s Box and are owned by the record
-            drop(unsafe { Box::from_raw(record.glow.spots) });
+            drop(Box::from_raw(record.glow.spots));
         }
     }
 }
@@ -215,20 +210,13 @@ impl ParticleGround for Ground<'_> {
 }
 
 /// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
-///
-/// # Safety
-/// `r` is a live record; the pointers are valid.
-pub unsafe fn ee_gfx_effect_ambient_new(
-    r: *mut EeGfxEffectRecord,
-    at: *const Ge3DPoint,
-    n: *const EeGfxAmbientNew,
-    ground: *const EeGfxParticleGround,
+pub fn ee_gfx_effect_ambient_new(
+    r: &mut EeGfxEffectRecord,
+    at: Ge3DPoint,
+    n: &EeGfxAmbientNew,
+    ground: &EeGfxParticleGround,
 ) {
-    // SAFETY: the function's contract
-    unsafe {
-        let (p, a) = (*at, *n);
-        on_copy(r, |r| effect_state::ambient_new(r, p, &a, &mut Ground(&*ground)))
-    }
+    effect_state::ambient_new(r, at, n, &mut Ground(ground));
 }
 
 /// The world the damage controller calls into (`context`: the effect).
@@ -250,21 +238,20 @@ impl DamagedHost for Damaged<'_> {
     }
 }
 
-/// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the C++ creates and destroys.
+/// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
 ///
 /// # Safety
-/// `r` is a live record; `tick` and `host` are valid.
+/// `r` is a live record.
 pub unsafe fn ee_gfx_effect_damaged_step(
     r: *mut EeGfxEffectRecord,
-    tick: *const EeGfxDamagedTick,
-    host: *const EeGfxDamagedHost,
+    tick: &EeGfxDamagedTick,
+    host: &EeGfxDamagedHost,
 ) -> i32 {
     // SAFETY: the function's contract
     unsafe {
-        let t = *tick;
         let mut lists = take_lists(r);
         let mut finished = (*r).damaged.finished;
-        let res = effect_state::damaged_step(&mut finished, &mut lists, &t, &mut Damaged(&*host));
+        let res = effect_state::damaged_step(&mut finished, &mut lists, tick, &mut Damaged(host));
         (*r).damaged.finished = finished;
         put_lists(r, lists);
         res
@@ -274,10 +261,10 @@ pub unsafe fn ee_gfx_effect_damaged_step(
 /// `EEEDamagedEffect::Load`'s own reads.
 ///
 /// # Safety
-/// `r` is a live record; `file` is valid.
+/// `r` is a live record.
 pub unsafe fn ee_gfx_effect_load_damaged(
     r: *mut EeGfxEffectRecord,
-    file: *const EeGfxEffectFile,
+    file: &EeGfxEffectFile,
     major: u32,
     minor: u32,
 ) -> i32 {
@@ -285,7 +272,7 @@ pub unsafe fn ee_gfx_effect_load_damaged(
     unsafe {
         let mut lists = take_lists(r);
         let mut finished = (*r).damaged.finished;
-        let res = effect_state::load_damaged(&mut finished, &mut lists, &mut File(&*file), major, minor);
+        let res = effect_state::load_damaged(&mut finished, &mut lists, &mut File(file), major, minor);
         (*r).damaged.finished = finished;
         put_lists(r, lists);
         res
@@ -295,17 +282,13 @@ pub unsafe fn ee_gfx_effect_load_damaged(
 /// `EEEDamagedEffect::Save`'s own writes (`has_linked2`: the graphic effect's linked effect 2 is set).
 ///
 /// # Safety
-/// `r` is a live record; `file` is valid.
-pub unsafe fn ee_gfx_effect_save_damaged(
-    r: *mut EeGfxEffectRecord,
-    file: *const EeGfxEffectFile,
-    has_linked2: bool,
-) -> i32 {
+/// `r` is a live record.
+pub unsafe fn ee_gfx_effect_save_damaged(r: *mut EeGfxEffectRecord, file: &EeGfxEffectFile, has_linked2: bool) -> i32 {
     // SAFETY: the function's contract
     unsafe {
         let lists = take_lists(r);
         let finished = (*r).damaged.finished;
-        let res = effect_state::save_damaged(finished, &lists, &mut File(&*file), has_linked2);
+        let res = effect_state::save_damaged(finished, &lists, &mut File(file), has_linked2);
         put_lists(r, lists);
         res
     }
@@ -422,44 +405,23 @@ pub fn ee_gfx_rain_new(r: &mut EeGfxEffectRecord) {
     effect_storm::rain_new(r);
 }
 
-/// `EEE3DStorm::GetCenter`: whether it has tiles; `out` gets the point on the terrain at the new centre.
-///
-/// # Safety
-/// `r` is a live record; `host` and `out` are valid.
-pub unsafe fn ee_gfx_storm_center(r: *mut EeGfxEffectRecord, host: *const EeGfxStormHost, out: *mut Ge3DPoint) -> bool {
-    // SAFETY: the function's contract
-    unsafe {
-        match on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&*host))) {
-            Some(p) => {
-                *out = p;
-                true
-            }
-            None => false,
-        }
-    }
-}
-
 /// `EEE3DStorm::Move` towards (`to_x`, `to_y`): whether it has tiles; `bounds` (left, top, right, bottom) and `out`
 /// (the point on the terrain at the new centre) are set then.
 ///
 /// # Safety
-/// `r` is a live record; `bounds` holds 4 values; `host` and `out` are valid.
+/// `r` is a live record.
 pub unsafe fn ee_gfx_storm_move(
     r: *mut EeGfxEffectRecord,
     to_x: i32,
     to_y: i32,
-    bounds: *mut i32,
-    host: *const EeGfxStormHost,
-    out: *mut Ge3DPoint,
+    bounds: &mut [i32; 4],
+    host: &EeGfxStormHost,
+    out: &mut Ge3DPoint,
 ) -> bool {
     // SAFETY: the function's contract
     unsafe {
-        let mut b = [*bounds, *bounds.add(1), *bounds.add(2), *bounds.add(3)];
-        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], &mut b, &mut Storm(&*host))) {
+        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host))) {
             Some(p) => {
-                for (i, v) in b.iter().enumerate() {
-                    *bounds.add(i) = *v;
-                }
                 *out = p;
                 true
             }
@@ -534,13 +496,13 @@ mod tests {
             let tiles = [[1, 2], [3, 4]];
             ee_gfx_storm_new(&mut *r, &tiles);
             assert_eq!(ee_gfx_storm_tile_count(&*r), 2);
-            let mut p = Ge3DPoint::default();
-            assert!(ee_gfx_storm_center(r, &host, &mut p));
+            let center = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host)));
+            assert_eq!(center, Some(Ge3DPoint { x: 2.0, y: 3.0, z: 23.0 }));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (2, 3));
-            assert_eq!(p, Ge3DPoint { x: 2.0, y: 3.0, z: 23.0 });
+            let mut p = Ge3DPoint::default();
             assert!(ee_gfx_storm_bounds(&*r, &mut b));
             assert_eq!(b, [1, 2, 3, 4]);
-            assert!(ee_gfx_storm_move(r, 5, 3, b.as_mut_ptr(), &host, &mut p));
+            assert!(ee_gfx_storm_move(r, 5, 3, &mut b, &host, &mut p));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (3, 3));
             assert_eq!(ee_gfx_storm_drop_count(&*r), 0);
             ee_gfx_storm_draws(&*r, &mut []);

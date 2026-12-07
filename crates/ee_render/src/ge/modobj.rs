@@ -431,18 +431,22 @@ impl EeGeModel {
         let (index, value) = (a as u32, b as *mut f32);
         match op {
             O::VertexGather => {
+                let v = &*v;
                 for i in 0..a as u32 {
-                    va::ee_ge_va_get(v, F::Point, i, (b as *mut Ge3DPoint).add(i as usize).cast());
+                    let mut p = [0.0f32; 3];
+                    va::ee_ge_va_get(v, F::Point, i, &mut p);
+                    *(b as *mut Ge3DPoint).add(i as usize) = Ge3DPoint { x: p[0], y: p[1], z: p[2] };
                 }
             }
-            O::VertexGetPoint => va::ee_ge_va_get(v, F::Point, index, value),
-            O::VertexSetPoint => va::ee_ge_va_set(v, F::Point, index, value),
-            O::VertexGetNormal => va::ee_ge_va_get(v, F::Normal, index, value),
-            O::VertexSetNormal => va::ee_ge_va_set(v, F::Normal, index, value),
-            O::VertexSetUv => va::ee_ge_va_set(v, F::Uv, index, value),
-            O::VertexSize => return Some(va::ee_ge_va_size(v, false) as isize),
-            O::VertexSizeOf => return Some(va::ee_ge_va_size(v, true) as isize),
+            O::VertexGetPoint => va::ee_ge_va_get(&*v, F::Point, index, std::slice::from_raw_parts_mut(value, 3)),
+            O::VertexSetPoint => va::ee_ge_va_set(&mut *v, F::Point, index, std::slice::from_raw_parts(value, 3)),
+            O::VertexGetNormal => va::ee_ge_va_get(&*v, F::Normal, index, std::slice::from_raw_parts_mut(value, 3)),
+            O::VertexSetNormal => va::ee_ge_va_set(&mut *v, F::Normal, index, std::slice::from_raw_parts(value, 3)),
+            O::VertexSetUv => va::ee_ge_va_set(&mut *v, F::Uv, index, std::slice::from_raw_parts(value, 2)),
+            O::VertexSize => return Some(va::ee_ge_va_size(&*v, false) as isize),
+            O::VertexSizeOf => return Some(va::ee_ge_va_size(&*v, true) as isize),
             O::PolygonGather => {
+                let pa = &*pa;
                 for i in 0..a as u32 {
                     for k in 0..3u32 {
                         *(b as *mut u32).add(i as usize * 3 + k as usize) = va::ee_ge_pa_index(pa, i, k);
@@ -455,9 +459,9 @@ impl EeGeModel {
                     2 => 1,
                     _ => 2,
                 };
-                va::ee_ge_pa_set_index(pa, index, corner, b as u32);
+                va::ee_ge_pa_set_index(&mut *pa, index, corner, b as u32);
             }
-            _ => return Some(va::ee_ge_pa_size(pa, true) as isize),
+            _ => return Some(va::ee_ge_pa_size(&*pa, true) as isize),
         }
         Some(0)
     }
@@ -1326,11 +1330,13 @@ pub unsafe fn ee_ge_mod_triangle(
     let m = &*cppobj::counted::<EeGeModel>(model as usize);
     let vertices = m.vertices.as_ref().expect("a model's vertex arrays")[frame as usize];
     let polygons = m.polygons.as_ref().expect("a model's polygon arrays")[lod as usize];
-    let v = (*(vertices as *const cppobj::CppArray)).rust.cast::<EeGeVertexArray>();
-    let p = (*(polygons as *const cppobj::CppArray)).rust.cast::<EeGePolygonArray>();
+    let v = &*(*(vertices as *const cppobj::CppArray)).rust.cast::<EeGeVertexArray>();
+    let p = &*(*(polygons as *const cppobj::CppArray)).rust.cast::<EeGePolygonArray>();
     for corner in 0..3 {
         let index = ee_ge_pa_index(p, polygon, corner).wrapping_add(vertex_start);
-        ee_ge_va_get(v, EeGeVaField::Point, index, out.add(corner as usize).cast());
+        let mut pt = [0.0f32; 3];
+        ee_ge_va_get(v, EeGeVaField::Point, index, &mut pt);
+        *out.add(corner as usize) = Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] };
     }
 }
 

@@ -78,8 +78,16 @@ pub struct EeRtsGraphicsFields {
 /// pixels, as the C++ host's call had them).
 #[cfg(not(test))]
 fn pack_bgrx_row(source: *const u8, row: *mut u8, width: u32, format: u32) {
+    if width == 0 {
+        return;
+    }
+    let wide = format <= ee_render::gestate::GEPixelFormatID::kPixelFormatX8R8G8B8 as u32;
+    let dst_bytes = width as usize * if wide { 4 } else { 2 };
     // SAFETY: the shim's contract above
-    unsafe { ee_render::ge::pixel::ee_ge_pack_bgrx_row(source, row, width, format) }
+    let (src, dst) = unsafe {
+        (std::slice::from_raw_parts(source, width as usize * 4), std::slice::from_raw_parts_mut(row, dst_bytes))
+    };
+    ee_render::ge::pixel::ee_ge_pack_bgrx_row(src, dst, width, format);
 }
 
 ee_base::cpp_shims! {

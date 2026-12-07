@@ -117,11 +117,11 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
                 (*fractal).compute(0.0, 10.5, a as u32);
                 0
             }
-            EeGeTmOp::SetWidth => ee_ge_tset_size(set(), 0) as isize,
-            EeGeTmOp::SetHeight => ee_ge_tset_size(set(), 1) as isize,
-            EeGeTmOp::SetCoverage => ee_ge_tset_size(set(), 2) as isize,
-            EeGeTmOp::SetTexture => ee_ge_tset_get(set(), a as u32, b as u32, true) as isize,
-            EeGeTmOp::SetTextureAt => ee_ge_tset_get(set(), a as u32, b as u32, false) as isize,
+            EeGeTmOp::SetWidth => ee_ge_tset_size(&*set(), 0) as isize,
+            EeGeTmOp::SetHeight => ee_ge_tset_size(&*set(), 1) as isize,
+            EeGeTmOp::SetCoverage => ee_ge_tset_size(&*set(), 2) as isize,
+            EeGeTmOp::SetTexture => ee_ge_tset_get(&*set(), a as u32, b as u32, true) as isize,
+            EeGeTmOp::SetTextureAt => ee_ge_tset_get(&*set(), a as u32, b as u32, false) as isize,
             EeGeTmOp::Quantize => match ee_base::math::ffi::quantized_vector(*(a as *const GeVector)) {
                 Some(q) => core::ptr::from_ref(q) as isize,
                 None => {
@@ -356,7 +356,7 @@ impl EeGeTerrainMesh {
     }
 
     /// The point at map (x, y).
-    fn point_ref(&self, x: u32, y: u32) -> &GeTmPoint {
+    pub(crate) fn point_ref(&self, x: u32, y: u32) -> &GeTmPoint {
         let row = &self.point_rows[y as usize];
         &row.items[x.wrapping_sub(row.start) as usize]
     }
@@ -379,18 +379,24 @@ impl EeGeTerrainMesh {
         &mut row.items[x.wrapping_sub(row.start) as usize]
     }
 
-    fn is_valid_point(&self, x: u32, y: u32) -> bool {
+    pub(crate) fn is_valid_point(&self, x: u32, y: u32) -> bool {
         match self.point_rows.get(y as usize) {
             Some(row) => x.wrapping_sub(row.start) < row.count,
             None => false,
         }
     }
 
-    fn is_valid_tile(&self, x: u32, y: u32) -> bool {
+    pub(crate) fn is_valid_tile(&self, x: u32, y: u32) -> bool {
         match self.tile_rows.get(y as usize) {
             Some(row) => x.wrapping_sub(row.start) < row.count,
             None => false,
         }
+    }
+
+    /// Safe `Intersects(line)`: returns hit distance if the line intersects the terrain.
+    pub(crate) fn intersects_line(&self, line: &Ge3DLine) -> Option<f32> {
+        let (hit, d) = self.view().intersects(line);
+        hit.then_some(d).flatten()
     }
 
     /// `GETerrainMesh()`: an empty mesh with the default water animation (period 80) and a 64 x 64 colour fractal
