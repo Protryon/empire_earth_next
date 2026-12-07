@@ -29,9 +29,9 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             // ---- reads
             EE_COMBAT_SHOT_R_CLASS_ROTTING_TIME => k()?.unit_class().fields.mRottingTime as i32,
             EE_COMBAT_SHOT_R_TILE_HEIGHT => u()?.tile()?.height().to_bits() as i32,
-            EE_COMBAT_SHOT_R_SPLASH_EFFECT => null(k()?.links().mSplashEffect.cast()),
-            EE_COMBAT_SHOT_R_DEATH_EFFECT => null(k()?.links().mDeathEffect.cast()),
-            EE_COMBAT_SHOT_R_DEATH_SOUND => null(u()?.stats()?.links().mDeathSound.cast()),
+            EE_COMBAT_SHOT_R_SPLASH_EFFECT => null(k()?.links().mSplashEffect.as_ptr().cast()),
+            EE_COMBAT_SHOT_R_DEATH_EFFECT => null(k()?.links().mDeathEffect.as_ptr().cast()),
+            EE_COMBAT_SHOT_R_DEATH_SOUND => null(u()?.stats()?.links().mDeathSound.as_ptr().cast()),
             EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as u32 as i32,
             EE_COMBAT_SHOT_R_LINE_OF_SIGHT => {
                 let u = u()?;
@@ -48,7 +48,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             EE_COMBAT_SHOT_R_REMAINS => i32::from(k()?.links().mRemainsClass.is_some()),
             EE_COMBAT_SHOT_R_IS_PROJECTILE => i32::from(k()?.unit_class().fields.mIsProjectile),
             EE_COMBAT_SHOT_R_POPULATION_COST => u()?.class()?.unit_class().fields.mWeight as i32,
-            EE_COMBAT_SHOT_R_PHYSICS_MODEL => null(k()?.links().mPhysicsModel.cast()),
+            EE_COMBAT_SHOT_R_PHYSICS_MODEL => null(k()?.links().mPhysicsModel.as_ptr().cast()),
             EE_COMBAT_SHOT_R_TICK => WorldView::global(&t)?.tick_ms() as i32,
             // ---- operations
             // `theClass->CreateRemainsUnit(theUnit)` (its inline body's one call)
@@ -147,7 +147,7 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             EE_COMBAT_SHOT_X_GOAL_STATE => unit_view(&t, unit)?.goal_handle() as i64,
             EE_COMBAT_SHOT_X_DEATH_SOUND => {
                 let s = unit_view(&t, unit)?.stats()?;
-                s.links().mDeathSound as usize as i64
+                s.links().mDeathSound.raw() as i64
             }
             // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
             EE_COMBAT_SHOT_X_SET_TRANSFORMATION => {

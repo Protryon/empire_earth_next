@@ -1005,7 +1005,8 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SETNX_CLASS_BUTTON_TEXTURE => {
                 let btn = crate::gamecpp::records::uc_links(crate::gamecpp::records::uc_at(i[0] as usize) as usize)
-                    .mButton as usize;
+                    .mButton
+                    .raw();
                 *(ptr::<usize>(p[0] as usize)) = (*(btn as *const EeGameButton)).members.mTexture as usize;
                 0
             }

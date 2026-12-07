@@ -900,7 +900,7 @@ pub unsafe fn ghost_host(op: i32, ghost: *mut c_void, a: u64, b: i64, c: i64) ->
         let cls = gf.mUnitClass as usize;
         let ut = (*rec::uc_fields(cls)).mUnitType as usize;
         let upg = ee_sim::units::player_upgrades::at(pl, ut);
-        (*(upg as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mModel as usize
+        (*(upg as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mModel.raw()
     };
     match op {
         EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {

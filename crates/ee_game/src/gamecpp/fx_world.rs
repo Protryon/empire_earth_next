@@ -400,7 +400,7 @@ pub(crate) fn register_gfx_layout() {
         gobj_bar: offset_of!(Go, mBar) as u64,
         gobj_media_use: offset_of!(Go, usage) as u64,
         geffect_num_loads: offset_of!(Ge, mNumLoads) as u64,
-        stats_name: offset_of!(Up, name) as u64,
+        stats_name: Up::NAME_REC_OFFSET as u64,
     };
     // SAFETY: valid local layout; the worlds live for the rest of the program
     unsafe {

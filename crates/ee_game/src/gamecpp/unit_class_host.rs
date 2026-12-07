@@ -69,7 +69,7 @@ unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
         let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
         sys::ee_units_improve_change_level_records(
             cls_fields,
-            cls_links.mImprovements.cast(),
+            cls_links.mImprovements.as_ptr().cast(),
             core::ptr::addr_of_mut!((*upg).fields).cast(),
             cls_fields,
             proj_fields,
@@ -102,7 +102,7 @@ unsafe fn improvement_host(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_load_file((*c.upgrade).name.rec.cast(), c.file) as i32
+                sys::ee_uwstring_load_file((*c.upgrade).name_rec().cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -111,7 +111,7 @@ unsafe fn improvement_host(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_save_file((*c.upgrade).name.rec.cast(), c.file) as i32
+                sys::ee_uwstring_save_file((*c.upgrade).name_rec().cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -228,7 +228,7 @@ pub unsafe fn uc_host(
                 let c = uc_mut(cls);
                 let text = c.ai_script_name_str();
                 let script = sys::ee_units_script_get(text.as_ptr().cast(), text.len());
-                c.links.mAIScript = core::ptr::with_exposed_provenance_mut::<c_void>(script as usize);
+                c.links.mAIScript = ee_sim::world::unit_class_fields::AiScriptHandle::from_raw(script as usize);
             }
             0
         }
@@ -547,7 +547,7 @@ pub unsafe fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut 
             0
         }
         2 => {
-            ee_uwstring_assign((*upg).name.rec, wstr::state(value as P));
+            ee_uwstring_assign((*upg).name_rec(), wstr::state(value as P));
             0
         }
         3 => {

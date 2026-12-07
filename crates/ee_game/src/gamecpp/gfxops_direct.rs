@@ -1261,7 +1261,7 @@ mod imp {
                 }
                 O::RoStatsName => {
                     (ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)
-                        + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, name)) as i64
+                        + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as i64
                 }
                 O::FxWeaponPoint => {
                     let site = a[0] as i32;

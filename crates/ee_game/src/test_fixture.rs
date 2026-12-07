@@ -297,7 +297,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if uc == 0 {
                     return Some(0);
                 }
-                let script = rec::uc_links(uc).mAIScript as usize;
+                let script = rec::uc_links(uc).mAIScript.raw();
                 if script == 0 {
                     return Some(0);
                 }
@@ -1227,7 +1227,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                let pm = rec::uc_links(p).mPhysicsModel as *const i32;
+                let pm = rec::uc_links(p).mPhysicsModel.as_ptr().cast::<i32>();
                 if pm.is_null() {
                     return Some(0);
                 }

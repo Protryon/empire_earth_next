@@ -184,7 +184,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
         // gUnitClassTable[a]->mImprovements
         EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS => {
             let t = WorldRead::begin();
-            ClassView::by_index(&t, a as i32 as usize).map_or(0, |k| k.links().mImprovements as usize as i64)
+            ClassView::by_index(&t, a as i32 as usize).map_or(0, |k| k.links().mImprovements.raw() as i64)
         }
         EE_AI_UNITS_HOST_IMPROVE_FACTOR => {
             let table = std::ptr::with_exposed_provenance::<ee_data::tables::EeDataUpgradeFields>(a as usize);

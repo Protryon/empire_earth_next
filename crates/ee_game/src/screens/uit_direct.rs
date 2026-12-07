@@ -1178,7 +1178,7 @@ fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeF
             return None;
         }
         // SAFETY: the class's improvements record, live with the class
-        unsafe { (*improvements).mFactors.get(attribute).copied() }
+        unsafe { (*improvements.as_ptr()).mFactors.get(attribute).copied() }
     })
 }
 /// `mUnitClass->mImprovements->mFactors[UPB(call)->mAttribute].mOffset`.

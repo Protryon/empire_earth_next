@@ -149,7 +149,7 @@ fn category(x: &Ctx<'_>) -> Option<u32> {
 }
 
 /// The class's `mPhysicsModel`.
-fn physics_model(x: &Ctx<'_>) -> Option<*mut crate::world::unit_class_fields::EeCxxPhysicsModel> {
+fn physics_model(x: &Ctx<'_>) -> Option<crate::world::unit_class_fields::PhysicsModelHandle> {
     Some(x.cls()?.links().mPhysicsModel)
 }
 
@@ -586,7 +586,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                     return None;
                 }
                 // EEPhysicsModel's one member, its kind (a long)
-                let kind = *model.cast::<i32>();
+                let kind = *model.as_ptr().cast::<i32>();
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
                 crate::units::rec::with_unit_mut(unit, |me| {
                     if me.complex.mF220 != roll {

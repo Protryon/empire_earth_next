@@ -861,7 +861,7 @@ struct EeScenarioRunHead {
 
 /// `&stats->mName` of an `EEUnitClassUpgrade`.
 unsafe fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
-    core::ptr::addr_of_mut!((*(stats as *mut ee_sim::world::UnitClassUpgrade)).name)
+    (stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as *mut EeUWideStringObj
 }
 
 /// The campaign's sound folder ("" outside a campaign).
@@ -1377,7 +1377,7 @@ pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: &[i64; 6]) -> i6
         EE_SCENARIO_WC_SOUND_PLAY => {
             let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(a[0] as usize).mStats)
                 as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
-            let snd = (*stats).mCreationSound as *const c_void;
+            let snd = (*stats).mCreationSound.as_ptr().cast::<c_void>();
             if !snd.is_null() {
                 crate::gamecpp::unit_media::ee_units_snd_play_sample(snd, 0.0, 0.0, 1.0, true, false);
             }
