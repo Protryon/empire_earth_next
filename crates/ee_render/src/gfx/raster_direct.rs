@@ -91,19 +91,19 @@ fn set_transform(m: EeGfxModel, which: EeGeModXf, frame: u32, t: &GeTransformati
 /// The vertex array's size (`GetSize()`).
 pub(crate) fn vertex_count(m: EeGfxModel) -> u32 {
     // SAFETY: a live array
-    unsafe { ee_ge_va_size(vertices(m), false) as u32 }
+    ee_ge_va_size(unsafe { &*vertices(m) }, false)
 }
 
 fn get<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32) -> [f32; N] {
     let mut out = [0.0; N];
     // SAFETY: a live array; room for the field's floats
-    unsafe { ee_ge_va_get(a, field, i, out.as_mut_ptr()) };
+    ee_ge_va_get(unsafe { &*a }, field, i, &mut out);
     out
 }
 
 fn set<const N: usize>(a: *mut EeGeVertexArray, field: EeGeVaField, i: u32, value: [f32; N]) {
     // SAFETY: a live array
-    unsafe { ee_ge_va_set(a, field, i, value.as_ptr()) }
+    ee_ge_va_set(unsafe { &mut *a }, field, i, &value)
 }
 
 /// `GetVertexArray(0)->GetPoint(point, index)`.
@@ -228,7 +228,7 @@ pub(crate) fn material_ranges(m: EeGfxModel, polygons: u32, vertices: u32) {
 pub(crate) fn copy_vertices(from: EeGfxModel, to: EeGfxModel, with_normals: bool) {
     let (a, b) = (vertices(from), vertices(to));
     // SAFETY: a live array
-    let n = unsafe { ee_ge_va_size(a, false) } as u32;
+    let n = ee_ge_va_size(unsafe { &*a }, false);
     for i in 0..n {
         set::<3>(b, EeGeVaField::Point, i, get(a, EeGeVaField::Point, i));
         if with_normals {
@@ -253,7 +253,7 @@ fn scroll_array(a: *mut EeGeVertexArray, which: usize, delta: f32, kept: Option<
         k.clear();
     }
     // SAFETY: a live array
-    let n = unsafe { ee_ge_va_size(a, false) } as u32;
+    let n = ee_ge_va_size(unsafe { &*a }, false);
     for i in 0..n {
         let mut uv: [f32; 2] = get(a, EeGeVaField::Uv, i);
         if let Some(k) = kept.as_mut() {
@@ -271,7 +271,7 @@ fn restore(m: EeGfxModel, which: usize, kept: &Mutex<Vec<f32>>) {
 fn restore_array(a: *mut EeGeVertexArray, which: usize, kept: &Mutex<Vec<f32>>) {
     let kept = kept.lock().unwrap();
     // SAFETY: a live array
-    let n = unsafe { ee_ge_va_size(a, false) } as u32;
+    let n = ee_ge_va_size(unsafe { &*a }, false);
     for i in 0..n {
         let mut uv: [f32; 2] = get(a, EeGeVaField::Uv, i);
         uv[which] = kept[i as usize];
@@ -316,7 +316,7 @@ pub(crate) fn stretch(m: EeGfxModel, length: f32, width: f32, scroll: f32) {
     let a = vertices(m);
     let mut kept = KEPT_BEAM.lock().unwrap();
     // SAFETY: a live array
-    let n = unsafe { ee_ge_va_size(a, false) } as u32;
+    let n = ee_ge_va_size(unsafe { &*a }, false);
     kept.0 = (0..n)
         .map(|i| {
             let [x, y, z] = get(a, EeGeVaField::Point, i);

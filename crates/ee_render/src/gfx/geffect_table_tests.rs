@@ -55,7 +55,7 @@ fn the_tables_and_the_loads() {
         addr(&*kind5b) as *mut c_void,
     ];
     // SAFETY: four entries, each NULL or a fake graphic object
-    unsafe { ee_gfx_geffect_sort_media(media.as_ptr(), media.len()) };
+    unsafe { ee_gfx_geffect_sort_media(&media) };
     assert_eq!(ee_gfx_geffect_kind_count(5), 2);
     assert_eq!(ee_gfx_geffect_kind_at(5, 1) as usize, addr(&*kind5b));
     assert_eq!(ee_gfx_geffect_kind_at(5, 2), std::ptr::null_mut());

@@ -338,14 +338,16 @@ fn raise_host(map: *mut c_void) -> EeGeMapHost {
 
 /// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
 pub fn ee_gamecpp_map_raised_corners(map: *mut c_void, x: u32, y: u32) -> i32 {
-    // SAFETY: the live map's host
-    unsafe { ee_ge_map_raised_corners(&raise_host(map), x, y) }
+    // SAFETY: the live map's mesh
+    let mesh = unsafe { &*mesh_of(map as P) };
+    ee_ge_map_raised_corners(mesh, |tx, ty| host_has_tile(map, tx, ty), x, y)
 }
 
 /// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
 pub fn ee_gamecpp_map_tile_flat(map: *mut c_void, x: u32, y: u32) -> bool {
     // SAFETY: as above
-    unsafe { ee_ge_map_tile_flat(&raise_host(map), rts(map as P).mF1955F4, x, y) }
+    let mesh = unsafe { &*mesh_of(map as P) };
+    ee_ge_map_tile_flat(mesh, |tx, ty| host_has_tile(map, tx, ty), rts(map as P).mF1955F4, x, y)
 }
 
 /// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its
@@ -357,8 +359,20 @@ pub fn ee_gamecpp_map_tile_on_line(
     y: *mut i32,
     water: bool,
 ) -> *mut c_void {
-    // SAFETY: the live map's host, the caller's line and outs
-    unsafe { ee_ge_map_tile_on_line(&raise_host(map), line, x, y, water) }
+    // SAFETY: the live map's mesh, the caller's line and outs
+    unsafe {
+        let (tile, at) = ee_ge_map_tile_on_line(
+            &*mesh_of(map as P),
+            |tx, ty| host_tile(map, tx as u32, ty as u32) as usize,
+            &*line,
+            water,
+        );
+        if let Some((ax, ay)) = at {
+            *x = ax;
+            *y = ay;
+        }
+        tile
+    }
 }
 
 /// RTSMap::GetLocationOnLine: as [`ee_gamecpp_map_tile_on_line`], the hit point stored.
@@ -369,7 +383,18 @@ pub fn ee_gamecpp_map_location_on_line(
     water: bool,
 ) -> *mut c_void {
     // SAFETY: as above
-    unsafe { ee_ge_map_location_on_line(&raise_host(map), line, out, water) }
+    unsafe {
+        let (tile, at) = ee_ge_map_location_on_line(
+            &*mesh_of(map as P),
+            |tx, ty| host_tile(map, tx as u32, ty as u32) as usize,
+            &*line,
+            water,
+        );
+        if let Some(p) = at {
+            *out = p;
+        }
+        tile
+    }
 }
 
 /// RTSMap::Raise: a rectangle raised or smoothed, its edges spread, its normals and shorelines recomputed; the changed
@@ -390,19 +415,18 @@ pub fn ee_gamecpp_map_raise(
     let fields: *mut EeUnitsRtsMapFields = rts(map as P);
     // SAFETY: the live map's host and record, the caller's bounds
     unsafe {
+        let mut bounds = [*left, *right, *top, *bottom];
         ee_ge_map_raise_bounds(
             &raise_host(map),
-            fields,
-            left,
-            right,
-            top,
-            bottom,
+            &mut *fields,
+            &mut bounds,
             height,
             slope,
             edge_height,
             edge_slope,
             raise,
-        )
+        );
+        (*left, *right, *top, *bottom) = (bounds[0], bounds[1], bounds[2], bounds[3]);
     };
 }
 

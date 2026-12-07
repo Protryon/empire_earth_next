@@ -948,7 +948,7 @@ pub unsafe fn ee_gfx_effect_load(e: EffectPtr, file: *const EeGfxEffectFile, maj
     let base = on_copy(e, |r| effect_state::load_2d(r, &mut File(f), &mut parts));
     if k == kind::DAMAGED {
         // SAFETY: the effect's live record
-        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_load_damaged((*e).record, file, major, minor) };
+        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_load_damaged((*e).record, f, major, minor) };
     }
     if k == kind::EXPLOSION {
         return base;
@@ -984,7 +984,7 @@ pub unsafe fn ee_gfx_effect_save(e: EffectPtr, file: *const EeGfxEffectFile, maj
     let base = effect_state::save_2d(&copy(e), &mut File(f), &mut parts);
     if k == kind::DAMAGED {
         // SAFETY: the effect's live record
-        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_save_damaged((*e).record, file, g.linked(1) != 0) };
+        return unsafe { crate::gfx::ffi_effect::ee_gfx_effect_save_damaged((*e).record, f, g.linked(1) != 0) };
     }
     if k == kind::EXPLOSION || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base != 0) {
         return base;
@@ -1455,8 +1455,7 @@ fn a_tracer_impact(context: *mut c_void, point: Ge3DPoint) -> i32 {
 /// `graphic_effect` is a live graphic effect; the game's manager is live.
 pub unsafe fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge3DPoint) {
     let host = decal_host();
-    // SAFETY: the function's contract
-    unsafe { crate::gfx::effect_placement::ee_gfx_decal_impact(&host, graphic_effect as *mut c_void, &at) }
+    crate::gfx::effect_placement::ee_gfx_decal_impact(&host, graphic_effect as *mut c_void, &at)
 }
 
 /// The unit's track decal at `at` (`EEPlaceTrackDecal`: `kind` the giraffe's or horse's offset, the heading's
@@ -1466,10 +1465,7 @@ pub unsafe fn ee_gfx_effects_decal_impact(graphic_effect: u64, at: Ge3DPoint) {
 /// As [`ee_gfx_effects_decal_impact`].
 pub unsafe fn ee_gfx_effects_decal_track(graphic_effect: u64, at: Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     let host = decal_host();
-    // SAFETY: the function's contract
-    unsafe {
-        crate::gfx::effect_placement::ee_gfx_decal_track(&host, graphic_effect as *mut c_void, &at, kind, m00, m10)
-    }
+    crate::gfx::effect_placement::ee_gfx_decal_track(&host, graphic_effect as *mut c_void, &at, kind, m00, m10)
 }
 
 fn decal_host() -> crate::gfx::effect_placement::EeGfxDecalHost {
@@ -1896,8 +1892,10 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
 pub unsafe fn ee_gfx_effect_storm_move(e: EffectPtr, x: i32, y: i32, bounds: *mut i32) -> bool {
     let mut p = Ge3DPoint::default();
     // SAFETY: the function's contract
-    let moved =
-        unsafe { crate::gfx::ffi_effect::ee_gfx_storm_move(head(e).record, x, y, bounds, &world().storm, &mut p) };
+    let moved = unsafe {
+        let b = &mut *(bounds as *mut [i32; 4]);
+        crate::gfx::ffi_effect::ee_gfx_storm_move(head(e).record, x, y, b, &world().storm, &mut p)
+    };
     if moved {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = p.x;

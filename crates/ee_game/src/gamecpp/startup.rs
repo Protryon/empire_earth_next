@@ -481,7 +481,7 @@ pub fn ee_gamecpp_startup_persistents() {
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_create(unsafe { &*super::ro_raster::ee_gamecpp_ro_raster() });
+    ee_render::gfx::ffi::ee_gfx_effect_planes_create(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -493,7 +493,7 @@ pub fn ee_gamecpp_startup_load_media() {
     super::ro_units::ee_gamecpp_ru_load_media();
     super::ro_views::ee_gamecpp_te_create_sky_model();
     // SAFETY: the render objects' rasterizer
-    unsafe { ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster()) };
+    ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
 /// EEUnloadGameMedia: the same released.
@@ -501,11 +501,11 @@ pub fn ee_gamecpp_startup_unload_media() {
     game_ui(UI_UNLOAD_ICONS);
     game_ui(UI_MINIMAP_UNLOAD_MEDIA);
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_release(unsafe { &*super::ro_raster::ee_gamecpp_ro_raster() });
+    ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster());
     super::ro_units::ee_gamecpp_ru_release_media();
     super::ro_views::ee_gamecpp_te_release_sky_models();
     // SAFETY: the same
-    unsafe { ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster()) };
+    ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.

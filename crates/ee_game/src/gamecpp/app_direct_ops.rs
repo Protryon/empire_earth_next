@@ -1273,7 +1273,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::GfxEffectsSortMedia => {
                 let media = ee_data::db_tables::media().snapshot();
-                sys::ee_gfx_geffect_sort_media(media.as_ptr(), media.len());
+                sys::ee_gfx_geffect_sort_media(&media);
                 0
             }
             O::EntryArchiveCount => (*path_of(g::get!(gDataPath) as usize)).archive_count() as i64,

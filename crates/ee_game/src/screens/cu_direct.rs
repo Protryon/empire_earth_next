@@ -330,7 +330,7 @@ fn array_rust(array: usize) -> *mut c_void {
 fn vertex_set(cu: usize, field: ee_render::geval::vertarr::EeGeVaField, index: u32, value: &[f32]) {
     let va = array_rust(model_part(cu, ee_render::ge::modobj::EeGeModPtr::VertexArrays));
     // SAFETY: the model's live vertex array; the value's floats
-    unsafe { ee_render::geval::vertarr::ee_ge_va_set(va.cast(), field, index, value.as_ptr()) }
+    ee_render::geval::vertarr::ee_ge_va_set(unsafe { &mut *va.cast() }, field, index, value)
 }
 pub(crate) fn cu_point(cu: usize, index: u32, x: f32, y: f32, z: f32) {
     vertex_set(cu, ee_render::geval::vertarr::EeGeVaField::Point, index, &[x, y, z])
@@ -344,7 +344,7 @@ pub(crate) fn cu_coordinate(cu: usize, index: u32, u: f32, v: f32) {
 fn polygon_index(cu: usize, polygon: u32, corner: u32, vertex: u32) {
     let pa = array_rust(model_part(cu, ee_render::ge::modobj::EeGeModPtr::PolygonArrays));
     // SAFETY: the model's live polygon array
-    unsafe { ee_render::geval::vertarr::ee_ge_pa_set_index(pa.cast(), polygon, corner, vertex as u32) }
+    ee_render::geval::vertarr::ee_ge_pa_set_index(unsafe { &mut *pa.cast() }, polygon, corner, vertex)
 }
 pub(crate) fn cu_vertex1(cu: usize, polygon: u32, vertex: u32) {
     polygon_index(cu, polygon, 0, vertex)

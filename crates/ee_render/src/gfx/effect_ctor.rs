@@ -171,8 +171,7 @@ fn place_at(e: EffectPtr, at: Ge3DPoint) {
             flag1: f.mFlag1,
         };
         let ground = obj::ee_gfx_particle_ground();
-        // SAFETY: the effect's live record; the C++'s ground
-        unsafe { crate::gfx::ffi_effect::ee_gfx_effect_ambient_new((*e).record, &at, &n, &ground) };
+        crate::gfx::ffi_effect::ee_gfx_effect_ambient_new(rec(e), at, &n, &ground);
         return;
     }
     // SAFETY: a live effect
