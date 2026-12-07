@@ -46460,5 +46460,12 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `session_objs::send_ping_stat`). H1b wave 2 (c52b9ae86) had replaced `sd::lobby_player_fields(player)` (the lobby
   slot's player by index) with `opt_player_mut(player as P)`: the index taken as an address. Fixed with
   `opt_player_mut(sd::lobby_player(player))`. Only the LAN gate reaches it, and the first bug hid it.
+- **A race found on the way**: `golden_asyncop`'s "the game's socket thread" failed about once in 24 runs under
+  load: the socket pump task held its `Arc<EeWonApiSocketThread>` until after it set `done`, so `stop(true)` returned
+  while the task still held the thread and the caller's drop did not purge (the purge ran later on a runtime
+  thread). The task now drops its reference before it signals (`done` is its own `Arc`). Seen in Windows runs only,
+  still open there: `gamespy_loopback` (after `qr_shutdown` the client's `recv_from` gets the ICMP port-unreachable
+  as WSAECONNRESET, not a timeout), four iced pixel snapshots in `ee_game`, and `golden_asyncop`'s "wait time below
+  an hour+1" under heavy parallel load (a millisecond passes between the add and `wait_time`).
 - **Lesson**: an `io::Error` from an async runtime may carry only a kind; map by kind whenever `raw_os_error()` is
   None. A platform branch that only one machine's test run covers needs the other machine's run before a merge.
