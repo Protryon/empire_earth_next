@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::arena::Arena;
 use crate::ids::{SavedUnitId, UnitId};
@@ -206,6 +206,10 @@ pub struct Units {
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
     by_addr: BTreeMap<u64, UnitId>,
+    /// LIFO stack of `mInitialContactLocation` from released pooled complex units, preserving
+    /// `UMemoryPool<EEComplexUnit>` slot reuse for fields `EEComplexUnit::Reset` leaves untouched
+    /// (verified by `PMST` capture).
+    recycled_contact_loc: Vec<Ge3DPoint>,
 }
 
 impl Units {
@@ -225,6 +229,11 @@ impl Units {
     /// Returns its generational [`UnitId`] and stable transitional `u64` handle.
     pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
         unit.reference_count = 1;
+        if pooled && unit.is_complex_alloc() {
+            if let Some(loc) = self.recycled_contact_loc.pop() {
+                unit.complex.mInitialContactLocation = loc;
+            }
+        }
         let handle = unit.as_handle();
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None };
         let id = self.arena.insert(entry);
@@ -345,6 +354,9 @@ impl Units {
     /// Removes and returns the entry for `id`, cleaning up `by_addr` and `by_saved_id`.
     pub fn remove(&mut self, id: UnitId) -> Option<UnitEntry> {
         let entry = self.arena.remove(id)?;
+        if entry.pooled && entry.unit.is_complex_alloc() {
+            self.recycled_contact_loc.push(entry.unit.complex.mInitialContactLocation);
+        }
         let handle = entry.handle();
         if self.by_addr.get(&handle) == Some(&id) {
             self.by_addr.remove(&handle);
@@ -467,6 +479,7 @@ impl Units {
         self.by_saved_id.clear();
         self.by_addr.clear();
         self.arena.clear();
+        self.recycled_contact_loc.clear();
         out
     }
 }
@@ -650,5 +663,36 @@ mod tests {
         let drained = u.drain_goal_queues();
         assert_eq!(drained, vec![0x1111, 0x3333]);
         assert!(u.goal_queues().is_empty());
+    }
+
+    #[test]
+    fn pooled_complex_units_recycle_initial_contact_location_lifo() {
+        let mut units = Units::new();
+        let (a, _) = units.insert(Box::new(Unit::new(true)), true);
+        let (b, _) = units.insert(Box::new(Unit::new(true)), true);
+        let loc_a = Ge3DPoint { x: 10.0, y: 20.0, z: 0.5 };
+        let loc_b = Ge3DPoint { x: 30.0, y: 40.0, z: 1.5 };
+        units.get_mut(a).unwrap().complex.mInitialContactLocation = loc_a;
+        units.get_mut(b).unwrap().complex.mInitialContactLocation = loc_b;
+        // Non-pooled and simple units do not participate in pool recycling.
+        let (np, _) = units.insert(Box::new(Unit::new(true)), false);
+        units.get_mut(np).unwrap().complex.mInitialContactLocation = Ge3DPoint { x: 99.0, y: 99.0, z: 9.0 };
+        units.remove(np);
+
+        units.remove(a);
+        units.remove(b);
+
+        // LIFO: b is popped first, then a, then default.
+        let (c, _) = units.insert(Box::new(Unit::new(true)), true);
+        let (d, _) = units.insert(Box::new(Unit::new(true)), true);
+        let (e, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(c).unwrap().complex.mInitialContactLocation, loc_b);
+        assert_eq!(units.get(d).unwrap().complex.mInitialContactLocation, loc_a);
+        assert_eq!(units.get(e).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+
+        units.remove(c);
+        units.drain_all();
+        let (f, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(f).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
     }
 }

@@ -134,8 +134,8 @@ pub(crate) mod game {
         f.command = u.command_type();
         f.animation = c.mAnimation as u32;
         f.physics_action = c.mCurrentPhysicsAction as u32;
-        f.goal = u.goal().map(|(kind, _)| kind);
         let goal = u.goal_handle();
+        f.goal = (goal != 0).then(|| w.goals().get_raw(goal).map(|x| x.kind)).flatten();
         match f.goal {
             Some(GOAL_ATTACK_UNIT) => {
                 let target = match crate::combat::goal_objects::goal_kind_in(w, goal) {
