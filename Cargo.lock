@@ -628,7 +628,6 @@ dependencies = [
  "sdl3-src",
  "serde",
  "serde-saphyr",
- "socket2",
  "ttf-parser",
  "windows-sys 0.61.2",
 ]
