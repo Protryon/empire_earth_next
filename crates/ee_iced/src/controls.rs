@@ -10,8 +10,8 @@ use iced_core::overlay;
 use iced_core::widget::tree::{self, Tree};
 use iced_core::widget::{Operation, Widget};
 use iced_core::{
-    alignment, image, mouse, renderer, text, Background, Border, Color, Element, Event, Font, Length, Pixels, Point,
-    Rectangle, Shell, Size, Vector,
+    alignment, image, keyboard, mouse, renderer, text, Background, Border, Color, Element, Event, Font, Length, Pixels,
+    Point, Rectangle, Shell, Size, Vector,
 };
 
 use crate::probe::ProbeTag;
@@ -35,19 +35,20 @@ pub struct PanelSkin {
 }
 
 impl PanelSkin {
-    /// Cuts `EEGenericBack.png` (64 x 64) into edges and corners matching `screens::frame`.
+    /// Cuts `EEGenericBack.png` (64 x 64, or 2x/4x upscaled multiples) into edges and corners matching `screens::frame`.
     pub fn cut(texture: &Rgba) -> PanelSkin {
-        let edge_l = texture.cut(57..64, 0..64);
+        let s = if texture.width >= 64 && texture.width.is_multiple_of(64) { texture.width / 64 } else { 1 };
+        let edge_l = texture.cut(57 * s..64 * s, 0..64 * s);
         let edge_r = edge_l.flip_h();
         let edge_t = edge_l.rotate_cw();
         let edge_b = edge_t.flip_v();
 
-        let sc_tl = texture.cut(49..56, 0..7);
+        let sc_tl = texture.cut(49 * s..56 * s, 0..7 * s);
         let sc_bl = sc_tl.flip_v();
         let sc_br = sc_bl.flip_h();
         let sc_tr = sc_tl.flip_h();
 
-        let lc_tl = texture.cut(0..28, 0..38);
+        let lc_tl = texture.cut(0..28 * s, 0..38 * s);
         let lc_bl = lc_tl.flip_v();
         let lc_br = lc_bl.flip_h();
         let lc_tr = lc_tl.flip_h();
@@ -394,13 +395,20 @@ pub struct FlatButton<'a, M> {
     skin: FlatButtonSkin,
     key: &'static str,
     label: String,
+    focused: bool,
     on_press: Option<M>,
     on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
 }
 
 impl<'a, M: Clone> FlatButton<'a, M> {
     pub fn new(skin: FlatButtonSkin, key: &'static str, label: impl Into<String>) -> Self {
-        FlatButton { skin, key, label: label.into(), on_press: None, on_hover: None }
+        FlatButton { skin, key, label: label.into(), focused: false, on_press: None, on_hover: None }
+    }
+
+    /// Highlights the button with a keyboard focus ring (`mFocusedLine*`) and enables Enter/Space activation.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
     }
 
     pub fn on_press(mut self, message: M) -> Self {
@@ -470,6 +478,15 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FlatButt
                 }
                 shell.capture_event();
             }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space),
+                ..
+            }) if self.focused => {
+                if let Some(msg) = &self.on_press {
+                    shell.publish(msg.clone());
+                    shell.capture_event();
+                }
+            }
             _ => {}
         }
     }
@@ -503,15 +520,17 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FlatButt
         let b = layout.bounds();
         let pressed = state.pressed && state.hovered;
         let bg = if pressed { self.skin.pressed_background } else { self.skin.background };
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: b,
-                border: Border { color: self.skin.border_color, width: 1.0, radius: 0.0.into() },
-                ..renderer::Quad::default()
-            },
-            Background::Color(bg),
-        );
-        let color = if state.hovered && self.on_press.is_some() { self.skin.focus_color } else { self.skin.text_color };
+        let border = if self.focused {
+            Border { color: self.skin.focus_color, width: 2.0, radius: 0.0.into() }
+        } else {
+            Border { color: self.skin.border_color, width: 1.0, radius: 0.0.into() }
+        };
+        renderer.fill_quad(renderer::Quad { bounds: b, border, ..renderer::Quad::default() }, Background::Color(bg));
+        let color = if (state.hovered || self.focused) && self.on_press.is_some() {
+            self.skin.focus_color
+        } else {
+            self.skin.text_color
+        };
         let nudge = if pressed { 1.0 } else { 0.0 };
         text::Renderer::fill_text(
             renderer,
