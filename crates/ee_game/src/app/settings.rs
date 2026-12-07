@@ -176,6 +176,8 @@ pub struct EeAppSettingsFields {
     pub mIcedLanLobby: bool,
     /// port: the WON Internet lobby & account screens drawn by iced (config.yaml `ui_iced: won_internet`)
     pub mIcedWonInternet: bool,
+    /// port: the WON multiplayer dialogs drawn by iced (config.yaml `ui_iced: won_dialogs`)
+    pub mIcedWonDialogs: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -297,6 +299,7 @@ impl Default for EeAppSettingsFields {
             mIcedEditorTriggers: false,
             mIcedLanLobby: false,
             mIcedWonInternet: false,
+            mIcedWonDialogs: false,
         }
     }
 }
@@ -498,6 +501,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "editor_triggers", s!(mIcedEditorTriggers)),
         flag("ui_iced", "lan_lobby", s!(mIcedLanLobby)),
         flag("ui_iced", "won_internet", s!(mIcedWonInternet)),
+        flag("ui_iced", "won_dialogs", s!(mIcedWonDialogs)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
