@@ -166,6 +166,9 @@ pub struct EeAppSettingsFields {
     pub mIcedEditorSubscreens: bool,
     /// port: the campaign editor screen (form 24) drawn by iced (config.yaml `ui_iced: campaign_editor`)
     pub mIcedCampaignEditor: bool,
+    /// port: the scenario editor triggers/conditions/effects/actions sub-dialogs drawn by iced (config.yaml
+    /// `ui_iced: editor_triggers`)
+    pub mIcedEditorTriggers: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -283,6 +286,7 @@ impl Default for EeAppSettingsFields {
             mIcedSplash: false,
             mIcedEditorSubscreens: false,
             mIcedCampaignEditor: false,
+            mIcedEditorTriggers: false,
         }
     }
 }
@@ -475,6 +479,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "splash", s!(mIcedSplash)),
         flag("ui_iced", "editor_subscreens", s!(mIcedEditorSubscreens)),
         flag("ui_iced", "campaign_editor", s!(mIcedCampaignEditor)),
+        flag("ui_iced", "editor_triggers", s!(mIcedEditorTriggers)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

@@ -26,6 +26,7 @@ pub mod civ_choice;
 pub mod custom_campaign;
 pub mod diplomacy;
 pub mod editor_subscreens;
+pub mod editor_triggers;
 pub mod file_picker;
 pub mod game_tools;
 pub mod hud;
@@ -108,6 +109,8 @@ pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 pub const FORM_EDITOR_SUBSCREENS: u32 = editor_subscreens::FORM_EDITOR_SUBSCREENS;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
+/// The scenario editor triggers / conditions / effects / actions sub-dialog overlay (`EESETriggerScreen`).
+pub const FORM_EDITOR_TRIGGERS: u32 = editor_triggers::FORM_EDITOR_TRIGGERS;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,10 +142,11 @@ pub enum ScreenId {
     Splash,
     EditorSubscreens,
     CampaignEditor,
+    EditorTriggers,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 27] = [
+const ALL_SCREENS: [ScreenId; 28] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -170,6 +174,7 @@ const ALL_SCREENS: [ScreenId; 27] = [
     ScreenId::Splash,
     ScreenId::EditorSubscreens,
     ScreenId::CampaignEditor,
+    ScreenId::EditorTriggers,
 ];
 
 impl ScreenId {
@@ -202,6 +207,7 @@ impl ScreenId {
             ScreenId::Splash => FORM_SPLASH,
             ScreenId::EditorSubscreens => FORM_EDITOR_SUBSCREENS,
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
+            ScreenId::EditorTriggers => FORM_EDITOR_TRIGGERS,
         }
     }
 
@@ -234,6 +240,7 @@ impl ScreenId {
             FORM_SPLASH => Some(ScreenId::Splash),
             FORM_EDITOR_SUBSCREENS => Some(ScreenId::EditorSubscreens),
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
+            FORM_EDITOR_TRIGGERS => Some(ScreenId::EditorTriggers),
             _ => None,
         }
     }
@@ -269,6 +276,7 @@ impl ScreenId {
             ScreenId::Splash => &FAILED_SPLASH,
             ScreenId::EditorSubscreens => &FAILED_EDITOR_SUBSCREENS,
             ScreenId::CampaignEditor => &FAILED_CAMPAIGN_EDITOR,
+            ScreenId::EditorTriggers => &FAILED_EDITOR_TRIGGERS,
         }
     }
 
@@ -304,6 +312,7 @@ impl ScreenId {
             ScreenId::Splash => s.mIcedSplash,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::CampaignEditor => s.mIcedCampaignEditor,
+            ScreenId::EditorTriggers => s.mIcedEditorTriggers,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -337,6 +346,7 @@ impl ScreenId {
             ScreenId::Splash => "splash loading screen",
             ScreenId::EditorSubscreens => "scenario editor sub-dialogs",
             ScreenId::CampaignEditor => "campaign editor",
+            ScreenId::EditorTriggers => "scenario editor triggers dialog",
         }
     }
 }
@@ -368,6 +378,7 @@ static FAILED_CHAT_INPUT: AtomicBool = AtomicBool::new(false);
 static FAILED_SPLASH: AtomicBool = AtomicBool::new(false);
 static FAILED_EDITOR_SUBSCREENS: AtomicBool = AtomicBool::new(false);
 static FAILED_CAMPAIGN_EDITOR: AtomicBool = AtomicBool::new(false);
+static FAILED_EDITOR_TRIGGERS: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -395,6 +406,7 @@ enum OpenedTexts {
     Splash(splash::Snapshot),
     EditorSubscreens(Box<editor_subscreens::Snapshot>),
     CampaignEditor(Box<campaign_editor::Snapshot>),
+    EditorTriggers(Box<editor_triggers::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -423,6 +435,7 @@ enum ScreenMessage {
     Splash(splash::Message),
     EditorSubscreens(editor_subscreens::Message),
     CampaignEditor(campaign_editor::Message),
+    EditorTriggers(editor_triggers::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -469,6 +482,7 @@ enum ScreenAction {
     ChatInput(chat_input::Action),
     EditorSubscreens(editor_subscreens::Action),
     CampaignEditor(campaign_editor::Action),
+    EditorTriggers(editor_triggers::Action),
     /// Plays an explicit UI sound effect on the UI thread (non-blocking for the graphics thread).
     #[allow(dead_code)]
     PlaySound(&'static str),
@@ -567,6 +581,10 @@ struct Mailbox {
     updated_campaign_editor: Option<Box<campaign_editor::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     last_campaign_editor: Option<campaign_editor::Snapshot>,
+    /// to the scenario editor triggers sub-dialog: live refreshes
+    updated_editor_triggers: Option<Box<editor_triggers::Snapshot>>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_editor_triggers: Option<editor_triggers::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -605,6 +623,7 @@ enum Screen {
     Splash(Box<splash::SplashScreen>),
     EditorSubscreens(Box<editor_subscreens::EditorSubscreensScreen>),
     CampaignEditor(Box<campaign_editor::CampaignEditorScreen>),
+    EditorTriggers(Box<editor_triggers::EditorTriggersScreen>),
 }
 
 impl Screen {
@@ -636,6 +655,7 @@ impl Screen {
             Screen::Splash(_) => ScreenId::Splash,
             Screen::EditorSubscreens(_) => ScreenId::EditorSubscreens,
             Screen::CampaignEditor(_) => ScreenId::CampaignEditor,
+            Screen::EditorTriggers(_) => ScreenId::EditorTriggers,
         }
     }
 
@@ -664,6 +684,7 @@ impl Screen {
             Screen::Splash(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Splash),
             Screen::EditorSubscreens(e) => e.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorSubscreens),
             Screen::CampaignEditor(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignEditor),
+            Screen::EditorTriggers(et) => et.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorTriggers),
         }
     }
 
@@ -767,6 +788,9 @@ impl Screen {
             (Screen::CampaignEditor(c), ScreenMessage::CampaignEditor(msg)) => {
                 c.update(msg).into_iter().map(ScreenAction::CampaignEditor).collect()
             }
+            (Screen::EditorTriggers(et), ScreenMessage::EditorTriggers(msg)) => {
+                et.update(msg).into_iter().map(ScreenAction::EditorTriggers).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -799,6 +823,7 @@ struct Runtime {
     splash_assets: Option<splash::Assets>,
     editor_subscreens_assets: Option<editor_subscreens::Assets>,
     campaign_editor_assets: Option<campaign_editor::Assets>,
+    editor_triggers_assets: Option<editor_triggers::Assets>,
     active: Option<Screen>,
 }
 
@@ -830,6 +855,7 @@ impl Runtime {
             splash_assets: None,
             editor_subscreens_assets: None,
             campaign_editor_assets: None,
+            editor_triggers_assets: None,
             active: None,
         }
     }
@@ -1225,6 +1251,23 @@ impl Runtime {
                     Some(Screen::CampaignEditor(Box::new(campaign_editor::CampaignEditorScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::EditorTriggers(snap) => {
+                if let Some(Screen::EditorTriggers(et)) = self.active.as_mut() {
+                    et.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.editor_triggers_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = editor_triggers::Assets::load().map_err(|e| (ScreenId::EditorTriggers, e))?;
+                        self.editor_triggers_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active =
+                    Some(Screen::EditorTriggers(Box::new(editor_triggers::EditorTriggersScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -1256,7 +1299,9 @@ fn top_form() -> (Cpp, u32) {
 #[cfg(not(test))]
 pub fn pump_begin() {
     for screen in ALL_SCREENS {
-        ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
+        if screen != ScreenId::EditorTriggers {
+            ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
+        }
     }
     ee_ui::iced_forms::set(
         FORM_SCENARIO_EDITOR,
@@ -1273,6 +1318,13 @@ pub fn pump_begin() {
     } else {
         ScreenId::from_form(id).filter(|s| s.is_enabled())
     };
+    let active_screen =
+        if id == FORM_SCENARIO_EDITOR && ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form) {
+            ee_ui::iced_forms::set(FORM_SCENARIO_EDITOR, true);
+            Some(ScreenId::EditorTriggers)
+        } else {
+            ScreenId::from_form(id).filter(|s| s.is_enabled())
+        };
     let active = active_screen.map_or(0, ScreenId::form_id);
     let was = ACTIVE.swap(active, Ordering::SeqCst);
     let Some(screen) = active_screen else { return };
@@ -1291,6 +1343,7 @@ pub fn pump_begin() {
         let mut last_splash = None;
         let mut last_editor_sub = None;
         let mut last_camp_ed = None;
+        let mut last_editor_triggers = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -1375,6 +1428,11 @@ pub fn pump_begin() {
                 last_camp_ed = Some(snap.clone());
                 OpenedTexts::CampaignEditor(Box::new(snap))
             }
+            ScreenId::EditorTriggers => {
+                let snap = read_editor_triggers_snapshot(form);
+                last_editor_triggers = Some(snap.clone());
+                OpenedTexts::EditorTriggers(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -1408,6 +1466,8 @@ pub fn pump_begin() {
             m.last_editor_subscreens = last_editor_sub;
             m.updated_campaign_editor = None;
             m.last_campaign_editor = last_camp_ed;
+            m.updated_editor_triggers = None;
+            m.last_editor_triggers = last_editor_triggers;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1522,6 +1582,14 @@ pub fn pump_begin() {
             if m.last_campaign_editor.as_ref() != Some(&snap) {
                 m.last_campaign_editor = Some(snap.clone());
                 m.updated_campaign_editor = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::EditorTriggers {
+        let snap = read_editor_triggers_snapshot(form);
+        mailbox(|m| {
+            if m.last_editor_triggers.as_ref() != Some(&snap) {
+                m.last_editor_triggers = Some(snap.clone());
+                m.updated_editor_triggers = Some(Box::new(snap));
             }
         });
     }
@@ -1704,6 +1772,7 @@ pub fn pump_begin() {
             ScreenAction::PlaySound(_) => unreachable!(),
             ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
             ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
+            ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -2248,6 +2317,67 @@ impl campaign_editor::CampaignEditorUiHost for LiveCampaignEditorHost {
 }
 
 #[cfg(not(test))]
+fn is_editor_triggers_tab_active(form: Cpp) -> bool {
+    let ctl = direct::control(form, editor_triggers::CTL_ENTRY_LIST);
+    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+}
+
+#[cfg(not(test))]
+struct LiveEditorTriggersHost(Cpp);
+
+#[cfg(not(test))]
+impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
+    fn string(&mut self, id: u32) -> String {
+        crate::screens::hud_direct::resource_string(id as i64)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn label_text(&mut self, control: u32) -> String {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+    }
+
+    fn list_lines(&mut self, control: u32) -> Vec<String> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return Vec::new();
+        }
+        let mut lines = Vec::new();
+        let mut i = 0isize;
+        while let Some(line) = direct::list_line(ctl, i) {
+            lines.push(String::from_utf8_lossy(&line).into_owned());
+            i += 1;
+        }
+        lines
+    }
+
+    fn list_selection(&mut self, control: u32) -> Option<usize> {
+        use crate::screens::settings_form::SettingsHost;
+        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
+        let (rc, sel) = host.list_selection(control);
+        (rc == 0).then_some(sel as usize)
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+
+    fn is_checked(&mut self, control: u32) -> bool {
+        use crate::screens::settings_form::SettingsHost;
+        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
+        host.checkbox(control)
+    }
+}
+
+#[cfg(not(test))]
 fn read_campaign_editor_snapshot(form: Cpp) -> campaign_editor::Snapshot {
     campaign_editor::Snapshot::read(&mut LiveCampaignEditorHost(form))
 }
@@ -2277,6 +2407,53 @@ fn dispatch_campaign_editor_action(form: Cpp, action: campaign_editor::Action) {
     }
 }
 
+#[cfg(not(test))]
+fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {
+    editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(form))
+}
+
+#[cfg(not(test))]
+fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
+    match action {
+        editor_triggers::Action::ScenarioEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+        }
+        editor_triggers::Action::ScenarioControlEvent { control, event } => {
+            let entity = direct::control(form, control);
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+        }
+        editor_triggers::Action::SelectListLine { control, line, event } => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
+            }
+            if let Some(ev) = event {
+                let mut host = crate::screens::menus_ffi::Form(form, ctl);
+                crate::screens::scenario_editor_ffi::dispatch(&mut host, ev);
+            }
+        }
+        editor_triggers::Action::TriggerControl(control) => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                let mut f = [0.0f32; 4];
+                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            }
+        }
+        editor_triggers::Action::SetEditText { control, text, commit_event } => {
+            use crate::screens::menus::MenuHost;
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            host.set_edit_text(control, text.as_bytes());
+            if let Some(ev) = commit_event {
+                let ctl = direct::control(form, control);
+                let mut ev_host = crate::screens::menus_ffi::Form(form, ctl);
+                crate::screens::scenario_editor_ffi::dispatch(&mut ev_host, ev);
+            }
+        }
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -2284,7 +2461,7 @@ pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
         return false;
     }
     let Some(event) = ee_iced::events::mouse_event(event_type, button, wheel) else { return false };
-    if active == FORM_MAIN_GAME || active == FORM_SCENARIO_EDITOR {
+    if active == FORM_MAIN_GAME || active == FORM_SCENARIO_EDITOR || active == FORM_EDITOR_TRIGGERS {
         let pointer = crate::gamecpp::msg_direct::mouse_position();
         let point = Point::new(pointer.x, pointer.y);
         return mailbox(|m| {
@@ -2348,6 +2525,7 @@ pub fn draw_frame() {
         updated_splash,
         updated_editor_sub,
         updated_camp_ed,
+        updated_editor_triggers,
     ) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
@@ -2365,6 +2543,7 @@ pub fn draw_frame() {
             m.updated_splash.take(),
             m.updated_editor_subscreens.take(),
             m.updated_campaign_editor.take(),
+            m.updated_editor_triggers.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -2444,6 +2623,11 @@ pub fn draw_frame() {
                 c.set_snapshot(*snap);
             }
         }
+        if let Some(snap) = updated_editor_triggers {
+            if let Some(Screen::EditorTriggers(et)) = rt.active.as_mut() {
+                et.refresh_snapshot(*snap);
+            }
+        }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
         for (event, at) in events {
             match at {
@@ -2471,6 +2655,7 @@ pub fn draw_frame() {
         let hud_hit_rects = match screen {
             Screen::Hud(h) => h.hit_rects(logical_size),
             Screen::ScenarioEditor(se) => se.hit_rects(logical_size),
+            Screen::EditorTriggers(et) => et.hit_rects(logical_size),
             _ => Vec::new(),
         };
         mailbox(|m| {
@@ -2543,6 +2728,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_SPLASH), Some(ScreenId::Splash));
         assert_eq!(ScreenId::from_form(FORM_EDITOR_SUBSCREENS), Some(ScreenId::EditorSubscreens));
         assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_EDITOR), Some(ScreenId::CampaignEditor));
+        assert_eq!(ScreenId::from_form(FORM_EDITOR_TRIGGERS), Some(ScreenId::EditorTriggers));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -2584,5 +2770,6 @@ mod tests {
         assert!(!ScreenAction::Settings(settings::Action::SetRange { control: 1, value: 50 }).plays_click_sound());
         assert!(!ScreenAction::ListSelect { form: 1, control: 1, line: 0 }.plays_click_sound());
         assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
+        assert_eq!(ScreenId::EditorTriggers.form_id(), FORM_EDITOR_TRIGGERS);
     }
 }
