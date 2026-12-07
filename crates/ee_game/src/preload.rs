@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 use ee_base::ts::{
     ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait, ee_ts_thread_free,
-    ee_ts_thread_new, ee_ts_thread_post, ee_ts_thread_receive, ee_ts_thread_set_name, ee_ts_thread_set_priority,
-    EeTsThread,
+    ee_ts_thread_post, ee_ts_thread_receive, ee_ts_thread_set_name, ee_ts_thread_set_priority, EeTsThread, PlatHost,
+    SCHEDULER,
 };
 use ee_base::util::fp;
 
@@ -315,7 +315,7 @@ fn receive(p: P) -> (i64, u32, usize, usize) {
 }
 
 /// `Main`: the thread drains its messages (queueing or handling each, 1 ms apart) until told to quit.
-pub extern "C" fn ee_preload_main(p: *mut c_void) -> u32 {
+pub fn ee_preload_main(p: *mut c_void) -> u32 {
     let p = p as P;
     receive(p);
     event_set(p, 0);
@@ -366,9 +366,10 @@ pub fn ee_preload_construct(p: *mut c_void, priority: i32) {
         }
         ee_preload_reset();
         // `TSScheduler::CreateThread(mThread, EEDataPreLoading::Main, this) == keseOK`
-        let made = ee_ts_thread_new(
-            core::ptr::from_mut(&mut fields(p).mThread).cast(),
-            Some(ee_preload_main),
+        let made = SCHEDULER.create_rust_thread_into(
+            &PlatHost,
+            &mut *core::ptr::from_mut(&mut fields(p).mThread).cast(),
+            ee_preload_main,
             p as *mut c_void,
             0,
             false,

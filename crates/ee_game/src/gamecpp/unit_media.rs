@@ -13,8 +13,7 @@ use ee_audio::sound::managerobj::{
 use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
 
 use crate::preload_media::{
-    ee_media_load, ee_preload_effect_load, ee_preload_effect_unload, ee_preload_play_sound,
-    ee_preload_sound_load_media, ee_preload_sound_unload_media, EeGameSound,
+    effect_load, effect_unload, media_load_inner, play_sound, sound_load_media, sound_obj, sound_unload_media,
 };
 
 fn sound_manager() -> usize {
@@ -28,27 +27,21 @@ pub fn ee_units_snd_get(index: u32) -> *mut c_void {
 
 /// `EESoundObject::LoadMedia` (`load`) / `UnloadMedia` (`!load`).
 pub fn ee_units_snd_media(sound: u64, load: bool) -> i32 {
-    let sound = core::ptr::with_exposed_provenance_mut(sound as usize);
-    // SAFETY: the caller's contract
-    unsafe {
-        if load {
-            ee_preload_sound_load_media(sound)
-        } else {
-            ee_preload_sound_unload_media(sound)
-        }
+    if load {
+        sound_load_media(sound as usize)
+    } else {
+        sound_unload_media(sound as usize)
     }
 }
 
 /// `EESoundObject::Play(vol, pan, pitch)`.
 pub fn ee_units_snd_play(sound: u64, vol: f32, pan: f32, pitch: f32) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { ee_preload_play_sound(core::ptr::with_exposed_provenance_mut(sound as usize), vol, pan, pitch) }
+    play_sound(sound as usize, vol, pan, pitch)
 }
 
 /// `EESoundObject::mVolume`.
 pub fn ee_units_snd_volume(sound: u64) -> f32 {
-    // SAFETY: EESoundObject is a view of EeGameSound
-    unsafe { (*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize)).fields.mVolume }
+    sound_obj(sound as usize).fields.mVolume
 }
 
 /// `gSoundManager->Play(sound->mSampleID, vol, pan, pitch, looping, NULL)`.
@@ -62,23 +55,16 @@ pub fn ee_units_snd_play_sample(
     use_sound_vol: bool,
     use_sound_looping: bool,
 ) {
-    // SAFETY: live sound and sound manager
-    unsafe {
-        let s = &*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize);
-        let v = if use_sound_vol { s.fields.mVolume } else { vol };
-        let l = use_sound_looping && s.fields.mLooping;
-        ee_sound_manager_play(sound_manager(), s.members.mSampleID as u32, v, pan, pitch, l);
-    }
+    let s = sound_obj(sound as usize);
+    let v = if use_sound_vol { s.fields.mVolume } else { vol };
+    let l = use_sound_looping && s.fields.mLooping;
+    ee_sound_manager_play(sound_manager(), s.members.mSampleID, v, pan, pitch, l);
 }
 
 /// `gSoundManager->PlayAndReturnReferencedNode(sound->mSampleID, vol, pan, pitch, sound->mLooping, name)`.
 pub fn ee_units_snd_play_node(sound: u64, vol: f32, pan: f32, pitch: f32) -> u64 {
-    // SAFETY: live sound
-    unsafe {
-        let s = &*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize);
-        ee_sound_manager_play_node(sound_manager(), s.members.mSampleID as u32, vol, pan, pitch, s.fields.mLooping)
-            as u64
-    }
+    let s = sound_obj(sound as usize);
+    ee_sound_manager_play_node(sound_manager(), s.members.mSampleID, vol, pan, pitch, s.fields.mLooping) as u64
 }
 
 /// `SESMInstanceNode` / `gSoundManager` node operations:
@@ -121,14 +107,10 @@ pub fn ee_units_snd_node_op(n: usize, op: i32, f0: f32, f1: f32, f2: f32) -> i64
 
 /// `EEGraphicEffect::Load(false)` (`load`) / `Unload()` (`!load`).
 pub fn ee_units_fx_media(effect: u64, load: bool) {
-    let effect = core::ptr::with_exposed_provenance_mut(effect as usize);
-    // SAFETY: the caller's contract
-    unsafe {
-        if load {
-            ee_preload_effect_load(effect, false);
-        } else {
-            ee_preload_effect_unload(effect);
-        }
+    if load {
+        effect_load(effect as usize, false);
+    } else {
+        effect_unload(effect as usize);
     }
 }
 
@@ -139,8 +121,7 @@ pub fn ee_units_media_get(index: u32) -> *mut c_void {
 
 /// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
 pub fn ee_units_media_load(media: u64, load: bool) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { ee_media_load(core::ptr::with_exposed_provenance_mut(media as usize), load) }
+    media_load_inner(media as usize, load)
 }
 
 /// `EEButtonObject::Get(index)` (`ee_db_buttons`).

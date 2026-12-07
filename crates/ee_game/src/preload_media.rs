@@ -223,7 +223,7 @@ fn graphic_delete(object: P) {
     }
 }
 
-extern "C" fn effect_free(p: *mut c_void) {
+fn effect_free(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: allocated by `effect_new`
         unsafe { drop(Box::from_raw(p as *mut EeGameGraphicEffect)) };
@@ -232,8 +232,9 @@ extern "C" fn effect_free(p: *mut c_void) {
 
 fn effect_new(fields: EeDataGraphicEffectFields, media_index: u64) -> P {
     // SAFETY: `effect_free` matches `EeGameGraphicEffect`
-    let kind =
-        unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free) };
+    let kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free)
+    };
     Box::into_raw(Box::new(EeGameGraphicEffect {
         ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
         media_kind: EE_MEDIA_KIND_EFFECT,
@@ -246,7 +247,7 @@ fn effect_new(fields: EeDataGraphicEffectFields, media_index: u64) -> P {
     })) as P
 }
 
-extern "C" fn music_free(p: *mut c_void) {
+fn music_free(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: allocated by `music_new`, `mFileName` is its own handle
         unsafe {
@@ -258,8 +259,9 @@ extern "C" fn music_free(p: *mut c_void) {
 
 fn music_new(record: &[u8]) -> P {
     // SAFETY: `music_free` matches `EeGameMusicObject`
-    let kind =
-        unsafe { ee_base::util::refcount::ee_ref_kind(ee_base::util::refcount::EeRefKind::MusicObject, music_free) };
+    let kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::MusicObject, music_free)
+    };
     let mut fields = ee_data::tables::EeDataMusicFields::default();
     let name = ee_data::tables::ee_data_music_from_record(record, &mut fields);
     let raw = name.as_bytes();
@@ -277,7 +279,7 @@ fn music_new(record: &[u8]) -> P {
     })) as P
 }
 
-extern "C" fn song_deref(song: *mut c_void) {
+fn song_deref(song: *mut c_void) {
     crate::screens::obj_direct::ref_release(song as P);
 }
 
@@ -344,7 +346,7 @@ const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gob
     clear_parts,
 };
 
-extern "C" fn graphic_load_step(object: *mut c_void) -> i32 {
+fn graphic_load_step(object: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
         let model_manager = crate::gamecpp::globals::get!(gModelManager);
@@ -372,7 +374,7 @@ extern "C" fn graphic_load_step(object: *mut c_void) -> i32 {
     }
 }
 
-extern "C" fn graphic_unload_step(object: *mut c_void) -> i32 {
+fn graphic_unload_step(object: *mut c_void) -> i32 {
     // SAFETY: a live `EeGameGraphicObject`
     unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
     1
@@ -458,7 +460,7 @@ pub struct EeGameSound {
     pub members: EeGameSoundMembers,
 }
 
-fn sound_obj<'a>(sound: P) -> &'a mut EeGameSound {
+pub(crate) fn sound_obj<'a>(sound: P) -> &'a mut EeGameSound {
     // SAFETY: a live sound (one of this module's allocations)
     unsafe { &mut *(sound as *mut EeGameSound) }
 }
@@ -546,11 +548,11 @@ impl RecursiveLock {
 
 static RUST_LOCK: RecursiveLock = RecursiveLock::new();
 
-extern "C" fn rust_lock_enter(_lock: *mut c_void) {
+fn rust_lock_enter(_lock: *mut c_void) {
     RUST_LOCK.enter();
 }
 
-extern "C" fn rust_lock_leave(_lock: *mut c_void) {
+fn rust_lock_leave(_lock: *mut c_void) {
     RUST_LOCK.leave();
 }
 
@@ -983,11 +985,6 @@ pub fn load_music(file: P) -> i32 {
 
 // ---- the graphic object's and the sound's destructors, the graphic's part lists
 
-/// A sound's record (`static_cast<EeDataSoundFields*>`, its cast case).
-pub(crate) fn sound_fields(sound: P) -> *mut ee_data::tables::EeDataSoundFields {
-    &mut sound_obj(sound).fields
-}
-
 /// The graphic object's name slot `slot` in the file's order (0 `mFileName`, 1 `mTextureName`, 2 + 2j
 /// `mTextureNames[j]`, 3 + 2j `mModelNames[j]`, 30 `mShadowModelName`, 31 `mShadowTextureName`): a `UString*`.
 fn graphic_name_slot(obj: &mut EeGameGraphicObject, slot: usize) -> &mut *mut c_void {
@@ -1032,17 +1029,17 @@ pub fn clear_parts(object: *mut c_void) {
 
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
-extern "C" fn lock_sleep() {
+fn lock_sleep() {
     ee_base::plat_core::time::PlatSleep(1);
 }
 
-fn step(context: *mut c_void, call: extern "C" fn(*mut c_void) -> i32) -> EeDataMediaStep {
+fn step(context: *mut c_void, call: fn(*mut c_void) -> i32) -> EeDataMediaStep {
     EeDataMediaStep { context, call: Some(call) }
 }
 
 const NO_STEP: EeDataMediaStep = EeDataMediaStep { context: std::ptr::null_mut(), call: None };
 
-extern "C" fn sound_load_step(sound: *mut c_void) -> i32 {
+fn sound_load_step(sound: *mut c_void) -> i32 {
     if sound_obj(sound as P).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound as P) as i64) {
         9
     } else {
@@ -1050,7 +1047,7 @@ extern "C" fn sound_load_step(sound: *mut c_void) -> i32 {
     }
 }
 
-extern "C" fn sound_unload_step(sound: *mut c_void) -> i32 {
+fn sound_unload_step(sound: *mut c_void) -> i32 {
     let s = sound_obj(sound as P);
     managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
     s.members.mSampleID = 0;
@@ -1070,7 +1067,7 @@ pub fn sound_unload_media(sound: P) -> i32 {
     0
 }
 
-extern "C" fn music_load_step(song: *mut c_void) -> i32 {
+fn music_load_step(song: *mut c_void) -> i32 {
     let m = music_obj(song as P);
     let mut id: i32 = 0;
     let name = m.mFileName.bytes();
@@ -1087,7 +1084,7 @@ struct MusicUnload {
     result: i32,
 }
 
-extern "C" fn music_unload_step(context: *mut c_void) -> i32 {
+fn music_unload_step(context: *mut c_void) -> i32 {
     // SAFETY: `music_unload_score`'s local
     let unload = unsafe { &mut *(context as *mut MusicUnload) };
     let m = music_obj(unload.song);
@@ -1128,7 +1125,7 @@ fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::EeURandom> 
     RANDOM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-extern "C" fn music_draw(_: *mut c_void, minimum: i32, maximum: i32) -> i32 {
+fn music_draw(_: *mut c_void, minimum: i32, maximum: i32) -> i32 {
     music_random().generate_int(minimum, maximum)
 }
 
@@ -1157,47 +1154,32 @@ pub fn ee_preload_unload_effects() {
     unload_effects()
 }
 
-/// # Safety
-/// `effect` is a live `EEGraphicEffect`.
-pub unsafe fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_void {
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn effect_media_of(effect: P) -> P {
     effect_media(
-        effect as P,
+        effect,
         |kind| table::ee_gfx_geffect_kind_count(kind) as i32,
         |kind, at| table::ee_gfx_geffect_kind_at(kind, at) as P,
-    ) as *mut c_void
+    )
 }
 
 pub fn ee_preload_unload_sounds() {
     unload_sounds()
 }
 
-/// # Safety
-/// `sound` is a live `EESoundObject`.
-pub unsafe fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, pitch: f32) -> i32 {
-    play_sound(sound as P, volume, pan, pitch)
-}
-
-/// # Safety
-/// `file` is a live `FSFile` (the table's).
-pub unsafe fn ee_preload_load_sounds(file: *mut c_void) -> i32 {
+pub(crate) fn load_sounds_file(file: *mut c_void) -> i32 {
     load_sounds(file as P)
 }
 
-/// # Safety
-/// As [`ee_preload_load_sounds`].
-pub unsafe fn ee_preload_load_graphic_objects(file: *mut c_void) -> i32 {
+pub(crate) fn load_graphic_objects_file(file: *mut c_void) -> i32 {
     load_graphic_objects(file as P)
 }
 
-/// # Safety
-/// As [`ee_preload_load_sounds`].
-pub unsafe fn ee_preload_load_effects(file: *mut c_void) -> i32 {
+pub(crate) fn load_effects_file(file: *mut c_void) -> i32 {
     load_effects(file as P)
 }
 
-/// # Safety
-/// As [`ee_preload_load_sounds`].
-pub unsafe fn ee_preload_load_music(file: *mut c_void) -> i32 {
+pub(crate) fn load_music_file(file: *mut c_void) -> i32 {
     load_music(file as P)
 }
 
@@ -1211,18 +1193,6 @@ pub unsafe fn ee_preload_sound_load_media(sound: *mut c_void) -> i32 {
 /// As [`ee_preload_sound_load_media`].
 pub unsafe fn ee_preload_sound_unload_media(sound: *mut c_void) -> i32 {
     sound_unload_media(sound as P)
-}
-
-/// # Safety
-/// `song` is a live `EEMusicObject`.
-pub unsafe fn ee_preload_music_load_score(song: *mut c_void) -> i32 {
-    music_load_score(song as P)
-}
-
-/// # Safety
-/// As [`ee_preload_music_load_score`].
-pub unsafe fn ee_preload_music_unload_score(song: *mut c_void) -> i32 {
-    music_unload_score(song as P)
 }
 
 // ---- EEMedia's kinds (LLE/UI round 8: were its vtable's LoadMedia/UnloadMedia overrides)
@@ -1244,7 +1214,7 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
     sound_obj(sound).members.mSampleID
 }
 
-fn media_load_inner(media: P, load: bool) -> i32 {
+pub(crate) fn media_load_inner(media: P, load: bool) -> i32 {
     use core::mem::offset_of;
     let media_ptr = media as *mut c_void;
     // SAFETY: the caller's live object: its kind first
@@ -1307,22 +1277,6 @@ pub fn effect_load(effect: P, on_demand: bool) {
 pub fn effect_unload(effect: P) {
     // SAFETY: as effect_load
     unsafe { table::ee_gfx_geffect_unload(effect as *mut c_void, &GEFFECT_HOST) };
-}
-
-/// [`effect_load`] for C++ (`EEGraphicEffect::Load`).
-///
-/// # Safety
-/// `effect` is a live `EEGraphicEffect`.
-pub unsafe fn ee_preload_effect_load(effect: *mut c_void, on_demand: bool) {
-    effect_load(effect as P, on_demand)
-}
-
-/// [`effect_unload`] for C++ (`EEGraphicEffect::Unload`).
-///
-/// # Safety
-/// `effect` is a live `EEGraphicEffect`.
-pub unsafe fn ee_preload_effect_unload(effect: *mut c_void) {
-    effect_unload(effect as P)
 }
 
 #[cfg(test)]

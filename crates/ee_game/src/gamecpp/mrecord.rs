@@ -170,35 +170,29 @@ fn alloc_record(kind: u8, can_send_when_out: bool) -> P {
 /// # Safety
 /// `data` holds a received game message.
 pub unsafe fn new_record_from(data: *mut u8) -> P {
-    // SAFETY: the received bytes' type
-    let m = alloc_record(unsafe { *data.add(1) }, false);
-    // SAFETY: the record's bytes
-    unsafe { std::ptr::write_bytes(record(m), 0, MR_RECORD_BYTES) };
+    let m = alloc_record(*data.add(1), false);
+    std::ptr::write_bytes(record(m), 0, MR_RECORD_BYTES);
     verify(!data.is_null(), 205);
     list_mut(m).clear();
     let mut slots = empty_slots();
     let (class, n) = fill_slots(m, &mut slots);
-    // SAFETY: the received bytes and the slots
-    unsafe { ee_netmsg_import(class, data, slots.as_mut_ptr(), n) };
+    ee_netmsg_import(class, data, slots.as_mut_ptr(), n);
     for (i, slot) in slots.iter().enumerate().take(n).skip(5) {
         let f = ee_netmsg_record_field(class, i as u32 - 4);
-        // SAFETY: the member's place in the received bytes
-        unsafe {
-            let from = data.add(slot.offset as usize);
-            match f.kind {
-                EE_NETMSG_RECORD_FIELD_STRING => {
-                    ee_base::ustring::ee_uwstring_import(wide_state(string(m)), from);
-                }
-                EE_NETMSG_RECORD_FIELD_LIST => {
-                    let count = (slot.count * f.size) as usize;
-                    list_assign_slice(m, if count == 0 { &[] } else { std::slice::from_raw_parts(from, count) });
-                }
-                EE_NETMSG_RECORD_FIELD_BLOB => {
-                    let count = slot.count as usize;
-                    list_assign_slice(m, if count == 0 { &[] } else { std::slice::from_raw_parts(from, count) });
-                }
-                _ => {}
+        let from = data.add(slot.offset as usize);
+        match f.kind {
+            EE_NETMSG_RECORD_FIELD_STRING => {
+                ee_base::ustring::ee_uwstring_import(wide_state(string(m)), from);
             }
+            EE_NETMSG_RECORD_FIELD_LIST => {
+                let count = (slot.count * f.size) as usize;
+                list_assign_slice(m, if count == 0 { &[] } else { std::slice::from_raw_parts(from, count) });
+            }
+            EE_NETMSG_RECORD_FIELD_BLOB => {
+                let count = slot.count as usize;
+                list_assign_slice(m, if count == 0 { &[] } else { std::slice::from_raw_parts(from, count) });
+            }
+            _ => {}
         }
     }
     m
@@ -210,15 +204,12 @@ pub unsafe fn new_record_from(data: *mut u8) -> P {
 /// `m` is a record [`alloc_record`] made, not used again.
 pub unsafe fn free_record(m: P) {
     let slot = list_slot(m);
-    // SAFETY: the caller's contract
-    unsafe {
-        if !(*slot).is_null() {
-            drop(Box::from_raw(*slot));
-            *slot = std::ptr::null_mut();
-        }
-        let mut r = Box::from_raw(m as *mut EeGamecppMRecord);
-        r.string.free();
+    if !(*slot).is_null() {
+        drop(Box::from_raw(*slot));
+        *slot = std::ptr::null_mut();
     }
+    let mut r = Box::from_raw(m as *mut EeGamecppMRecord);
+    r.string.free();
 }
 
 /// A `UWideString`'s Rust state (its one member).
@@ -433,8 +424,7 @@ impl EeGamecppMrValue {
 /// # Safety
 /// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
 pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, map_type: *const c_void) -> *mut c_void {
-    // SAFETY: the caller's options
-    let o = unsafe { &*options };
+    let o = &*options;
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(o.mAllowCustomCivs as i64),
@@ -466,8 +456,7 @@ pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, ma
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
 pub unsafe fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields, name: *const c_void) -> *mut c_void {
-    // SAFETY: the caller's slot
-    let p = unsafe { &*player };
+    let p = &*player;
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(p.mSlot as i64),
@@ -506,8 +495,7 @@ pub fn ga_value(v: &EeScreensGaValue) -> EeGamecppMrValue {
 /// # Safety
 /// `values` points at `count` values.
 pub unsafe fn ee_screenscpp_ga_record(kind: u32, values: *const EeScreensGaValue, count: u32) -> *mut c_void {
-    let values =
-        if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(values, count.min(7) as usize) } };
+    let values = if count == 0 { &[][..] } else { std::slice::from_raw_parts(values, count.min(7) as usize) };
     let values: Vec<EeGamecppMrValue> = values.iter().map(ga_value).collect();
     new_record(kind as u8, &values) as *mut c_void
 }

@@ -232,7 +232,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_TRUMPETS_PLAY => {
                 let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as u32);
-                crate::preload_media::ee_preload_play_sound(s as *mut c_void, 1.0, 0.0, 1.0);
+                crate::preload_media::play_sound(s, 1.0, 0.0, 1.0);
             }
             EE_SCENARIO_WX_FADE_IN => super::scenario_host::graphics_post(0x506, 3000),
             EE_SCENARIO_WX_FADE_OUT => super::scenario_host::graphics_post(0x507, 3000),
@@ -261,12 +261,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 return Some(crate::preload_media::sound_get(a[0] as u32) as usize as i64);
             }
             EE_SCENARIO_WY_SOUND_PLAY => {
-                crate::preload_media::ee_preload_play_sound(
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    1.0,
-                    0.0,
-                    1.0,
-                );
+                crate::preload_media::play_sound(a[0] as usize, 1.0, 0.0, 1.0);
             }
             EE_SCENARIO_WY_FORM_BLINK => {
                 #[cfg(not(test))]

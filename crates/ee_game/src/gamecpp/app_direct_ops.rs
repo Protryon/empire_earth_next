@@ -9,7 +9,6 @@ use core::ptr::addr_of;
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, GeVector};
 use ee_base::records::Ge3DPoint;
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
@@ -51,7 +50,6 @@ mod sys {
     pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
     pub(crate) use ee_render::gx::ffi::gx_game_size;
-    pub(crate) use ee_sim::netmsg::ne_records::ee_netmsg_register_builder;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
@@ -127,32 +125,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
         Some(match op {
             O::MpOrthographic => gobj::with_pref(|p| p.mB5D6) as i64,
             // ---- Empire Earth.cpp (EECommandLineOp)
-            O::EntrySetPlayerName => {
-                wstr::assign(gobj::gPlayerName.0 as usize, cbytes(a[0]));
-                0
-            }
-            O::EntrySetHostGameName => {
-                let host = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as P;
-                wstr::assign(host, cbytes(a[0]));
-                0
-            }
-            O::EntryPushMainMenu => {
-                let mgr = g::get!(gUIManager).cast();
-                let form = ee_ui::direct::form_by_id(mgr, crate::screens::ui_ids::EEFormID::kFormMainMenu as u32);
-                ee_ui::direct::manager_call(mgr, ee_ui::managerobj::EeUiManagerCall::Push, form as isize, 0, 0);
-                0
-            }
             O::EntryPostAction => {
                 crate::screens::es_direct::post_action(p);
                 0
-            }
-            O::EntryOpenSavedGame => {
-                let mut full = b"Saved Games\\".to_vec();
-                full.extend_from_slice(cbytes(a[0]));
-                let name = TempUStr::from_bytes(&full);
-                let path = path_of(g::get!(gDataPath) as usize);
-                let mut dir = TempSpec::startup();
-                (*path).find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::EntryOptionsWriteLock => {
                 let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
@@ -162,12 +137,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntryOptionsWriteUnlock => {
                 let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
                 ee_base::ts::ee_ts_lock_write_unlock((*(lock as *const *const c_void)).cast());
-                0
-            }
-            O::EntryOptionsMapTypeOf => {
-                let spec = &*(cptr::<EeFsSpec>(p as usize));
-                let map_type = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
-                wstr::assign(map_type, spec.file.bytes());
                 0
             }
             // ---- Empire Earth.cpp (EEGameStateOp)
@@ -443,62 +412,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 wstr::narrow::assign(p, &b);
                 0
             }
-            O::DbLoadGfxEffects => {
-                crate::preload_media::ee_preload_load_effects(core::ptr::with_exposed_provenance_mut(p)) as i64
-            }
             O::DbLoadTechTree => sys::ee_gamecpp_tech_load_file(
                 addr_of!(gobj::gTechTree) as *mut c_void,
                 core::ptr::with_exposed_provenance_mut(p),
             ) as i64,
             O::DbLoadPremadeCivs => sys::ee_screens_civm_load(p, 1) as i64,
-            O::EntrySpecFirstFile => {
-                let pat = CStr::from_ptr((*(cptr::<EeUStringObj>(a[0] as usize))).string());
-                CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().first_file(
-                    pat,
-                    &mut *core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
-                    &*startup(false),
-                    &*startup(true),
-                ) as i64
-            }
-            O::EntrySpecNextFile => CppFile(core::ptr::with_exposed_provenance_mut(p))
-                .as_file_mut()
-                .next_file(&mut *core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize))
-                as i64,
-            O::EntrySpecFileIsNot => {
-                let f = (*(cptr::<EeFsSpec>(p as usize))).file.string();
-                (ee_base::plat_core::string::PlatStrICmp(
-                    f,
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                ) != 0) as i64
-            }
-            O::EntrySpecFullPath => {
-                let s = &*(cptr::<EeFsSpec>(p as usize));
-                let mut full = s.volume.bytes().to_vec();
-                full.extend_from_slice(s.directory.bytes());
-                full.extend_from_slice(s.file.bytes());
-                wstr::narrow::assign(a[0] as usize, &full);
-                0
-            }
-            O::EntryUStrData => (*(cptr::<EeUStringObj>(p))).string() as usize as i64,
-            O::EntryUStrSet => {
-                wstr::narrow::assign(p, cbytes(a[0]));
-                0
-            }
-            O::EntryStrData => (*(cptr::<EeUWideStringObj>(p))).string() as usize as i64,
-            O::EntryVersionTrim => {
-                let w = wstr::obj_mut(addr_of!(gobj::gGameVersion) as usize);
-                if !w.string().is_null() {
-                    let b = w.bytes();
-                    let pos = b.iter().position(|&c| c == b'v').unwrap_or(b.len());
-                    let trimmed = if pos < b.len() { b[pos..].to_vec() } else { Vec::new() };
-                    w.assign_bytes(&trimmed);
-                }
-                0
-            }
-            O::EntryVersionAppend => {
-                wstr::append(addr_of!(gobj::gGameVersion) as usize, cbytes(a[0]));
-                0
-            }
             O::C12GameWindowSize => {
                 let w = g::get!(gGameWindow);
                 if w.is_null() {
@@ -816,7 +734,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_gfx_geffect_sort_media(&media);
                 0
             }
-            O::EntryArchiveCount => (*path_of(g::get!(gDataPath) as usize)).archive_count() as i64,
             O::MemFileRewind => {
                 if let Some(st) = (*(ptr::<ee_base::fs::spec::EeFsMemFileObj>(p as usize))).state_mut() {
                     st.set_position(0, 0);
@@ -1217,44 +1134,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             // ---- entry / net / sight / tech / picker / minimap / tile ops (sim round 5)
-            O::EntrySpecVecNew => Box::into_raw(Box::new(Vec::<*mut EeFsSpec>::new())) as usize as i64,
-            O::EntrySpecVecDelete => {
-                if p != 0 {
-                    let v = Box::from_raw(ptr::<Vec<*mut EeFsSpec>>(p as usize));
-                    for s in *v {
-                        ee_base::fs::path_obj::delete_found_file(s.cast());
-                    }
-                }
-                0
-            }
-            O::EntrySpecVecPush => {
-                let s = ee_base::fs::path_obj::spec_object_new();
-                (*s).init_copy(&*core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize));
-                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize))).push(s);
-                0
-            }
-            O::EntrySpecVecSort => {
-                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize)))
-                    .sort_by(|x, y| (**x).file.bytes().cmp((**y).file.bytes()));
-                0
-            }
-            O::EntrySpecVecSize => (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize))).len() as i64,
-            O::EntrySpecVecGet => {
-                let src = (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize)))[a[0] as usize];
-                (*core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize)).assign(&*src);
-                0
-            }
-            O::EntryArchiveTimestamp => {
-                let path = &*path_of(g::get!(gDataPath) as usize);
-                let found = match path.archive(a[0] as u32 as usize).and_then(|arch| arch.get_tag(b"Timestamp")) {
-                    Some(value) => {
-                        wstr::assign(p, value);
-                        true
-                    }
-                    None => false,
-                };
-                i64::from(found)
-            }
             O::RunNewResource => {
                 let lang = ee_base::util::strings::ee_util_resource_strings_language();
                 let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
@@ -1274,23 +1153,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::EntryClientSetTries => {
-                ee_net::net::ffi_client::ee_net_cl_set_max_num_connection_trys(
-                    super::net::global().client,
-                    a[0] as u32,
-                );
-                0
-            }
             O::EntryClientStartThreads => {
                 ee_net::net::ffi_client::ee_net_cl_start_threads(super::net::global().client);
-                0
-            }
-            O::EntryServerStartThreads => {
-                ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
-                0
-            }
-            O::EntryServerStopPing => {
-                super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
                 0
             }
             O::SightRevealScopeNew => {
@@ -1618,10 +1482,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 a[1] as isize,
                 Some(sys::ee_ui_font_table_host),
             ) as i64,
-            O::EntryRegisterEeMessages => {
-                sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
-                0
-            }
             O::PlHotKeyRemove => {
                 let form = rec::ui_manager().mMainGameForm;
                 let keys = ee_ui::lle_form::ee_ui_form_pack_keys(
@@ -1645,15 +1505,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                         core::ptr::null(),
                     );
                 }
-                0
-            }
-            O::EntryProcessOnMainMenu => {
-                let main_menu = ee_ui::direct::form_by_id(ee_ui::direct::manager_of(core::ptr::null_mut()), 12); // kFormMainMenu
-                ee_ui::eventobj::ee_ui_event_process(
-                    (p + 16) as *mut ee_ui::eventobj::EeUiEventFields,
-                    main_menu,
-                    core::ptr::null_mut(),
-                );
                 0
             }
             O::PlHotKeyAdd => {
@@ -1682,11 +1533,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::EntryRegisterNeMessages => {
-                #[cfg(not(test))]
-                sys::ee_netmsg_register_builder(0x20, 0x3c, Some(crate::lle::netrecord::ee_ne_record_build));
-                0
-            }
             O::NewChatAction => {
                 #[cfg(not(test))]
                 {
@@ -1695,19 +1541,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let rec_msg = &*(cptr::<super::mrecord::EeGamecppMRecord>(p as usize));
                     (*act).text.assign(&rec_msg.string);
                     (*act).fields.mFromLocalPlayer = a[0] != 0;
-                    act as usize as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            O::EntryNewJoinOrHost => {
-                #[cfg(not(test))]
-                {
-                    let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
-                        as *mut super::game_actions_cpp_host::EeARustObj;
-                    (*act).fields.mJoinMode = a[0] as i32;
-                    (*act).player_name.assign_bytes(cbytes(a[1]));
-                    (*act).game_name.assign_bytes(cbytes(a[2]));
                     act as usize as i64
                 }
                 #[cfg(test)]
@@ -1842,10 +1675,6 @@ unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
         s.free();
     }
     drop(Box::from_raw(ptr));
-}
-
-unsafe extern "C" fn build_ee_msg(memory: *mut u8) -> *mut c_void {
-    super::msg_objs::ee_gamecpp_msg_build(memory.cast())
 }
 
 /// Rust-owned `std::vector<T>`-layout buffer (`{ begin, end, cap_end }`), compatible with `{ begin, end }` readers.

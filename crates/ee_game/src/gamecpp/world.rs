@@ -1678,15 +1678,12 @@ pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void 
 /// `point` is two floats, `out` three.
 pub unsafe fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
     let scale = 1.0f32 / hd(O::MpViewHalfWidth, 0, &[], &[]);
-    // SAFETY: the game's viewport (Rust's storage, for the program's life)
-    let ortho = unsafe { (*super::rast::game_viewport()).orthographic_rectangle };
+    let ortho = (*super::rast::game_viewport()).orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
-    // SAFETY: the caller's contract
-    let (px, py) = unsafe { ((*point)[0], (*point)[1]) };
+    let (px, py) = ((*point)[0], (*point)[1]);
     let x = (px - hd(O::MpViewXCenter, 0, &[], &[])) * scale;
     let y = (py - hd(O::MpViewYCenter, 0, &[], &[])) * scale;
-    // SAFETY: as above
-    unsafe { *out = [x * size, 0.0, -(y * size)] };
+    *out = [x * size, 0.0, -(y * size)];
 }
 
 /// EEWorld's resource users (the C++'s `mResourceUsers`, +0x9a4): a resource unit's gatherer count by the unit's
