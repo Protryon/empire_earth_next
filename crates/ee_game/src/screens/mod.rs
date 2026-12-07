@@ -141,7 +141,7 @@ pub mod camera;
 mod camera_ffi;
 pub mod campaign_editor;
 #[cfg(not(test))]
-mod campaign_editor_ffi;
+pub(crate) mod campaign_editor_ffi;
 pub mod campaign_model;
 #[cfg(not(test))]
 mod campaign_model_ffi;

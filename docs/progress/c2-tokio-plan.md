@@ -229,3 +229,9 @@ next merge.
   `time`, `sync`, `macros`; `ee_net::runtime::{NetRuntime, NetHandle}` on 2 worker threads `"ee-net-tokio"` with
   no global static; owned by `ee_gamecpp_entry_run` for both `ee-aoc` and `ee-sim` and passed into
   `ee_net::net::ffi_protocol::initialize_with_runtime`; `ee_sim` has zero dependency on `tokio`).
+- 2026-12-07: **C2.2 landed** (`ee_net::net::tokio_host::TokioHost` replaces `tcp_host.rs` as the default
+  `ee_net_tcp::host::Host` implementation running on `NetHandle`: `tokio::net::{TcpListener, TcpSocket, TcpStream}`
+  accept-loop and readability watcher tasks signal `ee_base::ts::safe` events directly with 0 `unsafe` —
+  eliminating `PlatSocketSelectEvent` and the POSIX poll thread from `ee_net`; `Host::collect_datagrams` replaces
+  the busy-poll + 1 ms sleep LAN query loop in `query_games` with a real-time `tokio::time::timeout_at` +
+  `UdpSocket::recv_from` window; server FIFO input order preserved; covered by `ee_net/tests/tokio_host.rs`).

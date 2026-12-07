@@ -164,6 +164,16 @@ pub struct EeAppSettingsFields {
     /// port: the renderer, `ee_render::renderer::Engine`'s index (config.yaml `render.engine: classic | wgpu`;
     /// docs/progress/renderer-simplification-plan.md)
     pub mRenderEngine: i32,
+    /// port: the scenario editor sub-dialogs (Map/Players/Areas/Instructions/Groups/Tech) drawn by iced
+    /// (config.yaml `ui_iced: editor_subscreens`)
+    pub mIcedEditorSubscreens: bool,
+    /// port: the campaign editor screen (form 24) drawn by iced (config.yaml `ui_iced: campaign_editor`)
+    pub mIcedCampaignEditor: bool,
+    /// port: the scenario editor triggers/conditions/effects/actions sub-dialogs drawn by iced (config.yaml
+    /// `ui_iced: editor_triggers`)
+    pub mIcedEditorTriggers: bool,
+    /// port: the LAN lobby screen drawn by iced (config.yaml `ui_iced: lan_lobby`)
+    pub mIcedLanLobby: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -280,6 +290,10 @@ impl Default for EeAppSettingsFields {
             mIcedChatInput: false,
             mIcedSplash: false,
             mRenderEngine: 0,
+            mIcedEditorSubscreens: false,
+            mIcedCampaignEditor: false,
+            mIcedEditorTriggers: false,
+            mIcedLanLobby: false,
         }
     }
 }
@@ -476,6 +490,10 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "civ_choice", s!(mIcedCivChoice)),
         flag("ui_iced", "chat_input", s!(mIcedChatInput)),
         flag("ui_iced", "splash", s!(mIcedSplash)),
+        flag("ui_iced", "editor_subscreens", s!(mIcedEditorSubscreens)),
+        flag("ui_iced", "campaign_editor", s!(mIcedCampaignEditor)),
+        flag("ui_iced", "editor_triggers", s!(mIcedEditorTriggers)),
+        flag("ui_iced", "lan_lobby", s!(mIcedLanLobby)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
