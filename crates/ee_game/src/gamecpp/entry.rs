@@ -415,8 +415,8 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
             0usize
         }
     };
-    h(O::EntryPostAction, action, &[]);
-    h(O::EntryDereferenceAction, action, &[]);
+    super::post_action(action);
+    super::release_counted(action);
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
@@ -602,7 +602,7 @@ pub(crate) fn delete_resource() {
     let ptr = super::globals::get!(gResource);
     if !ptr.is_null() {
         // SAFETY: allocated by `new_resource` above
-        unsafe { drop(Box::from_raw(ptr as *mut ResourceFileObj)) };
+        drop(super::take_boxed::<ResourceFileObj>(ptr as usize));
     }
 }
 
@@ -871,7 +871,7 @@ fn sim_preferences() {
     let (pt_rate, autosave) = crate::sim_driver::driver::driver().map_or((40, 0), |d| d.preferences());
     let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
     // SAFETY: gGamePreferences.mSettings' plain members (ee_game app settings.rs), on the main thread at start-up
-    let s = unsafe { &mut *(settings as *mut crate::app::settings::EeAppSettingsFields) };
+    let s = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings, 0);
     s.mFullScreen = false;
     s.mGameBitDepth = 32;
     s.mTextureBitDepth = 32;

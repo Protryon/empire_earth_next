@@ -176,7 +176,7 @@ pub struct Native;
 
 fn record_mut<'a>(record: usize) -> &'a mut EeNeRecordObj {
     // SAFETY: a live engine record
-    unsafe { &mut *(record as *mut EeNeRecordObj) }
+    crate::gamecpp::records::at_head_mut::<EeNeRecordObj>(record, 0)
 }
 
 #[allow(clippy::mut_from_ref)]
@@ -186,7 +186,7 @@ fn inputs<'a>(record: usize) -> &'a mut Vec<usize> {
         f.player_inputs = Box::into_raw(Box::<Vec<usize>>::default()).cast();
     }
     // SAFETY: a live record's list: made on first use, freed by the destructor
-    unsafe { &mut *(f.player_inputs as *mut Vec<usize>) }
+    crate::gamecpp::records::at_head_mut::<Vec<usize>>(f.player_inputs as usize, 0)
 }
 
 /// `mRecord`, the fixed members' block.
@@ -232,7 +232,7 @@ impl RecordCpp for Native {
     }
     fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
         // SAFETY: a C text (or null)
-        let bytes = if text.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes() };
+        let bytes = crate::gamecpp::cstr_bytes(text);
         if let Some(r) = record_mut(record).strings[ordinal as usize].as_record_mut() {
             r.assign_bytes(bytes);
         }
@@ -273,7 +273,7 @@ impl RecordCpp for Native {
         let f = record_mut(record);
         if !f.player_inputs.is_null() {
             // SAFETY: a live record's member: the list freed once
-            drop(unsafe { Box::from_raw(f.player_inputs as *mut Vec<usize>) });
+            drop(crate::gamecpp::take_boxed::<Vec<usize>>(f.player_inputs as usize));
             f.player_inputs = core::ptr::null_mut();
         }
     }

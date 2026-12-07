@@ -46519,3 +46519,18 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **origin/rust can fail to build on one platform**: wave 4 left `window_pump.rs` using gamecpp's `P` without an
   import in a `cfg(windows)` function (the test build and the POSIX build did not see it). The merge fixed it in its
   own commit.
+
+## Phase C2 complete: networking on Tokio and `PlatSocket*` deleted (c2-7-delete-sockets, 2026-12-07)
+
+- **Deleting `PlatSocket*` (`ee_base/src/plat_sys/socket*.rs`) cleanly**: once `ee_net` (C2.2), `ee_won_net`
+  sockets/threads (C2.3), GameSpy (C2.4), WON HTTP (C2.5), and the LLM client (C2.6) were on Tokio + `reqwest`,
+  the only remaining callers of `ee_base::plat_sys::socket` were 6 host/IP/adapter helpers in `tokio_host.rs` and
+  `ipaddr.rs` plus `winsock_of` in `status_codes.rs`/`socket.rs`. Extracting the host/IP/adapter helpers into a
+  small `ee_base::net_info` module and mapping `std::io::ErrorKind` directly in `status_codes.rs` let us delete
+  all 4 `plat_sys/socket*.rs` files (1,557 lines, POSIX poll thread, self-pipe, Winsock numbering) and drop
+  `socket2` from `ee_base/Cargo.toml`.
+- **Dead hostop cleanup**: deleting the custom WON HTTP engine and disk cache in C2.5 left 14 `EE_WON_HOST_*`
+  constants/handlers (`EE_WON_HOST_SOCKET_CONNECTED`, `SOCKET_KILL`, `SOCKET_STATUS`, `RECV_CR`, `FILE_STAT`,
+  `TIME`, `CACHE_ENTRY`, `ENTRY_GET`, `ENTRY_SET`, `CACHE_UPDATE`, `RECV_SKIP`, `RECV_BINARY`,
+  `RECV_MODIFY_TIME`, `HTTP_PROXY`) with no non-test callers; removing them in C2.7 keeps `hostop.rs` /
+  `hostsock.rs` / `hostnative.rs` aligned with the active op set.

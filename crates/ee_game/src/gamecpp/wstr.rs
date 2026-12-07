@@ -11,14 +11,12 @@ use super::P;
 
 /// The handle of a live C++ `UWideString` at `s`.
 pub(crate) fn obj<'a>(s: P) -> &'a EeUWideStringObj {
-    // SAFETY: a live UWideString handle
-    unsafe { &*(s as *const EeUWideStringObj) }
+    super::records::at_head_mut(s, 0)
 }
 
 /// The mutable handle of a live C++ `UWideString` at `s`.
 pub(crate) fn obj_mut<'a>(s: P) -> &'a mut EeUWideStringObj {
-    // SAFETY: a live UWideString handle
-    unsafe { &mut *(s as *mut EeUWideStringObj) }
+    super::records::at_head_mut(s, 0)
 }
 
 /// The record of a live C++ `UWideString` at `s` (its one member).
@@ -114,14 +112,12 @@ pub(crate) mod narrow {
 
     /// The handle of a live C++ `UString` at `s`.
     pub(crate) fn obj<'a>(s: P) -> &'a EeUStringObj {
-        // SAFETY: a live UString handle
-        unsafe { &*(s as *const EeUStringObj) }
+        super::super::records::at_head_mut(s, 0)
     }
 
     /// The mutable handle of a live C++ `UString` at `s`.
     pub(crate) fn obj_mut<'a>(s: P) -> &'a mut EeUStringObj {
-        // SAFETY: a live UString handle
-        unsafe { &mut *(s as *mut EeUStringObj) }
+        super::super::records::at_head_mut(s, 0)
     }
 
     /// The record of a live C++ `UString` at `s` (its one member).
@@ -216,6 +212,25 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
     add_chat_line(super::pcolor(pl), &bytes(super::player_name(pl)), text, chat_time(), 0);
 }
 
+/// Frees an owned `EeUWideStringObj`.
+pub(crate) fn free_wide(s: &mut EeUWideStringObj) {
+    // SAFETY: caller owns `s` and drops it once
+    unsafe { s.free() };
+}
+
+/// Frees an owned `EeUStringObj`.
+pub(crate) fn free_narrow(s: &mut ee_base::ustring::EeUStringObj) {
+    // SAFETY: caller owns `s` and drops it once
+    unsafe { s.free() };
+}
+
+/// Frees an owned `EeFsString`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn free_fs_str(s: &mut ee_base::fs::spec::EeFsString) {
+    // SAFETY: caller owns `s` and drops it once
+    unsafe { s.free() };
+}
+
 /// `f(UString(a), UString(b))`: two C texts as C++ `UString`s (handles Rust makes and frees around the call).
 pub(crate) fn with_ustrings(
     a: *const c_char,
@@ -223,18 +238,11 @@ pub(crate) fn with_ustrings(
     f: impl FnOnce(*const c_void, *const c_void) -> i32,
 ) -> i32 {
     use ee_base::ustring::EeUStringObj;
-    // SAFETY: NUL-terminated texts (or NULL: an empty string)
-    let (mut a, mut b) = unsafe {
-        let ab = if a.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(a).to_bytes() };
-        let bb = if b.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(b).to_bytes() };
-        (EeUStringObj::from_bytes(ab), EeUStringObj::from_bytes(bb))
-    };
+    let mut a = EeUStringObj::from_bytes(super::cstr_bytes(a));
+    let mut b = EeUStringObj::from_bytes(super::cstr_bytes(b));
     let r = f(std::ptr::addr_of!(a) as *const c_void, std::ptr::addr_of!(b) as *const c_void);
-    // SAFETY: the handles made above, used by no one after
-    unsafe {
-        a.free();
-        b.free();
-    }
+    free_narrow(&mut a);
+    free_narrow(&mut b);
     r
 }
 

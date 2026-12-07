@@ -49,8 +49,13 @@ fn dump_write(file: *mut c_void, text: &str) {
     let _ = (file, text);
 }
 
-unsafe fn class_name_ptr(cls: usize) -> *const c_char {
-    (*rec::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
+fn class_name_ptr(cls: usize) -> *const c_char {
+    let u = rec::at_head_mut::<ee_sim::world::UnitClass>(rec::class_ptr(cls) as usize, 0).name_ustring();
+    if u.is_null() {
+        core::ptr::null()
+    } else {
+        rec::at_head_mut::<ee_base::ustring::EeUString>(u as usize, 0).string
+    }
 }
 
 fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {

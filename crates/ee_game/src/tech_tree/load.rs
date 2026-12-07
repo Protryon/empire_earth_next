@@ -348,7 +348,7 @@ struct TbSave {
 /// tech host's.
 fn tb_save_host(context: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
     // SAFETY: the context ee_gamecpp_tech_tree_save passed, alive for the walk
-    let c = unsafe { &*(context.as_ptr::<TbSave>()) };
+    let c = crate::gamecpp::records::at_head_mut::<TbSave>(context.as_ptr::<TbSave>() as usize, 0);
     if !(EE_TECH_HOST_READ_LONG..=EE_TECH_HOST_WRITE_BOOL).contains(&op) {
         return ee_gamecpp_tech_host(ee_sim::tech::nodes::TechCtx(c.tree), op, io);
     }

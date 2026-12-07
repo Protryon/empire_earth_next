@@ -336,7 +336,7 @@ fn cx_fields(c: usize) -> *const ee_sim::world::unit_fields::EeUnitsComplexUnitF
 pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
     let physics = crate::gamecpp::globals::get!(gPhysics) as usize;
     // SAFETY: the live physics' record, copied now
-    unsafe { *crate::physics::rec(physics) }
+    *crate::gamecpp::records::at_head_mut(crate::physics::rec(physics) as usize, 0)
 }
 
 /// The complex unit's class category (`mUnitClass->mCategory`).
@@ -419,7 +419,7 @@ pub fn volcano_boulders() -> Vec<u32> {
         let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
-                out.push(gc::h(gc::O::RoUnitId, u, &[]) as u32);
+                out.push(gc::unit_id(u) as u32);
             }
             u = crate::gamecpp::records::unit_next(u);
         }
@@ -445,7 +445,10 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
         use crate::rts::world::WorldCpp;
         let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr() as usize;
         // SAFETY: the game's world object's record (RTSWorld.cpp's cast)
-        let r = unsafe { &*ee_base::shim::ShimFfi.fields(world) };
+        let r = crate::gamecpp::records::at_head_mut::<ee_sim::records::EeRtsWorldFields>(
+            ee_base::shim::ShimFfi.fields(world) as usize,
+            0,
+        );
         (r.mMap as usize, r.mLock as *const ee_base::ts::EeTsLock)
     }
     #[cfg(test)]
@@ -455,19 +458,16 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
 /// `gWorld.mLock`'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock): the world's read-write lock, which the world's
 /// constructor made.
 pub fn world_lock(op: i32) {
-    use ee_base::ts::{ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock};
     let lock = world_map_and_lock().1;
     if lock.is_null() {
         return;
     }
-    // SAFETY: the world's live lock
-    unsafe {
-        match op {
-            EE_SIM_DRIVER_WRITE_LOCK => ee_ts_lock_write(lock),
-            EE_SIM_DRIVER_WRITE_UNLOCK => ee_ts_lock_write_unlock(lock),
-            EE_SIM_DRIVER_READ_LOCK => ee_ts_lock_read(lock),
-            _ => ee_ts_lock_read_unlock(lock),
-        }
+    let lock = crate::gamecpp::ts_lock(lock as usize);
+    match op {
+        EE_SIM_DRIVER_WRITE_LOCK => lock.write_lock(&ee_base::ts::PlatHost),
+        EE_SIM_DRIVER_WRITE_UNLOCK => lock.write_unlock(&ee_base::ts::PlatHost),
+        EE_SIM_DRIVER_READ_LOCK => lock.read_lock(&ee_base::ts::PlatHost),
+        _ => lock.read_unlock(&ee_base::ts::PlatHost),
     }
 }
 
@@ -710,7 +710,7 @@ fn missile_sweep() {
                     &[
                         (crate::gamecpp::records::rts(a).mTileX as i64),
                         (crate::gamecpp::records::rts(a).mTileY as i64),
-                        gc::h(gc::O::RoPlayerId, owner, &[]),
+                        gc::player_id(owner),
                         a as i64,
                     ],
                 ) as usize;

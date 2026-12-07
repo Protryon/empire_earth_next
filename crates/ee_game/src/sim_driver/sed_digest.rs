@@ -192,7 +192,7 @@ pub fn sm_list(list: u32) -> Vec<usize> {
 /// The scenario element `element`'s record (its base class; `op` an `EE_SCENARIO_EN_*_FIELDS`).
 fn with_record<T, R>(op: u32, element: usize, f: impl FnOnce(&mut T) -> R) -> R {
     // SAFETY: the element's numbers (its base class) under the world's write lock (a step)
-    f(unsafe { &mut *(element_record(op, element as u64) as usize as *mut T) })
+    f(gc::records::at_head_mut::<T>(element_record(op, element as u64) as usize, 0))
 }
 
 fn with_effect_fields<R>(e: usize, f: impl FnOnce(&mut EeScenarioEffectFields) -> R) -> R {
@@ -218,19 +218,19 @@ fn with_manager_fields<R>(m: usize, f: impl FnOnce(&mut ee_sim::scenario::manage
 /// A trigger's condition entry (`EESMTConditionWrapper`, the record itself).
 fn condition_entry(c: usize) -> EeScenarioTConditionWrapper {
     // SAFETY: the trigger's live entry
-    unsafe { *(c as *const EeScenarioTConditionWrapper) }
+    *gc::records::at_head_mut::<EeScenarioTConditionWrapper>(c, 0)
 }
 
 /// A trigger's effect entry (`EESMTEffectWrapper`, the record itself).
 fn effect_entry(e: usize) -> EeScenarioTEffectWrapper {
     // SAFETY: as condition_entry
-    unsafe { *(e as *const EeScenarioTEffectWrapper) }
+    *gc::records::at_head_mut::<EeScenarioTEffectWrapper>(e, 0)
 }
 
 /// `gWorld.mGameOptions`.
 pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
     // SAFETY: the world's options under the world's write lock (a step)
-    f(unsafe { &mut *gc::records::world_options() })
+    f(gc::records::world_options_mut(gc::records::g_world()))
 }
 
 fn effect_objects(e: usize) -> Vec<u32> {
@@ -730,7 +730,7 @@ pub fn control_class(control: usize) -> String {
     if r.is_null() {
         "UIControl".into()
     } else {
-        unsafe { (*r).mControlKind }.class_name().into()
+        gc::records::at_head_mut::<ee_ui::controlobj::EeUiControlFields>(r as usize, 0).mControlKind.class_name().into()
     }
 }
 
@@ -903,7 +903,7 @@ pub fn players_digest(out: &mut Vec<String>) {
             continue;
         }
         // SAFETY: the player's tree's record
-        let t = unsafe { &*crate::tech_tree::objects::tree_fields(crate::tech_tree::objects::player_tree(q)) };
+        let t = crate::tech_tree::objects::tf(crate::tech_tree::objects::player_tree(q));
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
         let mut line = format!(
@@ -1096,9 +1096,9 @@ pub fn form_state(out: &mut Vec<String>) {
         if u == 0 {
             units += "null";
         } else {
-            units += &(gc::h(gc::O::RoUnitId, u, &[]) as u32).to_string();
+            units += &(gc::unit_id(u) as u32).to_string();
             // SAFETY: the editor's selected unit's record
-            units += if unsafe { (*gc::records::un_rts(u)).mIsEditorSelected } { "" } else { "!" };
+            units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
         }
     }
     let s = |slot: u32| x::slot(slot);

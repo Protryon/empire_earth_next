@@ -6,7 +6,7 @@
 //!
 //! The wire is ee_sim netmsg's; this is the C++ object's side of it (its record bytes, its string, its list).
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 
 use ee_sim::message_ids::EEMessageID;
 
@@ -202,14 +202,14 @@ pub unsafe fn new_record_from(data: *mut u8) -> P {
 ///
 /// # Safety
 /// `m` is a record [`alloc_record`] made, not used again.
-pub unsafe fn free_record(m: P) {
-    let slot = list_slot(m);
+pub fn free_record(m: P) {
+    let slot = super::records::at_head_mut::<*mut Vec<u8>>(list_slot(m) as P, 0);
     if !(*slot).is_null() {
-        drop(Box::from_raw(*slot));
+        drop(super::take_boxed::<Vec<u8>>(*slot as P));
         *slot = std::ptr::null_mut();
     }
-    let mut r = Box::from_raw(m as *mut EeGamecppMRecord);
-    r.string.free();
+    let mut r = super::take_boxed::<EeGamecppMRecord>(m);
+    super::wstr::free_wide(&mut r.string);
 }
 
 /// A `UWideString`'s Rust state (its one member).
@@ -220,7 +220,7 @@ pub(crate) fn wide_state(s: P) -> *mut ee_base::ustring::EeUWideString {
 /// The C text's pointer and length.
 fn c_text(text: P) -> (*mut u8, u32) {
     // SAFETY: a C string the C++ answered
-    let n = unsafe { CStr::from_ptr(text as *const std::ffi::c_char) }.to_bytes().len();
+    let n = super::cstr_bytes(text as *const std::ffi::c_char).len();
     (text as *mut u8, n as u32)
 }
 

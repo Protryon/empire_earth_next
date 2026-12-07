@@ -30,7 +30,7 @@ pub use ee_sim::units::player_civ::EeGameCivFields;
 /// The civilization `cv`'s plain members (the callers' live `EECivilization*`).
 pub fn fields<'a>(cv: P) -> &'a mut EeGameCivFields {
     // SAFETY: the record is the civilization's base, at its address
-    unsafe { &mut *(cv as *mut EeGameCivFields) }
+    crate::gamecpp::records::at_head_mut(cv, 0)
 }
 
 fn available<'a>(cv: P) -> &'a mut u32 {
@@ -208,7 +208,7 @@ pub fn ee_gamecpp_civ_can_afford(civilization: *mut c_void, upgrade: u32, out_co
     let cv = civilization as P;
     let list = purchased(cv);
     // SAFETY: the caller's cost or null
-    let out = if out_cost.is_null() { None } else { Some(unsafe { &mut *out_cost }) };
+    let out = if out_cost.is_null() { None } else { Some(crate::gamecpp::records::at_head_mut(out_cost as usize, 0)) };
     ee_sim::tech::civilization::ee_tech_civ_can_afford(upgrade, &list, *available(cv), allow_custom(), out)
 }
 
@@ -368,7 +368,7 @@ pub fn ee_gamecpp_wonder_countdown(team: usize, out: *mut u32) -> *mut c_void {
         (0, 0)
     };
     // SAFETY: the caller's out value
-    unsafe { *out = value };
+    *crate::gamecpp::records::at_head_mut(out as usize, 0) = value;
     winner as *mut c_void
 }
 
