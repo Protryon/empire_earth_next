@@ -5,15 +5,28 @@
 use super::{ScreenId, FORM_LAN_LOBBY, FORM_WON_DIALOGS, FORM_WON_INTERNET, FORM_WON_STAGING};
 
 #[cfg(not(test))]
+mod lan;
+#[cfg(not(test))]
 mod live;
+#[cfg(not(test))]
+mod staging;
+#[cfg(not(test))]
+pub(super) use lan::{dispatch_lan_lobby_action, read_lan_lobby_snapshot};
+#[cfg(not(test))]
+pub use live::install_lobby_filter;
 #[cfg(not(test))]
 pub(super) use live::*;
 #[cfg(not(test))]
-pub use live::{install_lobby_filter, lobby_covered};
+pub(super) use staging::{dispatch_won_staging_action, read_won_staging_snapshot};
 
 /// The forms of the iced screens that stand in for the lobby's windows.
 pub(super) fn is_lobby_form(form: u32) -> bool {
     [FORM_LAN_LOBBY, FORM_WON_INTERNET, FORM_WON_DIALOGS, FORM_WON_STAGING].contains(&form)
+}
+
+/// An iced screen covers the WON lobby: the graphics thread draws it in place of the lobby's frame (any thread).
+pub fn lobby_covered() -> bool {
+    is_lobby_form(super::ACTIVE.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 /// What the lobby shows (read on the UI thread).

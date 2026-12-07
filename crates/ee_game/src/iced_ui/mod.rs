@@ -44,7 +44,8 @@ pub mod splash;
 pub mod theme;
 mod won;
 #[cfg(not(test))]
-pub use won::{install_lobby_filter, lobby_covered};
+pub use won::install_lobby_filter;
+pub use won::lobby_covered;
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;

@@ -7,8 +7,8 @@ use std::sync::atomic::Ordering;
 use ee_base::plat_ui::event::PlatInput;
 use ee_iced::events::{self, KeyInput, TextInput};
 
-use super::super::{lan_lobby, won_dialogs, won_internet, won_staging, ScreenId, ACTIVE};
-use super::LobbyState;
+use super::super::{won_dialogs, won_internet, ScreenId, ACTIVE};
+use super::{lobby_covered, LobbyState};
 
 // ---- the lobby bridge: the WON lobby owns the UI thread while it is open and runs its own message loops (the
 // lobby's, each modal dialog's), which never reach the game's window pump. The platform's wait filter stands in
@@ -29,11 +29,6 @@ pub fn install_lobby_filter() {
 }
 
 /// The forms of the iced screens that stand in for the lobby's windows.
-
-/// An iced screen covers the WON lobby: the graphics thread draws it in place of the lobby's frame (any thread).
-pub fn lobby_covered() -> bool {
-    super::is_lobby_form(ACTIVE.load(Ordering::SeqCst))
-}
 
 /// The lobby's window manager has a modal dialog up (UI thread).
 fn lobby_modal_open() -> bool {
@@ -98,73 +93,6 @@ fn push_event(event: Option<iced_core::Event>) -> bool {
 }
 
 // ---- the screens' hosts
-
-struct LiveLanLobbyHost;
-
-impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
-    fn player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        Vec::new()
-    }
-
-    fn chat_log(&mut self) -> Vec<lan_lobby::ChatEntry> {
-        Vec::new()
-    }
-
-    fn in_staging(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0
-    }
-
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
-    }
-
-    fn is_ready(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_ready()
-    }
-
-    fn staging_players(&mut self) -> Vec<lan_lobby::StagingPlayer> {
-        Vec::new()
-    }
-
-    fn game_settings(&mut self) -> lan_lobby::GameSettingsSummary {
-        lan_lobby::GameSettingsSummary::default()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_active() {
-            String::from("LAN Discovery Active")
-        } else {
-            String::from("Disconnected")
-        }
-    }
-}
-
-pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
-}
-
-pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
-    match action {
-        lan_lobby::Action::SetPlayerName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
-        lan_lobby::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
-        lan_lobby::Action::HostGame { .. } => ee_won_lobby::gameprv::lan_host_game(),
-        lan_lobby::Action::SetReady(_) | lan_lobby::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        lan_lobby::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        lan_lobby::Action::ExitLobby => ee_won_lobby::gameprv::lan_exit_lobby(),
-        lan_lobby::Action::JoinGame { .. }
-        | lan_lobby::Action::SendChat(_)
-        | lan_lobby::Action::KickPlayer(_)
-        | lan_lobby::Action::SetPlayerTeam { .. }
-        | lan_lobby::Action::SetPlayerCiv { .. }
-        | lan_lobby::Action::SetPlayerColor { .. } => {}
-    }
-}
 
 struct LiveWonInternetHost;
 
@@ -286,94 +214,5 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         | won_dialogs::Action::ConfirmAccepted
         | won_dialogs::Action::RetryLobby
         | won_dialogs::Action::DismissDialog => {}
-    }
-}
-
-struct LiveWonStagingHost;
-
-impl won_staging::WonStagingHost for LiveWonStagingHost {
-    fn local_player_id(&mut self) -> u16 {
-        1
-    }
-
-    fn local_player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
-    }
-
-    fn slots(&mut self) -> Vec<won_staging::PlayerSlot> {
-        let mut slots: Vec<won_staging::PlayerSlot> =
-            (0..won_staging::MAX_PLAYER_SLOTS as u8).map(won_staging::PlayerSlot::open).collect();
-        let is_host = ee_won_lobby::gameprv::lan_is_captain();
-        let name = ee_won_lobby::gameprv::lan_player_name();
-        slots[0].kind = won_staging::SlotKind::Human {
-            player_id: 1,
-            name: if name.is_empty() { String::from("Player") } else { name },
-            ping_ms: 0,
-            is_host,
-            is_local: true,
-        };
-        slots[0].ready = is_host || ee_won_lobby::gameprv::lan_is_ready();
-        slots
-    }
-
-    fn observers(&mut self) -> Vec<won_staging::ObserverSlot> {
-        (0..won_staging::MAX_OBSERVER_SLOTS as u8).map(won_staging::ObserverSlot::open).collect()
-    }
-
-    fn settings(&mut self) -> won_staging::GameSettings {
-        won_staging::GameSettings::default()
-    }
-
-    fn file_transfer(&mut self) -> Option<won_staging::FileTransferState> {
-        None
-    }
-
-    fn chat_log(&mut self) -> Vec<won_staging::ChatEntry> {
-        Vec::new()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_captain() {
-            String::from("Hosting Game")
-        } else {
-            String::from("In Staging Room")
-        }
-    }
-}
-
-pub(in super::super) fn read_won_staging_snapshot() -> won_staging::Snapshot {
-    won_staging::Snapshot::read(&mut LiveWonStagingHost)
-}
-
-pub(in super::super) fn dispatch_won_staging_action(action: won_staging::Action) {
-    match action {
-        won_staging::Action::SetReady(_) | won_staging::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        won_staging::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        won_staging::Action::SetSlotKind { .. }
-        | won_staging::Action::SetSlotCiv { .. }
-        | won_staging::Action::SetSlotTeam { .. }
-        | won_staging::Action::SetSlotColor { .. }
-        | won_staging::Action::KickPlayer { .. }
-        | won_staging::Action::SetObserverKind { .. }
-        | won_staging::Action::SetGameMode(_)
-        | won_staging::Action::BrowseGameFile(_)
-        | won_staging::Action::SetMapType(_)
-        | won_staging::Action::SetMapSize(_)
-        | won_staging::Action::SetEpochRange { .. }
-        | won_staging::Action::SetResources(_)
-        | won_staging::Action::SetPopLimit(_)
-        | won_staging::Action::SetGameSpeed(_)
-        | won_staging::Action::SetVictory(_)
-        | won_staging::Action::SetDifficulty(_)
-        | won_staging::Action::SetFlag { .. }
-        | won_staging::Action::SendChat(_)
-        | won_staging::Action::StartCountdown(_)
-        | won_staging::Action::CancelCountdown => {}
     }
 }

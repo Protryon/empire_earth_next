@@ -339,6 +339,15 @@ pub fn transfer() -> Option<Transfer> {
     })
 }
 
+/// The number of player colours.
+pub const PLAYER_COLORS: u8 = 16;
+
+/// The lobby's player colour `i` (below [`PLAYER_COLORS`]) as red, green and blue.
+pub fn player_color(i: u8) -> [u8; 3] {
+    let c = crate::eecolor::palette(i as usize);
+    [(c >> 16) as u8, (c >> 8) as u8, c as u8]
+}
+
 // ---- the actions
 
 /// Clears the list and asks the LAN again (the Refresh button).
