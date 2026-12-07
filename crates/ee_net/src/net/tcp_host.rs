@@ -109,10 +109,10 @@ impl Host for PlatHost {
             .collect()
     }
     fn sleep_ms(&self, milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds);
+        crate::net::native::sleep_real(milliseconds);
     }
     fn time_ms(&self) -> u32 {
-        ee_base::time::ee_time_get()
+        crate::net::native::real_time()
     }
     fn record_native_error(&self, error: u32) {
         ee_base::error::ee_error_record_native(error);

@@ -89,10 +89,37 @@ impl PlatSignal {
         unsafe { plat::PlatEventSet(self.0) };
     }
 
-    /// `PlatEventWait`: true when signalled within `milliseconds`.
+    /// `PlatEventWait`: true when signalled within `milliseconds` of real time (never scaled by the harness
+    /// time factor).
     pub(crate) fn wait(&self, milliseconds: u32) -> bool {
-        // SAFETY: the live event
-        unsafe { plat::PlatEventWait(self.0, milliseconds) == 0 }
+        let raw_wait = |ms: u32| -> bool {
+            // SAFETY: the live event
+            unsafe { plat::PlatEventWait(self.0, ms) == 0 }
+        };
+        if milliseconds == 0 || milliseconds == u32::MAX {
+            return raw_wait(milliseconds);
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(milliseconds));
+        loop {
+            let now = std::time::Instant::now();
+            let Some(rem) = deadline.checked_duration_since(now) else {
+                return false;
+            };
+            if rem.is_zero() {
+                return false;
+            }
+            let rem_ms = rem.as_nanos().div_ceil(1_000_000).max(1);
+            let virtual_ms = match ee_base::plat_core::sim_clock::scale() {
+                Some(s) => {
+                    let scaled = (rem_ms * u128::from(s.num)).div_ceil(u128::from(s.den));
+                    scaled.clamp(1, u128::from(u32::MAX - 1)) as u32
+                }
+                None => rem_ms.min(u128::from(u32::MAX - 1)) as u32,
+            };
+            if raw_wait(virtual_ms) {
+                return true;
+            }
+        }
     }
 }
 
