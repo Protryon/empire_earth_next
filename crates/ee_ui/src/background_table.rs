@@ -101,7 +101,7 @@ pub struct BackgroundTable {
 /// `Create`'s record copy: `GERectangle`'s `long` constructor for the texture rectangle (left, top, right, bottom),
 /// the colour channels times `1 / 255`, a draw priority of at least 1. The record's bytes are taken as the C++'s
 /// `bool`s took them (0 is false).
-pub fn from_record(r: &DbBackground) -> BackgroundTable {
+pub(crate) fn from_record(r: &DbBackground) -> BackgroundTable {
     let fields = BackgroundTableFields {
         tile_width_percent: r.tile_width_percent,
         tile_height_percent: r.tile_height_percent,

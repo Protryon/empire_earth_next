@@ -525,7 +525,7 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
 /// # Safety
 /// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
 #[cfg(not(test))]
-pub unsafe fn ee_ui_background_full_host(
+pub(crate) unsafe fn ee_ui_background_full_host(
     o: *mut c_void,
     op: EeUiOp,
     a: isize,
