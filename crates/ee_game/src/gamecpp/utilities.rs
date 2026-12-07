@@ -8,7 +8,7 @@
 //! UI and graphics threads (only a live game reaches them: the tour).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void};
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -40,7 +40,7 @@ fn c_text(t: P) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: a C string the C++ answered, read before its next call
-    unsafe { CStr::from_ptr(t as *const c_char) }.to_bytes().to_vec()
+    super::cstr_bytes(t as *const c_char).to_vec()
 }
 
 #[cfg(test)]
@@ -72,10 +72,7 @@ pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
     // SAFETY: live `gWorld` and checksum handle
     unsafe {
-        crate::rts::world::ffi::ee_rts_world_checksum(
-            super::global_objects::gWorld.as_mut_ptr().cast(),
-            checksum_handle as *mut c_void,
-        );
+        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
         let seed = super::records::user_interface().mRandomSeed;
         let c = *(checksum_handle as *const *mut ee_base::error::checksum::EeErrorChecksum);
         (*c).add(b"EEWorld", seed);
@@ -486,7 +483,7 @@ pub fn ee_gamecpp_exit_game() {
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
             let action = super::app_direct::remove_player_action(0xfe, true);
             h(O::EntryPostAction, action, &[]);
-            h(O::EntryDereferenceAction, action, &[]);
+            super::release_counted(action);
         }
     }
 }

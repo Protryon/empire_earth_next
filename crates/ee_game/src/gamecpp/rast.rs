@@ -465,6 +465,11 @@ fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
     unsafe { &*viewport }
 }
 
+/// `&gViewport` as a shared reference.
+pub(crate) fn game_viewport_ref() -> &'static GeViewport {
+    viewport_ref(game_viewport())
+}
+
 /// The frame's viewport (`gU4E8F08`) to read or change (the command units', the sky's; graphics and UI threads).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn frame_viewport_mut<'a>() -> &'a mut GeViewport {

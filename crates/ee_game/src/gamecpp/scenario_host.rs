@@ -40,7 +40,6 @@ use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_world, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::{ee_physics_out_of_synch_checksum, EePhysicsObject};
-use crate::rts::graphics::EeRtsGraphicsFields;
 use crate::rts::mouse::EeRtsMouseFields;
 
 /// `EEScenarioManager` layout (ee/EEScenarioManager.h; no vtable, pure C-layout).
@@ -121,10 +120,10 @@ pub(crate) unsafe fn camera_move_to(
     let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
 }
 
-pub(crate) unsafe fn graphics_post(msg: u32, value: usize) {
-    let gfx = g::get!(gGraphics) as *const EeRtsGraphicsFields;
-    if !gfx.is_null() {
-        ee_base::ts::ee_ts_thread_post((*gfx).mThread.cast(), msg as u32, value as *mut c_void, null_mut(), true);
+pub(crate) fn graphics_post(msg: u32, value: usize) {
+    let gfx = g::get!(gGraphics) as usize;
+    if gfx != 0 {
+        crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
 

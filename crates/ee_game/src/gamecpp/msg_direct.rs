@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge2DPoint;
-use ee_base::ts::{EeTsLock, EeTsSection, EeTsThread};
+use ee_base::ts::{EeTsSection, EeTsThread};
 
 use super::globals::get;
 use super::records;
@@ -144,7 +144,7 @@ pub(crate) fn mouse_update() {
     {
         let mouse = get!(gMouse) as *mut c_void;
         // SAFETY: the live mouse
-        unsafe { crate::rts::mouse::ffi::ee_rts_mouse_update(mouse) };
+        crate::rts::mouse::update_direct(mouse as usize);
     }
 }
 
@@ -165,21 +165,18 @@ pub(crate) fn lobby_slot(i: i64) -> P {
     super::global_objects::opt_slot(records::lobby_options_ptr(), i as u32)
 }
 
-fn lobby_lock() -> *const EeTsLock {
-    // SAFETY: the options' lock member (made by their constructor)
-    unsafe { *((records::lobby_options_ptr() + super::global_objects::OPT_LOCK) as *const *const EeTsLock) }
+fn lobby_lock() -> P {
+    *records::at_head_mut::<P>(records::lobby_options_ptr(), super::global_objects::OPT_LOCK)
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadLock()`.
 pub(crate) fn lobby_read_lock() {
-    // SAFETY: the options' live lock
-    unsafe { ee_base::ts::ee_ts_lock_read(lobby_lock()) }
+    super::ts_lock(lobby_lock()).read_lock(&ee_base::ts::PlatHost);
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadUnlock()`.
 pub(crate) fn lobby_read_unlock() {
-    // SAFETY: as above
-    unsafe { ee_base::ts::ee_ts_lock_read_unlock(lobby_lock()) }
+    super::ts_lock(lobby_lock()).read_unlock(&ee_base::ts::PlatHost);
 }
 
 /// The communications' `mFastSelectionLock` (the server's or the client's) entered or left.

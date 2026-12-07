@@ -862,51 +862,32 @@ pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
 use ee_base::shim::ShimFfi as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
-///
-/// # Safety
-/// `graphics` is the C++ object under construction.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_construct(
-    graphics: *mut c_void,
-    rasterizer: *mut c_void,
+pub fn construct_direct(
+    graphics: usize,
+    rasterizer: usize,
     screen: u32,
-    mouse: *mut c_void,
-    ui_manager: *mut c_void,
+    mouse: usize,
+    ui_manager: usize,
     full_screen: bool,
     priority: i32,
 ) {
-    construct(
-        &mut Ffi,
-        &mut Plat,
-        graphics as usize,
-        rasterizer as usize,
-        screen,
-        mouse as usize,
-        ui_manager as usize,
-        full_screen,
-        priority,
-    );
-    crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics);
+    construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, ui_manager, full_screen, priority);
+    crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics as *mut c_void);
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
-///
-/// # Safety
-/// `graphics` is the C++ object being destroyed.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_destruct(graphics: *mut c_void) {
-    crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics);
-    destruct(&mut Ffi, &mut Plat, graphics as usize)
+pub fn destruct_direct(graphics: usize) {
+    crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics as *mut c_void);
+    destruct(&mut Ffi, &mut Plat, graphics)
 }
 
 /// `RTSGraphics::RestoreSurfaces`: the screen's surfaces restored (the game's restore, gamecpp graphics.rs, calls it
 /// first).
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> i32 {
-    let f = gf(&mut Ffi, graphics as usize);
+pub fn restore_surfaces_direct(graphics: usize) -> i32 {
+    let f = gf(&mut Ffi, graphics);
     Ffi.raster_restore_all(f.mRasterizer as usize, f.mScreen)
 }
 
@@ -927,35 +908,21 @@ pub unsafe fn post(graphics: *mut c_void, message: u32, first: usize, second: us
 }
 
 /// `RTSGraphics::HandleMessage` (the game's, gamecpp graphics.rs, passes it the engine's messages).
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_handle_message(
-    graphics: *mut c_void,
-    message: u32,
-    first: *mut c_void,
-    second: *mut c_void,
-) {
-    handle_message(&mut Ffi, graphics as usize, message, first as usize, second as usize)
+pub fn handle_message_direct(graphics: usize, message: u32, first: usize, second: usize) {
+    handle_message(&mut Ffi, graphics, message, first, second)
 }
 
 /// `RTSGraphics::Render`.
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_render(graphics: *mut c_void, draw_mouse: bool, show_scene: bool) {
-    render(&mut Ffi, graphics as usize, draw_mouse, show_scene)
+pub fn render_direct(graphics: usize, draw_mouse: bool, show_scene: bool) {
+    render(&mut Ffi, graphics, draw_mouse, show_scene)
 }
 
 /// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
-    objects_pass(&mut Ffi, graphics as usize, which)
+pub fn objects_pass_direct(graphics: usize, which: u32) {
+    objects_pass(&mut Ffi, graphics, which)
 }
 
 /// `RTSGraphics::PostPause`.
@@ -968,12 +935,9 @@ pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> i32 {
 }
 
 /// `RTSGraphics::Shutdown`.
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_shutdown(graphics: *mut c_void) {
-    shutdown(&mut Ffi, &mut Plat, graphics as usize)
+pub fn shutdown_direct(graphics: usize) {
+    shutdown(&mut Ffi, &mut Plat, graphics)
 }
 
 /// `RTSGraphics::PostResume`.
@@ -986,12 +950,9 @@ pub unsafe fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
 }
 
 /// `RTSGraphics::SetSurface`.
-///
-/// # Safety
-/// `graphics` is the live object.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_set_surface(graphics: *mut c_void, surface: *mut c_void) {
-    set_surface(&mut Ffi, graphics as usize, surface as usize)
+pub fn set_surface_direct(graphics: usize, surface: usize) {
+    set_surface(&mut Ffi, graphics, surface)
 }
 
 #[cfg(test)]

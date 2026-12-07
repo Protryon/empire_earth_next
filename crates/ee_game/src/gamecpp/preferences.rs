@@ -398,7 +398,7 @@ mod sys {
             ""
         } else {
             // SAFETY: the settings' NUL-ended device name
-            unsafe { std::ffi::CStr::from_ptr(name) }.to_str().unwrap_or("")
+            std::str::from_utf8(crate::gamecpp::cstr_bytes(name)).unwrap_or("")
         };
         ee_audio::mixer::ffi::SPIMSetOutputDevice(s)
     }

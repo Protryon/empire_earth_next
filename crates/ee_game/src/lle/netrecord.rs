@@ -232,7 +232,7 @@ impl RecordCpp for Native {
     }
     fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
         // SAFETY: a C text (or null)
-        let bytes = if text.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes() };
+        let bytes = crate::gamecpp::cstr_bytes(text);
         if let Some(r) = record_mut(record).strings[ordinal as usize].as_record_mut() {
             r.assign_bytes(bytes);
         }

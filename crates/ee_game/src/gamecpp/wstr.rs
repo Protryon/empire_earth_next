@@ -11,14 +11,12 @@ use super::P;
 
 /// The handle of a live C++ `UWideString` at `s`.
 pub(crate) fn obj<'a>(s: P) -> &'a EeUWideStringObj {
-    // SAFETY: a live UWideString handle
-    unsafe { &*(s as *const EeUWideStringObj) }
+    super::records::at_head_mut(s, 0)
 }
 
 /// The mutable handle of a live C++ `UWideString` at `s`.
 pub(crate) fn obj_mut<'a>(s: P) -> &'a mut EeUWideStringObj {
-    // SAFETY: a live UWideString handle
-    unsafe { &mut *(s as *mut EeUWideStringObj) }
+    super::records::at_head_mut(s, 0)
 }
 
 /// The record of a live C++ `UWideString` at `s` (its one member).
@@ -114,14 +112,12 @@ pub(crate) mod narrow {
 
     /// The handle of a live C++ `UString` at `s`.
     pub(crate) fn obj<'a>(s: P) -> &'a EeUStringObj {
-        // SAFETY: a live UString handle
-        unsafe { &*(s as *const EeUStringObj) }
+        super::super::records::at_head_mut(s, 0)
     }
 
     /// The mutable handle of a live C++ `UString` at `s`.
     pub(crate) fn obj_mut<'a>(s: P) -> &'a mut EeUStringObj {
-        // SAFETY: a live UString handle
-        unsafe { &mut *(s as *mut EeUStringObj) }
+        super::super::records::at_head_mut(s, 0)
     }
 
     /// The record of a live C++ `UString` at `s` (its one member).

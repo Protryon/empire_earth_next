@@ -148,10 +148,13 @@ fn slot_copy(o: P, src: P, i: u32) {
 /// The lock (`TSScheduler::CreateReadWriteLock`: ee_base's Thread System, asserted at the constructor's line) and
 /// the defaults' plain members.
 fn construct(o: P, line: u32) {
-    let lock = (o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock;
-    // SAFETY: the options' lock member
-    if unsafe { ee_base::ts::ee_ts_lock_new(lock) } != ee_base::ts::EE_TS_OK {
-        ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
+    match ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
+        Ok(lock) => {
+            *super::records::at_head_mut::<*mut ee_base::ts::EeTsLock>(o, gobj::OPT_LOCK) = Box::into_raw(lock);
+        }
+        Err(_) => {
+            ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
+        }
     }
     let l = defaults();
     *fields(o) = game_options::options_default(&l);

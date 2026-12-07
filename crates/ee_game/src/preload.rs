@@ -212,10 +212,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
-            // SAFETY: live gGraphics
-            unsafe {
-                crate::gamecpp::scenario_host::graphics_post(0x504, 0);
-            }
+            crate::gamecpp::scenario_host::graphics_post(0x504, 0);
             crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(globals::get!(gGraphics));
             crate::sim_driver::sim_host::world_lock(crate::sim_driver::host::EE_SIM_DRIVER_WRITE_LOCK);
             crate::gamecpp::world::clear_g_world();

@@ -959,7 +959,7 @@ pub fn sel(op: O, p: usize) -> Option<u32> {
 /// A GERectangle's sides at `addr` (left, top, right, bottom; its layout is bottom, left, right, top).
 pub fn rect(addr: usize) -> [f32; 4] {
     // SAFETY: a live GERectangle (four floats)
-    let r = unsafe { *(addr as *const [f32; 4]) };
+    let r = *gc::records::at_head_mut::<[f32; 4]>(addr, 0);
     [r[1], r[3], r[2], r[0]]
 }
 
@@ -973,7 +973,7 @@ pub fn brush_rect(brush_group: usize) -> [f32; 4] {
 /// A GEColor at `addr` (red, green, blue).
 pub fn color(addr: usize) -> [f32; 3] {
     // SAFETY: a live GEColor (three floats)
-    unsafe { *(addr as *const [f32; 3]) }
+    *gc::records::at_head_mut::<[f32; 3]>(addr, 0)
 }
 
 // ------------------------------------------------------------------------------------------------ the editor
@@ -1133,13 +1133,13 @@ pub struct EffControls {
 /// The condition screen's controls.
 pub fn condition_controls() -> &'static CondControls {
     // SAFETY: the screen's shared controls (EESETSConditionControls, pointers only), alive while the editor is
-    unsafe { &*(ee_screens_secd_handle(trigger_sub(1), 0) as *const CondControls) }
+    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1), 0) as usize, 0)
 }
 
 /// The effect screen's controls.
 pub fn effect_controls() -> &'static EffControls {
     // SAFETY: as condition_controls
-    unsafe { &*(ee_screens_sefx_handle(trigger_sub(2), 0) as *const EffControls) }
+    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2), 0) as usize, 0)
 }
 
 // ------------------------------------------------------------------------------------------------ the actions
@@ -1165,7 +1165,7 @@ pub fn post_action(action: usize) {
 
 /// An action's `Dereference`.
 pub fn deref(action: usize) {
-    gc::h(gc::O::EntryDereferenceAction, action, &[]);
+    gc::release_counted(action);
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
@@ -1266,7 +1266,7 @@ struct StepContext<'a, 'b> {
 
 fn run_code(ctx: *mut c_void) {
     // SAFETY: the context run_step passed; the driver waits for the step
-    let c = unsafe { &mut *(ctx as *mut StepContext) };
+    let c = gc::records::at_head_mut::<StepContext>(ctx as usize, 0);
     (c.code)(c.out);
 }
 

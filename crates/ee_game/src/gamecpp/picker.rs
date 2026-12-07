@@ -300,7 +300,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
         orthographic: h(O::PzOrthographic, picker, &[]) != 0,
         show_hidden: h(O::PzShowHidden, picker, &[]) != 0,
         free_camera: super::globals::get!(gFreeCamera),
-        window_width: h(O::PzWindowWidth, 0, &[]) as u32,
+        window_width: *super::records::at_head_mut::<u32>(super::global_objects::gGameWindowWidth.0 as P, 0),
     };
     let (e, n) = entries(picker);
     let models = ee_ge_physical_table();

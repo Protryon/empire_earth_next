@@ -251,8 +251,9 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let t = tail(st);
     if t.mLock.is_null() {
         // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-        // SAFETY: the record's lock slot
-        unsafe { ee_base::ts::ee_ts_lock_new(core::ptr::addr_of_mut!(t.mLock).cast()) };
+        if let Ok(lock) = ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
+            t.mLock = Box::into_raw(lock).cast();
+        }
     }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();
@@ -542,7 +543,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
             slot_fields(l.slot.0).mColor = color;
             color += 1;
-            h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
+            super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
             let computer =
                 super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
             let seed = super::records::user_interface().mRandomSeed as i64;
@@ -578,7 +579,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
                 slot_fields(l.slot.0).mTeam = 0;
             }
         }
-        h(O::PlSetPlayerColor, pl, &[slot_fields(l.slot.0).mColor as i64]);
+        super::set_player_color(pl, slot_fields(l.slot.0).mColor as usize);
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
             let points =
                 ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32;

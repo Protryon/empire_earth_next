@@ -44,7 +44,7 @@ use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
+use super::{cptr, h, hf, hp, pa, position, ptr, set_position, O, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -207,7 +207,7 @@ pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32
 /// The land ripple where a drop hit the water.
 pub fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
     let splash = Ge3DPoint::new(x, y, 0.0);
-    let ripple = hp(O::FxLandRipple, 0, &[]);
+    let ripple = ee_render::gfx::geffect_table::ee_gfx_geffect_get(13) as P;
     h(O::FxWorldPlacedEffect, 0, &[cptr(&splash), pa(ripple)]);
 }
 
@@ -232,8 +232,9 @@ fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
 fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
     let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
     let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
-    // SAFETY: the world's map's mesh
-    let [red, green, blue] = unsafe { (*super::rast::world_mesh()).vertex_color(super::rast::world_terrain(), vx, vy) };
+    let [red, green, blue] =
+        super::records::at_head_mut::<ee_render::ge::tmobj::EeGeTerrainMesh>(super::rast::world_mesh() as P, 0)
+            .vertex_color(super::rast::world_terrain(), vx, vy);
     EeGfxColor { red, green, blue }
 }
 
@@ -266,7 +267,7 @@ pub fn ee_gamecpp_fx_animation_sound(ask: *mut c_void, frame: u32, changed: bool
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
 pub fn ee_gamecpp_fx_wall_gate_posts(ask: *mut c_void, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
-    let class = hp(O::FxCxGetClass, cx, &[]);
+    let class = super::records::unit_class(cx);
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return false;
     }
@@ -274,11 +275,8 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: *mut c_void, first: *mut Ge3DPoint, se
     let b = hp(O::FxGatePart, class, &[pa(cx), 4]);
     let from = unit_position(a);
     let to = unit_position(b);
-    // SAFETY: the outputs are the caller's points
-    unsafe {
-        *first = from;
-        *second = to;
-    }
+    *super::records::at_head_mut(first as P, 0) = from;
+    *super::records::at_head_mut(second as P, 0) = to;
     true
 }
 
@@ -297,11 +295,10 @@ pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -
         {
             continue;
         }
-        let kind = class_fields(hp(O::FxCxGetClass, other, &[])).mUnitType;
+        let kind = class_fields(super::records::unit_class(other)).mUnitType;
         if kind == FX_TYPE_WALL_SPACE || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part(other)) {
             let at = unit_position(other);
-            // SAFETY: the caller's float
-            unsafe { *z = at.z };
+            *super::records::at_head_mut(z as P, 0) = at.z;
             found = true;
         }
     }
@@ -371,7 +368,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     };
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     h(O::FxSurfaceUnlock, surface, &[]);
-    h(O::FxSurfaceDereference, surface, &[]);
+    super::release_counted(surface);
     let model = hp(O::FxCreateVolcanoModel, 0, &[sizes.polygons as i64, sizes.vertices as i64]);
     head(e).volcano_model = model as u64;
     h(O::FxModelReference, model, &[]);
@@ -437,7 +434,7 @@ pub fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) 
         return false;
     }
     let first = unit_complex(units[0] as P);
-    let (tx, ty) = (h(O::FxCxTileX, first, &[]), h(O::FxCxTileY, first, &[]));
+    let (tx, ty) = with_unit(first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
     // SAFETY: the caller's ints
     unsafe {
         *x = tx as i32;
@@ -474,8 +471,7 @@ pub fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
 
 /// The earthquake's ground under a point (EEE3DEarthquake, 0xec6e4..0xed606).
 pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint {
-    // SAFETY: the caller's point
-    let g = unsafe { *point };
+    let g = *super::records::at_head_mut::<Ge3DPoint>(point as P, 0);
     super::map::world_ground_point(&g)
 }
 
@@ -510,10 +506,9 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
 /// The emitter's animation sound at its place (its graphic effect's object, if any).
 pub fn ee_gamecpp_fx_emitter_sound(ask: *mut c_void, location: *const Ge3DPoint, first: bool) {
     let e = eff(ask);
-    let object = hp(O::FxGeffObject, head(e).graphic_effect as P, &[]);
+    let object = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).object().map_or(0, |g| g.0);
     if object != 0 {
-        // SAFETY: the caller's point
-        let at = unsafe { *location };
+        let at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
         let node = play_animation_sound(&at, object, head(e).sound, 0, first);
         keep_sound(e, node);
     }
@@ -617,8 +612,8 @@ pub fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
 pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick::default();
     let geff = head(e).graphic_effect as P;
-    tick.has_linked2 = hp(O::FxGeffLinked2, geff, &[]) != 0;
-    tick.param2 = hd(O::FxGeffParam2, geff, &[], &[]);
+    tick.has_linked2 = ee_render::gfx::effect_reads::GraphicEffect(geff).linked(1) != 0;
+    tick.param2 = ee_render::gfx::effect_reads::GraphicEffect(geff).fields().mParam2;
     let mut unit = head(e).unit as P;
     // SAFETY: the effect's record
     if unit != 0 && !rec(e).damaged.finished {
@@ -635,13 +630,13 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
         let model = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
         let kind = h(O::FxGeffLinked1TagKind, geff, &[]);
         let list = if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
-            let animation = h(O::FxCxGetAnimation, unit_complex(unit), &[]);
+            let animation = super::records::cx(unit_complex(unit)).mAnimation as u32 as i64;
             hp(O::FxTagPoints, model, &[animation, kind])
         } else {
             hp(O::FxTagPoints, model, &[0, kind])
         };
         tick.tag_count = if list != 0 { h(O::FxTagCount, list, &[]) as u32 } else { 1 };
-        tick.hit_points = h(O::FxUnGetHitPoints, unit, &[]) as i32;
+        tick.hit_points = with_unit(unit, |u| u.unit.mHitPoints);
         tick.max_hit_points = h(O::FxUnMaxHitPoints, unit, &[]) as i32;
         if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0 {
             let cx = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
@@ -649,7 +644,7 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
                 && h(
                     O::FxPlIsAlly,
                     crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize,
-                    &[pa(hp(O::FxCxGetPlayer, cx, &[]))],
+                    &[pa(super::records::unit_player(cx))],
                 ) == 0
             {
                 tick.hidden = true;
@@ -881,8 +876,7 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     let anim = with_unit(cx, |unit| unit.complex.mAnimation as i64);
     let list = hp(O::FxModelTagList, crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize, &[anim]);
     let has = list != 0 && h(O::FxTagCount, list, &[]) != 0;
-    // SAFETY: the caller's flag
-    unsafe { *tagged = has };
+    *super::records::at_head_mut(tagged as P, 0) = has;
     let mut start = Ge3DPoint::default();
     h(
         O::FxWeaponPoint,
@@ -904,8 +898,7 @@ pub fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *const u8 {
     let mut length: u32 = 0;
     h(O::FxMemoryLength, file as P, &[ptr(&mut length)]);
-    // SAFETY: the caller's length
-    unsafe { *len = length as u32 };
+    *super::records::at_head_mut(len as P, 0) = length as u32;
     hp(O::FxMemoryData, file as P, &[]) as *const u8
 }
 
@@ -922,8 +915,8 @@ fn batch_vertices(which: u32) -> *mut EeGeVertexArray {
 
 /// A batch's quad: its four vertices from `index` on (the raster table's batch_quad; AddEffectQuad).
 pub fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index: u32) {
-    // SAFETY: the caller's quad; the batch's live array
-    let (q, va) = unsafe { (&*quad, &mut *batch_vertices(which)) };
+    let q = super::records::at_head_mut::<EeGfxEffectQuad>(quad as P, 0);
+    let va = super::records::at_head_mut::<EeGeVertexArray>(batch_vertices(which) as P, 0);
     let color = [q.color.red, q.color.green, q.color.blue];
     let normal = [q.normal.x, q.normal.y, q.normal.z];
     for i in 0..4usize {
@@ -937,8 +930,7 @@ pub fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index:
 pub fn ee_gamecpp_fx_batch_create() {
     let polygons = ee_ge_pa_new(0x400);
     BATCH_POLYGONS.store(polygons as usize, Ordering::Relaxed);
-    // SAFETY: the array just made
-    let pa = unsafe { &mut *polygons };
+    let pa = super::records::at_head_mut::<ee_render::geval::vertarr::EeGePolygonArray>(polygons as P, 0);
     let mut j: u32 = 0;
     for i in 0..0x200u32 {
         ee_ge_pa_set_indices(pa, j, i * 4, i * 4 + 1, i * 4 + 2);

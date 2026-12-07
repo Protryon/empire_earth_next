@@ -455,19 +455,16 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
 /// `gWorld.mLock`'s `EE_SIM_DRIVER_*_LOCK` (was EESim.cpp's HostLock): the world's read-write lock, which the world's
 /// constructor made.
 pub fn world_lock(op: i32) {
-    use ee_base::ts::{ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock};
     let lock = world_map_and_lock().1;
     if lock.is_null() {
         return;
     }
-    // SAFETY: the world's live lock
-    unsafe {
-        match op {
-            EE_SIM_DRIVER_WRITE_LOCK => ee_ts_lock_write(lock),
-            EE_SIM_DRIVER_WRITE_UNLOCK => ee_ts_lock_write_unlock(lock),
-            EE_SIM_DRIVER_READ_LOCK => ee_ts_lock_read(lock),
-            _ => ee_ts_lock_read_unlock(lock),
-        }
+    let lock = crate::gamecpp::ts_lock(lock as usize);
+    match op {
+        EE_SIM_DRIVER_WRITE_LOCK => lock.write_lock(&ee_base::ts::PlatHost),
+        EE_SIM_DRIVER_WRITE_UNLOCK => lock.write_unlock(&ee_base::ts::PlatHost),
+        EE_SIM_DRIVER_READ_LOCK => lock.read_lock(&ee_base::ts::PlatHost),
+        _ => lock.read_unlock(&ee_base::ts::PlatHost),
     }
 }
 

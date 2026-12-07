@@ -1520,7 +1520,7 @@ fn target_view(host: &CastHost) -> u32 {
     if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(host.class).mUnitSet as i64], &[]) != 0 {
         flags |= k::EE_CALAMITY_TARGET_IN_SET;
     }
-    if h(O::UnIsFoundation, t, &[]) != 0 {
+    if super::is_foundation(t) {
         flags |= k::EE_CALAMITY_TARGET_FOUNDATION;
     }
     if cx != 0 && cxf(cx).mIsBuilt {

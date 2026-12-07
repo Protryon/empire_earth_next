@@ -13,7 +13,7 @@ use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::{cptr, h, hd, pa, ptr, O, P};
+use super::{cptr, h, pa, ptr, O, P};
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -155,10 +155,7 @@ pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.
 fn render_frame(g: P) {
     #[cfg(not(test))]
-    // SAFETY: the live graphics object (the graphics thread's)
-    unsafe {
-        crate::rts::graphics::ee_rts_graphics_render(g as *mut c_void, false, false)
-    };
+    crate::rts::graphics::render_direct(g, false, false);
     #[cfg(test)]
     let _ = g;
 }
@@ -283,7 +280,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
-            z: (hd(O::RtViewportYClipping, 0, &[], &[]) as f64 * view_height * RT_MINUS_HALF) as f32,
+            z: (super::rast::game_viewport_ref().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
         let mut line = world_line();
@@ -344,9 +341,10 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(&location);
-            row_step.z =
-                (hd(O::RtViewportYClipping, 0, &[], &[]) as f64 * (row as f64 + RT_HALF) * view_height * RT_MINUS_ONE)
-                    as f32;
+            row_step.z = (super::rast::game_viewport_ref().y_clipping_plane as f64
+                * (row as f64 + RT_HALF)
+                * view_height
+                * RT_MINUS_ONE) as f32;
             transformation = world_transformation();
             location = transformation.apply_point(row_step);
             line = world_line();

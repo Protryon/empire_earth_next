@@ -737,8 +737,7 @@ mod imp {
 
     /// `gWorld.mEffectManager->mRust`.
     fn effects() -> *mut EeGfxEffectManager {
-        // SAFETY: the world's live effect manager (`EEEffectManager`'s only member, `mRust`)
-        unsafe { *(rec::g_fields().mEffectManager as *const *mut EeGfxEffectManager) }
+        *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
     }
 
     fn sound_manager() -> usize {
@@ -767,8 +766,7 @@ mod imp {
 
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
-        // SAFETY: the storage holds the record the game made at its start (global_objects.rs)
-        unsafe { &*std::ptr::addr_of!(super::super::global_objects::gContinentManager).cast() }
+        rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
     }
 
     fn physics() -> usize {
@@ -781,8 +779,8 @@ mod imp {
     }
 
     fn effect_record<'a>(e: P) -> &'a mut EeGfxEffectRecord {
-        // SAFETY: a live effect's record (`EEEffect::mRecord`, its first member)
-        unsafe { &mut **(e as *const *mut EeGfxEffectRecord) }
+        let p = *rec::at_head_mut::<P>(e, 0);
+        rec::at_head_mut(p, 0)
     }
 
     /// `ESVERIFY_AT(ok, line)`.
@@ -795,21 +793,14 @@ mod imp {
     /// The counted objects' Dereference ops (UReferenceCounter's: Rust's, LLE/UI round 12), answered before the C++
     /// host (`hf`); `None` for any other op.
     pub(crate) fn counted(op: O, p: P) -> Option<i64> {
-        // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
-        unsafe {
-            match op {
-                O::EntryDereferenceEvent
-                | O::EntryDereferenceAction
-                | O::FontDereference
-                | O::RoBitmapDereference
-                | O::FxSurfaceDereference
-                | O::FwGeffDeref => ee_render::ge::cppobj::release(p as usize),
-                // a model's own Dereference (its manager's count)
-                O::FwModelDeref => {
-                    ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize))
-                }
-                _ => return None,
+        match op {
+            O::EntryDereferenceEvent | O::FwGeffDeref => super::super::release_counted(p),
+            // a model's own Dereference (its manager's count)
+            O::FwModelDeref => {
+                // SAFETY: live GEModel
+                unsafe { ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize)) }
             }
+            _ => return None,
         }
         Some(0)
     }
@@ -1897,7 +1888,7 @@ mod imp {
             return 0;
         }
         // SAFETY: live `Tile`
-        unsafe { ee_sim::world::map::tile_cursor::first(&*(p as *const ee_sim::world::Tile)) as i64 }
+        ee_sim::world::map::tile_cursor::first(rec::at_head_mut(p, 0)) as i64
     }
 
     /// `MeshValidTile`.

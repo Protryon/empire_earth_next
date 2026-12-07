@@ -153,8 +153,7 @@ pub(crate) fn map_rts_tile(m: P, i: i64) -> P {
 }
 
 fn tile_ref<'a>(t: P) -> &'a ee_sim::world::Tile {
-    // SAFETY: a live `Tile`
-    unsafe { &*(t as *const ee_sim::world::Tile) }
+    super::records::at_head_mut(t, 0)
 }
 
 pub(crate) fn tile_height(t: P) -> f32 {
@@ -162,8 +161,7 @@ pub(crate) fn tile_height(t: P) -> f32 {
 }
 
 pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
-    // SAFETY: a live `Tile`
-    unsafe { (*(t as *mut ee_sim::world::Tile)).set_terrain_type(kind as i32) };
+    super::records::at_head_mut::<ee_sim::world::Tile>(t, 0).set_terrain_type(kind as i32);
 }
 
 /// The tile `t`'s `GetVisibility(player)`.
@@ -444,7 +442,7 @@ fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
     let ortho = super::global_objects::with_pref(|p| p.mB5D6);
     // SAFETY: live game viewport
-    let vp = unsafe { &*super::rast::game_viewport() };
+    let vp = super::rast::game_viewport_ref();
     let (near, far) = if !ortho {
         let front = hd(O::MpViewFrontClip, 0, &[], &[]);
         let rear = hd(O::MpViewRearClip, 0, &[], &[]);
