@@ -326,7 +326,7 @@ fn point_edit(m: *mut EeGeTerrainMesh, x: u32, y: u32, what: u32, value: u32, z:
 }
 fn edge(m: *mut EeGeTerrainMesh, x: i32, y: i32, which: u32) -> u32 {
     // SAFETY: the mesh is live
-    u32::from(unsafe { ee_ge_tm_is_edge_tile(m, x, y, which) })
+    u32::from(unsafe { ee_ge_tm_is_edge_tile(&*m, x, y, which) })
 }
 fn material(m: *mut EeGeTerrainMesh, water: bool, k: u32) -> EeGeTmMaterialView {
     let mut v = EeGeTmMaterialView {
@@ -437,9 +437,8 @@ fn dump_frame(s: &Seq) {
         n_water
     ));
     for i in 0..get(m, EeGeTmVal::VisibleTileRows) {
-        let mut row = [0 as i32; 3];
         // SAFETY: the row exists
-        unsafe { ee_ge_tm_visible_row(m, i, row.as_mut_ptr()) };
+        let row = unsafe { ee_ge_tm_visible_row(&*m, i) };
         trace(format!("row {} {} {}", row[0], row[1], row[2]));
     }
     for water in 0..2 {
@@ -657,7 +656,7 @@ fn run_sequence(seq: i32) {
             });
         }
         // SAFETY: the mesh is live
-        let id = unsafe { ee_ge_tm_register_texture_set(m, handle as *mut c_void) };
+        let id = unsafe { ee_ge_tm_register_texture_set(&mut *m, handle as *mut c_void) };
         trace(format!("regset {sid} -> {id} 0"));
         if handle != 0 {
             s.sets.push(id);
@@ -668,7 +667,7 @@ fn run_sequence(seq: i32) {
         let n = 1 + r(6);
         let c: Vec<u32> = (0..n).map(|_| r(256) as u32).collect();
         // SAFETY: the mesh is live
-        let id = unsafe { ee_ge_tm_register_color_set(m, c.as_ptr(), c.len()) };
+        let id = unsafe { ee_ge_tm_register_color_set(&mut *m, &c) };
         trace(format!("regcolors {id} 0"));
     }
     let n = r(300);
@@ -797,9 +796,11 @@ fn run_sequence(seq: i32) {
                     let fy = ty as f32 + f(0.0, 0.99);
                     let mut n = GeVector::default();
                     // SAFETY: the tile is valid
-                    let z = unsafe { ee_ge_tm_mesh_z(m, fx, fy) };
-                    // SAFETY: as above
-                    unsafe { ee_ge_tm_mesh_normal(m, fx, fy, &mut n) };
+                    let z = unsafe {
+                        let z = ee_ge_tm_mesh_z(m, fx, fy);
+                        ee_ge_tm_mesh_normal(&*m, fx, fy, &mut n);
+                        z
+                    };
                     trace(format!("meshz {:08x} n {:08x} {:08x} {:08x}", bits(z), bits(n.x), bits(n.y), bits(n.z)));
                 }
                 let l0 = px + f(-5.0, 5.0);
@@ -810,11 +811,12 @@ fn run_sequence(seq: i32) {
                 let d2 = -f(5.0, 40.0);
                 let line =
                     Ge3DLine { start: Ge3DPoint { x: l0, y: l1, z: l2 }, direction: GeVector { x: d0, y: d1, z: d2 } };
-                // SAFETY: the mesh is live
-                unsafe { ee_ge_tm_closest_tile_line(m, &line, &mut tx, &mut ty) };
                 let mut d = -7.0f32;
-                // SAFETY: as above
-                let hit = unsafe { ee_ge_tm_intersects(m, &line, &mut d) };
+                // SAFETY: the mesh is live
+                let hit = unsafe {
+                    ee_ge_tm_closest_tile_line(m, &line, &mut tx, &mut ty);
+                    ee_ge_tm_intersects(&*m, &line, &mut d)
+                };
                 trace(format!("line {tx} {ty} hit {} {:08x}", hit as i32, bits(d)));
                 let nv = 3 + r(6);
                 let mut vol = Vec::new();
@@ -825,9 +827,8 @@ fn run_sequence(seq: i32) {
                 }
                 let mut rows = vec![0 as i32; 3 * get(m, EeGeTmVal::TileRowCount) as usize];
                 let mut b = [0 as i32; 4];
-                // SAFETY: the buffers hold the sizes
-                let n =
-                    unsafe { ee_ge_tm_rows_in_volume(m, vol.as_ptr(), vol.len(), rows.as_mut_ptr(), b.as_mut_ptr()) };
+                // SAFETY: the mesh is live
+                let n = unsafe { ee_ge_tm_rows_in_volume(&*m, &vol, &mut rows, &mut b) };
                 trace(format!("volume {n} bounds {} {} {} {}", b[0], b[1], b[2], b[3]));
                 for k in 0..n {
                     trace(format!("vrow {} {} {}", rows[3 * k], rows[3 * k + 1], rows[3 * k + 2]));
@@ -878,7 +879,7 @@ fn run_sequence(seq: i32) {
             20 => {
                 let p = f(0.0, 1.0);
                 // SAFETY: the mesh is live
-                unsafe { ee_ge_tm_set_water_percentage(m, p) };
+                unsafe { ee_ge_tm_set_water_percentage(&mut *m, p) };
                 trace(format!("waterpct {:08x}", bits(p)));
             }
             21 => {

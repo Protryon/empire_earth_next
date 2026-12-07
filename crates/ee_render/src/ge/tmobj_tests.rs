@@ -131,8 +131,8 @@ fn creation_reads_the_clock_and_seeds_the_fractal_and_destruction_releases_in_or
         // the default planes: the origin, the normal up
         assert_eq!((*ee_ge_tm_plane(p, 2)).normal.z, 1.0);
         assert_eq!(*ee_ge_tm_water_color(p), 1.0);
-        assert_eq!(ee_ge_tm_register_texture_set(p, 0x1221 as *mut c_void), 0);
-        assert_eq!(ee_ge_tm_register_texture_set(p, std::ptr::null_mut()), 1);
+        assert_eq!(ee_ge_tm_register_texture_set(&mut *p, 0x1221 as *mut c_void), 0);
+        assert_eq!(ee_ge_tm_register_texture_set(&mut *p, std::ptr::null_mut()), 1);
         assert_eq!(ee_ge_tm_texture_set(p, 0) as usize, 0x1221);
         assert!(ee_ge_tm_texture_set(p, 9).is_null());
         crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
@@ -162,8 +162,8 @@ fn the_flat_mesh_is_a_diamond_of_up_normals_at_height_zero() {
         assert_eq!(ee_ge_tm_get_f(p, EeGeTmVal::MinimumZ), -2.5);
         assert_eq!(ee_ge_tm_get_f(p, EeGeTmVal::MaximumZ), 4.0);
         assert_eq!((*ee_ge_tm_point(p, x, y)).z, 4.0);
-        assert!(ee_ge_tm_is_edge_tile(p, 1, 0, 1)); // x + y == height - 1
-        assert!(!ee_ge_tm_is_edge_tile(p, 1, 1, 0));
+        assert!(ee_ge_tm_is_edge_tile(&*p, 1, 0, 1)); // x + y == height - 1
+        assert!(!ee_ge_tm_is_edge_tile(&*p, 1, 1, 0));
         crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
     }
 }
@@ -223,7 +223,7 @@ fn colour_sets_pick_by_the_fractal_and_the_water_by_depth() {
     // SAFETY: `p` is live
     unsafe {
         let colors: [u32; 5] = [10, 11, 12, 13, 14];
-        assert_eq!(ee_ge_tm_register_color_set(p, colors.as_ptr(), 5), 0);
+        assert_eq!(ee_ge_tm_register_color_set(&mut *p, &colors), 0);
         let (x, y) = valid_points(p, 6)[2];
         ee_ge_tm_point_edit(p, x, y, 2, 0, 0.0);
         assert_eq!(take_log(), vec![format!("fractal value {} {}", x & 63, y & 63)]);
@@ -253,8 +253,8 @@ fn the_water_state_reads_the_set_and_recolours_underwater_points() {
     // SAFETY: `p` is live
     unsafe {
         let colors: [u32; 3] = [7, 8, 9];
-        ee_ge_tm_register_color_set(p, colors.as_ptr(), 3);
-        ee_ge_tm_register_texture_set(p, 0x1231 as *mut c_void);
+        ee_ge_tm_register_color_set(&mut *p, &colors);
+        ee_ge_tm_register_texture_set(&mut *p, 0x1231 as *mut c_void);
         let (x, y) = valid_points(p, 8)[4];
         ee_ge_tm_point_edit(p, x, y, 0, 0, -0.5);
         crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(p, 0, 0, 40, 2.0);
@@ -286,7 +286,7 @@ fn a_frame_references_its_textures_and_the_next_releases_them() {
     let v = viewport();
     // SAFETY: `p` is live
     unsafe {
-        ee_ge_tm_register_texture_set(p, 0x1221 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *p, 0x1221 as *mut c_void);
         for &(x, y) in valid_points(p, 14).iter().step_by(3) {
             if ee_ge_tm_is_valid(p, x, y, true) {
                 ee_ge_tm_tile_edit(p, x, y, 0, 0);
@@ -335,7 +335,7 @@ fn the_water_animation_steps_by_whole_periods() {
     let p = mesh(2, 2);
     // SAFETY: `p` is live
     unsafe {
-        ee_ge_tm_register_texture_set(p, 0x1211 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *p, 0x1211 as *mut c_void);
         crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(p, 0, 0, 100, 1.0);
         obj(p).water_materials = vec![Material::of(0), Material::of(0)];
         WATER_LAST_TIME.store(1000, Ordering::Relaxed);
@@ -359,7 +359,7 @@ fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
     let p = mesh(4, 3);
     // SAFETY: `p` and `q` are live
     unsafe {
-        ee_ge_tm_register_texture_set(p, 0x1111 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *p, 0x1111 as *mut c_void);
         let points = valid_points(p, 10);
         for (k, &(x, y)) in points.iter().enumerate() {
             ee_ge_tm_point_edit(p, x, y, 0, 0, k as f32 * 0.25 - 1.0);
@@ -370,7 +370,7 @@ fn a_saved_mesh_loads_back_with_its_heights_tiles_and_normals() {
         let mut out = BufferIo::writer();
         assert_eq!((*p).save(&mut out), 0);
         let q = mesh(1, 1);
-        ee_ge_tm_register_texture_set(q, 0x1111 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *q, 0x1111 as *mut c_void);
         let mut input = BufferIo::reader(out.bytes.clone());
         assert_eq!(EeGeTerrainMesh::load(q, &mut input), 0);
         assert_eq!(take_log(), vec![format!("fractal compute {}", obj(p).fractal_seed)]);
@@ -397,9 +397,9 @@ fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
     let p = mesh(3, 3);
     // SAFETY: `p` and `q` are live
     unsafe {
-        ee_ge_tm_register_texture_set(p, 0x1111 as *mut c_void);
-        ee_ge_tm_register_texture_set(p, std::ptr::null_mut());
-        ee_ge_tm_register_texture_set(p, 0x1221 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *p, 0x1111 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *p, std::ptr::null_mut());
+        ee_ge_tm_register_texture_set(&mut *p, 0x1221 as *mut c_void);
         let tiles: Vec<(u32, u32)> =
             valid_points(p, 8).into_iter().filter(|&(x, y)| ee_ge_tm_is_valid(p, x, y, true)).collect();
         ee_ge_tm_tile_edit(p, tiles[0].0, tiles[0].1, 3, 1);
@@ -407,9 +407,9 @@ fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
         let mut out = BufferIo::writer();
         assert_eq!((*p).save(&mut out), 0);
         let q = mesh(1, 1);
-        ee_ge_tm_register_texture_set(q, 0x1111 as *mut c_void);
-        ee_ge_tm_register_texture_set(q, std::ptr::null_mut());
-        ee_ge_tm_register_texture_set(q, 0x1221 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *q, 0x1111 as *mut c_void);
+        ee_ge_tm_register_texture_set(&mut *q, std::ptr::null_mut());
+        ee_ge_tm_register_texture_set(&mut *q, 0x1221 as *mut c_void);
         let mut input = BufferIo::reader(out.bytes);
         assert_eq!(EeGeTerrainMesh::load(q, &mut input), 0);
         assert_eq!((*ee_ge_tm_tile(q, tiles[0].0, tiles[0].1)).texture_set_id, 0, "the NULL slot is not registered");

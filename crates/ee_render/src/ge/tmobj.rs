@@ -92,54 +92,50 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
     use crate::ge::texset::{ee_ge_tset_get, ee_ge_tset_size, EeGeTextureSet};
     use ee_base::util::fractal::EeUtilFractal;
     let fractal = obj as *mut EeUtilFractal;
-    // SAFETY (every use): the caller's contract
-    let set = || unsafe { cppobj::plain::<EeGeTextureSet>(obj) };
-    // SAFETY (each call): the caller's contract
-    unsafe {
-        Some(match op {
-            EeGeTmOp::Time => ee_base::time::ee_time_get() as isize,
-            EeGeTmOp::FractalNew => {
-                let mut f = Box::new(EeUtilFractal::new(64));
-                f.compute(0.0, 10.5, a as u32);
-                Box::into_raw(f) as isize
+    let set = || cppobj::plain::<EeGeTextureSet>(obj);
+    Some(match op {
+        EeGeTmOp::Time => ee_base::time::ee_time_get() as isize,
+        EeGeTmOp::FractalNew => {
+            let mut f = Box::new(EeUtilFractal::new(64));
+            f.compute(0.0, 10.5, a as u32);
+            Box::into_raw(f) as isize
+        }
+        EeGeTmOp::FractalDelete => {
+            if !fractal.is_null() {
+                drop(Box::from_raw(fractal));
             }
-            EeGeTmOp::FractalDelete => {
-                if !fractal.is_null() {
-                    drop(Box::from_raw(fractal));
-                }
+            0
+        }
+        EeGeTmOp::FractalValue => {
+            *(a as *mut f32) = (*fractal).value((b >> 16) as u32, (b & 0xffff) as u32);
+            0
+        }
+        EeGeTmOp::FractalCompute => {
+            (*fractal).compute(0.0, 10.5, a as u32);
+            0
+        }
+        EeGeTmOp::SetWidth => ee_ge_tset_size(&*set(), 0) as isize,
+        EeGeTmOp::SetHeight => ee_ge_tset_size(&*set(), 1) as isize,
+        EeGeTmOp::SetCoverage => ee_ge_tset_size(&*set(), 2) as isize,
+        EeGeTmOp::SetTexture => ee_ge_tset_get(&*set(), a as u32, b as u32, true) as isize,
+        EeGeTmOp::SetTextureAt => ee_ge_tset_get(&*set(), a as u32, b as u32, false) as isize,
+        EeGeTmOp::Quantize => match ee_base::math::ffi::quantized_vector(*(a as *const GeVector)) {
+            Some(q) => core::ptr::from_ref(q) as isize,
+            None => {
+                ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
                 0
             }
-            EeGeTmOp::FractalValue => {
-                *(a as *mut f32) = (*fractal).value((b >> 16) as u32, (b & 0xffff) as u32);
-                0
-            }
-            EeGeTmOp::FractalCompute => {
-                (*fractal).compute(0.0, 10.5, a as u32);
-                0
-            }
-            EeGeTmOp::SetWidth => ee_ge_tset_size(&*set(), 0) as isize,
-            EeGeTmOp::SetHeight => ee_ge_tset_size(&*set(), 1) as isize,
-            EeGeTmOp::SetCoverage => ee_ge_tset_size(&*set(), 2) as isize,
-            EeGeTmOp::SetTexture => ee_ge_tset_get(&*set(), a as u32, b as u32, true) as isize,
-            EeGeTmOp::SetTextureAt => ee_ge_tset_get(&*set(), a as u32, b as u32, false) as isize,
-            EeGeTmOp::Quantize => match ee_base::math::ffi::quantized_vector(*(a as *const GeVector)) {
-                Some(q) => core::ptr::from_ref(q) as isize,
-                None => {
-                    ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
-                    0
-                }
-            },
-            EeGeTmOp::TexReference => {
-                cppobj::reference(obj);
-                0
-            }
-            EeGeTmOp::TexDereference => {
-                crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
-                0
-            }
-            _ => return None,
-        })
-    }
+        },
+        EeGeTmOp::TexReference => {
+            cppobj::reference(obj);
+            0
+        }
+        EeGeTmOp::TexDereference => {
+            crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
+            0
+        }
+        _ => return None,
+    })
 }
 
 /// The host: `owner` is the C++ terrain mesh of the object calling.
@@ -305,8 +301,7 @@ const FRESH_VERTEX: EeGeTmRenderVertex = EeGeTmRenderVertex {
 /// # Safety
 /// `p` is a live object from `ee_ge_tm_new`.
 unsafe fn tm<'a>(p: *mut EeGeTerrainMesh) -> &'a mut EeGeTerrainMesh {
-    // SAFETY: the caller's contract; the reference is not held across a host call
-    unsafe { &mut *p }
+    &mut *p
 }
 
 /// The arrays, zeroed then set as the original's member constructors left them.
@@ -340,14 +335,11 @@ impl EeGeTerrainMesh {
     /// # Safety
     /// `p` is live; the operation's arguments are as `EeGeTmOp` describes.
     unsafe fn op(p: *mut Self, op: EeGeTmOp, obj: usize, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(op, obj, a, b) } {
+        if let Some(r) = direct_op(op, obj, a, b) {
             return r;
         }
-        // SAFETY: the caller's contract (host and owner are copied out before the call)
-        let (host, owner) = unsafe { (tm(p).host, tm(p).owner) };
-        // SAFETY: the host's contract
-        unsafe { host(owner as *mut c_void, op, obj as *mut c_void, a, b) }
+        let (host, owner) = (tm(p).host, tm(p).owner);
+        host(owner as *mut c_void, op, obj as *mut c_void, a, b)
     }
 
     /// The view the queries read: the rows and the four planes.
@@ -445,18 +437,12 @@ impl EeGeTerrainMesh {
             num_visible_tiles: 0,
             fractal_seed: 0,
         }));
-        // SAFETY: `p` is live; each host call is a statement of its own
-        unsafe {
-            // TEST ONLY: a fixed colour fractal under the simulation capture (EE_SIM_CAPTURE: the app lane's MAPC and MMPX)
-            let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() {
-                1
-            } else {
-                Self::op(p, EeGeTmOp::Time, 0, 0, 0) as u32
-            };
-            tm(p).fractal_seed = seed;
-            let fractal = Self::op(p, EeGeTmOp::FractalNew, 0, seed as isize, 0) as usize;
-            tm(p).fractal = fractal;
-        }
+        // TEST ONLY: a fixed colour fractal under the simulation capture (EE_SIM_CAPTURE: the app lane's MAPC and MMPX)
+        let seed =
+            if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { Self::op(p, EeGeTmOp::Time, 0, 0, 0) as u32 };
+        tm(p).fractal_seed = seed;
+        let fractal = Self::op(p, EeGeTmOp::FractalNew, 0, seed as isize, 0) as usize;
+        tm(p).fractal = fractal;
         p
     }
 
@@ -986,11 +972,8 @@ pub unsafe fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 
 }
 
 /// `SetVisibleWaterTilePercentage`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_set_water_percentage(p: *mut EeGeTerrainMesh, percentage: f32) {
-    (*p).visible_water_percentage = percentage;
+pub fn ee_ge_tm_set_water_percentage(m: &mut EeGeTerrainMesh, percentage: f32) {
+    m.visible_water_percentage = percentage;
 }
 
 /// Map-edge plane `which` (front, back, left, right).
@@ -1003,11 +986,8 @@ pub unsafe fn ee_ge_tm_plane(p: *const EeGeTerrainMesh, which: u32) -> *const Ge
 
 /// `GetIsEdgeTile` (`which` 0), `GetIsLeftEdgeTile` (1), `GetIsTopEdgeTile` (2), `GetIsRightEdgeTile` (3),
 /// `GetIsBottomEdgeTile` (4).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_is_edge_tile(p: *const EeGeTerrainMesh, x: i32, y: i32, which: u32) -> bool {
-    let e = &(*p).edges;
+pub fn ee_ge_tm_is_edge_tile(m: &EeGeTerrainMesh, x: i32, y: i32, which: u32) -> bool {
+    let e = &m.edges;
     let left = x.wrapping_add(y) == e[0];
     let top = y.wrapping_sub(x) == e[1];
     let right = x.wrapping_add(y) == e[2];
@@ -1129,9 +1109,9 @@ pub unsafe fn ee_ge_tm_mesh_z(p: *const EeGeTerrainMesh, x: f32, y: f32) -> f32 
 /// `GetMeshNormal(x, y, out)`.
 ///
 /// # Safety
-/// As `ee_ge_tm_mesh_z`; `out` is valid.
-pub unsafe fn ee_ge_tm_mesh_normal(p: *const EeGeTerrainMesh, x: f32, y: f32, out: *mut GeVector) {
-    *out = (*p).view().mesh_normal(x, y);
+/// The surrounding points' `normal` pointers are valid.
+pub unsafe fn ee_ge_tm_mesh_normal(m: &EeGeTerrainMesh, x: f32, y: f32, out: &mut GeVector) {
+    *out = m.view().mesh_normal(x, y);
 }
 
 /// `GetClosestTile(line, x, y)`.
@@ -1166,63 +1146,44 @@ pub unsafe fn ee_ge_tm_closest_tile_point(
 }
 
 /// `Intersects(line, distance)`: `distance` is written whenever the original wrote it.
-///
-/// # Safety
-/// `p` is live; the pointers are valid.
-pub unsafe fn ee_ge_tm_intersects(p: *const EeGeTerrainMesh, line: *const Ge3DLine, distance: *mut f32) -> bool {
-    let line = *line;
-    let (hit, d) = (*p).view().intersects(&line);
+pub fn ee_ge_tm_intersects(m: &EeGeTerrainMesh, line: &Ge3DLine, distance: &mut f32) -> bool {
+    let (hit, d) = m.view().intersects(line);
     if let Some(d) = d {
         *distance = d;
     }
     hit
 }
 
-/// `GetTileRowsInVolume`: the tile rows under the convex hull of `volume` (`count` points) as (y, first x, last x)
+/// `GetTileRowsInVolume`: the tile rows under the convex hull of `volume` as (y, first x, last x)
 /// triples into `out_rows` (room for `3 * TileRowCount`), the bounding box into `bounds`; returns the row count.
-///
-/// # Safety
-/// `p` is live; the pointers are valid for those sizes.
-pub unsafe fn ee_ge_tm_rows_in_volume(
-    p: *const EeGeTerrainMesh,
-    volume: *const Ge3DPoint,
-    count: usize,
-    out_rows: *mut i32,
-    bounds: *mut i32,
+pub fn ee_ge_tm_rows_in_volume(
+    m: &EeGeTerrainMesh,
+    volume: &[Ge3DPoint],
+    out_rows: &mut [i32],
+    bounds: &mut [i32; 4],
 ) -> usize {
-    let m = &*p;
-    let points = if volume.is_null() || count == 0 { &[][..] } else { std::slice::from_raw_parts(volume, count) };
-    let (rows, min, max) = terrain_volume::tile_rows_in_volume_rows(points, &m.tile_rows);
+    let (rows, min, max) = terrain_volume::tile_rows_in_volume_rows(volume, &m.tile_rows);
     for (k, (y, first, last)) in rows.iter().enumerate() {
-        *out_rows.add(3 * k) = *y;
-        *out_rows.add(3 * k + 1) = *first;
-        *out_rows.add(3 * k + 2) = *last;
+        out_rows[3 * k] = *y;
+        out_rows[3 * k + 1] = *first;
+        out_rows[3 * k + 2] = *last;
     }
-    *bounds = min.0;
-    *bounds.add(1) = min.1;
-    *bounds.add(2) = max.0;
-    *bounds.add(3) = max.1;
+    bounds[0] = min.0;
+    bounds[1] = min.1;
+    bounds[2] = max.0;
+    bounds[3] = max.1;
     rows.len()
 }
 
 /// `RegisterColorSet(set, id)`: returns the new id.
-///
-/// # Safety
-/// `p` is live; `colors` holds `count` values.
-pub unsafe fn ee_ge_tm_register_color_set(p: *mut EeGeTerrainMesh, colors: *const u32, count: usize) -> u32 {
-    let m = &mut *p;
+pub fn ee_ge_tm_register_color_set(m: &mut EeGeTerrainMesh, colors: &[u32]) -> u32 {
     let id = m.color_sets.len() as u32;
-    let set = if count == 0 { Vec::new() } else { std::slice::from_raw_parts(colors, count).to_vec() };
-    m.color_sets.push(set);
+    m.color_sets.push(colors.to_vec());
     id
 }
 
 /// `RegisterTextureSet(set, id)`: returns the new id (the mesh deletes the set).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_register_texture_set(p: *mut EeGeTerrainMesh, set: *mut c_void) -> u32 {
-    let m = &mut *p;
+pub fn ee_ge_tm_register_texture_set(m: &mut EeGeTerrainMesh, set: *mut c_void) -> u32 {
     m.texture_sets.push(set as usize);
     (m.texture_sets.len() - 1) as u32
 }
@@ -1237,7 +1198,8 @@ pub unsafe fn ee_ge_tm_register_color_set_out(
     count: usize,
     out: *mut u32,
 ) -> i32 {
-    *out = ee_ge_tm_register_color_set(p, colors, count);
+    let slice = if count == 0 { &[][..] } else { std::slice::from_raw_parts(colors, count) };
+    *out = ee_ge_tm_register_color_set(&mut *p, slice);
     0
 }
 
@@ -1246,7 +1208,7 @@ pub unsafe fn ee_ge_tm_register_color_set_out(
 /// # Safety
 /// `p` is live; `out` is valid for a write.
 pub unsafe fn ee_ge_tm_register_texture_set_out(p: *mut EeGeTerrainMesh, set: *mut c_void, out: *mut u32) -> i32 {
-    *out = ee_ge_tm_register_texture_set(p, set);
+    *out = ee_ge_tm_register_texture_set(&mut *p, set);
     0
 }
 
@@ -1318,14 +1280,9 @@ pub unsafe fn ee_ge_tm_save(p: *const EeGeTerrainMesh, file: *mut c_void) -> i32
     (*p).save(&mut CppFileIo::from_raw(file))
 }
 
-/// The visible tile row `index`: (y, first x, last x) into `out`.
-///
-/// # Safety
-/// `p` is live; the row exists; `out` holds three values.
-pub unsafe fn ee_ge_tm_visible_row(p: *const EeGeTerrainMesh, index: u32, out: *mut i32) {
-    let rows = &(*p).visible_rows;
-    let r = rows[index as usize];
-    std::ptr::copy_nonoverlapping(r.as_ptr(), out, 3);
+/// The visible tile row `index`: (y, first x, last x).
+pub fn ee_ge_tm_visible_row(m: &EeGeTerrainMesh, index: u32) -> [i32; 3] {
+    m.visible_rows[index as usize]
 }
 
 /// `GetVisibleTileRow(index, outY, outStartX, outEndX)`: the row's three values.

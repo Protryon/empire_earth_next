@@ -138,15 +138,12 @@ impl GeTerrainView<'_> {
         let ty = floor_unsigned(y);
         let fx = x - tx as f32;
         let fy = y - ty as f32;
-        // SAFETY: the function's contract
-        let (n00, n10, n01, n11) = unsafe {
-            (
-                *self.point(tx, ty).normal,
-                *self.point(tx.wrapping_add(1), ty).normal,
-                *self.point(tx, ty.wrapping_add(1)).normal,
-                *self.point(tx.wrapping_add(1), ty.wrapping_add(1)).normal,
-            )
-        };
+        let (n00, n10, n01, n11) = (
+            *self.point(tx, ty).normal,
+            *self.point(tx.wrapping_add(1), ty).normal,
+            *self.point(tx, ty.wrapping_add(1)).normal,
+            *self.point(tx.wrapping_add(1), ty.wrapping_add(1)).normal,
+        );
         let ix = 1.0 - fx;
         let bottom = GeVector::new(n00.x * ix + n10.x * fx, n00.y * ix + n10.y * fx, n00.z * ix + n10.z * fx);
         let top = GeVector::new(n01.x * ix + n11.x * fx, n01.y * ix + n11.y * fx, n01.z * ix + n11.z * fx);
