@@ -696,11 +696,11 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
                     set_owed(c, 1);
                 }
             }
-            if owed(c) > 0 && running(c) {
+            if owed(c) > 0 && running(c) && !test_halted() {
                 tick_once(c, physics);
                 let next = owed(c).wrapping_sub(1);
                 set_owed(c, next);
-                if owed(c) > 0 && running(c) {
+                if owed(c) > 0 && running(c) && !test_halted() {
                     tick_once(c, physics);
                     let next = owed(c).wrapping_sub(1);
                     set_owed(c, next);
@@ -716,6 +716,16 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
     }
     p.event_set(*slot_ref(c.done_slot(physics)));
     0
+}
+
+/// TEST ONLY: the reference scenes' halt (fixture `halt`, [`crate::fixture::scene`]): no tick while it holds.
+#[cfg(not(test))]
+fn test_halted() -> bool {
+    crate::fixture::scene::physics_held()
+}
+#[cfg(test)]
+fn test_halted() -> bool {
+    false
 }
 
 /// The platform calls on the Rust objects themselves.

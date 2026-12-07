@@ -403,6 +403,19 @@ pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
     }
 }
 
+/// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
+/// graphics thread's frozen clock): the grid, water and cloud clocks at 0 and the last frame times at `now`, so the
+/// frames show the same phases whatever the run's history.
+pub fn restart_frame_clocks(now: u32) {
+    *SCENE_LAST.lock().unwrap() = Some(now);
+    *TERRAIN_LAST.lock().unwrap() = Some(now);
+    with_env(|e| {
+        e.water_phase = 0.0;
+        e.cloud_offset = 0.0;
+    });
+    super::globals::set!(gU4E9330, 0.0);
+}
+
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
@@ -1536,9 +1549,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
     for i in 0..unit_count() {
-        // SAFETY: the render unit's head
+        // SAFETY: the render unit's head (ro_lists::unit_at hands out the head, as fill_unit's `out` expects)
         let (head, class_index, id) = unsafe {
-            let head = &raw mut (*unit_at(i as usize)).head;
+            let head = unit_at(i as usize);
             (head, (*head).unit_class_index, (*head).unit_id)
         };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {

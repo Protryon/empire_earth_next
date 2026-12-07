@@ -200,3 +200,21 @@ original's look. Each is a small change on the new renderer.
 - 2026-12-07: written. Nothing started.
 - 2026-12-07: the owner decided the open questions (same crate, feature by feature, R3 improvements only with
   direct approval).
+- 2026-12-07, lane `r1-renderer`, R1: the reference scenes. `tools/render_compare.py` (`run` a set, `compare` two
+  runs, `ab`) over `tools/harness/render_scenes.py` (set `core`: seed 7, Small Continental, one computer; the
+  Prehistoric home at four zooms, the fog's edge, unexplored land, a volcano and its aftermath, a later PT; the
+  revealed map's coast, open water, an island, the sky at the map's corners, a forest, an overview; the Middle,
+  Industrial and Nano Ages' starts; the scenario editor's painted terrains, raised ground, hills, units and brush).
+  Each shot is taken by `fixture_game.py --exercise scenes` with the simulation halted at its PT, the graphics
+  thread's clock frozen (the cloud, water and grid clocks restarted), the camera placed and updated, the pointer
+  held, the terrain's colour fractal seeded with 1. Two classic runs: 17 of 27 shots within 0.05% of their pixels
+  (most 0), the rest the noise floor a pass's report is read against: water (its animation frame and the ambient
+  fish, seeded by the clock: 9-20%), the volcano's particles (1-3%), the editor's shots (1-4%), a few epochs'
+  ambients (<1%). Pinning the water needs a TEST ONLY restart in `ge/tmobj.rs` (R0's file). References stay
+  under `build/render_compare/` (retail media: never committed).
+- 2026-12-07, R2: the skeleton. `ee_render::renderer` (engine switch, frame plan, frame description, typed ids, the
+  quad pass as the template, the read-back, stats `EE_RENDER_STATS=<n>`); it lives beside GX's device
+  (`gx::ffi::with_renderer`), gets the scene's colour and depth targets between GX's submissions
+  (`gx::ffi::draw_into_frame`), and routes the iced overlay. `config.yaml` `render.engine: classic | wgpu`
+  (default classic). Every RenderScene asks `rts::frame::classic(pass)`; nothing is ported yet, so both engines
+  draw the same frames.

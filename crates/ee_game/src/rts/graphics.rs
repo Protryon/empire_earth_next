@@ -512,6 +512,11 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
 /// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked; lost surfaces
 /// restored on failure.
 pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show_scene: bool) {
+    // TEST ONLY: the reference scenes' frozen clock (fixture `freeze`; it pins nothing unless asked)
+    crate::fixture::scene::pin_render_clock();
+    // the frame through the new renderer (render.engine; docs/progress/renderer-simplification-plan.md)
+    #[cfg(not(test))]
+    super::frame::begin();
     let f = gf(c, graphics);
     let screen = f.mScreen;
     let rasterizer = c.rasterizer(graphics);
@@ -534,6 +539,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     c.frame_done(graphics);
     let surface = c.surface(graphics);
     c.surf_text_unlock(surface);
+    #[cfg(not(test))]
+    let draw_mouse = draw_mouse && (result != OK || super::frame::classic(ee_render::renderer::Pass::Pointer));
     if result == OK {
         // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
         #[cfg(not(test))]
@@ -563,6 +570,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     } else if result == FAILED {
         c.restore_surfaces(graphics);
     }
+    #[cfg(not(test))]
+    super::frame::end();
 }
 
 /// The render objects' pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone), each object's
