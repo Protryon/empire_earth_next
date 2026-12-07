@@ -21,7 +21,6 @@ mod sys {
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use crate::gamecpp::world::ee_gamecpp_world_screen_to_world;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
-    pub(crate) use ee_render::ge::tmobj::ee_ge_tm_is_valid;
     pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
     pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
@@ -679,7 +678,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
     use crate::screens::game_actions_host::*;
 
     let (op, field) = (key >> 8, (key & 0xff) as i64);
-    let mesh = || crate::gamecpp::rast::world_mesh() as *const ee_render::ge::tmobj::EeGeTerrainMesh;
+    let terrain = crate::gamecpp::rast::world_terrain;
     let cur_pl = || world_current_player(g_world());
     // SAFETY: live game objects and host pointers on the UI/action thread
     unsafe {
@@ -697,7 +696,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 res
             }
             EE_SCREENS_GAH_M_PLANE => {
-                let plane = *ee_render::ge::tmobj::ee_ge_tm_plane(mesh(), i[1] as u32);
+                let plane = terrain().planes()[i[1] as usize];
                 *(f.as_mut_ptr() as *mut ee_base::math::types::Ge3DPlane) = plane;
                 0
             }
@@ -803,10 +802,10 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     sys::ee_units_uu_targetable(0, cls, 0) as i64
                 }
                 (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_VALID_TILE) => {
-                    sys::ee_ge_tm_is_valid(mesh().cast(), i[1] as i32 as u32, i[2] as i32 as u32, true) as i64
+                    terrain().is_valid_tile(i[1] as i32 as u32, i[2] as i32 as u32) as i64
                 }
                 (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_MESH_Z) => {
-                    f[0] = ee_render::ge::tmobj::ee_ge_tm_mesh_z(mesh(), f[0], f[1]);
+                    f[0] = terrain().mesh_z(f[0], f[1]);
                     0
                 }
                 (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => {

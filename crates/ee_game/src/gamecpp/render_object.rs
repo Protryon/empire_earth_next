@@ -38,7 +38,7 @@ use ee_render::geval::viewport_ffi::{
 use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
     frame_viewport, game_viewport, mesh_cliff_textures, mesh_visible_row, mesh_visible_rows, rast, rear_clipping,
-    tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, TexStage,
+    tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, world_terrain, TexStage,
 };
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
@@ -518,7 +518,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     }
     if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
         apply_lighting(EeGfxLighting::Terrain);
-        rast().light_terrain(world_mesh());
+        rast().light_terrain(world_mesh(), world_terrain());
     }
     let hidden = h(O::RoHiddenUnitsMode, 0, &[]) as i32;
     with_env(|e| e.show_hidden_units = hidden);
@@ -556,16 +556,24 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         unsafe {
             ee_render::ge::tmobj::EeGeTerrainMesh::update_visible_terrain(
                 world_mesh().cast_mut(),
+                world_terrain(),
                 viewport,
                 orthographic(),
             )
         };
         apply_lighting(EeGfxLighting::Terrain);
-        rast().light_terrain(world_mesh());
+        rast().light_terrain(world_mesh(), world_terrain());
     }
     if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
         let following = super::globals::get!(gCameraFollowing);
-        rast().transform_to_camera(world_mesh(), viewport, elapsed as f32 / 1000.0, following, orthographic());
+        rast().transform_to_camera(
+            world_mesh(),
+            world_terrain(),
+            viewport,
+            elapsed as f32 / 1000.0,
+            following,
+            orthographic(),
+        );
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
     super::globals::set!(gCameraFollowing, true);

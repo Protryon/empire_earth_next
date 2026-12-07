@@ -451,16 +451,10 @@ impl CameraHost for CameraIoHost {
         crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
     }
     fn edge_planes(&mut self) -> EeGfxEdgePlanes {
-        let mesh = super::rast::world_mesh();
-        // SAFETY: the world's live terrain mesh; its four edge planes (GetFrontPlane .. GetRightPlane)
-        unsafe {
-            EeGfxEdgePlanes {
-                front: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 0),
-                back: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 1),
-                left: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 2),
-                right: *ee_render::ge::tmobj::ee_ge_tm_plane(mesh, 3),
-            }
-        }
+        // the world's terrain's four edge planes (GetFrontPlane .. GetRightPlane)
+        let t = super::rast::world_terrain();
+        let [front, back, left, right] = *t.planes();
+        EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
         let mut line = Ge3DLine::default();
@@ -526,14 +520,12 @@ pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::E
 
 /// `gWorld.GetMap()->mTerrainMesh->GetIsValidTile` (`tile`) or `GetIsValidPoint` at the floored coordinates.
 pub(crate) fn mesh_valid(x: f32, y: f32, tile: bool) -> bool {
-    // SAFETY: the world's live terrain mesh
-    unsafe {
-        ee_render::ge::tmobj::ee_ge_tm_is_valid(
-            super::rast::world_mesh(),
-            ee_base::math::um::floor_unsigned(x) as u32,
-            ee_base::math::um::floor_unsigned(y) as u32,
-            tile,
-        )
+    let (tx, ty) = (ee_base::math::um::floor_unsigned(x) as u32, ee_base::math::um::floor_unsigned(y) as u32);
+    let terrain = super::rast::world_terrain();
+    if tile {
+        terrain.is_valid_tile(tx, ty)
+    } else {
+        terrain.is_valid_point(tx, ty)
     }
 }
 

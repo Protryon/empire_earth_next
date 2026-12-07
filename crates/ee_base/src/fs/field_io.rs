@@ -3,8 +3,6 @@
 //! per-class end-of-file and short-read rules, and the position a failed load leaves, stay exactly the C++'s).
 //! `GERustIO.h` fills the table from an `FSFile&`. Results are the engine's `long` codes, 0 for `kErrorOK`.
 
-use std::ffi::c_void;
-
 use crate::fs::{CppFile, FsFile, FsWrite};
 
 /// `kErrorOK`.
@@ -46,12 +44,6 @@ pub trait FieldIo {
 /// A field stream over an `FSFile*` (`ee_base::fs::CppFile`). A plain `FSFile` has no position: both position calls
 /// fail (`kErrorFailed`).
 pub struct CppFileIo(pub CppFile);
-
-impl CppFileIo {
-    pub fn from_raw(file: *mut c_void) -> Self {
-        Self(CppFile(file))
-    }
-}
 
 impl FieldIo for CppFileIo {
     fn read_u8(&mut self, out: &mut u8) -> i32 {

@@ -117,9 +117,7 @@ mod imp {
     use super::super::{map, pobj, rast, O, P};
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::Ge3DPlane;
-    use ee_render::ge::tmobj::{
-        ee_ge_tm_get, ee_ge_tm_get_pair, ee_ge_tm_plane, ee_ge_tm_point, ee_ge_tm_tile, EeGeTmVal,
-    };
+    use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_get_pair, EeGeTmVal};
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
 
     /// A preference global's value (`gOrthographicView`, ...: references into `gGamePreferences`).
@@ -1167,13 +1165,10 @@ mod imp {
                 O::RtMeshFrontPlane | O::RtMeshLeftPlane => {
                     let which = if op == O::RtMeshFrontPlane { 0 } else { 2 };
                     *(core::ptr::with_exposed_provenance_mut::<Ge3DPlane>(a[0] as usize)) =
-                        *ee_ge_tm_plane(rast::world_mesh(), which);
+                        rast::world_terrain().planes()[which];
                     0
                 }
-                O::RoMeshWaterTile => {
-                    ((*ee_ge_tm_tile(rast::world_mesh(), a[0] as u32, a[1] as u32)).water_info & 127 != 0) as i64
-                    // kWaterInfoWaterMask
-                }
+                O::RoMeshWaterTile => rast::world_terrain().is_water_tile(a[0] as u32, a[1] as u32) as i64,
                 O::FwGlowRows => ee_ge_tm_get(rast::world_mesh(), EeGeTmVal::VisibleTileRows) as u32 as i64,
                 O::FxVisibleBottomLeft | O::FxVisibleDimensions => {
                     let (x, y) = if op == O::FxVisibleBottomLeft {
@@ -1191,8 +1186,9 @@ mod imp {
                     0
                 }
                 O::FxVertexNormal => {
-                    let point = ee_ge_tm_point(rast::world_mesh(), a[0] as u32, a[1] as u32);
-                    *(core::ptr::with_exposed_provenance_mut::<GeVector>(a[2] as usize)) = *(*point).normal;
+                    let point = rast::world_terrain().point(a[0] as u32, a[1] as u32);
+                    *(core::ptr::with_exposed_provenance_mut::<GeVector>(a[2] as usize)) =
+                        *point.normal.expect("a quantized normal");
                     0
                 }
                 // ---- the passes' texts and lines, Rust-made (a GEText or GELine is its Rust object alone; only these
@@ -1342,9 +1338,9 @@ mod imp {
                 O::SnBrushHighlightShown => (*crate::screens::ui_objects::editor_brush_group()).highlight_shown as i64,
                 // the terrain's colour under a volcano and a farm
                 O::FxTerrainColor => {
-                    let tile = ee_ge_tm_tile(rast::world_mesh(), a[0] as u32, a[1] as u32);
+                    let tile = rast::world_terrain().tile(a[0] as u32, a[1] as u32);
                     *(core::ptr::with_exposed_provenance_mut::<GeColor>(a[2] as usize)) =
-                        super::super::db_media::terrain_color((*tile).texture_set_id as u32 as i32);
+                        super::super::db_media::terrain_color(tile.texture_set_id as u32 as i32);
                     0
                 }
                 // the sounds
@@ -1436,10 +1432,7 @@ mod imp {
             O::MpViewYCenter => viewport().y_center as f64,
             O::MpViewFrontClip => viewport().front_clipping_distance as f64,
             O::MpViewRearClip => viewport().rear_clipping_distance as f64,
-            O::FwMeshGetZ => {
-                // SAFETY: the live map's mesh point
-                unsafe { (*ee_ge_tm_point(rast::mesh_of(p), a[0] as i32 as u32, a[1] as i32 as u32)).z as f64 }
-            }
+            O::FwMeshGetZ => rast::terrain_of(p).z(a[0] as i32 as u32, a[1] as i32 as u32) as f64,
             O::PkPixelSize => {
                 // SAFETY: the picker's entry and viewport; the game's rasterizer
                 unsafe {

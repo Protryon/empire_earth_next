@@ -25,9 +25,10 @@ use ee_render::ge::rastobj::{
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
-use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_mesh_z, ee_ge_tm_visible_row_parts, EeGeTerrainMesh, EeGeTmVal};
+use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_visible_row_parts, EeGeTerrainMesh, EeGeTmVal};
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
+use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
@@ -309,30 +310,31 @@ impl Rast {
         unsafe { ee_dx7r_card_flag(self.dx7, self.screen, true) }
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
-    pub(crate) fn light_terrain(self, mesh: *const EeGeTerrainMesh) {
+    pub(crate) fn light_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField) {
         // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut()) }
+        unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
     }
     /// `Draw(mesh, orthographic)`: the visible terrain.
-    pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, orthographic: bool) {
+    pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
         // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), orthographic) };
+        unsafe { ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
     }
     /// `DrawWater(mesh, orthographic)`.
-    pub(crate) fn draw_water(self, mesh: *const EeGeTerrainMesh, orthographic: bool) {
+    pub(crate) fn draw_water(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
         // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), orthographic) };
+        unsafe { ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
     }
     /// `DrawTerrainGrid(mesh, orthographic)`.
-    pub(crate) fn draw_terrain_grid(self, mesh: *const EeGeTerrainMesh, orthographic: bool) {
+    pub(crate) fn draw_terrain_grid(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
         // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), orthographic) };
+        unsafe { ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
     }
     /// `DrawTerrainHighlight(mesh, rectangle, orthographic, colour, opacity)`: `rectangle` is a `U2DRectangle<long>`'s
     /// members (bottom, left, right, top).
     pub(crate) fn draw_terrain_highlight(
         self,
         mesh: *const EeGeTerrainMesh,
+        terrain: &TerrainField,
         rectangle: &[i32; 4],
         color: &[f32; 3],
         opacity: f32,
@@ -344,6 +346,7 @@ impl Rast {
                 self.dx7,
                 self.screen,
                 mesh.cast_mut(),
+                terrain,
                 rectangle.as_ptr(),
                 color.as_ptr(),
                 opacity,
@@ -355,6 +358,7 @@ impl Rast {
     pub(crate) fn draw_grid_lines(
         self,
         mesh: *const EeGeTerrainMesh,
+        terrain: &TerrainField,
         runs: &[[i32; 4]],
         texture: usize,
         width: f32,
@@ -366,6 +370,7 @@ impl Rast {
                 self.dx7,
                 self.screen,
                 mesh.cast_mut(),
+                terrain,
                 runs.as_ptr(),
                 runs.len(),
                 texture as *mut c_void,
@@ -378,6 +383,7 @@ impl Rast {
     pub(crate) fn transform_to_camera(
         self,
         mesh: *const EeGeTerrainMesh,
+        terrain: &TerrainField,
         viewport: *const GeViewport,
         scale: f32,
         water_only: bool,
@@ -385,7 +391,15 @@ impl Rast {
     ) {
         // SAFETY: the live rasterizer, a live map's mesh and viewport
         unsafe {
-            ee_dx7r_transform_to_camera(self.dx7, mesh.cast_mut(), viewport.cast(), scale, water_only, orthographic)
+            ee_dx7r_transform_to_camera(
+                self.dx7,
+                mesh.cast_mut(),
+                terrain,
+                viewport.cast(),
+                scale,
+                water_only,
+                orthographic,
+            )
         }
     }
     /// `SetViewport(viewport)`.
@@ -504,10 +518,21 @@ pub(crate) fn world_mesh() -> *const EeGeTerrainMesh {
     mesh_of(super::map::world_map())
 }
 
-/// `GetMeshZ(x, y)`.
-pub(crate) fn mesh_z(mesh: *const EeGeTerrainMesh, x: f32, y: f32) -> f32 {
-    // SAFETY: a live map's mesh
-    unsafe { ee_ge_tm_mesh_z(mesh, x, y) }
+/// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).
+pub(crate) fn terrain_of(map: usize) -> &'static TerrainField {
+    // SAFETY: a live map's record (the maps' transitional handles, as `map_ref`'s other readers)
+    unsafe { &crate::rts::map::map_ref(map).terrain }
+}
+
+/// A map's terrain, to edit.
+pub(crate) fn terrain_of_mut<'a>(map: usize) -> &'a mut TerrainField {
+    // SAFETY: as above; the edits run where the map's other edits run (the simulation, the editor)
+    unsafe { &mut crate::rts::map::map_mut(map).terrain }
+}
+
+/// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
+pub(crate) fn world_terrain() -> &'static TerrainField {
+    terrain_of(super::map::world_map())
 }
 
 /// `GetNumVisibleTileRows()`.

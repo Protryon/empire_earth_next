@@ -7,9 +7,6 @@ use core::ffi::{c_char, c_void};
 
 use ee_base::fs::spec::{EeFsString, TempSpec};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
-use ee_render::ge::tmobj::{
-    ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_point_edit, ee_ge_tm_tile_edit, EeGeTerrainMesh,
-};
 use ee_sim::rmap::object::EeRmapCpp as O;
 use ee_sim::rmap::rmv::EeRmapScriptBytes;
 use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_BUILT;
@@ -111,7 +108,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
     let world = || unsafe { &*(p as *const RmapWorld) };
     let map = || world().map;
     let rts = || unsafe { &*super::map::map_rts(map()) };
-    let mesh = || super::rast::mesh_of(map()) as *mut EeGeTerrainMesh;
+    let terrain = || super::rast::terrain_of_mut(map());
     let (x, y) = (a[0] as u32, a[1] as u32);
     // SAFETY: each arm is the C++ statement's call on the live object
     Some(match op {
@@ -147,30 +144,30 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         }
         O::MapRaisedCorners => mx::ee_gamecpp_map_raised_corners(map() as *mut c_void, x, y) as i64,
         O::MeshSetZ => {
-            unsafe { ee_ge_tm_point_edit(mesh(), x, y, 0, 0, f[0]) };
+            terrain().set_z(x, y, f[0]);
             0
         }
-        O::MeshValidPoint => unsafe { ee_ge_tm_is_valid(mesh(), x, y, false) as i64 },
-        O::MeshValidTile => unsafe { ee_ge_tm_is_valid(mesh(), x, y, true) as i64 },
+        O::MeshValidPoint => terrain().is_valid_point(x, y) as i64,
+        O::MeshValidTile => terrain().is_valid_tile(x, y) as i64,
         O::MeshWaterColorSet => {
-            unsafe { ee_ge_tm_point_edit(mesh(), x, y, 3, 0, 0.0) };
+            terrain().set_water_color_set(x, y);
             0
         }
         O::MeshVertexNormal => {
-            unsafe { ee_ge_tm_point_edit(mesh(), x, y, 4, 0, 0.0) };
+            terrain().compute_vertex_normal(x, y);
             0
         }
         O::MeshSetIsWater => {
-            unsafe { ee_ge_tm_tile_edit(mesh(), x, y, 5, (a[2] != 0) as u32) };
+            terrain().set_is_water(x, y, a[2] != 0);
             0
         }
         O::MeshShorelines => {
-            unsafe { ee_ge_tm_tile_edit(mesh(), x, y, 7, 0) };
+            terrain().compute_shorelines(x, y);
             0
         }
         // the float answers (`ee_rmap_cpp_f`'s), as their bits
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
-        O::MeshZ => unsafe { (*ee_ge_tm_point(mesh(), x, y)).z.to_bits() as i64 },
+        O::MeshZ => terrain().z(x, y).to_bits() as i64,
         O::ClassName => {
             // SAFETY: live `UnitClass` whose `name_rec_addr` holds an `EeUStringObj`
             let name_obj =
