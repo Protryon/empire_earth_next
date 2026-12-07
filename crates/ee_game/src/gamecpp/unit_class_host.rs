@@ -483,7 +483,7 @@ pub unsafe fn uc_host(
             {
                 let pl = rec::unit_player(unit_p);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let epoch = crate::tech_tree::objects::current_epoch(tech as P) as i32;
+                let epoch = crate::tech_tree::objects::current_epoch(tech.raw()) as i32;
                 let rules = ee_data::ffi::game_rules();
                 let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                 let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;

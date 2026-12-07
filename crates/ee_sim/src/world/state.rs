@@ -68,10 +68,10 @@ impl Default for World {
     }
 }
 
-// SAFETY: `World` is owned behind a single lock in `ee_game::sim_world` and accessed under the simulation's
-// synchronization contract (the raw pointers inside `Player` point to other simulation families still being migrated
-// in WP-A/C/D/E).
-unsafe impl Send for World {}
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<World>();
+};
 
 impl World {
     /// Creates a fresh empty simulation world.

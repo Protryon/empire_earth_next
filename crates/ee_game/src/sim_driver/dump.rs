@@ -286,7 +286,7 @@ fn dump_players(o: &mut Out) {
             continue;
         }
         let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::pobj(p).mFirstUnit as usize;
+        let mut u = gc::pobj(p).mFirstUnit.raw();
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
             u = crate::gamecpp::records::unit_next(u);

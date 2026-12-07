@@ -586,7 +586,7 @@ pub unsafe fn world(
                     let (c, pid) = read_complex(u, |c, cu| (c, cu.rts.mPlayer));
                     let pl = crate::units::rec::player_handle(pid);
                     let kind = (*crate::units::rec::class(u)).mAirTrafficType as usize;
-                    let atc = (*crate::world::player_fields::objects_of(pl)).mAirTraffic[kind - 1];
+                    let atc = (*crate::world::player_fields::objects_of(pl)).mAirTraffic[kind - 1].as_ptr();
                     if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
                         crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
                     } else {
@@ -598,7 +598,7 @@ pub unsafe fn world(
                 EE_SCENARIO_WX_OFF_MAP_INFO | EE_SCENARIO_WX_OFF_MAP_REASON => {
                     let (c, pid) = read_complex(unit(a[0]), |c, cu| (c, cu.rts.mPlayer));
                     let pl = crate::units::rec::player_handle(pid);
-                    let lists = (*crate::world::player_fields::objects_of(pl)).mLists;
+                    let lists = (*crate::world::player_fields::objects_of(pl)).mLists.as_ptr();
                     let info = crate::units::player_lists::ee_units_off_map_info(lists, c);
                     if op == EE_SCENARIO_WX_OFF_MAP_INFO {
                         info as i64
@@ -976,7 +976,7 @@ pub unsafe fn world(
                             );
                         }
                         _ => {
-                            let lists = (*crate::world::player_fields::objects_of(player_of(first))).mLists;
+                            let lists = (*crate::world::player_fields::objects_of(player_of(first))).mLists.as_ptr();
                             crate::units::player_lists::ee_units_lists_add(
                                 lists,
                                 crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
@@ -1209,7 +1209,7 @@ unsafe fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
         // SAFETY: the caller's contract (the player's objects record, at its head offset)
         unsafe {
             let lists = crate::world::view::PlayerView::of(t, player)
-                .map_or(std::ptr::null_mut(), |p| p.player().objects.mGroupLists);
+                .map_or(std::ptr::null_mut(), |p| p.player().objects.mGroupLists.as_ptr());
             crate::units::group_obj::ee_units_player_groups_push(
                 lists,
                 crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING,
@@ -1395,8 +1395,8 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
         // SAFETY: the caller's contract: `object` is the live object the read names
         unsafe {
             let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
-            let computer = || objects().map_or(0, |o| o.mComputerPlayer as i64);
-            let group_lists = || objects().map_or(std::ptr::null_mut(), |o| o.mGroupLists);
+            let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
+            let group_lists = || objects().map_or(std::ptr::null_mut(), |o| o.mGroupLists.as_ptr());
             Some(match op {
                 EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).mCount as i64,
                 EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),

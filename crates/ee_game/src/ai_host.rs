@@ -392,7 +392,7 @@ pub fn units_on_attack_player(cp: *mut c_void, player: i32, defend: bool) {
     unsafe {
         if !(*units).mUnitsState.is_null() {
             ee_sim::ai::units_bind::ee_ai_units_on_player(
-                (*units).mUnitsState,
+                (*units).mUnitsState.as_ptr(),
                 if defend { 9 } else { 8 },
                 player,
                 0,

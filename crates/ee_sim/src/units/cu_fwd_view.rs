@@ -340,7 +340,8 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 ))
             }
             EE_UNITS_EU_REMOVE_OFF_MAP => {
-                (*(*objects(owner(unit))).mLists).off_map(crate::units::player_lists::OffMapOp::Remove { unit });
+                (*(*objects(owner(unit))).mLists.as_ptr())
+                    .off_map(crate::units::player_lists::OffMapOp::Remove { unit });
                 0
             }
             EE_UNITS_EUM_CLEARING => world_clearing(),
@@ -665,7 +666,8 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {
-                crate::units::player_lists::ee_units_off_map_info((*objects(owner(a))).mLists, a) as usize as i64
+                crate::units::player_lists::ee_units_off_map_info((*objects(owner(a))).mLists.as_ptr(), a) as usize
+                    as i64
             }
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
                 (*(a as usize as *mut crate::units::player_lists::EeUnitsOffMapInfo)).mReason = b as i32;
@@ -675,8 +677,8 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 (*objects(owner(unit))).mActiveGroup.cast(),
                 p(a),
             )),
-            EE_UNITS_CU_PLAYER_VIEWS => i64::from((*objects(b as u64)).mViewedUnit as u64 == a),
-            EE_UNITS_CU_PLAYER_SELECTED_VIEWS => i64::from((*objects(b as u64)).mSelectedViewedUnit as u64 == a),
+            EE_UNITS_CU_PLAYER_VIEWS => i64::from((*objects(b as u64)).mViewedUnit.raw() as u64 == a),
+            EE_UNITS_CU_PLAYER_SELECTED_VIEWS => i64::from((*objects(b as u64)).mSelectedViewedUnit.raw() as u64 == a),
             EE_UNITS_CU_DESELECT => {
                 crate::units::group_host::ee_units_selection(
                     p(owner(unit)),
@@ -715,11 +717,11 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 0
             }
             EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::ee_units_lists_len(
-                (*objects(owner(unit))).mLists,
+                (*objects(owner(unit))).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
             ) as u32 as i64,
             EE_UNITS_CU_TOWN_AT => crate::units::player_lists::ee_units_lists_at(
-                (*objects(owner(unit))).mLists,
+                (*objects(owner(unit))).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
                 b as u32 as usize,
             ) as i64,

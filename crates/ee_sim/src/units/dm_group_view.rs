@@ -246,11 +246,11 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
                         if !(0..20).contains(&c) {
                             return Some(0);
                         }
-                        (*crate::world::player_fields::objects_of(a)).mGroups[c as usize] as i64
+                        (*crate::world::player_fields::objects_of(a)).mGroups[c as usize].raw() as i64
                     }
                     _ => {
                         let o = &*crate::world::player_fields::objects_of(a);
-                        (if c == 0 { o.mActiveGroup } else { o.mSelectedGroup }) as i64
+                        (if c == 0 { o.mActiveGroup } else { o.mSelectedGroup }).raw() as i64
                     }
                 }
             }

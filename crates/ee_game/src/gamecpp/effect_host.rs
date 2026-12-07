@@ -568,7 +568,7 @@ pub fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
 pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let kind = class_fields(unit_class(cx)).mUnitType;
-    let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
+    let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup.raw();
     let has = |kind: i64| {
         // SAFETY: a live group
         ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0
@@ -661,7 +661,7 @@ fn goal_unit(unit: u32) -> P {
 
 pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
     let pl = crate::gamecpp::records::g_player(player as usize);
-    let group = pobj(pl).mSelectedGroup as P;
+    let group = pobj(pl).mSelectedGroup.raw();
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record
     let shift_mode = unsafe { (*crate::gamecpp::records::pl_fields(pl)).mShiftMode };

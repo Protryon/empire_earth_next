@@ -36,7 +36,7 @@ fn ptr_mut<T>(h: u64) -> *mut T {
 
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
-    player_read(player, |p| ptr_mut(p.player().objects.mActiveGroup as u64))
+    player_read(player, |p| p.player().objects.mActiveGroup.cast())
 }
 
 /// The mesh question of `mesh_tile_is`'s `which` (0: a valid tile, 1: a space tile)

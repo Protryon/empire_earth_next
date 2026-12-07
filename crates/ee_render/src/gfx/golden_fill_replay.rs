@@ -55,10 +55,6 @@ fn addr<T>(b: &T) -> usize {
     std::ptr::from_ref(b) as usize
 }
 
-pub(crate) fn ptr<T>(v: usize) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(v)
-}
-
 // ---- the golden's tables and frames
 
 #[derive(Clone, Default)]
@@ -528,8 +524,9 @@ fn build(g: &Golden, f: &KFrame) -> World {
     let current = w.sim_world.player_mut(ee_sim::ids::PlayerId::new(f.current as u8).unwrap()).unwrap();
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
     let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
-    current.objects.mViewedUnit = ptr(viewed);
-    current.objects.mSelectedViewedUnit = ptr(selected_viewed);
+    current.objects.mViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(viewed as usize);
+    current.objects.mSelectedViewedUnit =
+        ee_sim::units::player_objects::RtsUnitHandle::from_raw(selected_viewed as usize);
     w
 }
 

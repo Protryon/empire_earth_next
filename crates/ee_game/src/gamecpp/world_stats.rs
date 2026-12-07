@@ -67,8 +67,9 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: i32) -> StatsRecord {
     let pl = crate::gamecpp::records::world_player(w, o.slot as usize);
     let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
     // SAFETY: the player's saved numbers and colour, copied; its live series
-    let (saved, color, series) =
-        unsafe { (*crate::gamecpp::records::pl_saved(pl), super::pcolor(pl), (*(*statistics).mStats).clone()) };
+    let (saved, color, series) = unsafe {
+        (*crate::gamecpp::records::pl_saved(pl), super::pcolor(pl), (*(*statistics).mStats.as_ptr()).clone())
+    };
     // SAFETY: the player's live statistics (its record at its address)
     let statistics_end_time = unsafe { (*statistics).mEndTime };
     let id = h(O::RoPlayerId, pl, &[]) as u32;

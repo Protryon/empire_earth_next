@@ -546,7 +546,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let dst = &(*ee_sim::units::player_objects::names_of(p as u64)).mName;
                 let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
                 let src = wstr::state(a[0] as usize + name_off);
-                ee_uwstring_assign(dst.rec, src);
+                ee_uwstring_assign(dst.as_ptr(), src);
                 0
             }
             O::PlSetCivilizationPoints => {
@@ -571,7 +571,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_CAMPAIGN_NAME,
             )) as i64,
             O::StPlayerIsLocalName => {
-                let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.rec);
+                let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.as_ptr());
                 let other = if a[0] != 0 {
                     ee_uwstring_text(wide_global_rec(gobj::gWonPlayerName.0.cast()))
                 } else {
@@ -598,17 +598,17 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlCivSetName => {
                 let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-                ee_uwstring_assign(civ.mName.ws(), wstr::state(a[0] as usize));
+                ee_uwstring_assign(civ.mName.as_ptr(), wstr::state(a[0] as usize));
                 civ.mUnchanged = false;
                 0
             }
             O::HumanGetName => {
-                let src = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
+                let src = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.as_ptr();
                 ee_uwstring_assign(wstr::state(a[0] as usize), src);
                 0
             }
             O::HumanSetName => {
-                let dst = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
+                let dst = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.as_ptr();
                 ee_uwstring_assign(dst, wstr::state(a[0] as usize));
                 0
             }
@@ -1008,7 +1008,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlAddPendingUnits => {
-                let lists = &mut *(*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists;
+                let lists = &mut *(*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists.as_ptr();
                 crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
                     core::ptr::with_exposed_provenance_mut(p),
                     lists,

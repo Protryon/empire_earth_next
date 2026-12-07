@@ -443,7 +443,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
-                cpf(pobj(pl).mComputerPlayer as P).mReplaceOnLoad = true;
+                cpf(pobj(pl).mComputerPlayer.raw()).mReplaceOnLoad = true;
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;

@@ -383,7 +383,7 @@ impl PlayerSaveHost for FileHost {
 /// Player `p`'s lists (its `mLists`).
 #[cfg(not(test))]
 pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
-    crate::units::player::with_player(p, |pl| pl.objects.mLists).unwrap_or(std::ptr::null_mut())
+    crate::units::player::with_player(p, |pl| pl.objects.mLists.as_ptr()).unwrap_or(std::ptr::null_mut())
 }
 
 /// Runs `f` mutably on player `p`'s lists (`mLists`).

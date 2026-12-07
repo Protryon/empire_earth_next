@@ -735,12 +735,12 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
             }
         });
         let ends = pobj(pl);
-        ends.mFirstUnit = if n == 0 { 0 } else { order[0] } as *mut _;
-        ends.mLastUnit = if n == 0 { 0 } else { order[n - 1] } as *mut _;
+        ends.mFirstUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] });
+        ends.mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] });
         return 0;
     }
     let mut n = 0;
-    let mut owned = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+    let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
@@ -772,7 +772,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
@@ -784,7 +784,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };

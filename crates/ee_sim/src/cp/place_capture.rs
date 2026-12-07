@@ -133,7 +133,7 @@ impl EeCpPlaceScope {
         for w in lists_digest(cp.fields.lists()) {
             self.word(w);
         }
-        let placement = cp.objects.mPlacement as u64;
+        let placement = cp.objects.mPlacement.raw() as u64;
         if placement != 0 {
             with_placement_parts(placement, |town, _| {
                 self.word(town[0] as u32);

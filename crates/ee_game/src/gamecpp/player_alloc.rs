@@ -34,13 +34,16 @@ mod game {
         let mut player = Box::new(Player::new());
         // SAFETY: initialize owned member handles and run the constructor body
         unsafe {
-            player.names.mName.rec = ee_uwstring_new();
-            player.names.mCivilizationFile.rec = ee_ustring_new();
-            player.names.mHumanName.rec = ee_uwstring_new();
-            player.civilization.mName.rec = ee_uwstring_new();
+            use ee_sim::units::player_objects::{UStringHandle, UWideStringHandle};
+            player.names.mName = UWideStringHandle::from_ptr(ee_uwstring_new());
+            player.names.mCivilizationFile = UStringHandle::from_ptr(ee_ustring_new());
+            player.names.mHumanName = UWideStringHandle::from_ptr(ee_uwstring_new());
+            player.civilization.mName = UWideStringHandle::from_ptr(ee_uwstring_new());
             crate::civilization::ee_gamecpp_civ_init(std::ptr::from_mut(&mut player.civilization).cast());
-            player.statistics.mStats = ee_sim::units::player_stats::ee_units_stats_new();
-            player.statistics.mName.rec = ee_uwstring_new();
+            player.statistics.mStats = ee_sim::units::player_stats::PlayerStatsHandle::from_ptr(
+                ee_sim::units::player_stats::ee_units_stats_new(),
+            );
+            player.statistics.mName = UWideStringHandle::from_ptr(ee_uwstring_new());
             ee_sim::units::player_events::ee_units_events_init(
                 &mut player.events,
                 crate::gamecpp::player_hosts::ee_plcpp_events_host,
@@ -54,7 +57,7 @@ mod game {
             crate::rts::units::ffi::ee_rts_player_reset(pv);
             if name != 0 {
                 let pl = player_mut(p);
-                ee_uwstring_assign(pl.names.mName.rec, *(name as *const *const EeUWideString));
+                ee_uwstring_assign(pl.names.mName.as_ptr(), *(name as *const *const EeUWideString));
                 pl.rts.mPlayerID = id as _;
                 pl.rts.mSaveVisMap = id != 0;
             }
@@ -70,8 +73,8 @@ mod game {
                 NewKind::Human => {
                     let pl = player_mut(p);
                     pl.kind.mKind = EeUnitsPlayerKindTag::Human;
-                    ee_uwstring_assign_text(pl.names.mHumanName.rec, c"".as_ptr());
-                    pl.objects.mHumanPlayer = raw.cast();
+                    ee_uwstring_assign_text(pl.names.mHumanName.as_ptr(), c"".as_ptr());
+                    pl.objects.mHumanPlayer = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(raw.cast());
                 }
                 NewKind::Computer => ee_sim::cp::player_game::ee_cp_pl_construct(pu),
             }
@@ -106,13 +109,13 @@ mod game {
                 &mut pl.events,
                 crate::gamecpp::player_hosts::ee_plcpp_events_host,
             );
-            ee_uwstring_delete(pl.statistics.mName.rec);
-            ee_sim::units::player_stats::ee_units_stats_free(pl.statistics.mStats);
-            ee_uwstring_delete(pl.civilization.mName.rec);
+            ee_uwstring_delete(pl.statistics.mName.as_ptr());
+            ee_sim::units::player_stats::ee_units_stats_free(pl.statistics.mStats.as_ptr());
+            ee_uwstring_delete(pl.civilization.mName.as_ptr());
             ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
-            ee_uwstring_delete(pl.names.mHumanName.rec);
-            ee_ustring_delete(pl.names.mCivilizationFile.rec);
-            ee_uwstring_delete(pl.names.mName.rec);
+            ee_uwstring_delete(pl.names.mHumanName.as_ptr());
+            ee_ustring_delete(pl.names.mCivilizationFile.as_ptr());
+            ee_uwstring_delete(pl.names.mName.as_ptr());
             // If installed in `World::players`, take ownership out of `World` and drop it; otherwise drop directly.
             let owned = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
             match owned {

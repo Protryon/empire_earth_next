@@ -371,11 +371,11 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
             }
             EE_SCREENS_SEPX_SET_CITIZENS => {
-                let ai = crate::gamecpp::pobj(player()).mComputerPlayer as usize as u64;
+                let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
                 ee_sim::cp::player_game::ee_cp_pl_set_citizen_percentage(ai, i[3] as f32 * 0.01f32);
             }
             EE_SCREENS_SEPX_AI_SET => {
-                let ai = crate::gamecpp::pobj(player()).mComputerPlayer as usize as u64;
+                let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
                 ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
             }
             // the branch's AI choice (the player tab's engine box): the options slot is the id less one
@@ -399,7 +399,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                     if pl != 0 {
                         let cp = crate::gamecpp::pobj(pl).mComputerPlayer;
                         if !cp.is_null() {
-                            crate::ai_host::engine_set(cp as *mut c_void, i[3] as u64);
+                            crate::ai_host::engine_set(cp.cast::<c_void>(), i[3] as u64);
                         }
                     }
                 }
@@ -468,7 +468,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             // player i0's civilization
             EE_SCREENS_SEPX_PLAYER_CIV => {
                 let names = ee_sim::units::player_objects::names_of(player() as u64);
-                return Some(write(p, i, (*names).mCivilizationFile.bytes()));
+                return Some(write(p, i, &(*names).mCivilizationFile.bytes_vec()));
             }
             EE_SCREENS_SEPX_PLAYER_CIV_CLEAR => {
                 let civ = ee_sim::units::player_objects::civilization_of(player() as u64);
@@ -482,7 +482,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 let names = ee_sim::units::player_objects::names_of(player() as u64);
                 let bytes = core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize);
                 let text = direct::c_text(bytes);
-                ee_base::ustring::ee_ustring_assign_text((*names).mCivilizationFile.us(), text.as_ptr().cast());
+                ee_base::ustring::ee_ustring_assign_text((*names).mCivilizationFile.as_ptr(), text.as_ptr().cast());
             }
             _ => return None,
         }

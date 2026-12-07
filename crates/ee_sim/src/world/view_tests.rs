@@ -23,11 +23,6 @@ pub(crate) struct FakePlayer {
     pub(crate) head: EePlayerHead,
 }
 
-/// A fake handle as a pointer member's value.
-fn fake<T>(v: usize) -> *mut T {
-    v as *mut T
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeWorld {
@@ -152,10 +147,10 @@ pub(crate) fn fixture() -> Fixture {
     sim_player.saved.mEnemies[2] = 1;
     sim_player.saved.mResourceCaps[3] = 500;
     sim_player.fields.mTributeFee = 0.4;
-    sim_player.objects.mSelectedGroup = fake(0x77);
-    sim_player.objects.mViewedUnit = fake(0x55);
-    sim_player.objects.mSelectedViewedUnit = fake(0x66);
-    sim_player.objects.mFirstUnit = fake(tree_h as usize);
+    sim_player.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
+    sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
+    sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
     let player_addr = sim_player.as_handle() as usize;
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
@@ -247,10 +242,10 @@ pub(crate) fn fixture() -> Fixture {
     f.player.head.saved.mEnemies[2] = 1;
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;
-    f.player.head.objects.mSelectedGroup = fake(0x77);
-    f.player.head.objects.mViewedUnit = fake(0x55);
-    f.player.head.objects.mSelectedViewedUnit = fake(0x66);
-    f.player.head.objects.mFirstUnit = fake(tree_addr);
+    f.player.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(0x77);
+    f.player.head.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
+    f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
+    f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = f.player_addr as *mut _;
     f.world.rts.mMap = f.map_addr as *mut _;
@@ -521,7 +516,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.fields.mTeamsLocked = true;
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mComputerPlayer = fake(0x1234);
+    p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [UnitClass::new(), UnitClass::new()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
@@ -549,7 +544,7 @@ fn group_and_stats_links() {
     let g = crate::units::group_obj::detached(&[0x1000, 0x2000]);
     let empty = crate::units::group_obj::detached(&[]);
     let mut p = Box::<FakePlayer>::default();
-    p.head.objects.mSelectedGroup = fake(g as usize);
+    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
     let class = UnitClass::new();
     let _classes_guard = crate::world::unit_class::with_test_class_handles(&[addr(&*class)]);
     let mut s = UnitClassUpgrade::new(Some(crate::ids::ClassId::new(0)));
@@ -571,7 +566,7 @@ fn group_and_stats_links() {
     assert_eq!(stats.class_handle(), addr(&*class) as u64);
     assert_eq!(stats.class().unwrap().handle(), addr(&*class) as u64);
     assert_eq!(stats.button_handle(), 0x7700);
-    p.head.objects.mSelectedGroup = fake(0);
+    p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
     assert!(player.selected_group().is_none());
     crate::units::group_obj::free_detached(g);
     crate::units::group_obj::free_detached(empty);

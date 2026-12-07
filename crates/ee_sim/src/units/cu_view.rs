@@ -1740,9 +1740,10 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
             // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
             // (player/tech round 8; was EECPNextUnits.cpp's)
             EE_UNITS_EU_ON_DEALT => {
-                let cp = (*crate::world::player_fields::objects_of(world_player(b as u64))).mComputerPlayer as u64;
+                let cp =
+                    (*crate::world::player_fields::objects_of(world_player(b as u64))).mComputerPlayer.raw() as u64;
                 if cp != 0 {
-                    let state = (*crate::cp::objects::objects_of(cp)).mUnitsState;
+                    let state = (*crate::cp::objects::objects_of(cp)).mUnitsState.as_ptr();
                     if !state.is_null() && unit != 0 {
                         crate::ai::units_bind::ee_ai_units_on_dealt(state, cp as usize as _, c as i32, unit);
                     }
@@ -2320,7 +2321,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
             EE_UNITS_US_PLAYER => world_player(u64::try_from(b).ok().filter(|&i| i < 17)?) as i64,
             EE_UNITS_US_PLAYER_ID => ulong((*P(a).rts()).mPlayerID),
             EE_UNITS_US_PLAYER_RTS => a as i64,
-            EE_UNITS_US_FIRST_UNIT => (*crate::world::player_fields::objects_of(a)).mFirstUnit as i64,
+            EE_UNITS_US_FIRST_UNIT => (*crate::world::player_fields::objects_of(a)).mFirstUnit.raw() as i64,
             EE_UNITS_US_NEXT_UNIT => o.next_unit() as i64,
             EE_UNITS_US_UNIT_PLAYER => {
                 if o.object_kind() >= crate::units::kinds::EE_OBJECT_UNIT {

@@ -193,7 +193,7 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_FLUSH_PLACEMENTS => sys::ee_rts_world_flush_queued_placements(records::g_world() as _),
             EE_SCREENS_SELTX_REMOVE_KILLED => sys::ee_rts_player_remove_killed_units(player),
             EE_SCREENS_SELTX_RELEASE_PENDING => {
-                let groups = &mut *crate::gamecpp::pobj(p[1] as _).mGroupLists;
+                let groups = &mut *crate::gamecpp::pobj(p[1] as _).mGroupLists.as_ptr();
                 sys::ee_rts_eeplayer_release_pending_units(player, groups);
             }
             EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {

@@ -270,7 +270,7 @@ pub(crate) fn scenario_set_last_chat(text: P) {
 
 /// `pl->mGroups[i]` (a hot-key group).
 pub(crate) fn saved_group(pl: P, i: i64) -> P {
-    super::pobj(pl).mGroups[i as usize] as P
+    super::pobj(pl).mGroups[i as usize].raw()
 }
 
 /// `pl->mSavedGroups.Record(op, series, value)` (EEPlayerStatistics::Record, EEPlayer.cpp: op 0 Set, 1 raised, 2
@@ -291,7 +291,7 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     };
     // SAFETY: the live player's statistics series
     unsafe {
-        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
+        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
         ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
     }
 }

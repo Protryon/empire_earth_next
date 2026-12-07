@@ -1407,7 +1407,8 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
                 ee_sim::units::player_civ::ee_civ_free(addr_of_mut!(boxed.civ));
-                boxed.civ.mName.free();
+                boxed.civ.mName.as_obj().free();
+                boxed.civ.mName = ee_sim::units::player_objects::UWideStringHandle::NONE;
             }
         }
     }
@@ -1504,7 +1505,7 @@ pub(crate) fn um_new_editor(manager: usize) {
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {
-        (*form).civ.mName = EeUWideStringObj { rec: ee_uwstring_new() };
+        (*form).civ.mName = ee_sim::units::player_objects::UWideStringHandle::from_ptr(ee_uwstring_new());
         let rust = ee_ui_form_new(
             form.cast(),
             Some(ee_ui_form_host),

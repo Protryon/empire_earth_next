@@ -314,7 +314,7 @@ fn unload_foundations(pl: P) {
 
 /// A player's units killed and removed (the old player of ReplacePlayer, RemoveAllUnits').
 fn kill_units(pl: P) {
-    let mut u = pobj(pl).mFirstUnit as P;
+    let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         let next = next_unit(u);
         let cx = complex(u);
@@ -338,7 +338,7 @@ fn drop_queued() {
 
 /// The player's units' media and, for a built land building, its class's buttons.
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
-    let mut u = pobj(pl).mFirstUnit as P;
+    let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         crate::gamecpp::sim_calls::unit_call(
             ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA,
@@ -769,7 +769,7 @@ pub(crate) fn apply_engines(w: P) {
         if pl == 0 {
             continue;
         }
-        let cp = pobj(pl).mComputerPlayer as P;
+        let cp = pobj(pl).mComputerPlayer.raw();
         if cp == 0 {
             continue;
         }
@@ -1017,7 +1017,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         if pl == 0 {
             continue;
         }
-        let cp = pobj(pl).mComputerPlayer as P;
+        let cp = pobj(pl).mComputerPlayer.raw();
         if cp != 0 {
             // SAFETY: a live computer player
             ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as u64);
@@ -1155,7 +1155,7 @@ pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
         let mut defer = ee_sim::save_versions::EESaveHasTowns(major as u32, minor as u32);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
-            let cp = pobj(super::state::player(i as usize)).mComputerPlayer as P;
+            let cp = pobj(super::state::player(i as usize)).mComputerPlayer.raw();
             defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
             i += 1;
         }
@@ -1165,7 +1165,7 @@ pub fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
             let pl = super::state::player(i as usize);
             // SAFETY: a live player
             ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as u32, minor as u32);
-            let cp = pobj(pl).mComputerPlayer as P;
+            let cp = pobj(pl).mComputerPlayer.raw();
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 ee_gamecpp_world_replace_player(
                     w as *mut c_void,
@@ -1615,7 +1615,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         h(O::HumanSetName, pl, &[name as i64]);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
-        let mut u = pobj(player(world, index)).mFirstUnit as P;
+        let mut u = pobj(player(world, index)).mFirstUnit.raw();
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
             if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && crate::gamecpp::records::cx(cx).mContainer.is_some()) {

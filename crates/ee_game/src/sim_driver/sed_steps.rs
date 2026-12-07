@@ -378,7 +378,7 @@ pub fn step(w: &[String]) -> Step {
                 if p == 0 {
                     continue;
                 }
-                let mut u = gc::pobj(p).mFirstUnit as usize;
+                let mut u = gc::pobj(p).mFirstUnit.raw();
                 while u != 0 {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",

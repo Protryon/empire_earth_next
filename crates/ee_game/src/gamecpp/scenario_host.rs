@@ -296,12 +296,12 @@ pub(crate) unsafe fn text_op(
             if pl == 0 {
                 null_mut()
             } else {
-                ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec) as *mut c_void
+                ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_ptr()) as *mut c_void
             }
         }
         EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME => {
             let pl = g_player(value as u32 as usize);
-            ee_uwstring_assign_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec, text);
+            ee_uwstring_assign_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_ptr(), text);
             null_mut()
         }
         EE_SCENARIO_TEXT_OP_WRITE => {
@@ -790,7 +790,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             }
             EE_SCENARIO_READ_STATISTIC => {
                 let pl = player_or_null(a);
-                let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
+                let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
                 ee_sim::units::player_stats::ee_units_stats_value(stats, b as u32, 1) as i64
             }
             EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
@@ -801,7 +801,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             }
             EE_SCENARIO_READ_TOWN_CONTAINS => {
                 let pl = g_player(a as usize);
-                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                 let area = ee_sim::units::player_lists::ee_units_lists_at(
                     lists,
                     ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
@@ -1308,7 +1308,7 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
                 let found = ee_data::ffi::ee_data_animal_find(a[1] as i32);
                 if !found.is_null() {
                     let animal = (*(found as *const ee_data::tables::EeDataAnimalFields)).mAnimalID;
-                    let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                    let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                     let n = ee_sim::units::player_lists::ee_units_lists_len(
                         lists,
                         ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
@@ -1628,7 +1628,7 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
         }
         EE_SCENARIO_WZ_TOWN_CENTER => {
             let pl = g_player(a[0] as usize);
-            let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+            let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
             let town = ee_sim::units::player_lists::ee_units_lists_at(
                 lists,
                 ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
@@ -1653,7 +1653,7 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
             #[cfg(not(test))]
             {
                 let pl = g_player(a[0] as usize);
-                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists;
+                let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                 let town = ee_sim::units::player_lists::ee_units_lists_at(
                     lists,
                     ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,

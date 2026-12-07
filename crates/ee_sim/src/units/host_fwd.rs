@@ -1788,7 +1788,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let t = crate::world::WorldRead::begin();
                 let player = crate::world::WorldView::global(&t).and_then(|w| w.player(b as usize));
                 i64::from(player.is_some_and(|pl| {
-                    let cp = (*crate::units::player_objects::objects_of(pl.handle())).mComputerPlayer as u64;
+                    let cp = (*crate::units::player_objects::objects_of(pl.handle())).mComputerPlayer.raw() as u64;
                     cp != 0 && !(*crate::cp::objects::objects_of(cp)).mUnitsState.is_null()
                 }))
             }
@@ -1841,7 +1841,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_EU_ADD_OFF_MAP => {
                 let player = crate::units::rec::unit_player_handle(unit);
                 let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
-                (*(*crate::units::player_objects::objects_of(player)).mLists).off_map(
+                (*(*crate::units::player_objects::objects_of(player)).mLists.as_ptr()).off_map(
                     crate::units::player_lists::OffMapOp::Add {
                         unit,
                         x: (*rts(unit)).mTileX,
@@ -2258,7 +2258,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                 let u = resolve(a as u32);
                 let player = crate::units::rec::unit_player_handle(u);
                 let idx = (*crate::units::rec::class(u)).mAirTrafficType as usize - 1;
-                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
+                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx].as_ptr();
                 crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
                 0
             }
@@ -2501,7 +2501,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
         let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
         let complex_of = |u: u64| crate::units::rec::complex_handle(u);
         let group = |player: u64, i: i64| {
-            (*crate::units::player_objects::objects_of(player)).mGroups[i as usize] as *mut c_void as *mut _
+            (*crate::units::player_objects::objects_of(player)).mGroups[i as usize].cast::<c_void>() as *mut _
         };
         let unit_call =
             |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
@@ -2569,7 +2569,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_UB_ADD_PENDING_UNITS => {
-                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists;
+                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists.as_ptr();
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
                 0
             }
@@ -2834,7 +2834,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_UB_NUM_PENDING => crate::units::player_lists::ee_units_lists_len(
-                (*crate::units::player_objects::objects_of(a)).mLists,
+                (*crate::units::player_objects::objects_of(a)).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_PENDING,
             ) as u32 as i64,
             EE_UNITS_UB_PENDING_UNIT => {
@@ -2878,7 +2878,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             }
             EE_UNITS_UB_PURCHASED_AT => {
                 let list = &(*pc::<crate::units::player_civ::EeGameCivFields>(a)).mPurchasedUpgrades;
-                i64::from(*list.mItems.add(c as usize))
+                i64::from(list.as_slice()[c as usize])
             }
             // gWorld.mMap->GetTile(c, d) != NULL
             EE_UNITS_UB_TILE_EXISTS => {

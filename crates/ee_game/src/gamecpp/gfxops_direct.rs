@@ -457,11 +457,11 @@ mod imp {
                 O::FxDynComplex => complex_cast(p) as i64,
                 // ---- the players and their groups
                 O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,
-                O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit as P),
-                O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit as P),
-                O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
+                O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit.raw()),
+                O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit.raw()),
+                O::GuSelectedGroup => pobj(p).mSelectedGroup.raw() as i64,
                 O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
-                O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
+                O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit.raw() as i64,
                 O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as u32 as i32) as i64,
                 O::GuMainUiState => rec::main_form().map_or(0, |m| m.mUIState as i64),
                 // ---- the graphic objects and effects (the registered object layout)
