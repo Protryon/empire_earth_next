@@ -1077,7 +1077,6 @@ pub fn pathfinding<H: EvHost + ?Sized>(h: &mut H, player: i64, terrain: i32, ena
 // ---- the tables (were EEEvent.cpp's `gEventEffects` and `EEEvent::sEvents`)
 
 /// An event (`EEEvent`, ee/EEEvent.h's class over this record): its effect indices (4 bytes each in the file) and id.
-#[repr(C)]
 #[derive(Debug)]
 pub struct EeScenarioEvent {
     /// the effect indices (null for none)
