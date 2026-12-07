@@ -996,7 +996,7 @@ fn insert(objects: bool, k: i64, texture: P, item: P) {
 /// EERenderObject::FillUnit: a render unit for a unit, filed in the picker and the texture maps (the ambient
 /// counters, the media, the priest tower's circle in the original's order; ee_gfx fill.rs makes every read and field
 /// write between).
-fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
+fn fill_unit(unit: P, out: *mut EeGfxListUnit, map: i64, info: &mut FrameInfo) {
     let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     if complex != 0 {
         if info.ambient {
@@ -1008,7 +1008,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
     // SAFETY: `out` is a live pooled `EeGfxListUnit`
     let head = unsafe {
-        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
+        let head = &raw mut (*out).head;
         (*head).source = source as u64;
         head
     };
@@ -1033,9 +1033,9 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         h(O::GobjLoadMedia, source2, &[]);
     }
     picker_add(unit, &transformation, opacity);
-    insert(false, map, hp(O::RoGobjTexture, source, &[animation as i64]), out);
+    insert(false, map, hp(O::RoGobjTexture, source, &[animation as i64]), out as P);
     if complex != 0 && h(O::RoComplexIsFoundation, complex, &[]) == 0 {
-        insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
+        insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out as P);
     }
 }
 
@@ -1149,7 +1149,7 @@ fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
 /// see, when the pool has room and the model is in the view: the remembered location (or the tile's centre on the
 /// ground), the class's orientation flag and the model; the render unit's fields, the ground height (0 over water) and
 /// the build progress scale.
-fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameInfo) {
+fn fill_doppelganger_unit(d: P, out: *mut EeGfxListUnit, map: i64, x: i32, y: i32, info: &FrameInfo) {
     let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::unit_class(unit);
     let scale = dop::scale(d);
@@ -1179,7 +1179,7 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
     let ff4 = hd(O::RoClassF170, class, &[], &[]);
     // SAFETY: `out` is a live pooled `EeGfxListUnit`
     let head = unsafe {
-        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
+        let head = &raw mut (*out).head;
         (*head).info = class as u64;
         (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as i32;
         (*head).unit_class_index = h(O::RoClassUnitType, class, &[]) as u32;
@@ -1235,8 +1235,8 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
         (*head).command_type = 0;
     }
     picker_add(unit, &t, 1.0);
-    insert(false, map, hp(O::RoGobjTexture, source, &[0]), out);
-    insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
+    insert(false, map, hp(O::RoGobjTexture, source, &[0]), out as P);
+    insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out as P);
     set_unit_count(unit_count() + 1);
 }
 
@@ -1489,10 +1489,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                                 count += 1.0;
                             }
                             let idx = unit_count();
-                            let out = unit_at(idx as usize) as P;
+                            let out = unit_at(idx as usize);
                             // SAFETY: the render unit's head
-                            let translucent =
-                                unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxListUnit)).head.opacity });
+                            let translucent = unit_opacity(unit, unsafe { &mut (*out).head.opacity });
                             fill_unit(unit, out, translucent as i64, &mut info);
                             set_unit_count(idx + 1);
                         } else {
@@ -1532,7 +1531,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         continue;
                     }
                     if h(O::RoUnitIsTree, unit, &[]) == 0 {
-                        let out = unit_at(unit_count() as usize) as P;
+                        let out = unit_at(unit_count() as usize);
                         let map = (h(O::RoUnitIsObstacle, unit, &[]) != 0) as i64;
                         fill_doppelganger_unit(d, out, map, x, y, &info);
                     } else {
@@ -1549,9 +1548,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
     for i in 0..unit_count() {
-        // SAFETY: the render unit's head (ro_lists::unit_at hands out the head, as fill_unit's `out` expects)
+        // SAFETY: the render unit's head
         let (head, class_index, id) = unsafe {
-            let head = unit_at(i as usize);
+            let head = &raw mut (*unit_at(i as usize)).head;
             (head, (*head).unit_class_index, (*head).unit_id)
         };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
@@ -1735,6 +1734,17 @@ mod tests {
         assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(t.m[0][0], 1.0);
         assert_eq!(t.m[1][1], 1.0);
+    }
+
+    #[test]
+    fn a_pooled_render_unit_and_its_head_lead_back_to_each_other() {
+        // the fills take the pool's render unit (`unit_at`), write its head and file the unit itself in the maps
+        // (units_lists.rs indexes them by the unit's stride); list_unit goes back from the head
+        let (first, unit) = (unit_at(0), unit_at(3));
+        assert_eq!(unit as usize - first as usize, 3 * size_of::<EeGfxListUnit>());
+        // SAFETY: the pool's render unit
+        let head = unsafe { &raw mut (*unit).head };
+        assert!(core::ptr::eq(list_unit(head), unit));
     }
 
     #[test]
