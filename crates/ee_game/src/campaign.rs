@@ -789,8 +789,7 @@ fn list_effect_sound(effect: P, files: P, error: &mut Vec<u8>, prefixed: bool) -
     use ee_sim::scenario::ids::{
         EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
     };
-    // SAFETY: a live effect of the loaded manager (a Rust record), read at once
-    let e = crate::gamecpp::records::at_head_mut::<ee_sim::scenario::elements::EESMEffect>(effect, 0);
+    let e: &ee_sim::scenario::elements::EESMEffect = crate::gamecpp::records::at_head_mut(effect, 0);
     let action = e.mFields.mMediaAction as i32;
     if e.mFields.mType as i32 != EE_SCENARIO_SM_EFFECT_MEDIA
         || (action != EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND && action != EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE)
@@ -1083,8 +1082,8 @@ pub fn update_checksum(manager: P) {
         }
         None => 0,
     };
-    // SAFETY: the live manager
-    unsafe { (*m).mChecksum = checksum as u32 };
+    crate::gamecpp::records::at_head_mut::<crate::screens::form_managers::EeScreensCampaignForm>(m as usize, 0)
+        .mChecksum = checksum as u32;
 }
 
 /// The built-in campaigns (the three AoC campaigns, the demo, the tutorial: `BuiltInName`'s indices).

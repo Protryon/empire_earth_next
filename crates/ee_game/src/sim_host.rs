@@ -258,7 +258,10 @@ fn ui_post_icon_bar_once() {
 fn minimap_ping(point: &[f32; 2]) {
     let map = crate::gamecpp::globals::get!(gMiniMap);
     // SAFETY: global `gMiniMap`
-    unsafe { crate::rts::minimap::ffi::ee_rts_minimap_ping(map.cast(), point.as_ptr().cast()) }
+    crate::rts::minimap::ping(
+        crate::gamecpp::records::at_head_mut(map as usize, 0),
+        ee_base::math::types::Ge2DPoint { x: point[0], y: point[1] },
+    )
 }
 
 fn world_flush_queued_placements() {

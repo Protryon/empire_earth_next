@@ -131,11 +131,7 @@ mod imp {
     }
 
     fn c_bytes(p: isize) -> Vec<u8> {
-        if p == 0 {
-            return Vec::new();
-        }
-        // SAFETY: NUL-terminated C string from host caller
-        unsafe { direct::c_bytes(p as *const c_void) }
+        crate::gamecpp::cstr_bytes(p as *const c_char).to_vec()
     }
 
     fn sink_bytes(bytes: &[u8], sink: isize) -> isize {
@@ -214,8 +210,7 @@ mod imp {
     fn list_copy_rect(control: isize, out: isize) -> isize {
         let r = direct::list_call(control as Cpp, Ls::CopyTextRectangle, 0, 0).unwrap_or(0) as *const EeWonFrontRect;
         if !r.is_null() && out != 0 {
-            // SAFETY: live rectangle and caller's output
-            *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(out as usize, 0) =
+            *crate::gamecpp::records::at_head_mut(out as usize, 0) =
                 *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(r as usize, 0);
         }
         0
@@ -226,8 +221,7 @@ mod imp {
         if form.is_null() || rect_ptr == 0 {
             return 0;
         }
-        // SAFETY: `EeWonFrontRect` has layout `[bottom, left, right, top]`
-        let r = *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(rect_ptr as usize, 0);
+        let r: EeWonFrontRect = *crate::gamecpp::records::at_head_mut(rect_ptr as usize, 0);
         let mut f = [r.bottom, r.left, r.right, r.top];
         direct::form_call_f(form, F::DrawClippedText, text_cpp as isize, control, &mut f) as i32 as isize
     }
