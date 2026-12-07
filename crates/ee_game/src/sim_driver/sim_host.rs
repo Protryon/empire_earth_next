@@ -635,19 +635,18 @@ fn list_search_sweep() {
         let all = armed_units(player, false, true);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let ignored = || cx_fields(a).cast_mut();
-            // SAFETY: the live complex unit's record (its ignored targets, owned Vec)
-            let saved = unsafe { (*ignored()).mIgnoredTargets.clone() };
+            let saved = crate::gamecpp::records::cx(a).mIgnoredTargets.clone();
             let (x, y) =
                 ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x, y], &[1.0]);
-            // SAFETY: as above
-            unsafe { (*ignored()).mIgnoredTargets.clone_from(&saved) };
-            let (x, y) =
-                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
-            hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
-            // SAFETY: as above
-            unsafe { (*ignored()).mIgnoredTargets = saved };
+            // SAFETY: the live complex unit's record (its ignored targets, owned Vec)
+            unsafe {
+                (*cx_fields(a).cast_mut()).mIgnoredTargets.clone_from(&saved);
+                let (x, y) =
+                    ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
+                hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
+                (*cx_fields(a).cast_mut()).mIgnoredTargets = saved;
+            }
         }
     }
     capture_only(0);
@@ -743,7 +742,7 @@ fn missile_sweep() {
                 h(O::ComplexSetGoal, m, &[goal]);
                 crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[crate::gamecpp::records::cx(a).mVelocity]);
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
-                if unsafe { (*cx_fields(m)).mFlightTime } == 0 {
+                if crate::gamecpp::records::cx(m).mFlightTime == 0 {
                     crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
@@ -754,12 +753,12 @@ fn missile_sweep() {
                 let mut t = 0;
                 while t < 120
                     && (crate::gamecpp::records::rts(m).mTileX as i64) as i32 != -10000
-                    && unsafe { (*cx_fields(m)).mGoalState }.is_some()
+                    && crate::gamecpp::records::cx(m).mGoalState.is_some()
                 {
                     h(O::ClassStep, class, &[m as i64]);
                     let tick = physics_record().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
-                    let flight = unsafe { (*cx_fields(m)).mFlightTime };
+                    let flight = crate::gamecpp::records::cx(m).mFlightTime;
                     if flight != 0 {
                         crate::gamecpp::gameops_direct::cx_set_flight_time(
                             m,

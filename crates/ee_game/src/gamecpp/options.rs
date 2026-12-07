@@ -282,11 +282,8 @@ pub unsafe fn ee_gamecpp_options_map_dimensions(options: *mut c_void, width: *mu
     let rules = option_rules();
     let sizes = &rules.map_sizes;
     let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles as i32 } else { 0 };
-    // SAFETY: the caller's out values
-    unsafe {
-        *width = tiles;
-        *height = tiles;
-    }
+    *width = tiles;
+    *height = tiles;
 }
 
 /// `GetCampaignMapName`: the campaign scenario's map name when the options name a campaign with a checksum and a

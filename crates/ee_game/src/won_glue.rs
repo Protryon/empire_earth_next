@@ -140,10 +140,6 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
     Some(0)
 }
 
-/// The game's `ServerNew` callback (constructs `EEServer` via C++ `new` so `EEDeleteCommunications` can `delete` it).
-#[cfg(not(test))]
-static SERVER_NEW: AtomicUsize = AtomicUsize::new(0);
-
 /// Rust-owned `EEGameOptionsPlayer` (`EeAppOptionsPlayerFields` followed by `UWideString`).
 #[cfg(not(test))]
 #[repr(C)]
@@ -282,36 +278,37 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
 pub(crate) fn init_won_glue() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        ee_app_won_glue_init(None);
+        ee_app_won_glue_init();
     });
 }
 
 /// One-time static initialization for the WON lobby in the game (replaces `WONLobbyPrv.cpp`'s static initializers).
-pub fn ee_app_won_glue_init(server_new: Option<unsafe extern "C" fn()>) {
+pub fn ee_app_won_glue_init() {
     #[cfg(not(test))]
     {
-        SERVER_NEW.store(server_new.map_or(0, |f| f as usize), Ordering::Release);
         ee_won_net::rc::ee_won_rc_set_free(Some(won_rc_free));
-        // SAFETY: `&WON_CORE_HOOKS` is a `'static` table of Rust hooks
-        unsafe { ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS) };
-        ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
-        ee_won_lobby::resource::init_rust_slots();
-        ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
-        ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
-        ee_won_gui::compobj::ee_won_comp_host_register(Some(ee_won_gui::compobj::ee_won_comp_game_host));
-        ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
-        let alloc_hosts =
-            ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts { ctl: None, dialog: None, browse: Some(img_text_browse) };
-        // SAFETY: valid struct pointer for the duration of the call
-        unsafe { ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts) };
+        // SAFETY: `&WON_CORE_HOOKS` is `'static` and `&alloc_hosts` is valid for the duration of the call
+        unsafe {
+            ee_won_net::netmade::ee_won_netmade_bind(&WON_CORE_HOOKS);
+            ee_won_lobby::wonfront::ee_won_front_set_host(Some(crate::won_front::front_host));
+            ee_won_lobby::resource::init_rust_slots();
+            ee_won_gui::gamewin::ee_won_wm_set_image_host(pack_shift_host);
+            ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
+            ee_won_gui::compobj::ee_won_comp_host_register(Some(ee_won_gui::compobj::ee_won_comp_game_host));
+            ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
+            let alloc_hosts = ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts {
+                ctl: None,
+                dialog: None,
+                browse: Some(img_text_browse),
+            };
+            ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts);
+        }
         ee_won_lobby::lobbytext::ee_won_lobbytext_dialog_at(1, ee_won_gui::records::EE_WON_COMBO_PARTS_AT);
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
         ee_won_lobby::eegame::set_game_layer(eegame_layer);
         ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(Some(glue_host));
     }
-    #[cfg(test)]
-    let _ = server_new;
 }
 
 /// The EE game host's ops on the game (EELobbyGlueHost.cpp's EELobbyGameHost cases until R6 WON lobby and network
@@ -610,20 +607,13 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             Op::PlayerRecord => lobby_player_record(),
             Op::HostMe => lobby_host_me(),
             Op::ServerNew => {
-                let f = SERVER_NEW.load(Ordering::Acquire);
-                if f != 0 {
-                    // SAFETY: callback registered by `ee_app_won_glue_init`
-                    std::mem::transmute::<usize, unsafe extern "C" fn()>(f)();
-                } else {
-                    #[cfg(not(test))]
-                    // SAFETY: pure-Rust replacement for `EEWonFrontHost.inl`'s `WonLobbyServerNew`
-                    {
-                        let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-                        crate::gamecpp::globals::set!(
-                            gCommunications,
-                            crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false)
-                        );
-                    }
+                #[cfg(not(test))]
+                {
+                    let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+                    crate::gamecpp::globals::set!(
+                        gCommunications,
+                        crate::gamecpp::session_objs::server_new(c"TestGame".as_ptr(), adapter, 0, 0, false, false)
+                    );
                 }
                 0
             }

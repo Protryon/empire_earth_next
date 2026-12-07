@@ -510,7 +510,7 @@ pub fn rtsucpp_link_new() -> usize {
 /// `link` is 0 or a link `rtsucpp_link_new` made, freed once.
 pub unsafe fn rtsucpp_link_delete(link: usize) {
     if link != 0 {
-        drop(unsafe { Box::from_raw(link as *mut RtsUnitLink) });
+        drop(Box::from_raw(link as *mut RtsUnitLink));
     }
 }
 

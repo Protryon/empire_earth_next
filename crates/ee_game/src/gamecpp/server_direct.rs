@@ -23,18 +23,26 @@ pub(crate) fn game_version() -> Vec<u8> {
     out
 }
 
-/// `PlatMbsICmp(a, b) == 0` (two texts, NUL-terminated here).
-fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
+fn cmp_mbs(a: &[u8], b: &[u8], ignore_case: bool) -> bool {
     let (a, b) = (z(a), z(b));
     // SAFETY: two NUL-terminated texts
-    unsafe { ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0 }
+    unsafe {
+        if ignore_case {
+            ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0
+        } else {
+            ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0
+        }
+    }
+}
+
+/// `PlatMbsICmp(a, b) == 0` (two texts, NUL-terminated here).
+fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
+    cmp_mbs(a, b, true)
 }
 
 /// `PlatMbsCmp(a, b) == 0` (UWideString's `==`).
 fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (z(a), z(b));
-    // SAFETY: two NUL-terminated texts
-    unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0 }
+    cmp_mbs(a, b, false)
 }
 
 fn z(text: &[u8]) -> Vec<u8> {
@@ -151,11 +159,12 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
 pub(crate) fn local_address(protocol: P) -> P {
-    // SAFETY: the network adapter preference's place in gGamePreferences
-    let adapter = unsafe { *(super::global_objects::gNetworkAdapter.0 as *const u32) };
     use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
-    // SAFETY: the glue's call (a live protocol)
-    unsafe { ee_won_eeglue_call(EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize, 0) as P }
+    // SAFETY: the network adapter preference in gGamePreferences and live protocol
+    unsafe {
+        let adapter = *(super::global_objects::gNetworkAdapter.0 as *const u32);
+        ee_won_eeglue_call(EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize, 0) as P
+    }
 }
 
 // ---- the user interface
@@ -446,19 +455,22 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
     }
 }
 
+fn startup_path(directory: bool) -> &'static ee_base::fs::spec::EeFsString {
+    // SAFETY: startup path globals are live for the program
+    unsafe { &*ee_ustring_startup_path(directory) }
+}
+
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: P) {
-    // SAFETY: a live spec; the startup volume Rust's
-    spec(file).volume.assign(unsafe { &*ee_ustring_startup_path(false) });
+    spec(file).volume.assign(startup_path(false));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
 pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     let mut d = b"data\\".to_vec();
     d.extend_from_slice(folder);
-    // SAFETY: a live spec; the startup directory Rust's
     let dir = &mut spec(file).directory;
-    dir.assign(unsafe { &*ee_ustring_startup_path(true) });
+    dir.assign(startup_path(true));
     dir.append_bytes(&d);
 }
 

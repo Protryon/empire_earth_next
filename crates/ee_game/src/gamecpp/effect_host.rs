@@ -775,17 +775,15 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
         (cur, cls)
     });
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
-        if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
-            let at = cx_location(unit_complex(t));
-            // SAFETY: the caller's point
-            unsafe {
-                (*to).x = at.x();
-                (*to).y = at.y();
-            }
-        }
+        let on_tile = crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0;
+        let at = on_tile.then(|| cx_location(unit_complex(t)));
         let size = class_fields(class).mTileSize as f32;
         // SAFETY: the caller's point
         unsafe {
+            if let Some(at) = at {
+                (*to).x = at.x();
+                (*to).y = at.y();
+            }
             (*to).x = (*to).x + size * 0.5 - 0.25;
             (*to).y = (*to).y - size * 0.5 + 0.25;
         }
@@ -795,13 +793,13 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
 
 pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool {
     // SAFETY: the caller's points
-    let at = unsafe { *point };
-    if tile_under(at.x, at.y) == 0 {
-        return false;
+    unsafe {
+        let at = *point;
+        if tile_under(at.x, at.y) == 0 {
+            return false;
+        }
+        *out = ground_point(&at);
     }
-    let g = ground_point(&at);
-    // SAFETY: as above
-    unsafe { *out = g };
     true
 }
 
@@ -809,32 +807,30 @@ pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *
 
 /// The capture's records (EESimCaptureRecord) as the manager's captures write them.
 pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len: u32) -> u32 {
-    match op {
-        EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
-        EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
-        EeGfxCaptureOp::Commit => {
-            let payload = if len == 0 || data.is_null() {
-                &[]
-            } else {
-                // SAFETY: the caller's bytes
-                unsafe { std::slice::from_raw_parts(data, len as usize) }
-            };
-            ee_app_capture_commit(tag, payload);
-            0
-        }
-        EeGfxCaptureOp::Only => {
-            if !data.is_null() {
-                // SAFETY: the caller's tags
-                let tags = unsafe { core::slice::from_raw_parts(data as *const u32, len as usize) };
-                ee_app_capture_only(tags);
-            } else {
-                ee_app_capture_only(&[]);
+    // SAFETY: `data` holds `len` elements for `Commit`/`Only` when non-null
+    unsafe {
+        match op {
+            EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
+            EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
+            EeGfxCaptureOp::Commit => {
+                let payload =
+                    if len == 0 || data.is_null() { &[] } else { std::slice::from_raw_parts(data, len as usize) };
+                ee_app_capture_commit(tag, payload);
+                0
             }
-            0
-        }
-        EeGfxCaptureOp::Exclusive => {
-            ee_app_capture_exclusive(tag != 0);
-            0
+            EeGfxCaptureOp::Only => {
+                if !data.is_null() {
+                    let tags = core::slice::from_raw_parts(data as *const u32, len as usize);
+                    ee_app_capture_only(tags);
+                } else {
+                    ee_app_capture_only(&[]);
+                }
+                0
+            }
+            EeGfxCaptureOp::Exclusive => {
+                ee_app_capture_exclusive(tag != 0);
+                0
+            }
         }
     }
 }

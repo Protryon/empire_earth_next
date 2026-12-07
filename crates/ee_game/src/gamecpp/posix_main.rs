@@ -8,15 +8,16 @@ use std::ffi::{CStr, CString};
 /// The data root's text (`PlatPathGetDataRoot`) and whether it holds the game's data (a `Data\Db` folder).
 fn data_present() -> (bool, String) {
     let mut root = [0u8; 260];
-    // SAFETY: a PLAT_MAX_PATH buffer
-    if unsafe { sys::PlatPathGetDataRoot(root.as_mut_ptr().cast(), root.len() as u32) } == 0 {
-        return (false, String::new());
+    // SAFETY: a PLAT_MAX_PATH buffer and NUL-ended path
+    unsafe {
+        if sys::PlatPathGetDataRoot(root.as_mut_ptr().cast(), root.len() as u32) == 0 {
+            return (false, String::new());
+        }
+        let root = CStr::from_bytes_until_nul(&root).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+        let db = CString::new(format!("{root}Data\\Db")).unwrap_or_default();
+        let attributes = sys::PlatPathGetAttributes(db.as_ptr());
+        (attributes != 0xFFFF_FFFF && attributes & 0x10 != 0, root)
     }
-    let root = CStr::from_bytes_until_nul(&root).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-    let db = CString::new(format!("{root}Data\\Db")).unwrap_or_default();
-    // SAFETY: a NUL-ended path
-    let attributes = unsafe { sys::PlatPathGetAttributes(db.as_ptr()) };
-    (attributes != 0xFFFF_FFFF && attributes & 0x10 != 0, root)
 }
 
 /// cbindgen:ignore
@@ -173,12 +174,9 @@ fn smoke_test() -> i32 {
 
     const GXSCAPS_OFFSCREENPLAIN: u32 = 0x40;
     const GXSCL_NORMAL: u32 = 0x08;
-    let last_error = || {
-        // SAFETY: the window system's last error text
-        unsafe { CStr::from_ptr(plat::PlatWindowLastError()) }.to_string_lossy().into_owned()
-    };
     // SAFETY: the platform's window and renderer C entry points, in the order the C++ called them
     unsafe {
+        let last_error = || CStr::from_ptr(plat::PlatWindowLastError()).to_string_lossy().into_owned();
         let (present, root) = data_present();
         plat::PlatWindowSetAppName(c"Empire Earth Expansion".as_ptr(), 0);
         if plat::PlatWindowSystemStart() == 0 {
