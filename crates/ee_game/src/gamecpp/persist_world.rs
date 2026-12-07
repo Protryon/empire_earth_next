@@ -539,7 +539,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
                 fill(io, n, c as u64);
                 n += 1;
                 // SAFETY: a chained unit's live tile node (`RTSUnitLink`: mNext first)
-                c = unsafe { *(rts(c).mTileNode as *const P) };
+                c = unsafe { *(ee_sim::ids::TileNodeHandle::opt_raw(rts(c).mTileNode) as *const P) };
             }
             n as i64
         }

@@ -391,7 +391,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
-        !self.rts_fields().mTileNode.is_null()
+        self.rts_fields().mTileNode.is_some()
     }
 
     // -- EEUnit
@@ -424,7 +424,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
-        StatsView::at(self.unit_fields().mStats as usize)
+        StatsView::at(crate::ids::StatsHandle::opt_raw(self.unit_fields().mStats))
     }
     /// `mComplexUnit`'s [`crate::ids::UnitId`] (`None`: not a complex unit)
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
@@ -505,7 +505,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mCommand`'s handle (an `EEUnitAction*`, 0: none)
     pub fn command_handle(&self) -> u64 {
-        self.complex_fields().mCommand as u64
+        crate::ids::ActionHandle::opt_u64(self.complex_fields().mCommand)
     }
     /// `mCommand ? mCommand->mType : 0`
     pub fn command_type(&self) -> u32 {
@@ -568,7 +568,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mHerd`'s handle (an `EEHerd*`, 0: none)
     pub fn herd_handle(&self) -> u64 {
-        self.complex_fields().mHerd as u64
+        crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
     }
     fn handle_of_opt(id: Option<crate::ids::UnitId>) -> u64 {
         let Some(id) = id else {

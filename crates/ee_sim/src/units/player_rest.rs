@@ -853,7 +853,7 @@ pub mod game {
                 .unwrap_or(false)
         }
         fn on_tile(&mut self, u: u64) -> bool {
-            crate::units::rec::with_unit(u, |v| !v.rts.mTileNode.is_null()).unwrap_or(false)
+            crate::units::rec::with_unit(u, |v| v.rts.mTileNode.is_some()).unwrap_or(false)
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))

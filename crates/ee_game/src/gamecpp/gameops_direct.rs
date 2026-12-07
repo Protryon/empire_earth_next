@@ -735,7 +735,7 @@ mod imp {
                 )
             } as P;
         }
-        rec::stats_links(rec::un(u).mStats as P).mModel as P
+        rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel as P
     }
 
     /// `gWorld.mEffectManager->mRust`.
@@ -856,7 +856,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_tile_node(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rec::rts(p).mTileNode as i64
+        ee_sim::ids::TileNodeHandle::opt_raw(rec::rts(p).mTileNode) as i64
     }
 
     /// `UnPosition`.
@@ -2497,7 +2497,7 @@ mod imp {
             .flatten();
         f64::from(match gf {
             Some(gf) if gf.mMovesTogether => gf.mSpeed,
-            _ => rec::stats(rec::un(p).mStats as P).mMaxVelocity,
+            _ => rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mMaxVelocity,
         })
     }
 
@@ -2590,7 +2590,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_stats_attack_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rec::stats(rec::un(p).mStats as P).mAttack)
+        f64::from(rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mAttack)
     }
 
     /// `VariantQuakeFactor`.

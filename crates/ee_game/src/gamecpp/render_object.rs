@@ -1025,7 +1025,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     info.fighting += result.fighting;
     if result.circle {
         let location = crate::gamecpp::records::with_unit(complex, |u| u.physical_model.location);
-        let stats = crate::gamecpp::records::with_unit(unit, |u| u.unit.mStats as usize);
+        let stats = crate::gamecpp::records::with_unit(unit, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
         draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
     }
     // SAFETY: the render unit's head (the fill is done)
@@ -1344,7 +1344,7 @@ fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     let yaw = unsafe { (*env()).camera_yaw };
     let t = placed(yaw, x, y, z);
     let model = hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]);
-    let stats = super::records::with_unit(unit, |u| u.unit.mStats as P);
+    let stats = super::records::with_unit(unit, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
     model_in_view(model, &t, super::records::stats(stats).mScale)
 }
 
@@ -1664,7 +1664,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     key.add((crate::gamecpp::records::cx(complex).mNextFrame as i64) as u32);
                     key.bytes(&crate::gamecpp::records::cx(complex).mAnimationFraction.to_le_bytes());
                     key.add((crate::gamecpp::records::cx(complex).mAnimation as i64) as u32);
-                    let command = crate::gamecpp::records::cx(complex).mCommand as usize;
+                    let command = ee_sim::ids::ActionHandle::opt_raw(crate::gamecpp::records::cx(complex).mCommand);
                     // SAFETY: the unit's live command's type (EEUnitAction::mType, a uint32_t)
                     let kind = if command == 0 {
                         0

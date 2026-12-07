@@ -150,12 +150,14 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
 pub use ee_sim::units::player_objects::EeRtsUnitBucket;
 
 /// The unit's record members the lists use (units round 15: `mTileNode`, `mNext`, `mPrevious`, `mTile` and `mPlayer`
-/// are `EeUnitsRtsUnitFields` members), each as its pointer-sized word.
-fn slot<C: UnitsCpp>(c: &mut C, unit: usize, member: usize) -> *mut usize {
-    (c.unit_fields(unit) as usize + member) as *mut usize
+/// are `EeUnitsRtsUnitFields` members).
+fn tile_node<C: UnitsCpp>(c: &mut C, unit: usize) -> usize {
+    // SAFETY: the unit's live `EeUnitsRtsUnitFields` record
+    ee_sim::ids::TileNodeHandle::opt_raw(unsafe { (*c.unit_fields(unit)).mTileNode })
 }
-fn node_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
-    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mTileNode))
+fn set_tile_node<C: UnitsCpp>(c: &mut C, unit: usize, addr: usize) {
+    // SAFETY: the unit's live `EeUnitsRtsUnitFields` record
+    unsafe { (*c.unit_fields(unit)).mTileNode = ee_sim::ids::TileNodeHandle::from_raw(addr) };
 }
 fn next_unit<C: UnitsCpp>(c: &mut C, unit: usize) -> usize {
     // SAFETY: the unit's live `EeUnitsRtsUnitFields` record
@@ -175,8 +177,7 @@ fn set_prev_unit<C: UnitsCpp>(c: &mut C, unit: usize, prev: usize) {
 
 /// The unit's link's two members (`RTSUnitLink`: next, then previous).
 fn link<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> *mut [usize; 2] {
-    // SAFETY: the unit's member
-    unsafe { *node_slot(c, unit) as *mut [usize; 2] }
+    tile_node(c, unit) as *mut [usize; 2]
 }
 const NEXT: usize = 0;
 const PREV: usize = 1;
@@ -333,7 +334,7 @@ pub fn reset<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     // SAFETY: the unit's members
     unsafe {
         (*f).mUnitID = 0xffff_ffff;
-        *node_slot(c, unit) = 0;
+        (*f).mTileNode = None;
         (*f).mTile = None;
         (*f).mTileX = OFF_MAP;
         (*f).mTileY = OFF_MAP;
@@ -371,7 +372,8 @@ pub fn initialize<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, linked: i
     unsafe {
         (*f).mIsValid = true;
         (*f).mIsNodeFreed = false;
-        *node_slot(c, unit) = if linked == 0 { 0 } else { c.link_new() };
+        let node = if linked == 0 { 0 } else { c.link_new() };
+        (*f).mTileNode = ee_sim::ids::TileNodeHandle::from_raw(node);
     }
 }
 
@@ -491,8 +493,7 @@ pub fn invalidate<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     let f = c.unit_fields(unit);
     verify(unsafe { (*f).mIsValid }, 80, c"this->mIsValid == true");
     remove_from_list(c, unit);
-    // SAFETY: the unit's member
-    if unsafe { *node_slot(c, unit) } != 0 {
+    if tile_node(c, unit) != 0 {
         unlink(c, unit);
     }
     unsafe { (*f).mIsValid = false };
@@ -504,11 +505,10 @@ pub fn free_node<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     verify(!unsafe { (*f).mIsValid }, 119, c"this->mIsValid == false");
     c.unregister(unit);
     c.store_remove(unit);
-    // SAFETY: the unit's member
-    let node = unsafe { *node_slot(c, unit) };
+    let node = tile_node(c, unit);
     c.link_delete(node);
+    set_tile_node(c, unit, 0);
     unsafe {
-        *node_slot(c, unit) = 0;
         (*f).mIsNodeFreed = true;
     }
 }
@@ -593,7 +593,7 @@ pub fn add_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usi
             (*uf).mUnitID = (*f).mPlayerID.wrapping_mul(0x100_0000).wrapping_add((*f).mNextUniqueID);
             (*f).mNextUniqueID = ((*f).mNextUniqueID + 1) & 0xff_ffff;
         }
-        if unsafe { *node_slot(c, unit) } != 0 {
+        if tile_node(c, unit) != 0 {
             c.sight_on(unit);
         }
     }
@@ -646,7 +646,7 @@ pub fn remove_killed_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize
         let unit = list_at(c, player, KILLED, i);
         let id = unsafe { (*c.unit_fields(unit)).mUnitID };
         let b = bucket(c, player, id as usize);
-        if unsafe { *node_slot(c, unit) } != 0 && unsafe { (*f).mSaveVisMap } {
+        if tile_node(c, unit) != 0 && unsafe { (*f).mSaveVisMap } {
             c.sight_off(unit);
         }
         c.removing_unit(player, unit);
@@ -1279,7 +1279,7 @@ mod tests {
         assert!(!w.fields[&0x10].mIsValid);
         free_node(&mut w, 0x10);
         assert!(w.fields[&0x10].mIsNodeFreed);
-        assert_eq!(w.fields[&0x10].mTileNode as usize, 0);
+        assert_eq!(w.fields[&0x10].mTileNode, None);
         // the tile
         w.fields.get_mut(&0x12).unwrap().mTileX = 4;
         w.fields.get_mut(&0x12).unwrap().mTileY = 5;

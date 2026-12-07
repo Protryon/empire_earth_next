@@ -391,7 +391,7 @@ pub fn unit_next(u: P) -> P {
 
 /// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
 fn tile_link(u: P, which: usize) -> P {
-    let node = rts(u).mTileNode as *const P;
+    let node = ee_sim::ids::TileNodeHandle::opt_raw(rts(u).mTileNode) as *const P;
     // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
     unsafe { *node.add(which) }
 }

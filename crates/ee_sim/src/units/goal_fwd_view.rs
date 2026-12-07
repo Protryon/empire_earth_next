@@ -237,7 +237,11 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
-                let stats = if a != 0 { (*rec::unit(a)).mStats as usize as *const _ } else { std::ptr::null() };
+                let stats = if a != 0 {
+                    crate::ids::StatsHandle::opt_raw((*rec::unit(a)).mStats) as *const _
+                } else {
+                    std::ptr::null()
+                };
                 let t = rec::read_token();
                 let class =
                     rec::class_view(&t, rec::unit_class_handle(a)).map_or(std::ptr::null(), |c| c.fields().ptr());

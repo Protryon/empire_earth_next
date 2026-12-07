@@ -299,7 +299,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
             // ---- the units
             EE_SCREENS_SEFMX_UNIT_PLACED => {
-                return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| !u.rts.mTileNode.is_null()) as i32);
+                return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mTileNode.is_some()) as i32);
             }
             _ => return objects(op, p, i, f),
         }

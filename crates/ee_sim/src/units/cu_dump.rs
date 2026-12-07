@@ -229,7 +229,7 @@ pub(crate) mod game {
         unsafe {
             ee_units_eu_describe(unit, text, false);
             let cx = &*crate::units::rec::complex(u);
-            let action = (!cx.mCommand.is_null()).then(|| {
+            let action = cx.mCommand.is_some().then(|| {
                 let name =
                     crate::units::script::action_name(
                         Game.cu(EE_UNITS_CU_COMMAND_TYPE, u, 0, 0, 0, &mut [0.0; 4]) as u32

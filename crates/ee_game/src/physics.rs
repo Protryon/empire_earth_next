@@ -357,7 +357,7 @@ mod answers {
             ),
             // unit->mTileNode->mNext
             O::UnitNext => {
-                let node = gc::records::rts(p).mTileNode as *const P;
+                let node = ee_sim::ids::TileNodeHandle::opt_raw(gc::records::rts(p).mTileNode) as *const P;
                 // SAFETY: a live chained unit's node
                 unsafe { *node as i64 }
             }

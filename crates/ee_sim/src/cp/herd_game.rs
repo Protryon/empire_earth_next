@@ -216,7 +216,9 @@ pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
 /// `unit` a live complex unit with a herd.
 pub fn unit_herd_act(unit: u64, attack_back: bool) {
     let h = crate::cp::cp_world(|w| {
-        crate::cp::unit_id_in(w, unit).and_then(|id| w.units().get(id)).map_or(0, |u| u.complex.mHerd as usize as u64)
+        crate::cp::unit_id_in(w, unit)
+            .and_then(|id| w.units().get(id))
+            .map_or(0, |u| crate::ids::HerdHandle::opt_u64(u.complex.mHerd))
     });
     if attack_back {
         with_herd(h, |x| x.attack_back(unit, true));

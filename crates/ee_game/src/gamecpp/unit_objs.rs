@@ -48,10 +48,8 @@ mod runtime {
             ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
         }
         ee_units_store_remove_object(u as usize as u64);
-        let node = (*u).rts.mTileNode as usize;
-        if node != 0 {
-            ee_rtsucpp_link_delete(node);
-            (*u).rts.mTileNode = null_mut();
+        if let Some(node) = (*u).rts.mTileNode.take() {
+            ee_rtsucpp_link_delete(node.raw());
         }
     }
 

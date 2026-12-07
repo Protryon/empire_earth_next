@@ -1003,9 +1003,9 @@ pub fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64) -> Opt
                 let u = || id.and_then(|id| UnitView::of_id_in(t, world, id));
                 let c = || u().filter(|u| u.is_complex());
                 Some(match op {
-                    EE_SCENARIO_CAP_UNIT_TILE_NODE => {
-                        id.and_then(|id| world.units().get(id)).map_or(0, |u| u.rts.mTileNode as usize as i64)
-                    }
+                    EE_SCENARIO_CAP_UNIT_TILE_NODE => id
+                        .and_then(|id| world.units().get(id))
+                        .map_or(0, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64),
                     EE_SCENARIO_CAP_LOCATION => id
                         .and_then(|id| world.units().get(id))
                         .map_or(0, |u| core::ptr::from_ref(&u.physical_model.location) as usize as i64),

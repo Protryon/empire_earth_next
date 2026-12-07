@@ -93,10 +93,10 @@ fn hud_reads_over_the_views() {
         {
             let mut u = Box::new(Unit::new(true));
             u.rts.mObjectKind.mValue = 2;
-            u.rts.mTileNode = std::ptr::dangling_mut();
+            u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
             u.rts.mPlayer = Some(me_id);
             u.unit.mUnitClass = Some(citizen_cid);
-            u.unit.mStats = addr(&*stats) as *mut _;
+            u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
             u.rts.mUnitID = 77;
             u.rts.mTileX = 5;
             u.rts.mTileY = -3;
@@ -120,7 +120,7 @@ fn hud_reads_over_the_views() {
             u.rts.mObjectKind.mValue = 1;
             u.rts.mPlayer = Some(enemy_id);
             u.unit.mUnitClass = Some(airport_cid);
-            u.unit.mStats = addr(&*stats) as *mut _;
+            u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
             u
         },
         false,
@@ -234,7 +234,7 @@ fn hud_reads_over_the_views() {
             u.rts.mObjectKind.mValue = 1;
             u.rts.mPlayer = Some(enemy_id);
             u.unit.mUnitClass = Some(citizen_cid);
-            u.unit.mStats = addr(&*stats) as *mut _;
+            u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
             u
         },
         false,
@@ -302,7 +302,7 @@ fn hud_reads_over_the_views() {
         citizen.rts.mNext = Some(dead_id);
         citizen.rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
         citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
-        citizen.complex.mCommand = addr(&*action) as *mut _;
+        citizen.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*action));
         citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;

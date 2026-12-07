@@ -37,7 +37,7 @@ fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
 }
 
 fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P)
+    crate::gamecpp::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
 }
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {

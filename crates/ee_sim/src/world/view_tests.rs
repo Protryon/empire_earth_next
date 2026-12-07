@@ -211,7 +211,7 @@ pub(crate) fn fixture() -> Fixture {
         soldier.rts.mTile = Some(crate::ids::TilePos::new(1, 1));
         soldier.unit.mHitPoints = 90;
         soldier.unit.mUnitClass = Some(crate::ids::ClassId::new(0));
-        soldier.unit.mStats = fake(stats_addr);
+        soldier.unit.mStats = crate::ids::StatsHandle::from_raw(stats_addr);
         soldier.unit.mComplexUnit = Some(soldier_id);
         soldier.complex.mHeight = 1.5;
         soldier.complex.mSight = 8.0;
@@ -221,7 +221,7 @@ pub(crate) fn fixture() -> Fixture {
         soldier.physical_model.location.m[0][3] = 10.0;
         soldier.physical_model.location.m[1][3] = 20.0;
         soldier.physical_model.location.m[2][3] = 30.0;
-        soldier.complex.mCommand = fake(action_addr);
+        soldier.complex.mCommand = crate::ids::ActionHandle::from_raw(action_addr);
         soldier.complex.mGoalState = crate::ids::GoalId::from_raw(f.goal);
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
         soldier.complex.mBuildQueue = vec![

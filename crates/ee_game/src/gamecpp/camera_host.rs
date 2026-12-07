@@ -37,7 +37,8 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
         offset.x = offset.x * scale;
         offset.y = offset.y * scale;
         offset.z = hd(O::DkModelHeight, cx, &[], &[])
-            * crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P).mCameraFocus
+            * crate::gamecpp::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
+                .mCameraFocus
             * scale;
         let mut t = ee_base::math::types::GeTransformation::IDENTITY;
         crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);

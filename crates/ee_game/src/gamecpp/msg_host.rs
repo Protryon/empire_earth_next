@@ -99,7 +99,7 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_CATEGORY => class().mCategory as i64,
         EE_NETMSG_UNIT_MAX_HIT_POINTS => {
             // the unit's upgrade's record (mStats)
-            let stats = super::records::stats(uf(u).mStats as P);
+            let stats = super::records::stats(ee_sim::ids::StatsHandle::opt_raw(uf(u).mStats));
             stats.mMaxHitPoints as i64
         }
         EE_NETMSG_UNIT_CAN_DISBAND => class().mCanDisband as i64,

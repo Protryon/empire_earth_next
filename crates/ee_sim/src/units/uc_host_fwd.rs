@@ -339,15 +339,27 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (crate::host::game().ee_units_snd_play_sample)(p(a), 0.0, 0.0, 1.0, true, false);
                 0
             }
-            EE_UNITS_UC_SOUND_NONE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 5, 0.0, 0.0, 0.0)
-            }
-            EE_UNITS_UC_SOUND_SAMPLE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 6, 0.0, 0.0, 0.0)
-            }
-            EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 7, f[0], f[1], f[2])
-            }
+            EE_UNITS_UC_SOUND_NONE => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                5,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_UC_SOUND_SAMPLE => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                6,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_UC_SET_SOUND_PARAMETERS => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                7,
+                f[0],
+                f[1],
+                f[2],
+            ),
             EE_UNITS_UC_PLAY_SOUND => {
                 (crate::host::game().ee_units_snd_play_sample)(p(a), f[0], f[1], f[2], false, true);
                 0
@@ -921,7 +933,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS => {
-                (*cx(unit)).mLastHitPoints = max_hit_points((*uf(unit)).mStats as u64)?;
+                (*cx(unit)).mLastHitPoints = max_hit_points(crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats))?;
                 0
             }
             EE_UNITS_UC_SET_HEAL_SEARCH_TIMER => {
@@ -1213,7 +1225,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
             EE_UNITS_UC_ATTACK_FRAME_SET => {
                 let k = class_fields(crate::units::rec::unit_class_handle(unit))?;
-                let stats = stats_fields_mut((*uf(unit)).mStats as u64);
+                let stats = stats_fields_mut(crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats));
                 i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(
                     (*cx(unit)).mIsSpecialAttack,
                     (*k).mUnitType as u32,
@@ -1293,7 +1305,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 )
             }
             EE_UNITS_UCA_STATS_SCALE => {
-                f[0] = (*stats_fields_mut((*uf(unit)).mStats as u64)).mScale;
+                f[0] = (*stats_fields_mut(crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats))).mScale;
                 0
             }
             // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)

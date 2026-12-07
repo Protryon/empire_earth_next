@@ -184,7 +184,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (uc(crate::gamecpp::records::unit_class(p)).mCategory == CATEGORY_RESOURCE) as isize
             }
             OFF_MAP => (rts(p).mTileX == -10000 && rts(p).mTileY == -10000) as isize,
-            ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => !rts(p).mTileNode.is_null() as isize,
+            ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => rts(p).mTileNode.is_some() as isize,
             SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => crate::gamecpp::records::unit_player(p) as isize,
             EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (crate::gamecpp::records::unit_player(p) == q) as isize,
             CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
@@ -314,7 +314,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 );
                 0
             }
-            EE_SCREENS_SEAX_UNIT_POWERED => (stats(un(p).mStats as usize).mPower > 0) as isize,
+            EE_SCREENS_SEAX_UNIT_POWERED => {
+                (stats(ee_sim::ids::StatsHandle::opt_raw(un(p).mStats)).mPower > 0) as isize
+            }
             EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT | EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX => {
                 sys::ee_units_cu_body(
                     EE_UNITS_CU_DO_LOAD_CARGO,

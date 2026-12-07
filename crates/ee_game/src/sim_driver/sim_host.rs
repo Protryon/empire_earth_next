@@ -606,7 +606,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
         let c = crate::gamecpp::records::complex_of(u);
         if c != 0
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
-            && !unsafe { (*unit_fields(u)).mStats }.is_null()
+            && unsafe { (*unit_fields(u)).mStats }.is_some()
             && h(O::ComplexOnMap, c, &[]) != 0
             && (crate::gamecpp::records::rts(c).mTileX as i64) as i32 != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
