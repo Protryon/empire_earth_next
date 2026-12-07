@@ -170,7 +170,9 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
             _ => "other",
         };
         if gk == GOAL_ATTACK_UNIT {
-            if let Some(tc) = g.goal_target(k, GOAL_ATTACK_UNIT, 1).and_then(|t| t.class()) {
+            if let Some(tc) =
+                g.goal_target(k, GOAL_ATTACK_UNIT, next_host::GoalTargetKind::Attack).and_then(|t| t.class())
+            {
                 ktarget = if is_building(&tc) {
                     'b'
                 } else if tc.category() == CAT_LAND_CITIZEN {
@@ -187,7 +189,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(kc)).into_owned() } else { "-".to_string() };
     trace(
         me,
-        Some(c"cp"),
+        Some("cp"),
         "unit.death",
         &format!(
             "unit={} x={x} y={y} d={from_town} goal={goal} killer={kp}:{kname}:{kind} kd={kd} kgoal={kgoal}:{ktarget} \
@@ -198,7 +200,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 }
 
 /// `EECPTraceUnitLost`: a unit leaving the player (not swapped), by kind, for the next stats line.
-pub fn ee_ai_trace_unit_lost(me: *mut c_void, unit: u64) {
+pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
         let id = g.id();
@@ -279,7 +281,7 @@ fn five(v: &[i32]) -> String {
 }
 
 /// `EECPTraceStats`: the stats lines per player every 30 game s (trace on).
-pub(super) fn stats(me: *mut c_void, time: u32) {
+pub(super) fn stats(me: CpHandle, time: u32) {
     if !trace_on() {
         return;
     }
@@ -329,7 +331,7 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
                     Some(_) => 15,
                 }] += 1;
                 if goal.is_some_and(|(gk, _)| gk == GOAL_BUILD_REPAIR) {
-                    let target = g.goal_target(&c, GOAL_BUILD_REPAIR, 2);
+                    let target = g.goal_target(&c, GOAL_BUILD_REPAIR, next_host::GoalTargetKind::Build);
                     let built = target.as_ref().and_then(|t| t.complex_unit()).is_some_and(|tc| tc.is_built());
                     builders[built as usize] += 1;
                     if !built && build_class < 0 {
@@ -356,7 +358,7 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
                 match goal {
                     None => idle += 1,
                     Some((GOAL_GATHER, _)) => {
-                        let resource = g.goal_target(&c, GOAL_GATHER, 0);
+                        let resource = g.goal_target(&c, GOAL_GATHER, next_host::GoalTargetKind::Gather);
                         let rtype = resource.as_ref().map_or(0, |r| r.resource_type() as usize);
                         let in_range = (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&rtype);
                         gatherers[if in_range { rtype } else { 0 }] += 1;
@@ -411,7 +413,7 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
             }
         }
         let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
-        let saved = scope(c"cp");
+        let saved = scope("cp");
         let (lost, lost_near, lost_by) = counters(id, |n| {
             let v = (n.lost, n.lost_near, n.lost_by);
             n.lost = [0; 3];
@@ -436,9 +438,9 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
             format!(
                 "epoch={epoch} pop={} cap={} limit={} citizens={citizens} idle={idle} free={free} gather={}/{} \
              buildings={buildings} unfinished={unfinished} other={other}",
-                host(EE_AI_NEXT_HOST_POPULATION, me, 2, 0, 0),
-                host(EE_AI_NEXT_HOST_POPULATION, me, 4, 0, 0),
-                host(EE_AI_NEXT_HOST_POPULATION, me, 3, 0, 0),
+                next_host::population(me, next_host::PopQuery::TotalWithPending),
+                next_host::population(me, next_host::PopQuery::Cap),
+                next_host::population(me, next_host::PopQuery::BaseLimit),
                 five(&gatherers[2..7]),
                 gatherers[0]
             )
@@ -471,7 +473,7 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
         let mut trips = [0 as i32; RESOURCE_IRON + 1];
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = host(EE_AI_NEXT_HOST_POPULATION, me, 5, 0, 0) as i32;
+        let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
         for r in &gathered {
             let rtype = r.resource_type() as usize;
             let mut best = -1.0f32;
@@ -480,13 +482,7 @@ pub(super) fn stats(me: *mut c_void, time: u32) {
                 if takes != RESOURCE_ANY && takes != rtype as i32 {
                     continue;
                 }
-                let d = f32::from_bits(host(
-                    EE_AI_NEXT_HOST_DISTANCE2,
-                    std::ptr::null_mut(),
-                    s.handle() as i64,
-                    r.handle() as i64,
-                    0,
-                ) as u32);
+                let d = crate::cp::place_world::ee_cp_distance_squared_to_unit(s.handle(), r.handle());
                 if best < 0.0 || d < best {
                     best = d;
                 }
@@ -629,13 +625,13 @@ pub fn ee_ai_trace_profile(player: u32, time: u32, microseconds: i64) {
     });
     if let Some(line) = line {
         let c = cstr(line.as_bytes());
-        host(EE_AI_NEXT_HOST_DEBUG_OUT, std::ptr::null_mut(), c.as_ptr() as i64, 0, 0);
+        host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, c.as_ptr() as i64, 0, 0);
     }
 }
 
 /// The computer player of a player (`mComputerPlayer`; 0: none)
-fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(p.computer_player_handle() as usize)
+fn computer_of(p: &PlayerView<'_>) -> CpHandle {
+    CpHandle(p.computer_player_handle())
 }
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
@@ -653,11 +649,13 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
             }
             let cp = computer_of(&p);
             if !cp.is_null() {
-                sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_POPULATION, cp, 4, 0, 0) as i32 as u32);
+                sum = sum
+                    .wrapping_mul(31)
+                    .wrapping_add(next_host::population(cp, next_host::PopQuery::Cap) as i32 as u32);
                 if let Some((x, y)) = town(cp) {
                     sum = sum.wrapping_mul(31).wrapping_add(x.wrapping_mul(1024).wrapping_add(y) as u32);
                 }
-                sum = sum.wrapping_mul(31).wrapping_add(host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0) as u32);
+                sum = sum.wrapping_mul(31).wrapping_add(next_host::danger_count(cp) as u32);
             }
             checksum = checksum.wrapping_add(sum.wrapping_mul((p.id() as u32).wrapping_add(1)));
         }
@@ -671,9 +669,7 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
 /// # Safety
 /// On the simulation thread, with the world live.
 pub unsafe fn out_of_synch_dump() -> Vec<u8> {
-    let mut text = Vec::new();
-    // the continent manager's areas (serial/kind), its serial counter and its lists' sizes
-    host_out(EE_AI_NEXT_HOST_AREAS, std::ptr::null_mut(), 0, 0, 0, &mut text);
+    let mut text = next_host::areas_line();
     let t = WorldRead::begin();
     if let Some(world) = WorldView::global(&t) {
         for i in 0..world.num_players() {
@@ -682,11 +678,11 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
             let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
             let cp = computer_of(&p);
             if !cp.is_null() {
-                line.push_str(&format!(" popcap={}", host(EE_AI_NEXT_HOST_POPULATION, cp, 4, 0, 0)));
+                line.push_str(&format!(" popcap={}", next_host::population(cp, next_host::PopQuery::Cap)));
                 if let Some((x, y)) = town(cp) {
                     line.push_str(&format!(" town={x},{y}"));
                 }
-                line.push_str(&format!(" danger={} rc=", host(EE_AI_NEXT_HOST_DANGER_COUNT, cp, 0, 0, 0)));
+                line.push_str(&format!(" danger={} rc=", next_host::danger_count(cp)));
                 let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
                     .map(|k| {
                         let (unit, active, units) = rc(cp, k);
@@ -702,7 +698,7 @@ pub unsafe fn out_of_synch_dump() -> Vec<u8> {
                         })
                         .collect();
                     let started = w
-                        .player_id_of_addr(cp as usize)
+                        .player_id_of_addr(cp.0 as usize)
                         .and_then(|pid| w.computer_player(pid))
                         .is_some_and(|c| c.fields.mIsStarted);
                     (ids, started)
@@ -737,8 +733,7 @@ pub fn ee_ai_trace_hash(time: u32) {
     }
     // the units' checksum (GetChecksum(3): hit points, tiles, positions, commands), the tick, the shared seed, the
     // inputs
-    let mut v = [0i64; 5];
-    host_out(EE_AI_NEXT_HOST_SIM_HASH, std::ptr::null_mut(), 0, 0, 0, &mut v);
+    let v = next_host::sim_hash();
     let line = format!(
         "EE-AI {time} p0 sim hash pt={} units={}/{:08x} rng={:08x} inputs={} ai={:08x} | f=0 w=0 s=0 g=0 i=0\n",
         v[0] as u32,
@@ -749,7 +744,7 @@ pub fn ee_ai_trace_hash(time: u32) {
         ee_ai_out_of_synch_checksum()
     );
     let c = cstr(line.as_bytes());
-    host(EE_AI_NEXT_HOST_DEBUG_OUT, std::ptr::null_mut(), c.as_ptr() as i64, 0, 0);
+    host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, c.as_ptr() as i64, 0, 0);
 }
 
 #[cfg(test)]

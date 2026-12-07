@@ -29,23 +29,22 @@ const CAT_NAVAL: u64 = 4;
 const CAT_PROJECTILE: u64 = 9;
 
 /// The danger zones (`mDangerZones`: tile, game ms)
-fn zones(me: *mut c_void) -> Vec<(i32, i32, u32)> {
-    let n = host(EE_AI_NEXT_HOST_DANGER_COUNT, me, 0, 0, 0).max(0);
+fn zones(me: CpHandle) -> Vec<(i32, i32, u32)> {
+    let n = next_host::danger_count(me);
     (0..n)
         .map(|z| {
-            let mut v = [0i64; 3];
-            host_out(EE_AI_NEXT_HOST_DANGER, me, z, 0, 0, &mut v);
-            (v[0] as i32, v[1] as i32, v[2] as u32)
+            let d = next_host::danger_at(me, z);
+            (d.x, d.y, d.time)
         })
         .collect()
 }
 
-fn zone_add(me: *mut c_void, x: i32, y: i32) {
-    host(EE_AI_NEXT_HOST_DANGER_ADD, me, x as i64, y as i64, now() as i64);
+fn zone_add(me: CpHandle, x: i32, y: i32) {
+    next_host::danger_add(me, crate::cp::lists::EeCpDangerZone { x, y, time: now() });
 }
 
 /// `EECPRMInDanger`
-fn in_danger_range(me: *mut c_void, x: i32, y: i32, range: i32) -> bool {
+fn in_danger_range(me: CpHandle, x: i32, y: i32, range: i32) -> bool {
     zones(me).iter().any(|&(zx, zy, _)| {
         let (dx, dy) = (zx.wrapping_sub(x), zy.wrapping_sub(y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
@@ -53,7 +52,7 @@ fn in_danger_range(me: *mut c_void, x: i32, y: i32, range: i32) -> bool {
 }
 
 /// `EECPRMResourceInDanger`: whether a tile lies in one of the player's danger zones
-pub(super) fn in_danger(me: *mut c_void, x: i32, y: i32) -> bool {
+pub(super) fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
     in_danger_range(me, x, y, DANGER_RANGE)
 }
 
@@ -91,24 +90,22 @@ fn detached(c: &UnitView<'_>) -> bool {
 }
 
 /// The player's per-unit state (`EECPUnitsReflexOn`, `EECPUnitsHolds`)
-fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
+fn reflex_on(me: CpHandle, name: &CStr) -> bool {
     crate::ai::units_bind::reflex_on(me, name)
 }
 
-fn holds(me: *mut c_void, id: i32) -> bool {
+fn holds(me: CpHandle, id: i32) -> bool {
     crate::ai::units_bind::holds_id(me, id)
 }
 
 /// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
 /// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
 fn order_attack(c: &UnitView<'_>, target: u64, reference: bool) {
-    let mut v = [0i64, target as i64, 0, 0, reference as i64];
-    host_out(EE_AI_NEXT_HOST_ORDER, std::ptr::null_mut(), c.complex_unit_handle() as i64, 0, 0, &mut v);
+    next_host::order_attack(c.complex_unit_handle(), target, reference);
 }
 
 fn order_move(c: &UnitView<'_>, x: i32, y: i32) {
-    let mut v = [1i64, 0, x as i64, y as i64, 1];
-    host_out(EE_AI_NEXT_HOST_ORDER, std::ptr::null_mut(), c.complex_unit_handle() as i64, 0, 0, &mut v);
+    next_host::order_move(c.complex_unit_handle(), [x, y]);
 }
 
 /// The per-player timers of the militia and the naval flight (`sLast[64]`)
@@ -135,8 +132,7 @@ fn too_soon(last: &Mutex<[u32; 64]>, id: u32, ms: u32) -> bool {
 }
 
 fn format_f2(v: f32) -> String {
-    let (_, b) = host_bytes(EE_AI_NEXT_HOST_FORMAT_F2, std::ptr::null_mut(), (v as f64).to_bits() as i64);
-    String::from_utf8_lossy(&b).into_owned()
+    format!("{:.2}", v as f64)
 }
 
 /// `EECPRMMilitia`: the town's answer to an attack group on its citizens when no army does it
@@ -308,7 +304,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: u32) {
+pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
         let Some(citizen) = g.unit(citizen) else { return };
@@ -320,9 +316,7 @@ pub fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: u32) {
             militia(&g, &citizen, &foe); // (ai.reflex{militia = false}: a script's own militia instead)
             return;
         }
-        if host(EE_AI_NEXT_HOST_IS_HUMAN, std::ptr::null_mut(), foe.handle() as i64, 0, 0) == 0
-            && !experiment(me, c"flee")
-        {
+        if host(EE_AI_NEXT_HOST_IS_HUMAN, CpHandle::NULL, foe.handle() as i64, 0, 0) == 0 && !experiment(me, c"flee") {
             return;
         }
         let (cx, cy) = xy(&citizen);
@@ -388,7 +382,7 @@ pub fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, attacker: u32) {
 
 /// `EECPRMNavalFlee`: a boat or land unit hit by a warship: the units round it leave (to the farthest dock, or the
 /// town centre).
-pub fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
+pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
         let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };
@@ -403,14 +397,7 @@ pub fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
         let refuge = if boat {
             // the own built dock farthest from the attacker (the nearest one is often where it shoots)
             let mut docks: Vec<u64> = Vec::new();
-            host_out(
-                EE_AI_NEXT_HOST_UNITS_OF_TYPE,
-                std::ptr::null_mut(),
-                TYPE_DOCK as i64,
-                g.id() as i64,
-                0,
-                &mut docks,
-            );
+            crate::units::uu_ffi::player_units_of_type(TYPE_DOCK as i32, g.id() as i32, &mut docks);
             let (ax, ay) = xy(&attacker);
             let mut best: i32 = -1;
             let mut at = (0, 0);
@@ -466,17 +453,16 @@ pub fn ee_ai_next_naval_flee(me: *mut c_void, victim: u64, attacker: u64) {
 }
 
 /// `EECPRMFleeRaids`: every tick: the zones expire; the gatherers in one go home.
-pub(super) fn flee_raids(me: *mut c_void) {
+pub(super) fn flee_raids(me: CpHandle) {
     crate::ai::ai_world_read(|t| {
         let Some(g) = G::new(t, me) else { return };
         let now = now();
         let mut z = 0;
-        let mut n = host(EE_AI_NEXT_HOST_DANGER_COUNT, me, 0, 0, 0).max(0);
+        let mut n = next_host::danger_count(me);
         while z < n {
-            let mut v = [0i64; 3];
-            host_out(EE_AI_NEXT_HOST_DANGER, me, z, 0, 0, &mut v);
-            if now.wrapping_sub(v[2] as u32) > DANGER_MS {
-                host(EE_AI_NEXT_HOST_DANGER_ERASE, me, z, 0, 0);
+            let d = next_host::danger_at(me, z);
+            if now.wrapping_sub(d.time) > DANGER_MS {
+                next_host::danger_erase(me, z);
                 n -= 1;
             } else {
                 z += 1;

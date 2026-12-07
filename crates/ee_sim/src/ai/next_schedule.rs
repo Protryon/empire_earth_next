@@ -55,7 +55,7 @@ fn computer(p: &PlayerView<'_>) -> u64 {
 /// The simulation thread, the game set up.
 pub unsafe fn ee_ai_update() {
     let time = now();
-    host(EE_AI_NEXT_HOST_GAME_LOG_TICK, std::ptr::null_mut(), time as i64, 0, 0);
+    host(EE_AI_NEXT_HOST_GAME_LOG_TICK, CpHandle::NULL, time as i64, 0, 0);
     let count = schedule().players.len();
     if crate::ai::personality::trace_hash_on() && count > 0 {
         trace::ee_ai_trace_hash(time);
@@ -69,9 +69,9 @@ pub unsafe fn ee_ai_update() {
     if !ready {
         return;
     }
-    let active = player != 0 && (*crate::cp::player_game::ctx_of(player).fields).mActive;
+    let active = player != 0 && crate::cp::player_game::ctx_of(player).record().mActive;
     if active {
-        let me = std::ptr::with_exposed_provenance_mut::<c_void>(player as usize);
+        let me = CpHandle(player);
         if trace_on() {
             // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
             let start = std::time::Instant::now();

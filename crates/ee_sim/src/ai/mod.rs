@@ -73,14 +73,53 @@ pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
     f(&t)
 }
 
-/// Shared-read helper for a live player pointer inside `ai`.
+/// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
+#[cfg_attr(test, allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CpHandle(pub(crate) u64);
+
+#[cfg_attr(test, allow(dead_code))]
+impl CpHandle {
+    pub(crate) const NULL: Self = Self(0);
+
+    #[inline]
+    pub(crate) fn from_ptr(p: *mut std::ffi::c_void) -> Self {
+        Self(p as u64)
+    }
+
+    #[inline]
+    pub(crate) fn is_null(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub(crate) fn as_ptr(self) -> *mut std::ffi::c_void {
+        std::ptr::with_exposed_provenance_mut(self.0 as usize)
+    }
+}
+
+impl From<*mut std::ffi::c_void> for CpHandle {
+    #[inline]
+    fn from(p: *mut std::ffi::c_void) -> Self {
+        Self(p as u64)
+    }
+}
+
+impl From<u64> for CpHandle {
+    #[inline]
+    fn from(h: u64) -> Self {
+        Self(h)
+    }
+}
+
+/// Shared-read helper for a live player handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn player_view<'t>(
     t: &'t crate::world::WorldRead,
-    player: *mut std::ffi::c_void,
+    player: impl Into<CpHandle>,
 ) -> Option<crate::world::PlayerView<'t>> {
     // SAFETY: `player` is null or a live player on the simulation thread.
-    unsafe { crate::world::PlayerView::of(t, player as u64) }
+    unsafe { crate::world::PlayerView::of(t, player.into().0) }
 }
 
 /// Shared-read helper for a live upgrade/stats handle inside `ai`.

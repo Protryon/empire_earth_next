@@ -12,7 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) and the continent manager's objects are host ops.
 #![allow(clippy::missing_safety_doc)]
 
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 
 use super::*;
 use crate::world::{NodeView, TechTreeView};
@@ -259,9 +259,7 @@ fn node_flag(g: &Game<'_>, op: i32, n: &NodeView<'_>) -> bool {
 }
 
 fn node_data<'t>(n: &NodeView<'t>) -> Option<&'t crate::tech::nodes::EeTechNodeDataFields> {
-    let d = n.data()?;
-    // SAFETY: a live tech node's data record
-    Some(unsafe { &*d.ptr() })
+    Some(n.data()?.get())
 }
 
 fn data_costs(n: &NodeView<'_>) -> [i32; 7] {
@@ -270,7 +268,7 @@ fn data_costs(n: &NodeView<'_>) -> [i32; 7] {
 
 /// The name of a tech into a buffer (the binding pushes it before the buffer goes)
 fn tech_name(id: i32, buf: &mut [u8; 1024]) -> &CStr {
-    let n = host_out(EE_AI_UNITS_HOST_TECH_NAME, std::ptr::null_mut(), id as i64, buf.as_mut_ptr().cast());
+    let n = host_out(EE_AI_UNITS_HOST_TECH_NAME, CpHandle::NULL, id as i64, buf.as_mut_ptr().cast());
     let len = n.clamp(0, 1023) as usize;
     buf[len] = 0;
     CStr::from_bytes_until_nul(&buf[..=len]).unwrap_or(c"")
@@ -1293,7 +1291,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
         out_y: 0,
         out_gap: 0,
     };
-    if host_out(EE_AI_UNITS_HOST_PLACE, me_ptr, 0, std::ptr::from_mut(&mut p).cast()) == 0 {
+    if !world_ops::place(me_ptr, &mut p) {
         return 0;
     }
     l.push_integer(p.out_x as i64);
@@ -1380,17 +1378,17 @@ pub struct EeAiUnitsTiles {
 }
 
 fn area_at(x: i32, y: i32) -> u64 {
-    host(EE_AI_UNITS_HOST_AREA_AT, std::ptr::null_mut(), x as i64, y as i64, 0) as u64
+    host(EE_AI_UNITS_HOST_AREA_AT, CpHandle::NULL, x as i64, y as i64, 0) as u64
 }
 
 fn area_info(a: u64) -> EeAiUnitsArea {
     let mut r = EeAiUnitsArea::default();
-    host_out(EE_AI_UNITS_HOST_AREA_INFO, std::ptr::null_mut(), a as i64, std::ptr::from_mut(&mut r).cast());
+    host_out(EE_AI_UNITS_HOST_AREA_INFO, CpHandle::NULL, a as i64, std::ptr::from_mut(&mut r).cast());
     r
 }
 
 /// The host fills `s.tiles` (the op with `a` and the list's ends) -> the count it has (-1: none).
-fn fill_tiles(op: i32, me: *mut c_void, s: StateRef, a: i64, ends: [[i32; 2]; 2]) -> i64 {
+fn fill_tiles(op: i32, me: CpHandle, s: StateRef, a: i64, ends: [[i32; 2]; 2]) -> i64 {
     let v = &mut s.get_mut().tiles;
     v.clear();
     let mut t = EeAiUnitsTiles { xy: std::mem::take(v), from: ends[0], to: ends[1] };
@@ -1403,7 +1401,7 @@ fn fill_tiles(op: i32, me: *mut c_void, s: StateRef, a: i64, ends: [[i32; 2]; 2]
 }
 
 /// The host reads `tiles` (the op with `a`) -> its answer
-fn read_tiles(op: i32, me: *mut c_void, tiles: &[(i32, i32)], a: i64) -> i64 {
+fn read_tiles(op: i32, me: CpHandle, tiles: &[(i32, i32)], a: i64) -> i64 {
     let mut t = EeAiUnitsTiles { xy: tiles.to_vec(), from: [0; 2], to: [0; 2] };
     host_out(op, me, a, std::ptr::from_mut(&mut t).cast())
 }
@@ -1518,7 +1516,7 @@ pub(super) fn lua_area(l: LuaCtx<'_>) -> i32 {
     } else if is_int(l, 1) {
         let id = l.to_integer(1);
         if id > 0 {
-            area = host(EE_AI_UNITS_HOST_AREA_BY_ID, std::ptr::null_mut(), id, 0, 0) as u64;
+            area = host(EE_AI_UNITS_HOST_AREA_BY_ID, CpHandle::NULL, id, 0, 0) as u64;
         }
     }
     if area == 0 {
@@ -1589,7 +1587,7 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     if id <= 0 {
         return 0;
     }
-    let area = host(EE_AI_UNITS_HOST_AREA_BY_ID, std::ptr::null_mut(), id, 0, 0);
+    let area = host(EE_AI_UNITS_HOST_AREA_BY_ID, CpHandle::NULL, id, 0, 0);
     if area == 0 {
         return 0;
     }

@@ -42,6 +42,27 @@ impl EeCpPlaceCtx {
     pub fn center_handles(&self) -> Vec<u64> {
         self.record().lists().handles().collect()
     }
+    /// Reads or writes the placement's town centre tile (`None` when the player has no placement).
+    pub(crate) fn town_tile(&self) -> Option<Tile> {
+        self.town_access(None)
+    }
+    pub(crate) fn town_access(&self, set: Option<(usize, i32)>) -> Option<Tile> {
+        let p = self.town;
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: the placement's `[i32; 2]` town centre tile (live while the placement lives)
+        unsafe {
+            if let Some((k, v)) = set {
+                *p.add(k) = v;
+            }
+            Some([*p, *p.add(1)])
+        }
+    }
+    pub(crate) fn set_town_tile(&self, t: Tile) {
+        self.town_access(Some((0, t[0])));
+        self.town_access(Some((1, t[1])));
+    }
 }
 
 /// One host operation's values.
@@ -187,6 +208,8 @@ pub(crate) fn place_io() -> EeCpPlaceIo {
 struct Game<'a> {
     ctx: &'a EeCpPlaceCtx,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
+    #[allow(clippy::vec_box)]
+    pending_centers: Vec<Box<lists::CpCenter>>,
 }
 
 impl<'a> Game<'a> {
@@ -194,16 +217,11 @@ impl<'a> Game<'a> {
         self.ctx
     }
     fn town_slot(&self, set: Option<Tile>) -> Tile {
-        let p = self.ctx().town;
-        // SAFETY: the placement's U2DPoint<long> (every caller of a town read/write has a placement)
-        unsafe {
-            if let Some(t) = set {
-                *p = t[0] as i32;
-                *p.add(1) = t[1] as i32;
-                t
-            } else {
-                [*p as i32, *p.add(1) as i32]
-            }
+        if let Some(t) = set {
+            self.ctx().set_town_tile(t);
+            t
+        } else {
+            self.ctx().town_tile().expect("ee_sim::cp: placement town tile")
         }
     }
     fn io() -> EeCpPlaceIo {
@@ -639,11 +657,19 @@ impl PlayerHost for Game<'_> {
         self.q(EE_CP_PLAYER_UNIT_CONTINENT_AT, unit, &[]) as u64
     }
     fn center_create(&mut self, unit: u64) -> u64 {
-        lists::create(self, unit)
+        let c = lists::create(self, unit);
+        let addr = lists::center_addr(&c);
+        self.pending_centers.push(c);
+        addr
     }
     fn center_list(&mut self, center: u64, front: bool) {
-        // SAFETY: a centre made by center_create, not listed yet
-        unsafe { self.ctx().record().lists_mut().list_center(center, front) }
+        let idx = self
+            .pending_centers
+            .iter()
+            .position(|c| lists::center_addr(c) == center)
+            .expect("ee_sim::cp: centre made by center_create");
+        let c = self.pending_centers.remove(idx);
+        self.ctx().record().lists_mut().list_center(c, front);
     }
     fn center_is_within(&mut self, center: u64, unit: u64) -> bool {
         lists::is_within_radius(self, center, unit)
@@ -744,7 +770,7 @@ fn with_center<R>(center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
 
 /// The host over a call's context, and the placement's own data (None: no placement).
 fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
-    Game { ctx, scopes: Vec::new() }
+    Game { ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
 /// Runs `f` with the host over `ctx` and its placement state (None when null).
@@ -753,21 +779,6 @@ fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game<'_>, Option<&mut E
     // SAFETY: ctx's placement is live (or null) and not otherwise borrowed during the call.
     let s = unsafe { ctx.placement.as_mut() };
     f(&mut h, s)
-}
-
-// ---- the placement's data
-
-/// A placement's own data, for `EECPPlacement::mRust` (`placement_free` frees it).
-pub fn placement_new() -> *mut EeCpPlacement {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// `p` is null or came from [`placement_new`] and is not used after.
-pub unsafe fn placement_free(p: *mut EeCpPlacement) {
-    if !p.is_null() {
-        drop(Box::from_raw(p));
-    }
 }
 
 // ---- EECPPlacement's members

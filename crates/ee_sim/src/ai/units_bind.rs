@@ -17,6 +17,7 @@ use std::ffi::{c_int, c_void, CStr, CString};
 use crate::ai::lua_api::*;
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
+use crate::ai::CpHandle;
 use crate::world::{ClassView, PlayerView, StatsView, TileView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -98,19 +99,20 @@ impl EeAiUnitsFacts {
 ///
 /// # Safety
 /// The operation's objects are live; `out` is its record (or null).
-unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
+unsafe fn ee_ai_units_host(op: i32, player: CpHandle, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::cm_io;
     if let Some(r) = tech_ops::op(op, player, a, b) {
         return r;
     }
-    if let Some(r) = host_ops::op(op, player, a, b, c, out) {
+    let player_ptr = player.as_ptr();
+    if let Some(r) = host_ops::op(op, player_ptr, a, b, c, out) {
         return r;
     }
-    if let Some(r) = world_ops::op(op, player, a, b, c, out) {
+    if let Some(r) = world_ops::op(op, player, a, b, c) {
         return r;
     }
-    if let Some(r) = case_ops::op(op, player, a, b, c, out) {
+    if let Some(r) = case_ops::op(op, player_ptr, a, b, c, out) {
         return r;
     }
     let t = crate::world::WorldRead::begin();
@@ -160,68 +162,69 @@ unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64,
             let Some(r) = cm else { return 0 };
             i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as i32, b as i32) != 0)
         }
-        _ => (crate::host::game().ee_ai_units_host_cpp)(op, player, a, b, c, out),
+        _ => (crate::host::game().ee_ai_units_host_cpp)(op, player_ptr, a, b, c, out),
     }
 }
 
 pub(super) fn cpp_call(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game, on the simulation thread
     unsafe {
-        tech_ops::op(op, me, a, b).unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
+        tech_ops::op(op, CpHandle::from_ptr(me), a, b)
+            .unwrap_or_else(|| (crate::host::game().ee_ai_units_host_cpp)(op, me, a, b, c, out))
     }
 }
 
-fn host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
+fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
     host_out_abc(op, me, [a, b, c], std::ptr::null_mut())
 }
 
-fn host_out(op: i32, me: *mut c_void, a: i64, out: *mut c_void) -> i64 {
+fn host_out(op: i32, me: CpHandle, a: i64, out: *mut c_void) -> i64 {
     host_out_abc(op, me, [a, 0, 0], out)
 }
 
-fn host_out_ab(request: i32, me: *mut c_void, a: i64, b: i64, out: *mut c_void) -> i64 {
+fn host_out_ab(request: i32, me: CpHandle, a: i64, b: i64, out: *mut c_void) -> i64 {
     host_out_abc(request, me, [a, b, 0], out)
 }
 
-fn host_out_abc(request: i32, me: *mut c_void, args: [i64; 3], out: *mut c_void) -> i64 {
+fn host_out_abc(request: i32, me: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
     // SAFETY: the C++ switch over the live game (the simulation thread, inside a call from it)
     unsafe { ee_ai_units_host(request, me, args[0], args[1], args[2], out) }
 }
 
 fn now() -> i32 {
-    host(EE_AI_UNITS_HOST_NOW, std::ptr::null_mut(), 0, 0, 0) as i32
+    host(EE_AI_UNITS_HOST_NOW, CpHandle::NULL, 0, 0, 0) as i32
 }
 
 fn map_size() -> (i32, i32) {
-    let v = host(EE_AI_UNITS_HOST_MAP_SIZE, std::ptr::null_mut(), 0, 0, 0) as u64;
+    let v = host(EE_AI_UNITS_HOST_MAP_SIZE, CpHandle::NULL, 0, 0, 0) as u64;
     ((v & 0xffff_ffff) as i32, (v >> 32) as i32)
 }
 
 fn continent(x: i32, y: i32, sea: bool) -> u16 {
-    host(EE_AI_UNITS_HOST_CONTINENT, std::ptr::null_mut(), x as i64, y as i64, sea as i64) as u16
+    host(EE_AI_UNITS_HOST_CONTINENT, CpHandle::NULL, x as i64, y as i64, sea as i64) as u16
 }
 
 fn class_by_name(name: &CStr) -> i32 {
-    host(EE_AI_UNITS_HOST_CLASS_BY_NAME, std::ptr::null_mut(), name.as_ptr() as i64, 0, 0) as i32
+    host(EE_AI_UNITS_HOST_CLASS_BY_NAME, CpHandle::NULL, name.as_ptr() as i64, 0, 0) as i32
 }
 
 fn unit_handle(id: i32) -> u64 {
-    host(EE_AI_UNITS_HOST_UNIT, std::ptr::null_mut(), id as i64, 0, 0) as u64
+    host(EE_AI_UNITS_HOST_UNIT, CpHandle::NULL, id as i64, 0, 0) as u64
 }
 
-fn trace(me: *mut c_void, event: &CStr, text: &str) {
+fn trace(me: CpHandle, event: &CStr, text: &str) {
     if !crate::ai::personality::trace_on() {
         return;
     }
     let text = CString::new(text).unwrap_or_default();
     // under the "next" scope (EECPTraceOut's manager)
-    let saved = super::trace_line::scope(c"next".as_ptr());
+    let saved = super::trace_line::scope("next");
     super::trace_line::trace_out(me, event.to_bytes(), text.as_bytes());
     super::trace_line::scope_end(saved);
 }
 
 /// The player's state (`EECPUnitsGet`).
-fn state_of(me: *mut c_void) -> *mut UnitsState {
+fn state_of(me: CpHandle) -> *mut UnitsState {
     std::ptr::with_exposed_provenance_mut(host(EE_AI_UNITS_HOST_STATE, me, 0, 0, 0) as usize)
 }
 
@@ -231,7 +234,7 @@ fn state_of(me: *mut c_void) -> *mut UnitsState {
 struct StateRef(*mut UnitsState);
 
 impl StateRef {
-    fn of(me: *mut c_void) -> Self {
+    fn of(me: CpHandle) -> Self {
         Self(state_of(me))
     }
 
@@ -266,11 +269,11 @@ struct Game<'t> {
     t: &'t WorldRead,
     world: WorldView<'t>,
     me: PlayerView<'t>,
-    me_ptr: *mut c_void,
+    me_ptr: CpHandle,
 }
 
 impl<'t> Game<'t> {
-    fn new(t: &'t WorldRead, me_ptr: *mut c_void) -> Option<Game<'t>> {
+    fn new(t: &'t WorldRead, me_ptr: CpHandle) -> Option<Game<'t>> {
         let world = WorldView::global(t)?;
         let me = crate::ai::player_view(t, me_ptr)?;
         Some(Game { t, world, me, me_ptr })
@@ -511,8 +514,7 @@ fn name_of(s: &mut UnitsState, unit_type: i32) -> &CStr {
         .entry(unit_type)
         .or_insert_with(|| {
             let mut buf = vec![0u8; 1024];
-            let n =
-                host_out(EE_AI_UNITS_HOST_CLASS_NAME, std::ptr::null_mut(), unit_type as i64, buf.as_mut_ptr().cast());
+            let n = host_out(EE_AI_UNITS_HOST_CLASS_NAME, CpHandle::NULL, unit_type as i64, buf.as_mut_ptr().cast());
             buf.truncate(n.clamp(0, 1023) as usize);
             CString::new(buf).unwrap_or_default()
         })
@@ -582,7 +584,7 @@ fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
         return None;
     }
     let owner = g.player_slot(r.player).filter(|_| r.player > 0)?;
-    let h = host(EE_AI_UNITS_HOST_UPGRADE, std::ptr::null_mut(), owner.handle() as i64, r.unit_type as i64, 0) as u64;
+    let h = host(EE_AI_UNITS_HOST_UPGRADE, CpHandle::NULL, owner.handle() as i64, r.unit_type as i64, 0) as u64;
     let st = crate::ai::stats_view(g.t, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
@@ -674,11 +676,11 @@ pub fn ee_ai_units_state_new() -> *mut c_void {
     Box::into_raw(Box::<UnitsState>::default()).cast()
 }
 
-fn with_units_state<R>(me: *mut c_void, f: impl FnOnce(&UnitsState) -> R) -> Option<R> {
+fn with_units_state<R>(me: CpHandle, f: impl FnOnce(&UnitsState) -> R) -> Option<R> {
     with_units_state_mut(me, |s| f(s))
 }
 
-fn with_units_state_mut<R>(me: *mut c_void, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
+fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -> Option<R> {
     let s = crate::ai::next_game::units_state_of(me);
     if s.is_null() {
         return None;
@@ -688,12 +690,11 @@ fn with_units_state_mut<R>(me: *mut c_void, f: impl FnOnce(&mut UnitsState) -> R
 }
 
 /// Frees `me`'s per-unit state if present.
-pub(crate) fn free_state(me: *mut c_void) {
-    // SAFETY: `me` is a live computer player being torn down; `mUnitsState` is nulled before drop.
-    unsafe {
-        let o = crate::cp::objects::objects_of(me as u64);
-        let s = std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut());
-        if !s.is_null() {
+pub(crate) fn free_state(me: CpHandle) {
+    let s = crate::cp::objects::with_objects(me.0, |o| std::mem::replace(&mut o.mUnitsState, std::ptr::null_mut()));
+    if !s.is_null() {
+        // SAFETY: `s` was allocated by `ee_ai_units_state_new` and nulled above before drop.
+        unsafe {
             more::routes_clear(&mut *s.cast::<UnitsState>());
             drop(Box::from_raw(s.cast::<UnitsState>()));
         }
@@ -701,17 +702,17 @@ pub(crate) fn free_state(me: *mut c_void) {
 }
 
 /// `EECPUnitsHoldsID`.
-pub(crate) fn holds_id(me: *mut c_void, id: i32) -> bool {
+pub(crate) fn holds_id(me: CpHandle, id: i32) -> bool {
     with_units_state(me, |s| s.held.contains(&id)).unwrap_or(false)
 }
 
 /// The held unit ids of `me` (empty when `me` has no per-unit state).
-pub(crate) fn held_ids(me: *mut c_void) -> Vec<i32> {
+pub(crate) fn held_ids(me: CpHandle) -> Vec<i32> {
     with_units_state(me, |s| s.held.iter().copied().collect()).unwrap_or_default()
 }
 
 /// `EECPUnitsReflexOn` of a player: "held" (off by default), "naval_flee", "danger", "militia"; others true.
-pub(crate) fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
+pub(crate) fn reflex_on(me: CpHandle, name: &CStr) -> bool {
     with_units_state(me, |s| match name.to_bytes() {
         b"held" => s.reflex_held,
         b"naval_flee" => s.reflex_naval_flee,
@@ -723,22 +724,22 @@ pub(crate) fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
 }
 
 /// Whether a binding was called (`EECPUnitsUsed`).
-pub(crate) fn units_used(me: *mut c_void) -> bool {
+pub(crate) fn units_used(me: CpHandle) -> bool {
     with_units_state(me, |s| s.used).unwrap_or(false)
 }
 
 /// The micro step's timer: -1 not started, 0x7fffffff no micro.
-pub(crate) fn micro_next(me: *mut c_void) -> i32 {
+pub(crate) fn micro_next(me: CpHandle) -> i32 {
     with_units_state(me, |s| s.micro_next).unwrap_or(0x7fff_ffff)
 }
 
 /// Sets the micro step's timer.
-pub(crate) fn set_micro_next(me: *mut c_void, v: i32) {
+pub(crate) fn set_micro_next(me: CpHandle, v: i32) {
     with_units_state_mut(me, |s| s.micro_next = v);
 }
 
 /// Once a game second (`EECPUnitsMicroTick`): the enemy memory, then the danger layers.
-pub(crate) fn second(me: *mut c_void, now: i32) {
+pub(crate) fn second(me: CpHandle, now: i32) {
     with_units_state_mut(me, |s| {
         if now < s.memory_next {
             return;
@@ -754,7 +755,7 @@ pub(crate) fn second(me: *mut c_void, now: i32) {
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
-pub(crate) fn on_damage(me: *mut c_void, attacker_player: i32, amount: i32, unit: u64) {
+pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u64) {
     with_units_state_mut(me, |s| {
         crate::ai::ai_world_read(|t| {
             let Some(g) = Game::new(t, me) else { return };
@@ -799,7 +800,7 @@ pub(crate) fn on_damage(me: *mut c_void, attacker_player: i32, amount: i32, unit
 /// `s` is a live state, `me` its live player, `victim` a live unit.
 pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32, victim: u64) {
     crate::ai::ai_world_read(|t| {
-        let Some(g) = Game::new(t, me) else { return };
+        let Some(g) = Game::new(t, CpHandle::from_ptr(me)) else { return };
         let Some(v) = g.unit(victim) else { return };
         let Some(p) = v.player() else { return };
         if p.handle() == g.me.handle() || p.handle() == g.gaia() || g.is_ally(&p) {
@@ -812,7 +813,7 @@ pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32,
 
 /// `EECPUnitsOnPlaced` (`created`), `EECPUnitsOnCompleted` (`built`, a building only) and `EECPUnitsOnGoalDone`
 /// (`idle`, a held unit only) by `ev_kind` (EV_CREATED, EV_BUILT, EV_IDLE).
-pub(crate) fn on_unit(me: *mut c_void, ev_kind: i32, unit: u64) {
+pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
     let Some(uid) = crate::ai::unit_id_of(unit) else { return };
     with_units_state_mut(me, |s| {
         crate::ai::ai_world_read(|t| {
@@ -853,14 +854,14 @@ pub unsafe fn ee_ai_units_on_player(s: *mut c_void, ev_kind: i32, player: i32, x
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
-pub(crate) fn on_flare(me: *mut c_void, player: i32, pos: (i32, i32)) {
+pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
     with_units_state_mut(me, |s| {
         s.event_add(EV_FLARE, 0, player, pos.0, pos.1, now());
     });
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn on_taken(me: *mut c_void, unit: u64) {
+pub(crate) fn on_taken(me: CpHandle, unit: u64) {
     with_units_state_mut(me, |s| {
         crate::ai::ai_world_read(|t| {
             let Some(g) = Game::new(t, me) else { return };
@@ -890,12 +891,12 @@ pub(crate) fn on_taken(me: *mut c_void, unit: u64) {
 }
 
 /// One swap of `EECPUnitsOnSwapped`.
-pub(crate) fn on_swap(me: *mut c_void, old: i32, new: i32, new_mine: bool, new_type: i32, now: i32) {
+pub(crate) fn on_swap(me: CpHandle, old: i32, new: i32, new_mine: bool, new_type: i32, now: i32) {
     with_units_state_mut(me, |s| s.on_swap(old, new, new_mine, new_type, now));
 }
 
 /// The swaps' end: forwarding entries past their life go.
-pub(crate) fn forward_expire(me: *mut c_void, now: i32) {
+pub(crate) fn forward_expire(me: CpHandle, now: i32) {
     with_units_state_mut(me, |s| s.forward_expire(now));
 }
 
@@ -910,8 +911,8 @@ const COST_RECORD: i64 = 300;
 const COST_FIELD: i64 = 15;
 const COST_TILE: i64 = 50;
 
-fn me_of(l: LuaCtx<'_>) -> *mut c_void {
-    l.upvalue_userdata(1)
+fn me_of(l: LuaCtx<'_>) -> CpHandle {
+    CpHandle::from_ptr(l.upvalue_userdata(1))
 }
 
 /// `EECPUnitsCharge`: the state's used flag, then the charge (it may raise)
@@ -2311,7 +2312,7 @@ fn queued_at(g: &Game<'_>, s: &UnitsState) -> i32 {
 fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
     host(
         EE_AI_UNITS_HOST_TECH_BY_NAME,
-        std::ptr::null_mut(),
+        CpHandle::NULL,
         l.to_cstr(i).map_or(std::ptr::null(), CStr::as_ptr) as i64,
         0,
         0,
@@ -3147,7 +3148,7 @@ static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
 pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
-    state_of(player);
+    state_of(CpHandle::from_ptr(player));
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on();
     if trace {
         crate::ai::binding_trace::ee_ai_binding_trace_set_out(crate::ai::next_game::debug_out);
@@ -3185,7 +3186,7 @@ pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>)
     let mut copy = UnitsState::default();
     let same = copy.load(&bytes) && copy.save() == bytes;
     trace(
-        me,
+        CpHandle::from_ptr(me),
         c"next.savecheck",
         &format!(
             "units={} bytes={} held={} events={} memory={} trades={}",
@@ -3209,7 +3210,7 @@ pub unsafe fn ee_ai_units_load(me: *mut c_void, data: *const u8, len: usize) -> 
         return true;
     }
     let bytes = std::slice::from_raw_parts(data, len);
-    (*state_of(me)).load(bytes)
+    (*state_of(CpHandle::from_ptr(me))).load(bytes)
 }
 
 // the rest of the bindings (lane A round 2)

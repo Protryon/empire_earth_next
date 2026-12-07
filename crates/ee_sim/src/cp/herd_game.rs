@@ -12,16 +12,15 @@ use super::herd::{self, EeHerdFields, EeHerdIo, EeHerdPoint, Herd, HerdHost};
 use crate::units::player_save::EeUnitsPlayerSaveFn;
 
 struct Game {
-    herd: *mut c_void,
+    herd: u64,
 }
 
 impl HerdHost for Game {
     fn this(&self) -> u64 {
-        self.herd as u64
+        self.herd
     }
     fn call(&mut self, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
-        world_op(self.herd as u64, op, a, b, io)
-            .unwrap_or_else(|| super::herd_world::cpp(self.herd as u64, op, a, b, io))
+        world_op(self.herd, op, a, b, io).unwrap_or_else(|| super::herd_world::cpp(self.herd, op, a, b, io))
     }
 }
 
@@ -156,12 +155,10 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
     }
 }
 
-/// Runs `body` over the herd.
-///
 /// Runs `body` over the live herd identified by handle `h`.
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
-    let (herd, f) = parts(h);
-    let mut game = Game { herd };
+    let f = fields_ptr(h);
+    let mut game = Game { herd: h };
     // SAFETY: `h` is a live herd handle owned by `AreaTable`
     let mut herd = Herd::new(&mut game, unsafe { &mut *f });
     body(&mut herd)
@@ -170,9 +167,9 @@ fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
 const AREA_KIND_HERD: i32 = 9;
 
-/// A herd's object and record (`h` its handle, owned by `AreaTable`).
-fn parts(h: u64) -> (*mut c_void, *mut EeHerdFields) {
-    (std::ptr::with_exposed_provenance_mut(h as usize), crate::astar::objects::herd_fields_ptr(h))
+/// A herd's record (`h` its handle, owned by `AreaTable`).
+fn fields_ptr(h: u64) -> *mut EeHerdFields {
+    crate::astar::objects::herd_fields_ptr(h)
 }
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
@@ -201,7 +198,7 @@ pub unsafe fn delete_herd(h: u64) {
         return;
     }
     with_herd(h, |x| x.clear());
-    let (_, f) = parts(h);
+    let f = fields_ptr(h);
     herd::free_lists((*f).mLists);
     (*f).mLists = std::ptr::null_mut();
     crate::astar::objects::delete_herd_storage(h);
@@ -209,7 +206,7 @@ pub unsafe fn delete_herd(h: u64) {
 
 /// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
 pub fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
-    parts(h).1
+    fields_ptr(h)
 }
 
 /// The unit's herd's `AttackBack(unit, true)` (`inAll`) or `HandleUnitHit(unit)` (ActionChanged's; was the update
@@ -263,20 +260,15 @@ pub(crate) fn herd_random_point(herd: u64) -> EeHerdPoint {
     with_herd(herd, |h| h.random_point())
 }
 
-fn save_file(ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> SaveFile<'static> {
-    // SAFETY: live save file host
-    SaveFile::new(ctx, host)
-}
-
 /// `Load` over the saved game's file (`host` its primitives).
 pub(crate) fn load(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    let mut file = save_file(ctx, host);
+    let mut file = SaveFile::new(ctx, host);
     with_herd(herd, |h| h.load(major, minor, &mut file))
 }
 
 /// `Save`.
 pub(crate) fn save(herd: u64, major: u32, minor: u32, ctx: *mut c_void, host: EeUnitsPlayerSaveFn) -> i32 {
-    let mut file = save_file(ctx, host);
+    let mut file = SaveFile::new(ctx, host);
     with_herd(herd, |h| h.save(major, minor, &mut file))
 }
 
