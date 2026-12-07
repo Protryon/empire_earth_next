@@ -130,14 +130,14 @@ pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
 /// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
 pub(crate) fn units_state_of(me: CpHandle) -> *mut c_void {
-    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState)
+    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState.as_ptr())
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
     crate::cp::objects::with_objects(me as u64, |o| {
         if o.mNextState.is_null() {
-            o.mNextState = ee_ai_next_state_new().cast();
+            o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
         }
         o.mNextState.cast()
     })
@@ -568,7 +568,9 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 
 /// Frees `me`'s next state if present (its Lua states with it).
 pub(crate) fn free_next_state(me: CpHandle) {
-    let s = crate::cp::objects::with_objects(me.0, |o| std::mem::replace(&mut o.mNextState, std::ptr::null_mut()));
+    let s = crate::cp::objects::with_objects(me.0, |o| {
+        std::mem::replace(&mut o.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
+    });
     if !s.is_null() {
         // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };

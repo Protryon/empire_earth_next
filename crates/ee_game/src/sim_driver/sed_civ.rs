@@ -209,7 +209,7 @@ fn civ_digest(label: &str, civ: usize) -> String {
     let f = &*crate::civilization::fields(civ);
     format!(
         "  {label} name={} points={} max={} unchanged={} nopoints={} bought={} deferred={}",
-        quoted(&String::from_utf8_lossy(f.mName.bytes())),
+        quoted(&String::from_utf8_lossy(&f.mName.bytes_vec())),
         f.mAvailablePoints,
         f.mMaxPoints,
         f.mUnchanged as i64,

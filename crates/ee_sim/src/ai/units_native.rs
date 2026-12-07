@@ -45,9 +45,9 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
         EE_AI_UNITS_HOST_STATE => {
             let o = crate::cp::objects::objects_of(me as u64);
             if (*o).mUnitsState.is_null() {
-                (*o).mUnitsState = ee_ai_units_state_new();
+                (*o).mUnitsState = crate::cp::objects::CpUnitsStateHandle::from_ptr(ee_ai_units_state_new());
             }
-            (*o).mUnitsState as usize as i64
+            (*o).mUnitsState.raw() as i64
         }
         // the computer player's DetachUnitFromAI (EEComputerPlayer's)
         EE_AI_UNITS_HOST_DETACH => {
@@ -168,7 +168,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             0.0,
         ) as u32 as i64,
         EE_AI_UNITS_HOST_WONDER_COUNT => crate::units::player_lists::ee_units_lists_len(
-            (*objects_of(a as u64)).mLists,
+            (*objects_of(a as u64)).mLists.as_ptr(),
             crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
         ) as u32 as i64,
         // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)

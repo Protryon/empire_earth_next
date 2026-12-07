@@ -476,21 +476,21 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).text.assign(&(*names).mName);
+            (*ga_obj(r)).text.assign(&(*names).mName.as_obj());
             0
         }
         EE_SCREENS_GAH_N_KEEP_HUMAN => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).name.assign_bytes((*names).mHumanName.bytes());
+            (*ga_obj(r)).name.assign_bytes((*names).mHumanName.as_obj().bytes());
             0
         }
         EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            (*ga_obj(r)).game_name.assign(&(*names).mName);
+            (*ga_obj(r)).game_name.assign(&(*names).mName.as_obj());
             0
         }
         EE_SCREENS_GAH_E_APPLY_IMPROVEMENT => {
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl = rec::g_player(pl_idx);
                 let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                     as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-                sys::ee_screens_civ_apply_file((*names).mCivilizationFile.string(), pl as *mut c_void);
+                sys::ee_screens_civ_apply_file((*names).mCivilizationFile.as_obj().string(), pl as *mut c_void);
             }
             0
         }
@@ -911,7 +911,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;
+                let start_epoch = (*tech.cast::<ee_sim::tech::nodes::EeTechTreeFields>()).mStartEpoch as usize;
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
@@ -948,7 +948,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;
+                let start_epoch = (*tech.cast::<ee_sim::tech::nodes::EeTechTreeFields>()).mStartEpoch as usize;
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,

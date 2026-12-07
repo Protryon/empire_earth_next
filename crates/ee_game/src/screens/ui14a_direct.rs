@@ -602,7 +602,7 @@ pub(crate) fn player_refresh_resource_centres(player: u32) {
     // SAFETY: the world's live player and its computer player
     unsafe {
         let cp = (*ee_sim::units::player_objects::objects_of(p)).mComputerPlayer;
-        ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as usize as u64)
+        ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp.raw() as u64)
     }
 }
 /// `gMiniMap`'s record.
@@ -701,8 +701,7 @@ pub(crate) fn ug_server_lost_after_loading() -> bool {
 pub(crate) fn player_group(group: u32) -> usize {
     // SAFETY: the world's live current player
     unsafe {
-        (*ee_sim::units::player_objects::objects_of(es_direct::current_player() as u64)).mGroups[group as usize]
-            as usize
+        (*ee_sim::units::player_objects::objects_of(es_direct::current_player() as u64)).mGroups[group as usize].raw()
     }
 }
 

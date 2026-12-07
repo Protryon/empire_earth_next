@@ -675,7 +675,7 @@ pub unsafe fn ee_gamecpp_capture_can_cast_record(
 /// The player's `skip`-th living unit with a complex unit.
 fn living_unit(pl: P, skip: i64) -> P {
     let mut skip = skip;
-    let mut u = pobj(pl).mFirstUnit as P;
+    let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         // SAFETY: a live unit's record
         let alive = unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } > 0;

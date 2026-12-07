@@ -249,7 +249,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
                 let lists = (*ee_sim::world::player_fields::objects_of(p as u64)).mLists;
-                sys::ee_units_lists_len(lists as *const _, EE_UNITS_LISTS_PENDING) as u32 as isize
+                sys::ee_units_lists_len(lists.as_ptr(), EE_UNITS_LISTS_PENDING) as u32 as isize
             }
             EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32) as isize,
             EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {

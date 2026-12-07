@@ -378,7 +378,7 @@ fn chat_game_line(text: P) {
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
-    let group = pobj(sender(m)).mActiveGroup as P;
+    let group = pobj(sender(m)).mActiveGroup.raw();
     let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as i32) as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
@@ -765,7 +765,7 @@ fn saved_group_select(m: P) {
     let main_group = crate::screens::uit_direct::with_rec!(form, MainFormObjects, MfObjects, |r| r.mMainGroup) as P;
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
-    group_with(pobj(pl).mActiveGroup as P, 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
+    group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
         super::records::g_mouse_rts().mPointer = 0;
         md::game_ui_show_commands(main_group);
@@ -1511,7 +1511,7 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
             unsafe { player_body(pl, EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, i[1] as u8 as u64) };
         }
         EE_NETMSG_PACT_ASSIGN_SAVED => {
-            group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup as usize);
+            group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup.raw());
         }
         EE_NETMSG_PACT_ACKNOWLEDGE => {
             // SAFETY: the live player and unit (EEPlayer::PlayAcknowledgement)
@@ -1608,13 +1608,13 @@ pub unsafe fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void) -> i64 {
             unsafe { *ids.add(prts(pl).mPlayerID as u8 as usize) = i[1] as u8 };
         }
         EE_NETMSG_SEL_COPY => {
-            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup as usize);
+            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
             // SAFETY: the live player (EEPlayer::SetSelectedViewedUnit(mViewedUnit))
             unsafe { player_body(pl, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, viewed_unit(pl)) };
         }
         EE_NETMSG_SEL_RESET => {
             unselect_all(pl);
-            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup as usize);
+            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
         }
         EE_NETMSG_SEL_JIT_OFF => {
             if pfields(pl).mJITManufacturing {

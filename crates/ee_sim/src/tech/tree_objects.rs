@@ -136,7 +136,7 @@ pub unsafe fn player_tree(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    (*crate::world::player_fields::objects_of(player as u64)).mTechnologies as usize
+    (*crate::world::player_fields::objects_of(player as u64)).mTechnologies.raw()
 }
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).

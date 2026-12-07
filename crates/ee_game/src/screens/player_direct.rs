@@ -17,7 +17,7 @@ pub(crate) fn civf_civ_set_name(ctx: usize) {
     // SAFETY: the context player's live civilization; the context's live name
     unsafe {
         let name = crate::screens::civ_file_calls::context(ctx).name.rec;
-        ee_base::ustring::ee_uwstring_assign((*civ).mName.rec, name);
+        ee_base::ustring::ee_uwstring_assign((*civ).mName.as_ptr(), name);
         (*civ).mUnchanged = false;
     }
 }

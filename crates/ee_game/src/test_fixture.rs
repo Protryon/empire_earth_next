@@ -316,7 +316,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
                 if cur != 0 {
                     // SAFETY: cur is the live current EEPlayer*
-                    (*ee_sim::world::player_fields::objects_of(cur as u64)).mActiveGroup as usize as i64
+                    (*ee_sim::world::player_fields::objects_of(cur as u64)).mActiveGroup.raw() as i64
                 } else {
                     0
                 }
@@ -2697,7 +2697,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 if p == 0 {
                     Vec::new()
                 } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes().to_vec()
+                    (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes_vec()
                 }
             }
             // SAFETY: p is a live EEPlayer*
@@ -2705,7 +2705,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 if p == 0 {
                     Vec::new()
                 } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes().to_vec()
+                    (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes_vec()
                 }
             }
             O::SmMediaSection => {

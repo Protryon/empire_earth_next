@@ -145,7 +145,7 @@ fn player_record_fact(which: i64, pl: P, index: i64) -> Option<i64> {
         EE_NETMSG_PLAYER_SLOT => prts(pl).mSlot as i64,
         EE_NETMSG_PLAYER_CHAT_TYPE => psaved(pl).mChatType as i64,
         EE_NETMSG_PLAYER_ENEMY => psaved(pl).mEnemies[i] as i64,
-        EE_NETMSG_PLAYER_FIRST_UNIT => pobj(pl).mFirstUnit as i64,
+        EE_NETMSG_PLAYER_FIRST_UNIT => pobj(pl).mFirstUnit.raw() as i64,
         EE_NETMSG_PLAYER_SENDS_CHAT => psaved(pl).mSendChatMessage[i] as i64,
         EE_NETMSG_PLAYER_ID => prts(pl).mPlayerID as i64,
         EE_NETMSG_PLAYER_RESOURCE => psaved(pl).mResourceCaps[i] as i64,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_PLAYER => crate::gamecpp::records::g_player(i[0] as usize) as i64,
         EE_NETMSG_OP_CURRENT => crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]),
         // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)
-        EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
+        EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup.raw() as i64,
         EE_NETMSG_OP_SAVED_GROUP => super::msg_direct::saved_group(a as P, i[0]) as i64,
         EE_NETMSG_OP_GROUP_COUNT => group_len(a as P) as i64,
         EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as i32) as i64,

@@ -257,7 +257,7 @@ fn open(l: &mut Log) {
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = pobj(pl).mComputerPlayer as P;
+        let ai = pobj(pl).mComputerPlayer.raw();
         let kind = if crate::gamecpp::records::player_is_human(pl) {
             "human"
         } else if ai != 0 {

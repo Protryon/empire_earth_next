@@ -180,7 +180,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
             EE_UNITS_UH_TOWN_PATROL_GROUP => (*crate::astar::objects::town_fields_ptr(b)).mPatrolGroup as usize as i64,
             EE_UNITS_UH_ADD_PATROL_GROUP => {
-                let lists = (*crate::world::player_fields::objects_of(a)).mLists;
+                let lists = (*crate::world::player_fields::objects_of(a)).mLists.as_ptr();
                 crate::units::player_lists::ee_units_lists_add(
                     lists,
                     crate::units::player_lists::EE_UNITS_LISTS_PATROLS,

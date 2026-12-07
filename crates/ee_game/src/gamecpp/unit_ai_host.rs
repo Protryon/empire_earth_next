@@ -138,7 +138,7 @@ unsafe fn wonder_started_chat(unit: usize, target: usize) {
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
     let pl = rec::unit_player(unit);
-    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.string();
+    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().string();
     let fmt_ptr = fmt.string();
     let name_ptr = name.string();
     let mut out = vec![0u8; 512];

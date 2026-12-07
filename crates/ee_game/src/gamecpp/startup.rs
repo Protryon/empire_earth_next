@@ -320,7 +320,7 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
         if other == 0 {
             continue;
         }
-        let computer = pobj(other).mComputerPlayer as P;
+        let computer = pobj(other).mComputerPlayer.raw();
         // SAFETY: as pid
         let observer = unsafe { (*crate::gamecpp::records::pl_rts(other)).mObserverMode };
         if computer != 0 && !observer {

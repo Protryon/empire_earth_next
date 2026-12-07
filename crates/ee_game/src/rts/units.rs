@@ -143,7 +143,7 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
     fn unit_list(&mut self, player: usize, list: u32) -> *mut Vec<u64> {
         let o = ee_sim::world::player_fields::objects_of(player as u64);
         // SAFETY: the live player's lists (made by its constructors)
-        unsafe { core::ptr::addr_of_mut!((*(*o).mLists).lists[list as usize]) }
+        unsafe { core::ptr::addr_of_mut!((*(*o).mLists.as_ptr()).lists[list as usize]) }
     }
 }
 
@@ -793,7 +793,7 @@ pub(crate) mod ffi {
             let names = ee_sim::units::player_objects::names_of(player as u64);
             // SAFETY: the live player's name record and the live checksum's
             unsafe {
-                let w = &(*names).mName;
+                let w = (*names).mName.as_obj();
                 let text = (!w.string().is_null()).then(|| w.bytes());
                 let sum = w.checksum();
                 (*checksum_record(checksum)).add_wide(text, sum);
@@ -823,7 +823,7 @@ pub(crate) mod ffi {
         pub fn release_pending(player: usize) {
             let o = ee_sim::world::player_fields::objects_of(player as u64);
             // SAFETY: the live player's group lists
-            let groups = unsafe { &mut *(*o).mGroupLists };
+            let groups = unsafe { &mut *(*o).mGroupLists.as_ptr() };
             super::ee_rts_eeplayer_release_pending_units(pv(player), groups);
         }
 

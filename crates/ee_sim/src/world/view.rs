@@ -1120,7 +1120,7 @@ impl<'t> PlayerView<'t> {
     }
     /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
     pub fn selected_group_handle(&self) -> u64 {
-        self.player().objects.mSelectedGroup as u64
+        self.player().objects.mSelectedGroup.raw() as u64
     }
     /// `mSelectedGroup`
     pub fn selected_group(&self) -> Option<GroupView<'t>> {
@@ -1128,11 +1128,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mViewedUnit as u64
+        self.player().objects.mViewedUnit.raw() as u64
     }
     /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn selected_viewed_unit_handle(&self) -> u64 {
-        self.player().objects.mSelectedViewedUnit as u64
+        self.player().objects.mSelectedViewedUnit.raw() as u64
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
@@ -1140,15 +1140,15 @@ impl<'t> PlayerView<'t> {
     }
     /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
     pub fn computer_player_handle(&self) -> u64 {
-        self.player().objects.mComputerPlayer as u64
+        self.player().objects.mComputerPlayer.raw() as u64
     }
     /// `mActiveGroup`'s handle (an `EESelectedGroup*`)
     pub fn active_group_handle(&self) -> u64 {
-        self.player().objects.mActiveGroup as u64
+        self.player().objects.mActiveGroup.raw() as u64
     }
     /// `mGroups[i]`'s handle (a hot-key `EEGroup*`; 0 past the 20)
     pub fn hot_key_group_handle(&self, i: usize) -> u64 {
-        self.player().objects.mGroups.get(i).map_or(0, |&g| g as u64)
+        self.player().objects.mGroups.get(i).map_or(0, |&g| g.raw() as u64)
     }
     /// `mEnemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {
@@ -1157,7 +1157,7 @@ impl<'t> PlayerView<'t> {
     /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
     pub fn first_unit(&self) -> Option<UnitView<'t>> {
         // a live player's list head is a live unit or 0
-        UnitView::from_live_handle(self.player().objects.mFirstUnit as usize)
+        UnitView::from_live_handle(self.player().objects.mFirstUnit.raw())
     }
     /// Its units in list order (`mFirstUnit`, then each unit's `mNext`).
     pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
@@ -1178,7 +1178,7 @@ impl<'t> PlayerView<'t> {
         if lists.is_null() {
             return &[];
         }
-        Record::<'t, crate::units::player_lists::EeUnitsPlayerLists>::at(lists as usize, 0)
+        Record::<'t, crate::units::player_lists::EeUnitsPlayerLists>::at(lists.raw(), 0)
             .get()
             .lists
             .get(list as usize)

@@ -65,7 +65,7 @@ fn upgrades(items: *const u32, count: usize) -> Vec<u32> {
 
 /// The name handle's record (an `ee_uwstring_*` call's argument).
 fn name(cv: P) -> *mut ee_base::ustring::EeUWideString {
-    fields(cv).mName.ws()
+    fields(cv).mName.as_ptr()
 }
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
@@ -83,10 +83,11 @@ fn apply(upgrade: u32, player: i32) -> bool {
 pub fn ee_gamecpp_civ_init(civilization: *mut c_void) {
     let cv = civilization as P;
     let f = fields(cv);
-    if f.mName.rec.is_null() {
-        f.mName = ee_base::ustring::EeUWideStringObj::new();
+    if f.mName.is_null() {
+        f.mName =
+            ee_sim::units::player_objects::UWideStringHandle::from_ptr(ee_base::ustring::EeUWideStringObj::new().rec);
     }
-    f.mName.assign_str("");
+    f.mName.as_obj().assign_str("");
     *available(cv) = 0;
     *maximum(cv) = 0;
     *no_points_added(cv) = true;

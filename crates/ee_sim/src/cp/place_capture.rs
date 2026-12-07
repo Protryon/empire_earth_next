@@ -126,7 +126,7 @@ impl EeCpPlaceScope {
     fn player_state(&mut self) {
         let Some((h, lists, placement)) = with_player(self.player, |p| {
             let cp = p.computer()?;
-            Some((fields_hash(&cp.fields), lists_digest(cp.fields.lists()), cp.objects.mPlacement as u64))
+            Some((fields_hash(&cp.fields), lists_digest(cp.fields.lists()), cp.objects.mPlacement.raw() as u64))
         })
         .flatten() else {
             return;

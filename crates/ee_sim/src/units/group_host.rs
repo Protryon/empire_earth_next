@@ -155,7 +155,7 @@ impl GameGroups {
                     let civ = crate::units::player_objects::civilization_of(a);
                     (crate::host::game().ee_gamecpp_civ_add_upgrades)(
                         civ.cast(),
-                        (*civ).mPurchasedUpgrades.mItems.cast(),
+                        (*civ).mPurchasedUpgrades.as_slice().as_ptr().cast(),
                         (*civ).mPurchasedUpgrades.mCount,
                         crate::units::host_fwd::player_id_of(a) as i32,
                         false,
@@ -229,7 +229,7 @@ fn unit_of(v: &UnitView) -> GroupUnit {
 /// Runs `f` on a live player's group lists (`mGroupLists`).
 fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
     // SAFETY: live player on the simulation thread; borrow ends before any host call
-    f(unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists })
+    f(unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists.as_ptr() })
 }
 
 /// Runs `f` on a live `PlayerView` for `player`.
@@ -529,7 +529,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
         with_player_mut(player, |p| {
-            p.objects.mViewedUnit = std::ptr::with_exposed_provenance_mut(unit as usize);
+            p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
         });
     }
     fn sees_all(&mut self, player: u64) -> bool {

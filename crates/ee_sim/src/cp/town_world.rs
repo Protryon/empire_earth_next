@@ -153,7 +153,7 @@ pub(crate) mod game {
                 // mPlayer->AddPatrolGroup(mPatrolGroup)
                 // SAFETY: the town's live owner and its lists
                 unsafe {
-                    let lists = (*crate::world::player_fields::objects_of(player)).mLists;
+                    let lists = (*crate::world::player_fields::objects_of(player)).mLists.as_ptr();
                     ee_units_lists_add(lists, EE_UNITS_LISTS_PATROLS, g as usize as u64);
                 }
                 0

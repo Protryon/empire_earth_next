@@ -154,13 +154,13 @@ impl<'t> Ctx<'t> {
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
     let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
     let atc = u.player()?.player().objects.mAirTraffic;
-    Some(usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p as u64))
+    Some(usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p.raw() as u64))
 }
 
 /// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`) of a live player (its objects record).
 pub(crate) fn player_atc(player: u64, kind: i64) -> u64 {
     let atc = crate::units::uu_host::player_read(player, |p| p.player().objects.mAirTraffic);
-    usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p as u64)
+    usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p.raw() as u64)
 }
 
 /// The statement `op` of a body's host `kind` when it is a plain one (`class` the class, `unit` its unit, `a` an

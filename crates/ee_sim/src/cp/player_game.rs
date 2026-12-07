@@ -242,7 +242,7 @@ impl Cp {
         self.cp_objects().mNextState.cast()
     }
     fn units_state(&self) -> *mut c_void {
-        self.cp_objects().mUnitsState
+        self.cp_objects().mUnitsState.as_ptr()
     }
     fn trace_on(&self) -> bool {
         crate::ai::personality::trace_on()
@@ -271,7 +271,7 @@ impl Cp {
         Scope::open(self.me(), method, false)
     }
     fn placement(&self) -> u64 {
-        self.cp_objects().mPlacement as u64
+        self.cp_objects().mPlacement.raw() as u64
     }
 }
 
@@ -418,7 +418,8 @@ pub fn ee_cp_pl_init(player: u64) {
     cp.fields().mLists = Some(Box::default());
     placement_new(player);
     // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
-    cp.player_mut().objects.mComputerPlayer = ptr_mut(player);
+    cp.player_mut().objects.mComputerPlayer =
+        crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
 }
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the
@@ -1179,7 +1180,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    let p = cp.player().names.mCivilizationFile.string().cast::<c_char>();
+    let p = cp.player().names.mCivilizationFile.as_obj().string().cast::<c_char>();
     if p.is_null() {
         return Vec::new();
     }
@@ -1434,7 +1435,7 @@ fn placement_new(player: u64) {
         .computer_mut()
         .expect("ee_sim::cp: player is not a computer player")
         .objects
-        .mPlacement = Box::into_raw(object).cast();
+        .mPlacement = crate::cp::objects::CpPlacementHandle::from_ptr(Box::into_raw(object).cast());
 }
 
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when

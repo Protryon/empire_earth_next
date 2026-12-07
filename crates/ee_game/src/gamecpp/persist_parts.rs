@@ -226,7 +226,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     } else {
         super::player_hosts::player_load(pl, major as u32, minor as u32, file.0) as i64
     };
-    let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
+    let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
@@ -333,7 +333,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 super::player_hosts::player_save(pl, major as u32, minor as u32, file.0) as i64
             };
         }
-        let cp = pobj(pl).mComputerPlayer as P;
+        let cp = pobj(pl).mComputerPlayer.raw();
         if r == PF_OK && kind == 1 {
             // port: the computer player's engine (Load: from 0.251)
             r = file.write_u8(cpo(cp).mEngine);
@@ -356,7 +356,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         if r == PF_OK && kind == 1 {
             // port: the per-unit Lua interface's state (Load: from 0.280)
             let mut bytes = Vec::new();
-            let units = cpo(cp).mUnitsState;
+            let units = cpo(cp).mUnitsState.as_ptr();
             // SAFETY: the live computer player and its per-unit state (or null)
             unsafe { ee_sim::ai::units_bind::units_save(cp as *mut c_void, units, &mut bytes) };
             r = write_block(file, &bytes);
@@ -368,7 +368,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: P) -> i32 {
-    let computer = pobj(pl).mComputerPlayer as P != 0;
+    let computer = !pobj(pl).mComputerPlayer.is_null();
     let human = !pobj(pl).mHumanPlayer.is_null();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {

@@ -238,7 +238,7 @@ fn pick_group_nonempty(_: *mut c_void) -> bool {
     let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     // SAFETY: the current player's objects
     let group = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup };
-    crate::gamecpp::sim_calls::group_len(group as usize) != 0
+    crate::gamecpp::sim_calls::group_len(group.raw()) != 0
 }
 
 fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {

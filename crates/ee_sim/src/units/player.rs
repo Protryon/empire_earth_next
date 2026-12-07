@@ -834,7 +834,7 @@ pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::
 /// player was made).
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
     let host = (*PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()))?;
-    let stats = with_player(player, |pl| pl.statistics.mStats).unwrap_or(std::ptr::null_mut());
+    let stats = with_player(player, |pl| pl.statistics.mStats.as_ptr()).unwrap_or(std::ptr::null_mut());
     Some(EeUnitsPlayerRefs {
         player: player as usize as *mut c_void,
         host,

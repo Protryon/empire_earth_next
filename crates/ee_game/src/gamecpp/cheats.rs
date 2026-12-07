@@ -47,7 +47,7 @@ fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
 
 /// The units of a player's list, each one's next read after the body ran.
 fn each_unit(pl: P, mut body: impl FnMut(P)) {
-    let mut u = pobj(pl).mFirstUnit as P;
+    let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         body(u);
         u = crate::gamecpp::records::unit_next(u);
@@ -106,11 +106,11 @@ fn kill(pl: P, all: bool) {
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     each_unit(pl, |u| {
         let cx = crate::gamecpp::records::complex_of(u);
-        if !all && pobj(current).mViewedUnit as P == u {
+        if !all && pobj(current).mViewedUnit.raw() == u {
             return;
         }
         if cx != 0 {
-            if all || !super::message::group_contains(pobj(current).mActiveGroup as P, cx) {
+            if all || !super::message::group_contains(pobj(current).mActiveGroup.raw(), cx) {
                 crate::gamecpp::gameops_direct::un_kill(cx, &[0, 0, 0], &[]);
             }
         } else {

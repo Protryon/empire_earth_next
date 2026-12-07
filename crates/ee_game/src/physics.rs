@@ -394,7 +394,7 @@ mod answers {
             O::PlayerSavedGroupLast => {
                 // SAFETY: a live player's statistics
                 unsafe {
-                    let stats = (*ee_sim::units::player_objects::statistics_of(p as u64)).mStats;
+                    let stats = (*ee_sim::units::player_objects::statistics_of(p as u64)).mStats.as_ptr();
                     ee_sim::units::player_stats::ee_units_stats_value(stats, a[0] as u32, 1) as i64
                 }
             }
@@ -609,7 +609,7 @@ type P = usize;
 /// `mActiveGroup` of a live player (its `EeUnitsPlayerObjects` record)
 fn active_group(p: P) -> P {
     // SAFETY: a live player's record
-    unsafe { (*ee_sim::world::player_fields::objects_of(p as u64)).mActiveGroup as P }
+    unsafe { (*ee_sim::world::player_fields::objects_of(p as u64)).mActiveGroup.raw() }
 }
 
 fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1155,7 +1155,7 @@ fn flush_world(p: P) {
         if player != 0 {
             // `AddPendingUnits(false, true)`
             // SAFETY: the live player's group lists
-            let groups = unsafe { &mut *objects(player).mGroupLists };
+            let groups = unsafe { &mut *objects(player).mGroupLists.as_ptr() };
             sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, groups, false, true);
         }
     }
@@ -1244,7 +1244,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
         put(file, "\n");
         // SAFETY: the live player's group lists
         let running = unsafe {
-            ee_sim::units::group_obj::ee_units_player_groups_len(objects(player).mGroupLists, RUNNING_GROUPS)
+            ee_sim::units::group_obj::ee_units_player_groups_len(objects(player).mGroupLists.as_ptr(), RUNNING_GROUPS)
         } as u32;
         put(
             file,
@@ -1254,7 +1254,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
             // SAFETY: as above
             let group = unsafe {
                 ee_sim::units::group_obj::ee_units_player_groups_at(
-                    objects(player).mGroupLists,
+                    objects(player).mGroupLists.as_ptr(),
                     RUNNING_GROUPS,
                     j as u32,
                 )
@@ -1272,7 +1272,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
         }
         for k in 0..4 {
             // SAFETY: the player's live air traffic control, the open dump file
-            ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k], file as *mut c_void);
+            ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k].as_ptr(), file as *mut c_void);
         }
     }
     // SAFETY: the live path manager's Rust object, the open dump file
@@ -1390,7 +1390,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
         }
         for k in 0..4 {
             // SAFETY: the player's live air traffic control
-            let atc = { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k]) };
+            let atc = { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k].as_ptr()) };
             add(&mut sum, atc as i64);
         }
     }

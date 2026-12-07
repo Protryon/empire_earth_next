@@ -691,7 +691,9 @@ fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -
 
 /// Frees `me`'s per-unit state if present.
 pub(crate) fn free_state(me: CpHandle) {
-    let s = crate::cp::objects::with_objects(me.0, |o| std::mem::replace(&mut o.mUnitsState, std::ptr::null_mut()));
+    let s = crate::cp::objects::with_objects(me.0, |o| {
+        std::mem::replace(&mut o.mUnitsState, crate::cp::objects::CpUnitsStateHandle::NONE)
+    });
     if !s.is_null() {
         // SAFETY: `s` was allocated by `ee_ai_units_state_new` and nulled above before drop.
         unsafe {
@@ -1069,8 +1071,8 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         {
             // SAFETY: a live player's name record; empty when the record was never made
             let names = crate::units::player_objects::names_of(other.handle());
-            let name = unsafe { (*names).mName.as_cstr() };
-            set_str(l, c"name", name);
+            let name_obj = unsafe { (*names).mName.as_obj() };
+            set_str(l, c"name", name_obj.as_cstr());
         }
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
         let color = other.color();

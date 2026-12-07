@@ -361,7 +361,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 b(a == me || PlayerView::of(&t, me).is_some_and(|m| m.enemy(id as usize) == 0))
             }
             EE_CP_PLAYER_ADD_STRANDED => {
-                let lists = (*crate::units::player_objects::objects_of(me)).mLists;
+                let lists = (*crate::units::player_objects::objects_of(me)).mLists.as_ptr();
                 crate::units::player_lists::ee_units_lists_add(
                     lists,
                     crate::units::player_lists::EE_UNITS_LISTS_STRANDED,

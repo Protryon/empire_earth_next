@@ -252,10 +252,17 @@ macro_rules! define_opaque_handle {
                 pub fn as_ptr(self) -> *mut $target {
                     std::ptr::with_exposed_provenance_mut(self.0)
                 }
+
+                /// Casts the underlying raw pointer to `*mut U`.
+                #[inline]
+                pub fn cast<U>(self) -> *mut U {
+                    self.as_ptr().cast()
+                }
             }
         )*
     };
 }
+pub(crate) use define_opaque_handle;
 
 define_opaque_handle! {
     /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).

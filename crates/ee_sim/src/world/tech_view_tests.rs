@@ -27,7 +27,7 @@ struct FakeTree {
 /// A fake player whose `mTechnologies` is `tree` and whose computer-player fields are `cp`.
 fn fake_player(tree: usize, cp: EeCpFields) -> Box<crate::world::player::Player> {
     let mut player = Box::new(crate::world::player::Player::new_computer());
-    player.objects.mTechnologies = tree as *mut _;
+    player.objects.mTechnologies = crate::units::player_objects::TechTreeHandle::from_raw(tree);
     player.computer_mut().unwrap().fields = cp;
     player
 }

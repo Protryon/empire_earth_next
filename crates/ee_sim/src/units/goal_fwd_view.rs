@@ -140,7 +140,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 }
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP => {
-                (*crate::units::player_objects::objects_of(a)).mActiveGroup as usize as i64
+                (*crate::units::player_objects::objects_of(a)).mActiveGroup.raw() as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_WORK_TIME_FACTOR => {
                 io.f[0] = crate::units::host_fwd::game_variant_fields().mWorkTimeFactor;

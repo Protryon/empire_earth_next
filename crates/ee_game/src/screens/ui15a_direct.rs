@@ -2635,7 +2635,7 @@ pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
     let pl = es_direct::current_player();
     // SAFETY: live current player's selected group and picked unit
     unsafe {
-        let sg = (*ee_sim::units::player_objects::objects_of(pl as u64)).mSelectedGroup as usize;
+        let sg = (*ee_sim::units::player_objects::objects_of(pl as u64)).mSelectedGroup.raw();
         let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
         let picked_cx = r::complex_ptr(fc(call).o.mPicked as usize);
@@ -2686,7 +2686,7 @@ pub(crate) fn group_conversions() -> i32 {
     let pl = es_direct::current_player() as u64;
     // SAFETY: live current player's statistics
     unsafe {
-        let stats = (*ee_sim::units::player_objects::statistics_of(pl)).mStats;
+        let stats = (*ee_sim::units::player_objects::statistics_of(pl)).mStats.as_ptr();
         ee_sim::units::player_stats::ee_units_stats_value(stats, 5, 1) as i32
     }
 }
@@ -2976,7 +2976,7 @@ pub(crate) fn sb_text_civ(call: usize) {
     // SAFETY: live `EEPlayer::mCivilization.mName`
     unsafe {
         let civ = (pl + civ_off) as *const EeGameCivFields;
-        ee_uwstring_assign(b.head.text.rec, (*civ).mName.rec);
+        ee_uwstring_assign(b.head.text.rec, (*civ).mName.as_ptr());
     }
 }
 

@@ -499,7 +499,8 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
     if !loading {
         super::message::group_do(
             crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
-                .mActiveGroup as usize,
+                .mActiveGroup
+                .raw(),
             7,
             0,
         );

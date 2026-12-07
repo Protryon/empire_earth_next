@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 
-use crate::world::unit_class_fields::EeCxxSoundObject;
+use crate::world::unit_class_fields::SoundObjectHandle;
 use crate::world::unit_fields::EeCxxSoundInstance;
 
 use crate::units::player_events_split::{
@@ -482,26 +482,33 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &EeUnitsPlayer
 }
 
 // ---- the C ABI
-/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
-/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+crate::units::player_objects::define_player_handle! {
+    /// `Send`-safe opaque handle to [`EeUnitsPlayerEvents`].
+    PlayerEventsHandle => EeUnitsPlayerEvents;
+    /// `Send`-safe opaque handle to [`EeCxxSoundInstance`].
+    EventSoundInstHandle => EeCxxSoundInstance;
+}
+
+/// `EEPPlayerEventList`'s members: the events, the alert playing and the one just played (referenced), and the five
+/// alert sounds (loaded with the list).
 #[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerEventList {
-    pub mList: *mut EeUnitsPlayerEvents,
-    pub mSound: *mut EeCxxSoundInstance,
-    pub mPlayed: *mut EeCxxSoundInstance,
-    pub mSounds: [*mut EeCxxSoundObject; EE_UNITS_EVENTS_SOUNDS as usize],
+    pub mList: PlayerEventsHandle,
+    pub mSound: EventSoundInstHandle,
+    pub mPlayed: EventSoundInstHandle,
+    pub mSounds: [SoundObjectHandle; EE_UNITS_EVENTS_SOUNDS as usize],
 }
 
 impl Default for EeUnitsPlayerEventList {
-    /// nulls (the test fakes' state; the C++ constructor makes the list)
+    /// nulls (the test fakes' state; the constructor makes the list)
     fn default() -> Self {
         EeUnitsPlayerEventList {
-            mList: std::ptr::null_mut(),
-            mSound: std::ptr::null_mut(),
-            mPlayed: std::ptr::null_mut(),
-            mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
+            mList: PlayerEventsHandle::NONE,
+            mSound: EventSoundInstHandle::NONE,
+            mPlayed: EventSoundInstHandle::NONE,
+            mSounds: [SoundObjectHandle::NONE; EE_UNITS_EVENTS_SOUNDS as usize],
         }
     }
 }
@@ -616,10 +623,10 @@ pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnits
     // SAFETY: the caller's contract
     unsafe {
         list.write(EeUnitsPlayerEventList {
-            mList: Box::into_raw(Box::default()),
-            mSound: std::ptr::null_mut(),
-            mPlayed: std::ptr::null_mut(),
-            mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
+            mList: PlayerEventsHandle::from_ptr(Box::into_raw(Box::default())),
+            mSound: EventSoundInstHandle::NONE,
+            mPlayed: EventSoundInstHandle::NONE,
+            mSounds: [SoundObjectHandle::NONE; EE_UNITS_EVENTS_SOUNDS as usize],
         });
         let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
             list_call_inner(list, std::ptr::null_mut(), f, op, e)
@@ -636,9 +643,9 @@ pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnits
 pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     // SAFETY: the caller's contract
     unsafe {
-        let events = std::mem::replace(&mut (*list).mList, std::ptr::null_mut());
+        let events = std::mem::replace(&mut (*list).mList, PlayerEventsHandle::NONE);
         if !events.is_null() {
-            drop(Box::from_raw(events));
+            drop(Box::from_raw(events.as_ptr()));
         }
         let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
             list_call_inner(list, std::ptr::null_mut(), f, op, e)
@@ -674,7 +681,14 @@ pub unsafe fn ee_units_events_add(
 ) {
     // SAFETY: the caller's contract
     unsafe {
-        (*(*list).mList).add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force)
+        (*(*list).mList.as_ptr()).add(
+            &mut FnHost { list, player, f },
+            (tile_x, tile_y),
+            (from_x, from_y),
+            kind,
+            text,
+            force,
+        )
     };
 }
 
@@ -691,7 +705,7 @@ fn events_host() -> Option<EeUnitsEventsFn> {
 pub fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
     let f = events_host()?;
     let (list, events_ptr) = crate::units::player::with_player_mut(p, |pl| {
-        (&mut pl.events as *mut EeUnitsPlayerEventList, pl.events.mList)
+        (&mut pl.events as *mut EeUnitsPlayerEventList, pl.events.mList.as_ptr())
     })?;
     let mut h = FnHost { list, player: player as usize as *mut c_void, f };
     // SAFETY: the live player's event list
@@ -761,7 +775,7 @@ pub unsafe fn ee_units_events_file(
     let prim = move |op, io: &mut EeUnitsPlayerSaveIo| unsafe { f(ctx, op, 0, io) };
     // SAFETY: the caller's contract
     unsafe {
-        let events = (*list).mList;
+        let events = (*list).mList.as_ptr();
         if save_it {
             save(&*events, prim)
         } else {
