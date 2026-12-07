@@ -52,9 +52,10 @@ impl Backdrop {
     }
 }
 
-/// One screen of a frame's stack: `key` names it from frame to frame (its widget state and held pictures).
-pub struct Layer<'a, M, R = Renderer> {
-    pub key: u32,
+/// One screen of a frame's stack: `key` names it from frame to frame (its widget state and held pictures). The key is
+/// the caller's: any value that tells its screens apart (the game's screen ids).
+pub struct Layer<'a, M, R = Renderer, K = u32> {
+    pub key: K,
     pub element: Element<'a, M, R>,
 }
 
@@ -67,9 +68,8 @@ struct Gpu {
 /// The renderer-independent part of the runtime: each layer's widget tree cache, the events queued for the top
 /// layer since the last frame, and what the last frame found of the top layer. [`Overlay`] runs it on iced_wgpu's
 /// renderer; the tests on iced_tiny_skia's.
-#[derive(Default)]
-pub struct Session {
-    caches: Vec<(u32, user_interface::Cache)>,
+pub struct Session<K = u32> {
+    caches: Vec<(K, user_interface::Cache)>,
     /// events since the last frame, each with the cursor to apply it at (`None`: the pointer's)
     events: Vec<(Event, Option<Point>)>,
     last_cursor: Option<Point>,
@@ -77,7 +77,13 @@ pub struct Session {
     text_focused: bool,
 }
 
-impl Session {
+impl<K> Default for Session<K> {
+    fn default() -> Self {
+        Session { caches: Vec::new(), events: Vec::new(), last_cursor: None, probed: Vec::new(), text_focused: false }
+    }
+}
+
+impl<K: Copy + PartialEq> Session<K> {
     /// Queues a platform event for the top layer's next frame, at the pointer.
     pub fn push(&mut self, event: Event) {
         self.events.push((event, None));
@@ -99,7 +105,7 @@ impl Session {
     }
 
     /// Forgets layer `key`'s widget state (a screen that opens again starts fresh).
-    pub fn reset_layer(&mut self, key: u32) {
+    pub fn reset_layer(&mut self, key: K) {
         self.caches.retain(|(k, _)| *k != key);
     }
 
@@ -121,7 +127,7 @@ impl Session {
         renderer: &mut R,
         logical: Size,
         pointer: Point,
-        layers: Vec<Layer<'a, M, R>>,
+        layers: Vec<Layer<'a, M, R, K>>,
         clipboard: &mut dyn iced_core::Clipboard,
         mut present: impl FnMut(&mut R, usize),
     ) -> Vec<M> {
@@ -176,19 +182,19 @@ impl Session {
 }
 
 /// The screens' runtime on the game's GPU. `M` is their message.
-pub struct Overlay<M> {
+pub struct Overlay<M, K = u32> {
     gpu: Option<Gpu>,
-    session: Session,
+    session: Session<K>,
     /// pictures to upload before the next frame draws ([`Overlay::preload`]), by layer
-    preload: Vec<(u32, iced_core::image::Handle)>,
+    preload: Vec<(K, iced_core::image::Handle)>,
     /// the uploaded pictures, held while their layer is up
-    held: Vec<(u32, iced_core::image::Allocation)>,
+    held: Vec<(K, iced_core::image::Allocation)>,
     default_font: iced_core::Font,
     default_text_size: f32,
     _message: std::marker::PhantomData<fn() -> M>,
 }
 
-impl<M> Overlay<M> {
+impl<M, K: Copy + PartialEq> Overlay<M, K> {
     pub fn new(default_font: iced_core::Font, default_text_size: f32) -> Self {
         Overlay {
             gpu: None,
@@ -222,7 +228,7 @@ impl<M> Overlay<M> {
     }
 
     /// Forgets layer `key`'s widget state and pictures (a screen that opens again starts fresh).
-    pub fn reset_layer(&mut self, key: u32) {
+    pub fn reset_layer(&mut self, key: K) {
         self.session.reset_layer(key);
         self.preload.retain(|(k, _)| *k != key);
         self.held.retain(|(k, _)| *k != key);
@@ -237,12 +243,12 @@ impl<M> Overlay<M> {
 
     /// Pictures the next frame uploads before it draws, held while layer `key` is up: a screen's big pictures, so
     /// that its first frame is whole.
-    pub fn preload(&mut self, key: u32, handles: impl IntoIterator<Item = iced_core::image::Handle>) {
+    pub fn preload(&mut self, key: K, handles: impl IntoIterator<Item = iced_core::image::Handle>) {
         self.preload.extend(handles.into_iter().map(|h| (key, h)));
     }
 
     /// Pictures waiting for the next frame's upload, with their layers.
-    pub fn pending_preloads(&self) -> &[(u32, iced_core::image::Handle)] {
+    pub fn pending_preloads(&self) -> &[(K, iced_core::image::Handle)] {
         &self.preload
     }
 
@@ -255,7 +261,7 @@ impl<M> Overlay<M> {
         pointer: Point,
         backdrop: Backdrop,
         clipboard: &mut dyn iced_core::Clipboard,
-        layers: impl FnOnce(Size) -> Vec<Layer<'a, M>>,
+        layers: impl FnOnce(Size) -> Vec<Layer<'a, M, Renderer, K>>,
     ) -> Vec<M> {
         if self.gpu.as_ref().is_none_or(|g| g.device != *target.device || g.format != target.format) {
             let engine = iced_wgpu::Engine::new(

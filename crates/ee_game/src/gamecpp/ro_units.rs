@@ -148,6 +148,7 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
         debug_unit: 0,
         debug_text: &[],
         draw_effects: ru_units_effects,
+        models: super::ro_models::scene_models,
     };
     // SAFETY: the raster table, the view and the scene live through the call
     unsafe { draw_lists(raster(), &frame, scene, labels) };

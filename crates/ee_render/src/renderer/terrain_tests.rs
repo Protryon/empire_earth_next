@@ -408,7 +408,7 @@ fn a_highlight_covers_the_valid_tiles_with_four_visible_corners() {
         .chunks(6)
         .map(|c| match c[0].at {
             CornerAt::Point(x, y) => (x, y),
-            CornerAt::World(_) => unreachable!(),
+            _ => unreachable!(),
         })
         .collect();
     assert_eq!(tiles, [(0, 0), (1, 0), (0, 1), (2, 1)]);

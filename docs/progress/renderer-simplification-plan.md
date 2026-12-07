@@ -265,3 +265,125 @@ original's look. Each is a small change on the new renderer.
   grid runs (lines textured with the area-effect texture), still classic after the new terrain; the polygons are
   still the visible plan's per frame (the next step: each chunk's tile layers resident, drawn per visible chunk);
   water (R3.3).
+- 2026-12-07, lane `r1-renderer`, round 4. **A blank game view on rust since 59b022549** (H1b wave 4: the clears
+  got a `GERectangle`'s members in their own order; the game view's z buffer was never cleared and no 3D draw
+  passed its depth test, both engines): found by the scenes, fixed on r1-renderer (8e2835510, `device_rect` with a
+  test) and on rust (b74a06659). Every reference taken on rust between them shows the stale 2D picture; the R3.2
+  report's references predate it. The tour now checks that the view follows the camera (`view_moves`). The scenes'
+  shots wait for two frames in a row that agree (a frame begun before the camera moved, on a busy machine).
+- Round 4, R3.3: the water. `renderer::water` (the plan's water polygons over the map's points; each water
+  material's texture its animation frame, read at the water's scene; the shore's invisible polygons skipped) drawn
+  by the terrain pass's water draw (`Pass::Water`): the wave's height in the terrain's window texture, the water's
+  lit colour a uniform, depth LESS_EQUAL without writes, blending, fog and texture as the terrain. Drawn at its
+  place in `EEROWater::RenderScene`, before the effects' water pass (queue 6), which stays classic.
+- Round 4, R3.4 (first part): the units' scene's models. `renderer::models` + `model_pass`: meshes by key (name,
+  sub-model path, counts) uploaded once with every frame and LOD; pieces recorded at each `model_draw` between the
+  scene's `models(true)` and `models(false)` (the classic walk: transforms, LOD, visibility; the GE state of the
+  moment as typed fields); frames blended on the GPU; like pieces in a row instanced; Direct3D 7's lighting
+  arithmetic. `Pass::Models` is ported for the units, buildings, trees and map objects; still classic: the
+  selection rings and area rings (their ring mesh is stored again per unit: needs a content key), the placements
+  (a model and screen lines), the bars, labels and the effects' models. Stone session classic vs wgpu: every shot
+  within 0.1% (unit edges; the classic is itself unsteady there) but stone-volcano 1.5% (the particles).
+
+## Hand-off (2026-12-07, end of lane `r1-renderer` round 4)
+
+### Where it stands
+
+Under `render.engine: wgpu` the new renderer draws the sky (R3.1), the terrain (R3.2), the water (R3.3) and the
+units' scene's models (R3.4, first part); everything else is the classic path, in the same frame, into the same
+targets. `render.engine: classic` (the default) draws as before; the oracle cannot see either (seed 2 identical to
+origin/rust). Reference report: the Status above and `build/render_compare/r4-classic-vs-wgpu/report.md` (retail
+media: under `build/` only, never committed).
+
+Open items, in the order they bite:
+- **R3.4's rest**: the selection and area rings (`ro_units.rs` `draw_selection`, `draw_rings`,
+  `draw_object_selection`, `draw_selection_rings`: model draws too, but `draw_rings` stores the ring mesh again per
+  unit with that unit's segment colours, so the mesh key needs the content, e.g. a hash of the vertex colours for
+  small meshes, in `ge_mesh_key`); the placements (`draw_placement`: a model, then screen lines: record the model,
+  flush before the lines); then `models(true)` can open before the rings and the classic units' scene only sets
+  states. The effects' models (projectiles, calamities) belong to R3.6.
+- **Terrain**: each chunk's tile layers resident on the GPU (today the visible plan's polygons are rebuilt and
+  uploaded each frame: cheap enough on the reference scenes, the next performance step); the editor's grid
+  (`mGridMode`) and the map's grid runs (`te_grid`, `te_grid_lines`: lines textured with the area-effect texture)
+  still classic after the new terrain.
+- **Not covered by a scene**: the star boxes (no space map in set `core`), the textures' trilinear path (the test
+  profile is bilinear), the orthographic view. Add a `space` session and a trilinear config run before trusting them.
+- **Models**: texture packs (`Textures-4x`) are not searched by the new path (the classic may use the pack); the
+  texture stage is taken as modulate (colour and alpha) and the address mode as wrap for every model texture; colour
+  keying (GX discards a keyed texel) and specular are not done (neither appeared in the scenes); the mesh table never
+  forgets a mesh (a new game keeps the last game's meshes on the GPU).
+
+### How the module is organised (`crates/ee_render/src/renderer/`)
+
+- `engine.rs` `Engine` (classic | wgpu, from `config.yaml` `render.engine`); `plan.rs` `Pass` (draw order) and
+  `FramePlan` (each pass's `Path`; `Pass::PORTED` is the list the wgpu engine draws new).
+- `mod.rs` `Renderer`: lives with GX's device (`gx::ffi::with_renderer(|r| ...)`, a lock: never call it inside
+  itself). `begin_frame` / `end_frame` (`rts/frame.rs`), `run_pass(pass, targets)` draws a ported pass into the
+  frame's targets; `rts::frame::classic(pass)` is what the classic code asks at a pass's place (true: draw classic;
+  false: the new pass was just drawn, through `gx::ffi::draw_into_frame`, which submits GX's work first).
+- `frame.rs` `FrameDesc`: the frame's description, one typed field per pass (`sky`, `terrain` (+ `water`),
+  `models`), built on the CPU, tested without a device.
+- `ids.rs` `Table<T>` / `Id<T>`: typed generational ids. Textures (`textures.rs`, by name and load, decoded from the
+  game's PNGs, MIP levels made as the classic made them), meshes (`models.rs` `MeshTable`, by `MeshKey`).
+- Passes, each its own WGSL and the few states it needs: `sky.rs` (`SkyPass`), `terrain.rs` + `terrain_pass.rs`
+  (points texture by chunk, window texture for fog/ripple/wave; also the water's draw), `water.rs`, `models.rs` +
+  `model_pass.rs` (storage lists of pieces and states, instanced runs), `quad.rs` (the template), `capture.rs`
+  (read-back), `stats.rs` (`EE_RENDER_STATS`).
+- The bridges from the classic objects: `ee_game` `gamecpp/ro_views.rs` (`te_sky_meshes`, `te_terrain_frame`,
+  `te_place_*`, `wa_water_frame`), `gamecpp/ro_models.rs` (the model recorder), `ee_render` `dx7/draw_ffi.rs`
+  (`GeModels`, `ge_mesh_key`, `ge_mesh_data`, `ge_model_state`), `ge/tmobj.rs` (`MeshPoints`, `terrain_window`).
+  They go with R4.
+
+### Adding a pass: the playbook
+
+1. **Study the classic**: the render object's `RenderScene` (`ee_game` `rts/render_objects.rs`, `gamecpp/ro_*.rs`,
+   `ee_render` `gfx/ro_*.rs`) and its DX7 draw (`dx7/draw_*.rs`). Write down what it draws and the few states that
+   matter (GE's screen state at the draw; GX's fixed-function shader in `gx/shaders.rs` is the arithmetic).
+2. **Describe it**: a typed list in `FrameDesc`, built from the same facts the classic used, at the same moment of
+   the frame (frame start vs scene: clocks and animations step in between). Unit tests on the description.
+3. **The pass**: its pipeline(s) keyed by what changes, its WGSL reproducing the classic's per-vertex results
+   (bytes where the classic rounded to bytes, D3D7's pixel centres), pixel tests on the fallback adapter
+   (`test_gpu::fallback`).
+4. **Switch it**: add it to `Pass::PORTED`; at its place in the classic scene ask `rts::frame::classic(pass)` and skip
+   only that draw: never the whole RenderScene (the effects' queues are drawn inside them).
+5. **Compare**: build the test profile, copy the exe aside (`build/r4-exe/...`: a rebuild during a run would mix
+   builds), `render_compare.py ab --set core --b-config render.engine=wgpu -- --exe <copy>`, read every shot's
+   three-panel PNG; explain every difference above the noise floor; a wgpu tour (`fixture_game.py --exercise tour
+   --config render.engine=wgpu`), and look at its `gameplay.bmp`, not only the RENDER CHECK line.
+
+### The reference scenes
+
+`tools/render_compare.py` (`run`, `compare`, `ab`) over `tools/harness/render_scenes.py` (set `core`: 12
+sessions, 27 shots). Each shot: the simulation halted at its PT (fixture `halt`), the graphics clock frozen
+(`freeze`: also restarts the water, ripple, cloud, grid and sway clocks), the camera placed and updated (`camera`),
+the pointer held, the colour fractal seeded (`EE_SIM_CAPTURE`), the terrain textures ordered by rank; frames are
+taken until two in a row agree (`SETTLE_FRAMES`). Read a report against the noise floor (two classic runs): the
+volcano's particles (up to 1.5%), the later ages' ambients (<0.1%), the minimap's corner (<0.1%), units' edges
+where the classic itself is unsteady (<0.1%). A shot at 80%+ is not a rendering difference: look at it (a dialog, a
+stale picture, another zoom).
+
+### Pitfalls met
+
+- Depth ties: the GPU's world-space depth and the classic's CPU camera-space depth round differently: a few pixels
+  where a unit's feet or a building's base meet the ground (<0.003%).
+- Addresses as order (the terrain textures' map): pin it (TEST ONLY) or the classic differs from itself.
+- Clocks that accumulate real time (clouds, water, grid, sway) and the water animation's shared last-step time.
+- 59b022549's blank view (the clears' rectangle order): references taken on rust between it and b74a06659 are
+  invalid; the old tour check passed it. `view_moves` now catches it.
+- A frame begun before the camera command (busy machine): the settle loop.
+- Lock order: `with_renderer` is a lock; read the GE objects (walks, names) outside it, then take it once.
+- Windows Python writes CRLF: strip CRs before staging.
+
+### The rest of R3, with notes
+
+- **R3.5 ground shadows** (`ro_views.rs` `ee_gamecpp_gs_render_scene`, `gfx/shadows.rs`): textured quads on the
+  ground per static shadow and per unit (the shadow model or texture at the unit's ground z); depth tested, not
+  written, blended; the effects' ground queue (2) is drawn inside the scene: keep it classic in place.
+- **R3.6 effects**: ~40 kinds in `gfx/effect_*.rs`; their state code stays, their `Raster` calls become instance
+  lists (sprites, ground quads/strips, 3D lines, models). Do them by draw primitive, not by kind: a sprite list, a
+  ground-quad list, the model recorder (already there) for the effects' models. The volcano scene is the noise
+  floor's largest: pin its particles first (their random draws per frame).
+- **R3.7 in-world 2D**: bars (`draw_bars`: rhombi with border colours, depth range 0..0), labels (GPU text),
+  placement lines, the selection box. Today they are drawn after the models' flush: keep that order.
+- **R3.8 the minimap** as a texture for the iced HUD (`gamecpp/minimap.rs`); its corner is in the noise floor now.
+- **R3.9 the pointer** as a sprite drawn last (`gfx/mouse_frame.rs` save-under goes).
