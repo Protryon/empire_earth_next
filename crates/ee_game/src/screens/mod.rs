@@ -177,7 +177,7 @@ mod debug_sound_ffi;
 pub mod dialog;
 pub mod diplomacy;
 #[cfg(not(test))]
-mod diplomacy_ffi;
+pub(crate) mod diplomacy_ffi;
 pub mod editor_actions;
 #[cfg(not(test))]
 pub(crate) mod editor_actions_ffi;
@@ -381,7 +381,7 @@ pub mod scenario_editor;
 mod scenario_editor_ffi;
 pub mod scenario_screens;
 #[cfg(not(test))]
-mod scenario_screens_ffi;
+pub(crate) mod scenario_screens_ffi;
 // the C++ objects the shims keep between calls (the files' scratch statics), Rust-owned slots
 pub mod scratch;
 pub mod select_units;
