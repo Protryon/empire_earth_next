@@ -639,12 +639,12 @@ pub fn run<H: UcHost + UcRegions + ?Sized>(
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::combat::regions::EeCombatUnitRegions;
     use crate::units::uc_body::game::Game;
 
-    fn with_table<R>(table: u64, f: impl FnOnce(&mut EeCombatUnitRegions) -> R) -> R {
+    pub(crate) fn with_table<R>(table: u64, f: impl FnOnce(&mut EeCombatUnitRegions) -> R) -> R {
         // SAFETY: the map's live region table
         f(unsafe { &mut *(table as usize as *mut EeCombatUnitRegions) })
     }

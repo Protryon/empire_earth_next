@@ -1919,8 +1919,7 @@ pub unsafe fn ee_units_rust_goal(
     io: *mut EeUnitsGoalIo,
     host: *const EeUnitsGoalHost,
 ) -> i64 {
-    // SAFETY: the caller's contract: `host` and `io` are valid for the call
-    unsafe { run_goal((op, kind), goal, (a, b), &mut *io, &*host) }
+    run_goal((op, kind), goal, (a, b), &mut *io, &*host)
 }
 
 /// No-op compatibility shim: combat goal kinds are now dispatched directly in [`run_goal`].

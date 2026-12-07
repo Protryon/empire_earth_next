@@ -360,8 +360,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         if result {
-            // SAFETY: the player's statistics for the call
-            let last = usize::try_from(n.required_statistic).map_or(0, |s| unsafe { (*self.stats).last(s) });
+            let last = usize::try_from(n.required_statistic).map_or(0, |s| {
+                crate::world::view::Record::<crate::units::player_stats::EeUnitsPlayerStats>::at_offset(
+                    self.stats as usize,
+                    0,
+                )
+                .get()
+                .last(s)
+            });
             if last < n.required_value as u32 {
                 result = false;
             }

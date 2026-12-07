@@ -330,8 +330,8 @@ pub fn base_host_op(
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
     let [a, b] = targets;
-    // SAFETY: `context` points to a valid `EeUnitsGoalHost` for the call
-    let inner = unsafe { &*(context.as_ptr::<EeUnitsGoalHost>()) };
+    let inner =
+        crate::world::view::Record::<EeUnitsGoalHost>::at_offset(context.as_ptr::<EeUnitsGoalHost>() as usize, 0).get();
     match op {
         EE_UNITS_GOAL_HOST_NEW_GOAL => goal_new(a as u8, b != 0) as i64,
         EE_UNITS_GOAL_HOST_GOAL_ARG => i64::from(goal_b1c(a)),
@@ -412,8 +412,8 @@ pub fn base_host_op(
         }
         // the typed file calls on the context's C++ file (`GetIsOpen`, `Write`, `Read` of `i[0]`'s kind)
         EE_UNITS_GOAL_HOST_FILE_OPEN | EE_UNITS_GOAL_HOST_WRITE | EE_UNITS_GOAL_HOST_READ => {
-            // SAFETY: a table with file calls is EEUGRust.cpp's `Goal`, whose context is an `EeUnitsGoalContext`
-            let file = unsafe { (*(inner.context as *const EeUnitsGoalContext)).file };
+            let file =
+                crate::world::view::Record::<EeUnitsGoalContext>::at_offset(inner.context as usize, 0).get().file;
             file_call(&mut ee_base::fs::cppfile::CppFile(file), op, io)
         }
         // the compound operations in their statements (goal_split.rs), the rest one statement of the wrapped table
@@ -686,15 +686,18 @@ mod tests {
         _io: &mut EeUnitsGoalIo,
     ) -> i64 {
         let [a, _b] = targets;
-        // SAFETY: the test's counter
-        unsafe { *(context.as_ptr::<i64>()) += 1 };
+        crate::world::view::Record::<std::sync::atomic::AtomicI64>::from_ptr(
+            context.as_ptr::<std::sync::atomic::AtomicI64>(),
+        )
+        .get()
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         i64::from(op) * 1000 + a as i64
     }
 
     fn the_base_operations_are_answered_and_the_rest_forwarded() {
         let goal = goal_new(1, true);
-        let mut calls = 0i64;
-        let inner = EeUnitsGoalHost { context: &mut calls as *mut i64 as *mut c_void, op: inner_op };
+        let calls = std::sync::atomic::AtomicI64::new(0);
+        let inner = EeUnitsGoalHost { context: &calls as *const _ as *mut c_void, op: inner_op };
         let ctx = crate::units::rust_goal::GoalHostCtx(&inner as *const EeUnitsGoalHost as usize);
         let mut io = EeUnitsGoalIo::default();
         assert_eq!(base_host_op(ctx, EE_UNITS_GOAL_HOST_GOAL_ARG, [goal, 0], &mut io), 1);
@@ -710,7 +713,7 @@ mod tests {
         assert_eq!(&io.i[..6], &[7, 0, 99, 1, 5, 6]);
         assert_eq!(base_host_op(ctx, 3, [42, 0], &mut io), 3042);
         dealloc(goal);
-        assert_eq!(calls, 1);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     /// A file of a byte buffer: each call logged, reads from the front, writes appended.

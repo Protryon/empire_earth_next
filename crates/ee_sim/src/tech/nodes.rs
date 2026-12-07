@@ -81,9 +81,8 @@ pub struct EeTechClassTable {
 impl EeTechNodeDataFields {
     /// The class table (none before the load).
     pub fn class_table(&self) -> Option<&EeTechClassTable> {
-        // SAFETY: mClassTable is 0 or the table class_table_mut made
         (self.mClassTable != 0)
-            .then(|| unsafe { &*core::ptr::with_exposed_provenance::<EeTechClassTable>(self.mClassTable) })
+            .then(|| crate::world::view::Record::<EeTechClassTable>::at_offset(self.mClassTable, 0).get())
     }
     /// The class table, made when there is none.
     pub fn class_table_mut(&mut self) -> &mut EeTechClassTable {

@@ -17,12 +17,9 @@ use ee_base::math::types::Ge3DPoint;
 /// `vector` points to a live `std::vector` of pointers.
 pub unsafe fn vector_pointers(vector: *const core::ffi::c_void) -> Vec<u64> {
     let w = vector as *const usize;
-    // SAFETY: the caller's contract
-    unsafe {
-        let (begin, end) = (*w, *w.add(1));
-        let n = (end - begin) / std::mem::size_of::<usize>();
-        (0..n).map(|i| *(begin as *const usize).add(i) as u64).collect()
-    }
+    let (begin, end) = (*w, *w.add(1));
+    let n = (end - begin) / std::mem::size_of::<usize>();
+    (0..n).map(|i| *(begin as *const usize).add(i) as u64).collect()
 }
 
 /// An answer block with `i[0..3]` set.
@@ -93,13 +90,10 @@ pub unsafe fn ee_units_goal_new_load(
     container: u64,
     units: *mut core::ffi::c_void,
 ) -> *mut EeUnitsGoalBase {
-    // SAFETY: the caller's contract: `units` is a live `std::vector<EEComplexUnit*>` of live handles
-    unsafe {
-        let mut handles = vector_pointers(units);
-        sort_load_units(&mut handles);
-        crate::units::uu_host::set_units_handle(units as usize as u64, &handles);
-        new_load(kind, arg, container, &handles)
-    }
+    let mut handles = vector_pointers(units);
+    sort_load_units(&mut handles);
+    crate::units::uu_host::set_units_handle(units as usize as u64, &handles);
+    new_load(kind, arg, container, &handles)
 }
 
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.

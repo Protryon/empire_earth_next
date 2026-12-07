@@ -263,9 +263,8 @@ pub mod game {
                     io.prim.i = world_view(|w| w.fields().get().mTownIDCounter) as i64;
                 }
                 EE_UNITS_TOWN_SET_COUNTER => {
-                    world_view(|w| {
-                        // SAFETY: gWorld's record, the towns' load on the game's thread
-                        unsafe { (*w.fields().ptr().cast_mut()).mTownIDCounter = io.prim.i as i32 };
+                    crate::units::rec::with_world_fields_mut(|wf| {
+                        wf.mTownIDCounter = io.prim.i as i32;
                     });
                 }
                 EE_UNITS_TOWN_X_CONTEXT_PLAYER => io.prim.i = self.player as i64,

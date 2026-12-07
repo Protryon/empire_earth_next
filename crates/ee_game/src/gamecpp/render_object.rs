@@ -97,7 +97,7 @@ fn music_follows_battle() -> bool {
 
 fn scene_fade<'a>() -> &'a mut EeGfxSceneFade {
     // SAFETY: the fade state singleton
-    super::records::at_head_mut(hp(O::RoSceneFade, 0, &[]), 0)
+    super::gfxops_direct::scene_fade_mut()
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
@@ -267,8 +267,7 @@ fn picker() -> *mut c_void {
 
 /// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
 fn picker_add(unit: P, t: &GeTransformation, size: f32) {
-    // SAFETY: the game's picker, a live unit and its transformation
-    unsafe { super::picker::ee_gamecpp_picker_add_unit(picker(), unit as *mut c_void, t.m.as_ptr().cast(), size) };
+    super::picker::ee_gamecpp_picker_add_unit(picker(), unit as *mut c_void, t, size);
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -324,17 +323,15 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     if SCENE_INITIALISED.load(Relaxed) {
         return;
     }
-    hf(O::RoLightAttenuation0, 0, &[], &[1.0]);
-    hf(O::RoLightAttenuation1, 0, &[], &[0.0]);
+    super::gfxops_direct::light_set_attenuation(0, 1.0);
+    super::gfxops_direct::light_set_attenuation(1, 0.0);
     with_env(|e| e.time_of_day = -100.0);
-    h(O::RoLightStyle, 0, &[1]);
-    hf(O::RoLightAttenuation2, 0, &[], &[0.0]);
-    // SAFETY: gU4E9338's three floats, the fade state, and the effects' render queues
-    unsafe {
-        *(hp(O::RoAmbientColor, 0, &[]) as *mut [f32; 3]) = [0.663, 0.784, 1.0];
-        scene::reset(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade));
-        ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(false);
-    }
+    super::gfxops_direct::light_set_style(1);
+    super::gfxops_direct::light_set_attenuation(2, 0.0);
+    let amb = super::gfxops_direct::ambient_color_mut();
+    (amb.red, amb.green, amb.blue) = (0.663, 0.784, 1.0);
+    scene::reset(super::gfxops_direct::scene_fade_mut());
+    effect_queues_clear(false);
     super::globals::set!(gB529066, false);
     super::globals::set!(gCameraFollowing, false);
     super::globals::set!(gB529068, false);
@@ -345,7 +342,12 @@ pub fn ee_gamecpp_ro_initialise_scene() {
         }
     });
     SCENE_INITIALISED.store(true, Relaxed);
-    SCENE_BITMAP.store(hp(O::RoNewBitmap, 0, &[]), Relaxed);
+    SCENE_BITMAP.store(super::new_bitmap(), Relaxed);
+}
+
+fn effect_queues_clear(all: bool) {
+    // SAFETY: the effects' render queues
+    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all) };
 }
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
@@ -355,8 +357,7 @@ pub fn ee_gamecpp_ro_release_scene() {
         return;
     }
     super::world_read_lock(true);
-    // SAFETY: the effects' render queues, under the world's read lock
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(true) };
+    effect_queues_clear(true);
     super::world_read_lock(false);
     unload_render_objects();
     unload_render_units();
@@ -379,7 +380,7 @@ fn unload_render_objects() {
     let count = object_count();
     for i in 0..count {
         let object = with_pools(|p| p.objects[i as usize].object as P);
-        h(O::GobjUnloadMedia, object, &[]);
+        super::media_load(object, false);
     }
     set_object_count(0);
 }
@@ -390,9 +391,9 @@ fn unload_render_units() {
     let count = unit_count();
     for i in 0..count {
         let head = with_pools(|p| p.units[i as usize].head);
-        h(O::GobjUnloadMedia, head.source as P, &[]);
+        super::media_load(head.source as P, false);
         if head.source2 != 0 {
-            h(O::GobjUnloadMedia, head.source2 as P, &[]);
+            super::media_load(head.source2 as P, false);
         }
         with_pools(|p| {
             let u = &mut p.units[i as usize];
@@ -412,7 +413,7 @@ fn unload_render_units() {
 /// UnloadGhostRecords: the ghost records emptied from the back, each one's media unloaded.
 fn unload_ghost_records() {
     while let Some(g) = with_pools(|p| p.ghosts.pop()) {
-        h(O::GobjUnloadMedia, g.unit.head.source as P, &[]);
+        super::media_load(g.unit.head.source as P, false);
     }
 }
 
@@ -470,7 +471,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     });
     // SAFETY: fade state, view rectangle, game viewport, frame copy, ambient color, and sun direction are live
     unsafe {
-        let step = scene::step(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), elapsed, zoom);
+        let step = scene::step(super::gfxops_direct::scene_fade_mut(), elapsed, zoom);
         super::globals::set!(gU4E9330, grid_next);
         let height = (super::records::settings().mGameWindowHeight as i64) as i32 as f32;
         let width = (super::records::settings().mGameWindowWidth as i64) as i32 as f32;
@@ -490,11 +491,11 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             clear(0.0, bars.top_bar_end + 1.0);
             clear(bars.bottom_bar_start, height);
             if step.show_backgrounds {
-                h(O::RoShowAllBackgrounds, 0, &[]);
+                super::gfxops_direct::show_all_backgrounds(true);
                 super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
             }
             if step.hide_backgrounds {
-                h(O::RoHideAllBackgrounds, 0, &[]);
+                super::gfxops_direct::show_all_backgrounds(false);
                 super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
             }
         }
@@ -514,8 +515,9 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             e.time_of_day != time_of_day
         });
         if changed {
+            let amb = *super::gfxops_direct::ambient_color_mut();
             let (ambient, sun, moon) = (
-                *(hp(O::RoAmbientColor, 0, &[]) as *const [f32; 3]),
+                [amb.red, amb.green, amb.blue],
                 super::records::world(world()).mSunDirection,
                 super::records::world(world()).mMoonDirection,
             );
@@ -525,7 +527,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             tables.sun = sun;
             tables.moon = moon;
             let light = scene::daylight(&tables, time_of_day);
-            *(hp(O::RoSunDirection, 0, &[]) as *mut GeVector) = light.direction;
+            *super::gfxops_direct::sun_direction_mut() = light.direction;
             with_env(|e| {
                 e.time_of_day = time_of_day;
                 e.time_of_day_changed = true;
@@ -640,8 +642,7 @@ fn load_cliff_textures() {
 ///
 /// # Safety
 /// `name` is a NUL-terminated path, `load` a readable `EeGfxTextureLoad`.
-pub unsafe fn ee_gamecpp_ro_load_texture(name: *const u8, load: *const c_void) -> *mut c_void {
-    let l = &*(load as *const EeGfxTextureLoad);
+pub fn ee_gamecpp_ro_load_texture(name: *const u8, l: &EeGfxTextureLoad) -> *mut c_void {
     let description = TextureDescription {
         surface_volatility: l.volatility as u32,
         frame_format: l.frame_format as u32,
@@ -704,14 +705,12 @@ pub fn ee_gamecpp_ro_lighting(kind: u32) {
 
 /// The lighting's reads: the fog colour (gU4E9220), the sun's direction (gU4E9210) and the fade's light level.
 fn light_reads() -> ([f32; 3], GeVector, f32) {
-    // SAFETY: the fade's light level, gU4E9220, gU4E9210 (read before any call)
-    unsafe {
-        (
-            *(hp(O::RoFogColor, 0, &[]) as *const [f32; 3]),
-            *(hp(O::RoSunDirection, 0, &[]) as *const GeVector),
-            (*(hp(O::RoSceneFade, 0, &[]) as *const EeGfxSceneFade)).light_fade,
-        )
-    }
+    let fog = *super::gfxops_direct::fog_color_mut();
+    (
+        [fog.red, fog.green, fog.blue],
+        *super::gfxops_direct::sun_direction_mut(),
+        super::gfxops_direct::scene_fade_mut().light_fade,
+    )
 }
 
 /// The sky's lights (the new renderer's sky, render.engine wgpu): the light fade and the clouds' colour.
@@ -776,9 +775,9 @@ fn apply_lighting(kind: EeGfxLighting) {
             EeGfxRasterOpKind::AmbientIntensity => r.set_ambient_intensity(f[0]),
             EeGfxRasterOpKind::RemoveLights => r.remove_all_lights(),
             EeGfxRasterOpKind::Lighting => r.set_lighting(v),
-            EeGfxRasterOpKind::LightColor => drop(hf(O::RoLightColor, 0, &[], f)),
-            EeGfxRasterOpKind::LightIntensity => drop(hf(O::RoLightIntensity, 0, &[], f)),
-            EeGfxRasterOpKind::LightDirection => drop(hf(O::RoLightDirection, 0, &[], f)),
+            EeGfxRasterOpKind::LightColor => super::gfxops_direct::light_set_color([f[0], f[1], f[2]]),
+            EeGfxRasterOpKind::LightIntensity => super::gfxops_direct::light_set_intensity(f[0]),
+            EeGfxRasterOpKind::LightDirection => super::gfxops_direct::light_set_direction([f[0], f[1], f[2]]),
             EeGfxRasterOpKind::AddLight => drop(h(O::RoRastAddLight, 0, &[])),
             EeGfxRasterOpKind::UpdateLight => drop(h(O::RoRastUpdateLight, 0, &[])),
         };
@@ -791,9 +790,8 @@ fn apply_lighting(kind: EeGfxLighting) {
 ///
 /// # Safety
 /// `location` is a readable point (three floats).
-pub unsafe fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
-    let p = *(location as *const Ge3DPoint);
-    super::picker::fog_factor(p, fog as u32)
+pub fn ee_gamecpp_ro_fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
+    super::picker::fog_factor(location, fog as u32)
 }
 
 /// The raster table's depth_range: the main viewport's depth range, then the viewport set on the rasterizer.
@@ -804,25 +802,14 @@ pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
 }
 
 /// The raster table's screen_point: EEROUnits.cpp's GetScreenPoint.
-///
-/// # Safety
-/// The pointers are valid (`point` three floats).
-pub unsafe fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
-    let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(
-        &*super::rast::frame_viewport(),
-        orthographic(),
-        *(point as *const Ge3DPoint),
-    );
-    *x = out.x;
-    *y = out.y;
+pub fn ee_gamecpp_ro_screen_point(point: Ge3DPoint) -> (f32, f32) {
+    let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(super::rast::frame_viewport_mut(), orthographic(), point);
+    (out.x, out.y)
 }
 
 /// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped
 /// to the viewport by the game's or the scenario editor's form.
-///
-/// # Safety
-/// `text` is NUL-terminated.
-pub unsafe fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
+pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
     let rect = view_rectangle(rast().viewport());
     let t = hp(O::RoTextNew, 0, &[]);
     h(O::RoTextSetTransparent, t, &[]);
@@ -831,9 +818,9 @@ pub unsafe fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32,
     h(O::RoTextSetText, t, &[text as usize as i64]);
     hf(O::RoTextSetLocation, t, &[], &[x, y]);
     if !crate::gamecpp::globals::get!(gFreeCamera) {
-        h(O::RoMainGameDrawText, t, &[cptr(&rect)]);
+        super::gfxops_direct::form_draw_text(false, t, [rect.bottom, rect.left, rect.right, rect.top]);
     } else {
-        h(O::RoEditorDrawText, t, &[cptr(&rect)]);
+        super::gfxops_direct::form_draw_text(true, t, [rect.bottom, rect.left, rect.right, rect.top]);
     }
     h(O::RoTextDelete, t, &[]);
 }
@@ -842,8 +829,8 @@ pub unsafe fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32,
 /// opacity per vertex.
 pub fn ee_gamecpp_ro_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
     let line = super::Owned::new(O::RoGeLineNew, O::RoGeLineDelete);
-    hf(O::RoGeLineStart, line.0, &[], &[x0, y0]);
-    hf(O::RoGeLineEnd, line.0, &[], &[x1, y1]);
+    super::gfxops_direct::ge_line_set_xy(line.0, false, x0, y0);
+    super::gfxops_direct::ge_line_set_xy(line.0, true, x1, y1);
     hf(O::RoGeLineOpacity, line.0, &[], &[opacity0, opacity1]);
     h(O::RoGeLineDraw, line.0, &[]) as i32
 }
@@ -980,15 +967,15 @@ impl FillHost for GameFill {
         let list = &super::records::cx(super::records::complex_of(unit)).mAffectingAreaEffects;
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
-        for i in 0..list.mCount {
-            // SAFETY: the unit's live list of live effects, each with its template
-            let (effect, kind) = unsafe {
-                let effect = *list.mItems.add(i) as usize;
-                let template =
-                    crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
-                let kind = (*(template as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields)).mKind;
-                (effect, kind)
-            };
+        for &item in super::slice_from_raw(list.mItems, list.mCount) {
+            let effect = item as usize;
+            let template =
+                crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
+            let kind = super::records::at_head_mut::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>(
+                template as usize,
+                0,
+            )
+            .mKind;
             if RO_AE_MORALE.contains(&(kind as i64)) {
                 morale.found = true;
                 morale.strength = crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as i32 as u32;
@@ -1035,7 +1022,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
-        collision_spheres: h(O::RoCollisionSphereMode, 0, &[]) != 0,
+        collision_spheres: super::globals::get!(gCollisionSphereMode) != 0,
         sea_level,
         space_turret_height: super::globals::get!(gSpaceTurretHeight),
         space_station_height: super::globals::get!(gSpaceStationHeight),
@@ -1067,7 +1054,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     }
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
     list_unit_at(out).head.source = source as u64;
-    h(O::GobjLoadMedia, source, &[]);
+    super::media_load(source, true);
     let frame = fill_frame(info);
     // SAFETY: the graphics thread under the world's read lock; `unit` is live, `head` the render unit's head
     let result = unsafe {
@@ -1086,7 +1073,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     let (source2, opacity, animation, transformation) =
         (head.source2 as P, head.opacity, head.animation, head.transformation);
     if source2 != 0 {
-        h(O::GobjLoadMedia, source2, &[]);
+        super::media_load(source2, true);
     }
     picker_add(unit, &transformation, opacity);
     insert(false, map, ee_render::gfx::effect_reads::Gobj(source).texture(animation as usize), out);
@@ -1104,7 +1091,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     }
     let object = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
     fill_object_at(out).object = object as u64;
-    h(O::GobjLoadMedia, object, &[]);
+    super::media_load(object, true);
     let frame = fill_frame(info);
     let selected = {
         let t = WorldRead::begin();
@@ -1163,7 +1150,7 @@ fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
         head.model_scale = capture::object_scale(super::unit_id(unit) as i32) * scale;
         head.object = object as u64;
     }
-    h(O::GobjLoadMedia, object, &[]);
+    super::media_load(object, true);
     let shadowed =
         !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 - 1, y as i64 - 1], &[]) as usize)
             || !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 + 1, y as i64 + 1], &[]) as usize);
@@ -1258,10 +1245,10 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
         let source2 = scaffolding_model(class, player_id as usize);
         list_unit_at(out).head.source2 = source2 as u64;
         if source2 != 0 {
-            h(O::GobjLoadMedia, source2, &[]);
+            super::media_load(source2, true);
         }
     }
-    h(O::GobjLoadMedia, source, &[]);
+    super::media_load(source, true);
     let water = super::rast::world_terrain().is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
     if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) != 1 {
@@ -1301,7 +1288,7 @@ fn fill_ghost_records() {
             );
             let source = super::records::stats_links(upgrade).mModel.raw();
             record.unit.head.source = source as u64;
-            h(O::GobjLoadMedia, source, &[]);
+            super::media_load(source, true);
             let class = super::records::ghost(ghost).mUnitClass as P;
             let player_color = player_color(g.mPlayer as P);
             // SAFETY: EEGhostUnit's mTransformation, right after its record (EEGraphics.cpp asserts it)
@@ -1451,28 +1438,28 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |selection: P, player: P| {
-        let rectangle = hp(O::RoSelectionRectangle, selection, &[]) as *const c_void;
+        let rectangle = super::gfxops_direct::selection_rectangle(selection) as *const c_void;
         // SAFETY: the game's picker, the box's rectangle, a live player or none
         let ids = unsafe { super::picker::pick_ids(picker() as P, rectangle, player == 0, player as *mut c_void, 0) };
         with_pools(|p| p.picked = ids.into_iter().map(|id| id as u32).collect());
     };
     if !free_camera {
-        if h(O::RoSelectionIsDrawn, selection, &[]) != 0 {
+        if super::selection_is_drawn(selection) {
             pick(selection, player);
         } else {
             with_pools(|p| p.picked.clear());
         }
     } else {
-        let editor = hp(O::RoEditorSelectUnits, 0, &[]);
+        let editor = super::editor_select_units();
         let trigger = select_units_of(ee_ui::direct::form_call(
             crate::screens::ui_objects::editor_form(),
             ee_ui::formobj::EeUiFormCall::ControlById,
             crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as isize,
             0,
         ) as *mut c_void);
-        if editor != 0 && h(O::RoSelectionIsDrawn, editor, &[]) != 0 {
+        if editor != 0 && super::selection_is_drawn(editor) {
             pick(editor, 0);
-        } else if trigger != 0 && h(O::RoSelectionIsDrawn, trigger, &[]) != 0 {
+        } else if trigger != 0 && super::selection_is_drawn(trigger) {
             pick(trigger, 0);
         } else {
             with_pools(|p| p.picked.clear());
@@ -1507,7 +1494,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     if info.picked_unit != 0 && super::records::with_unit(info.picked_unit, |u| u.unit.mHitPoints) <= 0 {
         info.picked_unit = 0;
     }
-    h(O::PickerLock, 0, &[]);
+    super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset();
     let mesh = world_mesh();
     for row in 0..mesh_visible_rows(mesh) {
@@ -1589,7 +1576,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             }
         }
     }
-    h(O::PickerUnlock, 0, &[]);
+    super::picker::lock_default(false);
     fill_ghost_records();
     // port (R5a.3): what EEROUnits::DrawUnitModel read from the live unit after the lock was released, read here
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
@@ -1623,10 +1610,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     };
     if music_due {
         *MUSIC_LAST.lock().unwrap() = time;
-        let manager = super::globals::get!(gMusicManager) as *const EeGamecppMusicMembers;
-        // SAFETY: the live music manager's record
-        let current = unsafe { (*manager).mIntensity } as u32;
-        h(O::MusicSetIntensity, 0, &[ee_render::gfx::walk::music_intensity(current, info.fighting, count) as i64]);
+        let manager = super::globals::get!(gMusicManager) as P;
+        let current = super::records::at_head_mut::<EeGamecppMusicMembers>(manager, 0).mIntensity as u32;
+        super::music_set_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count) as u32);
     }
     if info.ambient {
         super::ambient_io::game_update();
@@ -1693,12 +1679,11 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                 let complex = crate::gamecpp::records::complex_of(unit);
                 if complex != 0 {
                     let command = ee_sim::ids::ActionHandle::opt_raw(crate::gamecpp::records::cx(complex).mCommand);
-                    // SAFETY: live complex unit's location and command action (if non-null)
-                    let (location, kind) = unsafe {
-                        let location = super::records::with_unit(complex, |u| u.physical_model.location);
-                        let kind =
-                            if command == 0 { 0 } else { (*(command as *const ee_sim::units::script::Action)).kind };
-                        (location, kind)
+                    let location = super::records::with_unit(complex, |u| u.physical_model.location);
+                    let kind = if command == 0 {
+                        0
+                    } else {
+                        super::records::at_head_mut::<ee_sim::units::script::Action>(command as P, 0).kind
                     };
                     for row in location.m {
                         for v in row {

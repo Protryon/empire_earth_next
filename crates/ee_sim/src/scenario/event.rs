@@ -251,10 +251,12 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         self.x(EE_SCENARIO_EV_LOADING, 0) != 0
     }
     fn effect(&mut self, k: u64) -> EeScenarioEvEffect {
-        let data =
-            core::ptr::with_exposed_provenance::<EeScenarioEvEffect>(self.x(EE_SCENARIO_EV_EFFECTS_DATA, 0) as usize);
-        // SAFETY: k is a known effect (the callers test it against the table's size); the table is live
-        unsafe { *data.add(k as usize) }
+        let base = self.x(EE_SCENARIO_EV_EFFECTS_DATA, 0) as usize;
+        *crate::world::view::Record::<EeScenarioEvEffect>::at_offset(
+            base,
+            k * std::mem::size_of::<EeScenarioEvEffect>() as u64,
+        )
+        .get()
     }
     fn player_or(&mut self, player: i64, index: i32) -> i64 {
         if player == 0 {
@@ -325,13 +327,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if event >= 0 && (event as u32 as u64) < self.x(EE_SCENARIO_EV_EVENT_COUNT, 0) as u64 {
             let e = self.x(EE_SCENARIO_EV_EVENT_AT, event as i64);
             if e != 0 {
-                let effects =
-                    core::ptr::with_exposed_provenance::<i32>(self.x(EE_SCENARIO_EV_EVENT_EFFECTS, e) as usize);
-                if !effects.is_null() {
+                let effects = self.x(EE_SCENARIO_EV_EVENT_EFFECTS, e) as usize;
+                if effects != 0 {
                     let n = self.x(EE_SCENARIO_EV_EVENT_NUM, e) as u32;
                     for i in 0..n {
-                        // SAFETY: the event's live index list of mNumEffects entries
-                        let k = unsafe { *effects.add(i as usize) };
+                        let k = *crate::world::view::Record::<i32>::at_offset(
+                            effects,
+                            (i as usize * std::mem::size_of::<i32>()) as u64,
+                        )
+                        .get();
                         result = self.run_effect(k as u32, player_index, id, player, unit);
                     }
                 }

@@ -245,8 +245,7 @@ impl Rec {
         Rec(p)
     }
     fn get(self) -> EeUnitsPlayerSaved {
-        // SAFETY: Rec::new's contract; no reference to the record outlives this copy
-        unsafe { *self.0 }
+        *crate::world::view::Record::<EeUnitsPlayerSaved>::at_offset(self.0 as usize, 0).get()
     }
     fn put(self, v: &EeUnitsPlayerSaved) {
         // SAFETY: as get

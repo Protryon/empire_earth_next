@@ -52,7 +52,7 @@ fn units_in<H: GoalSplitHost + ?Sized>(h: &mut H, io: &EeUnitsGoalIo, clear: i32
         Vec::new()
     } else {
         // SAFETY: the operation's caller hands `list_len` handles at `list`
-        unsafe { std::slice::from_raw_parts(io.list, io.list_len) }.to_vec()
+        crate::world::unit_arrays::slice_at(io.list as usize, io.list_len).to_vec()
     };
     for unit in list {
         op0(h, push, 0, unit);

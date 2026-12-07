@@ -51,7 +51,7 @@ fn active() -> bool {
 fn bytes(r: &mut Record, data: *const u8, count: usize) {
     if count > 0 {
         // SAFETY: the C++'s bytes, read before its next call
-        r.bytes(unsafe { std::slice::from_raw_parts(data, count) });
+        r.bytes(super::slice_from_raw(data, count));
     }
 }
 
@@ -74,7 +74,7 @@ fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
     let mut copy = Vec::new();
     if !data.is_null() {
         // SAFETY: the export's new[] bytes, freed after the copy
-        copy = unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec();
+        copy = super::slice_from_raw(data, size as usize).to_vec();
         r.bytes(&copy);
         crate::lle::nemsg::bytes_delete(data);
     }
@@ -176,7 +176,7 @@ pub fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
         Vec::new()
     } else {
         // SAFETY: the export's bytes
-        unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec()
+        super::slice_from_raw(data, size as usize).to_vec()
     };
     crate::lle::nemsg::bytes_delete(data);
     release(build_game(&copy));
@@ -221,7 +221,7 @@ fn engine_message(r: &mut Record, m: P) {
         } else {
             let record = crate::lle::netrecord::record_block(m) as *const u8;
             // SAFETY: the record's member, inside its new[] block
-            bytes(r, unsafe { record.add(field.offset as usize) }, field.size as usize);
+            bytes(r, record.wrapping_add(field.offset as usize), field.size as usize);
         }
     }
 }

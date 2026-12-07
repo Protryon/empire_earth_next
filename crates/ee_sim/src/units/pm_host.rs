@@ -190,8 +190,7 @@ pub fn has_swim_animation(obj: u64) -> bool {
         return false;
     }
     let model = model_of(obj);
-    // SAFETY: the unit's live model's record
-    unsafe { (*crate::units::rec::graphic(model)).mFrameCounts[2] > 1 }
+    crate::units::rec::with_graphic(model, |g| g.mFrameCounts[2] > 1).unwrap_or(false)
 }
 
 /// `kTerrainDeepWater`
@@ -448,8 +447,7 @@ impl PmHost for Game {
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
         let model = model_of(obj);
-        // SAFETY: the unit's live model's record; the animation is a state index
-        unsafe { (*crate::units::rec::graphic(model)).mFrameTimes[animation as usize] as u32 }
+        crate::units::rec::with_graphic(model, |g| g.mFrameTimes[animation as usize] as u32).unwrap_or(0)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         with_unit(obj, |u| u.tile().map_or(0, |t| t.handle()))

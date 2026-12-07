@@ -284,18 +284,15 @@ impl Rast {
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        // the device's order: left, top, right, bottom (dx7 raster::clear_rect)
-        let r = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom];
-        self.dx7_mut().clear_z(r, z, self.screen);
+        self.dx7_mut().clear_z(clear_rect(rectangle), z, self.screen);
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        let r = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom];
-        self.dx7_mut().clear(r, [0.0, 0.0, 0.0], self.screen);
+        self.dx7_mut().clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen);
     }
-    /// `GetDirtyRectangleSupport`.
+    /// `GetDirtyRectangleSupport` (the card flags' second; the first is `GetCanModulateTextureAlpha`).
     pub(crate) fn dirty_rectangle_support(self) -> bool {
-        self.dx7_mut().card_flags(self.screen).0
+        self.dx7_mut().card_flags(self.screen).1
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
     /// The lights gathered (None with no visible tile row): the new renderer's terrain lights its points with them.
@@ -307,20 +304,27 @@ impl Rast {
         // SAFETY: the live rasterizer and a live map's mesh
         unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
     }
+    fn draw_mesh_pass(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool, pass: u8) {
+        // SAFETY: the live rasterizer and a live map's mesh
+        unsafe {
+            match pass {
+                0 => ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+                1 => ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+                _ => ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+            };
+        }
+    }
     /// `Draw(mesh, orthographic)`: the visible terrain.
     pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 0);
     }
     /// `DrawWater(mesh, orthographic)`.
     pub(crate) fn draw_water(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 1);
     }
     /// `DrawTerrainGrid(mesh, orthographic)`.
     pub(crate) fn draw_terrain_grid(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 2);
     }
     /// `DrawTerrainHighlight(mesh, rectangle, orthographic, colour, opacity)`: `rectangle` is a `U2DRectangle<long>`'s
     /// members (bottom, left, right, top).
@@ -463,6 +467,11 @@ pub(crate) fn frame_viewport() -> *mut GeViewport {
     std::ptr::with_exposed_provenance_mut(addr)
 }
 
+/// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
+fn clear_rect(r: &GeRectangle) -> [f32; 4] {
+    [r.left, r.top, r.right, r.bottom]
+}
+
 fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
     super::records::at_head_mut(viewport as usize, 0)
 }
@@ -504,8 +513,7 @@ pub(crate) fn tex_mip_bias(texture: usize, bias: f32) {
 
 /// `texture->Reference()`.
 pub(crate) fn tex_reference(texture: usize) {
-    // SAFETY: a live GETexture
-    unsafe { cppobj::reference(texture) }
+    super::reference_counted(texture);
 }
 
 // ---- the terrain mesh (GETerrainMesh's inline members over its Rust object)
@@ -538,7 +546,7 @@ pub(crate) fn world_terrain() -> &'static TerrainField {
     terrain_of(super::map::world_map())
 }
 
-fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
+pub(crate) fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
     // SAFETY: a live map's mesh
     unsafe { ee_ge_tm_get(mesh, val) as usize }
 }
@@ -602,9 +610,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rectangle_is_four_floats() {
-        // ee_dx7r_clear reads the GERectangle as float[4]
-        assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
-        assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
+    fn a_clear_takes_the_rectangle_as_left_top_right_bottom() {
+        // the rasterizer's Clear and ClearZBuffer (ee_render dx7 raster.rs) take [left, top, right, bottom]; a
+        // GERectangle's members are bottom, left, right, top (the editor's view was never cleared in the order of
+        // the members)
+        let r = GeRectangle { bottom: 600.0, left: 10.0, right: 1024.0, top: 20.0 };
+        assert_eq!(clear_rect(&r), [10.0, 20.0, 1024.0, 600.0]);
     }
 }

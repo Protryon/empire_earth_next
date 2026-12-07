@@ -90,9 +90,8 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
 
 /// Runs `f` with the placement's town centre tile and Rust data (`EECPPlacement` is `EeCpPlacementObj`).
 fn with_placement_parts<R>(placement: u64, f: impl FnOnce([i32; 2], &EeCpPlacement) -> R) -> R {
-    let o = std::ptr::with_exposed_provenance::<super::placement::EeCpPlacementObj>(placement as usize);
-    // SAFETY: `placement` is a live `EECPPlacement` whose `rust` is initialized by its constructor.
-    unsafe { f([(*o).town[0] as i32, (*o).town[1] as i32], &(*o).rust) }
+    let o = crate::world::view::Record::<super::placement::EeCpPlacementObj>::at_offset(placement as usize, 0).get();
+    f([o.town[0] as i32, o.town[1] as i32], &o.rust)
 }
 
 /// Reads a live player by stable address through the `cp` world boundary.

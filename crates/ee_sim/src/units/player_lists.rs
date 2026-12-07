@@ -493,16 +493,6 @@ pub fn ee_units_lists_new() -> *mut EeUnitsPlayerLists {
     Box::into_raw(Box::default())
 }
 
-/// # Safety
-/// `l` came from [`ee_units_lists_new`] (or is null) and is not used after. The lists' references are not released
-/// (the destructor releases what the original did first).
-pub unsafe fn ee_units_lists_free(l: *mut EeUnitsPlayerLists) {
-    if !l.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(l) });
-    }
-}
-
 /// [`EeUnitsPlayerLists::add`]
 pub fn ee_units_lists_add(l: &mut EeUnitsPlayerLists, list: u32, value: u64) -> bool {
     l.add(&mut Ffi, list, value)

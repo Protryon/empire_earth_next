@@ -404,9 +404,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if herd == self.h.this() {
             return f(self.f);
         }
-        let p = std::ptr::with_exposed_provenance::<EeHerdFields>(self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize);
-        // SAFETY: `herd` is a live distinct herd; its record is borrowed only for `f` and never across a host call.
-        f(unsafe { &*p })
+        let p = self.op0(EE_CP_HERD_FIELDS_OF, herd, 0) as usize;
+        f(crate::world::view::Record::<EeHerdFields>::at_offset(p, 0).get())
     }
 
     fn unit_count(&mut self) -> usize {
@@ -507,8 +506,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let p = std::ptr::with_exposed_provenance::<EeDataAnimalFields>(
             self.op0(EE_CP_HERD_ANIMAL_FIELDS, animal, 0) as usize
         );
-        // SAFETY: the host hands a live animal's record (a copy is taken at once)
-        unsafe { *p }
+        *crate::world::view::Record::<EeDataAnimalFields>::at_offset(p as usize, 0).get()
     }
     fn position(&mut self, u: u64) -> Ge3DPoint {
         let mut io = EeHerdIo::default();

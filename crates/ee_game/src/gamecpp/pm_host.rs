@@ -135,9 +135,8 @@ fn carrier_tags(unit: u64) -> *const EeGfxTagList {
     let model = super::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
     let animation = rec::cx(unit as P).mAnimation as usize;
     // SAFETY: the live model's tag list pointer for the animation (as the C++ subscript)
-    unsafe {
-        (*(model as *const crate::preload_media::EeGameGraphicObject)).mTagPoints[animation] as *const EeGfxTagList
-    }
+    super::records::at_head_mut::<crate::preload_media::EeGameGraphicObject>(model as P, 0).mTagPoints[animation]
+        as *const EeGfxTagList
 }
 
 /// The carrier's tag points (`which`): 0 the unit's tag point list (`of` the unit), 1 the list's count (`of` the

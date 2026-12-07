@@ -14,9 +14,8 @@ use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
 use ee_render::ge::tmobj::EeGeTerrainMesh;
 use ee_render::geval::viewport::GeViewport;
-use ee_render::gfx::effect_obj::{ee_gfx_effect_queues_draw, ee_gfx_effect_storm_move, EeGfxEffectHead};
+use ee_render::gfx::effect_obj::{ee_gfx_effect_storm_move, EeGfxEffectHead};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
-use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
@@ -36,7 +35,7 @@ use super::rast::{
 };
 use super::render_object::ee_gamecpp_ro_lighting;
 use super::ro_units::{lists_view, raster, RU_UNIT_PANEL_ACTIVE};
-use super::{h, hp, ptr, O, P};
+use super::P;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -53,7 +52,7 @@ fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
         &[]
     } else {
         // SAFETY: the view's flattened multimap (valid until the next view)
-        unsafe { std::slice::from_raw_parts(p.data, p.count) }
+        super::slice_from_raw(p.data, p.count)
     }
 }
 
@@ -121,8 +120,8 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     let rectangle = GeRectangle {
         left: 0.0,
         top: 0.0,
-        right: h(O::GuTargetWidth, 0, &[]) as u32 as f32,
-        bottom: h(O::GuTargetHeight, 0, &[]) as u32 as f32,
+        right: super::gfxops_direct::target_size(false) as f32,
+        bottom: super::gfxops_direct::target_size(true) as f32,
     };
     let viewport = ui_viewport();
     // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
@@ -176,7 +175,7 @@ pub fn ee_gamecpp_wa_render_scene() {
 
 fn draw_effect_queue(kind: u32) {
     // SAFETY: live graphics thread effect queues
-    unsafe { ee_gfx_effect_queues_draw(kind) };
+    super::effect_queues_draw(kind);
 }
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
@@ -272,15 +271,16 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     te_sky_meshes(&frame);
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    // SAFETY: gU4E9220, current player record, world mesh, and map tile_runs are live under the frame lock
-    let (runs, mesh) = unsafe {
-        *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog;
+    let (runs, mesh) = {
+        let fog = super::gfxops_direct::fog_color_mut();
+        (fog.red, fog.green, fog.blue) = (out.fog.red, out.fog.green, out.fog.blue);
         super::render_object::set_cloud_offset(out.cloud_offset);
         super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
-        let all_seen = (*crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
-        let mesh = &mut *world_mesh().cast_mut();
+        let all_seen =
+            super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
+        let mesh = super::records::ref_mut(world_mesh().cast_mut());
         mesh.update_fog_of_war(world_terrain(), all_seen);
-        let runs = crate::rts::map::map_ref(super::map::world_map())
+        let runs = super::map_more::map_ref(super::map::world_map())
             .tile_runs
             .as_slice()
             .iter()
@@ -688,9 +688,8 @@ pub fn ee_gamecpp_sn_take_terrain() {
     }
     let mut brush = None;
     if !super::records::ui_manager().mScenarioEditorForm.is_null() {
-        let mut r = GeRectangle::default();
-        h(O::SnBrushRectangle, 0, &[ptr(&mut r)]);
-        if h(O::SnBrushHighlightShown, 0, &[]) != 0 {
+        let r = super::gfxops_direct::brush_rectangle();
+        if super::brush_highlight_shown() {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)
             brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as i32));
         }
@@ -808,22 +807,19 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 ///
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
-pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, bounds: *mut EeGameCppTileBounds) {
-    let out = &mut *bounds;
+pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut EeGameCppTileBounds) {
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    if ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x as i32, y as i32, b.as_mut_ptr()) {
+    // SAFETY: live storm effect handle and local bounds array
+    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x as i32, y as i32, b.as_mut_ptr()) } {
         fx_put_bounds(out, &b);
     }
 }
 
 /// EEEffect::GetBounds: the storm's tiles' bounds, written when it has tiles.
-///
-/// # Safety
-/// `record` is the effect's record, `bounds` its caller's rectangle.
-pub unsafe fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: *mut EeGameCppTileBounds) {
+pub fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: &mut EeGameCppTileBounds) {
     let mut b = [0i32; 4];
-    if ee_gfx_storm_bounds(&*record.cast::<EeGfxEffectRecord>(), &mut b) {
-        fx_put_bounds(&mut *bounds, &b);
+    if ee_gfx_storm_bounds(super::records::ref_of(record.cast::<EeGfxEffectRecord>()), &mut b) {
+        fx_put_bounds(bounds, &b);
     }
 }
 

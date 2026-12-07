@@ -141,11 +141,10 @@ impl Host for MusicHost {
     }
     fn random(&mut self) -> f32 {
         // SAFETY: live random generator
-        unsafe { ee_base::random::ee_urandom_generate(&mut self.m_mut().mRandom) }
+        super::urandom_generate(&mut self.m_mut().mRandom)
     }
     fn request_stop(&mut self) {
-        // SAFETY: live manager
-        unsafe { ee_musiccpp_request_stop(self.manager) };
+        request_stop(self.manager);
     }
     fn last_error(&mut self) {
         let _ = ee_base::plat_sys::thread::last_error();
@@ -313,8 +312,13 @@ pub(crate) fn request_start(manager: *mut c_void) {
 }
 
 /// `Stop()`: `mStop->Set()`.
+pub(crate) fn request_stop(manager: *mut c_void) {
+    super::ts_event(members_mut(manager).mEvents[STOP] as usize).set(&ee_base::ts::PlatHost);
+}
+
+/// `Stop()`: `mStop->Set()`.
 pub unsafe fn ee_musiccpp_request_stop(manager: *mut c_void) {
-    ts::ee_ts_event_set((*members(manager)).mEvents[STOP]);
+    request_stop(manager);
 }
 
 #[cfg(test)]

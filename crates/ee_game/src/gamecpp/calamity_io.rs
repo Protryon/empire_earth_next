@@ -55,10 +55,10 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
                     }
                 }
                 EE_CALAMITY_IO_TARGET_LOCATION => {
-                    point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
+                    point_io(&mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
                 }
                 EE_CALAMITY_IO_SHAKE_LOCATION => {
-                    point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
+                    point_io(&mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
                 }
                 EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
                 EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
@@ -91,11 +91,11 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
 }
 
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
-unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
+fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
-        ee_ge_3d_point_load(&mut *p, file)
+        ee_ge_3d_point_load(p, file)
     } else {
-        ee_ge_3d_point_save(&*p, file)
+        ee_ge_3d_point_save(p, file)
     }
 }
 
@@ -137,10 +137,10 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 ///
 /// # Safety
 /// `calamity` and `file` are live.
-pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
+pub fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
     let c = calamity as P;
     let mut io = CalamityIoCtx { calamity: c, file: Pf(file as P), loading };
-    let fields = crate::gamecpp::records::cal_fields(c);
+    let fields = super::records::ref_mut(crate::gamecpp::records::cal_fields(c));
     if loading {
         let mut f = *fields;
         let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
@@ -171,21 +171,18 @@ pub struct CalHost {
 pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> i32 {
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
-    // SAFETY: the live calamity; the host lives through the run
-    unsafe {
-        let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-        let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
-        let r = match which {
-            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
-            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
-                ee_calamity_stop(params, &mut state, call);
-                0
-            }
-            _ => ee_calamity_update(params, &mut state, elapsed, call) as i32,
-        };
-        ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
-        r
-    }
+    let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
+    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
+    let r = match which {
+        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
+        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
+            ee_calamity_stop(params, &mut state, call);
+            0
+        }
+        _ => ee_calamity_update(params, &mut state, elapsed, call) as i32,
+    };
+    ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
+    r
 }
 
 /// Two complex units' locations' squared distance (`mPhysicalModel.GetLocation().DistanceSquaredTo(..)`).

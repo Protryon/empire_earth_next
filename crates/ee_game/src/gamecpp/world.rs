@@ -34,7 +34,7 @@ use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 use ee_sim::units::{player_body as pb, player_rest as pr};
 
-use super::{h, hp, pa, O, P};
+use super::{h, pa, O, P};
 
 /// The per-player media the world loads and unloads, in the C++'s order: the foundations 1x1, 2x2, 3x3, 6x6 and
 /// the airport's, the citizen and the female citizen.
@@ -296,13 +296,13 @@ fn progress(step: usize) {
 
 fn load_foundations(pl: P) {
     for t in FOUNDATION_MEDIA {
-        h(O::PlUpgradeLoadMedia, pl, &[t, 0x7f]);
+        super::pl_upgrade_media(pl, t as usize, true, 0x7f);
     }
 }
 
 fn unload_foundations(pl: P) {
     for t in FOUNDATION_MEDIA {
-        h(O::PlUpgradeUnloadMedia, pl, &[t]);
+        super::pl_upgrade_media(pl, t as usize, false, 0);
     }
 }
 
@@ -347,7 +347,11 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
             } else {
                 pl
             };
-            h(O::PlLoadButtons, owner, &[ucf(unit_class(u)).mUnitType as i64]);
+            super::player_class_media(
+                owner,
+                ucf(unit_class(u)).mUnitType as i32,
+                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+            );
         }
         u = next_unit(u);
     }
@@ -414,9 +418,9 @@ fn world_clear(w: P) {
     ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
-        h(O::PickerLock, 0, &[]);
+        super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
-        h(O::PickerUnlock, 0, &[]);
+        super::picker::lock_default(false);
     }
     if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
         super::ui_editor_clear_selection();
@@ -463,9 +467,13 @@ fn world_clear(w: P) {
             let pj = player(w, j);
             if pj != 0 {
                 let hack = pfields(player(w, i)).mHackUnitClass as i64;
-                h(O::PlUnloadClassMedia, pj, &[hack]);
+                super::player_class_media(pj, hack as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
                 let hack = pfields(player(w, i)).mHackUnitClass as i64;
-                h(O::PlUnloadClassButtons, pj, &[hack]);
+                super::player_class_media(
+                    pj,
+                    hack as i32,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+                );
             }
         }
         pfields(player(w, i)).mHackUnitClass = 0xffff_ffff; // kNoUnitClass
@@ -520,7 +528,7 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
-    let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
     let old = player(w, index);
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
@@ -571,7 +579,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     load_unit_media(new, true);
     // SAFETY: the new live player
     ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32);
-    h(O::MemFileDelete, file, &[]);
+    super::persistent::MemFile::free_handle(file);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -705,12 +713,9 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     }
     // the statistics' end time (`mSavedGroups.mEndTime = gPhysics->mGameTime`: its record at its address)
     let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
-    // SAFETY: a read of the world's physics, and the player's live statistics
-    unsafe {
-        let t = ee_sim::world::WorldRead::begin();
-        let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
-        (*statistics).mEndTime = now as i32 as u32;
-    }
+    let t = ee_sim::world::WorldRead::begin();
+    let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
+    super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
     direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
@@ -721,7 +726,7 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
 /// EEWorld::AddComputerPlayers: the empty slots after the state's players filled with computer players in unused
 /// colours and 999,999 of each resource (the scenario editor), their foundation media loaded.
 fn world_add_computers(w: P, _st: P) {
-    let name = hp(O::StrNew, 0, &[]);
+    let name = super::str_new();
     let mut used = [false; 17];
     let mut i: u32 = 0;
     while (i as usize) < super::state::players_len() {
@@ -761,7 +766,7 @@ fn world_add_computers(w: P, _st: P) {
         load_foundations(pl);
         i += 1;
     }
-    h(O::StrFree, name, &[]);
+    super::str_free(name);
 }
 
 /// The computer players' AI from the game options' engine choices: a scenario's, a campaign's or the scenario editor's
@@ -789,7 +794,7 @@ pub(crate) fn apply_engines(w: P) {
         if id == 0 || id > 16 {
             continue;
         }
-        let slot = hp(O::OptPlayer, opt, &[(id - 1) as i64]);
+        let slot = super::global_objects::opt_slot(opt, (id - 1) as u32);
         // SAFETY: a live game options slot
         let choice = super::records::opt_player_mut(slot).mEngine;
         let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, seed, id - 1, id);
@@ -816,7 +821,7 @@ fn start_teams(w: P) {
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
 pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
     let (w, st) = (w as P, st as P);
-    let progress_obj = hp(O::CampaignProgressNew, 0, &[]);
+    let progress_obj = super::campaign_progress_new();
     let mut local: u32 = 0;
     let loaded = sf(st).mIsLoadedGame;
     let mut moved = false;
@@ -833,7 +838,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     );
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
     set_ui_seed(sf(st).mRandomSeed);
-    h(O::WSetMap, w, &[pa(sf(st).mMap as P)]);
+    super::world_set_map(w, sf(st).mMap as P);
     super::graphics_release_scene();
     h(O::WSetEffectManager, w, &[pa(sf(st).mEffectManager as P)]);
     if sf(st).mInScenarioEditor == true {
@@ -1010,7 +1015,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
-    h(O::MusicSetIntensity, 0, &[1]);
+    super::music_set_intensity(1);
     #[cfg(not(test))]
     super::music_io::request_start(super::globals::get!(gMusicManager));
     super::ambient_io::game_set_enabled_by_preference();
@@ -1018,9 +1023,9 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::graphics_release_scene();
     #[cfg(not(test))]
     super::scenario_host::graphics_post(0x503, 0);
-    h(O::PickerLock, 0, &[]);
+    super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset();
-    h(O::PickerUnlock, 0, &[]);
+    super::picker::lock_default(false);
     super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
     super::app_direct::path_manager_call(5);
     progress(27);
@@ -1060,7 +1065,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     {
         h(O::CampaignRestoreCivilization, progress_obj, &[pa(st)]);
     }
-    let civ_name = hp(O::StrNew, 0, &[]);
+    let civ_name = super::str_new();
     let lobby = super::records::lobby_options_ptr() as *mut std::ffi::c_void;
     if super::options::ee_gamecpp_options_campaign_map_name(lobby, civ_name as *mut std::ffi::c_void) {
         super::pl_civ_set_name(super::records::world_current_player(w), civ_name);
@@ -1104,7 +1109,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     if !locked {
         crate::gamecpp::app_direct::world_write_lock(w, false);
     }
-    h(O::StrFree, civ_name, &[]);
+    super::str_free(civ_name);
     h(O::CampaignProgressDelete, progress_obj, &[]);
 }
 
@@ -1220,7 +1225,7 @@ fn world_load_media(w: P) {
         super::gfx_effect_load(e as u32, false);
     }
     for s in BUTTON_SOUNDS {
-        h(O::SoundObjectLoad, 0, &[s]);
+        super::sound_object_load(s as i32, true);
     }
     wf(w).mMediaLoaded = true;
 }
@@ -1240,7 +1245,7 @@ fn world_unload_media(w: P) {
         super::gfx_effect_unload(e as u32);
     }
     for s in BUTTON_SOUNDS {
-        h(O::SoundObjectUnload, 0, &[s]);
+        super::sound_object_load(s as i32, false);
     }
     wf(w).mMediaLoaded = false;
 }
@@ -1485,7 +1490,7 @@ pub fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: u32) 
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).
 fn world_mark_out(w: P, id: u32) {
-    let entry = hp(O::OptionsPlayerNew, 0, &[]);
+    let entry = super::options_player_new();
     prts(player(w, id)).mObserverMode = true;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
@@ -1495,7 +1500,7 @@ fn world_mark_out(w: P, id: u32) {
     super::records::opt_player_mut(entry).mType = 2;
     let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
     super::opt_player_assign(dst, entry);
-    h(O::OptionsPlayerDelete, entry, &[]);
+    super::options_player_delete(entry);
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
@@ -1527,7 +1532,8 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             let id = rts(u).mUnitID;
             let cls = super::records::unit_class(u);
             // SAFETY: live unit class pointer (or null)
-            let name = unsafe { super::records::class_ptr(cls).as_ref().map_or("", |c| c.name_str()) };
+            let name =
+                if cls == 0 { "" } else { super::records::at_head_mut::<ee_sim::world::UnitClass>(cls, 0).name_str() };
             let x = rts(u).mTileX;
             let y = rts(u).mTileY;
             eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
@@ -1617,10 +1623,10 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     let mut selected: P = 0;
     let old = ee_gamecpp_world_player_by_slot(world as *mut c_void, slot) as P;
-    let old_name = hp(O::StrNew, 0, &[]);
+    let old_name = super::str_new();
     let index = player_index as u32;
     if !(index < num_players(world)) {
-        h(O::StrFree, old_name, &[]);
+        super::str_free(old_name);
         return;
     }
     let pl = player(world, index);
@@ -1665,7 +1671,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
     if crate::gamecpp::records::player_is_human(old) {
         super::human_set_name(old, old_name);
     }
-    h(O::StrFree, old_name, &[]);
+    super::str_free(old_name);
 }
 
 /// EEWorld::GetPlayerIndex: the player's index in the world, -1 if absent (the last match).
@@ -1738,7 +1744,7 @@ fn resource_users(map: &mut std::collections::BTreeMap<u32, u32>, id: u32, delta
 
 fn dump_file_bytes(file: P, bytes: &[u8]) {
     // SAFETY: `file` is a live `FSFileSpec*`
-    let fp = unsafe { (*core::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(file)).stream };
+    let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
     if !fp.is_null() {
         super::fwrite_bytes(fp as usize, bytes);
     }

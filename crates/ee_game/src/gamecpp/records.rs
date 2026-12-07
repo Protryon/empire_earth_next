@@ -33,6 +33,16 @@ pub(crate) fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
     unsafe { &mut *at_head(object, offset) }
 }
 
+/// Borrows a live typed raw pointer as `&mut T` (type inferred from `ptr`).
+pub(crate) fn ref_mut<'a, T>(ptr: *mut T) -> &'a mut T {
+    at_head_mut(ptr as P, 0)
+}
+
+/// Borrows a live typed raw pointer as `&T` (type inferred from `ptr`).
+pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
+    at_head_mut(ptr as P, 0)
+}
+
 /// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
 pub(crate) fn world_read() -> ee_sim::world::WorldRead {
     // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
@@ -251,8 +261,12 @@ pub fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
 /// # Safety
 /// `c` is a live computer `Player`.
 pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    let player = &mut *at_head::<Player>(c, 0);
-    &mut player.computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
+    cp_fields_mut(c)
+}
+
+/// Computer player `c`'s record (`EeCpFields`), mutable.
+pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
+    &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
 }
 
 /// The record of a live `UIEvent*` (`ee_ui::eventobj::EeUiEventFields`).
@@ -267,7 +281,12 @@ pub fn world_computer(index: usize) -> P {
     let t = world_read();
     ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
         // SAFETY: the live player's pointer member
-        unsafe { (*ee_sim::world::player_fields::objects_of(pl.handle())).mComputerPlayer.raw() }
+        at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerObjects>(
+            ee_sim::world::player_fields::objects_of(pl.handle()) as P,
+            0,
+        )
+        .mComputerPlayer
+        .raw()
     })
 }
 
@@ -465,7 +484,7 @@ pub fn unit_next(u: P) -> P {
 fn tile_link(u: P, which: usize) -> P {
     let node = ee_sim::ids::TileNodeHandle::opt_raw(rts(u).mTileNode) as *const P;
     // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
-    unsafe { *node.add(which) }
+    *at_head_mut::<P>(node as P, which * core::mem::size_of::<P>())
 }
 
 /// `static_cast<EEUnit*>(unit->mTileNode->mNext)`

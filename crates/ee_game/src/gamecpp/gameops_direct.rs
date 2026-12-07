@@ -18,10 +18,6 @@ pub(crate) use stubs::*;
 mod stubs {
     use super::super::P;
 
-    pub(crate) fn counted(_: super::super::O, _: P) -> Option<i64> {
-        None
-    }
-
     pub(crate) fn un_get_complex(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnGetComplex: no C++ in the tests")
     }
@@ -596,7 +592,7 @@ mod imp {
     use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
 
     use super::super::records as rec;
-    use super::super::{map, rast, O, P};
+    use super::super::{map, rast, P};
 
     use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
     use ee_base::fs::{CppFile, FsFile};
@@ -623,7 +619,6 @@ mod imp {
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
     use ee_sim::units::uc_rest::game::call as uc_rest_call;
-    use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
     use ee_sim::units::ucp_people::game::ee_units_ucp_call;
@@ -788,16 +783,6 @@ mod imp {
         if !ok {
             ee_base::error::verify("C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOps.cpp", line as u32, "a[0] != 0");
         }
-    }
-
-    /// The counted objects' Dereference ops (UReferenceCounter's: Rust's, LLE/UI round 12), answered before the C++
-    /// host (`hf`); `None` for any other op.
-    pub(crate) fn counted(op: O, p: P) -> Option<i64> {
-        match op {
-            O::EntryDereferenceEvent | O::FwGeffDeref => super::super::release_counted(p),
-            _ => return None,
-        }
-        Some(0)
     }
 
     /// The arguments padded to the C++ entry's eight (an operation reads only its own).
@@ -1196,20 +1181,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_waypoint_count(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let list = (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref();
-                list.map_or(0, |l| l.len() as i64)
-            }
-        }
+        let list = rec::at_head_mut::<ee_sim::world::unit::Unit>(p, 0).waypoints.as_deref();
+        list.map_or(0, |l| l.len() as i64)
     }
 
     /// `CxNextWaypoint`.
     #[allow(unused_variables)]
     pub(crate) fn cx_next_waypoint(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
         ee_units_waypoints_next(p as u64) as i64
     }
 
@@ -1217,24 +1196,18 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_get_path_start(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let start =
-                    (*(p as *const ee_sim::world::unit::Unit)).waypoints.as_deref().and_then(|l| l.path_start());
-                match start {
-                    Some((point, length)) => {
-                        let out = at::<Ge3DPoint>(a[0]);
-                        (out.x, out.y, out.z) = (point[0], point[1], point[2]);
-                        let out_length = core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize);
-                        if !out_length.is_null() {
-                            *out_length = length;
-                        }
-                        0
-                    }
-                    None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
+        let start =
+            rec::at_head_mut::<ee_sim::world::unit::Unit>(p, 0).waypoints.as_deref().and_then(|l| l.path_start());
+        match start {
+            Some((point, length)) => {
+                let out = at::<Ge3DPoint>(a[0]);
+                (out.x, out.y, out.z) = (point[0], point[1], point[2]);
+                if a[1] != 0 {
+                    *at::<f32>(a[1]) = length;
                 }
+                0
             }
+            None => ee_sim::units::waypoints::EE_UNITS_WAYPOINTS_NONE as i32 as i64,
         }
     }
 
@@ -1336,12 +1309,8 @@ mod imp {
     pub(crate) fn cx_set_velocity(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_units_cu_set_velocity(&*rec::un_fields(p), &mut *rec::cx_fields(p), f[0]);
-                0
-            }
-        }
+        ee_units_cu_set_velocity(rec::at_head_mut(rec::un_fields(p) as P, 0), rec::cx(p), f[0]);
+        0
     }
 
     /// `CxSetProjectileStart`.
@@ -1635,80 +1604,43 @@ mod imp {
     }
 
     /// `UcIsLandBuilding`.
+    fn uck_dispatch(op: usize, p: P, u: u64, i0: i64, i1: i64, out: *mut f32) -> i64 {
+        super::super::uck_dispatch(op, p, u, i0, i1, out)
+    }
+
     #[allow(unused_variables)]
     pub(crate) fn uc_is_land_building(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                (ee_units_uck_dispatch(
-                    EE_UNITS_BODY_IS_LAND_BUILDING,
-                    v(p),
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    std::ptr::null_mut(),
-                ) != 0) as i64
-            }
-        }
+        (uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, p, 0, 0, 0, std::ptr::null_mut()) != 0) as i64
     }
 
     /// `UcGroundLocation`.
     #[allow(unused_variables)]
     pub(crate) fn uc_ground_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_units_uck_dispatch(
-                    EE_UNITS_BODY_GROUND_LOCATION,
-                    v(p),
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    &mut at::<Ge3DPoint>(a[0]).x,
-                );
-                0
-            }
-        }
+        uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, p, 0, 0, 0, &mut at::<Ge3DPoint>(a[0]).x);
+        0
     }
 
     /// `UcCreateUnit`.
     #[allow(unused_variables)]
     pub(crate) fn uc_create_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            ee_units_uck_dispatch(
-                EE_UNITS_BODY_CREATE_UNIT,
-                v(p),
-                std::ptr::null_mut(),
-                a[4] as u64,
-                (l(a[0]) as u32 as i64) | ((l(a[1]) as u32 as u64) << 32) as i64,
-                (l(a[2]) as i64) * 2 + b(a[3]) as i64,
-                std::ptr::null_mut(),
-            )
-        }
+        uck_dispatch(
+            EE_UNITS_BODY_CREATE_UNIT,
+            p,
+            a[4] as u64,
+            (l(a[0]) as u32 as i64) | ((l(a[1]) as u32 as u64) << 32) as i64,
+            (l(a[2]) as i64) * 2 + b(a[3]) as i64,
+            std::ptr::null_mut(),
+        )
     }
 
     /// `UcCreateUnitAt`.
     #[allow(unused_variables)]
     pub(crate) fn uc_create_unit_at(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            ee_units_uck_dispatch(
-                EE_UNITS_BODY_CREATE_UNIT_AT,
-                v(p),
-                std::ptr::null_mut(),
-                0,
-                a[0],
-                (l(a[1]) as i64) * 2,
-                std::ptr::null_mut(),
-            )
-        }
+        uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, p, 0, a[0], (l(a[1]) as i64) * 2, std::ptr::null_mut())
     }
 
     /// `UcPlayCreationEffect`.
@@ -1926,14 +1858,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn map_is_edge_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let r = &*map::map_rts(map::world_map());
-                let (x, y) = (l(a[0]), l(a[1]));
-                (x + y == r.mL195608 || y - x == r.mL195610 || x + y == r.mL19560C || x - y == r.mL195610) as i64
-            }
-        }
+        let r = rec::ref_of(map::map_rts(map::world_map()));
+        let (x, y) = (l(a[0]), l(a[1]));
+        (x + y == r.mL195608 || y - x == r.mL195610 || x + y == r.mL19560C || x - y == r.mL195610) as i64
     }
 
     /// `TileFree`.
@@ -2029,14 +1956,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let inverse = (*rast::game_viewport()).camera_inverse;
-                *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
-                0
-            }
-        }
+        let inverse = rast::game_viewport_ref().camera_inverse;
+        *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
+        0
     }
 
     /// `Verify`.
@@ -2274,16 +2196,11 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn so_calamity_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let out = ee_units_uu_compute_sound(f[0], *at::<[f32; 3]>(a[0]));
-                *core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize) = out[0];
-                *core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize) = out[1];
-                *core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize) = out[2];
-                0
-            }
-        }
+        let out = ee_units_uu_compute_sound(f[0], *at::<[f32; 3]>(a[0]));
+        *at::<f32>(a[1]) = out[0];
+        *at::<f32>(a[2]) = out[1];
+        *at::<f32>(a[3]) = out[2];
+        0
     }
 
     /// `ModelPart0`.
@@ -2467,14 +2384,10 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn variant_quake_factor_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let variant =
-                    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, l(a[0]) as usize)
-                        as *const ee_data::tables::EeDataGameVariantFields;
-                f64::from((*variant).mEarthquakeDamageFactor)
-            }
-        }
+        let variant = rec::at_head_mut::<ee_data::tables::EeDataGameVariantFields>(
+            ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, l(a[0]) as usize) as P,
+            0,
+        );
+        f64::from(variant.mEarthquakeDamageFactor)
     }
 }

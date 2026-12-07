@@ -20,7 +20,7 @@ use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
 use super::global_objects as gobj;
 use super::wstr;
-use super::{h, hp, pa, ptr, Owned, O, P};
+use super::{h, hp, pa, ptr, O, P};
 
 /// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
 /// vectors; game core round 16). One game state (gGameState), so one set.
@@ -165,7 +165,7 @@ fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
 fn opt_slot(opt: P, i: u32) -> P {
-    hp(O::OptPlayer, opt, &[i as i64])
+    super::global_objects::opt_slot(opt, i as u32)
 }
 
 /// `theSlot = inOptions.mPlayers[i]` (the whole slot, its name too).
@@ -306,7 +306,7 @@ pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mEffectManager = core::ptr::null_mut();
     super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
-    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
+    super::delete_environment(tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: u32 = 0;
@@ -368,7 +368,7 @@ pub fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
 pub fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
+    super::delete_environment(tail(st).mEnvironmentManager as P);
     tail(st).mEnvironmentManager = manager as *mut _;
 }
 
@@ -377,13 +377,9 @@ pub fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
 /// also extracted on disk loses that directory, so the archive's lookup by the bare map type misses. Retried with
 /// `Scenarios\` in front.
 fn find_archived_scenario(opt: P, file: &mut P) {
-    use crate::screens::hud_direct::{wide_assign, wide_bytes, CppWide};
-    let path = Owned::new(O::StrNew, O::StrFree);
-    // SAFETY: the options' map type and the new string are live UWideStrings
-    unsafe {
-        let map = wide_bytes((opt + gobj::OPT_MAP_TYPE) as *const CppWide);
-        wide_assign(path.0 as *mut CppWide, &[b"Scenarios\\".as_slice(), &map].concat());
-    }
+    let path = super::OwnedPtr::new(super::str_new(), super::str_free);
+    let map = wstr::bytes(opt + gobj::OPT_MAP_TYPE);
+    wstr::assign(path.0, &[b"Scenarios\\".as_slice(), &map].concat());
     h(O::DataPathFindFile, 0, &[pa(path.0), ptr(file)]);
 }
 
@@ -391,13 +387,13 @@ fn find_archived_scenario(opt: P, file: &mut P) {
 fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     crate::screens::ui_objects::ui_set_loading_text(IDS_LOADING_GAME as i32);
-    h(O::FileSpecSetVolumeStartup, *file, &[]);
+    super::set_volume_startup(*file);
     let map_type = opt + gobj::OPT_MAP_TYPE;
     if opts(opt).mLoadType == 2 {
-        h(O::FileSpecSetStartupData, *file, &[1]);
+        super::set_directory_startup(*file, b"data\\Saved Games\\");
         spec_set_file_w(*file, map_type);
     } else if opts(opt).mLoadType == 4 {
-        h(O::FxFileSpecDelete, *file, &[]);
+        super::file_spec_delete(*file);
         *file = 0;
         let error = h(O::DataPathFindFile, 0, &[pa(map_type), ptr(file)]) as i32;
         if error != 0 {
@@ -407,8 +403,8 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                 let error = h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(&mut archive_file)]) as i32;
                 if error == 0 {
                     add_archive(l.archive.0, archive_file);
-                    h(O::FxFileSpecDelete, archive_file, &[]);
-                    h(O::FxFileSpecDelete, *file, &[]);
+                    super::file_spec_delete(archive_file);
+                    super::file_spec_delete(*file);
                     *file = 0;
                     h(O::DataPathFindFile, 0, &[pa(map_type), ptr(file)]);
                     if *file == 0 {
@@ -422,7 +418,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
         }
     } else {
-        h(O::FileSpecSetStartupData, *file, &[0]);
+        super::set_directory_startup(*file, b"data\\Scenarios\\");
         spec_set_file_w(*file, map_type);
     }
     let mut result = false;
@@ -448,7 +444,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         if wstr::len(mine + gobj::OPT_CAMPAIGN_NAME) > 0 && opts(mine).mCampaignChecksum > 0 {
             campaign_file_name(l.campaign_file.0, mine);
             if campaign_load(l, err) {
-                h(O::FxFileSpecDelete, *file, &[]);
+                super::file_spec_delete(*file);
                 *file = 0;
                 if h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(file)]) == 0 {
                     add_archive(l.archive.0, *file);
@@ -647,16 +643,12 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
         }
     };
-    let (mut width, mut height): (i32, i32) = (0, 0);
+    let (width, height) = super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void);
     let terrain = super::globals::get!(gDefaultTerrain);
-    // SAFETY: live options and map allocation with the state's dimensions and player count
-    unsafe {
-        super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height);
-        tail(st).mMap = super::map_more::map_new(width, height, player_count(st), terrain).cast();
-    }
+    tail(st).mMap = super::map_more::map_new(width, height, player_count(st), terrain).cast();
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
-    tail(st).mScenarioManager = hp(O::StNewScenarioManager, 0, &[]) as *mut _;
+    tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
     tail(st).mEffectManager = Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     tail(st).mEnvironmentManager = hp(O::StNewEnvironmentManager, 0, &[]) as *mut _;
@@ -719,7 +711,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;
     }
-    h(O::EntryOptionsWriteLock, 0, &[]);
+    super::entry_options_write_lock(true);
     if opts(opt).mLoadType == 3 {
         // SAFETY: the lobby's options
         let lobby = super::records::lobby_options();
@@ -730,18 +722,18 @@ fn create_new(st: P, opt: P, l: &Locals) {
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &full);
     }
-    h(O::EntryOptionsWriteUnlock, 0, &[]);
+    super::entry_options_write_lock(false);
 }
 
 /// Create's C++ locals (made before the first call, as the C++'s were).
 struct Locals {
-    slot: Owned,
-    other: Owned,
-    archive: Owned,
-    campaign_file: Owned,
-    map_name: Owned,
-    computer_name: Owned,
-    campaign: Owned,
+    slot: super::OwnedPtr,
+    other: super::OwnedPtr,
+    archive: super::OwnedPtr,
+    campaign_file: super::OwnedPtr,
+    map_name: super::OwnedPtr,
+    computer_name: super::OwnedPtr,
+    campaign: super::OwnedPtr,
 }
 
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
@@ -749,15 +741,15 @@ struct Locals {
 pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_void) -> bool {
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
-        slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
-        other: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
-        archive: Owned::new(O::ArchiveNew, O::ArchiveDelete),
-        campaign_file: Owned::new(O::StrNew, O::StrFree),
-        map_name: Owned::new(O::StrNew, O::StrFree),
-        computer_name: Owned::new(O::StrNew, O::StrFree),
-        campaign: Owned::new(O::CampaignNew, O::CampaignDelete),
+        slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
+        other: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
+        archive: super::OwnedPtr::new(super::archive_new(), super::archive_delete),
+        campaign_file: super::OwnedPtr::new(super::str_new(), super::str_free),
+        map_name: super::OwnedPtr::new(super::str_new(), super::str_free),
+        computer_name: super::OwnedPtr::new(super::str_new(), super::str_free),
+        campaign: super::OwnedPtr::new(super::campaign_new(), super::campaign_delete),
     };
-    let mut file = hp(O::FileSpecNew, 0, &[]);
+    let mut file = super::file_spec_new();
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
@@ -772,7 +764,7 @@ pub fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err: *mut c_vo
     } else {
         create_new(st, opt, &l);
     }
-    h(O::FxFileSpecDelete, file, &[]);
+    super::file_spec_delete(file);
     drop(l);
     result
 }

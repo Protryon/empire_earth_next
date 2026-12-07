@@ -779,7 +779,8 @@ fn teleport(kl: P, c: P) {
     let cx = complex(caster_unit);
     let at = target_location(c);
     // SAFETY: the unit's U2DPoint<float> member
-    let left = unsafe { *(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize as *const [f32; 2]) };
+    let left =
+        *super::records::at_head_mut::<[f32; 2]>(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize, 0);
     if !teleport_to(kl, caster_unit, floor(at.x) as i32, floor(at.y) as i32)
         && !teleport_to(kl, caster_unit, floor(left[0]) as i32, floor(left[1]) as i32)
     {
@@ -1563,18 +1564,15 @@ pub fn calamity_call(
 ///
 /// # Safety
 /// `calamity` is a live `EECalamity`.
-pub unsafe fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeCalamityState {
+pub fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeCalamityState {
     let mut s = EeCalamityState::default();
     state_from(calamity as P, &mut s);
     s
 }
 
 /// The run's state back into the calamity (the run's end).
-///
-/// # Safety
-/// As [`ee_gamecpp_calamity_state`]; `state` valid.
-pub unsafe fn ee_gamecpp_calamity_set_state(state: *const EeCalamityState, calamity: *mut c_void) {
-    state_to(&*state, calamity as P);
+pub fn ee_gamecpp_calamity_set_state(state: &EeCalamityState, calamity: *mut c_void) {
+    state_to(state, calamity as P);
 }
 
 #[cfg(test)]

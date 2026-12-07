@@ -157,14 +157,15 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
     }
 }
 
+fn eeglue_call(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize, b: isize) -> isize {
+    // SAFETY: lobby glue dispatch with caller-validated arguments.
+    unsafe { ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0) }
+}
+
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
 pub(crate) fn local_address(protocol: P) -> P {
-    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
-    // SAFETY: the network adapter preference in gGamePreferences and live protocol
-    unsafe {
-        let adapter = *(super::global_objects::gNetworkAdapter.0 as *const u32);
-        ee_won_eeglue_call(EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize, 0) as P
-    }
+    let adapter = *super::records::at_head_mut::<u32>(super::global_objects::gNetworkAdapter.0 as P, 0);
+    eeglue_call(ee_won_lobby::eeglue::EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize) as P
 }
 
 // ---- the user interface
@@ -300,9 +301,7 @@ pub(crate) fn push_form(id: i64) {
 
 /// `EELobbyPostConnectStatus(connected)`.
 pub(crate) fn lobby_connect_status(connected: bool) {
-    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
-    // SAFETY: the glue's call
-    unsafe { ee_won_eeglue_call(EeWonEeGlueCall::PostConnectStatus, connected as isize, 0, 0) };
+    eeglue_call(ee_won_lobby::eeglue::EeWonEeGlueCall::PostConnectStatus, connected as isize, 0);
 }
 
 /// `sprintf(out, format, arguments)` (c_format's conversions).
@@ -353,7 +352,7 @@ impl Drop for WonInfo {
 pub(crate) fn won_call(call: ee_won_lobby::wonnet::EeWonNetCall, a: isize) {
     let won = get!(gWonNet) as *const ee_won_lobby::wonnet::EeWonNet;
     // SAFETY: the live front end (the session asks only when there is one)
-    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_call(won, call, a, 0, 0) };
+    super::won_call(won.cast(), call, a);
 }
 
 // ---- the sounds
@@ -495,14 +494,14 @@ pub(crate) fn file_create_write(file: P) -> bool {
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
 pub(crate) fn file_clone(file: P) -> P {
-    let copy = super::hp(super::O::FileSpecNew, 0, &[]);
+    let copy = super::file_spec_new();
     spec(copy).assign(spec(file));
     copy
 }
 
 /// `delete file`.
 pub(crate) fn file_free(file: P) {
-    super::h(super::O::FxFileSpecDelete, file, &[]);
+    super::file_spec_delete(file);
 }
 
 /// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`.

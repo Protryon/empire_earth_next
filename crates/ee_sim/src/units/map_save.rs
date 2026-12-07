@@ -60,8 +60,7 @@ pub struct Recs {
 
 macro_rules! get {
     ($p:expr, $f:ident) => {
-        // SAFETY: the records are live for the call (the caller's contract)
-        unsafe { std::ptr::addr_of!((*$p).$f).read() }
+        crate::world::view::Record::from_ptr($p).get().$f
     };
 }
 macro_rules! set {
