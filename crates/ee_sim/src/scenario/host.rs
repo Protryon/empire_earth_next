@@ -147,17 +147,8 @@ pub trait Host {
     }
 }
 
-/// A tile list handed over by the host ([`Host::tiles`]): the C++ appends with [`ee_scenario_tiles_push`].
+/// A tile list handed over by the host ([`Host::tiles`]).
 pub struct EeScenarioTiles(pub Vec<(i32, i32)>);
-
-/// Appends tile (x, y) to a list the host is filling.
-///
-/// # Safety
-/// `list` must be the list a [`EeScenarioHost::tiles`] call handed over, during that call.
-pub unsafe fn ee_scenario_tiles_push(list: *mut EeScenarioTiles, x: i32, y: i32) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).0.push((x, y)) }
-}
 
 /// The internal host table: a context and the operation callbacks.
 pub struct EeScenarioHost {
@@ -167,12 +158,12 @@ pub struct EeScenarioHost {
     pub players: fn(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32),
     /// [`Host::write`].
     pub write: unsafe fn(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64),
-    /// [`Host::tiles`]: the host fills `list` with [`ee_scenario_tiles_push`].
+    /// [`Host::tiles`]: the host fills `list`.
     pub tiles: fn(op: u32, a: i32, b: i32, c: i32, list: &mut EeScenarioTiles),
     /// [`Host::world`] (`args` six values).
     pub world: unsafe fn(ctx: *mut c_void, op: u32, args: &[i64; 6]) -> i64,
-    /// [`Host::object`]: the object's numbers, null for none.
-    pub object: fn(index: i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
+    /// [`Host::object`]: the object's numbers, `None` for none.
+    pub object: fn(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields>,
 }
 
 impl EeScenarioHost {
@@ -203,9 +194,7 @@ impl Host for EeScenarioHost {
         {
             let object_fn = self.object;
             let mut unit = |id: i64| w(crate::scenario::read_compose::EE_SCENARIO_RX_UNIT, [id, 0, 0, 0, 0, 0]) as u64;
-            // SAFETY: as `call_read`: the table's object callback over its context
-            let object = |i: i32| unsafe { object_fn(i).as_ref().copied() };
-            if let Some(value) = crate::scenario::world_views::read(op, a, b, &mut unit, &object) {
+            if let Some(value) = crate::scenario::world_views::read(op, a, b, &mut unit, &object_fn) {
                 return value;
             }
         }
@@ -268,7 +257,6 @@ impl Host for EeScenarioHost {
         cpp(op, args)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
-        // SAFETY: as `read`; a non-null answer points to the live object's numbers, copied at once
-        unsafe { (self.object)(index).as_ref().copied() }
+        (self.object)(index)
     }
 }
