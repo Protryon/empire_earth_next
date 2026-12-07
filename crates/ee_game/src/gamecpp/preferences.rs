@@ -106,7 +106,7 @@ fn copy(m: P, wide: bool, from: P) {
 
 fn fields<'a>(s: P) -> &'a mut EeAppSettingsFields {
     // SAFETY: the settings' plain members (the base), used before the next C++ call that writes them
-    unsafe { &mut *(s as *mut EeAppSettingsFields) }
+    super::records::at_head_mut::<EeAppSettingsFields>(s, 0)
 }
 
 fn records(s: P) -> Records {
@@ -398,7 +398,7 @@ mod sys {
             ""
         } else {
             // SAFETY: the settings' NUL-ended device name
-            unsafe { std::ffi::CStr::from_ptr(name) }.to_str().unwrap_or("")
+            std::str::from_utf8(crate::gamecpp::cstr_bytes(name)).unwrap_or("")
         };
         ee_audio::mixer::ffi::SPIMSetOutputDevice(s)
     }

@@ -58,7 +58,7 @@ fn gamespy_tokio_udp_heartbeat_and_query_loopback() {
         .expect("bind loopback client");
     // a client as the game makes its UDP sockets: on Windows a query to the shut-down port would otherwise come back
     // as an ICMP port-unreachable reported on this socket's next receive (WSAECONNRESET), not as silence
-    ee_base::plat_sys::socket::safe::udp_ignore_port_unreachable(&client).expect("client ignores port-unreachable");
+    ee_base::plat_sys::udp::ignore_port_unreachable(&client).expect("client ignores port-unreachable");
     let query_target = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, qport));
     runtime::block_on(client.send_to(b"\\basic\\\\info\\\\secure\\abcdef\\", query_target)).expect("send query");
     std::thread::sleep(Duration::from_millis(20));

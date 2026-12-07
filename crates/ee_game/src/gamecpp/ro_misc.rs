@@ -7,16 +7,17 @@ use std::ffi::{c_char, c_void};
 use ee_render::gfx::effect_orbit::ee_gfx_orbital_speed;
 
 use super::rast::rast;
-use super::{h, hf, hp, pa, O, P};
+use super::{hp, O, P};
 
 /// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
 pub fn ee_gamecpp_ov_orbital_init(orbital: *mut c_void, model: *mut c_void) {
     let (o, m) = (orbital as P, model as P);
-    hf(O::OvSetSpeed, o, &[], &[0.0]);
-    h(O::OvSetModel, o, &[pa(m)]);
+    super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mSpeed = 0.0;
+    super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mModel =
+        core::ptr::with_exposed_provenance_mut(m);
     // SAFETY: the model's name (NUL-terminated)
     let speed = unsafe { ee_gfx_orbital_speed(hp(O::OvModelName, m, &[]) as *const c_char) };
-    hf(O::OvSetSpeed, o, &[], &[speed]);
+    super::records::at_head_mut::<crate::preload_media::EeOrbital>(o, 0).mSpeed = speed;
 }
 
 /// EEROEffects::SceneStarting: the main viewport's view rectangle's z buffer cleared to 1.

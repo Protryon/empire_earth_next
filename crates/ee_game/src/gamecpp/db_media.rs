@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void, CString};
 
 use ee_base::math::types::{GeColor, GeRectangle};
-use ee_base::ustring::{ee_ustring_load_file, EeUStringObj};
+use ee_base::ustring::EeUStringObj;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
@@ -38,7 +38,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_texture_set, EeGeTerrainMesh};
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
-use super::{h, hp, ptr, O, P};
+use super::{h, ptr, O, P};
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
@@ -217,13 +217,11 @@ pub(super) fn read_records(
 }
 
 fn lock_enter(lock: *mut c_void) {
-    // SAFETY: the tables' live lock (the Rust section)
-    unsafe { ee_base::ts::ee_ts_section_enter(lock as *const ee_base::ts::EeTsSection) }
+    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).enter(&ee_base::ts::PlatHost);
 }
 
 fn lock_leave(lock: *mut c_void) {
-    // SAFETY: as lock_enter
-    unsafe { ee_base::ts::ee_ts_section_leave(lock as *const ee_base::ts::EeTsSection) }
+    super::records::at_head_mut::<ee_base::ts::EeTsSection>(lock as P, 0).leave(&ee_base::ts::PlatHost);
 }
 
 fn lock_sleep() {
@@ -242,8 +240,7 @@ fn media_lock() -> EeDataMediaLock {
 }
 
 fn run_step<F: FnMut() -> i32>(context: *mut c_void) -> i32 {
-    // SAFETY: the context is the closure `step` was given, alive for the pattern's call
-    unsafe { (*(context as *mut F))() }
+    super::records::at_head_mut::<F>(context as P, 0)()
 }
 
 /// A Rust closure as a step of the pattern (alive while the step is).
@@ -259,14 +256,9 @@ fn c_text(bytes: &[u8]) -> CString {
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
 fn print(file: P, text: &[u8]) {
-    let c = c_text(text);
-    // SAFETY: the dump's live file, opened with its stream (FOpen)
-    unsafe {
-        let stream = (*(file as *const ee_base::fs::spec::EeFsSpec)).stream;
-        if !stream.is_null() {
-            libc::fputs(c.as_ptr(), stream as *mut libc::FILE);
-        }
-    }
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    let stream = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
+    super::fwrite_bytes(stream as P, &text[..end]);
 }
 
 fn use_count(usage: &EeDataMediaUse) -> u32 {
@@ -276,7 +268,7 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 // ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
 
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
-fn tex_dereference(texture: P) {
+pub(crate) fn tex_dereference(texture: P) {
     // SAFETY: a live texture of the manager
     unsafe { ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(texture as usize)) };
 }
@@ -287,16 +279,24 @@ fn tex(texture: P) -> *mut EeGeTexture {
     unsafe { counted::<EeGeTexture>(texture) }
 }
 
+pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
+    // SAFETY: a live texture
+    unsafe { ee_ge_tex_get(tex(texture), val) }
+}
+
+fn surface_size(surface: P, height: bool) -> u32 {
+    // SAFETY: a live GESurface
+    unsafe { surface_logical_size(surface, height) }
+}
+
 /// `texture->GetSurface()`.
 fn tex_surface(texture: P) -> P {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_get(tex(texture), EeGeTexVal::Surface) as P }
+    tex_get(texture, EeGeTexVal::Surface) as P
 }
 
 /// `texture->GetWidth()` (`height` false) or `GetHeight()`: its surface's logical size.
 fn tex_size(texture: P, height: bool) -> u32 {
-    // SAFETY: a live texture's live surface
-    unsafe { surface_logical_size(tex_surface(texture), height) }
+    surface_size(tex_surface(texture), height)
 }
 
 /// `gTextureManager`'s Rust object.
@@ -344,8 +344,7 @@ fn pixel_depth() -> u32 {
 
 /// The primary surface's width on the game's screen (`gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth()`).
 fn screen_width() -> u32 {
-    // SAFETY: the live rasterizer's primary surface
-    unsafe { surface_logical_size(super::rast::rast().primary_surface() as P, false) }
+    surface_size(super::rast::rast().primary_surface() as P, false)
 }
 
 // ---- the terrains
@@ -475,8 +474,7 @@ fn textures(t: P) -> *mut P {
 }
 
 fn texture_at(array: *mut P, i: i32) -> P {
-    // SAFETY: an index of the terrain's texture array (mColumns * mRows entries)
-    unsafe { *array.offset(i as isize) }
+    *super::records::at_head_mut::<P>(array as P, (i as isize * core::mem::size_of::<P>() as isize) as usize)
 }
 
 /// The terrain's grid size (mRows * mColumns).
@@ -505,7 +503,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             // SAFETY: the terrain's live handle; the C++ file
-            unsafe { ee_ustring_load_file(m.mTextureName.us(), file as *mut c_void) };
+            super::ustring_load_file(m.mTextureName.us(), file);
         },
         &mut |i, record| {
             let t = terrain.get();
@@ -613,7 +611,7 @@ fn attach(t: P, set: P) {
 pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
     let t = terrain as P;
     // SAFETY: the caller's live GETerrainMesh
-    let mesh = unsafe { *(mesh as *const *const EeGeTerrainMesh) };
+    let mesh = *super::records::at_head_mut::<*const EeGeTerrainMesh>(mesh as usize, 0);
     let lock = media_lock();
     let usage = &terrain_obj(t).usage;
     // SAFETY: the live mesh
@@ -720,8 +718,7 @@ pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
     terrain_obj(t).members.mTextures = array as *mut *mut c_void;
     for (index, n) in (1..=count).rev().enumerate() {
         let texture = load_texture(t, n as i32);
-        // SAFETY: an index of the new array (count entries)
-        unsafe { *array.add(index) = texture };
+        *super::records::at_head_mut::<P>(array as P, index * core::mem::size_of::<P>()) = texture;
     }
 }
 
@@ -745,8 +742,8 @@ pub fn ee_gamecpp_db_terrain_previews(load: bool) {
         if m.mUnitClassCount == 0 {
             continue;
         }
-        // SAFETY: the terrain's array has an element
-        let class = crate::tech_tree::objects::class_at(unsafe { *m.mUnitClasses } as i64);
+        let class =
+            crate::tech_tree::objects::class_at(*super::records::at_head_mut::<i32>(m.mUnitClasses as P, 0) as i64);
         if class != 0 {
             let button = super::records::uc_links(class).mButton.raw();
             if load {
@@ -1224,8 +1221,8 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
         super::db_text::file_delete(file);
     }
     h(O::FxSurfaceLock, surface, &[]);
-    let pixels = hp(O::FxSurfaceMemory, surface, &[]) as *const u32;
-    let row_length = h(O::FxSurfaceBytesPerRow, surface, &[]) as u32 / 4;
+    let pixels = super::surface_memory(surface) as *const u32;
+    let row_length = super::surface_bytes_per_row(surface) / 4;
     if result == DB_OK {
         // SAFETY: the live locked 16-wide surface
         unsafe {
@@ -1245,7 +1242,7 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
         }
     }
     h(O::FxSurfaceUnlock, surface, &[]);
-    h(O::FxSurfaceDereference, surface, &[]);
+    super::release_counted(surface);
     result as i32
 }
 
@@ -1256,7 +1253,7 @@ pub fn ee_gamecpp_db_colors_unload() {
         let c = terrain_colors().at(i);
         if !c.is_null() {
             // SAFETY: a colour allocation of this module no one uses again
-            drop(unsafe { Box::from_raw(c as *mut EeGameTerrainColor) });
+            drop(super::take_boxed::<EeGameTerrainColor>(c as P));
         }
     }
     terrain_colors().resize(0);

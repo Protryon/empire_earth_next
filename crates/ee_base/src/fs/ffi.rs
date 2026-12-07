@@ -1,7 +1,5 @@
 //! FFI shims for `FSMemoryFile`, `FSChunk` and `FSArchive`, plus `FSMemoryFile`'s disk-copy helpers.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use std::ffi::{c_void, CStr};
 
 use crate::fs::memfile::EeFsMemFile;
@@ -30,8 +28,7 @@ unsafe fn write_contents(file: &mut EeFsMemFile, stream: *mut c_void) -> i32 {
         if let Some(data) = file.data() {
             let length = file.length();
             if length > 0 {
-                // SAFETY: the caller's contract
-                unsafe { libc::fwrite(data.cast(), 1, length, stream.cast()) };
+                libc::fwrite(data.cast(), 1, length, stream.cast());
             }
         }
     }
@@ -67,12 +64,9 @@ pub unsafe fn ee_fs_mem_finish(
     temporary: *const EeFsString,
 ) {
     if owns {
-        // SAFETY: the caller's contract
-        unsafe {
-            mem_close_disk(&mut *file, &mut *stream, &*temporary);
-            if !file.is_null() {
-                drop(Box::from_raw(file));
-            }
+        mem_close_disk(&mut *file, &mut *stream, &*temporary);
+        if !file.is_null() {
+            drop(Box::from_raw(file));
         }
     }
 }

@@ -31,14 +31,12 @@ use ee_render::dx7::surfobj::{
     ee_dx7sf_bytes_per_row, ee_dx7sf_clear, ee_dx7sf_copy_to, ee_dx7sf_lock, ee_dx7sf_memory, ee_dx7sf_unlock,
 };
 #[cfg(not(test))]
-use ee_render::ge::cppobj;
-#[cfg(not(test))]
-use ee_render::ge::texobj_tex::{ee_ge_tex_get, EeGeTexVal};
+use ee_render::ge::texobj_tex::EeGeTexVal;
 use ee_render::ge::texture_ffi::ee_ge_pack_color_float;
 use ee_render::ge::tmobj::EeGeTerrainMesh;
 use ee_sim::terrain::TerrainField;
 
-use super::{h, pa, O, P};
+use super::P;
 
 // the constants (static_assert'd in EEMiniMap.cpp)
 /// A class without a mini map colour.
@@ -56,24 +54,23 @@ const MM_RESOURCE_IRON: i32 = 6;
 /// round 5).
 fn mini<'a>(mm: P) -> &'a mut EeRtsMiniMapFields {
     // SAFETY: a live mini map
-    unsafe { &mut *(mm as *mut EeRtsMiniMapFields) }
+    super::records::at_head_mut(mm, 0)
 }
 
 fn rust<'a>(mm: P) -> &'a mut EeAppMiniMap {
     // SAFETY: live mini map's Rust half
-    unsafe { &mut *mini(mm).mRust }
+    super::records::at_head_mut(mini(mm).mRust as usize, 0)
 }
 
 /// A mini map lock entered (`Enter`) or left.
 fn section(lock: *mut crate::rts::EeCxxTsSection, enter: bool) {
     let lock = lock as *const ee_base::ts::EeTsSection;
     // SAFETY: the mini map's live lock (an ee_base ts section)
-    unsafe {
-        if enter {
-            ee_base::ts::ee_ts_section_enter(lock)
-        } else {
-            ee_base::ts::ee_ts_section_leave(lock)
-        }
+    let sec = super::ts_section(lock as P);
+    if enter {
+        sec.enter(&ee_base::ts::PlatHost);
+    } else {
+        sec.leave(&ee_base::ts::PlatHost);
     }
 }
 
@@ -98,15 +95,8 @@ fn pack_table_color(idx: i32, table_col: u32) -> u16 {
 }
 
 fn pack_player_color_kind(pl: P, shade: bool) -> u16 {
-    // SAFETY: live player's objects record
-    let c = unsafe {
-        let o = &*ee_sim::units::player_objects::objects_of(pl as u64);
-        if shade {
-            o.mShadeColor
-        } else {
-            o.mColor
-        }
-    };
+    let o = super::pobj(pl);
+    let c = if shade { o.mShadeColor } else { o.mColor };
     pack_a4r4g4b4(c)
 }
 
@@ -120,8 +110,7 @@ fn pack_player_color(pl: P) -> u16 {
 
 #[cfg(not(test))]
 fn tex_surface(tex: *mut c_void) -> P {
-    // SAFETY: live `GETexture*`
-    unsafe { ee_ge_tex_get(cppobj::counted(tex as usize), EeGeTexVal::Surface) as P }
+    super::db_media::tex_get(tex as P, EeGeTexVal::Surface) as P
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
@@ -177,7 +166,7 @@ fn unit_item(u: P) -> EeAppMiniMapItem {
     let mut item = EeAppMiniMapItem {
         shown: c.mMiniMapColor != MM_NO_COLOR
             && !(cx != 0
-                && h(O::FxIsFoundation, cx, &[]) != 0
+                && super::records::with_unit(cx, |u| u.complex.mIsFoundation)
                 && pl != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize),
         ..Default::default()
     };
@@ -218,7 +207,7 @@ impl MiniMapHost for MiniMapIoHost {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-        tile == 0 || h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera)
+        tile == 0 || super::map::tile_seen_by(tile, player) || super::globals::get!(gFreeCamera)
     }
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -226,8 +215,8 @@ impl MiniMapHost for MiniMapIoHost {
         if tile == 0 {
             return None;
         }
-        let seen = h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
-        let visible = !seen && h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
+        let seen = super::map::tile_seen_by(tile, player) || super::globals::get!(gFreeCamera);
+        let visible = !seen && super::map::tile_visible_to(tile, player);
         // SAFETY: the player's record
         let sees_all = crate::gamecpp::records::pl_rts_mut(player).mSeesAll;
         let all = sees_all || super::globals::get!(gFreeCamera);
@@ -276,7 +265,11 @@ impl MiniMapHost for MiniMapIoHost {
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
         // SAFETY: the world's map's live mesh
-        unsafe { (*self.mesh).vertex_color(self.terrain(), x, y) }
+        super::records::at_head_mut::<ee_render::ge::tmobj::EeGeTerrainMesh>(self.mesh as P, 0).vertex_color(
+            self.terrain(),
+            x,
+            y,
+        )
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
         *self.terrain().point(x, y).normal.expect("a quantized normal")
@@ -462,7 +455,7 @@ pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
-    let view = ee_gfx_minimap_view(unsafe { &*viewport }, orthographic, &mm_.mMapToPixel);
+    let view = ee_gfx_minimap_view(super::records::at_head_mut(viewport as usize, 0), orthographic, &mm_.mMapToPixel);
     [mm_.mCorner0, mm_.mCorner1, mm_.mCorner2, mm_.mCorner3] = view.corners;
 }
 

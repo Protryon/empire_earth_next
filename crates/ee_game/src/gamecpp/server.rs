@@ -223,7 +223,8 @@ fn lock(f: P, v: &[i64; 8]) -> i64 {
             return 0;
         }
         EE_NETMSG_SESS_LOCK_WORLD_WRITE => {
-            h(if on { O::WorldWriteLock } else { O::WorldWriteUnlock }, f, &[]);
+            let _ = f;
+            super::world_write_lock(on);
             return 0;
         }
         EE_NETMSG_SESS_LOCK_PING => {
@@ -243,12 +244,11 @@ fn lock(f: P, v: &[i64; 8]) -> i64 {
         _ => super::records::g_physics_rts().mServerMessageQueueLock.cast(),
     };
     // SAFETY: the communications object's live lock
-    unsafe {
-        if on {
-            ee_base::ts::ee_ts_section_enter(section)
-        } else {
-            ee_base::ts::ee_ts_section_leave(section)
-        }
+    let sec = super::ts_section(section as P);
+    if on {
+        sec.enter(&ee_base::ts::PlatHost);
+    } else {
+        sec.leave(&ee_base::ts::PlatHost);
     }
     0
 }
@@ -456,7 +456,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_MSG_SET_FAST_ID => {
             // SAFETY: a live game message's selection id
-            unsafe { *super::mrecord::fast_id(m as P) = v[2] as u8 };
+            *super::records::at_head_mut::<u8>(super::mrecord::fast_id(m as P) as usize, 0) = v[2] as u8;
             0
         }
         // EEGameMessageCast(message) != NULL: a game type's message
@@ -495,8 +495,8 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
 
 /// An action posted to the UI thread, then the poster's reference dropped (EESessionPost).
 fn post(action: P) {
-    h(O::EntryPostAction, action, &[]);
-    h(O::EntryDereferenceAction, action, &[]);
+    super::post_action(action);
+    super::release_counted(action);
 }
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).

@@ -214,30 +214,13 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
-    // ---- the units (p: an EEUnit*, or an EEComplexUnit* for the Cx ops)
-    UnGetComplex = 1,
-    CxU0DC,
-    // the C++ chains' end markers (EEPlayer.cpp, EEContagionManager.cpp ESVERIFY_AT: no operation reaches them; UnGetComplex
-    // the first variant)
-    CxEffectHeight,
-    // ---- the unit classes (p: an EEUnitClass*)
-    // ---- the players (p: an EEPlayer*)
-    // ---- the world, the map, the physics
-    // ---- the effects (p: an EEGraphicEffect* where one is passed) and the sounds
-    // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
     // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
     // players, the units, the managers and globals they call
-    CampaignProgressDelete,
+    CampaignProgressDelete = 1,
     CampaignProgressNew,
     CampaignRestoreCivilization,
-    GfxEffectLoad,
-    GfxEffectUnload,
-    GraphicsReleaseScene,
-    HumanGetName,
-    HumanSetName,
     MemFileDelete,
     MemFileNew,
-    MemFileRewind,
     MiniMapDelete,
     MusicSetIntensity,
     OptionsPlayerDelete,
@@ -245,10 +228,7 @@ pub enum EeGameCpp {
     PickerLock,
     PickerUnlock,
     PlAddPendingUnits,
-    PlCivSetName,
-    PlColorIsPlayerColor,
     PlLoadButtons,
-    PlSetPlayerColor,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
     PlUpgradeLoadMedia,
@@ -257,20 +237,13 @@ pub enum EeGameCpp {
     SoundObjectLoad,
     SoundObjectUnload,
     StPlayerIsLocalName,
-    StrComputerName,
     StrFree,
     StrNew,
     TechApplySaved,
-    UiEditorClearSelection,
-    UiEditorForm,
-    UnIsFoundation,
     WCreateInfluenceTable,
     WCreateMiniMap,
     WDeleteInfluence,
     WDeleteScenario,
-    WOptionsPlayerColorFix,
-    WOptionsPlayerGet,
-    WOptionsPlayerSet,
     WSetEffectManager,
     WSetMap,
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
@@ -282,23 +255,17 @@ pub enum EeGameCpp {
     StDeleteScenario,
     StDeleteEffects,
     StDeleteEnvironment,
-    StNewEmptyMap,
     StNewScenarioManager,
-    StNewEffectManager,
     StNewEnvironmentManager,
     OptPlayer,
-    OptPlayerAssign,
-    ResString,
     ArchiveNew,
     ArchiveDelete,
-    ArchiveSet,
     DataPathFindFile,
     FileSpecNew,
     FileSpecSetVolumeStartup,
     FileSpecSetStartupData,
     CampaignNew,
     CampaignDelete,
-    RulesSpeedFactor,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
 
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
@@ -311,59 +278,35 @@ pub enum EeGameCpp {
     NewModelManager,
     WindowResize,
     RastActivateScreen,
-    UStrFromW,
     FontCreate,
-    RegisterShutdownPersistents,
-    NewFsPath,
-    FileSpecSetArchiveName,
     DataArchivePresent,
     FsPathAddArchive,
-    FsPathAddDirectory,
-    FileSpecSetCivilizationDir,
-    SetCivPath,
-    SetDataPath,
-    RectRoundToNearest,
     ViewportSetViewRectangle,
     NewMusicManager,
     NewGraphics,
     NewDataPreLoading,
     ScreenModeCount,
     ScreenCurrentMode,
-    DebugVideoModeActive,
     ScreenMode,
     ScreenSetMode,
     WindowClientOrigin,
     WindowHeight,
-    RastPrimaryPresent,
     RastPrimaryClear,
-    RastSecondaryPresent,
     RastSecondaryClear,
-    DebugVideoModeChanged,
-    MusicStop,
-    SoundStopOneShots,
     CommDeleteDetached,
     WindowRaise,
-    IsMouseResume,
-    IsKeyboardResume,
-    IsMouseSuspend,
-    IsKeyboardSuspend,
     ScreenReleaseWindow,
-    FontDereference,
     DeleteGameWindow,
     DeleteTextureManager,
     DeleteModelManager,
     CommDelete,
     PreloadShutdown,
     PreloadDelete,
-    GfxShutdown,
     GfxDelete,
     MusicManagerDelete,
     UserInterfaceDelete,
-    MouseRelease,
     ScreenCapture,
-    GfxSetSecondarySurface,
     MouseSetWindowBounds,
-    MouseLoad,
     MousePointerPostSurface,
     GeInitialize,
     RasterizerIsPreferred,
@@ -372,72 +315,17 @@ pub enum EeGameCpp {
     Screen32BitTexture,
     GameSizeFromPreferences,
     ScreenDesktopRect,
-    PrefFullScreen,
     DisplayLogicalSize,
     CreateGameWindow,
     WindowSetFixedSize,
     WindowTextInputStart,
     ScreenCurrentModeIndex,
-    SeInitialize,
-    StrFormatMusicFolder,
-    NewSoundManager,
-    SoundMaxChannels,
-    SoundSetMaxChannels,
-    SoundSetMasterVolumePref,
-    SoundSetCategoryPriority,
-    SoundSetCategoryPercentage,
-    SoundSetLatency,
-    SoundManagerDestroy,
-    SoundPoolDump,
-    DbLoadStartingResources,
-    DbLoadUnitBehavior,
-    DbLoadWorld,
-    DbLoadFamily,
-    DbLoadTechTree,
-    DbLoadColorTable,
-    DbLoadAIUnitTargeting,
-    DbLoadTerrainType,
-    DbLoadWeaponToHit,
-    DbLoadCalamity,
-    DbLoadUnitSet,
-    DbLoadAreaEffect,
-    DbLoadUpgrade,
-    DbLoadCPBehavior,
-    DbLoadGameVariant,
-    DbLoadPremadeCivs,
-    FileSpecIsDirectory,
-    FileSpecCreateDirectory,
-    FileSpecSetUserCivilizationsDir,
     GfxEffectsSortMedia,
-    DoppelgangerSetPool,
-    DoppelgangerSetComplexPool,
-    NewMouse,
     MouseSetPositionXY,
-    MouseSetSensitivityPref,
-    NewUIManager,
-    UiSetLeftHandedPref,
     UiSetBorderColors,
-    NewArtificialIntelligence,
-    NewCheatCodes,
     DeleteCheatCodes,
     DeleteArtificialIntelligence,
-    DeleteUIManager,
-    DeleteMouse,
-    NodePoolDumpStats,
-    UStrHasSoundExtension,
-    SoundLoad,
-    SoundPlaySample,
-    SoundRegisterOneShot,
-    UStrWithExtension,
     // ---- the graphics thread object (graphics.rs)
-    UiCurrentFormPresent,
-    UiRedrawAll,
-    UiLockForCopy,
-    WorldReadLock,
-    WorldWriteLock,
-    WorldReadUnlock,
-    UiUnlockForCopy,
-    WorldWriteUnlock,
     FileSpecCreate,
     //
     // ---- round 9, lane A (EECore9OpA's cases)
@@ -461,20 +349,10 @@ pub enum EeGameCpp {
     PkTakeView,
     PkUnlock,
     // the render objects (render_object.rs; EERenderObject.cpp)
-    RoPlayerId,
-    RoViewedUnitId,
-    RoSelectedViewedUnitId,
-    RoCxFrame,
     GobjLoadMedia,
     GobjUnloadMedia,
     RoAmbientColor,
-    RoBitmapDereference,
-    RoClassF170,
-    RoClassShadowScale,
-    RoClassUnitType,
     RoCollisionSphereMode,
-    RoComplexIsFoundation,
-    RoComplexLocation,
     RoEditorDrawText,
     RoEditorSelectUnits,
     RoFogColor,
@@ -484,14 +362,7 @@ pub enum EeGameCpp {
     RoGeLineNew,
     RoGeLineOpacity,
     RoGeLineStart,
-    RoGhostClass,
-    RoGhostLock,
-    RoGhostUnlock,
     RoGobjFrameCount,
-    RoGobjModel,
-    RoGobjShadowTexture,
-    RoGobjTexture,
-    RoHiddenUnitsMode,
     RoHideAllBackgrounds,
     RoLightAttenuation0,
     RoLightAttenuation1,
@@ -502,20 +373,13 @@ pub enum EeGameCpp {
     RoLightStyle,
     RoLoadTexture,
     RoMainGameDrawText,
-    RoMeshWaterTile,
     RoNewBitmap,
-    RoNodeNext,
-    RoNodeUnit,
-    RoNodeUnitIsTree,
-    RoOrthographic,
     RoSelectionRectangle,
     RoRastAddLight,
     RoRastUpdateLight,
     RoSceneFade,
     RoSelectionIsDrawn,
     RoShowAllBackgrounds,
-    RoSpaceStationHeight,
-    RoSpaceTurretHeight,
     RoSunDirection,
     RoTextDelete,
     RoTextNew,
@@ -524,84 +388,24 @@ pub enum EeGameCpp {
     RoTextSetLocation,
     RoTextSetText,
     RoTextSetTransparent,
-    RoUnitAreaEffectCount,
-    RoUnitComplexIsFoundation,
-    RoUnitHitPoints,
-    RoUnitHitPointsIsOne,
-    RoUnitId,
-    RoUnitIsObstacle,
-    RoUnitIsTree,
-    RoUnitLighting,
-    RoStatsName,
-    RoUnitNextPart,
-    RoUnitPhysicalFrame,
-    RoUnitPhysicalScale,
-    RoUnitTileSize,
-    RoUnitTint,
-    RoWorldUnit,
-    RoZoomLock,
     //
     //
     //
     // ---- round 9, lane B (EECore9OpB's cases)
-    FxTileTerrainType,
-    FxLandRipple,
     FxWorldPlacedEffect,
-    FxTerrainColor,
-    FxVertexNormal,
     FxComputeSound,
     FxPlayAnimationSound,
-    FxPlayNodeNamed,
-    FxSoundStop,
     FxSoundObjectUnload,
     FxSoundObjectLoad,
-    FxCxGetClass,
-    FxGatePart,
-    FxDynComplex,
-    FxIsFoundation,
-    FxCxTileX,
-    FxCxTileY,
-    FxUnitTile,
-    FxDoppelgangerGet,
-    FxHasDoppelganger,
-    FxGeffObject,
-    FxGeffLinked2,
-    FxGeffLinked1TagKind,
-    FxQueueGoalCount,
-    FxQueueGoalAt,
-    FxQueueGoalGetAt,
-    FxLocationGoalCast,
-    FxLoadGarrisonCast,
-    FxAttackUnitCast,
-    FxGoalForcedMove,
-    FxGoalAutoWaypoint,
-    FxGoalLocation,
-    FxGoalLoadContainer,
-    FxGoalAttackTarget,
-    FxCxGetAnimation,
-    FxCxIsCloaked,
-    FxCxGetPlayer,
-    FxUnGetHitPoints,
-    FxUnMaxHitPoints,
-    FxTileVisibleTo,
-    FxTileSeenBy,
-    FxPlIsAlly,
-    FxGroupUnit,
     FxVisibleBottomLeft,
     FxVisibleDimensions,
-    FxTagPoints,
-    FxModelTagList,
-    FxTagCount,
     FxWeaponPoint,
     FxCreateSurface,
     FxFindTexture,
     FxSurfaceLoadPng,
     FxFileSpecDelete,
     FxSurfaceLock,
-    FxSurfaceMemory,
-    FxSurfaceBytesPerRow,
     FxSurfaceUnlock,
-    FxSurfaceDereference,
     FxCreateVolcanoModel,
     FxModelReference,
     FxMaterialPolygonStart,
@@ -617,13 +421,6 @@ pub enum EeGameCpp {
     FxModelSetTexture,
     FxMemoryLength,
     FxMemoryData,
-    FxPolygonSetIndices,
-    MpViewHalfWidth,
-    MpViewXCenter,
-    MpViewYCenter,
-    MpViewFrontClip,
-    MpViewRearClip,
-    FxGeffParam2,
     //
     //
     //
@@ -644,31 +441,16 @@ pub enum EeGameCpp {
     EntryClientStartThreads,
     EntryDeleteCommunicationsKeep,
     EntryDereferenceEvent,
-    EntryPostAction,
-    EntryDereferenceAction,
     EntryOptionsWriteLock,
     EntryOptionsWriteUnlock,
     EntryNewServer,
     //
     // ---- round 10, lane A (EECore10OpA's cases)
     // EEGraphics.cpp (render_to.rs), EEROUnits.cpp (ro_units.rs), EERenderSnapshot.cpp and EEMouse.cpp (ro_views.rs)
-    GsShadowModel,
-    GsShadowTexture,
-    GuCurrentViewedUnit,
-    GuGroupFirstUnit,
-    GuMainUiState,
-    GuSelectedGroup,
     GuTargetHeight,
     GuTargetWidth,
     RtCreateSurface,
-    RtMeshFrontPlane,
-    RtMeshLeftPlane,
     RtSetViewportOrthoRectangle,
-    RtTargetPixelDepth,
-    RtTargetPixelFormat,
-    RtViewportOrthoRectangle,
-    RtViewportViewRectangle,
-    RtViewportYClipping,
     RuBarDelete,
     RuBarNew,
     RuBarPresent,
@@ -692,7 +474,6 @@ pub enum EeGameCpp {
     RuWindowWidth,
     SnBrushHighlightShown,
     SnBrushRectangle,
-    SnEditorPresent,
     // ---- round 10, lane B (EECore10OpB's cases)
     //
     // ---- round 10, lane C (EECore10OpC's cases)
@@ -720,44 +501,27 @@ pub enum EeGameCpp {
     FwGeffDeref,
     FwGeffLoad,
     FwGeffUnload,
-    FwGeffMedia,
-    FwGeffGet,
-    FwGeffCount,
-    FwModelDeref,
     FwMediaLoad,
     FwMediaUnload,
-    FwViewport,
-    FwScreen,
-    FwDoppelgangerAny,
-    FwTileBlocked,
     FwAreaEffect,
     FwGlowRows,
-    FwManagerRust,
-    FwMemoryNew,
     FwMemoryRewind,
     FwMemoryDelete,
     FwReadU32,
     FwReadI32,
     FwWriteU32,
     FwWriteI32,
-    FwTickSeconds,
-    FwTickTime,
-    FwGameClock,
-    FwMeshGetZ,
     PzViewport,
     PzOrthographic,
     PzShowHidden,
-    PzWindowWidth,
     PzEntries,
     PzPlanesNew,
     PzPlanesDelete,
     PzPlanesData,
     PzFrustumPlanes,
     PzCreateLock,
-    PzDestroyLock,
     PzSetCapacity,
     PzNewEntries,
-    PzDeleteEntries,
     PzSetOrthographic,
     PzSetShowHidden,
     RrModelDraw,
@@ -765,11 +529,7 @@ pub enum EeGameCpp {
     RrCreateSubModel,
     RrDrawSky,
     RrTexture32,
-    RrPhysicalFrame,
-    RrPhysicalScale,
     RrBarDraw,
-    OvSetSpeed,
-    OvSetModel,
     OvModelName,
     //
     // ---- round 11, lane B (EECore11OpB's cases)
@@ -783,7 +543,6 @@ pub enum EeGameCpp {
     // EEAppCaptureWorld.cpp (stats_capture.rs)
     //
     // ---- round 11, lane C (EECore11OpC's cases)
-    C11ScenarioExtension,
     //
     // ---- round 11, lane E (EECore11OpE's cases)
     //
@@ -805,7 +564,6 @@ pub enum EeGameCpp {
     // ---- round 13, fork D (EECore11OpC2's cases)
     //
     // ---- round 14, fork B (EEStartupOp's cases)
-    SoundSetPath,
     // ---- round 14, fork C (EERoViewsOp's cases)
 }
 
@@ -823,7 +581,7 @@ pub fn pcolor(pl: P) -> [f32; 3] {
 /// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
 pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
     // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
-    unsafe { &mut *ee_sim::world::player_fields::objects_of(pl as u64) }
+    records::at_head_mut(ee_sim::world::player_fields::objects_of(pl as u64) as P, 0)
 }
 
 /// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
@@ -835,7 +593,7 @@ pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
 /// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.
 pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
     // SAFETY: as `cpf`
-    unsafe { &mut *ee_sim::cp::objects::objects_of(cp as u64) }
+    records::at_head_mut(ee_sim::cp::objects::objects_of(cp as u64) as P, 0)
 }
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
@@ -857,6 +615,42 @@ pub(crate) fn unit_reference(u: P) {
 pub(crate) fn unit_dereference(u: P) {
     // SAFETY: as `unit_reference`
     ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
+}
+
+/// Releases a `UReferenceCounter`-backed object (`Dereference()`).
+pub(crate) fn release_counted(p: P) {
+    // SAFETY: live counted object owned by caller
+    unsafe { ee_render::ge::cppobj::release(p) }
+}
+
+/// Whether unit `u` is a complex unit currently marked as a foundation.
+pub(crate) fn is_foundation(u: P) -> bool {
+    let cx = records::complex_of(u);
+    cx != 0 && records::cx(cx).mIsFoundation
+}
+
+/// Sets player `pl`'s color and shade color from the player color table at `color_index`.
+pub(crate) fn set_player_color(pl: P, color_index: usize) {
+    let mut c = [0.0f32; 3];
+    ee_data::tables::ee_data_player_color(color_index, 0, &mut c);
+    let po = pobj(pl);
+    ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+}
+
+/// Loads graphic effect table entry `index` (`EEGraphicEffect::Load`).
+pub(crate) fn gfx_effect_load(index: u32, on_demand: bool) {
+    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
+    if eff != 0 {
+        crate::preload_media::effect_load(eff, on_demand);
+    }
+}
+
+/// Unloads graphic effect table entry `index` (`EEGraphicEffect::Unload`).
+pub(crate) fn gfx_effect_unload(index: u32) {
+    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
+    if eff != 0 {
+        crate::preload_media::effect_unload(eff);
+    }
 }
 
 /// Writes `bytes` to a C `FILE*` stream (`fwrite`).
@@ -943,11 +737,8 @@ impl<T> Drop for PtrVec<T> {
 
 /// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).
 pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
-    extern "C" {
-        fn fputs(text: *const std::ffi::c_char, file: *mut std::ffi::c_void) -> std::ffi::c_int;
-    }
     // SAFETY: a NUL-terminated text and the caller's open `FILE*`
-    unsafe { fputs(text, file as *mut std::ffi::c_void) };
+    unsafe { libc::fputs(text, file as *mut libc::FILE) };
 }
 
 /// `gPhysics->mRandom.Generate()` (were `C11CgRandom`): the physics' generator at the layout's offset.
@@ -988,8 +779,11 @@ pub fn player_name(pl: P) -> P {
     if pl == 0 {
         return 0;
     }
-    // SAFETY: a live player's record (an address, not a read)
-    unsafe { std::ptr::addr_of!((*ee_sim::units::player_objects::names_of(pl as u64)).mName) as P }
+    let names = records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
+        ee_sim::units::player_objects::names_of(pl as u64) as P,
+        0,
+    );
+    std::ptr::addr_of!(names.mName) as P
 }
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -1040,24 +834,377 @@ impl Drop for Owned {
     }
 }
 
+/// Returns a shared reference to a live `EeTsLock` handle.
+pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::EeTsLock {
+    records::at_head_mut::<ee_base::ts::EeTsLock>(lock, 0)
+}
+
+/// Returns a shared reference to a live `EeTsSection` handle.
+pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
+    records::at_head_mut::<ee_base::ts::EeTsSection>(sec, 0)
+}
+
+/// Returns a shared reference to a live `EeTsEvent` handle.
+pub(crate) fn ts_event<'a>(ev: P) -> &'a ee_base::ts::EeTsEvent {
+    records::at_head_mut::<ee_base::ts::EeTsEvent>(ev, 0)
+}
+
+/// Frees a live `EeTsSection` handle (no-op if 0).
+pub(crate) fn ts_section_free(sec: P) {
+    if sec != 0 {
+        // SAFETY: live section owned by caller
+        unsafe { ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec)) };
+    }
+}
+
+/// Frees a live `EeTsEvent` handle (no-op if 0).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn ts_event_free(ev: P) {
+    if ev != 0 {
+        // SAFETY: live event owned by caller
+        unsafe { ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev)) };
+    }
+}
+
+/// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
+pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
+    // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
+    unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
+}
+
+/// Loads a `UString` from an `FSFile` handle.
+pub(crate) fn ustring_load_file(us: *mut ee_base::ustring::EeUString, file: P) -> i32 {
+    // SAFETY: live `UString` and `FSFile`
+    unsafe { ee_base::ustring::ee_ustring_load_file(us, core::ptr::with_exposed_provenance_mut(file)) }
+}
+
+/// Acquires or releases `gWorld.mLock` for reading.
+pub(crate) fn world_read_lock(lock: bool) {
+    let l = ts_lock(records::g_rts().mLock as P);
+    if lock {
+        l.read_lock(&ee_base::ts::PlatHost);
+    } else {
+        l.read_unlock(&ee_base::ts::PlatHost);
+    }
+}
+
+/// Acquires or releases `gWorld.mLock` for writing.
+pub(crate) fn world_write_lock(lock: bool) {
+    let l = ts_lock(records::g_rts().mLock as P);
+    if lock {
+        l.write_lock(&ee_base::ts::PlatHost);
+    } else {
+        l.write_unlock(&ee_base::ts::PlatHost);
+    }
+}
+
+/// Enters or leaves `gWorld.mGhostUnitsLock`.
+pub(crate) fn ghost_lock(enter: bool) {
+    let s = ts_section(records::g_fields().mGhostUnitsLock as P);
+    if enter {
+        s.enter(&ee_base::ts::PlatHost);
+    } else {
+        s.leave(&ee_base::ts::PlatHost);
+    }
+}
+
+/// Calls `gUIManager`'s Rust manager.
+pub(crate) fn ui_manager_call(call: ee_ui::managerobj::EeUiManagerCall, a: isize) -> isize {
+    ee_ui::direct::manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
+}
+
+/// `gOrthographicView`.
+pub(crate) fn orthographic() -> bool {
+    *records::at_head_mut::<bool>(global_objects::gOrthographicView.0 as P, 0)
+}
+
+/// `unit->GetUnitID()` (0 for no unit).
+pub(crate) fn unit_id(unit: P) -> i64 {
+    if unit == 0 {
+        0
+    } else {
+        records::with_unit(unit, |u| u.rts.mUnitID as i64)
+    }
+}
+
+/// `player->GetPlayerID()`.
+pub(crate) fn player_id(pl: P) -> i64 {
+    records::pl_rts_mut(pl).mPlayerID as i64
+}
+
+/// `EEUnitCast<EEComplexUnit>(u)`.
+pub(crate) fn complex_cast(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    let kind = records::with_unit(u, |unit| unit.rts.mObjectKind.mValue as usize);
+    if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+        u
+    } else {
+        0
+    }
+}
+
+/// `unit->GetUnitClass()`'s record.
+pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
+    records::uc(records::unit_class(unit))
+}
+
+/// `cx->mPhysicalModel.frame`.
+pub(crate) fn physical_frame(cx: P) -> u32 {
+    records::with_unit(cx, |u| u.physical_model.frame)
+}
+
+/// `cx->mPhysicalModel.scale`.
+pub(crate) fn physical_scale(cx: P) -> f32 {
+    records::with_unit(cx, |u| u.physical_model.scale)
+}
+
+/// `group->GetUnit(i)`.
+pub(crate) fn group_unit(g: P, i: i32) -> P {
+    ee_sim::units::group_host::ee_units_group_unit(g as *mut ee_sim::units::group_obj::EeUnitsGroup, i) as P
+}
+
+/// `cx->mGoalQueues[index].mGoals`.
+pub(crate) fn goal_queue<'a>(cx: P, index: usize) -> &'a ee_sim::units::goals::EeUnitsGoalQueue {
+    records::at_head_mut(ee_sim::units::goals::unit_queues(cx as u64)[index] as P, 0)
+}
+
+/// `EERustGoalCast(goal, kind)`: returns `goal` when it is of `kind`, else 0.
+pub(crate) fn goal_cast(goal: P, kind: u8) -> P {
+    if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(goal) == kind {
+        goal
+    } else {
+        0
+    }
+}
+
+/// Reads a location goal's 3D point (`EE_UNITS_GOAL_LOCATION`).
+pub(crate) fn goal_location(goal: P) -> ee_base::records::Ge3DPoint {
+    let mut pt = [0.0f32; 3];
+    ee_sim::units::goal_calls::ee_units_goal_point(
+        ee_sim::units::rust_goal::EE_UNITS_GOAL_LOCATION,
+        goal as *const _,
+        0,
+        &mut pt,
+        true,
+    );
+    ee_base::records::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
+}
+
+/// Surface memory pointer (`ge_direct::surf_memory`).
+pub(crate) fn surface_memory(surf: P) -> P {
+    #[cfg(not(test))]
+    {
+        crate::rts::ge_direct::surf_memory(surf) as P
+    }
+    #[cfg(test)]
+    {
+        let _ = surf;
+        0
+    }
+}
+
+/// Surface row stride in bytes (`ge_direct::surf_bytes_per_row`).
+pub(crate) fn surface_bytes_per_row(surf: P) -> u32 {
+    #[cfg(not(test))]
+    {
+        crate::rts::ge_direct::surf_bytes_per_row(surf)
+    }
+    #[cfg(test)]
+    {
+        let _ = surf;
+        0
+    }
+}
+
+/// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).
+pub(crate) fn target_pixel_format(screen: u32) -> i64 {
+    #[cfg(not(test))]
+    {
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target as usize;
+        crate::rts::ge_direct::desc(rt).mPixelFormat as i64
+    }
+    #[cfg(test)]
+    {
+        let _ = screen;
+        0
+    }
+}
+
+/// Render target pixel depth (`ge_direct::desc(render_target(screen)).mPixelDepth`).
+pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
+    #[cfg(not(test))]
+    {
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target as usize;
+        crate::rts::ge_direct::desc(rt).mPixelDepth as i64
+    }
+    #[cfg(test)]
+    {
+        let _ = screen;
+        0
+    }
+}
+
+/// Rewinds a live `EeFsMemFileObj` to byte offset 0.
+pub(crate) fn mem_file_rewind(file: P) {
+    if let Some(st) = records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(file, 0).state_mut() {
+        st.set_position(0, 0);
+    }
+}
+
+/// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
+pub(crate) fn opt_player_assign(dst: P, src: P) {
+    *records::opt_player_mut(dst) = *records::opt_player_mut(src);
+    wstr::assign_from(global_objects::opt_player_name(dst), global_objects::opt_player_name(src));
+}
+
+/// Posts an action to the event/screen dispatcher (`es_direct::post_action`).
+pub(crate) fn post_action(action: P) {
+    #[cfg(not(test))]
+    crate::screens::es_direct::post_action(action);
+    #[cfg(test)]
+    let _ = action;
+}
+
+/// Binds an archive to a file spec (`fs_direct::archive_set`).
+pub(crate) fn archive_set(archive: P, file: P) {
+    #[cfg(not(test))]
+    crate::screens::fs_direct::archive_set(archive, file);
+    #[cfg(test)]
+    let _ = (archive, file);
+}
+
+/// Adds a directory to an `FSPath` (`fs_direct::path_add_directory`).
+pub(crate) fn path_add_directory(path: P, dir: P) {
+    #[cfg(not(test))]
+    crate::screens::fs_direct::path_add_directory(path, dir);
+    #[cfg(test)]
+    let _ = (path, dir);
+}
+
+/// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
+pub(crate) fn set_directory_startup(spec: P, tail: &[u8]) {
+    #[cfg(not(test))]
+    crate::screens::fs_direct::set_directory_startup(core::ptr::with_exposed_provenance_mut(spec), tail);
+    #[cfg(test)]
+    let _ = (spec, tail);
+}
+
+/// Returns the scenario editor form handle (0 when absent or under tests).
+pub(crate) fn editor_form() -> P {
+    #[cfg(not(test))]
+    {
+        crate::screens::ui_objects::editor_form() as usize
+    }
+    #[cfg(test)]
+    0
+}
+
+/// Constructs `gMouse` (`ge_direct::mouse_new`).
+pub(crate) fn mouse_new() {
+    #[cfg(not(test))]
+    crate::rts::ge_direct::mouse_new();
+}
+
+/// Destroys `gMouse` (`ge_direct::mouse_delete`).
+pub(crate) fn mouse_delete() {
+    #[cfg(not(test))]
+    crate::rts::ge_direct::mouse_delete();
+}
+
+/// Creates `gUIManager`.
+pub(crate) fn new_ui_manager() {
+    #[cfg(not(test))]
+    {
+        let (mode, sid) = global_objects::with_pref(|p| ((p.mScreenMode + 1) as u32, p.mScreenID as u32));
+        // SAFETY: live rasterizer global
+        let mgr = unsafe { crate::screens::ui_make::ui_manager_new(globals::get!(gRasterizer), mode, sid) };
+        globals::set!(gUIManager, mgr);
+    }
+}
+
+/// Deletes `gUIManager`.
+pub(crate) fn delete_ui_manager() {
+    #[cfg(not(test))]
+    {
+        let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
+        // SAFETY: live UI manager owned by global
+        unsafe { crate::screens::ui_make::ui_manager_delete(mgr) };
+    }
+}
+
+/// Posts `0x504` (release scene) to the graphics thread.
+pub(crate) fn graphics_release_scene() {
+    #[cfg(not(test))]
+    scenario_host::graphics_post(0x504, 0);
+}
+
+/// Clears the scenario editor selection if active.
+pub(crate) fn ui_editor_clear_selection() {
+    #[cfg(not(test))]
+    {
+        let se = crate::screens::editor_form_ffi::editor_rust();
+        // SAFETY: live scenario editor form
+        unsafe {
+            crate::screens::editor_form_ffi::ee_screens_sefm_call(
+                se,
+                crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
+                0,
+                core::ptr::null_mut(),
+                core::ptr::null(),
+            );
+        }
+    }
+}
+
+/// Sets a player's civilization name from a `UWideString` handle and marks it modified.
+pub(crate) fn pl_civ_set_name(pl: P, name: P) {
+    let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(pl as u64) as P);
+    civ.mName.as_obj().assign(wstr::obj(name));
+    civ.mUnchanged = false;
+}
+
+/// Copies a player's `mHumanName` into `dst` (`UWideString` handle).
+pub(crate) fn human_get_name(pl: P, dst: P) {
+    let names = records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
+        ee_sim::units::player_objects::names_of(pl as u64) as P,
+        0,
+    );
+    records::at_head_mut::<ee_base::ustring::EeUWideStringObj>(dst, 0).assign(&names.mHumanName.as_obj());
+}
+
+/// Assigns a player's `mHumanName` from `src` (`UWideString` handle).
+pub(crate) fn human_set_name(pl: P, src: P) {
+    let names = records::at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerNames>(
+        ee_sim::units::player_objects::names_of(pl as u64) as P,
+        0,
+    );
+    names.mHumanName.as_obj().assign(wstr::obj(src));
+}
+
+/// Reads a NUL-terminated C string as bytes (empty slice for null).
+pub(crate) fn cstr_bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
+    if p.is_null() {
+        b""
+    } else {
+        // SAFETY: caller passes a live NUL-terminated C string
+        unsafe { std::ffi::CStr::from_ptr(p).to_bytes() }
+    }
+}
+
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
 pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
-    // SAFETY: a live file spec; a C string
-    unsafe {
-        let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
-        (*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.assign_bytes(bytes);
-    }
+    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(cstr_bytes(name));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
 pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
-    // SAFETY: live `FSFileSpec*` and startup path global
-    unsafe {
-        let startup_dir = ee_base::ustring::ee_ustring_startup_path(true) as *const ee_base::fs::spec::EeFsString;
-        let mut dir = (*startup_dir).bytes().to_vec();
-        dir.extend_from_slice(subdir);
-        (*(spec as *mut ee_base::fs::spec::EeFsSpec)).directory.assign_bytes(&dir);
-    }
+    let startup_dir =
+        records::at_head_mut::<ee_base::fs::spec::EeFsString>(ee_base::ustring::ee_ustring_startup_path(true) as P, 0);
+    let mut dir = startup_dir.bytes().to_vec();
+    dir.extend_from_slice(subdir);
+    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
 }
 
 /// `((FSFileSpec*)spec)->Delete()`.

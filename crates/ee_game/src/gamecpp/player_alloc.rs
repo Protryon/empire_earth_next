@@ -25,7 +25,7 @@ mod game {
 
     fn player_mut<'a>(p: P) -> &'a mut Player {
         // SAFETY: `p` is a live `Player` made by `new`
-        unsafe { &mut *(p as *mut Player) }
+        crate::gamecpp::records::at_head_mut(p as usize, 0)
     }
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.

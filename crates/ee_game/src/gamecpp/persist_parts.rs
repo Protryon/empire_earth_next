@@ -69,13 +69,12 @@ pub(super) fn new_players(from_world: bool) -> P {
 ///
 /// # Safety
 /// `p` came from [`new_players`] and is not used again.
-pub(super) unsafe fn delete_players(p: P) {
-    drop(Box::from_raw(p as *mut PlayerChunk));
+pub(super) fn delete_players(p: P) {
+    drop(super::take_boxed::<PlayerChunk>(p));
 }
 
 fn chunk<'a>(helper: P) -> &'a mut PlayerChunk {
-    // SAFETY: a live players chunk (its tag matched), used before the next call that changes it
-    unsafe { &mut *(helper as *mut PlayerChunk) }
+    super::records::at_head_mut(helper, 0)
 }
 
 /// The players chunk's plain members.
@@ -955,20 +954,19 @@ pub(super) fn new_calamities() -> P {
 pub(super) fn delete_calamities(helper: P) {
     if helper != 0 {
         // SAFETY: made by `new_calamities`, freed once
-        let mut c = unsafe { Box::from_raw(helper as *mut PchRecord) };
+        let mut c = super::take_boxed::<PchRecord>(helper);
         c.reset(true, false);
     }
 }
 
 /// A live calamity helper's members.
 pub(super) fn pch<'a>(helper: P) -> &'a mut PchRecord {
-    // SAFETY: the callers' live helper
-    unsafe { &mut *(helper as *mut PchRecord) }
+    super::records::at_head_mut(helper, 0)
 }
 
 fn checksum_set_mut<'a>(chunk: P) -> &'a mut EeErrorChecksum {
-    // SAFETY: a live checksum chunk's ESChecksum::mRust (after the tag; EESaveLoad.cpp's static_assert)
-    unsafe { &mut **(chunk as *const *mut EeErrorChecksum).add(1) }
+    let p = *super::records::at_head_mut::<P>(chunk, core::mem::size_of::<P>());
+    super::records::at_head_mut(p, 0)
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
@@ -1000,9 +998,8 @@ pub fn pc_load(chunk: P, file: Pf) -> i32 {
         let mut value: u32 = 0;
         r = file.read_ulong(&mut value);
         if r == PF_OK {
-            // SAFETY: the description's text (a live C++ `UString`), live until the next change of the string
-            let bytes = unsafe { CStr::from_ptr((*(description.0 as *const EeUStringObj)).string()).to_bytes() };
-            set.push(bytes, value);
+            let bytes = super::wstr::narrow::bytes(description.0);
+            set.push(&bytes, value);
         }
         i += 1;
     }

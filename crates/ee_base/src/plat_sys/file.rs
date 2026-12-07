@@ -72,7 +72,7 @@ mod tests {
     use crate::plat_sys::constants::*;
     use crate::plat_sys::test_util::{c, c_text, scratch};
     use crate::plat_sys::thread::last_error;
-    use std::ffi::{c_void, CStr};
+    use std::ffi::CStr;
     #[allow(unused_imports)]
     use std::ptr::{null, null_mut};
 
@@ -82,22 +82,19 @@ mod tests {
         assert!(created == PlatFileResult::Ok || created == PlatFileResult::Exists, "{created:?}");
         let f = safe::file_open(&p, PLAT_FILE_WRITE);
         assert!(!f.is_null());
-        let mut written = 0u32;
-        // SAFETY: `f` is a live `PlatFile` handle opened above.
-        unsafe {
-            assert_eq!(PlatFileWrite(f, content.as_ptr().cast(), content.len() as u32, &mut written), 1);
-            assert_eq!(written as usize, content.len());
-            assert_eq!(PlatFileTruncate(f), 1);
-            assert_eq!(PlatFileClose(f), 1);
-        }
+        let (ok, written) = file_write(f, content);
+        assert!(ok);
+        assert_eq!(written as usize, content.len());
+        assert!(file_truncate(f));
+        assert!(file_close(f));
     }
 
-    unsafe fn read_all(f: *mut PlatFile) -> Vec<u8> {
+    fn read_all(f: *mut PlatFile) -> Vec<u8> {
         let mut out = Vec::new();
         let mut buffer = [0u8; 64];
         loop {
-            let mut n = 0u32;
-            assert_eq!(PlatFileRead(f, buffer.as_mut_ptr().cast(), 64, &mut n), 1);
+            let (ok, n) = file_read(f, &mut buffer);
+            assert!(ok);
             if n == 0 {
                 return out;
             }
@@ -112,16 +109,13 @@ mod tests {
         if find.is_null() {
             return names;
         }
-        // SAFETY: `find` is a live search handle from `find_first`.
-        unsafe {
-            loop {
-                names.push(c_text(&entry.mName));
-                if PlatFindNext(find, &mut entry) != PlatFileResult::Ok {
-                    break;
-                }
+        loop {
+            names.push(c_text(&entry.mName));
+            if find_next(find, &mut entry) != PlatFileResult::Ok {
+                break;
             }
-            PlatFindClose(find);
         }
+        find_close(find);
         names.retain(|n| n != "." && n != "..");
         names
     }
@@ -183,29 +177,25 @@ mod tests {
         write_file(&file, b"Hello, Empire Earth");
         let f = safe::file_open(&c(&file), PLAT_FILE_READ | PLAT_FILE_WRITE);
         assert!(!f.is_null());
-        unsafe {
-            assert_eq!(PlatFileGetSize(f), 19);
-            let mut buffer = [0u8; 64];
-            let mut n = 0u32;
-            assert_eq!(PlatFileRead(f, buffer.as_mut_ptr().cast(), 5, &mut n), 1);
-            assert_eq!(&buffer[..n as usize], b"Hello");
-            assert_eq!(PlatFileSeek(f, 7, PLAT_SEEK_BEGIN), 7);
-            assert_eq!(PlatFileRead(f, buffer.as_mut_ptr().cast(), 64, &mut n), 1);
-            assert_eq!(&buffer[..n as usize], b"Empire Earth");
-            assert_eq!(PlatFileRead(f, buffer.as_mut_ptr().cast(), 64, &mut n), 1);
-            assert_eq!(n, 0); // the end of the file
-            assert_eq!(PlatFileSeek(f, -5, PLAT_SEEK_END), 14);
-            assert_eq!(PlatFileSeek(f, 2, PLAT_SEEK_CURRENT), 16);
-            assert_eq!(PlatFileSeek(f, -100, PLAT_SEEK_CURRENT), 0xFFFF_FFFF);
-            assert_eq!(last_error(), 131); // ERROR_NEGATIVE_SEEK
-            assert_eq!(PlatFileSeek(f, 5, PLAT_SEEK_BEGIN), 5);
-            assert_eq!(PlatFileTruncate(f), 1);
-            assert_eq!(PlatFileGetSize(f), 5);
-            let mut time = 0u64;
-            assert_eq!(PlatFileGetWriteTime(f, &mut time), 1);
-            assert!(time > 116_444_736_000_000_000); // FILETIME after 1970
-            assert_eq!(PlatFileClose(f), 1);
-        }
+        assert_eq!(file_get_size(f), 19);
+        let mut buffer = [0u8; 64];
+        assert_eq!(file_read(f, &mut buffer[..5]), (true, 5));
+        assert_eq!(&buffer[..5], b"Hello");
+        assert_eq!(file_seek(f, 7, PLAT_SEEK_BEGIN), 7);
+        let (ok, n) = file_read(f, &mut buffer);
+        assert!(ok);
+        assert_eq!(&buffer[..n as usize], b"Empire Earth");
+        assert_eq!(file_read(f, &mut buffer), (true, 0)); // the end of the file
+        assert_eq!(file_seek(f, -5, PLAT_SEEK_END), 14);
+        assert_eq!(file_seek(f, 2, PLAT_SEEK_CURRENT), 16);
+        assert_eq!(file_seek(f, -100, PLAT_SEEK_CURRENT), 0xFFFF_FFFF);
+        assert_eq!(last_error(), 131); // ERROR_NEGATIVE_SEEK
+        assert_eq!(file_seek(f, 5, PLAT_SEEK_BEGIN), 5);
+        assert!(file_truncate(f));
+        assert_eq!(file_get_size(f), 5);
+        let time = file_get_write_time(f).unwrap();
+        assert!(time > 116_444_736_000_000_000); // FILETIME after 1970
+        assert!(file_close(f));
         assert!(safe::delete_file(&c(&file)));
         assert!(safe::remove_directory(&c(&dir)));
     }
@@ -219,11 +209,9 @@ mod tests {
         assert!(!reader.is_null());
         let second = safe::file_open(&c(&file), PLAT_FILE_READ);
         assert!(!second.is_null(), "FILE_SHARE_READ");
-        unsafe {
-            assert_eq!(read_all(second), b"abc");
-            PlatFileClose(second);
-            PlatFileClose(reader);
-        }
+        assert_eq!(read_all(second), b"abc");
+        file_close(second);
+        file_close(reader);
         safe::delete_file(&c(&file));
         safe::remove_directory(&c(&dir));
     }
@@ -239,7 +227,7 @@ mod tests {
         assert!(!writer.is_null());
         assert!(safe::file_open(&c(&file), PLAT_FILE_WRITE).is_null());
         assert_eq!(last_error(), 32); // ERROR_SHARING_VIOLATION
-        unsafe { PlatFileClose(writer) };
+        file_close(writer);
         safe::delete_file(&c(&file));
         safe::remove_directory(&c(&dir));
     }
@@ -250,15 +238,12 @@ mod tests {
         let file = format!("{dir}mapped.txt");
         write_file(&file, b"Hello");
         let f = safe::file_open(&c(&file), PLAT_FILE_READ);
-        unsafe {
-            let mut view: *const c_void = null();
-            let mapping = PlatFileMap(f, &mut view);
-            assert!(!mapping.is_null());
-            assert!(!view.is_null());
-            assert_eq!(std::slice::from_raw_parts(view.cast::<u8>(), 5), b"Hello");
-            PlatFileUnmap(mapping, view);
-            PlatFileClose(f);
-        }
+        let (mapping, view) = file_map(f);
+        assert!(!mapping.is_null());
+        assert!(!view.is_null());
+        assert_eq!(unsafe { std::slice::from_raw_parts(view.cast::<u8>(), 5) }, b"Hello");
+        file_unmap(mapping, view);
+        file_close(f);
         safe::delete_file(&c(&file));
         safe::remove_directory(&c(&dir));
     }
@@ -269,12 +254,9 @@ mod tests {
         let file = c(&format!("{dir}empty.txt"));
         assert_eq!(safe::file_create_new(&file), PlatFileResult::Ok);
         let f = safe::file_open(&file, PLAT_FILE_READ);
-        unsafe {
-            let mut view: *const c_void = null();
-            assert!(PlatFileMap(f, &mut view).is_null());
-            assert_eq!(last_error(), 1006); // ERROR_FILE_INVALID
-            PlatFileClose(f);
-        }
+        assert!(file_map(f).0.is_null());
+        assert_eq!(last_error(), 1006); // ERROR_FILE_INVALID
+        file_close(f);
         safe::delete_file(&file);
         safe::remove_directory(&c(&dir));
     }
@@ -291,10 +273,8 @@ mod tests {
         assert_eq!(last_error(), 80); // ERROR_FILE_EXISTS
         assert!(safe::copy_file(&src_c, &copy_c, false));
         let f = safe::file_open(&copy_c, PLAT_FILE_READ);
-        unsafe {
-            assert_eq!(read_all(f), b"content");
-            PlatFileClose(f);
-        }
+        assert_eq!(read_all(f), b"content");
+        file_close(f);
         assert!(safe::path_set_attributes(&copy_c, PLAT_ATTR_READONLY));
         assert_ne!(safe::path_get_attributes(&copy_c) & PLAT_ATTR_READONLY, 0);
         assert!(!safe::delete_file(&copy_c)); // read-only
@@ -324,7 +304,7 @@ mod tests {
         assert!(!find.is_null());
         assert_eq!(c_text(&entry.mName), "Sub");
         assert_ne!(entry.mAttributes & PLAT_ATTR_DIRECTORY, 0);
-        unsafe { PlatFindClose(find) };
+        find_close(find);
         assert!(safe::find_first(&c(&format!("{dir}*.none")), &mut entry).is_null());
         for name in ["b.dat", "A.dat", "copy.txt"] {
             assert!(safe::delete_file(&c(&format!("{dir}{name}"))));
@@ -341,13 +321,11 @@ mod tests {
         let mut entry = PlatFindData { mName: [0; PLAT_MAX_PATH], mAttributes: 0 };
         let find = safe::find_first(&only, &mut entry);
         assert!(!find.is_null());
-        unsafe {
-            let result = PlatFindNext(find, &mut entry);
-            assert_eq!(result, PlatFileResult::NoMore);
-            assert_eq!(last_error(), 18); // ERROR_NO_MORE_FILES
-            PlatFindClose(find);
-            assert_eq!(last_error(), 18, "the failed PlatFindNext's error survives the close");
-        }
+        let result = find_next(find, &mut entry);
+        assert_eq!(result, PlatFileResult::NoMore);
+        assert_eq!(last_error(), 18); // ERROR_NO_MORE_FILES
+        find_close(find);
+        assert_eq!(last_error(), 18, "the failed find_next's error survives the close");
         safe::delete_file(&only);
         safe::remove_directory(&c(&dir));
     }
@@ -461,14 +439,12 @@ mod tests {
     #[test]
     fn null_handles_are_invalid() {
         let mut entry = PlatFindData { mName: [0; PLAT_MAX_PATH], mAttributes: 0 };
-        unsafe {
-            assert_eq!(PlatFileClose(null_mut()), 0);
-            assert_eq!(last_error(), 6);
-            assert_eq!(PlatFindNext(null_mut(), &mut entry), PlatFileResult::NativeError);
-            assert_eq!(last_error(), 6);
-            assert!(safe::find_first(c"", &mut entry).is_null());
-            assert_eq!(last_error(), 2);
-            PlatFindClose(null_mut());
-        }
+        assert!(!file_close(null_mut()));
+        assert_eq!(last_error(), 6);
+        assert_eq!(find_next(null_mut(), &mut entry), PlatFileResult::NativeError);
+        assert_eq!(last_error(), 6);
+        assert!(safe::find_first(c"", &mut entry).is_null());
+        assert_eq!(last_error(), 2);
+        find_close(null_mut());
     }
 }
