@@ -131,7 +131,8 @@ pub enum EeSimDriverSed {
     QuickSaveNew,
     MouseSetPosition,
     // the world
-    MapMesh,
+    /// the world's map (0 without one): its terrain for the digest and the ghosts
+    WorldMap,
     MapTile,
     MapGetTile,
     TerrainColorType,
@@ -651,10 +652,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             0
         }
         // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
-        O::MapMesh => {
-            let map = gc::map::world_map();
-            (if map == 0 { 0 } else { gc::rast::mesh_of(map) as usize }) as i64
-        }
+        O::WorldMap => gc::map::world_map() as i64,
         O::NodeUnitPlayer => gc::records::unit_player(p) as i64,
         O::GhostCount => ee_sim::app::ghosts::ee_app_ghost_count() as u32 as i64,
         O::GhostAt => ee_sim::app::ghosts::ee_app_ghost_at(a[0] as usize) as i64,

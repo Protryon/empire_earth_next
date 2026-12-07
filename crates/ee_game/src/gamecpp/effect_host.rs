@@ -230,8 +230,9 @@ fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
 fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
     let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
     let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
-    // SAFETY: the world's map's mesh (three floats at the colour)
-    unsafe { *(ee_render::ge::tmobj::ee_ge_tm_vertex_color(super::rast::world_mesh(), vx, vy) as *const EeGfxColor) }
+    // SAFETY: the world's map's mesh
+    let [red, green, blue] = unsafe { (*super::rast::world_mesh()).vertex_color(super::rast::world_terrain(), vx, vy) };
+    EeGfxColor { red, green, blue }
 }
 
 fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {

@@ -280,15 +280,9 @@ impl CheatHost for Host {
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
-        let (mut tx, mut ty): (i32, i32) = (0, 0);
         let map = super::map::world_map();
-        if map != 0 && {
-            // SAFETY: the live map's mesh; our outputs
-            unsafe {
-                ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(super::rast::mesh_of(map), &point, &mut tx, &mut ty)
-            };
-            super::map::map_tile(map, tx as i64, ty as i64) != 0
-        } {
+        let (tx, ty) = if map != 0 { super::rast::terrain_of(map).closest_tile_to_point(point) } else { (0, 0) };
+        if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
             camera_to(tx as f32, ty as f32);
         }
     }

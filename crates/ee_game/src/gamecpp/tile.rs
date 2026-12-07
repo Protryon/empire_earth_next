@@ -12,7 +12,6 @@
 use std::ffi::c_void;
 
 use ee_base::fs::{CppFile, FsFile};
-use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile_edit, EeGeTerrainMesh};
 
 use ee_sim::units::dop_calls::{ee_units_dop_call, EE_UNITS_DC_SAVE};
 
@@ -140,9 +139,8 @@ pub fn tile_save(t: P, file: P, players: u32) -> i32 {
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
     let mut kind = kind;
-    let mesh = super::rast::mesh_of(m) as *mut EeGeTerrainMesh;
-    // SAFETY: the live map's mesh (GETerrainMesh::SetIsSpace)
-    unsafe { ee_ge_tm_tile_edit(mesh, x as u32, y as u32, 6, (kind == TL_SPACE) as u32) };
+    let terrain = super::rast::terrain_of_mut(m);
+    terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
     let height = super::map::tile_height(t) as f64;
     if height < 0.0 {
         if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
@@ -150,10 +148,7 @@ pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P) {
         } else {
             let mut count: i32 = 0;
             for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                // SAFETY: as above (GetIsValidPoint, GetZ)
-                if unsafe { ee_ge_tm_is_valid(mesh, cx as u32, cy as u32, false) }
-                    && unsafe { (*ee_ge_tm_point(mesh, cx as u32, cy as u32)).z } >= 0.0
-                {
+                if terrain.is_valid_point(cx as u32, cy as u32) && terrain.z(cx as u32, cy as u32) >= 0.0 {
                     count += 1;
                 }
             }
