@@ -9,22 +9,22 @@ use super::herd::{EeHerdIo, EeHerdPoint};
 use super::town::{EeTownFields, Town, TownHost, TownIo};
 
 struct Game {
-    town: *mut c_void,
-    area: *mut c_void,
+    town: u64,
+    area: u64,
 }
 
 impl TownHost for Game {
     fn call(&mut self, f: &mut EeTownFields, op: i32, a: u64, b: u64, io: &mut TownIo) -> i64 {
-        if let Some(r) = area_op(self.area as u64, op, a, io) {
+        if let Some(r) = area_op(self.area, op, a, io) {
             return r;
         }
         let _ = b;
-        super::town_world::town_op(self.town as u64, f, op, a, io).unwrap_or(0)
+        super::town_world::town_op(self.town, f, op, a, io).unwrap_or(0)
     }
     fn area(&mut self, op: i32, v: &[i64]) -> (i64, EeHerdIo) {
         let mut io = EeHerdIo::default();
         io.v[..v.len()].copy_from_slice(v);
-        if let Some(r) = super::herd_world::area_op(self.area as u64, op, &mut io) {
+        if let Some(r) = super::herd_world::area_op(self.area, op, &mut io) {
             return (r, io);
         }
         let r = super::herd_world::area_draw(op, &io);
@@ -132,12 +132,7 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     }
 }
 
-fn with_town<R>(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-    body: impl FnOnce(&mut Town<'_, Game>) -> R,
-) -> R {
+fn with_town<R>(town: u64, area: u64, f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
     let mut game = Game { town, area };
     // SAFETY: `town` is the live `EETown*` whose area is `area` and record `f`
     let mut t = Town::new(&mut game, unsafe { &mut *f });
@@ -146,17 +141,17 @@ fn with_town<R>(
 
 /// `EETown::AddUnit`.
 pub(crate) fn add_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    with_town(town, area, f, |t| t.add_unit(unit))
+    with_town(town as u64, area as u64, f, |t| t.add_unit(unit))
 }
 
 /// `EETown::RemoveUnit`.
 pub(crate) fn remove_unit(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    with_town(town, area, f, |t| t.remove_unit(unit))
+    with_town(town as u64, area as u64, f, |t| t.remove_unit(unit))
 }
 
 /// `EETown::CanTake`.
 pub(crate) fn can_take(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, unit: u64) -> bool {
-    with_town(town, area, f, |t| t.can_take(unit))
+    with_town(town as u64, area as u64, f, |t| t.can_take(unit))
 }
 
 /// `EETown::Merge` of the town `other` (its record `o`).
@@ -171,27 +166,22 @@ pub unsafe fn ee_cp_town_merge(
     o: *const EeTownFields,
 ) {
     let o = *o;
-    with_town(town, area, f, |t| t.merge(other, &o))
+    with_town(town as u64, area as u64, f, |t| t.merge(other, &o))
 }
 
 /// `EETown::Reset`.
 pub(crate) fn reset(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
-    with_town(town, area, f, |t| t.reset())
+    with_town(town as u64, area as u64, f, |t| t.reset())
 }
 
 /// `EETown::UpdateNearWater`.
 pub(crate) fn update_near_water(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) -> bool {
-    with_town(town, area, f, |t| t.update_near_water())
+    with_town(town as u64, area as u64, f, |t| t.update_near_water())
 }
 
 /// `EETown::RefreshPatrolGroup`.
 pub fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
-    with_town(town, area, f, |t| t.refresh_patrol_group())
-}
-
-/// `EETown::GetRandomPoint`.
-fn town_random_point(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) -> EeHerdPoint {
-    with_town(town, area, f, |t| t.random_point())
+    with_town(town as u64, area as u64, f, |t| t.refresh_patrol_group())
 }
 
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
@@ -204,7 +194,7 @@ pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::objects::{area_kind_of, town_fields_ptr, AreaKind};
     let h = area as u64;
     let p = match area_kind_of(h) {
-        Some(AreaKind::Town) => return town_random_point(area, area, town_fields_ptr(h)),
+        Some(AreaKind::Town) => return with_town(h, h, town_fields_ptr(h), |t| t.random_point()),
         Some(AreaKind::Herd) => return super::herd_game::herd_random_point(h),
         Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)) => crate::astar::cm_world::ee_astar_rect_random_point(h),
         _ => crate::astar::cm_world::ee_astar_area_random_point(h),

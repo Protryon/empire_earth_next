@@ -72,26 +72,22 @@ pub(crate) fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
     f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize) })
 }
 
-fn center_addr(c: &CpCenter) -> u64 {
+pub fn center_addr(c: &CpCenter) -> u64 {
     std::ptr::from_ref(c) as usize as u64
 }
 
-/// A new centre, not listed (`new EECPResourceCenter`): its handle; [`list_center`] takes it.
-pub fn new_center() -> u64 {
-    Box::into_raw(Box::<CpCenter>::default()) as usize as u64
+/// A new centre, not listed (`new EECPResourceCenter`); [`EeCpLists::list_center`] takes it.
+pub fn new_center() -> Box<CpCenter> {
+    Box::default()
 }
 
 impl EeCpLists {
     /// Lists a centre made by [`new_center`] at the end or the front.
-    ///
-    /// # Safety
-    /// `c` came from [`new_center`] and is not listed yet.
-    pub unsafe fn list_center(&mut self, c: u64, front: bool) {
-        let b = Box::from_raw(std::ptr::with_exposed_provenance_mut::<CpCenter>(c as usize));
+    pub fn list_center(&mut self, c: Box<CpCenter>, front: bool) {
         if front {
-            self.centers.insert(0, b);
+            self.centers.insert(0, c);
         } else {
-            self.centers.push(b);
+            self.centers.push(c);
         }
     }
 
@@ -147,10 +143,17 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `EECPResourceCenter(player, unit)`: a new centre (not listed) holding the unit if any.
-pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let c = new_center();
+pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
+    let mut c = new_center();
     if unit != 0 {
-        add_unit(h, c, unit);
+        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT);
+        h.scope_unit(s.0, unit);
+        h.unit_reference(unit);
+        let handle = h.unit_handle(unit);
+        c.units.push(handle);
+        let addr = center_addr(&c);
+        state(h, &s, addr);
+        close(h, s);
     }
     c
 }

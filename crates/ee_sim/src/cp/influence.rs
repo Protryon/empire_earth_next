@@ -184,12 +184,12 @@ pub fn enemy_indices(
 }
 
 /// [`enemy_indices`] over the world's views: `player`'s slot of `world`.
-///
-/// # Safety
-/// `world` is the live world (`&gWorld`) while the caller holds it.
-pub unsafe fn world_enemies(world: u64, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
+pub fn world_enemies(world: u64, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
+    if world == 0 {
+        return None;
+    }
     crate::cp::cp_world_read(|t| {
-        let w = WorldView::of(t, world)?;
+        let w = WorldView::global(t)?;
         let me: Option<PlayerView<'_>> = w.player(player as usize);
         enemy_indices(
             players,

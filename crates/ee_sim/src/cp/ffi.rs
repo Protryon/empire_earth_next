@@ -43,17 +43,7 @@ pub unsafe fn ee_cp_influence_unit(t: *mut EeCpInfluence, add: bool, unit: u64, 
 /// `GetEnemyValue` (`sum` false: region (r.left, r.top)) or `SumEnemyValue` (`sum`: the regions of `r`, the start
 /// corner clipped at 0): the values of the players `player` is at war with in `world` (player 0 only if
 /// `with_first`).
-///
-/// # Safety
-/// `world` is the live world (`&gWorld`) while the caller holds it.
-pub unsafe fn influence_enemies(
-    t: &EeCpInfluence,
-    world: u64,
-    player: u32,
-    r: EeCpRect,
-    with_first: bool,
-    sum: bool,
-) -> i32 {
+pub fn influence_enemies(t: &EeCpInfluence, world: u64, player: u32, r: EeCpRect, with_first: bool, sum: bool) -> i32 {
     let Some(enemies) = influence::world_enemies(world, player, t.players(), with_first) else {
         return 0;
     };
