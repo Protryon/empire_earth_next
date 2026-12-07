@@ -286,6 +286,7 @@ fn poll(dir: &str, last: &mut u64) {
                 _ => {}
             }
         }
+        out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
         out.push_str(&selection);
         let lobby = Call::new(Op::LobbySnapshot).run();
@@ -416,6 +417,10 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
             }
         });
         result = "wheeled";
+    } else if op == "iclick" && on_form {
+        if crate::iced_ui::fixture_click(form_id as u32, b as usize) {
+            result = "iced-clicked";
+        }
     } else if op == "clickevent" && on_form {
         if Call::new(Op::ClickEvent).h(form).i(&[b as i64]).go() != 0 {
             result = "triggered";
