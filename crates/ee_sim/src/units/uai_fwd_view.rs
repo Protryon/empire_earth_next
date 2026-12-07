@@ -36,7 +36,6 @@ use crate::units::update::{
     EE_UNITS_UPD_REFRESH_SOUND, EE_UNITS_UPD_REGENERATE_POWER, EE_UNITS_UPD_ROTTING, EE_UNITS_UPD_R_IS_PRIEST,
     EE_UNITS_UPD_TURRETS,
 };
-use crate::world::unit_fields::bool_byte;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -255,7 +254,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             // units round 21 (fork B): the trigger host's one-call statements
             EE_UNITS_COND_CAN_BE_ATTACKED => {
                 let class = &(*ptr_const::<crate::world::UnitClass>(b)).fields;
-                i64::from(bool_byte(std::ptr::addr_of!(class.mIsFlare)) == 0)
+                i64::from(!class.mIsFlare)
             }
             EE_UNITS_COND_DAMAGE_FACTOR => {
                 io.as_mut()?.f = damage_factor(c as i32 as i32, d as i32 as i32);

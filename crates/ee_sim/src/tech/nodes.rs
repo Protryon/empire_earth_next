@@ -474,13 +474,11 @@ pub(crate) fn rd(n: EeTechNodeRef) -> EeTechNodeFields {
 }
 
 fn wr<R>(n: EeTechNodeRef, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
-    // SAFETY: as rd; the reference ends with the closure, before any host call
-    unsafe { f(&mut *n.node) }
+    crate::tech::tree_objects::with_node_mut(n.node as usize, f)
 }
 
 pub(crate) fn data(n: EeTechNodeRef) -> EeTechNodeDataFields {
-    // SAFETY: as rd (a node of a loaded tree has its data)
-    unsafe { *n.data }
+    *crate::scenario::elements::of_handle::<EeTechNodeDataFields>(n.data as usize)
 }
 
 fn id_of(n: EeTechNodeRef) -> i32 {
@@ -506,8 +504,7 @@ impl Tree {
         })
     }
     fn set(self, f: impl FnOnce(&mut EeTechTreeFields)) {
-        // SAFETY: as get; the reference ends with the closure
-        unsafe { f(&mut *self.0) }
+        crate::tech::tree_objects::with_tree_mut(self.0 as usize, f)
     }
     /// The saved lists, made on first use.
     fn saved(self, f: impl FnOnce(&mut EeTechTreeSaved)) {

@@ -8,7 +8,7 @@ use super::unit_fields::EeUnitsComplexUnitFields;
 
 /// An array member's parts.
 pub trait RawArray {
-    type T: Copy;
+    type T;
     fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize);
     fn data(&self) -> (*mut Self::T, usize);
 
@@ -36,7 +36,7 @@ pub trait RawArray {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// `f` on the array as a `Vec` (its storage kept or handed back).
+    /// `f` on the array as a `Vec` (the record reads empty meanwhile; its storage kept or handed back).
     fn with<R>(&mut self, f: impl FnOnce(&mut Vec<Self::T>) -> R) -> R {
         let (data, count, capacity) = self.parts();
         let mut v = if data.is_null() || *capacity == 0 {
@@ -45,8 +45,12 @@ pub trait RawArray {
             // SAFETY: the parts of a Vec this module made (or zeroed: handled above)
             unsafe { Vec::from_raw_parts(*data, *count, *capacity) }
         };
+        *data = null_mut();
+        *count = 0;
+        *capacity = 0;
         let r = f(&mut v);
         let mut v = ManuallyDrop::new(v);
+        let (data, count, capacity) = self.parts();
         *capacity = v.capacity();
         *count = v.len();
         *data = if *capacity == 0 { null_mut() } else { v.as_mut_ptr() };
@@ -67,7 +71,10 @@ pub trait RawArray {
         self.with(|v| v.clear());
     }
     /// `*this = other` (the elements copied, this array's storage reused)
-    fn assign(&mut self, other: &[Self::T]) {
+    fn assign(&mut self, other: &[Self::T])
+    where
+        Self::T: Copy,
+    {
         self.with(|v| {
             v.clear();
             v.extend_from_slice(other);

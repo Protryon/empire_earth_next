@@ -267,9 +267,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         self.x(EE_SCENARIO_EV_PLAYER_ID, player) as u32
     }
     fn with_rec<T, R>(&mut self, entry: u32, h: i64, f: impl FnOnce(&mut T) -> R) -> R {
-        let p = core::ptr::with_exposed_provenance_mut::<T>(self.x(entry, h) as usize);
-        // SAFETY: live record of type `T`, borrowed only for `f` (no host calls inside `f`)
-        f(unsafe { &mut *p })
+        f(crate::scenario::elements::of_handle::<T>(self.x(entry, h) as usize))
     }
     fn class(&mut self, index: i64) -> i64 {
         self.x(EE_SCENARIO_EV_CLASS, index)
@@ -790,8 +788,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         result: i32,
     ) -> i32 {
         let with_u = |f: &mut dyn FnMut(&mut EeUnitsUnitClassUpgradeFields)| {
-            // SAFETY: the live upgrade's record; the borrow ends before any host call
-            f(unsafe { &mut *uf });
+            f(crate::scenario::elements::of_handle::<EeUnitsUnitClassUpgradeFields>(uf as usize));
         };
         match op {
             EeTechAttributeOp::Attack => with_u(&mut |u| {
@@ -921,8 +918,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     ) -> i32 {
         let p = self.player_or(player, index);
         if class != 0 {
-            // SAFETY: the live upgrade's record
-            unsafe { (*uf).mAreaEffectTemplates[0] = e.mAreaEffect as i32 };
+            crate::scenario::elements::of_handle::<EeUnitsUnitClassUpgradeFields>(uf as usize).mAreaEffectTemplates
+                [0] = e.mAreaEffect as i32;
             if !self.loading() {
                 let class_type = self.class_fields(class).mUnitType;
                 for u in self.units(p) {
@@ -1100,7 +1097,6 @@ impl EvTable {
     /// The table's statements (`EE_SCENARIO_EV_*` on the effects and events; None for another operation). `read`
     /// reads the C++ file `a0`'s unsigned long into the place (`FSFile::Read(unsigned long&)`).
     pub fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, &mut u32) -> i64) -> Option<i64> {
-        let ev = |e: i64| core::ptr::with_exposed_provenance_mut::<EeScenarioEvent>(e as usize);
         Some(match op {
             EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
             EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
@@ -1123,31 +1119,31 @@ impl EvTable {
                 self.events.push(e);
                 at
             }
-            // SAFETY (the event's members): `a[0]` (`a[1]` for the reads) is an event of the table
             EE_SCENARIO_EV_EVENT_EFFECTS
             | EE_SCENARIO_EV_EVENT_NUM
             | EE_SCENARIO_EV_READ_ID
             | EE_SCENARIO_EV_READ_COUNT
             | EE_SCENARIO_EV_EVENT_ALLOC
-            | EE_SCENARIO_EV_EVENT_NO_EFFECTS => unsafe {
+            | EE_SCENARIO_EV_EVENT_NO_EFFECTS => {
+                let ev_ref = |h: i64| crate::scenario::elements::of_handle::<EeScenarioEvent>(h as usize);
                 match op {
-                    EE_SCENARIO_EV_EVENT_EFFECTS => (*ev(a[0])).mEffects as usize as i64,
-                    EE_SCENARIO_EV_EVENT_NUM => (*ev(a[0])).mNumEffects as i64,
-                    EE_SCENARIO_EV_READ_ID => read(a[0], &mut (*ev(a[1])).mID),
-                    EE_SCENARIO_EV_READ_COUNT => read(a[0], &mut (*ev(a[1])).mNumEffects),
+                    EE_SCENARIO_EV_EVENT_EFFECTS => ev_ref(a[0]).mEffects as usize as i64,
+                    EE_SCENARIO_EV_EVENT_NUM => ev_ref(a[0]).mNumEffects as i64,
+                    EE_SCENARIO_EV_READ_ID => read(a[0], &mut ev_ref(a[1]).mID),
+                    EE_SCENARIO_EV_READ_COUNT => read(a[0], &mut ev_ref(a[1]).mNumEffects),
                     EE_SCENARIO_EV_EVENT_ALLOC => {
                         let mut list = vec![0i32; a[1] as usize];
                         let at = list.as_mut_ptr();
                         self.lists.push(list);
-                        (*ev(a[0])).mEffects = at;
+                        ev_ref(a[0]).mEffects = at;
                         at as usize as i64
                     }
                     _ => {
-                        (*ev(a[0])).mEffects = std::ptr::null_mut();
+                        ev_ref(a[0]).mEffects = std::ptr::null_mut();
                         0
                     }
                 }
-            },
+            }
             _ => return None,
         })
     }
