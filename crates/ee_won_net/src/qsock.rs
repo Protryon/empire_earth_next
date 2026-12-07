@@ -547,27 +547,6 @@ macro_rules! q {
 pub unsafe fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: i32) {
     q!(q).queue_op(op, timeout)
 }
-/// `OpenHook`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`; the caller holds the socket's lock.
-pub unsafe fn ee_won_queuesocket_open_hook(q: *const EeWonQueueSocket) {
-    q!(q).open_hook()
-}
-/// `CloseHook`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_open_hook`.
-pub unsafe fn ee_won_queuesocket_close_hook(q: *const EeWonQueueSocket) {
-    q!(q).close_hook()
-}
-/// `KillHook`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_open_hook`.
-pub unsafe fn ee_won_queuesocket_kill_hook(q: *const EeWonQueueSocket) {
-    q!(q).kill_hook()
-}
 
 // ---- LobbyLanSocket
 
