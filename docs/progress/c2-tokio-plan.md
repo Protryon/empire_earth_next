@@ -225,3 +225,7 @@ next merge.
 - 2026-12-07: **C2.0 landed** (`docs/progress/c2-timer-classification.md`, transport timeouts in `ee_net`,
   `ee_net_tcp`, and `ee_won_net` moved to real time `std::time::Instant` while game pacing stays on the scaled
   sim clock; covered by `ee_net/tests/clock_split.rs` and `ee_won_net/tests/clock_split.rs`).
+- 2026-12-07: **C2.1 landed** (`tokio` added to workspace and `ee_net` with features `rt-multi-thread`, `net`,
+  `time`, `sync`, `macros`; `ee_net::runtime::{NetRuntime, NetHandle}` on 2 worker threads `"ee-net-tokio"` with
+  no global static; owned by `ee_gamecpp_entry_run` for both `ee-aoc` and `ee-sim` and passed into
+  `ee_net::net::ffi_protocol::initialize_with_runtime`; `ee_sim` has zero dependency on `tokio`).

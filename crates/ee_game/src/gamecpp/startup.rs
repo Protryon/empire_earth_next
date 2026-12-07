@@ -368,7 +368,7 @@ pub fn ee_gamecpp_startup_network_settings() {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
-pub fn ee_gamecpp_startup_part1() -> bool {
+pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool {
     let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
@@ -404,7 +404,7 @@ pub fn ee_gamecpp_startup_part1() -> bool {
             return false;
         }
         ee_gamecpp_startup_thread_fp();
-        super::entry::ee_gamecpp_entry_initialize_network();
+        super::entry::ee_gamecpp_entry_initialize_network(net_handle);
         ee_gamecpp_startup_thread_fp();
         ee_gamecpp_startup_database();
         ee_gamecpp_startup_thread_fp();
