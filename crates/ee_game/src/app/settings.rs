@@ -151,6 +151,16 @@ pub struct EeAppSettingsFields {
     pub mIcedDiplomacy: bool,
     /// port: the scenario editor main shell drawn by iced (config.yaml `ui_iced: scenario_editor`)
     pub mIcedScenarioEditor: bool,
+    /// port: the custom campaign picker dialog drawn by iced (config.yaml `ui_iced: custom_campaign`)
+    pub mIcedCustomCampaign: bool,
+    /// port: the campaign scenario select screen drawn by iced (config.yaml `ui_iced: campaign_scenario`)
+    pub mIcedCampaignScenario: bool,
+    /// port: the predefined civilization choice screen drawn by iced (config.yaml `ui_iced: civ_choice`)
+    pub mIcedCivChoice: bool,
+    /// port: the in-game chat input popup dialog drawn by iced (config.yaml `ui_iced: chat_input`)
+    pub mIcedChatInput: bool,
+    /// port: the splash / loading screen drawn by iced (config.yaml `ui_iced: splash`)
+    pub mIcedSplash: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -261,6 +271,11 @@ impl Default for EeAppSettingsFields {
             mIcedScenarioIntro: false,
             mIcedDiplomacy: false,
             mIcedScenarioEditor: false,
+            mIcedCustomCampaign: false,
+            mIcedCampaignScenario: false,
+            mIcedCivChoice: false,
+            mIcedChatInput: false,
+            mIcedSplash: false,
         }
     }
 }
@@ -446,6 +461,11 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "scenario_intro", s!(mIcedScenarioIntro)),
         flag("ui_iced", "diplomacy", s!(mIcedDiplomacy)),
         flag("ui_iced", "scenario_editor", s!(mIcedScenarioEditor)),
+        flag("ui_iced", "custom_campaign", s!(mIcedCustomCampaign)),
+        flag("ui_iced", "campaign_scenario", s!(mIcedCampaignScenario)),
+        flag("ui_iced", "civ_choice", s!(mIcedCivChoice)),
+        flag("ui_iced", "chat_input", s!(mIcedChatInput)),
+        flag("ui_iced", "splash", s!(mIcedSplash)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

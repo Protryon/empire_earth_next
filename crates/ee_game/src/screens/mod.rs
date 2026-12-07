@@ -157,7 +157,7 @@ pub mod civ_builder;
 pub(crate) mod civ_builder_ffi;
 pub mod civ_choice;
 #[cfg(not(test))]
-mod civ_choice_ffi;
+pub(crate) mod civ_choice_ffi;
 pub mod civ_edit;
 pub mod civ_list;
 pub mod civ_whole;
