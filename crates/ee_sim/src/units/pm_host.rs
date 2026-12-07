@@ -171,15 +171,15 @@ fn class_flag(row: usize, class: u64) -> bool {
     if row == EE_UNITS_BODY_IS_LAND_BUILDING {
         return crate::units::cu_fwd_view::is_land_building_class(class);
     }
-    crate::world::game_hooks::with_world(|w| {
-        let c = w.unit_classes().by_handle(class)?;
-        let cat = c.fields.mCategory as usize;
+    crate::units::rec::with_class(class, |c| {
+        let f = &c.unit_class().fields;
+        let cat = f.mCategory as usize;
         let chosen = if cat < 256 { crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][cat] } else { 0 };
-        Some(match chosen {
+        match chosen {
             1 => true,
-            2 => (c.fields.mDomains & 1) != 0,
+            2 => (f.mDomains & 1) != 0,
             _ => false,
-        })
+        }
     })
     .unwrap_or(false)
 }
@@ -222,7 +222,7 @@ const CLASS_EFFECT_SHELL_HOLE: usize = 26;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    crate::units::host_fwd::with_world_read(|t| match crate::units::rec::unit_view(t, obj) {
+    crate::units::rec::with_read(|t| match crate::units::rec::unit_view(t, obj) {
         Some(u) => f(&u),
         None => R::default(),
     })
@@ -240,11 +240,6 @@ fn null() -> *mut std::ffi::c_void {
 /// The unit's `mUnitClass` (0: none).
 fn class_of(obj: u64) -> u64 {
     with_unit(obj, |u| u.class().map_or(0, |c| c.handle()))
-}
-
-/// The unit's `mPlayer` (0: none).
-fn player_of(obj: u64) -> u64 {
-    with_unit(obj, |u| u.player().map_or(0, |p| p.handle()))
 }
 
 /// A complex unit's body (`ee_units_cu_body`).
@@ -283,7 +278,7 @@ pub struct Game;
 impl PmHost for Game {
     fn tick(&mut self) -> EeUnitsPmTick {
         let mut out = EeUnitsPmTick::default();
-        crate::units::host_fwd::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             if let Some(p) = crate::world::view::WorldView::global(t).and_then(|w| w.physics()) {
                 let p = p.get();
                 out.tick_seconds = p.mTickSeconds;
@@ -580,13 +575,14 @@ impl PmHost for Game {
     }
     fn friendly(&mut self, obj: u64, other: u64) -> bool {
         // `other->mPlayer == obj->mPlayer || obj->mPlayer->mEnemies[other->mPlayer->mPlayerID] == 0`
-        let (mine, theirs) = (player_of(obj), player_of(other));
-        if theirs == mine {
-            return true;
-        }
         crate::world::game_hooks::with_world(|w| {
-            let m = w.player_id_of_addr(mine as usize).and_then(|id| w.player(id))?;
-            let o = w.player_id_of_addr(theirs as usize).and_then(|id| w.player(id))?;
+            let mine = crate::units::rec::unit_in(w, obj).map_or(0, |u| u.rts.mPlayer as usize);
+            let theirs = crate::units::rec::unit_in(w, other).map_or(0, |u| u.rts.mPlayer as usize);
+            if theirs == mine {
+                return Some(true);
+            }
+            let m = w.player_id_of_addr(mine).and_then(|id| w.player(id))?;
+            let o = w.player_id_of_addr(theirs).and_then(|id| w.player(id))?;
             Some(m.saved.mEnemies[o.raw_id() as usize] == 0)
         })
         .unwrap_or(false)
@@ -652,30 +648,27 @@ impl PmHost for Game {
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)` (0 off the map)
-        crate::world::game_hooks::with_world(|w| {
-            w.map().and_then(|m| m.tile(x as u32 as i64, y as u32 as i64)).map_or(0, |v| v.as_handle())
-        })
+        crate::units::rec::with_map(0, |m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
+            .unwrap_or(0)
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                .map_or_else(EeUnitsPmTile::default, |v| EeUnitsPmTile {
-                    terrain_type: v.terrain_type(),
-                    ai_value: v.ai_value(),
-                    height: v.height(),
-                })
+        crate::units::rec::with_tile(tile, |v| EeUnitsPmTile {
+            terrain_type: v.terrain_type() as i32,
+            ai_value: v.ai_value(),
+            height: v.height(),
         })
+        .unwrap_or_default()
     }
     fn tile_unit_first(&mut self, tile: u64) -> u64 {
         if tile == 0 {
             return 0;
         }
-        crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)))
+        crate::units::rec::with_map(0, |m| {
+            m.array_index_of_handle(tile)
+                .and_then(|idx| m.tile_by_array_index(idx as usize))
                 .map_or(0, crate::world::map::tile_cursor::first)
         })
+        .unwrap_or(0)
     }
     fn tile_unit_next(&mut self, node: u64) -> u64 {
         crate::world::map::tile_cursor::next(node)
@@ -818,8 +811,6 @@ impl PmHost for Game {
     }
 }
 
-use crate::units::rec::with_units;
-
 fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
     crate::units::rec::with_unit(obj, f)
 }
@@ -857,18 +848,15 @@ impl FlightHost for Game {
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
         // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`
-        let (player, class) = with_unit(obj, |u| {
-            let class = if launcher { u.launcher_class_handle() } else { u.class().map_or(0, |c| c.handle()) };
-            (u.player().map_or(0, |p| p.handle()), class)
-        });
-        let unit_type = crate::world::game_hooks::with_world(|w| {
-            w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType as usize)
-        });
+        let Some((player, unit_type)) = crate::units::rec::with_unit_class_by(
+            obj,
+            |u| if launcher { u.complex.mLauncherClass as u64 } else { u.unit.mUnitClass as u64 },
+            |u, c| (u.rts.mPlayer as u64, c.fields.mUnitType as usize),
+        ) else {
+            return 0.0;
+        };
         let upgrade = crate::units::player_upgrades::at(player, unit_type);
-        crate::units::goal_obj::with_world_read(|t| {
-            // SAFETY: the live stats
-            unsafe { crate::world::view::StatsView::of(t, upgrade) }.map_or(0.0, |s| s.upgrade().fields.mLaunchSpeed)
-        })
+        crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mLaunchSpeed).unwrap_or(0.0)
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
         read_unit(obj, |u| {
@@ -923,8 +911,8 @@ const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let Some((unit_id, words)) = with_units(|units| {
-        let u = units.get_by_handle(obj)?;
+    let Some((unit_id, words)) = crate::world::game_hooks::with_world(|w| {
+        let u = crate::units::rec::unit_in(w, obj)?;
         let m = flat(&u.physical_model.location);
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;
@@ -932,7 +920,7 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
         let blocker = if u.complex.mBlockingUnit.is_null() {
             0xffff_fffe
         } else {
-            units.get_by_handle(u.complex.mBlockingUnit as u64).map_or(0xffff_fffe, |b| b.rts.mUnitID)
+            crate::units::rec::unit_in(w, u.complex.mBlockingUnit as u64).map_or(0xffff_fffe, |b| b.rts.mUnitID)
         };
         let (rts, fields, c) = (&u.rts, &u.unit, &u.complex);
         let floats = [
@@ -972,7 +960,7 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
     }) else {
         return;
     };
-    let ticks = crate::units::goal_obj::with_world_read(|t| {
+    let ticks = crate::units::rec::with_read(|t| {
         crate::world::view::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |p| p.get().mNumTicksDone)
     });
     pm_note::note(ticks, kind as u32, unit_id, action, &words);

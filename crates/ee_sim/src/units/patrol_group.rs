@@ -598,11 +598,11 @@ impl PatrolGroupHost for Ffi {
     }
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
-        let (height, mut cur) = crate::world::game_hooks::with_world(|w| {
-            w.map()
-                .and_then(|m| m.tile(x as i32 as i64, y as i32 as i64))
+        let (height, mut cur) = crate::units::rec::with_map(0, |m| {
+            m.tile(x as i32 as i64, y as i32 as i64)
                 .map_or((0.0, 0), |tile| (tile.height(), crate::world::map::tile_cursor::first(tile)))
-        });
+        })
+        .unwrap_or((0.0, 0));
         let mut has = false;
         if probe != 0 {
             while cur != 0 {

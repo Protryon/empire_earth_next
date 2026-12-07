@@ -32,9 +32,7 @@ fn herd(h: u64) -> *mut crate::cp::herd::EeHerdFields {
 /// # Safety
 /// Caller holds the world for write.
 fn world_fields_mut() -> *mut crate::records::EeWorldFields {
-    crate::units::goal_obj::with_world_read(|t| {
-        crate::world::WorldView::global(t).expect("world").fields().ptr().cast_mut()
-    })
+    crate::units::rec::with_read(|t| crate::world::WorldView::global(t).expect("world").fields().ptr().cast_mut())
 }
 
 /// The world table's row `row`: `GetLongValue` (`unsigned long`), `GetLongValue2`, `GetFloatValue`.
@@ -1497,7 +1495,7 @@ pub fn save(
             | EE_UNITS_PLAYER_SAVE_X_CLASS_COMPLEX
             | EE_UNITS_PLAYER_SAVE_X_UNIT_QUEUED_DELETE
     ) {
-        return crate::units::goal_obj::with_world_read(|t| {
+        return crate::units::rec::with_read(|t| {
             let class = ClassView::by_index(t, io.i as u64 as usize);
             Some(match op {
                 EE_UNITS_PLAYER_SAVE_X_CLASS_THERE => i32::from(class.is_some()),

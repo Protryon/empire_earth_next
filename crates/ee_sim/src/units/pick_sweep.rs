@@ -93,7 +93,7 @@ pub mod game {
         if !ee_app_capture_active() {
             return;
         }
-        crate::units::host_fwd::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             commit(PICK_TAG, &pick_record(case, player_index(t, player), ids, picked));
         });
     }
@@ -103,7 +103,7 @@ pub mod game {
         if !ee_app_capture_active() {
             return;
         }
-        crate::units::host_fwd::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             commit(FILL_TAG, &fill_record(case, player_index(t, player), slot, ids, taken));
         });
     }
@@ -119,7 +119,7 @@ pub mod game {
         if !ee_app_capture_active() {
             return;
         }
-        crate::units::host_fwd::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             let Some(w) = WorldView::global(t) else { return };
             let n = w.num_players() as usize;
             for p in 0..n {
@@ -139,7 +139,7 @@ pub mod game {
         if !ee_app_capture_active() {
             return;
         }
-        crate::units::host_fwd::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             let Some(w) = WorldView::global(t) else { return };
             for p in 0..w.num_players() as usize {
                 let Some(own) = list_ids(&w, p, true) else { continue };

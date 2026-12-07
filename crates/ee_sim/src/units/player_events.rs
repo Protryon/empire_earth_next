@@ -546,7 +546,7 @@ fn list_call_inner(
     // whether the list's player is the local one
     #[cfg(not(test))]
     if op == EE_UNITS_EVENTS_IS_LOCAL {
-        let local = crate::units::goal_obj::with_world_read(|t| {
+        let local = crate::units::rec::with_read(|t| {
             crate::world::WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |c| c.handle())
         });
         return Some(i32::from(local == player as u64));
@@ -585,7 +585,7 @@ impl EventHost for FnHost {
 /// Whether the local player sees player `player`'s sight: it is the local player, or the two are allied
 /// (`IsAlliedWith`: neither at war with the other) and both share their line of sight (`mSharedLOS`).
 fn shared_sight(player: u64) -> bool {
-    let Some(local) = crate::units::goal_obj::with_world_read(|t| {
+    let Some(local) = crate::units::rec::with_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
     }) else {
         return false;

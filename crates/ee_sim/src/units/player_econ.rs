@@ -228,37 +228,21 @@ pub mod game {
             r.commit();
         }
         fn node_id(&mut self, node: u64) -> i32 {
-            // SAFETY: the C++ passes a live node (or 0); the world is held by the decision's caller
-            unsafe {
-                let t = WorldRead::begin();
-                crate::world::tech_view::NodeView::of(&t, node)
-                    .and_then(|n| n.data().map(|_| n.id() as i32))
-                    .unwrap_or(-1)
-            }
+            crate::units::rec::with_node(node, |n| n.data().map(|_| n.id() as i32)).flatten().unwrap_or(-1)
         }
         fn class_type(&mut self, class: u64) -> i64 {
-            crate::world::game_hooks::with_world(|w| {
-                w.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType as u32 as i64)
-            })
+            crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32 as i64).unwrap_or(0)
         }
         fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            crate::units::goal_obj::with_world_read(|t| {
+            crate::units::rec::with_read(|t| {
                 crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
             })
         }
         fn unit_technology(&mut self, unit: u64) -> i32 {
-            crate::world::game_hooks::with_world(|w| {
-                let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
-                Some(w.unit_classes().by_handle(c)?.fields.mTechnology as i32)
-            })
-            .unwrap_or(0)
+            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTechnology as i32).unwrap_or(0)
         }
         fn unit_type(&mut self, unit: u64) -> i64 {
-            crate::world::game_hooks::with_world(|w| {
-                let c = w.units().get_by_handle(unit)?.unit.mUnitClass as u64;
-                Some(w.unit_classes().by_handle(c)?.fields.mUnitType as u32 as i64)
-            })
-            .unwrap_or(0)
+            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32 as i64).unwrap_or(0)
         }
         fn text_length(&mut self, text: u64) -> i32 {
             // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
@@ -268,14 +252,12 @@ pub mod game {
             }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-            let p = self.refs.player as usize;
-            crate::world::game_hooks::with_world(|w| {
-                let pl = w.player_id_of_addr(p).and_then(|id| w.player(id))?;
+            crate::units::rec::with_player_ref(self.refs.player as usize as u64, |pl| {
                 let mut caps = [0i32; 5];
                 for (i, c) in caps.iter_mut().enumerate() {
                     *c = pl.saved.mResourceCaps[i + 2] as i32;
                 }
-                Some((pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32))
+                (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
             })
             .unwrap_or((0, [0; 5], 0))
         }

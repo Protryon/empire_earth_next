@@ -227,7 +227,7 @@ pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUp
 /// The live unit's rate `which` (`EEComplexUnit::GetMaxAngularVelocity` ..: `mActiveGroup`'s record, `mStats`'s).
 #[cfg(not(test))]
 pub fn unit_rate(unit: u64, which: i32) -> f32 {
-    crate::units::goal_obj::with_world_read(|t| {
+    crate::units::rec::with_read(|t| {
         let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0.0 };
         let Some(stats) = u.stats() else { return 0.0 };
         let group = u.active_group_handle();

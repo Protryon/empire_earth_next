@@ -318,9 +318,7 @@ struct FnHost {
 
 impl FnHost {
     fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
-        let q = crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.player as usize).and_then(|id| w.player(id)).map(|p| p.fields.mQueued)
-        })?;
+        let q = crate::units::rec::with_player_ref(self.player, |p| p.fields.mQueued)?;
         if q.is_null() {
             return None;
         }
@@ -331,28 +329,16 @@ impl FnHost {
 
 impl PlayerTickHost for FnHost {
     fn heal_timer(&self) -> f32 {
-        crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.player as usize).and_then(|id| w.player(id)).map_or(0.0, |p| p.saved.mHealTimer)
-        })
+        crate::units::rec::with_player_ref(self.player, |p| p.saved.mHealTimer).unwrap_or(0.0)
     }
     fn set_heal_timer(&mut self, value: f32) {
-        crate::world::game_hooks::with_world_mut(|w| {
-            if let Some(p) = w.player_id_of_addr(self.player as usize).and_then(|id| w.player_mut(id)) {
-                p.saved.mHealTimer = value;
-            }
-        });
+        crate::units::rec::with_player_mut(self.player, |p| p.saved.mHealTimer = value);
     }
     fn instant_build(&self) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.player as usize)
-                .and_then(|id| w.player(id))
-                .is_some_and(|p| p.fields.mInstantBuild)
-        })
+        crate::units::rec::with_player_ref(self.player, |p| p.fields.mInstantBuild).unwrap_or(false)
     }
     fn heals_units(&self) -> bool {
-        crate::world::game_hooks::with_world(|w| {
-            w.player_id_of_addr(self.player as usize).and_then(|id| w.player(id)).is_some_and(|p| p.fields.mHealsUnits)
-        })
+        crate::units::rec::with_player_ref(self.player, |p| p.fields.mHealsUnits).unwrap_or(false)
     }
     fn queued_next(&self, after: Option<u32>) -> Option<(u32, f32)> {
         self.with_queued(|q| {
@@ -389,7 +375,7 @@ impl PlayerTickHost for FnHost {
     fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         if op == EE_UNITS_PLAYER_TICK_UNIT_HIT_POINTS {
             // the unit's `mHitPoints` (index 0) or its stats' `mMaxHitPoints`, through the world views (lane P)
-            let hit = crate::units::goal_obj::with_world_read(|t| {
+            let hit = crate::units::rec::with_read(|t| {
                 crate::units::rec::unit_view(t, io.i as u64).map(|u| {
                     if index == 0 {
                         u.hit_points()

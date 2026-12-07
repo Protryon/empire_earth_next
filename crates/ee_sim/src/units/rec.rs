@@ -30,23 +30,26 @@ pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -
     crate::world::game_hooks::with_world_mut(|w| f(w.units_mut()))
 }
 
-/// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
+/// Resolves `handle` to a [`UnitId`](crate::ids::UnitId) in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
-pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
+pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     if handle == 0 {
         return None;
     }
-    let id = w.units().id_of_handle(handle)?;
+    w.units().id_of_handle(handle)
+}
+
+/// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
+#[inline]
+pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
+    let id = unit_id_in(w, handle)?;
     UnitView::of_id(t, id)
 }
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    if handle == 0 {
-        return None;
-    }
-    let id = with_units(|units| units.id_of_handle(handle))?;
+    let id = crate::world::game_hooks::with_world(|w| unit_id_in(w, handle))?;
     UnitView::of_id(t, id)
 }
 
@@ -75,7 +78,7 @@ pub(crate) fn with_unit<R>(handle: u64, f: impl FnOnce(&Unit) -> R) -> Option<R>
     if handle == 0 {
         return None;
     }
-    with_units(|units| units.get_by_handle(handle).map(f))
+    crate::world::game_hooks::with_world(|w| unit_in(w, handle).map(f))
 }
 
 /// Runs `f` mutably on the arena [`Unit`] for `handle`, returning `None` if `handle == 0` or not in `Units`.
@@ -85,7 +88,32 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
     if handle == 0 {
         return None;
     }
-    with_units_mut(|units| units.get_by_handle_mut(handle).map(f))
+    crate::world::game_hooks::with_world_mut(|w| unit_mut_in(w, handle).map(f))
+}
+
+/// Runs `f` on the arena [`Unit`] for `handle` and the [`UnitClass`](crate::world::UnitClass) selected by `class_of`.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_unit_class_by<R>(
+    handle: u64,
+    class_of: impl FnOnce(&Unit) -> u64,
+    f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R,
+) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let u = unit_in(w, handle)?;
+        let cls = w.unit_classes().by_handle(class_of(u))?;
+        Some(f(u, cls))
+    })
+}
+
+/// Runs `f` on the arena [`Unit`] for `handle` and its `mUnitClass`.
+/// Never call any host function or `with_store` inside `f` (lock ordering invariant).
+#[inline]
+pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R) -> Option<R> {
+    with_unit_class_by(handle, |u| u.unit.mUnitClass as u64, f)
 }
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
@@ -241,8 +269,20 @@ pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map:
     })
 }
 
+/// Runs `f` on the player for `player` in `World`.
+/// Never call any host function or re-enter the world lock inside `f`.
+pub(crate) fn with_player_ref<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
+    if player == 0 {
+        return None;
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let id = w.player_id_of_addr(player as usize)?;
+        w.player(id).map(f)
+    })
+}
+
 /// Runs `f` mutably on the player for `player` in `World`.
-/// Never call any host function or `with_world*` inside `f`.
+/// Never call any host function or re-enter the world lock inside `f`.
 pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
     if player == 0 {
         return None;

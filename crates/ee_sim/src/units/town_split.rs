@@ -249,15 +249,15 @@ pub mod game {
         pub area: Vec<u8>,
     }
 
-    fn with_world_view<R: Default>(f: impl FnOnce(&crate::world::WorldView<'_>) -> R) -> R {
-        crate::units::uu_host::read(|t| crate::world::WorldView::global(t).map_or_else(R::default, |w| f(&w)))
+    fn world_view<R: Default>(f: impl FnOnce(&crate::world::WorldView<'_>) -> R) -> R {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map_or_else(R::default, |w| f(&w)))
     }
 
     impl TownSplitHost for GameTowns {
         fn town(&mut self, op: i32, _player: u32, _index: u32, io: &mut EeUnitsTownIo) -> i32 {
             match op {
                 EE_UNITS_TOWN_PLAYERS | EE_UNITS_TOWN_X_WORLD_PLAYER => {
-                    io.prim.i = with_world_view(|w| {
+                    io.prim.i = world_view(|w| {
                         if op == EE_UNITS_TOWN_PLAYERS {
                             w.num_players() as i64
                         } else {
@@ -266,10 +266,10 @@ pub mod game {
                     });
                 }
                 EE_UNITS_TOWN_COUNTER => {
-                    io.prim.i = with_world_view(|w| w.fields().get().mTownIDCounter) as i64;
+                    io.prim.i = world_view(|w| w.fields().get().mTownIDCounter) as i64;
                 }
                 EE_UNITS_TOWN_SET_COUNTER => {
-                    with_world_view(|w| {
+                    world_view(|w| {
                         // SAFETY: gWorld's record, the towns' load on the game's thread
                         unsafe { (*w.fields().ptr().cast_mut()).mTownIDCounter = io.prim.i as i32 };
                     });

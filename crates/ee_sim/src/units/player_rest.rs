@@ -859,11 +859,7 @@ pub mod game {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
         }
         fn influence(&mut self, u: u64) -> i32 {
-            crate::world::game_hooks::with_world(|w| {
-                let c = w.units().get_by_handle(u)?.unit.mUnitClass as u64;
-                Some(w.unit_classes().by_handle(c)?.fields.mInfluence)
-            })
-            .unwrap_or(0)
+            crate::units::rec::with_unit_class(u, |_, c| c.fields.mInfluence).unwrap_or(0)
         }
         fn pg_reference(&mut self, group: u64) {
             reference(group)
@@ -880,12 +876,8 @@ pub mod game {
             group_points(group)
         }
         fn class_size_type(&mut self, u: u64) -> (i32, i32) {
-            crate::world::game_hooks::with_world(|w| {
-                let c = w.units().get_by_handle(u)?.unit.mUnitClass as u64;
-                let f = &w.unit_classes().by_handle(c)?.fields;
-                Some((f.mTileSize as i32, f.mUnitType as i32))
-            })
-            .unwrap_or((0, 0))
+            crate::units::rec::with_unit_class(u, |_, c| (c.fields.mTileSize as i32, c.fields.mUnitType as i32))
+                .unwrap_or((0, 0))
         }
         fn complex_of(&mut self, u: u64) -> u64 {
             crate::units::rec::with_unit(u, |v| v.unit.mComplexUnit as u64).unwrap_or(0)
@@ -915,8 +907,8 @@ pub mod game {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
         fn loaded_media_classes(&mut self, p: u64) -> Vec<i32> {
-            crate::units::host_fwd::with_world_read(|t| {
-                let Some(tree) = crate::units::host_fwd::player_view(t, p).and_then(|v| v.tech_tree()) else {
+            crate::units::rec::with_player(p, |v| {
+                let Some(tree) = v.tech_tree() else {
                     return Vec::new();
                 };
                 let mut ids = Vec::new();
@@ -929,14 +921,16 @@ pub mod game {
                     .filter_map(|n| n.data().map(|d| d.get().mUnitClass))
                     .collect()
             })
+            .unwrap_or_default()
         }
         fn epoch_range(&mut self, p: u64) -> (i32, i32) {
-            crate::units::host_fwd::with_world_read(|t| {
-                crate::units::host_fwd::player_view(t, p).and_then(|v| v.tech_tree()).map_or((0, 0), |tree| {
+            crate::units::rec::with_player(p, |v| {
+                v.tech_tree().map_or((0, 0), |tree| {
                     let f = tree.fields().get();
                     (f.mStartEpoch, f.mEndEpoch)
                 })
             })
+            .unwrap_or((0, 0))
         }
         fn reset_tech_tree(&mut self, p: u64) {
             use crate::units::player_body::{run, EE_UNITS_PLAYER_DO_RESET_TECH_TREE};
@@ -949,12 +943,10 @@ pub mod game {
             crate::units::host_fwd::player_id_of(p)
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::world::game_hooks::with_world(|w| {
-                w.player_id_of_addr(p as usize).and_then(|id| w.player(id)).map_or_else(
-                    || (Vec::new(), Vec::new()),
-                    |pl| (pl.names.mName.bytes().to_vec(), pl.civilization.mName.bytes().to_vec()),
-                )
+            crate::units::rec::with_player_ref(p, |pl| {
+                (pl.names.mName.bytes().to_vec(), pl.civilization.mName.bytes().to_vec())
             })
+            .unwrap_or_else(|| (Vec::new(), Vec::new()))
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {
@@ -970,7 +962,7 @@ pub mod game {
 
     /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
     pub fn ee_units_dead_unit_statistic(unit: u64) -> i32 {
-        crate::units::goal_obj::with_world_read(|t| {
+        crate::units::rec::with_read(|t| {
             let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
             let Some(c) = u.class() else { return 0 };
             let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
