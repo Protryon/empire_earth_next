@@ -134,18 +134,18 @@ pub(crate) mod game {
         f.command = u.command_type();
         f.animation = c.mAnimation as u32;
         f.physics_action = c.mCurrentPhysicsAction as u32;
-        let goal = u.goal_handle();
-        f.goal = (goal != 0).then(|| w.goals().get_raw(goal).map(|x| x.kind)).flatten();
+        let goal_id = c.mActiveGoal;
+        f.goal = goal_id.and_then(|gid| w.goals().get(gid).map(|x| x.kind));
         match f.goal {
             Some(GOAL_ATTACK_UNIT) => {
-                let target = match crate::combat::goal_objects::goal_kind_in(w, goal) {
+                let target = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
                     _ => 0,
                 };
                 f.attack_target = id_in(w, target);
             }
             Some(GOAL_ATTACK_GROUND) => {
-                f.ground = match crate::combat::goal_objects::goal_kind_in(w, goal) {
+                f.ground = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackGround(g)) => g.target,
                     _ => [0; 3],
                 };
@@ -158,14 +158,14 @@ pub(crate) mod game {
         f.cloaked = c.mCloaked as u32;
         f.opacity = c.mOpacity;
         f.velocity = c.mVelocity;
-        f.population = u.player().map_or(0, |p| p.player().saved.mPopulationCount as u32);
+        f.population = u.player_id().and_then(|pid| w.player(pid)).map_or(0, |p| p.saved.mPopulationCount as u32);
         f.reload_timer = c.mReloadTimer as u32;
         f.weapon_tag_point = c.mWeaponTagPoint as u32;
         f.ammunition = c.mAmmunition as u32;
         f.special_attack = c.mIsSpecialAttack;
         f.firing_high = c.mIsFiringHigh;
         f.experience = u32::from(c.mExperience);
-        f.last_attacker = id_in(w, u.last_attacker_handle());
+        f.last_attacker = c.mLastAttacker.and_then(|id| w.units().get(id)).map_or(0, |v| v.rts.mUnitID);
         f.target_search_timer = c.mTargetSearchTimer as u32;
         f
     }

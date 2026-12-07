@@ -1246,10 +1246,11 @@ pub fn initialize_generators() {
     }
     h(O::FindDelete, find, &[]);
     h(O::Verify, 0, &[(!list.is_empty()) as i64, 1652]);
+    sort_generators(&mut list);
     // Port: the mod's own map type, "Age of AI" (mapgen.c), made by our own generator rather than a .rmv script.
     // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
+    // Appended after sorting so stock EE map type indices (0..N-1) remain unchanged for saved configs and tests.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
-    sort_generators(&mut list);
     *generators() = list;
 }
 

@@ -49,8 +49,8 @@ fn call(e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) {
     crate::gfx::effect_obj::ee_gfx_effect_call_arg(e, op, arg);
 }
 
-fn attach(e: EffectPtr, unit: u64, g: u64, kind: i32, keeps_unit: bool) {
-    obj::ee_gfx_effect_attach(e, unit, g, kind, keeps_unit);
+fn attach(e: EffectPtr, unit: u64, g: u64, slot: i32, keeps_unit: bool) {
+    obj::ee_gfx_effect_attach(e, unit, g, slot, keeps_unit);
 }
 
 fn position(t: &GeTransformation) -> Ge3DPoint {
