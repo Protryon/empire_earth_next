@@ -207,8 +207,11 @@ original's look. Each is a small change on the new renderer.
   Industrial and Nano Ages' starts; the scenario editor's painted terrains, raised ground, hills, units and brush).
   Each shot is taken by `fixture_game.py --exercise scenes` with the simulation halted at its PT, the graphics
   thread's clock frozen (the cloud, water and grid clocks restarted), the camera placed and updated, the pointer
-  held: two classic runs give the same frames (the report is in the lane's notes). References stay under
-  `build/render_compare/` (retail media: never committed).
+  held, the terrain's colour fractal seeded with 1. Two classic runs: 17 of 27 shots within 0.05% of their pixels
+  (most 0), the rest the noise floor a pass's report is read against: water (its animation frame and the ambient
+  fish, seeded by the clock: 9-20%), the volcano's particles (1-3%), the editor's shots (1-4%), a few epochs'
+  ambients (<1%). Pinning the water needs a TEST ONLY restart in `ge/tmobj.rs` (R0's file). References stay
+  under `build/render_compare/` (retail media: never committed).
 - 2026-12-07, R2: the skeleton. `ee_render::renderer` (engine switch, frame plan, frame description, typed ids, the
   quad pass as the template, the read-back, stats `EE_RENDER_STATS=<n>`); it lives beside GX's device
   (`gx::ffi::with_renderer`), gets the scene's colour and depth targets between GX's submissions
