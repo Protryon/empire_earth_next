@@ -224,3 +224,17 @@ original's look. Each is a small change on the new renderer.
   unit-to-unit line tests walk the renderer's model triangles: model collision geometry has to become sim data
   first), the camera (a viewer's state; the sim does not read it). The renderer still reads the map's terrain in
   place (the snapshot holds the map, not a copy).
+- 2026-12-07, lane `r1-renderer`, R3.1: the sky. The reference scenes' freeze also restarts the water's animation
+  (its last step time is shared by every terrain mesh the process made), the water's ripple clock (`sWaterTime`)
+  and the trees' sway clock. `renderer::textures` (PNG once, MIP chain when trilinear, uploaded at first use, by
+  name and typed id) and `renderer::sky` (`SkyDraw` in `FrameDesc`: the meshes from the terrain's frame start,
+  `ro_terrain::sky_meshes`, the same facts as the classic models; the camera, view rectangle and ambients placed
+  just before the scene, `place_sky`; `SkyPass`: depth 1..1 LESS_EQUAL no writes, no culling, opaque or blended,
+  texture x lit vertex colour, D3D7 pixel centres). `Pass::Sky` is ported; the classic `RenderScene` keeps its
+  states and skips its sky draws. Reference report classic vs wgpu: `map-sky-corner` and `map-sky-far` 0.0000%;
+  every other shot within the classic noise floor. The noise floor now (two classic runs): water 0.0000%
+  (map-water, was 9-20%), the forest 0.8% (was 4.6%: the sway), the rest the same kinds as before: a few terrain
+  tiles' texture differing (map-forest, map-island, map-home-later, the editor's painted tiles: a tile texture choice
+  not yet pinned; R3.2 must pin it), the volcano's particles (1.4%), the later ages' ambients (<1.5%). Not yet seen
+  in a scene: the star boxes (no space map in set `core`), the textures' trilinear path (the test profile's
+  setting is bilinear).
