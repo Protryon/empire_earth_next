@@ -455,9 +455,52 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
         c.mouse_input_leave();
         c.render(graphics, true, true);
     } else if !c.sim_mode() && c.lobby_shown() && !vol_read(&f.mIsQuitting) {
+        #[cfg(not(test))]
+        if crate::iced_ui::lobby_covered() {
+            render_iced_lobby(c, graphics);
+            return true;
+        }
         render_lobby(c, p, graphics);
     }
     true
+}
+
+/// The WON lobby while an iced screen stands in for its windows (docs/progress/iced-migration-plan.md phase 2
+/// item 4): the lobby's own frame is not shown; the back buffer is cleared, the iced screen drawn and the game's
+/// pointer on top, each pass, as `render` does for the game's screens.
+#[cfg(not(test))]
+fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
+    let f = gf(c, graphics);
+    let screen = f.mScreen;
+    let rasterizer = c.rasterizer(graphics);
+    let target = c.raster_secondary(rasterizer, screen);
+    if target == 0 {
+        return;
+    }
+    c.mouse_input_enter();
+    c.mouse_refresh_xy();
+    c.mouse_update();
+    c.mouse_input_leave();
+    let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
+    c.raster_clear_rect(rasterizer, width, height, screen);
+    crate::iced_ui::draw_frame();
+    let mouse = c.mouse(graphics);
+    let pointer = super::frame::classic(ee_render::renderer::Pass::Pointer);
+    if pointer {
+        c.mouse_begin_frame(mouse);
+        let surface = c.surface(graphics);
+        c.mouse_save_under(mouse, surface);
+        let surface = c.surface(graphics);
+        c.mouse_draw(mouse, surface);
+    }
+    if c.raster_show(rasterizer, screen) == FAILED {
+        c.restore_surfaces(graphics);
+    }
+    if pointer {
+        let u38 = c.u38(graphics);
+        c.mouse_restore_under(mouse, u38);
+        c.mouse_end_frame(mouse);
+    }
 }
 
 /// `RTSGraphics::HandleMessage`: quit, vsync, pause and resume, the render objects, the rasterizer and the UI

@@ -42,8 +42,9 @@ pub mod settings;
 pub mod single_player;
 pub mod splash;
 pub mod theme;
-#[cfg(not(test))]
 mod won;
+#[cfg(not(test))]
+pub use won::{install_lobby_filter, lobby_covered};
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
@@ -1517,15 +1518,9 @@ pub fn pump_begin() {
         ScreenId::ScenarioEditor.is_enabled() || ScreenId::EditorSubscreens.is_enabled(),
     );
     let (form, id) = top_form();
-    let active_screen = if ScreenId::WonInternet.is_enabled()
-        && (ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
-            || ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2)
-    {
-        Some(ScreenId::WonInternet)
-    } else if ScreenId::WonStaging.is_enabled() && ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0 {
-        Some(ScreenId::WonStaging)
-    } else if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
-        Some(ScreenId::LanLobby)
+    let active_screen = if let Some(lobby) = won::lobby_screen() {
+        // the WON lobby is up: one of its iced screens, or none (its own windows)
+        lobby
     } else if id == FORM_SCENARIO_EDITOR && ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form)
     {
         ee_ui::iced_forms::set(FORM_SCENARIO_EDITOR, true);
@@ -1883,6 +1878,26 @@ pub fn pump_begin() {
         if action.plays_click_sound() {
             theme::play_button_click_sound();
         }
+        // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the UI's lock
+        let action = match action {
+            ScreenAction::LanLobby(act) => {
+                won::dispatch_lan_lobby_action(act);
+                continue;
+            }
+            ScreenAction::WonInternet(act) => {
+                won::dispatch_won_internet_action(act);
+                continue;
+            }
+            ScreenAction::WonDialogs(act) => {
+                won::dispatch_won_dialogs_action(act);
+                continue;
+            }
+            ScreenAction::WonStaging(act) => {
+                won::dispatch_won_staging_action(act);
+                continue;
+            }
+            other => other,
+        };
         // under the UI's lock, as the toolkit runs its own events (`UpdateUI`)
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
         match action {
@@ -2053,10 +2068,10 @@ pub fn pump_begin() {
             ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
             ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
             ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
-            ScreenAction::LanLobby(act) => won::dispatch_lan_lobby_action(act),
-            ScreenAction::WonInternet(act) => won::dispatch_won_internet_action(act),
-            ScreenAction::WonDialogs(act) => won::dispatch_won_dialogs_action(act),
-            ScreenAction::WonStaging(act) => won::dispatch_won_staging_action(act),
+            ScreenAction::LanLobby(_)
+            | ScreenAction::WonInternet(_)
+            | ScreenAction::WonDialogs(_)
+            | ScreenAction::WonStaging(_) => {}
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }

@@ -178,6 +178,11 @@ pub fn on_lan_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_lan_screen()
 }
 
+/// The lobby shows its Internet screens (the login or the rooms).
+pub fn on_internet_screen() -> bool {
+    is_open() && crate::gameprv::ee_won_lobby_on_internet_screen()
+}
+
 /// This player is in a game (hosting or joined): the staging logic has a game.
 pub fn in_game() -> bool {
     my_game() != 0

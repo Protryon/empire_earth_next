@@ -1,283 +1,104 @@
-//! The LAN and WON lobby screens' live hosts: what the iced screens (`lan_lobby`, `won_internet`, `won_dialogs`,
-//! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
+//! The WON lobby's iced screens (`lan_lobby`, `won_internet`, `won_dialogs`, `won_staging`) in the game: which
+//! one stands in for the lobby's windows, the lobby bridge (the lobby's message loops pump the screens), and the
+//! live hosts over `ee_won_lobby` (`live.rs`).
 
-use super::{lan_lobby, won_dialogs, won_internet, won_staging};
+use super::{ScreenId, FORM_LAN_LOBBY, FORM_WON_DIALOGS, FORM_WON_INTERNET, FORM_WON_STAGING};
 
-struct LiveLanLobbyHost;
+#[cfg(not(test))]
+mod live;
+#[cfg(not(test))]
+pub(super) use live::*;
+#[cfg(not(test))]
+pub use live::{install_lobby_filter, lobby_covered};
 
-impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
-    fn player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        Vec::new()
-    }
-
-    fn chat_log(&mut self) -> Vec<lan_lobby::ChatEntry> {
-        Vec::new()
-    }
-
-    fn in_staging(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0
-    }
-
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
-    }
-
-    fn is_ready(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_ready()
-    }
-
-    fn staging_players(&mut self) -> Vec<lan_lobby::StagingPlayer> {
-        Vec::new()
-    }
-
-    fn game_settings(&mut self) -> lan_lobby::GameSettingsSummary {
-        lan_lobby::GameSettingsSummary::default()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_active() {
-            String::from("LAN Discovery Active")
-        } else {
-            String::from("Disconnected")
-        }
-    }
+/// The forms of the iced screens that stand in for the lobby's windows.
+pub(super) fn is_lobby_form(form: u32) -> bool {
+    [FORM_LAN_LOBBY, FORM_WON_INTERNET, FORM_WON_DIALOGS, FORM_WON_STAGING].contains(&form)
 }
 
-pub(super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
+/// What the lobby shows (read on the UI thread).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct LobbyState {
+    /// a modal dialog of the lobby's own is up
+    pub modal: bool,
+    /// this player is in a game (hosting or joined): the staging room
+    pub in_game: bool,
+    /// the Internet screens (the login or the rooms)
+    pub internet: bool,
+    /// the LAN screen
+    pub lan: bool,
 }
 
-pub(super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
-    match action {
-        lan_lobby::Action::SetPlayerName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
-        lan_lobby::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
-        lan_lobby::Action::HostGame { .. } => ee_won_lobby::gameprv::lan_host_game(),
-        lan_lobby::Action::SetReady(_) | lan_lobby::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        lan_lobby::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        lan_lobby::Action::ExitLobby => ee_won_lobby::gameprv::lan_exit_lobby(),
-        lan_lobby::Action::JoinGame { .. }
-        | lan_lobby::Action::SendChat(_)
-        | lan_lobby::Action::KickPlayer(_)
-        | lan_lobby::Action::SetPlayerTeam { .. }
-        | lan_lobby::Action::SetPlayerCiv { .. }
-        | lan_lobby::Action::SetPlayerColor { .. } => {}
+/// The screen iced shows: `None` when the lobby is not shown (`state` None: the toolkit's forms are chosen as
+/// usual); `Some(None)` when the lobby's own windows show (no iced screen is enabled for what it shows, or a modal
+/// dialog of its own is up); else the screen.
+pub(super) fn choose(state: Option<LobbyState>, enabled: impl Fn(ScreenId) -> bool) -> Option<Option<ScreenId>> {
+    let state = state?;
+    if state.modal {
+        return Some(None);
     }
-}
-
-struct LiveWonInternetHost;
-
-impl won_internet::WonInternetHost for LiveWonInternetHost {
-    fn connection_status(&mut self) -> won_internet::ConnectionStatus {
-        if ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2 {
-            won_internet::ConnectionStatus::Authenticated
-        } else if ee_won_lobby::gameprv::ee_won_lobby_on_login_screen() {
-            won_internet::ConnectionStatus::Connected
-        } else {
-            won_internet::ConnectionStatus::Disconnected
-        }
-    }
-
-    fn motd(&mut self) -> String {
-        String::from("Welcome to Empire Earth Online (WON.net).")
-    }
-
-    fn server_news(&mut self) -> String {
-        String::from("All regions online.")
-    }
-
-    fn username(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn is_logged_in(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2
-    }
-
-    fn is_moderator(&mut self) -> bool {
-        false
-    }
-
-    fn tou_text(&mut self) -> String {
-        won_internet::DEFAULT_TOU_TEXT.to_owned()
-    }
-
-    fn credits_text(&mut self) -> String {
-        won_internet::DEFAULT_CREDITS_TEXT.to_owned()
-    }
-
-    fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
-        Vec::new()
-    }
-
-    fn games(&mut self) -> Vec<won_internet::WonGameRow> {
-        Vec::new()
-    }
-
-    fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
-        Vec::new()
-    }
-
-    fn bad_users(&mut self) -> Vec<won_internet::BadUserEntry> {
-        Vec::new()
-    }
-
-    fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
-        Vec::new()
-    }
-}
-
-struct LiveWonDialogsHost;
-
-impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
-    fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
+    let screen = if state.in_game && enabled(ScreenId::WonStaging) {
+        Some(ScreenId::WonStaging)
+    } else if state.internet {
+        Some(ScreenId::WonInternet)
+    } else if state.lan {
+        Some(ScreenId::LanLobby)
+    } else {
         None
-    }
+    };
+    Some(screen.filter(|&s| enabled(s)))
 }
 
-pub(super) fn read_won_internet_snapshot() -> won_internet::Snapshot {
-    won_internet::Snapshot::read(&mut LiveWonInternetHost)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub(super) fn dispatch_won_internet_action(action: won_internet::Action) {
-    match action {
-        won_internet::Action::BackToMainMenu => ee_won_lobby::gameprv::lan_exit_lobby(),
-        won_internet::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
-        won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
-        won_internet::Action::SelectRootTab(_)
-        | won_internet::Action::OpenOptions
-        | won_internet::Action::Login { .. }
-        | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::AcceptTou
-        | won_internet::Action::DeclineTou
-        | won_internet::Action::JoinRoom { .. }
-        | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::JoinGame { .. }
-        | won_internet::Action::SendRoomChat(_)
-        | won_internet::Action::SendWhisper { .. }
-        | won_internet::Action::AddFriend(_)
-        | won_internet::Action::ToggleIgnore { .. }
-        | won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_)
-        | won_internet::Action::Logout => {}
-    }
-}
-
-pub(super) fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
-    won_dialogs::Snapshot::read(&mut LiveWonDialogsHost)
-}
-
-pub(super) fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
-    match action {
-        won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
-        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        won_dialogs::Action::DirectConnect { .. }
-        | won_dialogs::Action::DirectConnectSaveHistory(_)
-        | won_dialogs::Action::SetLanPort(_)
-        | won_dialogs::Action::SubmitPassword(_)
-        | won_dialogs::Action::AddFriend(_)
-        | won_dialogs::Action::SelectNetworkAdapter(_)
-        | won_dialogs::Action::SaveLobbyOptions(_)
-        | won_dialogs::Action::AbortLaunch
-        | won_dialogs::Action::LoadSavedGame { .. }
-        | won_dialogs::Action::DeleteSavedGame { .. }
-        | won_dialogs::Action::CancelStatus
-        | won_dialogs::Action::ConfirmAccepted
-        | won_dialogs::Action::RetryLobby
-        | won_dialogs::Action::DismissDialog => {}
-    }
-}
-
-struct LiveWonStagingHost;
-
-impl won_staging::WonStagingHost for LiveWonStagingHost {
-    fn local_player_id(&mut self) -> u16 {
-        1
+    fn all(_: ScreenId) -> bool {
+        true
     }
 
-    fn local_player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
+    fn only(on: ScreenId) -> impl Fn(ScreenId) -> bool {
+        move |s| s == on
     }
 
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
+    #[test]
+    fn the_lobby_not_shown_leaves_the_choice_to_the_toolkit_forms() {
+        assert_eq!(choose(None, all), None);
     }
 
-    fn slots(&mut self) -> Vec<won_staging::PlayerSlot> {
-        let mut slots: Vec<won_staging::PlayerSlot> =
-            (0..won_staging::MAX_PLAYER_SLOTS as u8).map(won_staging::PlayerSlot::open).collect();
-        let is_host = ee_won_lobby::gameprv::lan_is_captain();
-        let name = ee_won_lobby::gameprv::lan_player_name();
-        slots[0].kind = won_staging::SlotKind::Human {
-            player_id: 1,
-            name: if name.is_empty() { String::from("Player") } else { name },
-            ping_ms: 0,
-            is_host,
-            is_local: true,
-        };
-        slots[0].ready = is_host || ee_won_lobby::gameprv::lan_is_ready();
-        slots
+    #[test]
+    fn a_modal_dialog_of_the_lobby_uncovers_it() {
+        let s = LobbyState { modal: true, lan: true, ..Default::default() };
+        assert_eq!(choose(Some(s), all), Some(None));
     }
 
-    fn observers(&mut self) -> Vec<won_staging::ObserverSlot> {
-        (0..won_staging::MAX_OBSERVER_SLOTS as u8).map(won_staging::ObserverSlot::open).collect()
+    #[test]
+    fn each_lobby_state_has_its_screen() {
+        let lan = LobbyState { lan: true, ..Default::default() };
+        assert_eq!(choose(Some(lan), all), Some(Some(ScreenId::LanLobby)));
+        let internet = LobbyState { internet: true, ..Default::default() };
+        assert_eq!(choose(Some(internet), all), Some(Some(ScreenId::WonInternet)));
+        let staging = LobbyState { lan: true, in_game: true, ..Default::default() };
+        assert_eq!(choose(Some(staging), all), Some(Some(ScreenId::WonStaging)));
+        assert_eq!(choose(Some(LobbyState::default()), all), Some(None));
     }
 
-    fn settings(&mut self) -> won_staging::GameSettings {
-        won_staging::GameSettings::default()
+    #[test]
+    fn a_disabled_screen_leaves_the_lobby_its_windows() {
+        let lan = LobbyState { lan: true, ..Default::default() };
+        assert_eq!(choose(Some(lan), only(ScreenId::WonStaging)), Some(None));
+        // in a game without the staging screen: the LAN screen keeps its own staging view
+        let staging = LobbyState { lan: true, in_game: true, ..Default::default() };
+        assert_eq!(choose(Some(staging), only(ScreenId::LanLobby)), Some(Some(ScreenId::LanLobby)));
+        assert_eq!(choose(Some(staging), only(ScreenId::WonInternet)), Some(None));
     }
 
-    fn file_transfer(&mut self) -> Option<won_staging::FileTransferState> {
-        None
-    }
-
-    fn chat_log(&mut self) -> Vec<won_staging::ChatEntry> {
-        Vec::new()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_captain() {
-            String::from("Hosting Game")
-        } else {
-            String::from("In Staging Room")
+    #[test]
+    fn the_lobby_forms_are_the_four_won_screens() {
+        for form in [FORM_LAN_LOBBY, FORM_WON_DIALOGS, FORM_WON_INTERNET, FORM_WON_STAGING] {
+            assert!(is_lobby_form(form));
         }
-    }
-}
-
-pub(super) fn read_won_staging_snapshot() -> won_staging::Snapshot {
-    won_staging::Snapshot::read(&mut LiveWonStagingHost)
-}
-
-pub(super) fn dispatch_won_staging_action(action: won_staging::Action) {
-    match action {
-        won_staging::Action::SetReady(_) | won_staging::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        won_staging::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        won_staging::Action::SetSlotKind { .. }
-        | won_staging::Action::SetSlotCiv { .. }
-        | won_staging::Action::SetSlotTeam { .. }
-        | won_staging::Action::SetSlotColor { .. }
-        | won_staging::Action::KickPlayer { .. }
-        | won_staging::Action::SetObserverKind { .. }
-        | won_staging::Action::SetGameMode(_)
-        | won_staging::Action::BrowseGameFile(_)
-        | won_staging::Action::SetMapType(_)
-        | won_staging::Action::SetMapSize(_)
-        | won_staging::Action::SetEpochRange { .. }
-        | won_staging::Action::SetResources(_)
-        | won_staging::Action::SetPopLimit(_)
-        | won_staging::Action::SetGameSpeed(_)
-        | won_staging::Action::SetVictory(_)
-        | won_staging::Action::SetDifficulty(_)
-        | won_staging::Action::SetFlag { .. }
-        | won_staging::Action::SendChat(_)
-        | won_staging::Action::StartCountdown(_)
-        | won_staging::Action::CancelCountdown => {}
+        assert!(!is_lobby_form(super::super::FORM_MAIN_MENU));
+        assert!(!is_lobby_form(0));
     }
 }
