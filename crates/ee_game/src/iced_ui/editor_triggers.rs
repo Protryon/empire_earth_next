@@ -47,11 +47,6 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
-/// Synthetic form ID for the iced Scenario Editor Triggers / Conditions / Effects / Actions sub-dialog overlay.
-///
-/// Activated by `iced_ui::pump_begin` when `EEUIFScenarioEditor` (`u32::MAX`) is on top, `ui_iced.editor_triggers` is
-/// enabled, and the Triggers tab (`EESETriggerScreen`, control `0x7da`) is visible.
-pub const FORM_EDITOR_TRIGGERS: u32 = 0xEE00_07D0;
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).

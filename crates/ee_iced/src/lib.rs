@@ -15,6 +15,7 @@
 pub mod controls;
 pub mod editor;
 pub mod events;
+pub mod golden;
 pub mod overlay;
 pub mod probe;
 pub mod skin;
