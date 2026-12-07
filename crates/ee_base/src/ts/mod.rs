@@ -709,6 +709,20 @@ impl Scheduler {
         thread.start(host, stack)
     }
 
+    /// Like [`Self::create_thread`], but taking a Rust-ABI thread function.
+    pub fn create_rust_thread(
+        &self,
+        host: &impl Host,
+        function: EeTsRustThreadFn,
+        parameter: *mut c_void,
+        stack: u32,
+        suspended: bool,
+    ) -> (*mut EeTsThread, i32) {
+        let mut thread = std::ptr::null_mut();
+        let result = self.create_rust_thread_into(host, &mut thread, function, parameter, stack, suspended);
+        (thread, result)
+    }
+
     /// Like [`Self::create_thread_into`], but taking a Rust-ABI thread function.
     pub fn create_rust_thread_into(
         &self,

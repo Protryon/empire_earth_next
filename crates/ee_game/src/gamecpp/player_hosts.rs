@@ -117,8 +117,7 @@ mod game {
         text: i32,
         force_new: bool,
     ) {
-        // SAFETY: the caller's live list and player
-        let list = unsafe { &mut *list.cast::<EeUnitsPlayerEventList>() };
+        let list = &mut *list.cast::<EeUnitsPlayerEventList>();
         ee_sim::units::player_events::ee_units_events_add(
             list,
             player as u64,
@@ -326,9 +325,11 @@ pub(crate) mod hosts {
             EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(
                 crate::gamecpp::globals::get!(gMiniMap) as *mut c_void,
             ),
-            // SAFETY (both): a live upgrade's improvement
-            EE_UNITS_PLAYER_X_UP_TOTAL => return unsafe { *(levels(a[0] as P).add(16) as *const i32) } as i64,
-            EE_UNITS_PLAYER_X_UP_LEVEL => return unsafe { *levels(a[0] as P).add(a[1] as usize) } as i64,
+            EE_UNITS_PLAYER_X_UP_TOTAL | EE_UNITS_PLAYER_X_UP_LEVEL => {
+                let idx = if op == EE_UNITS_PLAYER_X_UP_TOTAL { 16 } else { a[1] as usize };
+                // SAFETY: a live upgrade's improvement
+                return unsafe { *levels(a[0] as P).add(idx) } as i64;
+            }
             EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
         }
@@ -376,20 +377,65 @@ pub(crate) mod hosts {
                     }
                 }
                 EE_UNITS_PLAYER_BODY_ATC_NEW => return ee_sim::units::atc::ee_units_atc_new_game() as i64,
-                EE_UNITS_PLAYER_BODY_EFFECT => return h(O::PlEffectMedia, 0, &[b]),
+                EE_UNITS_PLAYER_BODY_EFFECT => {
+                    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(b as u32) as usize;
+                    return if eff == 0 {
+                        0
+                    } else {
+                        (eff + core::mem::offset_of!(crate::preload_media::EeGameGraphicEffect, media_kind)) as i64
+                    };
+                }
                 EE_UNITS_PLAYER_BODY_MEDIA_LOAD => {
                     crate::preload_media::ee_media_load(ptr(ua), true);
                 }
                 EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
                     crate::preload_media::ee_media_load(ptr(ua), false);
                 }
-                EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => return h(O::PlNewPatrolGoal, ua, &[b]),
+                EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
+                    return ee_sim::units::goal_calls::ee_units_goal_new_io(
+                        9,
+                        true,
+                        ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
+                        b as u64,
+                        ua as u64,
+                        None,
+                    ) as usize as i64;
+                }
                 EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE => {
-                    h(O::PlHotKeyRemove, 0, &[]);
+                    let form = records::ui_manager().mMainGameForm;
+                    let keys = ee_ui::lle_form::ee_ui_form_pack_keys(
+                        ee_base::lle_enums::ISKeyCode::kKeyD as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyControl as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                        ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                    );
+                    ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::RemoveHotKeyKeys, keys, 0);
                 }
                 EE_UNITS_PLAYER_BODY_NOT_SPACE => return !space_map() as i64,
                 EE_UNITS_PLAYER_BODY_HOT_KEY_ADD => {
-                    h(O::PlHotKeyAdd, 0, &[b]);
+                    let form = records::ui_manager().mMainGameForm;
+                    let ev_id =
+                        crate::screens::hot_keys::ee_screens_hot_key_unit_selection(b as i32, false, false, false);
+                    let ev = if ev_id == 0 {
+                        core::ptr::null_mut()
+                    } else {
+                        ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, ev_id as usize, 0, 0)
+                    };
+                    if let Some(form_obj) = ee_ui::direct::form(form) {
+                        ee_ui::formobj::ee_ui_form_add_hot_key(
+                            &form_obj,
+                            ee_base::lle_enums::ISKeyCode::kKeyD as u32,
+                            ee_base::lle_enums::ISKeyCode::kKeyControl as u32,
+                            ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                            ee_base::lle_enums::ISKeyCode::kKeyNone as u32,
+                            ev,
+                            core::ptr::null_mut(),
+                            core::ptr::null_mut(),
+                            core::ptr::null_mut(),
+                            0,
+                            false,
+                        );
+                    }
                 }
                 EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
                     let power = ee_sim::tech::civ::ee_tech_civ_power_record(CIV_POWER_CAMOUFLAGE);
@@ -412,7 +458,7 @@ pub(crate) mod hosts {
                     return (*(ua as *const ee_data::tables::EeDataAnimalFields)).mAnimalID as i64
                 }
                 EE_UNITS_PLAYER_BODY_HERDS_PUSH => {
-                    h(O::PlHerdsPush, ua, &[b]);
+                    (*core::ptr::with_exposed_provenance_mut::<Vec<usize>>(ua)).push(b as usize);
                 }
                 EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return ee_sim::units::goals::unit_queues(a).len() as i64,
                 EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return ee_sim::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
@@ -446,9 +492,11 @@ pub(crate) mod hosts {
                     let at = ua as *const f32;
                     return terrain().mesh_z(*at, *at.add(1)).to_bits() as i64;
                 }
-                EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => return h(O::MemFileNew, 0, &[1000, 1, 1]),
+                EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => {
+                    return crate::gamecpp::persistent::MemFile::new_with(1000, true, 1).into_raw() as i64;
+                }
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => {
-                    h(O::MemFileDelete, ua, &[]);
+                    crate::gamecpp::persistent::MemFile::free(ua);
                 }
                 EE_UNITS_PLAYER_BODY_SHARE_REMOVE => share_bonus(true),
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => {
@@ -457,14 +505,30 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
                     h(O::PlUnloadClassMedia, p, &[b]);
                 }
-                EE_UNITS_PLAYER_BODY_CLASS_NAME => return h(O::PlClassName, 0, &[b]),
+                EE_UNITS_PLAYER_BODY_CLASS_NAME => {
+                    let cls = records::uc_at(b as usize);
+                    return (*records::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
+                        as usize as i64;
+                }
                 EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
                     let name = crate::gamecpp::wstr::bytes(std::ptr::from_ref(&player_mut(p).names.mName) as P);
                     let head = format!("Media Information For Player {}, The Players Name is ", player_id(p) as i32);
                     crate::preload_media::print(ua, &[head.as_bytes(), &name, b"\n\n"].concat());
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_COUNT => {
-                    h(O::PlDumpCount, b as P, &[a as i64]);
+                    let upg = core::ptr::with_exposed_provenance::<ee_sim::world::UnitClassUpgrade>(b as usize);
+                    let count = (*upg).fields.mMediaCount;
+                    if count > 0 {
+                        let cls = records::class_handle((*upg).links.mUnitClass) as *const ee_sim::world::UnitClass;
+                        let name = (*cls).name_str().as_bytes();
+                        let file = (*core::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(a as usize))
+                            .stream as P;
+                        let mut out = Vec::with_capacity(name.len() + 40);
+                        out.push(b'\t');
+                        out.extend_from_slice(name);
+                        out.extend_from_slice(format!(" has a media count of {count}\n").as_bytes());
+                        crate::gamecpp::fwrite_bytes(file, &out);
+                    }
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_TEXT => {
                     crate::preload_media::print(
@@ -520,14 +584,16 @@ pub(crate) mod hosts {
             EE_CP_ANIMAL_GET => ee_data::db_tables::animals().at(v as i32 as usize) as u64,
             // (EEAnimal derives from its record alone, at offset 0)
             EE_CP_ANIMAL_FIELDS => v,
-            // SAFETY: a live animal type (gamecpp db_media.rs's allocation, game core round 27)
-            EE_CP_ANIMAL_MEDIA => unsafe {
-                (*(a as *const crate::gamecpp::db_media::EeGameAnimal)).members.mMedia as u64
-            },
-            EE_CP_ANIMAL_CLASS => {
-                // SAFETY: a live animal type's record
-                let kind = unsafe { (*(a as *const ee_data::tables::EeDataAnimalFields)).mUnitType };
-                records::uc_at(kind as usize) as u64
+            EE_CP_ANIMAL_MEDIA | EE_CP_ANIMAL_CLASS => {
+                // SAFETY: a live animal type (gamecpp db_media.rs's allocation)
+                unsafe {
+                    if op == EE_CP_ANIMAL_MEDIA {
+                        (*(a as *const crate::gamecpp::db_media::EeGameAnimal)).members.mMedia as u64
+                    } else {
+                        let kind = (*(a as *const ee_data::tables::EeDataAnimalFields)).mUnitType;
+                        records::uc_at(kind as usize) as u64
+                    }
+                }
             }
             EE_CP_ANIMAL_FIND => ee_data::ffi::ee_data_animal_find(v as i32) as u64,
             _ => 0,
@@ -685,7 +751,7 @@ pub(crate) mod hosts {
                     0
                 }
                 EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => {
-                    io.i = h(O::PwUnitCreate, 0, &[]);
+                    io.i = crate::gamecpp::unit_objs::unit_new() as i64;
                     0
                 }
                 EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {

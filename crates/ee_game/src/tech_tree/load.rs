@@ -424,8 +424,7 @@ thread_local! {
 /// EETechTree::SumCosts: the resource costs of a tech and every unresearched prerequisite and upgrade path to it;
 /// TSUM (TEST ONLY) records the outermost call: player, id, unit class, the seven costs before and after.
 pub unsafe fn ee_gamecpp_tech_sum_costs_captured(tree: *mut c_void, id: i32, unit_class: i32, costs: *mut i32) {
-    // SAFETY: the caller's seven costs
-    let costs = unsafe { &mut *(costs as *mut [i32; 7]) };
+    let costs = &mut *(costs as *mut [i32; 7]);
     if ee_sim::app::capture::ee_app_capture_active() && TB_SUM_DEPTH.get() == 0 {
         TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() + 1);
         let mut r = TbRecord::default();

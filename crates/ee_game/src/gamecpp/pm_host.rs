@@ -150,31 +150,28 @@ pub fn ee_units_pm_host_carrier(
     m: Option<&mut [f32; 16]>,
     out: Option<&mut [f32; 3]>,
 ) -> u64 {
-    match which {
-        0 => carrier_tags(of) as u64,
-        // SAFETY: a live tag list
-        1 => unsafe { (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len() as u64 },
-        2 => {
-            let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
-            if let Some(m) = m {
-                // SAFETY: `[f32; 16]` has the exact same layout as `GeTransformation`
-                let t = unsafe { &mut *(m.as_mut_ptr() as *mut GeTransformation) };
-                ee_gfx_tags_scale(t, scale);
+    // SAFETY: live tag list, `[f32; 16]` layout-compatible with `GeTransformation`, and live unit/tag point
+    unsafe {
+        match which {
+            0 => carrier_tags(of) as u64,
+            1 => (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len() as u64,
+            2 => {
+                let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
+                if let Some(m) = m {
+                    let t = &mut *(m.as_mut_ptr() as *mut GeTransformation);
+                    ee_gfx_tags_scale(t, scale);
+                }
+                0
             }
-            0
-        }
-        _ => {
-            let tags = carrier_tags(of);
-            let m_ptr = m.map_or(std::ptr::null(), |m| m.as_ptr() as *const GeTransformation);
-            let out_ptr = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr() as *mut Ge3DPoint);
-            // SAFETY: the live unit's frame, its model's live tag list and point (the index is in range, as the C++
-            // subscript), the caller's transformation and point
-            unsafe {
+            _ => {
+                let tags = carrier_tags(of);
+                let m_ptr = m.map_or(std::ptr::null(), |m| m.as_ptr() as *const GeTransformation);
+                let out_ptr = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr() as *mut Ge3DPoint);
                 let frame = (*(of as *const ee_sim::world::unit::Unit)).physical_model.frame;
                 let point: *const EeGfxTagPoint = (*tags).point(index as usize);
                 ee_gfx_tag_point(point, frame, m_ptr, std::ptr::null(), out_ptr);
+                0
             }
-            0
         }
     }
 }

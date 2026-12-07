@@ -112,25 +112,23 @@ fn record(g: *mut c_void) -> *mut crate::rts::graphics::EeRtsGraphicsFields {
 /// main viewport registered for the Rust readers (ee_gfx input_views.rs).
 pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
     let f = record(g);
-    // SAFETY: the object under construction's record; its event slot
-    let created = unsafe {
-        (*f).mLockMode = 0;
-        ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0
-    };
-    crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
-    // SAFETY: gViewport lives as long as the program
+    // SAFETY: the object under construction's record, its event slot, and `gViewport`
     unsafe {
-        ee_render::gfx::input_views::ee_gfx_main_viewport_set(super::global_objects::gViewport.as_mut_ptr().cast())
-    };
+        (*f).mLockMode = 0;
+        let created = ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0;
+        crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
+        ee_render::gfx::input_views::ee_gfx_main_viewport_set(super::global_objects::gViewport.as_mut_ptr().cast());
+    }
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
 pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
-    // SAFETY: a null viewport unregisters it
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut()) };
-    super::render_object::ee_gamecpp_ro_release_scene();
-    // SAFETY: the event the constructor made
-    unsafe { ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast()) };
+    // SAFETY: a null viewport unregisters it; `mMessageQueueDone` was created by the constructor
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut());
+        super::render_object::ee_gamecpp_ro_release_scene();
+        ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast());
+    }
 }
 
 /// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
@@ -169,20 +167,17 @@ fn render_frame(g: P) {
 #[cfg_attr(test, allow(unused_assignments))]
 pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
-    let width_slot: *mut i32 = &mut capture_of(capture).width;
     let surface_slot = &mut capture_of(capture).surface as *mut *mut c_void as P;
     let the_zoom = zoom();
     let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
     let saved_orthographic_view = h(O::RoOrthographic, 0, &[]) != 0;
     let mut row: i32 = 0;
     let mut column: i32 = 0;
-    // SAFETY: gB529065
     let saved_b529065 = super::globals::get!(gB529065);
 
     h(O::WorldReadLock, 0, &[]);
     super::globals::set!(gB529065, true);
-    // SAFETY: the capture's mWidth (read and written only here, between C++ calls)
-    if unsafe { *width_slot } == -1 {
+    if capture_of(capture).width == -1 {
         render_frame(g);
         capture_of(capture).surface = super::rast::rast_on(screen as u32).render_target();
     } else {
@@ -214,27 +209,22 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let map_width = (crate::gamecpp::records::world_map_rts().mL195610 as i64) as i32;
         let map_height = (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32;
         let aspect = map_width as f64 / map_height as f64;
-        // SAFETY: as above
-        unsafe {
-            if aspect > RT_ONE {
-                *width_slot = (*width_slot as f64 / (aspect * cos)) as i32;
-            }
+        if aspect > RT_ONE {
+            let cap = capture_of(capture);
+            cap.width = (cap.width as f64 / (aspect * cos)) as i32;
         }
         let view = ortho_rectangle();
         let mut view_width = width_of(&view) as f64;
         let mut view_height = height_of(&view) as f64;
         let the_map_height = map_height as f64;
-        // SAFETY: as above
-        let mut ratio = unsafe { *width_slot } as f64 / the_map_height;
+        let mut ratio = capture_of(capture).width as f64 / the_map_height;
         let mut tile_width = ratio * view_width * RT_TILE_FACTOR;
         let mut tile_height = tile_width * cos;
         while tile_width > window_width as f64 || (window_height as f64) < tile_height {
             if zoom() <= 0.0 {
-                // SAFETY: as above
-                unsafe {
-                    *width_slot /= 2;
-                    ratio = *width_slot as f64 / the_map_height;
-                }
+                let cap = capture_of(capture);
+                cap.width /= 2;
+                ratio = cap.width as f64 / the_map_height;
                 set_zoom(1.0);
             } else {
                 set_zoom(zoom() - 0.1f32);
@@ -247,8 +237,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             tile_height = tile_width * cos;
         }
 
-        // SAFETY: as above
-        let capture_width = unsafe { *width_slot };
+        let capture_width = capture_of(capture).width;
         let description = SurfaceDescription {
             mType: RT_SURFACE_SYSTEM_MEMORY,
             mPixelFormat: h(O::RtTargetPixelFormat, 0, &[screen]) as u32,

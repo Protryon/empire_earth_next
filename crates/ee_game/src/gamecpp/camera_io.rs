@@ -34,8 +34,7 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 /// # Safety
 /// `camera` is the EECameraControl being constructed and `rec` its record.
 pub unsafe fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
-    // SAFETY: the caller's record
-    unsafe { *rec = EeAppCameraFields::default() };
+    *rec = EeAppCameraFields::default();
     CAMERA.store(camera as usize, Ordering::Relaxed);
     FIELDS.store(rec as usize, Ordering::Relaxed);
     set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);

@@ -1412,28 +1412,28 @@ mod imp {
     }
 
     pub(super) fn float(op: O, p: P, a: &[i64; 8]) -> Option<f64> {
-        Some(match op {
-            O::RoZoomLock => pref::<f32>(&gobj::gZoomLock) as f64,
-            O::RoSpaceTurretHeight => globals::get!(gSpaceTurretHeight) as f64,
-            O::RoSpaceStationHeight => globals::get!(gSpaceStationHeight) as f64,
-            O::RoClassShadowScale => rec::uc(p).mShadowScale as f64,
-            O::RoClassF170 => rec::uc(p).mL170 as f64,
-            O::FxGeffParam2 => GraphicEffect(p).fields().mParam2 as f64,
-            O::RoUnitPhysicalScale => physical_scale(complex(p)) as f64,
-            O::RrPhysicalScale => physical_scale(p) as f64,
-            O::FwTickSeconds => rec::g_physics_saved().mTickSeconds as f64,
-            O::FwTickTime => rec::g_physics_saved().mTickTime as f64,
-            O::FwGameClock => rec::g_physics_saved().mGameClock as f64,
-            O::RtViewportYClipping => viewport().y_clipping_plane as f64,
-            O::MpViewHalfWidth => viewport().half_width as f64,
-            O::MpViewXCenter => viewport().x_center as f64,
-            O::MpViewYCenter => viewport().y_center as f64,
-            O::MpViewFrontClip => viewport().front_clipping_distance as f64,
-            O::MpViewRearClip => viewport().rear_clipping_distance as f64,
-            O::FwMeshGetZ => rast::terrain_of(p).z(a[0] as i32 as u32, a[1] as i32 as u32) as f64,
-            O::PkPixelSize => {
-                // SAFETY: the picker's entry and viewport; the game's rasterizer
-                unsafe {
+        // SAFETY: each arm mirrors the live graphics/render object read for `op`
+        Some(unsafe {
+            match op {
+                O::RoZoomLock => pref::<f32>(&gobj::gZoomLock) as f64,
+                O::RoSpaceTurretHeight => globals::get!(gSpaceTurretHeight) as f64,
+                O::RoSpaceStationHeight => globals::get!(gSpaceStationHeight) as f64,
+                O::RoClassShadowScale => rec::uc(p).mShadowScale as f64,
+                O::RoClassF170 => rec::uc(p).mL170 as f64,
+                O::FxGeffParam2 => GraphicEffect(p).fields().mParam2 as f64,
+                O::RoUnitPhysicalScale => physical_scale(complex(p)) as f64,
+                O::RrPhysicalScale => physical_scale(p) as f64,
+                O::FwTickSeconds => rec::g_physics_saved().mTickSeconds as f64,
+                O::FwTickTime => rec::g_physics_saved().mTickTime as f64,
+                O::FwGameClock => rec::g_physics_saved().mGameClock as f64,
+                O::RtViewportYClipping => viewport().y_clipping_plane as f64,
+                O::MpViewHalfWidth => viewport().half_width as f64,
+                O::MpViewXCenter => viewport().x_center as f64,
+                O::MpViewYCenter => viewport().y_center as f64,
+                O::MpViewFrontClip => viewport().front_clipping_distance as f64,
+                O::MpViewRearClip => viewport().rear_clipping_distance as f64,
+                O::FwMeshGetZ => rast::terrain_of(p).z(a[0] as i32 as u32, a[1] as i32 as u32) as f64,
+                O::PkPixelSize => {
                     let k = picker(p);
                     ee_ge_rast_placed_pixel_size(
                         plain(rasterizer()),
@@ -1442,29 +1442,25 @@ mod imp {
                         k.orthographic,
                     ) as f64
                 }
-            }
-            O::RuTextHeight => {
-                // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
-                let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };
-                (e.bottom - e.top) as f64
-            }
-            O::RulesSpeedFactor => {
-                let n = ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
-                let v = if n.world_row < 0 {
-                    n.float
-                } else {
-                    let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
-                    if n.world_value == 0 {
-                        e.mFloatValue
+                O::RuTextHeight => {
+                    let e = &*ee_ge_text_extent_of(obj(p));
+                    (e.bottom - e.top) as f64
+                }
+                O::RulesSpeedFactor => {
+                    let n = ee_data::ffi::game_rules().game_options.speeds[a[0] as usize].factor;
+                    let v = if n.world_row < 0 {
+                        n.float
                     } else {
-                        e.mFloatValue2
-                    }
-                };
-                v as f64
-            }
-            O::DkModelHeight => {
-                // SAFETY: `p` is a live `EEComplexUnit*`, `mModel` precedes `mScale` in `GEPhysicalModel`
-                unsafe {
+                        let e = ee_data::tables::ee_data_world_entry(n.world_row as u32);
+                        if n.world_value == 0 {
+                            e.mFloatValue
+                        } else {
+                            e.mFloatValue2
+                        }
+                    };
+                    v as f64
+                }
+                O::DkModelHeight => {
                     let model = (*(p as *const ee_sim::world::unit::Unit)).physical_model.model as usize;
                     let m = ee_render::ge::cppobj::counted::<ee_render::ge::modobj::EeGeModel>(model);
                     let boxes =
@@ -1472,8 +1468,8 @@ mod imp {
                             as *const ee_base::math::types::GeBoundingBox;
                     (*boxes).height as f64
                 }
+                _ => return None,
             }
-            _ => return None,
         })
     }
 }

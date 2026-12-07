@@ -229,20 +229,22 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let dx7 = super::rast::screen_dx7(on_screen.screen_object());
-            // SAFETY: the rasterizer's live screen
-            let name = super::rast::ustring_bytes(unsafe { ee_dx7sc_name(dx7) });
+            // SAFETY: the rasterizer's live DX7 screen and its enumerated video modes
+            let (name, supports_32, modes) = unsafe {
+                let name = super::rast::ustring_bytes(ee_dx7sc_name(dx7));
+                let supports_32 = ee_dx7sc_flag(dx7, 5);
+                let count = ee_dx7sc_mode_count(dx7);
+                let modes: Vec<(u32, EeGamecppVideoMode)> =
+                    (0..count).map(|k| (k, *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode))).collect();
+                (name, supports_32, modes)
+            };
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
             let (r, mut memory) = on_screen.total_video_memory();
             let known = r == 0;
             if memory < VIDEO_MEMORY_MINIMUM {
                 memory = VIDEO_MEMORY_MINIMUM;
             }
-            // SAFETY: the live screen
-            let supports_32 = unsafe { ee_dx7sc_flag(dx7, 5) };
-            // SAFETY: the live screen
-            for k in 0..unsafe { ee_dx7sc_mode_count(dx7) } {
-                // SAFETY: one of its modes (a GEVideoMode)
-                let mode = unsafe { *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode) };
+            for (k, mode) in modes {
                 if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
                     && mode_fits(&mode, known.then_some(memory))
                 {
@@ -368,31 +370,35 @@ pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
-    // SAFETY: the caller's GE3DPoint
-    let mut at = unsafe { *(location as *const Ge3DPoint) };
     let u = unit as P;
-    let graphic = if u == 0 {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
-        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
-        graphic
-    } else {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
-        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
+    // SAFETY: `location` is a caller `Ge3DPoint` and `flare` is a live `EEEffect*`
+    unsafe {
+        let mut at = *(location as *const Ge3DPoint);
+        let graphic = if u == 0 {
+            let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+            at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
+            graphic
         } else {
-            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
-        }
-        graphic
-    };
-    let mut handle: u32 = 0;
-    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
-    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-    // SAFETY: the live effect's record (`EEEffect::mRecord`, its first member)
-    let record = unsafe { *(flare as *const *mut _) };
-    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    // SAFETY: the world's live current player
-    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
-    super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
+            let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+            if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+                crate::gamecpp::gameops_direct::un_position(
+                    crate::gamecpp::records::complex_of(u),
+                    &[ptr(&mut at)],
+                    &[],
+                );
+            } else {
+                crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
+            }
+            graphic
+        };
+        let mut handle: u32 = 0;
+        crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
+        let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
+        let record = *(flare as *const *mut _);
+        let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
+        let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
+        super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
+    }
 }
 
 /// `gWorld.mMap`.
@@ -423,14 +429,15 @@ pub fn ee_gamecpp_point_tile_xy(
     flag: bool,
 ) -> bool {
     let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
+    let found = picked != 0;
+    let out_tile = if found {
+        picked as *mut c_void
+    } else {
+        super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y)
+    };
     // SAFETY: the caller's out pointer
-    unsafe { *tile = picked as *mut c_void };
-    if picked != 0 {
-        return true;
-    }
-    // SAFETY: as above
-    unsafe { *tile = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y) };
-    false
+    unsafe { *tile = out_tile };
+    found
 }
 
 /// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
@@ -442,20 +449,20 @@ pub fn ee_gamecpp_point_unit_or_tile(
     flag: bool,
 ) -> bool {
     let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
-    // SAFETY: the caller's out pointers
-    unsafe { *tile = at as *mut c_void };
     if at != 0 {
+        // SAFETY: the caller's out pointer
+        unsafe { *tile = at as *mut c_void };
         return true;
     }
     let (mut x, mut y): (i32, i32) = (0, 0);
     let t = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), &mut x, &mut y) as P;
-    // SAFETY: as above
+    let px = x as f32 + 0.5;
+    let py = y as f32 + 0.5;
+    let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
+    // SAFETY: the caller's out pointers
     unsafe {
         *tile = t as *mut c_void;
-        let p = &mut *(out as *mut Ge3DPoint);
-        p.x = x as f32 + 0.5;
-        p.y = y as f32 + 0.5;
-        p.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[p.x, p.y]) as f32;
+        *(out as *mut Ge3DPoint) = Ge3DPoint::new(px, py, pz);
     }
     false
 }

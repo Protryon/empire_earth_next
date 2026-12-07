@@ -443,7 +443,7 @@ fn world_clear(w: P) {
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
-        h(O::WDeleteEnvironment, w, &[]);
+        delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
     super::app_direct::path_manager_call(4);
@@ -478,7 +478,7 @@ fn world_clear(w: P) {
     }
     rts::clear(w);
     if crate::gamecpp::globals::have!(gUserInterface) {
-        h(O::UiPostUpdateBackground, 0, &[]);
+        ui_post_update_background();
     }
     super::startup::ee_gamecpp_startup_stop_sounds();
     h(O::MiniMapDelete, 0, &[]);
@@ -613,7 +613,21 @@ pub fn ee_gamecpp_world_clear_ghosts(w: *mut c_void) {
         if ghost == 0 {
             break;
         }
-        h(O::GhostDelete, ghost, &[]);
+        #[cfg(not(test))]
+        if ghost != 0 {
+            // SAFETY: live ghost unit popped from `ee_app_ghost_pop`
+            unsafe {
+                let obj = core::ptr::with_exposed_provenance_mut::<super::unit_ai_host::EeGhostUnitObj>(ghost);
+                ee_sim::units::ghost_more::ee_units_ghost_more(
+                    ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_DESTROY,
+                    obj.cast(),
+                    core::ptr::null_mut(),
+                    0,
+                    0,
+                );
+                drop(Box::from_raw(obj));
+            }
+        }
     }
     crate::gamecpp::app_direct::ghost_lock(w, false);
 }
@@ -626,12 +640,15 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let ot = player(w, other as u32);
     let was_allied = psaved(pl).mEnemies[other as usize] == 0;
     super::app_direct::set_stance(pl, ot, stance as i64 as i32 as u32, map(w) != 0);
-    if stance == 0 {
-        if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-            unsafe { super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32) };
+    // SAFETY: live world and player ids
+    unsafe {
+        if stance == 0 {
+            if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
+                super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
+            }
+        } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
+            super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
         }
-    } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-        unsafe { super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32) };
     }
 }
 
@@ -656,7 +673,7 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
         if player(w, i) != 0 {
             player_rest(player(w, i), pr::EE_UNITS_PLAYER_REST_DUMP_MEDIA, file as u64, 0, 0);
         }
-        h(O::DumpBlankLines, file, &[]);
+        dump_file_bytes(file, b"\n\n");
     }
     crate::preload_media::dump_effect_ids(file);
     crate::preload_media::dump_graphic_objects(file);
@@ -673,7 +690,7 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
             file as *mut std::ffi::c_void,
             0,
         );
-        h(O::DumpLeakTitle, file, &[]);
+        dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
 
@@ -896,7 +913,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
-    h(O::WDeleteEnvironment, w, &[]);
+    delete_environment(w);
     wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
@@ -930,7 +947,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     super::minimap::set_viewer(player(w, current(w) as u32));
     if sf(st).mRevealMap == true {
-        let scope = hp(O::SightRevealScopeNew, 0, &[]); // TSGT (TEST ONLY)
+        crate::sight_capture::ee_app_sight_open_whole(18, core::ptr::null()); // TSGT (TEST ONLY)
         let mut y: i32 = 0;
         while (y as i64) < map_size(map(w)) as i64 {
             let mut x: i32 = 0;
@@ -970,7 +987,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             }
             y += 1;
         }
-        h(O::SightScopeDelete, scope, &[]);
+        crate::sight_capture::ee_app_sight_close();
     }
     super::minimap::ee_gamecpp_minimap_redraw_all(super::globals::get!(gMiniMap));
     super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
@@ -1009,7 +1026,11 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::ambient_io::game_set_enabled_by_preference();
     super::ambient_io::game_restart();
     h(O::GraphicsReleaseScene, 0, &[]);
-    h(O::GraphicsInitialiseScene, 0, &[]);
+    #[cfg(not(test))]
+    // SAFETY: live gGraphics
+    unsafe {
+        super::scenario_host::graphics_post(0x503, 0);
+    }
     h(O::PickerLock, 0, &[]);
     crate::gamecpp::sim_calls::picker_reset();
     h(O::PickerUnlock, 0, &[]);
@@ -1245,12 +1266,12 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
     let net = crate::gamecpp::net::global();
     if !pause {
         ee_net::net::ffi_server::ee_net_sv_pause_game(net.server, false);
-        h(O::UiPostPauseInformation, 0, &[0]);
+        ui_post_pause_information(false);
         return 0;
     }
     if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
         ee_net::net::ffi_server::ee_net_sv_pause_game(net.server, true);
-        h(O::UiPostPauseInformation, 0, &[1]);
+        ui_post_pause_information(true);
         0
     } else {
         2
@@ -1372,7 +1393,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     world_remove_all_units(w);
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
-    h(O::WDeleteEnvironment, w, &[]);
+    delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
     rts::reset(w);
 }
@@ -1511,7 +1532,13 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
         // port: a unit removed between its creation and this placement (Invalidate keeps its node until the node is
         // freed) was linked into the x-sorted list as a dead unit, and the list broke later. It is not placed.
         if !rts(u).mIsValid {
-            h(O::LogSkipRemoved, u, &[]);
+            let id = rts(u).mUnitID;
+            let cls = super::records::unit_class(u);
+            // SAFETY: live unit class pointer (or null)
+            let name = unsafe { super::records::class_ptr(cls).as_ref().map_or("", |c| c.name_str()) };
+            let x = rts(u).mTileX;
+            let y = rts(u).mTileY;
+            eprintln!("EE-UNITLIST: placement skips a removed unit (id {id:08x}, {name}, tile {x},{y})");
             continue;
         }
         // likewise the unit to place it after (its creator) may have left the list: search from the head instead
@@ -1632,7 +1659,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
             crate::tech_tree::objects::player_tree(pl) as *mut std::ffi::c_void,
             true,
         );
-        h(O::UiPostUpdateBackground, 0, &[]);
+        ui_post_update_background();
         crate::gamecpp::globals::set!(gCameraFollowing, false);
     }
     prts(old).mSlot = own_slot;
@@ -1714,6 +1741,46 @@ fn resource_users(map: &mut std::collections::BTreeMap<u32, u32>, id: u32, delta
         }
         _ => *map.entry(id).or_insert(0),
     }
+}
+
+fn dump_file_bytes(file: P, bytes: &[u8]) {
+    // SAFETY: `file` is a live `FSFileSpec*`
+    let fp = unsafe { (*core::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(file)).stream };
+    if !fp.is_null() {
+        super::fwrite_bytes(fp as usize, bytes);
+    }
+}
+
+fn delete_environment(w: P) {
+    let env = wf(w).mEnvironmentManager;
+    if !env.is_null() {
+        super::weather::ee_gamecpp_env_delete_storms(env.cast());
+        // SAFETY: `mEnvironmentManager` was heap-allocated as `Box<EeEnvironmentFields>`
+        unsafe { drop(Box::from_raw(env as *mut ee_sim::records::EeEnvironmentFields)) };
+    }
+}
+
+fn ui_post(msg: u32, p1: usize) {
+    #[cfg(not(test))]
+    // SAFETY: live gUserInterface
+    unsafe {
+        crate::screens::ui_objects_ffi::ee_screens_ui_post(
+            super::globals::get!(gUserInterface).cast(),
+            msg,
+            p1 as *mut c_void,
+            core::ptr::null_mut(),
+        );
+    }
+    #[cfg(test)]
+    let _ = (msg, p1);
+}
+
+fn ui_post_update_background() {
+    ui_post(0x403, 0);
+}
+
+fn ui_post_pause_information(paused: bool) {
+    ui_post(0x427, usize::from(paused));
 }
 
 #[cfg(test)]

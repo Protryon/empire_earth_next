@@ -792,15 +792,6 @@ mod imp {
         }
     }
 
-    /// `gDataPath` (`civ`: `gCivilizationDataPath`).
-    fn data_path(civ: bool) -> usize {
-        if civ {
-            crate::gamecpp::globals::get!(gCivilizationDataPath) as usize
-        } else {
-            crate::gamecpp::globals::get!(gDataPath) as usize
-        }
-    }
-
     /// The counted objects' Dereference ops (UReferenceCounter's: Rust's, LLE/UI round 12), answered before the C++
     /// host (`hf`); `None` for any other op.
     pub(crate) fn counted(op: O, p: P) -> Option<i64> {
@@ -816,9 +807,6 @@ mod imp {
                 // a model's own Dereference (its manager's count)
                 O::FwModelDeref => {
                     ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize))
-                }
-                O::DataPathDereference | O::CivPathDereference => {
-                    ee_render::ge::cppobj::release(data_path(op == O::CivPathDereference))
                 }
                 _ => return None,
             }

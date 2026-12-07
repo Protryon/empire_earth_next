@@ -31,7 +31,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
-use super::{cptr, h, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, pa, ptr, Owned, O, P};
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -510,18 +510,19 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 Ffi.civf_strings_clear();
                 Ffi.civf_text_clear();
                 Ffi.civf_refuse_format();
-                // SAFETY: the scratch string's live record
-                let format = unsafe { (*scratch(S::kScratchCFFormat)).as_bytes().to_vec() };
-                let names = [
-                    wstr::bytes(crate::gamecpp::player_name(self.player)),
-                    wstr::bytes(self.name),
-                    wstr::bytes(crate::gamecpp::player_name(current())),
-                ];
-                use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-                let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-                let text = c_format(&format, &args);
-                // SAFETY: the scratch text's live record
-                unsafe { (*scratch(S::kScratchCFText)).assign_bytes(&text) };
+                // SAFETY: the scratch string and text records are live
+                unsafe {
+                    let format = (*scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+                    let names = [
+                        wstr::bytes(crate::gamecpp::player_name(self.player)),
+                        wstr::bytes(self.name),
+                        wstr::bytes(crate::gamecpp::player_name(current())),
+                    ];
+                    use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+                    let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
+                    let text = c_format(&format, &args);
+                    (*scratch(S::kScratchCFText)).assign_bytes(&text);
+                }
                 Ffi.civf_chat_type();
                 Ffi.civf_chat();
                 Ffi.civf_random();
@@ -1037,7 +1038,20 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             md::ui_lobby_update_player(i[1], i[2]);
         }
         EE_NETMSG_WACT_POST_CHAT => {
-            let action = hp(O::NewChatAction, m, &[(i[1] != 0) as i64]);
+            #[cfg(not(test))]
+            let action = {
+                // SAFETY: `m` is a live `EEMRecord`; `ga_new` allocates a live `EeARustObj`
+                unsafe {
+                    let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
+                        as *mut super::game_actions_cpp_host::EeARustObj;
+                    let rec_msg = &*core::ptr::with_exposed_provenance::<super::mrecord::EeGamecppMRecord>(m);
+                    (*act).text.assign(&rec_msg.string);
+                    (*act).fields.mFromLocalPlayer = i[1] != 0;
+                    act as usize
+                }
+            };
+            #[cfg(test)]
+            let action = 0usize;
             h(O::EntryPostAction, action, &[]);
             h(O::EntryDereferenceAction, action, &[]);
         }
@@ -1529,16 +1543,16 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
         EE_NETMSG_SEL_MARK_LOCAL => {
             crate::gamecpp::records::world(world()).mExecutingLocalSelection = i[1] != 0;
         }
-        EE_NETMSG_SEL_CURRENT_ID => return unsafe { *fast_selection(server).0 } as i64,
-        EE_NETMSG_SEL_LAST_ID => {
-            let ids = fast_selection(server).1;
-            // SAFETY: the communications object's 16 last ids
-            return unsafe { *ids.add(prts(pl).mPlayerID as u8 as usize) } as i64;
-        }
-        EE_NETMSG_SEL_SET_LAST_ID => {
-            let ids = fast_selection(server).1;
-            // SAFETY: as above
-            unsafe { *ids.add(prts(pl).mPlayerID as u8 as usize) = i[1] as u8 };
+        EE_NETMSG_SEL_CURRENT_ID | EE_NETMSG_SEL_LAST_ID | EE_NETMSG_SEL_SET_LAST_ID => {
+            let (cur, ids) = fast_selection(server);
+            // SAFETY: the communications object's current id and 16 last ids
+            unsafe {
+                match i[0] {
+                    EE_NETMSG_SEL_CURRENT_ID => return *cur as i64,
+                    EE_NETMSG_SEL_LAST_ID => return *ids.add(prts(pl).mPlayerID as u8 as usize) as i64,
+                    _ => *ids.add(prts(pl).mPlayerID as u8 as usize) = i[1] as u8,
+                }
+            }
         }
         EE_NETMSG_SEL_COPY => {
             group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());

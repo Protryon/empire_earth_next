@@ -122,33 +122,31 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
             }
         }
         0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),
-        0x502 => {
-            // SAFETY: the live graphics object's record (volatile: FrameStarting and FrameDone read it)
-            unsafe {
-                core::ptr::write_volatile(
-                    core::ptr::addr_of_mut!((*(g as *mut EeRtsGraphicsFields)).mLockMode),
-                    p1 as i32,
-                )
-            };
-        }
-        0x50a => {
-            // SAFETY: the live graphics object's event (its ctor made it)
-            unsafe { ee_base::ts::ee_ts_event_set((*(g as *const EeRtsGraphicsFields)).mMessageQueueDone.cast()) };
-        }
         0x501 => {}
         _ => {
-            #[cfg(not(test))]
-            // SAFETY: the live graphics object
+            // SAFETY: the live graphics object and its event
             unsafe {
-                crate::rts::graphics::ee_rts_graphics_handle_message(
-                    g as *mut c_void,
-                    message as u32,
-                    p1 as *mut c_void,
-                    p2 as *mut c_void,
-                )
-            };
-            #[cfg(test)]
-            let _ = (p1, p2);
+                match message {
+                    0x502 => core::ptr::write_volatile(
+                        core::ptr::addr_of_mut!((*(g as *mut EeRtsGraphicsFields)).mLockMode),
+                        p1 as i32,
+                    ),
+                    0x50a => {
+                        ee_base::ts::ee_ts_event_set((*(g as *const EeRtsGraphicsFields)).mMessageQueueDone.cast());
+                    }
+                    _ => {
+                        #[cfg(not(test))]
+                        crate::rts::graphics::ee_rts_graphics_handle_message(
+                            g as *mut c_void,
+                            message as u32,
+                            p1 as *mut c_void,
+                            p2 as *mut c_void,
+                        );
+                        #[cfg(test)]
+                        let _ = (p1, p2);
+                    }
+                }
+            }
         }
     }
 }

@@ -664,8 +664,7 @@ pub unsafe fn ee_gamecpp_capture_can_cast_record(
     result: i32,
 ) -> i32 {
     if outermost && active() {
-        // SAFETY: the caller's contract
-        let p = unsafe { *at };
+        let p = *at;
         can_cast_record(0, kl as P, cx as P, Ge3DPoint::new(p[0], p[1], p[2]), x, y, check, target as P, result);
     }
     result

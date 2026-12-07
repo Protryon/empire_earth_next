@@ -116,7 +116,9 @@ pub fn build_chunks() -> Vec<P> {
 fn fill_header(name: P, header: P, list: &[P]) {
     use ee_base::ustring as us;
     let f = super::persist_parts::hdr(header);
-    // SAFETY (every use of `f` and the strings): the live header's record; `name` a live UString
+    let players = super::message::num_players();
+    let scenario = super::records::g_fields().mScenarioManager as P;
+    // SAFETY: `f` is the live header record; `name`, player names, date text, and scenario media strings are live
     unsafe {
         (*f).mName.assign(&*(name as *const us::EeUStringObj));
         (*f).mDescription.assign_str("No game description provided.");
@@ -127,37 +129,29 @@ fn fill_header(name: P, header: P, list: &[P]) {
             r.assign_from(&empty);
         }
         empty.free_buffer();
-    }
-    let players = super::message::num_players();
-    for i in 1..players {
-        // SAFETY: as above; the player's live name
-        unsafe {
+        for i in 1..players {
             let wide = super::player_name(super::records::g_player(i as usize)) as *const us::EeUWideStringObj;
             (*f).mPlayerNames.append_bytes((*wide).bytes());
             if i + 1 < players {
                 (*f).mPlayerNames.append_str(" ");
             }
         }
-    }
-    // SAFETY: as above; the date's text (asctime of now, or "Date/time failed.")
-    unsafe {
         let date = super::persist_text::ee_gamecpp_date_text();
         let bytes = if date.is_null() { &[][..] } else { core::ffi::CStr::from_ptr(date).to_bytes() };
         (*f).mDate.assign_bytes(bytes);
-    }
-    let tags = super::persist_parts::hdr_tags(header);
-    tags.clear();
-    tags.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
-    let scenario = super::records::g_fields().mScenarioManager as P;
-    if scenario != 0 {
-        // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        #[cfg(not(test))]
-        {
-            let from = ee_sim::scenario::entry::manager_media(scenario as *mut c_void) as *const us::EeUWideStringObj;
-            let to = super::persist_parts::hdr_media(header) as *mut us::EeUWideStringObj;
-            for i in 0..7 {
-                // SAFETY: the two live media strings' members
-                unsafe { (*to.add(i)).assign(&*from.add(i)) };
+        let tags = super::persist_parts::hdr_tags(header);
+        tags.clear();
+        tags.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
+        if scenario != 0 {
+            // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
+            #[cfg(not(test))]
+            {
+                let from =
+                    ee_sim::scenario::entry::manager_media(scenario as *mut c_void) as *const us::EeUWideStringObj;
+                let to = super::persist_parts::hdr_media(header) as *mut us::EeUWideStringObj;
+                for i in 0..7 {
+                    (*to.add(i)).assign(&*from.add(i));
+                }
             }
         }
     }
@@ -165,7 +159,6 @@ fn fill_header(name: P, header: P, list: &[P]) {
         super::persist_parts::hdr_options(header) as *mut c_void,
         super::records::world_options_ptr(super::records::g_world()) as *const c_void,
     );
-    // SAFETY: as above
     super::records::at_head_mut::<crate::gamecpp::persist_parts::EeGameSaveHeaderFields>(f as P, 0).mNumPlayers =
         super::records::g_fields().mMaxPlayers as u32;
 }
@@ -1098,8 +1091,8 @@ fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8
 /// DeleteSaveTextTwin: the old text twin (".txt") of a save deleted, as the original's unused debug file's Delete did
 /// (FSBasicFile::Delete: a path longer than PLAT_MAX_PATH is left alone, a failure records the native error).
 fn delete_text_twin(file: P) {
-    // SAFETY: an FSFileSpec is its Rust record from the vtable on; its strings are live
-    let path = unsafe {
+    // SAFETY: `file` is a live `FSFileSpec` with live strings; `path` is NUL-terminated
+    unsafe {
         let s = &*(file as *const ee_base::fs::spec::EeFsSpec);
         let text = |t: &ee_base::fs::spec::EeFsString| {
             if t.string().is_null() {
@@ -1108,19 +1101,16 @@ fn delete_text_twin(file: P) {
                 std::slice::from_raw_parts(t.string() as *const u8, t.length() as usize)
             }
         };
-        text_twin_path(text(&s.volume), text(&s.directory), text(&s.file))
-    };
-    #[cfg(not(test))]
-    if let Some(path) = path {
-        // SAFETY: a NUL-terminated path
-        unsafe {
+        let path = text_twin_path(text(&s.volume), text(&s.directory), text(&s.file));
+        #[cfg(not(test))]
+        if let Some(path) = path {
             if plat::PlatDeleteFile(path.as_ptr().cast()) == 0 {
                 ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
             }
         }
+        #[cfg(test)]
+        let _ = path;
     }
-    #[cfg(test)]
-    let _ = path;
 }
 
 #[cfg(test)]

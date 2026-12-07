@@ -162,12 +162,16 @@ pub fn ee_gamecpp_wa_render_scene() {
         (s.mesh(), s.terrain())
     };
     r.draw_water(mesh, terrain, orthographic());
-    // SAFETY: the graphics thread's frame
-    unsafe { ee_gfx_effect_queues_draw(6) };
+    draw_effect_queue(6);
     r.set_alpha_ref(alpha_ref);
 }
 
 // ---- EEROGroundShadows
+
+fn draw_effect_queue(kind: u32) {
+    // SAFETY: live graphics thread effect queues
+    unsafe { ee_gfx_effect_queues_draw(kind) };
+}
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
 fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
@@ -179,8 +183,7 @@ fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
 }
 
 fn gs_effects(_: *mut c_void) {
-    // SAFETY: the graphics thread's frame
-    unsafe { ee_gfx_effect_queues_draw(2) };
+    draw_effect_queue(2);
 }
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on; not the
@@ -261,25 +264,22 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     };
     #[cfg(not(test))]
     te_sky_meshes(&frame);
-    // SAFETY: the raster table and the frame live through the call
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
-    // SAFETY: gU4E9220 (a GEColor: red, green, blue)
-    unsafe { *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog };
-    super::render_object::set_cloud_offset(out.cloud_offset);
-    super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
-    // the fog of war: all seen for see-all or the free camera
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    // SAFETY: the current player's record
-    let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
-    let all_seen = sees_all || globals::get!(gFreeCamera);
-    // SAFETY: the world's map's mesh (the graphics thread's frame)
-    unsafe { (*world_mesh().cast_mut()).update_fog_of_war(world_terrain(), all_seen) };
-    // the map's tile runs as of this frame, drawn as grid lines (gGridRuns 0x5290a0)
-    // SAFETY: the world's map's runs, copied under the world's lock
-    let runs = unsafe { crate::rts::map::map_ref(super::map::world_map()).tile_runs.as_slice() }
-        .iter()
-        .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
-        .collect();
+    // SAFETY: gU4E9220, current player record, world mesh, and map tile_runs are live under the frame lock
+    let runs = unsafe {
+        *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog;
+        super::render_object::set_cloud_offset(out.cloud_offset);
+        super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
+        let all_seen = (*crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
+        (*world_mesh().cast_mut()).update_fog_of_war(world_terrain(), all_seen);
+        crate::rts::map::map_ref(super::map::world_map())
+            .tile_runs
+            .as_slice()
+            .iter()
+            .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
+            .collect()
+    };
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
 }
@@ -411,7 +411,7 @@ fn te_lines(_: *mut c_void) {
 
 fn te_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
-    unsafe { ee_gfx_effect_queues_draw(4) };
+    draw_effect_queue(4);
 }
 
 /// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
@@ -523,22 +523,24 @@ pub fn ee_gamecpp_sn_take() {
 pub fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
-    // SAFETY: the world's live `Map`
-    let m = (map != 0).then(|| unsafe { crate::rts::map::map_mut(map) });
-    if let Some(m) = m.filter(|m| !m.colored_rectangles.is_empty()) {
-        let lock = m.colored_rectangles_lock_handle() as *const ee_base::ts::EeTsSection;
-        // SAFETY: the map's lock (an ee_base ts section)
-        unsafe { ee_base::ts::ee_ts_section_enter(lock) };
-        for i in (0..m.colored_rectangles.len()).rev() {
-            let c = m.colored_rectangles[i];
-            if c.mOpacity != 0.0 {
-                colored.push(c);
-            } else {
-                m.colored_rectangles.remove(i);
+    if map != 0 {
+        // SAFETY: the world's live `Map` and its colored-rectangles critical section
+        unsafe {
+            let m = crate::rts::map::map_mut(map);
+            if !m.colored_rectangles.is_empty() {
+                let lock = m.colored_rectangles_lock_handle() as *const ee_base::ts::EeTsSection;
+                ee_base::ts::ee_ts_section_enter(lock);
+                for i in (0..m.colored_rectangles.len()).rev() {
+                    let c = m.colored_rectangles[i];
+                    if c.mOpacity != 0.0 {
+                        colored.push(c);
+                    } else {
+                        m.colored_rectangles.remove(i);
+                    }
+                }
+                ee_base::ts::ee_ts_section_leave(lock);
             }
         }
-        // SAFETY: as above
-        unsafe { ee_base::ts::ee_ts_section_leave(lock) };
     }
     let mut brush = None;
     if h(O::SnEditorPresent, 0, &[]) != 0 {
@@ -585,17 +587,18 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
     use crate::rts::mouse::{load_pointer, MouseCpp};
     use ee_base::shim::ShimFfi;
     let mut result: i32 = 0;
-    for (i, name) in MO_POINTER_FILES.iter().enumerate() {
-        if result != 0 {
-            break;
+    // SAFETY: the live mouse, its pointer slots, and the game screen
+    unsafe {
+        for (i, name) in MO_POINTER_FILES.iter().enumerate() {
+            if result != 0 {
+                break;
+            }
+            let slot = ShimFfi.slot(mouse as usize, 10 + i as u32);
+            result = load_pointer(&mut ShimFfi, name, screen as usize, &mut *slot);
         }
-        let slot = ShimFfi.slot(mouse as usize, 10 + i as u32);
-        // SAFETY: the live mouse's pointer slot and the game screen
-        result = load_pointer(&mut ShimFfi, name, screen as usize, unsafe { &mut *slot });
-    }
-    if result == 0 {
-        // SAFETY: the live mouse and the game screen
-        result = unsafe { crate::rts::mouse::ffi::ee_rts_mouse_load(mouse, screen) };
+        if result == 0 {
+            result = crate::rts::mouse::ffi::ee_rts_mouse_load(mouse, screen);
+        }
     }
     result
 }
