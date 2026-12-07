@@ -47,7 +47,7 @@ fn members(m: *mut c_void) -> *mut EeGamecppMusicMembers {
 
 fn members_mut<'a>(m: *mut c_void) -> &'a mut EeGamecppMusicMembers {
     // SAFETY: the live music manager's members
-    unsafe { &mut *members(m) }
+    super::records::at_head_mut(members(m) as usize, 0)
 }
 
 fn conductor(manager: *mut c_void) -> usize {
@@ -56,7 +56,7 @@ fn conductor(manager: *mut c_void) -> usize {
 
 fn song_obj<'a>(s: Song) -> &'a crate::preload_media::EeGameMusicObject {
     // SAFETY: a live music object from `preload_media`
-    unsafe { &*(s.0 as *const crate::preload_media::EeGameMusicObject) }
+    super::records::at_head_mut::<crate::preload_media::EeGameMusicObject>(s.0, 0)
 }
 
 fn verify(ok: bool, line: u32, expression: &'static [u8]) {
@@ -306,7 +306,10 @@ pub unsafe fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
 #[cfg(not(test))]
 pub(crate) fn request_start(manager: *mut c_void) {
     // SAFETY: the live manager's events
-    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP - 1]) };
+    super::ts_event(
+        super::records::at_head_mut::<EeGamecppMusicMembers>(members(manager) as usize, 0).mEvents[STOP - 1] as usize,
+    )
+    .set(&ee_base::ts::PlatHost);
 }
 
 /// `Stop()`: `mStop->Set()`.

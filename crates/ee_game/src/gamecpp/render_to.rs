@@ -8,12 +8,12 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::{cptr, h, hd, pa, ptr, O, P};
+use super::{cptr, h, pa, O, P};
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -67,13 +67,11 @@ pub(crate) struct ScreenCapture {
 /// The capture request at `capture`.
 pub(crate) fn capture_of<'a>(capture: P) -> &'a mut ScreenCapture {
     // SAFETY: a live EEScreenCapture (the requester waits for its event)
-    unsafe { &mut *(capture as *mut ScreenCapture) }
+    super::records::at_head_mut::<ScreenCapture>(capture, 0)
 }
 
 fn ortho_rectangle() -> GeRectangle {
-    let mut r = GeRectangle::default();
-    h(O::RtViewportOrthoRectangle, 0, &[ptr(&mut r)]);
-    r
+    super::rast::game_viewport_ref().orthographic_rectangle
 }
 
 fn zoom() -> f32 {
@@ -155,10 +153,7 @@ pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.
 fn render_frame(g: P) {
     #[cfg(not(test))]
-    // SAFETY: the live graphics object (the graphics thread's)
-    unsafe {
-        crate::rts::graphics::ee_rts_graphics_render(g as *mut c_void, false, false)
-    };
+    crate::rts::graphics::render_direct(g, false, false);
     #[cfg(test)]
     let _ = g;
 }
@@ -170,20 +165,19 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let surface_slot = &mut capture_of(capture).surface as *mut *mut c_void as P;
     let the_zoom = zoom();
     let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
-    let saved_orthographic_view = h(O::RoOrthographic, 0, &[]) != 0;
+    let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
     let saved_b529065 = super::globals::get!(gB529065);
 
-    h(O::WorldReadLock, 0, &[]);
+    super::world_read_lock(true);
     super::globals::set!(gB529065, true);
     if capture_of(capture).width == -1 {
         render_frame(g);
         capture_of(capture).surface = super::rast::rast_on(screen as u32).render_target();
     } else {
         let saved_location = super::camera_io::location();
-        let mut saved_view = GeRectangle::default();
-        h(O::RtViewportViewRectangle, 0, &[ptr(&mut saved_view)]);
+        let saved_view = super::rast::game_viewport_ref().view_rectangle;
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
@@ -240,13 +234,13 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let capture_width = capture_of(capture).width;
         let description = SurfaceDescription {
             mType: RT_SURFACE_SYSTEM_MEMORY,
-            mPixelFormat: h(O::RtTargetPixelFormat, 0, &[screen]) as u32,
+            mPixelFormat: super::target_pixel_format(screen as u32) as u32,
             mSurfaceVolatility: 0,
             mWidth: capture_width as u32,
             mHeight: (capture_width as f64 * aspect * cos) as u32,
             m14: 0,
             mMipLevelCount: 0,
-            mPixelDepth: h(O::RtTargetPixelDepth, 0, &[screen]) as u32,
+            mPixelDepth: super::target_pixel_depth(screen as u32) as u32,
             mIs3DRenderable: false,
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
@@ -267,10 +261,8 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         h(O::ViewportSetViewRectangle, 0, &[cptr(&source)]);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
-        let mut front = Ge3DPlane::default();
-        let mut left = Ge3DPlane::default();
-        h(O::RtMeshFrontPlane, 0, &[ptr(&mut front)]);
-        h(O::RtMeshLeftPlane, 0, &[ptr(&mut left)]);
+        let front = super::rast::world_terrain().planes()[0];
+        let left = super::rast::world_terrain().planes()[2];
         // GE3DLine's default: the origin, along +x (kept when the planes are parallel)
         let corner = left.intersects(&front).unwrap_or(Ge3DLine {
             start: Ge3DPoint::default(),
@@ -283,7 +275,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
-            z: (hd(O::RtViewportYClipping, 0, &[], &[]) as f64 * view_height * RT_MINUS_HALF) as f32,
+            z: (super::rast::game_viewport_ref().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
         let mut line = world_line();
@@ -344,9 +336,10 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(&location);
-            row_step.z =
-                (hd(O::RtViewportYClipping, 0, &[], &[]) as f64 * (row as f64 + RT_HALF) * view_height * RT_MINUS_ONE)
-                    as f32;
+            row_step.z = (super::rast::game_viewport_ref().y_clipping_plane as f64
+                * (row as f64 + RT_HALF)
+                * view_height
+                * RT_MINUS_ONE) as f32;
             transformation = world_transformation();
             location = transformation.apply_point(row_step);
             line = world_line();
@@ -370,7 +363,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     super::globals::set!(gCameraFollowing, false);
     super::globals::set!(gB529068, false);
     super::globals::set!(gB529065, saved_b529065);
-    h(O::WorldReadUnlock, 0, &[]);
+    super::world_read_lock(false);
 }
 
 #[cfg(test)]

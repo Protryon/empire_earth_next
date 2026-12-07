@@ -351,7 +351,7 @@ pub fn settings() -> *mut EeAppSettingsFields {
 /// are references into them, so a Rust read or write here is the C++ global's.
 pub fn with_pref<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
     // SAFETY: gGamePreferences' storage lives as long as the program; C++ and Rust use it on the same threads as before
-    f(unsafe { &mut *settings() })
+    f(super::records::at_head_mut(settings() as usize, 0))
 }
 
 /// `EEGamePreferences::mSettings`.
@@ -423,21 +423,21 @@ pub(crate) unsafe fn new_game_options_copy(other: usize) -> usize {
 ///
 /// # Safety
 /// `ptr` was returned by [`new_game_options_copy`] (or 0) and is not used again.
-pub(crate) unsafe fn delete_game_options(ptr: usize) {
+pub(crate) fn delete_game_options(ptr: usize) {
     if ptr == 0 {
         return;
     }
-    let mut opts = Box::from_raw(ptr as *mut GameOptionsM);
-    let lock = opts.mLock.cast::<ee_base::ts::EeTsLock>();
-    if !lock.is_null() {
-        Box::from_raw(lock).destroy(&ee_base::ts::PlatHost);
+    let mut opts = super::take_boxed::<GameOptionsM>(ptr);
+    let lock = opts.mLock as usize;
+    if lock != 0 {
+        super::take_boxed::<ee_base::ts::EeTsLock>(lock).destroy(&ee_base::ts::PlatHost);
     }
-    opts.mCampaignName.free();
-    opts.mScenarioName.free();
-    opts.mMapType.free();
-    opts.mMapName.free();
+    super::wstr::free_wide(&mut opts.mCampaignName);
+    super::wstr::free_wide(&mut opts.mScenarioName);
+    super::wstr::free_wide(&mut opts.mMapType);
+    super::wstr::free_wide(&mut opts.mMapName);
     for slot in &mut opts.mPlayers {
-        slot.mName.free();
+        super::wstr::free_wide(&mut slot.mName);
     }
 }
 
@@ -505,7 +505,7 @@ pub(crate) unsafe fn init_globals() {
     init_game_options(addr_of_mut!((*w).mLobbyOptions));
     let cam = addr_of_mut!((*w).mCameraControl);
     crate::gamecpp::camera_io::ee_gamecpp_camera_new(cam.cast(), cam);
-    crate::rts::world::ffi::ee_rts_world_construct(w.cast());
+    crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
     let pm = gPathManager.as_mut_ptr().cast::<PathManagerM>();

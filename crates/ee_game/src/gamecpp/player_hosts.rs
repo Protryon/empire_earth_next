@@ -47,9 +47,7 @@ mod game {
 
     /// `gMiniMap`'s ping point (`mU1216C`) and its flag (`mB12185`).
     fn ping<'a>() -> &'a mut crate::rts::minimap::EeRtsMiniMapFields {
-        let map = crate::gamecpp::globals::get!(gMiniMap) as *mut crate::rts::minimap::EeRtsMiniMapFields;
-        // SAFETY: the live mini map (the events run in a game, which has one)
-        unsafe { &mut *map }
+        crate::gamecpp::records::at_head_mut(crate::gamecpp::globals::get!(gMiniMap) as P, 0)
     }
 
     /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
@@ -188,19 +186,12 @@ pub(crate) mod hosts {
     }
 
     fn player_mut<'a>(p: P) -> &'a mut Player {
-        // SAFETY: a live `Player`
-        unsafe { &mut *(p as *mut Player) }
+        crate::gamecpp::records::at_head_mut(p, 0)
     }
 
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
         player_mut(p).objects.upgrades.get(k).copied().unwrap_or(0) as P
-    }
-
-    /// An upgrade's `mImprovement`: its sixteen levels, then `mTotalCost`.
-    fn levels(up: P) -> *mut i32 {
-        // SAFETY: a live `UnitClassUpgrade`
-        unsafe { (*(up as *mut ee_sim::world::UnitClassUpgrade)).levels_mut().as_mut_ptr() }
     }
 
     /// An upgrade's Load or Save over `file`.
@@ -295,7 +286,7 @@ pub(crate) mod hosts {
                     | (w.mVictoryEnabled as i64) << 4
                     | ((crate::gamecpp::globals::get!(gUserInterface) as usize != 0) as i64) << 5;
             }
-            EE_UNITS_PLAYER_FOUNDATION => return h(O::UnIsFoundation, a[0] as P, &[]),
+            EE_UNITS_PLAYER_FOUNDATION => return i64::from(crate::gamecpp::is_foundation(a[0] as P)),
             EE_UNITS_PLAYER_UPGRADE_HIT_POINTS => {
                 let up = upgrade(p, a[0] as usize);
                 let kind = records::stats_links(up).mUnitClass.map_or(0, |id| i64::from(id.raw()));
@@ -325,10 +316,13 @@ pub(crate) mod hosts {
             EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(
                 crate::gamecpp::globals::get!(gMiniMap) as *mut c_void,
             ),
-            EE_UNITS_PLAYER_X_UP_TOTAL | EE_UNITS_PLAYER_X_UP_LEVEL => {
-                let idx = if op == EE_UNITS_PLAYER_X_UP_TOTAL { 16 } else { a[1] as usize };
-                // SAFETY: a live upgrade's improvement
-                return unsafe { *levels(a[0] as P).add(idx) } as i64;
+            EE_UNITS_PLAYER_X_UP_TOTAL => {
+                return crate::gamecpp::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(a[0] as P, 0).total_cost
+                    as i64;
+            }
+            EE_UNITS_PLAYER_X_UP_LEVEL => {
+                return crate::gamecpp::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(a[0] as P, 0).levels
+                    [a[1] as usize] as i64;
             }
             EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
@@ -500,7 +494,7 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_SHARE_REMOVE => share_bonus(true),
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => {
-                    h(O::MemFileRewind, ua, &[]);
+                    crate::gamecpp::mem_file_rewind(ua);
                 }
                 EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
                     h(O::PlUnloadClassMedia, p, &[b]);
@@ -658,7 +652,7 @@ pub(crate) mod hosts {
     /// The load's and save's C++ parts: the file's primitives, the upgrades' load and save, the load's stand-in.
     fn save_op(ctx: ee_sim::units::player_save::SaveCtx, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the context made above; the caller's record
-        let c = unsafe { &mut *(ctx.as_ptr::<SaveCtx>()) };
+        let c = crate::gamecpp::records::at_head_mut::<SaveCtx>(ctx.as_ptr::<SaveCtx>() as P, 0);
         if is_primitive(op) {
             return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
         }
@@ -718,7 +712,7 @@ pub(crate) mod hosts {
         io: &mut EeUnitsPlayerSaveIo,
     ) -> i32 {
         // SAFETY: the caller's context
-        let c = unsafe { &*(ctx.as_ptr::<SaveCtx>()) };
+        let c = crate::gamecpp::records::at_head_mut::<SaveCtx>(ctx.as_ptr::<SaveCtx>() as P, 0);
         if is_primitive(op) {
             return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
         }

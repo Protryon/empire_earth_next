@@ -152,13 +152,11 @@ mod win {
 }
 
 /// Installs the fault report (first in the handler chain) with the exe's name as its prefix (`EE-SIM`, `EE-AOC`).
-///
-/// # Safety
-/// `prefix` is a NUL-ended text.
-pub unsafe fn ee_sim_driver_fault_install(prefix: *const std::ffi::c_char) {
-    let _prefix = std::ffi::CStr::from_ptr(prefix).to_string_lossy().into_owned();
+pub fn install(prefix: &str) {
     #[cfg(windows)]
-    win::install(&_prefix);
+    win::install(prefix);
+    #[cfg(not(windows))]
+    let _ = prefix;
 }
 
 /// EE-SIM's POSIX fault report: a fault signal (SEGV, BUS, ILL, FPE, ABRT) prints "EE-SIM FAULT signal <n> at

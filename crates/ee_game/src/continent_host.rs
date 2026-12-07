@@ -14,7 +14,6 @@ use ee_sim::astar::cm_restore::{
 use ee_sim::astar::cm_world::{
     EE_ASTAR_CM_PHYSICS_RANDOM, EE_ASTAR_CM_RANDOM_RANGE, EE_ASTAR_CM_REGROW_UNIT, EE_ASTAR_CM_SET_REGROWING,
 };
-use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 use ee_sim::world::{ClassView, UnitView, WorldView};
 
 use crate::gamecpp::{h, O};
@@ -51,14 +50,6 @@ fn region_size() -> *mut i32 {
     crate::gamecpp::global_objects::gEEAIRegionSize.0 as *mut i32
 }
 
-/// A complex unit's record (writable: the unit is the caller's)
-fn complex_fields(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    // SAFETY: a read of a live unit
-    let t = crate::gamecpp::records::world_read();
-    // SAFETY: the callers hand live complex units
-    { UnitView::of(&t, unit) }.map_or(std::ptr::null_mut(), |u| u.complex().ptr() as *mut EeUnitsComplexUnitFields)
-}
-
 /// The host (`EeAStarCmHostFn`).
 pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
     match op {
@@ -80,20 +71,19 @@ pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
             h(O::DuDebugOut, 0, &[io.h[0] as i64]);
         }
         EE_ASTAR_CM_REGION_SIZE | EE_ASTAR_CM_SET_REGION_SIZE | EE_ASTAR_CM_RANDOM | EE_ASTAR_CM_SET_REGROWING => {
-            // SAFETY: global region size, live random generator, and live complex unit fields on the sim thread
-            unsafe {
-                match op {
-                    EE_ASTAR_CM_REGION_SIZE => return *region_size() as i64,
-                    EE_ASTAR_CM_SET_REGION_SIZE => *region_size() = io.i[0] as i32,
-                    EE_ASTAR_CM_RANDOM => {
-                        return ee_base::random::ee_urandom_generate_int(
-                            core::ptr::with_exposed_provenance_mut(io.h[0] as usize),
-                            0,
-                            io.i[0] as i32,
-                        ) as i64;
-                    }
-                    _ => (*complex_fields(io.h[0])).mIsRegrowing = true,
+            match op {
+                EE_ASTAR_CM_REGION_SIZE => {
+                    return *crate::gamecpp::records::at_head_mut::<i32>(region_size() as usize, 0) as i64;
                 }
+                EE_ASTAR_CM_SET_REGION_SIZE => {
+                    *crate::gamecpp::records::at_head_mut::<i32>(region_size() as usize, 0) = io.i[0] as i32;
+                }
+                EE_ASTAR_CM_RANDOM => {
+                    let rng: &mut ee_base::random::EeURandom =
+                        crate::gamecpp::records::at_head_mut(io.h[0] as usize, 0);
+                    return rng.generate_int(0, io.i[0] as i32) as i64;
+                }
+                _ => crate::gamecpp::records::cx(io.h[0] as usize).mIsRegrowing = true,
             }
         }
         EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as i32, io.i[1] as i32) as i64,
@@ -122,13 +112,10 @@ pub fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
         return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;
     }
     use ee_sim::units::uu_cloak::game::ee_units_ck_body;
-    let fields = complex_fields(unit);
-    // SAFETY: the unit's record; the units' cloak body's land continent of the unit
-    unsafe {
-        if (*fields).mPlanetID == 0 {
-            (*fields).mPlanetID =
-                ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_LAND_CONTINENT_OF, unit, 0, 0, 0) as u16;
-        }
-        u32::from((*fields).mPlanetID)
+    let fields = crate::gamecpp::records::cx(unit as usize);
+    if fields.mPlanetID == 0 {
+        fields.mPlanetID =
+            ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_LAND_CONTINENT_OF, unit, 0, 0, 0) as u16;
     }
+    u32::from(fields.mPlanetID)
 }
