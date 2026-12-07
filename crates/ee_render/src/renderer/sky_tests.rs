@@ -76,10 +76,10 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
     assert_eq!((half.width, half.height), (2, 1));
     // texel (0, 0): the mean of source texels (0,0), (1,0), (0,1), (1,1), channel 0: (0 + 32 + 128 + 160) / 4
     assert_eq!(half.rgba[0], 80);
-    let chain = levels(image.clone(), TextureLoad { drop_levels: 0, mip_maps: true });
+    let chain = levels(image.clone(), TextureLoad { drop_levels: 0, mip_maps: true, opaque: false });
     assert_eq!(chain.iter().map(|l| (l.width, l.height)).collect::<Vec<_>>(), [(4, 2), (2, 1), (1, 1)]);
-    assert_eq!(levels(image.clone(), TextureLoad { drop_levels: 1, mip_maps: false }), [half]);
-    assert_eq!(levels(image, TextureLoad { drop_levels: 9, mip_maps: false })[0].width, 1);
+    assert_eq!(levels(image.clone(), TextureLoad { drop_levels: 1, mip_maps: false, opaque: false }), [half]);
+    assert_eq!(levels(image, TextureLoad { drop_levels: 9, mip_maps: false, opaque: false })[0].width, 1);
 
     let png = ee_base::png::PngTexture {
         width: 1,

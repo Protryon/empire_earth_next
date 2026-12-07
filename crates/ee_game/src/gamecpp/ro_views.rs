@@ -305,11 +305,8 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         if r.classic(Pass::Sky) || r.frame_mut().is_none() {
             return;
         }
-        let load = TextureLoad {
-            drop_levels: frame.media.mip_levels_to_drop,
-            mip_maps: frame.media.trilinear,
-            opaque: false,
-        };
+        let load =
+            TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         if frame.space_map {
             stars = r.textures_mut().named(STAR_TEXTURE_NAME, load, || sky_texture_png(STAR_TEXTURE_NAME));
@@ -369,9 +366,9 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
                 let resolved: Vec<_> = map
                     .iter()
                     .map(|(named, index)| {
-                        let texture = named.as_ref().and_then(|(name, load)| {
-                            r.textures_mut().named(name, *load, || sky_texture_png(name))
-                        });
+                        let texture = named
+                            .as_ref()
+                            .and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name)));
                         (texture, *index)
                     })
                     .collect();

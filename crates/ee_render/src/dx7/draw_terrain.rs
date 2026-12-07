@@ -87,7 +87,6 @@ pub struct LightData {
     pub direction: [f32; 3],
 }
 
-
 /// The per-point reads, the mode changes and the device light queries.
 pub trait TerrainHost: DrawHost {
     fn mesh_z(&mut self, mesh: Handle, x: u32, y: u32) -> f32;

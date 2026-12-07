@@ -324,11 +324,13 @@ impl Rast {
         unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
     }
     /// `Light`'s lights as it gathers them now (the new renderer's terrain lights its points with them).
+    #[cfg(not(test))]
     pub(crate) fn terrain_lights(self, terrain: &TerrainField) -> ee_render::renderer::terrain::TerrainLights {
         // SAFETY: the live rasterizer
         unsafe { ee_render::dx7::draw_ffi::ee_dx7r_terrain_lights(self.dx7, self.screen, terrain) }
     }
     /// The water's ripple and its clock as `TransformToCamera` last left them.
+    #[cfg(not(test))]
     pub(crate) fn water_ripple(self) -> (ee_render::renderer::terrain::Ripple, f32) {
         // SAFETY: the live rasterizer
         unsafe { ee_render::dx7::draw_ffi::ee_dx7r_water_ripple(self.dx7) }

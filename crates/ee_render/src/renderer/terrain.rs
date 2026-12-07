@@ -65,8 +65,8 @@ impl TerrainLights {
             if !(intensity > 0.0) {
                 continue;
             }
-            for c in 0..3 {
-                light[c] = l.diffuse[c] * intensity + light[c];
+            for (lc, d) in light.iter_mut().zip(l.diffuse) {
+                *lc += d * intensity;
             }
         }
         light.map(|c| c.clamp(0.0, 1.0))
@@ -81,8 +81,8 @@ impl TerrainLights {
             if !(intensity > 0.0) {
                 continue;
             }
-            for c in 0..3 {
-                light[c] = l.diffuse[c] * intensity + light[c];
+            for (lc, d) in light.iter_mut().zip(l.diffuse) {
+                *lc += d * intensity;
             }
         }
         light.map(|c| c.clamp(0.0, 1.0))
@@ -161,7 +161,12 @@ impl PointCache {
 
     /// The chunks under `view` whose texels are new or changed, as uploads (the cache keeps them). A new grid size
     /// (another map) starts over.
-    pub fn refresh(&mut self, points: &impl TerrainPoints, lights: &TerrainLights, view: PointRect) -> Vec<ChunkUpload> {
+    pub fn refresh(
+        &mut self,
+        points: &impl TerrainPoints,
+        lights: &TerrainLights,
+        view: PointRect,
+    ) -> Vec<ChunkUpload> {
         let size = points.size();
         if size != self.size {
             self.size = size;
@@ -303,7 +308,18 @@ impl TerrainCorner {
         let (vx, vy, vis_flag) = self.visibility.map_or((0, 0, 0), |(x, y)| (x, y, 1));
         let fog_alpha = u32::from(self.alpha.is_none());
         let flags = point_flag | (color << 1) | (vis_flag << 3) | (fog_alpha << 4);
-        [position[0], position[1], position[2], flags, vx, vy, f(self.alpha.unwrap_or(0.0)), f(self.uv[0]), f(self.uv[1]), 0]
+        [
+            position[0],
+            position[1],
+            position[2],
+            flags,
+            vx,
+            vy,
+            f(self.alpha.unwrap_or(0.0)),
+            f(self.uv[0]),
+            f(self.uv[1]),
+            0,
+        ]
     }
 }
 
@@ -468,7 +484,14 @@ pub fn black_quads(camera: &[[f32; 4]; 4], rear: f32) -> Vec<TerrainCorner> {
         let o = scale(forward, (rear * rear + rear * rear).sqrt());
         [o[0] + x, o[1] + y, o[2]]
     };
-    let p = [at(origin, -1000.0), at(origin, 1000.0), at(near, -1000.0), at(near, 1000.0), at(far, -1000.0), at(far, 1000.0)];
+    let p = [
+        at(origin, -1000.0),
+        at(origin, 1000.0),
+        at(near, -1000.0),
+        at(near, 1000.0),
+        at(far, -1000.0),
+        at(far, 1000.0),
+    ];
     [2usize, 3, 0, 3, 1, 0, 4, 5, 2, 5, 3, 2]
         .into_iter()
         .map(|n| TerrainCorner {
@@ -494,7 +517,10 @@ pub fn multiply(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
 
 /// The scene's camera: its inverse (world to camera) and camera to clip (y and z swapped: GE's camera looks along
 /// y, the device's along z; then the perspective, or the orthographic projection for the orthographic view), as rows.
-pub fn scene_matrices(viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> ([[f32; 4]; 4], [[f32; 4]; 4]) {
+pub fn scene_matrices(
+    viewport: &crate::geval::viewport::GeViewport,
+    orthographic: bool,
+) -> ([[f32; 4]; 4], [[f32; 4]; 4]) {
     let mut swap = [[0.0f32; 4]; 4];
     swap[0][0] = 1.0;
     swap[1][2] = 1.0;

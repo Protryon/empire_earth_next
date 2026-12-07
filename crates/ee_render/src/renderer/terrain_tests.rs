@@ -24,8 +24,11 @@ impl TerrainPoints for Grid {
         self.size
     }
     fn point(&self, x: u32, y: u32) -> Option<PointFacts> {
-        (!self.missing.contains(&(x, y)))
-            .then(|| PointFacts { z: (self.z)(x, y), normal: [0.0, 0.0, 1.0], color: self.color })
+        (!self.missing.contains(&(x, y))).then(|| PointFacts {
+            z: (self.z)(x, y),
+            normal: [0.0, 0.0, 1.0],
+            color: self.color,
+        })
     }
 }
 
@@ -44,7 +47,7 @@ fn the_lights_are_the_directional_ones_with_a_colour_turned_towards_the_light() 
         [0.1, 0.2, 0.3],
         [
             (LIGHT_DIRECTIONAL, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
-            (1, [1.0; 3], [0.0, 0.0, -1.0]),               // a point light: not the terrain's
+            (1, [1.0; 3], [0.0, 0.0, -1.0]), // a point light: not the terrain's
             (LIGHT_DIRECTIONAL, [0.0; 3], [0.0, 0.0, -1.0]), // black: none
         ],
     );
@@ -114,7 +117,12 @@ fn an_underwater_point_moves_with_the_wave_and_the_window_reads_its_visibility()
     assert_eq!(window_texel(1.0, Some(-3.0)), [1.0, -3.0, 1.0, 0.0]);
     let window = WindowUpload {
         rect: PointRect { x: 10, y: 20, w: 2, h: 2 },
-        texels: vec![window_texel(0.0, None), window_texel(0.25, None), window_texel(0.5, None), window_texel(1.0, None)],
+        texels: vec![
+            window_texel(0.0, None),
+            window_texel(0.25, None),
+            window_texel(0.5, None),
+            window_texel(1.0, None),
+        ],
     };
     assert_eq!(window.visibility(11, 20), 0.25);
     assert_eq!(window.visibility(10, 21), 0.5);
@@ -138,7 +146,12 @@ fn polygons_are_drawn_by_material_in_the_map_s_order_without_the_invisible_ones(
     let grass = textures.insert(Image { width: 1, height: 1, rgba: vec![0, 255, 0, 255] }, TextureLoad::default());
     let window = WindowUpload {
         rect: PointRect { x: 0, y: 0, w: 2, h: 2 },
-        texels: vec![window_texel(1.0, None), window_texel(1.0, None), window_texel(1.0, None), window_texel(0.5, None)],
+        texels: vec![
+            window_texel(1.0, None),
+            window_texel(1.0, None),
+            window_texel(1.0, None),
+            window_texel(0.5, None),
+        ],
     };
     let a = [(0, 0), (1, 0), (0, 1)];
     let b = [(1, 0), (1, 1), (0, 1)];
@@ -192,7 +205,10 @@ fn the_plan_s_corners_are_map_points_skirts_and_cliffs() {
         ..VisiblePlan::default()
     };
     let p = plan_polygons(&plan)[0];
-    assert_eq!(p.corners, [CornerAt::Point(11, 5), CornerAt::World([1.0, 2.0, -3.0]), CornerAt::World([4.0, 5.0, 6.0])]);
+    assert_eq!(
+        p.corners,
+        [CornerAt::Point(11, 5), CornerAt::World([1.0, 2.0, -3.0]), CornerAt::World([4.0, 5.0, 6.0])]
+    );
     assert_eq!(p.color, [CornerColor::Lit, CornerColor::Black, CornerColor::White]);
     assert_eq!(p.visibility, [Some((11, 5)), None, Some((12, 6))], "a cliff follows its terrain point");
     assert_eq!(p.uv, [[0.0; 2]; 3], "a skirt's leftover coordinates: untextured, read as 0");
@@ -225,12 +241,7 @@ fn corners_cross_to_the_gpu_as_ten_words() {
 
 #[test]
 fn the_empty_view_is_twelve_black_corners_in_front_of_the_camera() {
-    let mut camera = [[0.0f32; 4]; 4];
-    for i in 0..4 {
-        camera[i][i] = 1.0;
-    }
-    camera[0][3] = 10.0;
-    camera[1][3] = 20.0;
+    let camera = [[1.0, 0.0, 0.0, 10.0], [0.0, 1.0, 0.0, 20.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     let corners = black_quads(&camera, 100.0);
     assert_eq!(corners.len(), 12);
     assert!(corners.iter().all(|c| c.color == CornerColor::Black && c.alpha == Some(1.0) && c.visibility.is_none()));
@@ -253,7 +264,10 @@ fn the_uniforms_hold_the_matrices_by_columns_the_pixel_bias_and_fog() {
     assert_eq!(u[36..39], [10.0, 20.0, 1.0]);
     assert_eq!(u[40..43], [1.0, 0.0, 0.2]);
     assert_eq!(uniforms(&TerrainDraw::default())[38], 0.0, "no fog");
-    assert_eq!(TerrainSampler::for_settings(true, 0), TerrainSampler { mip_linear: true, anisotropy: 1, lod_bias: -1.0 });
+    assert_eq!(
+        TerrainSampler::for_settings(true, 0),
+        TerrainSampler { mip_linear: true, anisotropy: 1, lod_bias: -1.0 }
+    );
     assert_eq!(TerrainSampler::for_settings(false, 2).anisotropy, 8);
 }
 
@@ -290,10 +304,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     let mut t = TerrainDraw {
         points: (2, 2),
         chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
-        window: WindowUpload {
-            rect: view,
-            texels: vec![window_texel(1.0, None); 4],
-        },
+        window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 4] },
         ..TerrainDraw::default()
     };
     flat_camera(&mut t, size);
