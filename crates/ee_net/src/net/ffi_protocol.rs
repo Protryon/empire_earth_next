@@ -7,14 +7,16 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(not(test))]
 mod sys {
-    pub use crate::net::tcp_host::{
+    pub use crate::net::tokio_host::{
         accept, accept_for_xfer, activate, allow_new_connections, close_connection, close_server, connect,
         connect_for_xfer, deactivate, enumerate_adapters, get_client_address, get_detected_game,
         get_detected_game_count, get_local_address, get_status, is_alive, is_valid, publish, receive, receive_from,
-        reset_client_connection, reset_xfer, search_for_game, send, send_single, send_to, xfer_receive, xfer_send_to,
+        reset_client_connection, reset_xfer, search_for_game, send, send_single, send_to, set_runtime, xfer_receive,
+        xfer_send_to,
     };
+    /// Passes the safe `ee_base::ts::safe` event slot ID directly to `tokio_host` (no raw `PlatEvent` pointer).
     pub fn event_handle(event: usize) -> usize {
-        ee_base::ts::safe::event_handle(event)
+        event
     }
 }
 
@@ -88,6 +90,9 @@ pub fn ee_net_pr_new() -> usize {
 }
 
 fn pr_new_inner(runtime: Option<crate::runtime::NetHandle>) -> usize {
+    if let Some(ref handle) = runtime {
+        sys::set_runtime(handle.clone());
+    }
     let h = alloc_protocol(Arc::new(EeNetProtocol { sent: AtomicU32::new(0), received: AtomicU32::new(0), runtime }));
     registry().push(h);
     sys::activate();
