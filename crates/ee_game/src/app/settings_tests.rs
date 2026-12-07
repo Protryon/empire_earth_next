@@ -96,9 +96,9 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, s.records(), d.records(), false);
     read(&mut f, &mut t, s.records(), d.records(), true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 69 + 17);
+    assert_eq!(f.writes.len(), 70 + 17);
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
-    assert_eq!(f.writes[69], "game_options.map.size");
+    assert_eq!(f.writes[70], "game_options.map.size");
     assert_eq!(f.get("player", "name").unwrap(), "Unknown");
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("audio.music", "volume").unwrap(), "65");
@@ -114,6 +114,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert_eq!(f.get("ui_iced", "pause_menu").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "chat_log").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "post_game").unwrap(), "false");
+    assert_eq!(f.get("ui_iced", "civ_builder").unwrap(), "false");
     assert_eq!(f.get("game_options", "unit_limit").unwrap(), "500");
     assert_eq!(f.get("game_options.epochs", "end").unwrap(), "14");
 }
@@ -170,7 +171,7 @@ fn writes_take_whole_percents_and_flags() {
     // the clamp applies to writes too
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("recent", "game_file").unwrap(), "x.ees");
-    assert_eq!(f.writes.len(), 69);
+    assert_eq!(f.writes.len(), 70);
 }
 
 #[test]

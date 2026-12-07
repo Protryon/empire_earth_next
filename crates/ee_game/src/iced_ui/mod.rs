@@ -17,8 +17,9 @@
 //! or a frame).
 
 pub mod campaign;
-pub mod file_picker;
 pub mod chat_log;
+pub mod civ_builder;
+pub mod file_picker;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod post_game;
@@ -60,6 +61,14 @@ pub const FORM_PAUSE_MENU: u32 = 28;
 pub const FORM_CHAT_LOG: u32 = 29;
 /// The post-game summary screen (`dbuiforms.csv`, `post_game_summary_screen`).
 pub const FORM_POST_GAME: u32 = 25;
+/// The civilization builder main form (`dbuiforms.csv`, `civbuilder_main_form`).
+pub const FORM_CIV_BUILDER: u32 = civ_builder::FORM_CIV_BUILDER;
+/// The civilization builder rename dialog (`dbuiforms.csv`, `civbuilder_new_civilization_form`).
+pub const FORM_CIV_NAME: u32 = civ_builder::FORM_CIV_NAME;
+/// The civilization builder save dialog (`dbuiforms.csv`, `civbuilder_save_civilization_form`).
+pub const FORM_CIV_SAVE: u32 = civ_builder::FORM_CIV_SAVE;
+/// The civilization builder load dialog (`dbuiforms.csv`, `civbuilder_load_civilization_form`).
+pub const FORM_CIV_LOAD: u32 = civ_builder::FORM_CIV_LOAD;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,10 +83,14 @@ pub enum ScreenId {
     PauseMenu,
     ChatLog,
     PostGame,
+    CivBuilder,
+    CivName,
+    CivSave,
+    CivLoad,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 7] = [
+const ALL_SCREENS: [ScreenId; 14] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -88,6 +101,10 @@ const ALL_SCREENS: [ScreenId; 7] = [
     ScreenId::PauseMenu,
     ScreenId::ChatLog,
     ScreenId::PostGame,
+    ScreenId::CivBuilder,
+    ScreenId::CivName,
+    ScreenId::CivSave,
+    ScreenId::CivLoad,
 ];
 
 impl ScreenId {
@@ -103,6 +120,10 @@ impl ScreenId {
             ScreenId::PauseMenu => FORM_PAUSE_MENU,
             ScreenId::ChatLog => FORM_CHAT_LOG,
             ScreenId::PostGame => FORM_POST_GAME,
+            ScreenId::CivBuilder => FORM_CIV_BUILDER,
+            ScreenId::CivName => FORM_CIV_NAME,
+            ScreenId::CivSave => FORM_CIV_SAVE,
+            ScreenId::CivLoad => FORM_CIV_LOAD,
         }
     }
 
@@ -118,8 +139,17 @@ impl ScreenId {
             FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
             FORM_CHAT_LOG => Some(ScreenId::ChatLog),
             FORM_POST_GAME => Some(ScreenId::PostGame),
+            FORM_CIV_BUILDER => Some(ScreenId::CivBuilder),
+            FORM_CIV_NAME => Some(ScreenId::CivName),
+            FORM_CIV_SAVE => Some(ScreenId::CivSave),
+            FORM_CIV_LOAD => Some(ScreenId::CivLoad),
             _ => None,
         }
+    }
+
+    #[cfg(not(test))]
+    const fn is_civ_builder(self) -> bool {
+        matches!(self, ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad)
     }
 
     fn failed_flag(self) -> &'static AtomicBool {
@@ -134,6 +164,7 @@ impl ScreenId {
             ScreenId::PauseMenu => &FAILED_PAUSE_MENU,
             ScreenId::ChatLog => &FAILED_CHAT_LOG,
             ScreenId::PostGame => &FAILED_POST_GAME,
+            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => &FAILED_CIV_BUILDER,
         }
     }
 
@@ -155,6 +186,7 @@ impl ScreenId {
             ScreenId::PauseMenu => s.mIcedPauseMenu,
             ScreenId::ChatLog => s.mIcedChatLog,
             ScreenId::PostGame => s.mIcedPostGame,
+            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -171,6 +203,10 @@ impl ScreenId {
             ScreenId::PauseMenu => "pause menu",
             ScreenId::ChatLog => "chat log dialog",
             ScreenId::PostGame => "post-game summary screen",
+            ScreenId::CivBuilder => "civilization builder",
+            ScreenId::CivName => "civilization builder name dialog",
+            ScreenId::CivSave => "civilization builder save dialog",
+            ScreenId::CivLoad => "civilization builder load dialog",
         }
     }
 }
@@ -188,6 +224,7 @@ static FAILED_SCENARIO_PICKER: AtomicBool = AtomicBool::new(false);
 static FAILED_PAUSE_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_CHAT_LOG: AtomicBool = AtomicBool::new(false);
 static FAILED_POST_GAME: AtomicBool = AtomicBool::new(false);
+static FAILED_CIV_BUILDER: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -201,6 +238,7 @@ enum OpenedTexts {
     PauseMenu(pause_menu::Texts),
     ChatLog(chat_log::Texts),
     PostGame(Box<post_game::Texts>),
+    CivBuilder(Box<civ_builder::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -215,6 +253,7 @@ enum ScreenMessage {
     PauseMenu(pause_menu::Message),
     ChatLog(chat_log::Message),
     PostGame(post_game::Message),
+    CivBuilder(civ_builder::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -232,6 +271,7 @@ enum ScreenAction {
     PauseMenuEvent(u32),
     ChatEvent(u32),
     PostGameEvent(u32),
+    CivBuilder(civ_builder::Action),
 }
 
 /// What the threads hand each other.
@@ -251,6 +291,11 @@ struct Mailbox {
     /// last file-picker snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_file_picker: Option<file_picker::Snapshot>,
+    /// to the civ builder screen: live upgrade/dialog refreshes without resetting scroll
+    updated_civ_builder: Option<Box<civ_builder::Snapshot>>,
+    /// last civ builder snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_civ_builder: Option<civ_builder::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -275,6 +320,7 @@ enum Screen {
     PauseMenu(pause_menu::PauseMenu),
     ChatLog(chat_log::ChatLogDialog),
     PostGame(Box<post_game::PostGameScreen>),
+    CivBuilder(Box<civ_builder::CivBuilderScreen>),
 }
 
 impl Screen {
@@ -292,6 +338,7 @@ impl Screen {
             Screen::PauseMenu(_) => ScreenId::PauseMenu,
             Screen::ChatLog(_) => ScreenId::ChatLog,
             Screen::PostGame(_) => ScreenId::PostGame,
+            Screen::CivBuilder(c) => ScreenId::from_form(c.active_form()).unwrap_or(ScreenId::CivBuilder),
         }
     }
 
@@ -306,6 +353,7 @@ impl Screen {
             Screen::PauseMenu(p) => p.view::<ee_iced::Renderer>(size).map(ScreenMessage::PauseMenu),
             Screen::ChatLog(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatLog),
             Screen::PostGame(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::PostGame),
+            Screen::CivBuilder(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivBuilder),
         }
     }
 
@@ -360,6 +408,9 @@ impl Screen {
             (Screen::PostGame(g), ScreenMessage::PostGame(msg)) => {
                 g.update(msg).map(ScreenAction::PostGameEvent).into_iter().collect()
             }
+            (Screen::CivBuilder(c), ScreenMessage::CivBuilder(msg)) => {
+                c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -378,6 +429,7 @@ struct Runtime {
     pause_menu_assets: Option<pause_menu::Assets>,
     chat_log_assets: Option<chat_log::Assets>,
     post_game_assets: Option<post_game::Assets>,
+    civ_builder_assets: Option<civ_builder::Assets>,
     active: Option<Screen>,
 }
 
@@ -395,6 +447,7 @@ impl Runtime {
             pause_menu_assets: None,
             chat_log_assets: None,
             post_game_assets: None,
+            civ_builder_assets: None,
             active: None,
         }
     }
@@ -510,6 +563,8 @@ impl Runtime {
                     }
                 };
                 self.active = Some(Screen::FilePicker(Box::new(file_picker::FilePicker::new(kind, assets, snap))));
+                Ok(())
+            }
             OpenedTexts::PauseMenu(t) => {
                 if let Some(Screen::PauseMenu(p)) = self.active.as_mut() {
                     p.set_texts(t);
@@ -558,6 +613,22 @@ impl Runtime {
                 self.active = Some(Screen::PostGame(Box::new(post_game::PostGameScreen::new(assets, *t))));
                 Ok(())
             }
+            OpenedTexts::CivBuilder(snap) => {
+                if let Some(Screen::CivBuilder(c)) = self.active.as_mut() {
+                    c.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.civ_builder_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = civ_builder::Assets::load().map_err(|e| (ScreenId::CivBuilder, e))?;
+                        self.civ_builder_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::CivBuilder(Box::new(civ_builder::CivBuilderScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -600,6 +671,7 @@ pub fn pump_begin() {
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
         let mut last_rmap = None;
         let mut last_fp = None;
+        let mut last_civ = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -626,6 +698,11 @@ pub fn pump_begin() {
             ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
             ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
             ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
+            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
+                let snap = read_civ_builder_snapshot(screen.form_id());
+                last_civ = Some(snap.clone());
+                OpenedTexts::CivBuilder(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -635,6 +712,8 @@ pub fn pump_begin() {
             m.last_random_map = last_rmap;
             m.updated_file_picker = None;
             m.last_file_picker = last_fp;
+            m.updated_civ_builder = None;
+            m.last_civ_builder = last_civ;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -657,6 +736,14 @@ pub fn pump_begin() {
             if m.last_file_picker.as_ref() != Some(&snap) {
                 m.last_file_picker = Some(snap.clone());
                 m.updated_file_picker = Some(snap);
+            }
+        });
+    } else if screen.is_civ_builder() {
+        let snap = read_civ_builder_snapshot(screen.form_id());
+        mailbox(|m| {
+            if m.last_civ_builder.as_ref() != Some(&snap) {
+                m.last_civ_builder = Some(snap.clone());
+                m.updated_civ_builder = Some(Box::new(snap));
             }
         });
     }
@@ -716,6 +803,7 @@ pub fn pump_begin() {
             ScreenAction::ListSelect { form: form_id, control, line } => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+            }
             ScreenAction::PauseMenuEvent(event) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::main_game_options_ffi::dispatch(&mut host, event);
@@ -728,6 +816,7 @@ pub fn pump_begin() {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::post_game_ffi::dispatch(&mut host, event);
             }
+            ScreenAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -742,6 +831,168 @@ fn read_random_map_snapshot(host: &mut crate::screens::menus_ffi::Form) -> rando
     let snap = random_map::Snapshot::read(host);
     host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_UNLOCK, 0, 0, 0);
     snap
+}
+
+#[cfg(not(test))]
+struct LiveCivHost;
+
+#[cfg(not(test))]
+impl civ_builder::CivUiHost for LiveCivHost {
+    fn string(&mut self, id: u32) -> String {
+        use crate::screens::civ_whole::Cb;
+        let (_, bytes) = crate::screens::civ_whole_ffi::Host.string(id as i64);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn label_text(&mut self, form: u32, control: u32) -> String {
+        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_LABEL_TEXT};
+        let (r, bytes) =
+            crate::screens::civ_whole_ffi::Host.t(EE_SCREENS_CBW_LABEL_TEXT, 0, form as i64, control as i64, 0);
+        if r == 0 {
+            String::from_utf8_lossy(&bytes).into_owned()
+        } else {
+            String::new()
+        }
+    }
+
+    fn edit_text(&mut self, form: u32, control: u32) -> String {
+        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_EDIT_TEXT};
+        let (r, bytes) =
+            crate::screens::civ_whole_ffi::Host.t(EE_SCREENS_CBW_EDIT_TEXT, 0, form as i64, control as i64, 0);
+        if r == 0 {
+            String::from_utf8_lossy(&bytes).into_owned()
+        } else {
+            String::new()
+        }
+    }
+
+    fn is_visible(&mut self, form_id: u32, control_id: u32) -> bool {
+        let mgr = ui_manager();
+        if mgr.is_null() {
+            return false;
+        }
+        let form = direct::form_by_id(mgr, form_id);
+        if form.is_null() {
+            return false;
+        }
+        let ctl = direct::form_call(form, EeUiFormCall::ControlById, control_id as isize, 0) as Cpp;
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+
+    fn upgrade_list_lines(&mut self, form: u32, control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
+        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_FLAG_SHOW_POINTS, EE_SCREENS_CBW_L_FLAG};
+        let h = &mut crate::screens::civ_whole_ffi::Host;
+        let list = crate::screens::civ_whole::upgrade_list(h, form as i64, control as i64);
+        if list == 0 {
+            return (Vec::new(), None, false);
+        }
+        let lines = crate::screens::civ_list::lines(h, list);
+        let selected = crate::screens::civ_list::current_selection(h, list);
+        let show_points = h.v(EE_SCREENS_CBW_L_FLAG, list, EE_SCREENS_CBW_FLAG_SHOW_POINTS, 0, 0) != 0;
+        (lines, selected, show_points)
+    }
+
+    fn is_power_level(&mut self, level: u32) -> bool {
+        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_IS_POWER_LEVEL};
+        crate::screens::civ_whole_ffi::Host.v(EE_SCREENS_CBW_IS_POWER_LEVEL, 0, level as i64, 0, 0) != 0
+    }
+
+    fn file_list(&mut self, form_id: u32, control_id: u32) -> (Vec<String>, Option<usize>) {
+        use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_FILE_SELECTION};
+        let mgr = ui_manager();
+        let mut files = Vec::new();
+        if !mgr.is_null() {
+            let form = direct::form_by_id(mgr, form_id);
+            if !form.is_null() {
+                let ctl = direct::form_call(form, EeUiFormCall::ControlById, control_id as isize, 0) as Cpp;
+                if !ctl.is_null() {
+                    let mut i = 0isize;
+                    while let Some(line) = direct::list_line(ctl, i) {
+                        files.push(String::from_utf8_lossy(&line).into_owned());
+                        i += 1;
+                    }
+                }
+            }
+        }
+        let (r, vals) =
+            crate::screens::civ_whole_ffi::Host.vs(EE_SCREENS_CBW_FILE_SELECTION, 0, form_id as i64, control_id as i64);
+        let selected = if r == 0 { vals.first().copied().map(|v| v as usize) } else { None };
+        (files, selected)
+    }
+
+    fn is_locked(&mut self) -> bool {
+        crate::screens::civ_whole::state().locked
+    }
+}
+
+#[cfg(not(test))]
+fn read_civ_builder_snapshot(active_form: u32) -> civ_builder::Snapshot {
+    civ_builder::Snapshot::read(&mut LiveCivHost, active_form)
+}
+
+#[cfg(not(test))]
+fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action) {
+    use crate::screens::civ_builder::{
+        EE_SCREENS_CB_POTENTIAL_SELECTED, EE_SCREENS_CB_PURCHASE, EE_SCREENS_CB_PURCHASED_SELECTED,
+        EE_SCREENS_CB_RETURNED,
+    };
+    use crate::screens::civ_whole::{
+        Cb, EE_SCREENS_CBW_L_SELECT, EE_SCREENS_CBW_SET_EDIT_TEXT, FORM_BUILDER, LIST_AVAILABLE, LIST_BOUGHT,
+    };
+    match action {
+        civ_builder::Action::Event(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::civ_builder_ffi::dispatch(&mut host, event);
+        }
+        civ_builder::Action::BuyUpgrade { line } => {
+            let h = &mut crate::screens::civ_whole_ffi::Host;
+            let list = crate::screens::civ_whole::upgrade_list(h, FORM_BUILDER, LIST_AVAILABLE);
+            if list != 0 {
+                h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
+            }
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_POTENTIAL_SELECTED);
+            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_PURCHASE);
+        }
+        civ_builder::Action::ReturnUpgrade { line } => {
+            let h = &mut crate::screens::civ_whole_ffi::Host;
+            let list = crate::screens::civ_whole::upgrade_list(h, FORM_BUILDER, LIST_BOUGHT);
+            if list != 0 {
+                h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
+            }
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_PURCHASED_SELECTED);
+            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_RETURNED);
+        }
+        civ_builder::Action::SetEditText { form: form_id, control, text } => {
+            crate::screens::civ_whole_ffi::Host.vt(
+                EE_SCREENS_CBW_SET_EDIT_TEXT,
+                0,
+                form_id as i64,
+                control as i64,
+                text.as_bytes(),
+            );
+        }
+        civ_builder::Action::SelectFile { form: form_id, control, line, event } => {
+            let mgr = ui_manager();
+            if !mgr.is_null() {
+                let target_form = direct::form_by_id(mgr, form_id);
+                if !target_form.is_null() {
+                    let ctl = direct::form_call(target_form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                    if !ctl.is_null() {
+                        direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
+                    }
+                }
+            }
+            if let Some(ev) = event {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::civ_builder_ffi::dispatch(&mut host, ev);
+            }
+        }
+    }
 }
 
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
@@ -763,8 +1014,14 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap, updated_fp) = mailbox(|m| {
-        (std::mem::take(&mut m.events), m.opened.take(), m.updated_random_map.take(), m.updated_file_picker.take())
+    let (events, opened, updated_rmap, updated_fp, updated_civ) = mailbox(|m| {
+        (
+            std::mem::take(&mut m.events),
+            m.opened.take(),
+            m.updated_random_map.take(),
+            m.updated_file_picker.take(),
+            m.updated_civ_builder.take(),
+        )
     });
     RUNTIME.with_borrow_mut(|slot| {
         let rt = slot.get_or_insert_with(Runtime::new);
@@ -786,6 +1043,11 @@ pub fn draw_frame() {
         if let Some(snap) = updated_fp {
             if let Some(Screen::FilePicker(f)) = rt.active.as_mut() {
                 f.set_snapshot(snap);
+            }
+        }
+        if let Some(snap) = updated_civ {
+            if let Some(Screen::CivBuilder(c)) = rt.active.as_mut() {
+                c.refresh_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -862,6 +1124,10 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_PAUSE_MENU), Some(ScreenId::PauseMenu));
         assert_eq!(ScreenId::from_form(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
         assert_eq!(ScreenId::from_form(FORM_POST_GAME), Some(ScreenId::PostGame));
+        assert_eq!(ScreenId::from_form(FORM_CIV_BUILDER), Some(ScreenId::CivBuilder));
+        assert_eq!(ScreenId::from_form(FORM_CIV_NAME), Some(ScreenId::CivName));
+        assert_eq!(ScreenId::from_form(FORM_CIV_SAVE), Some(ScreenId::CivSave));
+        assert_eq!(ScreenId::from_form(FORM_CIV_LOAD), Some(ScreenId::CivLoad));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -874,5 +1140,9 @@ mod tests {
         assert_eq!(ScreenId::PauseMenu.form_id(), FORM_PAUSE_MENU);
         assert_eq!(ScreenId::ChatLog.form_id(), FORM_CHAT_LOG);
         assert_eq!(ScreenId::PostGame.form_id(), FORM_POST_GAME);
+        assert_eq!(ScreenId::CivBuilder.form_id(), FORM_CIV_BUILDER);
+        assert_eq!(ScreenId::CivName.form_id(), FORM_CIV_NAME);
+        assert_eq!(ScreenId::CivSave.form_id(), FORM_CIV_SAVE);
+        assert_eq!(ScreenId::CivLoad.form_id(), FORM_CIV_LOAD);
     }
 }

@@ -285,27 +285,6 @@ fn synthetic_panel_skin_tinted(edge: [u8; 3], small: [u8; 3], large: [u8; 3]) ->
     PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
 }
 
-/// Synthetic `EEGenericBack_gold` panel skin (64 x 64) for unit tests.
-#[cfg(test)]
-pub(crate) fn synthetic_gold_panel_skin() -> PanelSkin {
-    let mut pixels = Vec::with_capacity(64 * 64 * 4);
-    for y in 0..64u32 {
-        for x in 0..64u32 {
-            let color = if x >= 57 {
-                [215, 180, 75, 255]
-            } else if (49..56).contains(&x) && y < 7 {
-                [240, 210, 110, 255]
-            } else if x < 28 && y < 38 {
-                [225, 190, 85, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            pixels.extend_from_slice(&color);
-        }
-    }
-    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
-}
-
 /// Synthetic `uicontrols` sheet (128 x 128) for unit tests.
 #[cfg(test)]
 pub(crate) fn synthetic_control_skins() -> ControlSkins {
