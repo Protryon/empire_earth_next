@@ -63,7 +63,7 @@ fn active() -> bool {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: a live class's record, read before the next C++ call
-    unsafe { &*super::records::kl_fields(kl) }
+    &*super::records::kl_mut(kl)
 }
 
 fn effect(r: &mut Record, e: P) {
@@ -399,7 +399,7 @@ pub fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: u32) {
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
     unsafe { (*crate::gamecpp::records::cal_fields(copy)).mOriginatingUnitID = 0 }; // (no caster unit and an id: the destructor leaves the class's media alone)
-    super::calamity_objects::ee_gamecpp_calamity_delete(copy as *mut c_void);
+    super::calamity_objects::calamity_delete(copy);
     r.commit(b"CALK");
     h(O::MemFileDelete, file, &[]);
 }
@@ -475,7 +475,7 @@ pub fn ee_gamecpp_capture_calamity_saves() {
 /// CALK every five seconds of a calamity's life (its time alive crossing a multiple of 5000).
 pub fn ee_gamecpp_capture_calamity_aged(k: *mut c_void, index: u32, before: f32) {
     // SAFETY: the live calamity's record
-    let alive = unsafe { (*crate::gamecpp::records::cal_fields(k as P)).mTimeAlive };
+    let alive = crate::gamecpp::records::cal_mut(k as P).mTimeAlive;
     if !active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
@@ -677,7 +677,7 @@ fn living_unit(pl: P, skip: i64) -> P {
     let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         // SAFETY: a live unit's record
-        let alive = unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } > 0;
+        let alive = crate::gamecpp::records::un(u).mHitPoints > 0;
         if crate::gamecpp::records::un(u).mComplexUnit.is_some() && alive {
             if skip == 0 {
                 return u;
@@ -766,14 +766,14 @@ fn unit_state(r: &mut Record, u: P) {
         return;
     }
     // SAFETY: a live unit's record
-    r.i32(unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } as i32);
+    r.i32(crate::gamecpp::records::un(u).mHitPoints as i32);
     let cx = crate::gamecpp::records::complex_of(u);
     r.u32((cx != 0) as u32);
     if cx == 0 {
         return;
     }
     // SAFETY: a live complex unit's record
-    let f = unsafe { &*crate::gamecpp::records::cx_fields(cx) };
+    let f = &*crate::gamecpp::records::cx(cx);
     r.u32(f.mIsDisabled as u32 | (f.mIsTinted as u32) << 1 | (f.mIsDeletable as u32) << 2);
     r.u32(f.mDisabledReason as u32);
     r.f32(f.mSight);
@@ -974,7 +974,7 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
                 continue;
             }
             // SAFETY: the live player's record
-            let player = unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID };
+            let player = crate::gamecpp::records::pl_rts_mut(pl).mPlayerID;
             let cid = unit_id(caster) as u32;
             let create = super::calamity_objects::ee_gamecpp_calamity_create;
             if kind == 3 {

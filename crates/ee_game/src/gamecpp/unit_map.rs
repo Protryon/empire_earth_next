@@ -5,6 +5,8 @@
 
 use std::ffi::c_void;
 
+use super::P;
+
 use ee_base::math::types::Ge3DPoint;
 use ee_render::ge::tmobj::{
     ee_ge_tm_closest_tile_point, ee_ge_tm_get, ee_ge_tm_is_space_tile, ee_ge_tm_is_valid, ee_ge_tm_mesh_z,
@@ -104,7 +106,7 @@ pub fn ee_units_mesh_handle_z(mesh: u64, x: u32, y: u32, set: bool, z: f32) -> f
 /// a new manager has no calamity).
 pub fn ee_units_g_calamity_active(class_enum: i32) -> bool {
     let m = super::calamity_objects::calamity_manager();
-    m != 0 && super::calamity_objects::ee_gamecpp_calamity_is_active(m as *mut c_void, class_enum)
+    m != 0 && super::calamity_objects::calamity_is_active(m, class_enum)
 }
 
 /// The manager's class of the enum (`ee_gamecpp_calamity_class_of`; NULL before the manager exists: a new manager has
@@ -121,7 +123,7 @@ pub fn ee_units_g_calamity_class(class_enum: u32) -> *mut c_void {
 pub fn ee_units_g_calamity_media(player: *mut c_void, class_enum: u32, load: bool) {
     let m = super::calamity_objects::calamity_manager();
     if m != 0 {
-        super::calamity_objects::ee_gamecpp_calamity_class_media(m as *mut c_void, player, class_enum, load);
+        super::calamity_objects::calamity_class_media(m, player as P, class_enum, load);
     }
 }
 

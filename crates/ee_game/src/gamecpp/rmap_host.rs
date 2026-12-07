@@ -143,7 +143,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::RuleMapSizeScript => {
             ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].script_size as i32 as i64
         }
-        O::MapTileCount => super::map::ee_gamecpp_map_tile_count(map() as *mut c_void) as i64,
+        O::MapTileCount => super::map::map_tile_count(map()) as i64,
         // `EEMap::IsEdgeTile((long)a0, (long)a1)`
         O::MapIsEdgeTile => {
             let (x, y, r) = (a[0] as i32, a[1] as i32, rts());

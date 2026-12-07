@@ -21,10 +21,10 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node, ee_sound_manager_stop_node,
 };
 use ee_audio::sound::objects::ee_sound_node_dereference;
-use ee_base::fs::CppFile;
+use ee_base::fs::{CppFile, FsFile};
 use ee_base::random::EeURandom;
 
-use super::{h, ptr, O, P};
+use super::P;
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
@@ -243,7 +243,7 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 /// `Load`: the sound records from the file into their slots (a negative slot is unused) and the random generator
 /// seeded with the time -> the last read's status.
 pub fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_void) -> i32 {
-    let (m, f) = (manager as P, file as P);
+    let m = manager as P;
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
     let mut cf = CppFile(file);
@@ -251,7 +251,7 @@ pub fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_void) -> i32 {
     // mRandom.SetSeed(TMGetTime())
     // SAFETY: the manager's generator
     unsafe { (*random(m)).seed = ee_base::time::ee_time_get() };
-    let mut result = h(O::MpFileReadUlong, f, &[ptr(&mut count)]);
+    let mut result = cf.read_u32(&mut count) as i64;
     if result == 0 {
         let mut v = take_sounds(m);
         v.resize_with(count as usize, SoundM::new);
@@ -312,9 +312,9 @@ fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_v
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the players' records, copied
-    let id = unsafe { (*crate::gamecpp::records::pl_rts(owner)).mPlayerID } as usize;
+    let id = crate::gamecpp::records::pl_rts_mut(owner).mPlayerID as usize;
     // SAFETY: as above
-    let enemies = unsafe { (*crate::gamecpp::records::pl_saved(local)).mEnemies };
+    let enemies = crate::gamecpp::records::saved(local).mEnemies;
     if owner == local || enemies[id] == 0 {
         return;
     }
@@ -342,8 +342,7 @@ fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_v
 fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, read at once
-    let resource =
-        unsafe { (*crate::gamecpp::records::uc_fields(crate::gamecpp::records::unit_class(u))).mResourceType };
+    let resource = crate::gamecpp::records::uc_mut(crate::gamecpp::records::unit_class(u)).mResourceType;
     if resource == RESOURCE_WOOD {
         ee_gamecpp_ambient_add_tree(counts, unit);
     }

@@ -183,7 +183,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
             // SAFETY: the player's record
             if j != i
                 && ee_sim::world::player_fields::allied_with(pj as u64, pi as u64)
-                && unsafe { (*crate::gamecpp::records::pl_saved(pj)).mSharedLOS }
+                && crate::gamecpp::records::saved(pj).mSharedLOS
             {
                 player_op(pj as u64, EE_UNITS_LISTS_ALLIES, ListOp::Add(pi as u64));
             }
@@ -728,8 +728,7 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> i32 {
 
 /// `EEPMultiplayerHelper::Load`: the physics state and the eight network tick counters; only the server's or client's
 /// physics tick restored from them; the first read error.
-pub fn ee_gamecpp_pmh_load(major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let file = Pf(file as P);
+pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
     // the message number, the client's CT and PT, the communications' CT and last tick, the server's last CT, CT, PT
     let mut v: [u32; 8] = [0; 8];
     // SAFETY: the game's physics and the live file (EEPhysics::Load)
@@ -753,8 +752,7 @@ pub fn ee_gamecpp_pmh_load(major: u32, minor: u32, file: *mut c_void) -> i32 {
 
 /// `EEPMultiplayerHelper::Save`: the physics state and the server's or client's network tick counters (nothing for
 /// versions up to 0.12); the first write error.
-pub fn ee_gamecpp_pmh_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let file = Pf(file as P);
+pub fn pmh_save(major: u32, minor: u32, file: Pf) -> i32 {
     if major <= 0 && minor <= 12 {
         return PF_OK as i32;
     }
@@ -787,12 +785,11 @@ pub fn ee_gamecpp_pmh_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
 
 fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call that changes it
-    unsafe { &mut *crate::gamecpp::records::cal_fields(calamity) }
+    crate::gamecpp::records::cal_mut(calamity)
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
-pub fn ee_gamecpp_pch_load(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let (helper, file) = (helper as P, Pf(file as P));
+pub fn pch_load(helper: P, major: u32, minor: u32, file: Pf) -> i32 {
     let list = pch(helper).calamities_new();
     let mut count: i32 = 0;
     file.read_long(&mut count);
@@ -814,8 +811,7 @@ pub fn ee_gamecpp_pch_load(helper: *mut c_void, major: u32, minor: u32, file: *m
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn ee_gamecpp_pch_repair(helper: *mut c_void) -> i32 {
-    let helper = helper as P;
+pub fn pch_repair(helper: P) -> i32 {
     let Some(list) = pch(helper).calamities() else {
         return 0;
     };
@@ -828,42 +824,38 @@ pub fn ee_gamecpp_pch_repair(helper: *mut c_void) -> i32 {
         }
         let caster_id = cal(calamity).mOriginatingUnitID;
         let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-        super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
+        super::calamity_objects::calamity_set_unit(calamity, caster, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
-                    class as *mut c_void,
+                crate::gamecpp::calamity_objects::calamity_class_media_list(
+                    class,
                     ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
-                    crate::gamecpp::records::g_player(0) as *mut c_void,
+                    crate::gamecpp::records::g_player(0),
                     false,
                 );
             } else {
                 error = 9;
             }
         } else {
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
-                class as *mut c_void,
+            crate::gamecpp::calamity_objects::calamity_class_media_list(
+                class,
                 ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
-                crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize as *mut c_void,
+                crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
                 false,
             );
         }
         if cal(calamity).mHasTargetUnit {
             let target =
                 crate::gamecpp::gameops_direct::world_unit(0, &[cal(calamity).mTargetUnitID as i64], &[]) as usize;
-            super::calamity_objects::ee_gamecpp_calamity_set_unit(
-                calamity as *mut std::ffi::c_void,
-                target as *mut std::ffi::c_void,
-                true,
-            );
+            super::calamity_objects::calamity_set_unit(calamity, target, true);
             if target == 0 {
                 error = 3;
             }
         }
         if error == 0 {
-            super::calamity_objects::ee_gamecpp_calamity_play_sound(calamity as *mut c_void);
+            super::calamity_objects::calamity_play_sound(calamity);
         } else {
-            super::calamity_objects::ee_gamecpp_calamity_delete(calamity as *mut c_void);
+            super::calamity_objects::calamity_delete(calamity);
             *slot = 0;
         }
     }
@@ -875,8 +867,7 @@ pub fn ee_gamecpp_pch_repair(helper: *mut c_void) -> i32 {
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-pub fn ee_gamecpp_pch_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
-    let file = Pf(file as P);
+pub fn pch_save(major: u32, minor: u32, file: Pf) -> i32 {
     let active = crate::gamecpp::calamity_objects::calamity_manager();
     verify(active != 0, 334, c"a[0] != 0");
     if active == 0 {
@@ -886,16 +877,12 @@ pub fn ee_gamecpp_pch_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
     file.write_long(list.len() as i32);
     for calamity in list {
         let calamity = calamity as P;
-        let mut offset: i32 = 0;
-        // SAFETY: the live manager, the calamity's class, our out value
-        let found = unsafe {
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_index(
-                active as *mut c_void,
-                super::records::cal_links(calamity).mClass as *mut c_void,
-                true,
-                &mut offset,
-            )
-        };
+        let found = crate::gamecpp::calamity_objects::calamity_index(
+            active,
+            super::records::cal_links(calamity).mClass as P,
+            true,
+        )
+        .is_some();
         verify(
             found,
             349,
@@ -904,7 +891,7 @@ pub fn ee_gamecpp_pch_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
         let target = super::records::cal_links(calamity).mTargetUnit as P;
         let id = if target != 0 {
             // SAFETY: the target's record
-            unsafe { (*crate::gamecpp::records::un_rts(target)).mUnitID }
+            crate::gamecpp::records::un_rts_mut(target).mUnitID
         } else {
             u32::MAX
         };
@@ -991,8 +978,7 @@ fn checksum_set_mut<'a>(chunk: P) -> &'a mut EeErrorChecksum {
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
-pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> i32 {
-    let (chunk, file) = (chunk as P, Pf(file as P));
+pub fn pc_load(chunk: P, file: Pf) -> i32 {
     let set = checksum_set_mut(chunk);
     set.clear();
     let mut verbose = false;
@@ -1030,8 +1016,7 @@ pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> i32 {
 }
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
-pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
-    let (chunk, file) = (chunk as P, Pf(file as P));
+pub fn pc_save(chunk: P, file: Pf) -> i32 {
     let set = checksum_set_mut(chunk);
     let count = set.entries.len();
     let mut r = file.write_bool(set.verbose);

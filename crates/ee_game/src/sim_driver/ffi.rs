@@ -141,7 +141,7 @@ pub extern "C" fn ee_sim_driver_after_tick() {
 }
 
 /// After every physics tick of the headless loop (--dump-tick; gPhysicsAfterTickHook).
-pub extern "C" fn ee_sim_driver_tick_dump() {
+pub fn ee_sim_driver_tick_dump() {
     if let Some(d) = driver::driver() {
         d.tick_dump();
     }

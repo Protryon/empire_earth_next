@@ -186,22 +186,22 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
 }
 
 /// `URegisterShutdown`: a routine run at the game's shutdown, last registered first.
-fn register_shutdown(routine: unsafe extern "C" fn(bool)) -> i64 {
-    i64::from(ee_base::util::system::ee_util_register_shutdown(routine))
+fn register_shutdown(routine: fn(bool)) -> i64 {
+    i64::from(ee_base::util::system::register_shutdown_fn(routine))
 }
 
 // the shutdown routines whose argument is not read (EEGraphicsShutdown, EEShutdownThreads, EEDeleteSoundManager,
 // EEDeleteGameObjects)
-extern "C" fn graphics_shutdown(_shutdown: bool) {
+fn graphics_shutdown(_shutdown: bool) {
     ee_gamecpp_startup_graphics_shutdown();
 }
-extern "C" fn shutdown_threads(_shutdown: bool) {
+fn shutdown_threads(_shutdown: bool) {
     ee_gamecpp_startup_shutdown_threads();
 }
-extern "C" fn delete_sound_manager(_shutdown: bool) {
+fn delete_sound_manager(_shutdown: bool) {
     ee_gamecpp_startup_delete_sound_manager();
 }
-extern "C" fn delete_game_objects(_shutdown: bool) {
+fn delete_game_objects(_shutdown: bool) {
     ee_gamecpp_startup_delete_game_objects();
 }
 
@@ -313,7 +313,7 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
         .mNumPlayers;
     let pid = |p: P| -> u32 {
         // SAFETY: a live player's record
-        unsafe { (*crate::gamecpp::records::pl_rts(p)).mPlayerID }
+        crate::gamecpp::records::pl_rts_mut(p).mPlayerID
     };
     for i in 1..players {
         let other = crate::gamecpp::records::g_player(i as usize);
@@ -322,7 +322,7 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
         }
         let computer = pobj(other).mComputerPlayer.raw();
         // SAFETY: as pid
-        let observer = unsafe { (*crate::gamecpp::records::pl_rts(other)).mObserverMode };
+        let observer = crate::gamecpp::records::pl_rts_mut(other).mObserverMode;
         if computer != 0 && !observer {
             // SAFETY: the player's saved numbers
             let enemy = unsafe { (*crate::gamecpp::records::pl_saved(pl)).mEnemies[pid(computer) as usize] };
@@ -1257,7 +1257,7 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
-pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
+pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
     h(O::TileReleaseUnitListPool, 0, &[]);
     super::app_direct::doppelgangers_release();
@@ -1284,7 +1284,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     ee_sim::combat::damage_table::ee_combat_damage_table_clear();
     let calamities = crate::gamecpp::calamity_objects::calamity_manager();
     if calamities != 0 {
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_classes(calamities as *mut std::ffi::c_void);
+        crate::gamecpp::calamity_objects::calamity_destroy_classes(calamities);
     }
     ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
