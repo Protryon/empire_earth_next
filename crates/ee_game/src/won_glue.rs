@@ -1274,6 +1274,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             // the lobby's WONAPI core (apicore.rs; the C++ hands its table)
             Op::CoreNew => {
+                if let Some(h) = ee_net::net::tokio_host::runtime_handle() {
+                    ee_won_net::runtime::set_runtime(h.inner().clone());
+                }
                 let table = ee_won_net::cppcore::core()
                     .map_or(std::ptr::null(), |c| c as *const ee_won_net::cppcore::EeWonCoreHooks);
                 // SAFETY: the library's static table and the socket thread's

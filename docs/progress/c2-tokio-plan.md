@@ -235,3 +235,13 @@ next merge.
   eliminating `PlatSocketSelectEvent` and the POSIX poll thread from `ee_net`; `Host::collect_datagrams` replaces
   the busy-poll + 1 ms sleep LAN query loop in `query_games` with a real-time `tokio::time::timeout_at` +
   `UdpSocket::recv_from` window; server FIFO input order preserved; covered by `ee_net/tests/tokio_host.rs`).
+- 2026-12-07: **C2.3 landed** (`tokio` and `socket2` added to `ee_won_net`; `ee_won_net::runtime` shares the game's
+  `ee-net-tokio` runtime handle registered from `ee_game::won_glue` with a lazy fallback runtime for isolated tests;
+  `socket.rs`, `sockobj.rs`, and `ops.rs` moved onto `tokio::net::{TcpListener, TcpStream, UdpSocket}` + `socket2`,
+  eliminating all `PlatSocket*` calls from `AsyncSocket`/`QueueSocket`/`UDPManager`; `thread.rs`, `sockthread.rs`,
+  and `apicore.rs` moved onto Tokio tasks, `tokio::time::timeout`, and `tokio::sync::Notify`, removing `PlatThread*`
+  and `PlatSignal` from `ee_won_net`; `golden_asyncop.rs`, `clock_split.rs`, and the LAN game gate pass).
+- 2026-12-07: **C2.4 landed** (`gamespy.rs` and `gamespy_tests.rs` moved onto `tokio::net::UdpSocket` and std
+  address resolution with the real-time monotonic clock, eliminating all `PlatSocket*` calls from GameSpy; covered
+  by `ee_won_net/tests/gamespy_loopback.rs` verifying heartbeat out, `\basic\\info\\secure\` query answered,
+  `\statechanged\` heartbeat, and clean shutdown on loopback).

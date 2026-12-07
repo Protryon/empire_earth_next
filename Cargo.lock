@@ -719,6 +719,8 @@ dependencies = [
  "ee_base",
  "md-5",
  "num-bigint",
+ "socket2",
+ "tokio",
 ]
 
 [[package]]
