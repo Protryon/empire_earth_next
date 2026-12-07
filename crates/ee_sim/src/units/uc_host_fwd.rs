@@ -756,7 +756,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UC_QUEUE_LEN => (*queue(unit, b as u32 as i64)).len() as i64,
             EE_UNITS_UC_QUEUE_GOAL => (*queue(unit, b as u32 as i64)).goal(c as usize).unwrap_or(0) as i64,
             EE_UNITS_UCB_CLEAR_QUEUE0 => {
-                crate::units::goals::EeUnitsGoalQueue::clear(queue(other, 0), &mut crate::units::goals::Goals);
+                crate::units::goals::clear_queue(other, 0);
                 0
             }
             EE_UNITS_UCB_GOAL_WORK | EE_UNITS_UCP_GOAL_WORK => {

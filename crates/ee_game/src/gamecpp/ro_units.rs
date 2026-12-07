@@ -122,7 +122,7 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
     let scene = EeGfxUnitsScene {
         context: std::ptr::null_mut(),
         viewport: super::rast::frame_viewport() as *const _,
-        orthographic: h(O::RoOrthographic, 0, &[]) != 0,
+        orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_pref(|p| p.mAnimationSmoothing),

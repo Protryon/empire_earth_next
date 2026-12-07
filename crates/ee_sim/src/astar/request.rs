@@ -22,6 +22,15 @@ pub struct EePathAsgFlags {
     pub flags: [bool; 17],
 }
 
+/// Reads an `EECPASGFlags` value from a caller-provided handle (0 returns default flags).
+pub(crate) fn read_asg_flags(flags: u64) -> EePathAsgFlags {
+    if flags == 0 {
+        return EePathAsgFlags::default();
+    }
+    // SAFETY: `flags` is a live `EECPASGFlags*` passed by `PathCall::RequestPath` callers.
+    unsafe { *core::ptr::with_exposed_provenance::<EePathAsgFlags>(flags as usize) }
+}
+
 /// A request: its reference count and its fields (the saved record's) and path.
 #[derive(Debug)]
 pub struct PathRequest {

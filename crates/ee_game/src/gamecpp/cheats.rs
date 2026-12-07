@@ -19,7 +19,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{h, Owned, O, P};
+use super::{Owned, O, P};
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
@@ -259,7 +259,7 @@ struct Host;
 impl CheatHost for Host {
     fn string(&mut self, id: u32) -> Vec<u8> {
         let s = Owned::new(O::StrNew, O::StrFree);
-        h(O::ResString, s.0, &[id as i64]);
+        super::wstr::resource(s.0, id as i32 as i64);
         text(&s)
     }
     fn multiplayer(&mut self) -> bool {
@@ -332,7 +332,7 @@ pub unsafe fn ee_gamecpp_cheats_parse(
 /// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
 pub(crate) fn game_cheats() -> *const EeAppCheats {
     // SAFETY: the cheat codes global (made at start-up) and its first member
-    unsafe { *(super::globals::get!(gCheatCodes) as *const *const EeAppCheats) }
+    *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
 }
 
 struct SweepHost;

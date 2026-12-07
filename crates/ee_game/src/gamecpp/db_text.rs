@@ -188,7 +188,7 @@ fn dump_content(table: &[u8], data: &[u8]) {
 fn failed(message: &[u8], out: *mut P) -> i32 {
     stop(c"Empire Earth: db text table", &c_text(message), DX_LINE);
     // SAFETY: the caller's out pointer
-    unsafe { *out = 0 };
+    *super::records::at_head_mut(out as usize, 0) = 0;
     DX_FAILED
 }
 
@@ -253,7 +253,7 @@ pub fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut
     let path = path as P;
     let out = out as *mut P;
     // SAFETY: the UString's NUL-terminated text
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes().to_vec();
+    let name = super::cstr_bytes(name).to_vec();
     let (directory, stem) = split_name(&name);
     let Some(extension) = text_extension(&stem) else {
         let mut m = name.clone();
@@ -299,7 +299,7 @@ pub fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char, out: *mut
     // `new FSMemoryFile(a copy of the data, its length, 1000, true)`
     let mem = Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true)));
     // SAFETY: the caller's out pointer; `mem` is a freshly boxed `EeFsMemFile`
-    unsafe { *out = new_memory_file(mem) as P };
+    *super::records::at_head_mut(out as usize, 0) = new_memory_file(mem) as P;
     DX_OK as i32
 }
 

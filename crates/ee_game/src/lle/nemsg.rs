@@ -74,13 +74,11 @@ struct MessageHeader {
 }
 
 fn header_mut<'a>(m: usize) -> &'a mut MessageHeader {
-    // SAFETY: a live message (the callers' contract): its refcount and 4-byte header
-    unsafe { &mut *(m as *mut MessageHeader) }
+    crate::gamecpp::records::at_head_mut(m, 0)
 }
 
 fn byte(m: usize, at: usize) -> u8 {
-    // SAFETY: a live message (the callers' contract): a byte within the object
-    unsafe { *((m + at) as *const u8) }
+    *crate::gamecpp::records::at_head_mut(m, at)
 }
 
 /// `GetType()`.
@@ -479,12 +477,8 @@ pub fn copy_xfer_block(msg: usize, data: &[u8]) {
 
 /// Safe helper: reads `(xfer_id, file_size)` from the first 8 bytes of `NEMXferMessage`'s data buffer (member 2).
 pub fn read_xfer_head(msg: usize) -> (u32, u32) {
-    // SAFETY: `msg` is a received `NEMXferMessage` with at least 8 bytes of header data.
-    unsafe {
-        let data = value(msg, 2) as *const u8;
-        let head = core::slice::from_raw_parts(data, 8);
-        (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
-    }
+    let head: &[u8; 8] = crate::gamecpp::records::at_head_mut(value(msg, 2), 0);
+    (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
 }
 
 /// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the

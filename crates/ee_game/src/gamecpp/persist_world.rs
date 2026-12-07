@@ -32,7 +32,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
-use super::{h, hp, O, P};
+use super::{h, O, P};
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -271,31 +271,30 @@ pub fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
         super::persist_save::set_scenario(st, scenario);
     }
     super::teams::helper_to_state(helper);
-    // SAFETY: the helper's, the state's and its options' members, no C++ call between
-    unsafe {
-        let f = *fields(helper);
-        let t = &mut *crate::gamecpp::records::state_fields(st);
-        let o = &mut *crate::gamecpp::records::opt_fields(crate::gamecpp::records::state_options_ptr(st));
-        o.mWondersForVictory = f.mNumberOfWondersToWin;
-        t.mTimeOfDay = f.mTimeOfDay;
-        t.mC4FA = f.mC36;
-        t.mZoom = f.mZoom;
-        o.mUnitLimit = f.mPopulationLimit;
-        t.mGameSpeed = f.mGameSpeed;
-        o.mVictory = f.mVictoryEnabled;
-        t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-        o.mCheatCodes = f.mCheatsEnabled;
-        t.mTeamsLocked = f.mTeamsLocked;
-        t.mTownIDCounter = f.mTownIDCounter;
-        t.mHerdIDCounter = f.mHerdIDCounter as i16;
-        t.mUsingCarbon = f.mUsingCarbon;
-    }
+    let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    let t = crate::gamecpp::records::state_mut(st);
+    let o = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsFields>(
+        crate::gamecpp::records::state_options_ptr(st),
+        0,
+    );
+    o.mWondersForVictory = f.mNumberOfWondersToWin;
+    t.mTimeOfDay = f.mTimeOfDay;
+    t.mC4FA = f.mC36;
+    t.mZoom = f.mZoom;
+    o.mUnitLimit = f.mPopulationLimit;
+    t.mGameSpeed = f.mGameSpeed;
+    o.mVictory = f.mVictoryEnabled;
+    t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
+    o.mCheatCodes = f.mCheatsEnabled;
+    t.mTeamsLocked = f.mTeamsLocked;
+    t.mTownIDCounter = f.mTownIDCounter;
+    t.mHerdIDCounter = f.mHerdIDCounter as i16;
+    t.mUsingCarbon = f.mUsingCarbon;
 }
 
 fn fill(io: &mut EeUnitsWorldIo, i: usize, v: u64) {
     if i < io.cap {
-        // SAFETY: the list holds `cap` entries
-        unsafe { *io.list.add(i) = v };
+        *super::records::at_head_mut::<u64>(io.list as P, i * core::mem::size_of::<u64>()) = v;
     }
 }
 
@@ -633,13 +632,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     }
     if op == EE_UNITS_WORLD_STEP_SET {
         // the references UpdateActiveUnits keeps: the ops below
-        // SAFETY: each element in `io_list` is a live unit handle
-        let ids: Vec<u32> = unsafe {
-            io_list(io, io.cap)
-                .iter()
-                .map(|&u| crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(u as P)))
-                .collect()
-        };
+        let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&u| super::unit_id(u as P) as u32).collect();
         active_set_list(which, &ids);
     } else if op == EE_UNITS_WORLD_STEP_DROP {
         crate::gamecpp::unit_dereference(cx);
@@ -673,8 +666,11 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
         let first = io_list(io, 1)[0] as usize;
-        // SAFETY: live player bucket array
-        unsafe { (*ee_sim::units::player_objects::buckets_of(pl).add(io.b as usize)).first = first };
+        super::records::at_head_mut::<ee_sim::units::player_objects::EeRtsUnitBucket>(
+            ee_sim::units::player_objects::buckets_of(pl) as P,
+            (io.b as usize) * core::mem::size_of::<ee_sim::units::player_objects::EeRtsUnitBucket>(),
+        )
+        .first = first;
         return 0;
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_LIST {
@@ -711,7 +707,7 @@ fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
     if u == 0 || world_unit(unit_id(u)) == u {
         return;
     }
-    let cx = hp(O::FxDynComplex, u, &[]); // (a removed unit's store fields read 0)
+    let cx = super::complex_cast(u); // (a removed unit's store fields read 0)
     if cx != 0 {
         if !complex.contains(&cx) {
             complex.push(cx);
@@ -746,12 +742,16 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };
             for q in 0..queues {
-                let goals = h(O::FxQueueGoalCount, cx, &[q]);
+                let goals = super::goal_queue(cx, q as usize).len() as i64;
                 for g in 0..goals {
-                    let goal = hp(O::FxQueueGoalAt, cx, &[q, g]);
-                    let attack = hp(O::FxAttackUnitCast, goal, &[]);
+                    let goal = super::goal_queue(cx, q as usize).goal(g as usize).unwrap_or(0) as P;
+                    let attack = super::goal_cast(goal, 2);
                     if attack != 0 {
-                        add_held_ghost(hp(O::FxGoalAttackTarget, attack, &[]), &mut dead, &mut simple);
+                        add_held_ghost(
+                            ee_sim::combat::goal_attack::ee_combat_attack_of(attack as u64).target as P,
+                            &mut dead,
+                            &mut simple,
+                        );
                     } else {
                         let gather = crate::gamecpp::gameops_direct::pw_gather_goal(goal);
                         if gather != 0 {
@@ -954,7 +954,7 @@ fn save_tile_types(file: Pf) -> i64 {
     let mut i: i32 = 0;
     while i < size * size && r == PF_OK {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[(i % size) as i64, (i / size) as i64], &[]) as usize;
-        let t: i32 = if tile != 0 { h(O::FxTileTerrainType, tile, &[]) as i32 } else { -1 };
+        let t: i32 = if tile != 0 { super::map::tile_terrain_type(tile) as i32 } else { -1 };
         if run != 0 && t != run_type {
             r = file.write_ulong(run);
             if r == PF_OK {

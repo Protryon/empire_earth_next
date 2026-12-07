@@ -202,8 +202,8 @@ impl EeAppMiniMap {
                 _ => 0x777,
             },
         });
-        // SAFETY: the C++ hands the locked unit layer (64 x 64 pixels at least) before any redraw
-        unsafe { *self.pixels.offset((self.pitch * y + x) as isize) = pixel };
+        let dst = self.pixels.wrapping_offset((self.pitch * y + x) as isize);
+        *crate::gamecpp::records::at_head_mut(dst as usize, 0) = pixel;
     }
 
     /// `CountCellOn` (`on`) / `CountCellOff`: one sight source more or less in the cell of a tile (an unexplored

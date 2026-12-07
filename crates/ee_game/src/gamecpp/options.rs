@@ -60,7 +60,7 @@ const STRINGS: [usize; 3] = [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, g
 
 fn fields<'a>(o: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: the options' plain members (the base), used before the next C++ call that writes them
-    unsafe { &mut *(o as *mut EeAppOptionsFields) }
+    super::records::at_head_mut(o, 0)
 }
 
 pub(crate) struct OptionRulesGuard(std::sync::RwLockReadGuard<'static, ee_data::rules::Rules>);
@@ -148,10 +148,13 @@ fn slot_copy(o: P, src: P, i: u32) {
 /// The lock (`TSScheduler::CreateReadWriteLock`: ee_base's Thread System, asserted at the constructor's line) and
 /// the defaults' plain members.
 fn construct(o: P, line: u32) {
-    let lock = (o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock;
-    // SAFETY: the options' lock member
-    if unsafe { ee_base::ts::ee_ts_lock_new(lock) } != ee_base::ts::EE_TS_OK {
-        ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
+    match ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
+        Ok(lock) => {
+            *super::records::at_head_mut::<*mut ee_base::ts::EeTsLock>(o, gobj::OPT_LOCK) = Box::into_raw(lock);
+        }
+        Err(_) => {
+            ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
+        }
     }
     let l = defaults();
     *fields(o) = game_options::options_default(&l);
@@ -191,7 +194,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::Ee
 pub(crate) fn construct_in_place(o: P) {
     for s in strings_of(o) {
         // SAFETY: the zeroed member of the caller's options
-        unsafe { *s = ee_base::ustring::EeUWideStringObj::new() };
+        *super::records::at_head_mut(s as usize, 0) = ee_base::ustring::EeUWideStringObj::new();
     }
     ee_gamecpp_options_init(o as *mut c_void);
 }
@@ -247,8 +250,8 @@ fn first_generator(o: P) {
     if ee_sim::rmap::object::ee_rmap_generator_count() >= 1 {
         // `EERMGetGeneratorName(0)`: a string of the name, assigned
         // SAFETY: the list's C string, copied at once
-        let name = unsafe { std::ffi::CStr::from_ptr(ee_sim::rmap::object::ee_rmap_generator_text(0, false)) };
-        wstr::assign_from(map_type, WStr::from_text(name.to_bytes()).0);
+        let name = super::cstr_bytes(ee_sim::rmap::object::ee_rmap_generator_text(0, false));
+        wstr::assign_from(map_type, WStr::from_text(name).0);
     } else {
         set_text(map_type, true, b"");
     }

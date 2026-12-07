@@ -1,7 +1,5 @@
 //! The File System's object callbacks (`FSChunk`, `FSPersistentList`, and `FSArchive::FindFile`).
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -61,13 +59,10 @@ pub fn ee_fs_persistent_create_default(tag: i32) -> *mut c_void {
 /// `p` is a live `FSPersistent` the registry takes over.
 pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> i32 {
     let c = calls();
-    // SAFETY: the function's contract
-    unsafe {
-        if ee_fs_persistent_register((c.tag)(p), p) {
-            return status::OK;
-        }
-        (c.delete)(p);
+    if ee_fs_persistent_register((c.tag)(p), p) {
+        return status::OK;
     }
+    (c.delete)(p);
     status::NOT_SUSPENDED // kErrorAlreadyExists
 }
 
@@ -77,18 +72,15 @@ pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> i32 {
 /// # Safety
 /// `chunk` is a live record; `out` is writable.
 pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> i32 {
-    // SAFETY: the function's contract
-    unsafe {
-        let chunk = &*chunk;
-        if chunk.data.is_null() {
-            return status::NOT_SUSPENDED;
-        }
-        *out = ee_fs_persistent_create_default(chunk.tag);
-        if (*out).is_null() {
-            return status::NOT_FOUND;
-        }
-        (calls().load)(*out, chunk.major, chunk.minor, chunk.data)
+    let chunk = &*chunk;
+    if chunk.data.is_null() {
+        return status::NOT_SUSPENDED;
     }
+    *out = ee_fs_persistent_create_default(chunk.tag);
+    if (*out).is_null() {
+        return status::NOT_FOUND;
+    }
+    (calls().load)(*out, chunk.major, chunk.minor, chunk.data)
 }
 
 /// `FSChunk::SavePersistentToChunk`: the object saved into new chunk data (kErrorOK without a save when the chunk
@@ -97,18 +89,15 @@ pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mu
 /// # Safety
 /// `chunk` is a live record; `p` a live `FSPersistent`.
 pub unsafe fn ee_fs_chunk_save_persistent(chunk: *mut EeFsChunk, major: u32, minor: u32, p: *mut c_void) -> i32 {
-    // SAFETY: the function's contract
-    unsafe {
-        let Some(data) = (*chunk).begin_save() else {
-            return status::OK;
-        };
-        let c = calls();
-        let result = (c.save)(p, major, minor, data);
-        if result != status::OK {
-            return result;
-        }
-        (*chunk).finish_save(major, minor, (c.tag)(p));
+    let Some(data) = (*chunk).begin_save() else {
+        return status::OK;
+    };
+    let c = calls();
+    let result = (c.save)(p, major, minor, data);
+    if result != status::OK {
+        return result;
     }
+    (*chunk).finish_save(major, minor, (c.tag)(p));
     status::OK
 }
 
@@ -118,22 +107,16 @@ pub unsafe fn ee_fs_chunk_save_persistent(chunk: *mut EeFsChunk, major: u32, min
 /// # Safety
 /// `a` is a live record, `name` a live `UString`, `out` writable.
 pub unsafe fn ee_fs_arch_find_file(a: *const EeFsArchiveObj, name: *const EeFsString, out: *mut *mut c_void) -> i32 {
-    // SAFETY: the function's contract
-    unsafe {
-        let a = &*a;
-        let mut lower = EeFsString::from_bytes((*name).bytes());
-        if let Some(r) = lower.as_record_mut() {
-            r.change_case(false);
-        }
-        let (result, member) = a.find_member(lower.bytes());
-        if let Some(member) = member {
-            let data = Box::into_raw(Box::new(member));
-            *out = (calls().new_mem_file)(data);
-            a.name_member(&mut *(*out).cast::<EeFsSpec>(), &lower);
-        }
-        lower.free();
-        result
+    let a = &*a;
+    let mut lower = crate::ustring::OwnedUString::from_bytes((*name).bytes());
+    lower.change_case(false);
+    let (result, member) = a.find_member(lower.bytes());
+    if let Some(member) = member {
+        let data = Box::into_raw(Box::new(member));
+        *out = (calls().new_mem_file)(data);
+        a.name_member(&mut *(*out).cast::<EeFsSpec>(), &lower);
     }
+    result
 }
 
 #[cfg(test)]

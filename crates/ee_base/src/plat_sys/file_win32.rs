@@ -146,69 +146,96 @@ pub fn file_create_new(path: &CStr) -> PlatFileResult {
     }
 }
 
+pub fn file_close(file: *mut PlatFile) -> bool {
+    // SAFETY: closes the Win32 file kernel handle.
+    unsafe { CloseHandle(handle(file)) != 0 }
+}
+
 pub unsafe fn PlatFileClose(file: *mut PlatFile) -> i32 {
-    result_of(CloseHandle(handle(file)))
+    i32::from(file_close(file))
 }
 
-pub unsafe fn PlatFileRead(file: *mut PlatFile, data: *mut c_void, length: u32, read: *mut u32) -> i32 {
+pub fn file_read(file: *mut PlatFile, out: &mut [u8]) -> (bool, u32) {
     let mut done = 0u32;
-    let succeeded = ReadFile(handle(file), data.cast(), length, &mut done, null_mut());
-    *read = done;
-    (succeeded == 1) as i32
+    // SAFETY: `out` is writable for `out.len()` bytes; `file` is a Win32 file handle.
+    let succeeded = unsafe { ReadFile(handle(file), out.as_mut_ptr(), out.len() as u32, &mut done, null_mut()) };
+    (succeeded == 1, done)
 }
 
-pub unsafe fn PlatFileWrite(file: *mut PlatFile, data: *const c_void, length: u32, written: *mut u32) -> i32 {
+pub fn file_write(file: *mut PlatFile, data: &[u8]) -> (bool, u32) {
     let mut done = 0u32;
-    let succeeded = WriteFile(handle(file), data.cast(), length, &mut done, null_mut());
-    *written = done;
-    result_of(succeeded)
+    // SAFETY: `data` is readable for `data.len()` bytes; `file` is a Win32 file handle.
+    let succeeded = unsafe { WriteFile(handle(file), data.as_ptr(), data.len() as u32, &mut done, null_mut()) };
+    (succeeded != 0, done)
+}
+
+pub fn file_get_size(file: *mut PlatFile) -> u32 {
+    // SAFETY: queries the Win32 file kernel handle.
+    unsafe { GetFileSize(handle(file), null_mut()) }
 }
 
 pub unsafe fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
-    GetFileSize(handle(file), null_mut())
+    file_get_size(file)
 }
 
-pub unsafe fn PlatFileSeek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
+pub fn file_seek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
     let method = match origin {
         PLAT_SEEK_BEGIN => FILE_BEGIN,
         PLAT_SEEK_CURRENT => FILE_CURRENT,
         _ => FILE_END,
     };
-    SetFilePointer(handle(file), offset, null_mut(), method)
+    // SAFETY: seeks the Win32 file kernel handle.
+    unsafe { SetFilePointer(handle(file), offset, null_mut(), method) }
 }
 
-pub unsafe fn PlatFileTruncate(file: *mut PlatFile) -> i32 {
-    result_of(SetEndOfFile(handle(file)))
+pub fn file_truncate(file: *mut PlatFile) -> bool {
+    // SAFETY: truncates the Win32 file kernel handle at current position.
+    unsafe { SetEndOfFile(handle(file)) != 0 }
+}
+
+pub fn file_get_write_time(file: *mut PlatFile) -> Option<u64> {
+    let mut written = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: queries the Win32 file kernel handle into local `written`.
+    if unsafe { GetFileTime(handle(file), null_mut(), null_mut(), &mut written) } == 0 {
+        return None;
+    }
+    Some(((written.dwHighDateTime as u64) << 32) | written.dwLowDateTime as u64)
 }
 
 pub unsafe fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u64) -> i32 {
-    let mut written: FILETIME = std::mem::zeroed();
-    if GetFileTime(handle(file), null_mut(), null_mut(), &mut written) == 0 {
-        return 0;
+    match file_get_write_time(file) {
+        Some(t) => {
+            *time = t;
+            1
+        }
+        None => 0,
     }
-    *time = ((written.dwHighDateTime as u64) << 32) | written.dwLowDateTime as u64;
-    1
 }
 
-pub unsafe fn PlatFileMap(file: *mut PlatFile, view: *mut *const c_void) -> *mut PlatFileMapping {
-    let mapping = CreateFileMappingA(handle(file), null(), PAGE_READONLY | SEC_COMMIT, 0, 0, null());
-    if mapping.is_null() {
-        return null_mut();
+pub fn file_map(file: *mut PlatFile) -> (*mut PlatFileMapping, *const c_void) {
+    // SAFETY: maps the Win32 file kernel handle read-only.
+    unsafe {
+        let mapping = CreateFileMappingA(handle(file), null(), PAGE_READONLY | SEC_COMMIT, 0, 0, null());
+        if mapping.is_null() {
+            return (null_mut(), null());
+        }
+        let address = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        if address.Value.is_null() {
+            let error = GetLastError();
+            CloseHandle(mapping);
+            SetLastError(error);
+            return (null_mut(), null());
+        }
+        (mapping.cast(), address.Value)
     }
-    let address = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
-    if address.Value.is_null() {
-        let error = GetLastError();
-        CloseHandle(mapping);
-        SetLastError(error);
-        return null_mut();
-    }
-    *view = address.Value;
-    mapping.cast()
 }
 
-pub unsafe fn PlatFileUnmap(mapping: *mut PlatFileMapping, view: *const c_void) {
-    UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view.cast_mut() });
-    CloseHandle(mapping.cast());
+pub fn file_unmap(mapping: *mut PlatFileMapping, view: *const c_void) {
+    // SAFETY: unmaps the view and closes the Win32 mapping handle.
+    unsafe {
+        UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: view.cast_mut() });
+        CloseHandle(mapping.cast());
+    }
 }
 
 pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut PlatFind {
@@ -221,21 +248,35 @@ pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *
     find.cast()
 }
 
-pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
-    let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
-    if FindNextFileA(find.cast(), &mut data) != 0 {
-        copy_find_data(&data, &mut *out);
-        return PlatFileResult::Ok;
+pub fn find_next(find: *mut PlatFind, out: &mut PlatFindData) -> PlatFileResult {
+    // SAFETY: queries the Win32 find handle into local `data`.
+    unsafe {
+        let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
+        if FindNextFileA(find.cast(), &mut data) != 0 {
+            copy_find_data(&data, out);
+            return PlatFileResult::Ok;
+        }
+        if GetLastError() == ERROR_NO_MORE_FILES {
+            PlatFileResult::NoMore
+        } else {
+            PlatFileResult::NativeError
+        }
     }
-    if GetLastError() == ERROR_NO_MORE_FILES {
-        PlatFileResult::NoMore
-    } else {
-        PlatFileResult::NativeError
+}
+
+pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
+    find_next(find, &mut *out)
+}
+
+pub fn find_close(find: *mut PlatFind) {
+    // SAFETY: closes the Win32 find handle while preserving thread-local last error.
+    unsafe {
+        let error = GetLastError(); // a failed find_next's error survives the close
+        FindClose(find.cast());
+        SetLastError(error);
     }
 }
 
 pub unsafe fn PlatFindClose(find: *mut PlatFind) {
-    let error = GetLastError(); // a failed PlatFindNext's error survives the close
-    FindClose(find.cast());
-    SetLastError(error);
+    find_close(find);
 }

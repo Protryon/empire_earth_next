@@ -31,7 +31,7 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
     let u = unit as P;
     let cx = crate::gamecpp::records::complex_of(u);
     let point = if cx != 0 {
-        let scale = hd(O::RrPhysicalScale, cx, &[], &[]);
+        let scale = super::physical_scale(cx);
         // SAFETY: live complex unit, its model, and its center point
         let mut offset = unsafe {
             let model =
@@ -55,7 +55,7 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
         Ge3DPoint::new(x, y, z)
     };
     // SAFETY: the caller's GE3DPoint
-    unsafe { *(out as *mut Ge3DPoint) = point };
+    *super::records::at_head_mut(out as usize, 0) = point;
 }
 
 /// `EEWorld::SetCameraTransformation`: the world's and the viewport's camera, unless a scenario camera move is
@@ -144,7 +144,7 @@ pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) 
     }
     let cam = camera as P;
     // SAFETY: the camera's record, copied
-    let c = unsafe { *fields(cam) };
+    let c = *super::records::at_head_mut::<EeAppCameraFields>(fields(cam) as usize, 0);
     let mut r = Record::new(u32::from_le_bytes(*b"CAMU"));
     r.u32(phase);
     r.f32(elapsed);
@@ -177,8 +177,9 @@ pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) 
         r.f32(k.mRate);
         r.u32(k.mChanged as u32);
     }
-    r.f32(hd(O::MpViewFrontClip, 0, &[], &[]));
-    r.f32(hd(O::MpViewRearClip, 0, &[], &[]));
+    let vp = super::rast::game_viewport_ref();
+    r.f32(vp.front_clipping_distance);
+    r.f32(vp.rear_clipping_distance);
     r.commit();
 }
 

@@ -1106,10 +1106,9 @@ pub fn capture_f(op: u32, p: u64, record: &dyn Fn(u32, u64) -> u64) -> Option<f3
     use crate::scenario::entry::EE_SCENARIO_EN_AREA_FIELDS;
     use crate::scenario::sm_capture::*;
     with_read(|t| {
-        // SAFETY: an area's record lives with it
-        let area = || unsafe {
-            core::ptr::with_exposed_provenance::<EeScenarioAreaFields>(record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize)
-                .as_ref()
+        let area = || {
+            let h = record(EE_SCENARIO_EN_AREA_FIELDS, p) as usize;
+            (h != 0).then(|| &*crate::scenario::elements::of_handle::<EeScenarioAreaFields>(h))
         };
         Some(match op {
             EE_SCENARIO_CAP_AREA_LEFT => area()?.mRect.mLeft,

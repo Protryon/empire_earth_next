@@ -87,7 +87,7 @@ thread_local! {
     static SEAX: RefCell<SeaxScratch> = RefCell::new(SeaxScratch::default());
 }
 
-unsafe fn sep_unit(id: i32) -> usize {
+fn sep_unit(id: i32) -> usize {
     crate::rts::units::ee_rts_unit_resolve(id as u32) as usize
 }
 

@@ -183,18 +183,12 @@ pub fn new_herd(player: u64, animal: i32, id: u16) -> u64 {
     h
 }
 
-/// `delete` of a herd (0: nothing): `Clear`, the lists, then the area's hull and tile set.
-///
-/// # Safety
-/// `h` 0 or a live herd from [`new_herd`]/[`new_default`], not used after.
-pub unsafe fn delete_herd(h: u64) {
+/// `delete` of a herd (0: nothing): `Clear`, then the area's hull and tile set.
+pub fn delete_herd(h: u64) {
     if h == 0 {
         return;
     }
     with_herd(h, |x| x.clear());
-    let f = fields_ptr(h);
-    herd::free_lists((*f).mLists);
-    (*f).mLists = std::ptr::null_mut();
     crate::astar::objects::delete_herd_storage(h);
 }
 

@@ -1215,17 +1215,12 @@ pub fn world(
 /// `ee_units_player_groups_push(player->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, group)`.
 ///
 fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
-    with_read(|t| {
-        // SAFETY: the player's live group lists
-        unsafe {
-            let lists = crate::world::view::PlayerView::of(t, player)
-                .map_or(std::ptr::null_mut(), |p| p.player().objects.mGroupLists.as_ptr());
-            crate::units::group_obj::ee_units_player_groups_push(
-                &mut *lists,
-                crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING,
-                group,
-            );
-        }
+    crate::units::group_host::with_lists(player, |lists| {
+        crate::units::group_obj::ee_units_player_groups_push(
+            lists,
+            crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING,
+            group,
+        );
     });
 }
 
@@ -1395,30 +1390,26 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
     };
     use crate::units::unit_calls::EE_UNITS_VC_GET_CHECKSUM;
     with_read(|t| {
-        // SAFETY: the caller's contract: `object` is the live object the read names
-        unsafe {
-            let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
-            let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
-            let group_lists = || objects().map_or(std::ptr::null_mut(), |o| o.mGroupLists.as_ptr());
-            Some(match op {
-                EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).mCount as i64,
-                EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),
-                EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
-                EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {
-                    let list = if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
-                        EE_UNITS_PLAYER_GROUPS_PENDING
-                    } else {
-                        EE_UNITS_PLAYER_GROUPS_RUNNING
-                    };
-                    ee_units_player_groups_len(&*group_lists(), list) as i64
-                }
-                EE_SCENARIO_CAP_UNIT_CHECKSUM => {
-                    sys::ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, p(object), 3, 0, 0, 0) as i32 as i64
-                }
-                EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,
-                _ => return None,
-            })
-        }
+        let objects = || crate::world::view::PlayerView::of(t, object).map(|pl| &pl.player().objects);
+        let computer = || objects().map_or(0, |o| o.mComputerPlayer.raw() as i64);
+        Some(match op {
+            EE_SCENARIO_CAP_MESSAGES => messages_of(p(object)).mCount as i64,
+            EE_SCENARIO_CAP_TIMED => en_value(EE_SCENARIO_EN_MANAGER_TIMED, p(object)),
+            EE_SCENARIO_CAP_PLAYER_COMPUTER => computer(),
+            EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS | EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS => {
+                let list = if op == EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS {
+                    EE_UNITS_PLAYER_GROUPS_PENDING
+                } else {
+                    EE_UNITS_PLAYER_GROUPS_RUNNING
+                };
+                crate::units::group_host::with_lists(object, |gl| ee_units_player_groups_len(gl, list) as i64)
+            }
+            EE_SCENARIO_CAP_UNIT_CHECKSUM => {
+                sys::ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, p(object), 3, 0, 0, 0) as i32 as i64
+            }
+            EE_SCENARIO_CAP_CP_SUM => sys::ee_ai_out_of_synch_checksum() as i64,
+            _ => return None,
+        })
     })
 }
 

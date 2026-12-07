@@ -35,7 +35,7 @@ fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
 /// `gWorld.mEffectManager->mRust`.
 fn effects() -> *mut EeGfxEffectManager {
     // SAFETY: the world's live effect manager (`EEEffectManager`'s only member, `mRust`)
-    unsafe { *(rec::g_fields().mEffectManager as *const *mut EeGfxEffectManager) }
+    *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as usize, 0)
 }
 
 /// The collision period (`gCollisionPeriod`, flags 0) or the world's collision detection flags (the tick's).

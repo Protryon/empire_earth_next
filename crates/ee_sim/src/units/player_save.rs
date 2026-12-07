@@ -989,9 +989,9 @@ fn lists_answer(
                 EE_UNITS_PLAYER_SAVE_OFFMAP_RESIZE => OffMapFile::Resize,
                 _ => OffMapFile::Load(index),
             };
-            let lists = crate::units::player_lists::player_lists(p);
-            // SAFETY: the live player's lists; the save's primitives with their context
-            return Some(unsafe { (*lists).off_map_file(what, file.0, file.1, &mut *io) });
+            return Some(crate::units::player_lists::with_lists_mut(p, |lists| {
+                lists.off_map_file(what, file.0, file.1, io)
+            }));
         }
         // the member objects' loads and saves (player_save_members.rs)
         _ => return crate::units::player_save_members::answer(op, p, index, io, SaveCtx::from_ptr(file.0), tree_file),
