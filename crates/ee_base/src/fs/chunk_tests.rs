@@ -91,7 +91,7 @@ fn a_chunk_without_data_cannot_load_a_persistent() {
     // kErrorNotSuspended from the facade (the C++ path's golden); Rust has no pointer: nothing to load here
     assert_eq!(golden("chunk-no-data", "")[0][1], status::NOT_SUSPENDED.to_string());
     let c = EeFsChunk::new();
-    assert!(c.data.is_null());
+    assert!(c.data.is_none());
 }
 
 #[test]

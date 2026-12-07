@@ -31,21 +31,6 @@ fn rust_spec_new(spec: &EeFsSpec) -> *mut EeFsSpec {
     Box::into_raw(Box::new(TempSpec::clone_from(spec).into_inner()))
 }
 
-unsafe fn rust_spec_delete(spec: *mut EeFsSpec) {
-    if spec.is_null() {
-        return;
-    }
-    if (*spec).kind == EE_FS_KIND_MEMORY {
-        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
-            *Box::from_raw(spec.cast::<EeFsMemFileObj>());
-        ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
-        temporary_file_name.free();
-        drop(TempSpec(spec));
-    } else {
-        drop(TempSpec(*Box::from_raw(spec)));
-    }
-}
-
 fn rust_memory_file_new(member: *mut EeFsMemFile) -> *mut EeFsSpec {
     let mut spec = TempSpec::startup().into_inner();
     spec.kind = EE_FS_KIND_MEMORY;
@@ -130,7 +115,19 @@ pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: 
 /// # Safety
 /// `file` is a live `FSFileSpec` the caller owns.
 pub unsafe fn delete_found_file(file: *mut c_void) {
-    rust_spec_delete(file.cast());
+    let spec = file.cast::<EeFsSpec>();
+    if spec.is_null() {
+        return;
+    }
+    if (*spec).kind == EE_FS_KIND_MEMORY {
+        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
+            *Box::from_raw(spec.cast::<EeFsMemFileObj>());
+        ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
+        temporary_file_name.free();
+        drop(TempSpec(spec));
+    } else {
+        drop(TempSpec(*Box::from_raw(spec)));
+    }
 }
 
 /// Safe handle wrapper for `path_reference` (`path == 0` is a no-op).

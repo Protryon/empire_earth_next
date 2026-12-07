@@ -205,9 +205,13 @@ impl EeFsArchiveObj {
         unsafe { &*self.table }
     }
 
+    fn table_and_file(&mut self) -> (&mut Archive, &mut EeFsSpec) {
+        // SAFETY: `self.table` is initialized by `init`, disjoint from `self.archive_file`, and live until `finish`.
+        (unsafe { &mut *self.table }, &mut self.archive_file)
+    }
+
     fn table_mut(&mut self) -> &mut Archive {
-        // SAFETY: `self.table` is initialized by `init` and live until `finish`.
-        unsafe { &mut *self.table }
+        self.table_and_file().0
     }
 
     fn fat(&self) -> Vec<(Vec<u8>, FatEntry)> {
@@ -291,14 +295,13 @@ impl EeFsArchiveObj {
         if result != status::OK {
             return result;
         }
-        // SAFETY: `self.table` is disjoint from `self.archive_file` and live until `finish`.
-        let table = unsafe { &mut *self.table };
-        result = table.read_header(&mut SpecFile(&mut self.archive_file));
+        let (table, archive_file) = self.table_and_file();
+        result = table.read_header(&mut SpecFile(archive_file));
         if result == status::OK {
-            result = table.read_fat(&mut SpecFile(&mut self.archive_file));
+            result = table.read_fat(&mut SpecFile(archive_file));
         }
         if result == status::OK {
-            result = table.read_tags(&mut SpecFile(&mut self.archive_file));
+            result = table.read_tags(&mut SpecFile(archive_file));
         }
         if result == status::OK {
             let mut length: u32 = 0;
@@ -492,11 +495,10 @@ impl EeFsArchiveObj {
         if result != status::OK {
             return result;
         }
-        // SAFETY: `self.table` is disjoint from `self.archive_file` and live until `finish`.
-        let table = unsafe { &*self.table };
-        let header_ok = table.write_header(&mut SpecFile(&mut self.archive_file)) == status::OK
-            && table.write_fat(&mut SpecFile(&mut self.archive_file)) == status::OK
-            && table.write_tags(&mut SpecFile(&mut self.archive_file)) == status::OK;
+        let (table, archive_file) = self.table_and_file();
+        let header_ok = table.write_header(&mut SpecFile(archive_file)) == status::OK
+            && table.write_fat(&mut SpecFile(archive_file)) == status::OK
+            && table.write_tags(&mut SpecFile(archive_file)) == status::OK;
         if header_ok {
             self.write_fat_files(root, level);
         }

@@ -21,20 +21,6 @@ mod disk {
     pub use crate::plat_sys::thread::last_error;
 }
 
-/// The memory file's contents, compacted, written to a stdio stream (none when empty); the compaction's result.
-unsafe fn write_contents(file: &mut EeFsMemFile, stream: *mut c_void) -> i32 {
-    let result = file.compact();
-    if result == status::OK {
-        if let Some(data) = file.data() {
-            let length = file.length();
-            if length > 0 {
-                libc::fwrite(data.cast(), 1, length, stream.cast());
-            }
-        }
-    }
-    result
-}
-
 /// `FSMemoryFile::Close`: the memory file closed; an `FOpen` stream closed and its temporary file deleted.
 pub fn mem_close_disk(file: &mut EeFsMemFile, stream: &mut *mut c_void, temporary: &EeFsString) -> i32 {
     let result = file.close();
@@ -84,7 +70,16 @@ pub fn mem_copy_disk(file: &mut EeFsMemFile, destination: &CStr, fail_if_exists:
             if stream.is_null() {
                 (1, stream) // kErrorNativeError
             } else {
-                (write_contents(file, stream), stream)
+                let r = file.compact();
+                if r == status::OK {
+                    if let Some(data) = file.data() {
+                        let length = file.length();
+                        if length > 0 {
+                            libc::fwrite(data.cast(), 1, length, stream.cast());
+                        }
+                    }
+                }
+                (r, stream)
             }
         };
         file.set_position(0, 0);
@@ -119,7 +114,15 @@ pub fn mem_fopen_disk(
             if !(*stream).is_null() {
                 // SAFETY: `*stream` was just opened by `disk::fopen`.
                 unsafe {
-                    result = write_contents(file, *stream);
+                    result = file.compact();
+                    if result == status::OK {
+                        if let Some(data) = file.data() {
+                            let length = file.length();
+                            if length > 0 {
+                                libc::fwrite(data.cast(), 1, length, (*stream).cast());
+                            }
+                        }
+                    }
                     if result == status::OK {
                         // the C++ left the position at the end after writing the contents out
                         file.set_position(file.length() as i64, 0);

@@ -73,14 +73,14 @@ pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> i32 {
 /// `chunk` is a live record; `out` is writable.
 pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> i32 {
     let chunk = &*chunk;
-    if chunk.data.is_null() {
+    let Some(data) = chunk.payload() else {
         return status::NOT_SUSPENDED;
-    }
+    };
     *out = ee_fs_persistent_create_default(chunk.tag);
     if (*out).is_null() {
         return status::NOT_FOUND;
     }
-    (calls().load)(*out, chunk.major, chunk.minor, chunk.data)
+    (calls().load)(*out, chunk.major, chunk.minor, (data as *const crate::fs::memfile::EeFsMemFile).cast_mut())
 }
 
 /// `FSChunk::SavePersistentToChunk`: the object saved into new chunk data (kErrorOK without a save when the chunk

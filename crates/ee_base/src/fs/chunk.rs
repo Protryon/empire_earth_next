@@ -10,7 +10,7 @@ const MAX_CHUNK_SIZE: u32 = 0x8000_0000;
 
 /// `FSChunk`'s state. `data` is the payload; freed through `free` / `ee_fs_chunk_free`.
 pub struct EeFsChunk {
-    pub data: *mut EeFsMemFile,
+    pub data: Option<Box<EeFsMemFile>>,
     pub tag: i32,
     pub chunk_size: u32,
     pub major: u32,
@@ -24,7 +24,7 @@ impl EeFsChunk {
     /// `FSChunk()`: empty, no header or data loaded.
     pub fn new() -> Self {
         EeFsChunk {
-            data: std::ptr::null_mut(),
+            data: None,
             tag: 0,
             chunk_size: 0,
             major: 0,
@@ -36,14 +36,12 @@ impl EeFsChunk {
     }
 
     fn data(&mut self) -> Option<&mut EeFsMemFile> {
-        // SAFETY: `data` is null or a live `EeFsMemFile` owned by this chunk
-        unsafe { self.data.as_mut() }
+        self.data.as_deref_mut()
     }
 
     /// Shared reference to the chunk's payload, if loaded or allocated.
     pub fn payload(&self) -> Option<&EeFsMemFile> {
-        // SAFETY: `data` is null or a live `EeFsMemFile` owned by this chunk
-        unsafe { self.data.as_ref() }
+        self.data.as_deref()
     }
 
     /// Mutable reference to the chunk's payload, if loaded or allocated.
@@ -86,10 +84,10 @@ impl EeFsChunk {
         if !self.header_loaded {
             result = self.load_header(file);
         }
-        if result != status::OK || !self.data.is_null() {
+        if result != status::OK || self.data.is_some() {
             return result;
         }
-        self.data = Box::into_raw(Box::new(EeFsMemFile::new(self.chunk_size as usize, false, 1)));
+        self.data = Some(Box::new(EeFsMemFile::new(self.chunk_size as usize, false, 1)));
         let chunk_size = self.chunk_size as usize;
         let data = self.data().expect("just allocated");
         result = data.load(file, chunk_size);
@@ -134,11 +132,11 @@ impl EeFsChunk {
     /// `SavePersistentToChunk`, part one: a fresh payload for the persistent's `Save`; `None` when one exists
     /// already (the C++ returned `kErrorOK` without saving).
     pub fn begin_save(&mut self) -> Option<*mut EeFsMemFile> {
-        if !self.data.is_null() {
+        if self.data.is_some() {
             return None;
         }
-        self.data = Box::into_raw(Box::new(EeFsMemFile::new(1000, true, 1)));
-        Some(self.data)
+        self.data = Some(Box::new(EeFsMemFile::new(1000, true, 1)));
+        self.data.as_deref_mut().map(|p| p as *mut EeFsMemFile)
     }
 
     /// Safe variant of [`Self::begin_save`], returning a mutable reference to the fresh payload.
@@ -175,12 +173,9 @@ impl EeFsChunk {
     /// Frees the payload (`~FSChunk`).
     ///
     /// # Safety
-    /// `data` is null or was created by this crate and not freed.
+    /// Kept as an entry point for legacy callers; drops the owned payload if present.
     pub unsafe fn free(&mut self) {
-        if !self.data.is_null() {
-            drop(Box::from_raw(self.data));
-            self.data = std::ptr::null_mut();
-        }
+        self.data = None;
     }
 }
 
