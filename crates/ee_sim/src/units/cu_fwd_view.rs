@@ -210,11 +210,7 @@ pub(crate) fn human(player: u64) -> i64 {
 /// # Safety
 /// A live unit class.
 pub(crate) fn class_test(row: usize, class: u64) -> i64 {
-    // SAFETY: the caller's contract
-    let v = unsafe {
-        crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class), null_mut(), 0, 0, 0, null_mut())
-    };
-    i64::from(v != 0)
+    i64::from(crate::units::uck_dispatch::game::run_dispatch(row, (class, 0), (0, 0, 0), None) != 0)
 }
 
 fn is_land_building_category(cat: u32) -> bool {
@@ -541,9 +537,9 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                     p(class(unit)),
                     p(unit),
                     (*links).mDeathSound.as_ptr().cast(),
-                    f,
-                    f.add(1),
-                    f.add(2),
+                    &mut *f,
+                    &mut *f.add(1),
+                    &mut *f.add(2),
                 );
                 0
             }
@@ -680,29 +676,11 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_PLAYER_VIEWS => i64::from((*objects(b as u64)).mViewedUnit.raw() as u64 == a),
             EE_UNITS_CU_PLAYER_SELECTED_VIEWS => i64::from((*objects(b as u64)).mSelectedViewedUnit.raw() as u64 == a),
             EE_UNITS_CU_DESELECT => {
-                crate::units::group_host::ee_units_selection(
-                    p(owner(unit)),
-                    7,
-                    p(a),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    false,
-                    false,
-                );
+                crate::units::group_host::selection_call(owner(unit), 7, (a, 0), &[], (false, false));
                 0
             }
             EE_UNITS_CU_PLAYER_UPDATE_SELECTION => {
-                crate::units::group_host::ee_units_selection(
-                    p(b as u64),
-                    0,
-                    null_mut(),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    true,
-                    false,
-                );
+                crate::units::group_host::selection_call(b as u64, 0, (0, 0), &[], (true, false));
                 0
             }
             EE_UNITS_CU_PLAYER_CLEAR_SELECTED_VIEWED => {
@@ -721,7 +699,7 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
             ) as u32 as i64,
             EE_UNITS_CU_TOWN_AT => crate::units::player_lists::ee_units_lists_at(
-                (*objects(owner(unit))).mLists.as_ptr(),
+                &*(*objects(owner(unit))).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
                 b as u32 as usize,
             ) as i64,
@@ -1049,15 +1027,8 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
             // `ee_units_uck_sound(class, this, sound a, &f[0], &f[1], &f[2])`
             EE_UNITS_CU_SOUND_PARAMETERS => {
-                let f = fl.as_mut_ptr();
-                crate::units::uck_dispatch::game::ee_units_uck_sound(
-                    p(class(unit)),
-                    p(unit),
-                    p(a),
-                    f,
-                    f.add(1),
-                    f.add(2),
-                );
+                let [v, pa, pi, ..] = fl;
+                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class(unit)), p(unit), p(a), v, pa, pi);
                 0
             }
             // `UMFloor(b's float)`, `UMFloatToLong(b's float)` (ee_base um.rs: the same rounding)

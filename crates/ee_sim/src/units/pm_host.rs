@@ -233,10 +233,6 @@ fn vp(obj: u64) -> *mut std::ffi::c_void {
     obj as usize as *mut std::ffi::c_void
 }
 
-fn null() -> *mut std::ffi::c_void {
-    std::ptr::null_mut()
-}
-
 /// The unit's `mUnitClass` (0: none).
 fn class_of(obj: u64) -> u64 {
     with_unit(obj, |u| u.class().map_or(0, |c| c.handle()))
@@ -788,12 +784,12 @@ impl PmHost for Game {
         // the gate class's `GetLastLinkedCarrier(unit)` (`GetLastLinked(unit)->mPreviousPart`), `GetLastLinked(unit)`
         let class = class_of(obj);
         let last_linked = || {
-            let op = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-            // SAFETY: the live gate class and unit
-            unsafe {
-                crate::units::uc_rest::game::ee_units_uc_rest(op, vp(class), null(), obj, 0, 0, std::ptr::null_mut())
-                    as u64
-            }
+            crate::units::uc_rest::game::run_rest(
+                crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED,
+                (class, 0),
+                (obj, 0, 0),
+                &mut [0.0; 4],
+            ) as u64
         };
         let first = last_linked();
         *carrier = with_unit(first, |u| u.previous_part_handle());
@@ -883,6 +879,7 @@ impl FlightHost for Game {
         let mut p = [0.0f32; 3];
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
+        // SAFETY: live unit on the simulation thread
         unsafe { crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p) };
         p
     }

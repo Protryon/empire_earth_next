@@ -193,15 +193,12 @@ pub fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
 
 /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out`.
 pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
-    let mut tile: [i32; 2] = [0, 0];
     let direction = ee_units_uu_tile_direction(fx, fy, tx, ty);
-    let [x, y] = &mut tile;
-    // SAFETY: the two outputs
-    unsafe { ee_units_uu_next_tile(fx as i32, fy as i32, direction as i32, 1, x, y) };
+    let tile = ee_units_uu_next_tile(fx, fy, direction, 1);
     // SAFETY: out holds two int32_t
     unsafe {
-        *out = tile[0] as i32;
-        *out.add(1) = tile[1] as i32;
+        *out = tile[0];
+        *out.add(1) = tile[1];
     }
 }
 

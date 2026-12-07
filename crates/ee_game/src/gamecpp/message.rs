@@ -732,15 +732,12 @@ fn goal_clone(goal: u64) -> u64 {
 
 /// An unload goal's `GetUnloadTransport()`.
 fn unload_transport(goal: P) -> P {
-    // SAFETY: a live unload goal's base record
-    unsafe {
-        ee_sim::units::goal_calls::ee_units_goal_unload_transport(
-            ee_sim::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
-            goal as *const _,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ) as P
-    }
+    ee_sim::units::goal_calls::ee_units_goal_unload_transport(
+        ee_sim::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
+        goal as *const _,
+        None,
+        None,
+    ) as P
 }
 
 /// `f(UString(m->mString), UString("data\\Saved Games\\"))`: the record's file name and the saved games'
@@ -1223,8 +1220,7 @@ pub unsafe fn ee_gamecpp_msg_select_list(pl: *mut c_void, how: i64, ids: *const 
         1 => 4,
         _ => 6,
     };
-    // SAFETY: the live player and the list
-    unsafe { ee_units_selection(pl, op, core::ptr::null_mut(), 0, list.as_ptr(), list.len(), false, false) };
+    ee_units_selection(pl, op, core::ptr::null_mut(), 0, &list, false, false);
 }
 
 /// EE_NETMSG_OP_SELECT: one unit removed from (0), added to (1) or made (2) the selection, or none selected.
@@ -1241,8 +1237,7 @@ pub fn ee_gamecpp_msg_select(pl: *mut c_void, how: i64, id: i64) {
 
 /// EEPlayer's one-unit selection members by id (ee_sim group_host.rs `ee_units_selection`).
 fn select(pl: P, op: i32, id: i64, flag: bool, flag2: bool) {
-    // SAFETY: the live player, no unit, no list
-    unsafe { ee_units_selection(pl as *mut c_void, op, core::ptr::null_mut(), id, core::ptr::null(), 0, flag, flag2) };
+    ee_units_selection(pl as *mut c_void, op, core::ptr::null_mut(), id, &[], flag, flag2);
 }
 
 /// EEPlayer::SetGameResult.
@@ -1514,10 +1509,7 @@ pub unsafe fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_void) {
             group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup.raw());
         }
         EE_NETMSG_PACT_ACKNOWLEDGE => {
-            // SAFETY: the live player and unit (EEPlayer::PlayAcknowledgement)
-            unsafe {
-                ee_units_selection(pl as *mut c_void, 9, i[1] as P as *mut c_void, 0, std::ptr::null(), 0, false, false)
-            };
+            ee_units_selection(pl as *mut c_void, 9, i[1] as P as *mut c_void, 0, &[], false, false);
         }
         EE_NETMSG_PACT_LOCK_CIV => psaved(pl).mCivilizationLocked = true,
         EE_NETMSG_PACT_REMOVE => {
@@ -1635,19 +1627,16 @@ pub fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64,
     if crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize != 0 {
         // EECanPlace(player, type, location, x, y, false, 0)
         let free_camera = super::globals::get!(gFreeCamera);
-        // SAFETY: the live player, the location above
-        unsafe {
-            ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
-                free_camera,
-                pl as u64,
-                unit_type as i32,
-                &location as *const Ge3DPoint as *const [f32; 3],
-                tx as i32,
-                ty as i32,
-                false,
-                0,
-            )
-        }
+        ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+            free_camera,
+            pl as u64,
+            unit_type as i32,
+            [location.x, location.y, location.z],
+            tx as i32,
+            ty as i32,
+            false,
+            0,
+        )
     } else {
         false
     }

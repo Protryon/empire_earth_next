@@ -438,7 +438,9 @@ pub(crate) mod calls {
                         ptr_mut::<i32>(e as u64),
                     ) != 0,
                 ),
-                EE_UNITS_UB_CAN_CONVERT => i64::from(ee_units_ucp_can_convert(p(a), p(b), ptr_mut::<bool>(c as u64))),
+                EE_UNITS_UB_CAN_CONVERT => {
+                    i64::from(ee_units_ucp_can_convert(p(a), p(b), &mut *ptr_mut::<bool>(c as u64)))
+                }
                 EE_UNITS_UB_SEARCH_ALONG_LIST => {
                     ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
                 }

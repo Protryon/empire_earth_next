@@ -523,12 +523,8 @@ pub unsafe fn ee_units_lists_len(l: *const EeUnitsPlayerLists, list: u32) -> usi
 }
 
 /// Entry `i` (0 past the end).
-///
-/// # Safety
-/// `l` is live.
-pub unsafe fn ee_units_lists_at(l: *const EeUnitsPlayerLists, list: u32, i: usize) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { &*l }.lists.get(list as usize).and_then(|v| v.get(i)).copied().unwrap_or(0)
+pub fn ee_units_lists_at(l: &EeUnitsPlayerLists, list: u32, i: usize) -> u64 {
+    l.lists.get(list as usize).and_then(|v| v.get(i)).copied().unwrap_or(0)
 }
 
 /// `GetOffMapInfo(unit)`: the record (null none), live until the next off-map call.

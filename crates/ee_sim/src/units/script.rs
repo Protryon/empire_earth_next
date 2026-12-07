@@ -440,11 +440,7 @@ pub mod game {
 
     impl ScriptOps for Game {
         fn script(&mut self, op: i32, a: u64, b: i64) -> i64 {
-            let host = |op: i32, a: u64, b: u64, c: i64, d: i64| {
-                // SAFETY: the read's statements over the data path, the file spec it found and the buffers
-                // `OpSource` hands in
-                unsafe { ee_units_cls_cond_host(op, a, b, c, d, std::ptr::null_mut()) }
-            };
+            let host = |op: i32, a: u64, b: u64, c: i64, d: i64| ee_units_cls_cond_host(op, a, b, c, d, None);
             match op {
                 EE_UNITS_SCRIPT_H_FIND => {
                     self.file = 0;
@@ -467,12 +463,7 @@ pub mod game {
     }
 
     /// `EEUnitAction::GetScript(name)`: the script's handle (its file read through the data path).
-    ///
-    /// # Safety
-    /// `name` points to `len` bytes.
-    pub unsafe fn ee_units_script_get(name: *const u8, len: usize) -> u64 {
-        // SAFETY: the caller's contract
-        let name = unsafe { std::slice::from_raw_parts(name, len) };
+    pub fn ee_units_script_get(name: &[u8]) -> u64 {
         get_script(name, &mut OpSource(&mut Game::default()))
     }
 }

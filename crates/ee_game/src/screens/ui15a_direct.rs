@@ -420,18 +420,15 @@ pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32
         unsafe { [corners.as_ptr(), corners.as_ptr().add(corners.len()), corners.as_ptr().add(corners.capacity())] };
     let world = r::g_rts();
     let world_player = world.mPlayers[player as usize];
-    // SAFETY: live map, tile/corner headers, and player on the UI thread
-    unsafe {
-        sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, tiles_hdr.as_ptr().cast(), corners.as_mut_ptr());
-        let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
-            tiles: tiles_hdr.as_ptr().cast(),
-            corners: corners_hdr.as_ptr().cast(),
-            technology: technology as i64,
-            player: world_player.cast(),
-            rotation: 0.0,
-        };
-        sys::ee_units_ghost_build_walls(&args);
-    }
+    sys::ee_units_uu_pick_wall_pieces(world.mMap as usize as u64, tiles_hdr.as_ptr() as usize as u64, &mut corners);
+    let args = ee_sim::units::ghost_make::EeUnitsGhostWalls {
+        tiles: tiles_hdr.as_ptr().cast(),
+        corners: corners_hdr.as_ptr().cast(),
+        technology: technology as i64,
+        player: world_player.cast(),
+        rotation: 0.0,
+    };
+    sys::ee_units_ghost_build_walls(&args);
 }
 
 #[repr(C)]
@@ -1793,14 +1790,14 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live unit class, upgrade table, stats, levels, and call text
     unsafe {
-        let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels().as_ptr();
+        let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels();
         let gain = ee_sim::units::improve::ee_units_improve_gain_records(
             r::uc(uc),
-            r::uc_links(uc).mImprovements.as_ptr(),
+            r::uc_links(uc).mImprovements.as_ptr().as_ref(),
             r::stats(stats),
             levels,
             b as i32,
-            attr as i32,
+            attr,
         );
         let text = format!(" + {gain}");
         crate::screens::hud_direct::wide_assign(&mut (*c).text, text.as_bytes());
@@ -2053,7 +2050,7 @@ pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
     // SAFETY: live selected group, target complex unit, and scratch bool slot
     unsafe {
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32);
-        sys::ee_units_ucp_can_convert(u, target_cx, plain::<bool>(S::kScratchCurShielded))
+        sys::ee_units_ucp_can_convert(u, target_cx, &mut *plain::<bool>(S::kScratchCurShielded))
     }
 }
 
@@ -2639,7 +2636,7 @@ pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
         let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
         let picked_cx = r::complex_ptr(fc(call).o.mPicked as usize);
-        sys::ee_units_ucp_can_convert(u, picked_cx, plain::<bool>(S::kScratchMFInRange))
+        sys::ee_units_ucp_can_convert(u, picked_cx, &mut *plain::<bool>(S::kScratchMFInRange))
     }
 }
 
@@ -2686,7 +2683,7 @@ pub(crate) fn group_conversions() -> i32 {
     let pl = es_direct::current_player() as u64;
     // SAFETY: live current player's statistics
     unsafe {
-        let stats = (*ee_sim::units::player_objects::statistics_of(pl)).mStats.as_ptr();
+        let stats = &*(*ee_sim::units::player_objects::statistics_of(pl)).mStats.as_ptr();
         ee_sim::units::player_stats::ee_units_stats_value(stats, 5, 1) as i32
     }
 }

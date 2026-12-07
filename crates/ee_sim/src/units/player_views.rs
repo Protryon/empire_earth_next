@@ -21,7 +21,6 @@ use crate::units::player_units::{
     EE_UNITS_PLAYER_CONTAINER_CATEGORY, EE_UNITS_PLAYER_ID, EE_UNITS_PLAYER_NEXT_UNIT, EE_UNITS_PLAYER_NUM_PLAYERS,
     EE_UNITS_PLAYER_PENDING_COUNT, EE_UNITS_PLAYER_PENDING_POPULATION, EE_UNITS_PLAYER_UNIT_INFO,
 };
-use crate::world::tech_view::NodeView;
 use crate::world::{ClassView, UnitView, WorldView};
 
 /// `kCivPowerExploration`
@@ -143,7 +142,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
             EE_UNITS_PLAYER_NODE_INFO => {
                 // the node's data (EEPlayerHost read mData without a test: none answers zeros)
                 // SAFETY: the operation's live node
-                let node = unsafe { NodeView::of(t, a0 as u64) };
+                let node = crate::units::rec::node_view(t, a0 as u64);
                 *a = [0; 8];
                 if let Some((n, d)) = node.and_then(|n| n.data().map(|d| (n, d))) {
                     let d = d.get();

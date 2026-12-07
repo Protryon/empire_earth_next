@@ -400,7 +400,7 @@ pub mod game {
                 if let Some(v) = crate::units::cu_view::ai_view(op, unit, a, b) {
                     return v;
                 }
-                ee_units_cls_cond_host(op, unit, a, b, 0, std::ptr::null_mut())
+                ee_units_cls_cond_host(op, unit, a, b, 0, None)
             }
         }
     }

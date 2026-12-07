@@ -816,23 +816,20 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     }
 }
 
-extern "C" fn ghost_unit_id(unit: *mut c_void) -> u32 {
+fn ghost_unit_id(unit: *mut c_void) -> u32 {
     unit_id(unit as P)
 }
 
 /// `EEFindLoadedGhostUnit` (save 0.262 on): the unit made for the ghost of id `id` (made at the first ask, held by
 /// world_save.rs until the first tick), or null.
 pub fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
-    // SAFETY: world_save.rs's made units, asked by their id
-    let made = unsafe { ee_units_world_ghost_made_find(id, ghost_unit_id) };
+    let made = ee_units_world_ghost_made_find(id, ghost_unit_id);
     if !made.is_null() {
         return made;
     }
-    let mut g = EeUnitsWorldGhost::default();
-    // SAFETY: the record is written whole
-    if !unsafe { ee_units_world_ghost_find(id, &mut g) } {
+    let Some(g) = ee_units_world_ghost_find(id) else {
         return std::ptr::null_mut();
-    }
+    };
     let class = {
         // SAFETY: the loading thread holds the world
         let token = crate::gamecpp::records::world_read();

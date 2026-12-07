@@ -149,15 +149,19 @@ pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
 /// `EEPlayer::UnitsSwapped`: `n` (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
 pub fn own_units_swapped(p: u64, swaps: *const c_void, n: usize, vector: u64) {
     #[cfg(not(test))]
-    // SAFETY: a live player; the caller's pairs
-    unsafe {
+    {
+        let slice = if n == 0 || swaps.is_null() {
+            &[]
+        } else {
+            // SAFETY: the caller's pairs
+            unsafe { std::slice::from_raw_parts(swaps as *const [*mut c_void; 2], n) }
+        };
         crate::units::player_body::game::ee_units_player_units_swapped(
             p as usize as *mut c_void,
-            swaps as *const [*mut c_void; 2],
-            n,
+            slice,
             vector as usize as *mut c_void,
-        )
-    };
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

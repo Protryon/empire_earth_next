@@ -100,7 +100,7 @@ pub unsafe fn ee_units_goal_new_load(
     unsafe {
         let mut handles = vector_pointers(units);
         sort_load_units(&mut handles);
-        crate::units::uu_host::set_units(units, &handles);
+        crate::units::uu_host::set_units_handle(units as usize as u64, &handles);
         new_load(kind, arg, container, &handles)
     }
 }
@@ -173,28 +173,22 @@ pub fn ee_units_goal_calamity_type(
 }
 
 /// `GetUnloadTransport(outX, outY)`: the operation's transport (its result), the tile from the block into the out
-/// pointers that are set.
-///
-/// # Safety
-/// `goal` a live unload goal; the out pointers writable or null.
-pub unsafe fn ee_units_goal_unload_transport(
+/// references that are set.
+pub fn ee_units_goal_unload_transport(
     op: i32,
     goal: *const EeUnitsGoalBase,
-    out_x: *mut i32,
-    out_y: *mut i32,
+    out_x: Option<&mut i32>,
+    out_y: Option<&mut i32>,
 ) -> u64 {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract
-    unsafe {
-        let transport = ee_units_goal_call(op, goal, 0, 0, &mut io) as u64;
-        if let Some(x) = out_x.as_mut() {
-            *x = io.i[0] as i32;
-        }
-        if let Some(y) = out_y.as_mut() {
-            *y = io.i[1] as i32;
-        }
-        transport
+    let transport = crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io) as u64;
+    if let Some(x) = out_x {
+        *x = io.i[0] as i32;
     }
+    if let Some(y) = out_y {
+        *y = io.i[1] as i32;
+    }
+    transport
 }
 
 /// The location goal's record by value (`EEUnitGoal::Location()`).

@@ -266,8 +266,13 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
                 0
             }
             EE_UNITS_ACT_DESELECT => {
-                let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
-                crate::units::group_host::ee_units_selection(owner, 7, unit, 0, null(), 0, false, false);
+                crate::units::group_host::selection_call(
+                    crate::units::cu_fwd_view::owner(uh),
+                    7,
+                    (uh, 0),
+                    &[],
+                    (false, false),
+                );
                 0
             }
             EE_UNITS_ACT_KILL => {

@@ -1197,21 +1197,8 @@ pub mod game {
     }
 
     /// `UnitsSwapped(swaps)`.
-    ///
-    /// # Safety
-    /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
-    pub unsafe fn ee_units_player_units_swapped(
-        player: *mut c_void,
-        swaps: *const [*mut c_void; 2],
-        n: usize,
-        vector: *mut c_void,
-    ) {
-        // SAFETY: the caller's contract
-        let pairs: Vec<(u64, u64)> = if n == 0 || swaps.is_null() {
-            Vec::new()
-        } else {
-            unsafe { std::slice::from_raw_parts(swaps, n) }.iter().map(|s| (s[0] as u64, s[1] as u64)).collect()
-        };
+    pub fn ee_units_player_units_swapped(player: *mut c_void, swaps: &[[*mut c_void; 2]], vector: *mut c_void) {
+        let pairs: Vec<(u64, u64)> = swaps.iter().map(|s| (s[0] as u64, s[1] as u64)).collect();
         units_swapped(&mut GameGroups, player as u64, &pairs, vector as u64)
     }
 }

@@ -1306,17 +1306,12 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn group_tell(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_units_group_tell(
-                    v(p).cast(),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    at::<[f32; 3]>(a[1]),
-                );
-                0
-            }
-        }
+        ee_units_group_tell(
+            v(p).cast(),
+            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+            *at::<[f32; 3]>(a[1]),
+        );
+        0
     }
 
     /// `CxSetLauncherClass`.
@@ -1373,7 +1368,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_cu_set_velocity(rec::un_fields(p), rec::cx_fields(p), f[0]);
+                ee_units_cu_set_velocity(&*rec::un_fields(p), &mut *rec::cx_fields(p), f[0]);
                 0
             }
         }
@@ -1875,22 +1870,16 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn pl_deselect(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_units_selection(
-                    v(p),
-                    7,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    false,
-                    false,
-                );
-                0
-            }
-        }
+        ee_units_selection(
+            v(p),
+            7,
+            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+            0,
+            &[],
+            false,
+            false,
+        );
+        0
     }
 
     /// `PlOffMapInfo`.
@@ -2386,13 +2375,10 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         unsafe {
             {
-                ee_units_uu_compute_sound(
-                    f[0],
-                    at::<[f32; 3]>(a[0]),
-                    core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize),
-                    core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize),
-                    core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize),
-                );
+                let out = ee_units_uu_compute_sound(f[0], *at::<[f32; 3]>(a[0]));
+                *core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize) = out[0];
+                *core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize) = out[1];
+                *core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize) = out[2];
                 0
             }
         }

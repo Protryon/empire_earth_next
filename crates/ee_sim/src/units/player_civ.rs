@@ -7,63 +7,40 @@
 
 use crate::units::player_objects::UWideStringHandle;
 
-/// A civilization's upgrade list: its elements (a Rust `Vec<u32>`'s buffer address: 0 when it never had one), count and
-/// capacity.
-#[repr(C)]
+/// A civilization's upgrade list: its elements and count.
 #[allow(non_snake_case)]
 #[derive(Debug, Default)]
 pub struct EeCivUpgradeList {
-    pub mItems: usize,
+    items: Vec<u32>,
     pub mCount: usize,
-    pub mCapacity: usize,
 }
 
 impl EeCivUpgradeList {
     /// The upgrades in order.
     pub fn as_slice(&self) -> &[u32] {
-        if self.mItems == 0 {
-            &[]
-        } else {
-            // SAFETY: the buffer holds mCount initialised elements (the Vec's)
-            unsafe { std::slice::from_raw_parts(std::ptr::with_exposed_provenance(self.mItems), self.mCount) }
-        }
-    }
-
-    /// The list changed as a `Vec` (its buffer kept by the record afterwards).
-    fn with<R>(&mut self, f: impl FnOnce(&mut Vec<u32>) -> R) -> R {
-        let mut v = if self.mItems == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: the parts of a Vec<u32> this record took over (below)
-            unsafe {
-                Vec::from_raw_parts(std::ptr::with_exposed_provenance_mut(self.mItems), self.mCount, self.mCapacity)
-            }
-        };
-        let r = f(&mut v);
-        let mut v = std::mem::ManuallyDrop::new(v);
-        (self.mItems, self.mCount, self.mCapacity) =
-            if v.capacity() == 0 { (0, 0, 0) } else { (v.as_mut_ptr() as usize, v.len(), v.capacity()) };
-        r
+        &self.items
     }
 
     /// `push_back`.
     pub fn push(&mut self, upgrade: u32) {
-        self.with(|v| v.push(upgrade));
+        self.items.push(upgrade);
+        self.mCount = self.items.len();
     }
 
     /// `clear()` (the buffer kept, as the vector's).
     pub fn clear(&mut self) {
-        self.with(|v| v.clear());
+        self.items.clear();
+        self.mCount = 0;
     }
 
     /// The buffer freed (the destructor's).
     pub fn free(&mut self) {
-        self.with(|v| *v = Vec::new());
+        self.items = Vec::new();
+        self.mCount = 0;
     }
 }
 
-/// `EECivilization`'s members (their C++ names; the class's only base, so a civilization's address is its record's).
-#[repr(C)]
+/// `EECivilization`'s members (their C++ names).
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeGameCivFields {
@@ -96,24 +73,14 @@ impl Default for EeGameCivFields {
 }
 
 /// `mList.clear()` (the C++'s clears: the builder's, the editor's).
-///
-/// # Safety
-/// `list` is a live civilization's list.
-pub unsafe fn ee_civ_upgrades_clear(list: *mut EeCivUpgradeList) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).clear() };
+pub fn ee_civ_upgrades_clear(list: &mut EeCivUpgradeList) {
+    list.clear();
 }
 
 /// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
-///
-/// # Safety
-/// `civilization` is a civilization being destroyed.
-pub unsafe fn ee_civ_free(civilization: *mut EeGameCivFields) {
-    // SAFETY: the caller's contract
-    unsafe {
-        (*civilization).mPurchasedUpgrades.free();
-        (*civilization).mDeferredUpgrades.free();
-    }
+pub fn ee_civ_free(civilization: &mut EeGameCivFields) {
+    civilization.mPurchasedUpgrades.free();
+    civilization.mDeferredUpgrades.free();
 }
 
 #[cfg(test)]
@@ -127,11 +94,12 @@ mod tests {
         l.push(7);
         l.push(0x30001);
         assert_eq!(l.as_slice(), &[7, 0x30001]);
+        assert_eq!(l.mCount, 2);
         l.clear();
-        assert!(l.as_slice().is_empty() && l.mItems != 0);
+        assert!(l.as_slice().is_empty() && l.mCount == 0);
         l.push(3);
         assert_eq!(l.as_slice(), &[3]);
         l.free();
-        assert!(l.mItems == 0 && l.mCount == 0 && l.mCapacity == 0);
+        assert!(l.as_slice().is_empty() && l.mCount == 0);
     }
 }

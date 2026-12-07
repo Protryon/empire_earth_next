@@ -125,9 +125,7 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
                 0
             }
             EE_UNITS_CLS_LV_SET_TILE_HEIGHT => {
-                // SAFETY: the map tile `a` is a live `Tile`
-                let tile = unsafe { crate::world::map::tile_mut(a) }?;
-                tile.set_height(io.f);
+                crate::units::rec::with_tile_mut(a, |tile| tile.set_height(io.f))?;
                 0
             }
             _ => return None,
@@ -167,7 +165,11 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
                 // SAFETY: the live unit (its two records, as the member passed them)
                 let t = WorldRead::begin();
                 let v = crate::units::rec::unit_view(&t, a)?;
-                crate::units::cu_inline::ee_units_cu_set_velocity(v.fields().ptr(), v.complex().ptr() as *mut _, io.f);
+                crate::units::cu_inline::ee_units_cu_set_velocity(
+                    &*v.fields().ptr(),
+                    &mut *v.complex().ptr().cast_mut(),
+                    io.f,
+                );
             }
             EE_UNITS_CLS_MV_START_ACTION => {
                 ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, c as i32 as i64, 0, 0);

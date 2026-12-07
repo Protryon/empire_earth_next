@@ -452,20 +452,21 @@ pub mod game {
         dispatch(&mut GameD, row, class as usize as u64, unit as usize as u64, a, b, c, f)
     }
 
+    /// Safe internal dispatch for unit-class body `row`.
+    pub(crate) fn run_dispatch(row: usize, objs: (u64, u64), args: (u64, i64, i64), f: Option<&mut [f32; 3]>) -> i64 {
+        dispatch(&mut GameD, row, objs.0, objs.1, args.0, args.1, args.2, f)
+    }
+
     /// `GetSoundParameters(unit, sound, outs)` of `class`.
-    ///
-    /// # Safety
-    /// `class`, `unit` live; `sound` a live `EESoundObject` or NULL; the outs live floats.
-    pub unsafe fn ee_units_uck_sound(
+    pub fn ee_units_uck_sound(
         class: *mut c_void,
         unit: *mut c_void,
         sound: *mut c_void,
-        volume: *mut f32,
-        pan: *mut f32,
-        pitch: *mut f32,
+        volume: &mut f32,
+        pan: &mut f32,
+        pitch: &mut f32,
     ) {
-        // SAFETY: the caller's contract
-        let mut outs = unsafe { SoundOuts { volume: &mut *volume, pan: &mut *pan, pitch: &mut *pitch } };
+        let mut outs = SoundOuts { volume, pan, pitch };
         super::sound(&mut GameD, class as usize as u64, unit as usize as u64, sound as usize as u64, &mut outs);
     }
 }

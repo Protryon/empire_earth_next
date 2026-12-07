@@ -281,8 +281,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_COMPLEX_ROOM_FOR => (cx(p).mCargoRoom >= uc(q).mWeight) as isize,
             EE_SCREENS_SEAX_CLASS_CAN_ENTER => {
-                let other = uc_fields(crate::gamecpp::records::unit_class(q));
-                (ee_sim::units::cls_answers::ee_units_cls_can_enter(uc_fields(p), other) != 0) as isize
+                let other = &*uc_fields(crate::gamecpp::records::unit_class(q));
+                (ee_sim::units::cls_answers::ee_units_cls_can_enter(&*uc_fields(p), other) != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT_WORLD => {
                 let at = core::ptr::addr_of_mut!(g_rts().mTransformation) as i64;
@@ -333,7 +333,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_LEVEL_GROUND => {
                 let mesh = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-                sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, f);
+                sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, &mut *f);
                 0
             }
             EE_SCREENS_SEAX_ATC_REMOVE => {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
                 let cls = crate::gamecpp::records::unit_class(crate::gamecpp::records::complex_of(u)) as u64;
                 let m = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
-                sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, f);
+                sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, &mut *f);
                 0
             }
             EE_SCREENS_SEAX_SLEEP => {

@@ -113,19 +113,13 @@ impl GameGroups {
         }
         if op == EE_UNITS_GROUP_OP_SELECTABLE {
             // the class's selectable body (units round 15, fork D; b the unit)
-            // SAFETY: the selection's live unit
             return i64::from(
-                unsafe {
-                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
-                        std::ptr::with_exposed_provenance_mut(crate::units::rec::unit_class_handle(b) as usize),
-                        std::ptr::null_mut(),
-                        b,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
-                    )
-                } != 0,
+                crate::units::uck_dispatch::game::run_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
+                    (crate::units::rec::unit_class_handle(b), 0),
+                    (b, 0, 0),
+                    None,
+                ) != 0,
             );
         }
         if let Some(v) = crate::units::grp_fwd_view::group_fwd(op, a) {
@@ -561,7 +555,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
     }
     fn upgrade_values(&mut self, upgrade: u64) -> (i32, i32, i32, i64) {
         // SAFETY: a live upgrade
-        read(|t| match unsafe { crate::world::StatsView::of(t, upgrade) } {
+        read(|t| match crate::units::rec::stats_view(t, upgrade) {
             Some(s) => {
                 let f = &s.upgrade().fields;
                 let unit_type = s.class().map_or(0, |c| c.unit_type() as u32 as i32 as i64);
@@ -619,22 +613,16 @@ pub(crate) fn selection_call(player: u64, what: i32, target: (u64, i64), list: &
 /// `AddUnitsToSelectedGroup(ids)`, 5 `AddAndRemoveUnitsFromSelectedGroup(ids)`, 6 `SelectUnits(ids)`, 7
 /// `DeselectUnit(unit)`, 8 `RemoveUnitFromSelectedGroup(id)`, 9 `PlayAcknowledgement(unit)`, 10 `RefreshUpgrades()`;
 /// TrySelectUnit's answer.
-///
-/// # Safety
-/// `player` a live player; `unit` 0 or a live unit; `ids` `n` ids.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_selection(
+pub fn ee_units_selection(
     player: *mut c_void,
     op: i32,
     unit: *mut c_void,
     id: i64,
-    ids: *const i32,
-    n: usize,
+    list: &[i32],
     flag: bool,
     flag2: bool,
 ) -> bool {
-    // SAFETY: the caller's contract
-    let list: &[i32] = if n == 0 || ids.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(ids, n) } };
     selection_call(player as u64, op, (unit as u64, id), list, (flag, flag2))
 }
 
@@ -855,21 +843,13 @@ pub fn ee_units_group_set_formation(g: *mut EeUnitsGroup, formation: *mut c_void
 }
 
 /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `out` four floats.
-pub unsafe fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: *mut [f32; 4]) {
-    // SAFETY: the caller's contract
-    unsafe { go::bounds(&mut GameGroups, g, &mut *out) }
+pub fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: &mut [f32; 4]) {
+    go::bounds(&mut GameGroups, g, out)
 }
 
-/// `GetFlags()`'s 17 flags into `out`.
-///
-/// # Safety
-/// As [`ee_units_group_reference`]; `out` 17 bytes.
-pub unsafe fn ee_units_group_flags(g: *mut EeUnitsGroup, out: *mut [u8; 17]) {
-    // SAFETY: the caller's contract
-    unsafe { *out = go::flags(&mut GameGroups, g) }
+/// `GetFlags()`'s 17 flags.
+pub fn ee_units_group_flags(g: *mut EeUnitsGroup) -> [u8; 17] {
+    go::flags(&mut GameGroups, g)
 }
 
 /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) over the player save's file primitive `f`.
@@ -888,12 +868,8 @@ pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: 
 }
 
 /// `TellGroup(unit, location)`.
-///
-/// # Safety
-/// `g` a live active group; `location` three floats.
-pub unsafe fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: *const [f32; 3]) {
-    // SAFETY: the caller's contract
-    unsafe { go::tell_group(&mut GameGroups, g, unit as u64, *location) }
+pub fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: [f32; 3]) {
+    go::tell_group(&mut GameGroups, g, unit as u64, location)
 }
 
 /// The player's groups (`op`): 0 the running groups emptied, released and cleared (`~EEPlayer`, `Reset`, `Clear`), 1

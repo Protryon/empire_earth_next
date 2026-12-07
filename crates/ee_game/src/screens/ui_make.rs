@@ -1406,7 +1406,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
             }
             EeUiFormKind::ScenarioEditor => {
                 let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
-                ee_sim::units::player_civ::ee_civ_free(addr_of_mut!(boxed.civ));
+                ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
                 boxed.civ.mName.as_obj().free();
                 boxed.civ.mName = ee_sim::units::player_objects::UWideStringHandle::NONE;
             }
@@ -1499,9 +1499,10 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
 pub(crate) fn um_new_editor(manager: usize) {
-    // SAFETY: zeroed civ fields are initialized by `ee_gamecpp_civ_init`
-    let form = Box::into_raw(Box::new(unsafe {
-        RustScenarioEditorForm { rust: None, civ: core::mem::zeroed(), se_rust: ptr::null_mut() }
+    let form = Box::into_raw(Box::new(RustScenarioEditorForm {
+        rust: None,
+        civ: ee_sim::units::player_civ::EeGameCivFields::default(),
+        se_rust: ptr::null_mut(),
     }));
     // SAFETY: `form` and `manager` are live
     unsafe {

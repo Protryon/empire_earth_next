@@ -140,7 +140,7 @@ fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> 
             }
             EE_UNITS_DOPS_GOAL_QUEUE_SAVE => {
                 let q = crate::units::goals::unit_queues(unit)[index as usize];
-                crate::units::goals::ee_units_gq_save_file(q, file, ctx.major, ctx.minor)
+                crate::units::goals::ee_units_gq_save_file(&*q, file, ctx.major, ctx.minor)
             }
             EE_UNITS_DOPS_PATH_GOAL => {
                 let goal = match crate::astar::pm::call(crate::astar::pm::PathCall::PathGoal { unit }) {

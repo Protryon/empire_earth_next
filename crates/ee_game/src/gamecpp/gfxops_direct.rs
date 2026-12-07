@@ -1345,13 +1345,11 @@ mod imp {
                 }
                 // the sounds
                 O::FxComputeSound => {
-                    ee_sim::units::uu_ffi::ee_units_uu_compute_sound(
-                        f[0],
-                        a[0] as usize as *const [f32; 3],
-                        core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize),
-                        core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize),
-                        core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize),
-                    );
+                    let out =
+                        ee_sim::units::uu_ffi::ee_units_uu_compute_sound(f[0], *(a[0] as usize as *const [f32; 3]));
+                    *core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize) = out[0];
+                    *core::ptr::with_exposed_provenance_mut::<f32>(a[2] as usize) = out[1];
+                    *core::ptr::with_exposed_provenance_mut::<f32>(a[3] as usize) = out[2];
                     0
                 }
                 O::FxPlayAnimationSound => super::super::utilities::ee_gamecpp_play_animation_sound(

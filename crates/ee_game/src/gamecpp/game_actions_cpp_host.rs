@@ -310,10 +310,21 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_P_EVENT => {
             #[cfg(not(test))]
             {
-                let ev_list = *((cur_pl() + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events))
-                    as *const *mut c_void);
+                let ev_list = &mut *(*((cur_pl() + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, events))
+                    as *const *mut ee_sim::units::player_events::EeUnitsPlayerEvents));
                 let xy = i.add(1) as *mut i32;
-                i64::from(sys::ee_units_events_next(ev_list.cast(), xy, xy.add(1)))
+                match sys::ee_units_events_next(ev_list) {
+                    Some((x, y)) => {
+                        *xy = x;
+                        *xy.add(1) = y;
+                        1
+                    }
+                    None => {
+                        *xy = 0;
+                        *xy.add(1) = 0;
+                        0
+                    }
+                }
             }
             #[cfg(test)]
             0

@@ -788,7 +788,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             }
             EE_SCENARIO_READ_STATISTIC => {
                 let pl = player_or_null(a);
-                let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
+                let stats = &*(*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
                 ee_sim::units::player_stats::ee_units_stats_value(stats, b as u32, 1) as i64
             }
             EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
@@ -801,7 +801,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
                 let pl = g_player(a as usize);
                 let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                 let area = ee_sim::units::player_lists::ee_units_lists_at(
-                    lists,
+                    &*lists,
                     ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
                     b as u32 as usize,
                 ) as usize;
@@ -1309,7 +1309,7 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
                         let mut herds = h.borrow_mut();
                         for i in (0..n).rev() {
                             let herd = ee_sim::units::player_lists::ee_units_lists_at(
-                                lists,
+                                &*lists,
                                 ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
                                 i,
                             ) as usize;
@@ -1517,8 +1517,8 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
                 a[0] as u64,
                 a[1] as i32,
                 a[2] as i32,
-                core::ptr::with_exposed_provenance_mut::<i32>(a[3] as usize),
-                core::ptr::with_exposed_provenance_mut::<i32>(a[4] as usize),
+                &mut *core::ptr::with_exposed_provenance_mut::<i32>(a[3] as usize),
+                &mut *core::ptr::with_exposed_provenance_mut::<i32>(a[4] as usize),
             );
             ee_scenario_f32_bits(d)
         }
@@ -1617,7 +1617,7 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
             let pl = g_player(a[0] as usize);
             let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
             let town = ee_sim::units::player_lists::ee_units_lists_at(
-                lists,
+                &*lists,
                 ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
                 a[1] as u32 as usize,
             ) as *const ee_sim::astar::area::EeAStarAreaRecord;
@@ -1642,7 +1642,7 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
                 let pl = g_player(a[0] as usize);
                 let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                 let town = ee_sim::units::player_lists::ee_units_lists_at(
-                    lists,
+                    &*lists,
                     ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
                     a[1] as u32 as usize,
                 ) as *const ee_sim::astar::area::EeAStarAreaRecord;

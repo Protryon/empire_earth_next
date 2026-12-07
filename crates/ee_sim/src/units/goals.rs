@@ -523,17 +523,7 @@ pub unsafe fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
 }
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
-///
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_gq_save_file(
-    q: *const EeUnitsGoalQueue,
-    file: *mut std::ffi::c_void,
-    major: u32,
-    minor: u32,
-) -> i32 {
-    // SAFETY: live queue and file
-    let q = unsafe { &*q };
+pub fn ee_units_gq_save_file(q: &EeUnitsGoalQueue, file: *mut std::ffi::c_void, major: u32, minor: u32) -> i32 {
     save(q, &mut file_host(file, major, minor, q.unit)) as i32
 }
 
@@ -809,11 +799,14 @@ pub(crate) mod tests {
         q.insert_owned(1, 9, &mut w);
         q.insert_owned(10, 8, &mut w);
         assert_eq!(q.goals, [1, 9, 2, 8]);
-        unsafe { EeUnitsGoalQueue::pop_delete(&mut q, true, &mut w) };
-        unsafe { EeUnitsGoalQueue::pop_delete(&mut q, false, &mut w) };
-        assert_eq!(q.goals, [9, 2]);
-        assert_eq!(w.log, ["owner 9 4", "owner 8 4", "delete 1", "delete 8"]);
-        unsafe { EeUnitsGoalQueue::clear(&mut q, &mut w) };
+        // SAFETY: local queue `q`
+        unsafe {
+            EeUnitsGoalQueue::pop_delete(&mut q, true, &mut w);
+            EeUnitsGoalQueue::pop_delete(&mut q, false, &mut w);
+            assert_eq!(q.goals, [9, 2]);
+            assert_eq!(w.log, ["owner 9 4", "owner 8 4", "delete 1", "delete 8"]);
+            EeUnitsGoalQueue::clear(&mut q, &mut w);
+        }
         assert!(q.goals.is_empty() && !q.timer.started);
     }
 

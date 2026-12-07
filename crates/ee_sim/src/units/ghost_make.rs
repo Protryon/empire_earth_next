@@ -224,19 +224,14 @@ pub mod game {
     }
 
     /// `EEBuildWallGhosts` over its arguments.
-    ///
-    /// # Safety
-    /// The arguments' vectors and player are live, on the thread that owns the ghosts.
-    pub unsafe fn ee_units_ghost_build_walls(args: *const EeUnitsGhostWalls) {
-        // SAFETY: the caller's arguments
-        let a = unsafe { *args };
+    pub fn ee_units_ghost_build_walls(args: &EeUnitsGhostWalls) {
         build_wall_ghosts(
             &mut Game,
-            a.tiles as usize as u64,
-            a.corners as usize as u64,
-            a.technology,
-            a.player as usize as u64,
-            a.rotation,
+            args.tiles as usize as u64,
+            args.corners as usize as u64,
+            args.technology,
+            args.player as usize as u64,
+            args.rotation,
         );
     }
 }

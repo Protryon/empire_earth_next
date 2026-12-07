@@ -20,9 +20,6 @@ pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
 pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
     std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, saved)))
 }
-pub fn fields_of(p: u64) -> *mut EeUnitsPlayerFields {
-    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, fields)))
-}
 pub use crate::units::player_objects::{objects_of, EePlayerHead};
 
 /// `EEPlayer::IsAlliedWith`: players `p` and `q` are the same, or neither is at war with the other.

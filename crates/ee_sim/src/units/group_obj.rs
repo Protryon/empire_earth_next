@@ -2075,12 +2075,8 @@ pub unsafe fn ee_units_player_groups_len(p: *const EeUnitsPlayerGroups, list: u3
 }
 
 /// List `list`'s group `i` (null past the end).
-///
-/// # Safety
-/// As [`ee_units_player_groups_len`].
-pub unsafe fn ee_units_player_groups_at(p: *const EeUnitsPlayerGroups, list: u32, i: u32) -> *mut EeUnitsGroup {
-    // SAFETY: the caller's contract
-    unsafe { (*p).get(list).get(i as usize).map_or(std::ptr::null_mut(), |&g| g as usize as *mut EeUnitsGroup) }
+pub fn ee_units_player_groups_at(p: &EeUnitsPlayerGroups, list: u32, i: u32) -> *mut EeUnitsGroup {
+    p.get(list).get(i as usize).map_or(std::ptr::null_mut(), |&g| g as usize as *mut EeUnitsGroup)
 }
 
 /// `push_back(group)` onto list `list`.

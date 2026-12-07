@@ -122,11 +122,9 @@ impl Default for EeUnitsComplexDopFields {
 }
 
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
-#[repr(C)]
 pub struct EeCxxPlayer {
     _opaque: [u8; 0],
 }
-#[repr(C)]
 pub struct EeCxxGraphicObject {
     _opaque: [u8; 0],
 }

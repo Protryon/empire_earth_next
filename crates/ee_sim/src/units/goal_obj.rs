@@ -281,7 +281,7 @@ const ACTION_IDLE: u32 = 5000;
 #[inline]
 pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
     // SAFETY: simulation calls run on the simulation thread while the world is held.
-    let t = unsafe { crate::world::WorldRead::begin() };
+    let t = crate::units::rec::read_token();
     f(&t)
 }
 

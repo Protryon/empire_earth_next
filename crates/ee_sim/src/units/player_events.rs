@@ -513,11 +513,10 @@ impl Default for EeUnitsPlayerEventList {
     }
 }
 
-/// The C++ host: `(list, player, op, event) -> the answer`.
-pub type EeUnitsEventsFn =
-    unsafe extern "C" fn(*mut EeUnitsPlayerEventList, *mut c_void, i32, *const EeUnitsPlayerEvent) -> i32;
+/// The host callback: `(list, player, op, event) -> the answer`.
+pub type EeUnitsEventsFn = fn(&mut EeUnitsPlayerEventList, u64, i32, &EeUnitsPlayerEvent) -> i32;
 
-/// The list's operations on its own members (`None`: the C++ host's).
+/// The list's operations on its own members (`None`: the host's).
 fn list_op(l: &mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> {
     Some(match op {
         EE_UNITS_EVENTS_X_HAS_SOUND => i32::from(!l.mSounds[(e.kind - 1) as usize].is_null()),
@@ -531,14 +530,8 @@ fn list_op(l: &mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> O
     })
 }
 
-/// One operation: the list's own, else the C++ host's.
-fn list_call_inner(
-    list: *mut EeUnitsPlayerEventList,
-    player: *mut c_void,
-    f: EeUnitsEventsFn,
-    op: i32,
-    e: &EeUnitsPlayerEvent,
-) -> Option<i32> {
+/// One operation: the list's own, else the host's.
+fn list_call_inner(player: u64, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> {
     // the player's shared sight at the event's tile (were EEPlayer's AddSharedSightAt, RemoveSharedSightAt)
     #[cfg(not(test))]
     if op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON
@@ -547,7 +540,7 @@ fn list_call_inner(
         use crate::units::tile_sight_host as ts;
         let on = op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON;
         let scope = if on { ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED } else { ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED };
-        ts::player_sight_at(scope, player as u64, e.x as i64, e.y as i64);
+        ts::player_sight_at(scope, player, e.x as i64, e.y as i64);
         return Some(0);
     }
     // whether the list's player is the local one
@@ -556,32 +549,30 @@ fn list_call_inner(
         let local = crate::units::rec::with_read(|t| {
             crate::world::WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |c| c.handle())
         });
-        return Some(i32::from(local == player as u64));
+        return Some(i32::from(local == player));
     }
-    let _ = (list, player, f, op, e);
+    let _ = (player, op, e);
     None
 }
 
-struct FnHost {
-    list: *mut EeUnitsPlayerEventList,
-    player: *mut c_void,
+struct FnHost<'a> {
+    list: &'a mut EeUnitsPlayerEventList,
+    player: u64,
     f: EeUnitsEventsFn,
 }
 
-impl EventHost for FnHost {
+impl EventHost for FnHost<'_> {
     fn has_player(&self) -> bool {
-        !self.player.is_null()
+        self.player != 0
     }
     fn op(&mut self, op: i32, event: &EeUnitsPlayerEvent) -> i32 {
-        let (list, player, f) = (self.list, self.player, self.f);
+        let (list, player, f) = (&mut *self.list, self.player, self.f);
         let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
-            list_call_inner(list, player, f, op, e).unwrap_or_else(|| {
-                // SAFETY: the C++ callback's contract
-                unsafe { list_op(&mut *list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
-            })
+            list_call_inner(player, op, e)
+                .unwrap_or_else(|| list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)))
         };
         // the compound operations as their one-statement ones (player_events_split.rs)
-        let mut shared = || shared_sight(player as u64);
+        let mut shared = || shared_sight(player);
         if let Some(r) = crate::units::player_events_split::split(op, event, &mut call, &mut shared) {
             return r;
         }
@@ -615,44 +606,31 @@ fn shared_sight(player: u64) -> bool {
 
 /// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
 /// loaded.
-///
-/// # Safety
-/// `list` is the list being made and `f` its host.
-pub unsafe fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+pub fn ee_units_events_init(list: &mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     *EVENTS_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
-    // SAFETY: the caller's contract
-    unsafe {
-        list.write(EeUnitsPlayerEventList {
-            mList: PlayerEventsHandle::from_ptr(Box::into_raw(Box::default())),
-            mSound: EventSoundInstHandle::NONE,
-            mPlayed: EventSoundInstHandle::NONE,
-            mSounds: [SoundObjectHandle::NONE; EE_UNITS_EVENTS_SOUNDS as usize],
-        });
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
-            list_call_inner(list, std::ptr::null_mut(), f, op, e)
-                .unwrap_or_else(|| list_op(&mut *list, op, e).unwrap_or_else(|| f(list, std::ptr::null_mut(), op, e)))
-        };
-        crate::units::player_events_split::load_sounds(&mut call);
-    }
+    *list = EeUnitsPlayerEventList {
+        mList: PlayerEventsHandle::from_ptr(Box::into_raw(Box::default())),
+        mSound: EventSoundInstHandle::NONE,
+        mPlayed: EventSoundInstHandle::NONE,
+        mSounds: [SoundObjectHandle::NONE; EE_UNITS_EVENTS_SOUNDS as usize],
+    };
+    let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
+        list_call_inner(0, op, e).unwrap_or_else(|| list_op(list, op, e).unwrap_or_else(|| f(list, 0, op, e)))
+    };
+    crate::units::player_events_split::load_sounds(&mut call);
 }
 
 /// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
-///
-/// # Safety
-/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
-pub unsafe fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let events = std::mem::replace(&mut (*list).mList, PlayerEventsHandle::NONE);
-        if !events.is_null() {
-            drop(Box::from_raw(events.as_ptr()));
-        }
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
-            list_call_inner(list, std::ptr::null_mut(), f, op, e)
-                .unwrap_or_else(|| list_op(&mut *list, op, e).unwrap_or_else(|| f(list, std::ptr::null_mut(), op, e)))
-        };
-        crate::units::player_events_split::unload_sounds(&mut call);
+pub fn ee_units_events_destroy(list: &mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+    let events = std::mem::replace(&mut list.mList, PlayerEventsHandle::NONE);
+    if !events.is_null() {
+        // SAFETY: `mList` was created by `Box::into_raw` in `ee_units_events_init` and replaced with NONE above.
+        unsafe { drop(Box::from_raw(events.as_ptr())) };
     }
+    let mut call = |op: i32, e: &EeUnitsPlayerEvent| {
+        list_call_inner(0, op, e).unwrap_or_else(|| list_op(list, op, e).unwrap_or_else(|| f(list, 0, op, e)))
+    };
+    crate::units::player_events_split::unload_sounds(&mut call);
 }
 
 /// The calls on a list: `what` 0 `Clear`, 1 `ShowEvents`, 2 `HideEvents`, 3 `RepairEvents`, 4 `TickEvents(elapsed)`.
@@ -662,14 +640,11 @@ pub const EE_UNITS_EVENTS_HIDE_ALL: u32 = 2;
 pub const EE_UNITS_EVENTS_REPAIR: u32 = 3;
 pub const EE_UNITS_EVENTS_TICK: u32 = 4;
 
-/// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
-///
-/// # Safety
-/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
+/// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the host on `list` and `player`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_events_add(
-    list: *mut EeUnitsPlayerEventList,
-    player: *mut c_void,
+pub fn ee_units_events_add(
+    list: &mut EeUnitsPlayerEventList,
+    player: u64,
     f: EeUnitsEventsFn,
     tile_x: i32,
     tile_y: i32,
@@ -679,20 +654,16 @@ pub unsafe fn ee_units_events_add(
     text: i32,
     force: bool,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        (*(*list).mList.as_ptr()).add(
-            &mut FnHost { list, player, f },
-            (tile_x, tile_y),
-            (from_x, from_y),
-            kind,
-            text,
-            force,
-        )
-    };
+    let events_ptr = list.mList.as_ptr();
+    if events_ptr.is_null() {
+        return;
+    }
+    // SAFETY: `mList` is a separate heap allocation owned by `list` (never aliased by `FnHost`).
+    let events = unsafe { &mut *events_ptr };
+    events.add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force);
 }
 
-/// The lists' C++ host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
+/// The lists' host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
 /// its list ([`player_call`]) need no C++ statement (player/tech round 10).
 static EVENTS_HOST: std::sync::Mutex<Option<EeUnitsEventsFn>> = std::sync::Mutex::new(None);
 
@@ -704,78 +675,62 @@ fn events_host() -> Option<EeUnitsEventsFn> {
 /// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
 pub fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
     let f = events_host()?;
-    let (list, events_ptr) = crate::units::player::with_player_mut(p, |pl| {
-        (&mut pl.events as *mut EeUnitsPlayerEventList, pl.events.mList.as_ptr())
-    })?;
-    let mut h = FnHost { list, player: player as usize as *mut c_void, f };
-    // SAFETY: the live player's event list
-    let events = unsafe { &mut *events_ptr };
-    match what {
-        EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
-        EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
-        EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
-        EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
-        _ => events.tick(&mut h, elapsed),
-    }
-    Some(())
+    crate::units::player::with_player_mut(p, |pl| {
+        let events_ptr = pl.events.mList.as_ptr();
+        if events_ptr.is_null() {
+            return;
+        }
+        let mut h = FnHost { list: &mut pl.events, player, f };
+        // SAFETY: `mList` is a separate heap allocation owned by `pl.events`.
+        let events = unsafe { &mut *events_ptr };
+        match what {
+            EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
+            EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
+            EE_UNITS_EVENTS_HIDE_ALL => events.show(&mut h, false),
+            EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
+            _ => events.tick(&mut h, elapsed),
+        }
+    })
 }
 
 /// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;
 /// None before a list was made (game core round 26: was Empire Earth.cpp's PlAddEvent).
-///
-/// # Safety
-/// `p` is a live `EEPlayer`; `player` 0 or a live player.
 pub fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
     let f = events_host()?;
-    let list = crate::units::player::with_player_mut(p, |pl| &mut pl.events as *mut EeUnitsPlayerEventList)?;
-    let player = player as usize as *mut c_void;
-    // SAFETY: the live player's list
-    unsafe { ee_units_events_add(list, player, f, tile.0, tile.1, -10000, -10000, kind, text, force) };
-    Some(())
+    crate::units::player::with_player_mut(p, |pl| {
+        ee_units_events_add(&mut pl.events, player, f, tile.0, tile.1, -10000, -10000, kind, text, force);
+    })
 }
 
 /// `ee_gamecpp_player_add_event(&p->mEvents, p, tile, from, kind, text, false)` on player `p`'s own list (the unit
 /// hosts' events: sim round 1); None before a list was made.
 pub fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
     let f = events_host()?;
-    let list = crate::units::player::with_player_mut(p, |pl| &mut pl.events as *mut EeUnitsPlayerEventList)?;
-    // SAFETY: the live player's list
-    unsafe {
-        ee_units_events_add(list, p as usize as *mut c_void, f, tile.0, tile.1, from.0, from.1, kind, text, false)
-    };
-    Some(())
+    crate::units::player::with_player_mut(p, |pl| {
+        ee_units_events_add(&mut pl.events, p, f, tile.0, tile.1, from.0, from.1, kind, text, false);
+    })
 }
 
-/// `GetNextEvent`'s source into `out_x`/`out_y` (0, 0 without one, as the C++ caller's start values were); false
-/// without an event.
-///
-/// # Safety
-/// `events`, `out_x` and `out_y` are live.
-pub unsafe fn ee_units_events_next(events: *mut EeUnitsPlayerEvents, out_x: *mut i32, out_y: *mut i32) -> bool {
-    // SAFETY: the caller's contract
-    unsafe {
-        let next = (*events).next_event();
-        let (x, y) = next.as_ref().map_or((0, 0), |e| (e.source_x, e.source_y));
-        (*out_x, *out_y) = (x, y);
-        next.is_some()
-    }
+/// `GetNextEvent`'s source tile, or `None` without an event.
+pub fn ee_units_events_next(events: &mut EeUnitsPlayerEvents) -> Option<(i32, i32)> {
+    events.next_event().map(|e| (e.source_x, e.source_y))
 }
 
 /// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
 ///
 /// # Safety
-/// `list` is live; `f` handles the primitives with `ctx`.
+/// `f` handles the primitives with `ctx`.
 pub unsafe fn ee_units_events_file(
-    list: *const EeUnitsPlayerEventList,
+    list: &EeUnitsPlayerEventList,
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     save_it: bool,
 ) -> i32 {
-    // SAFETY: the C++ callback's contract
+    // SAFETY: the callback's contract
     let prim = move |op, io: &mut EeUnitsPlayerSaveIo| unsafe { f(ctx, op, 0, io) };
-    // SAFETY: the caller's contract
+    // SAFETY: `mList` is a live heap allocation owned by `list`.
     unsafe {
-        let events = (*list).mList.as_ptr();
+        let events = list.mList.as_ptr();
         if save_it {
             save(&*events, prim)
         } else {

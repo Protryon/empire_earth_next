@@ -155,11 +155,8 @@ thread_local! {
     static COND_SUNK_TOP_Z: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
-/// The answer of the trigger host's statement `op` when its member's body is Rust (None: the C++ host's).
-///
-/// # Safety
-/// As the host's: `a` the live complex unit, `b` a goal or object, `io` null or the operation's values.
-pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> Option<i64> {
+/// The answer of the trigger host's statement `op` when its member's body is Rust (None: the host's).
+pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&mut EeUnitsCondIo>) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
@@ -382,7 +379,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 0
             }
             crate::units::cls_condition::EE_UNITS_COND_SUNK_TOP_Z => {
-                (*io).f = COND_SUNK_TOP_Z.with(|cell| cell.get());
+                io?.f = COND_SUNK_TOP_Z.with(|cell| cell.get());
                 0
             }
             _ => return None,
@@ -655,9 +652,9 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                     p(class),
                     p(unit),
                     p(a as u64),
-                    f,
-                    f.add(1),
-                    f.add(2),
+                    &mut *f,
+                    &mut *f.add(1),
+                    &mut *f.add(2),
                 );
                 0
             }

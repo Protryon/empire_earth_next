@@ -421,24 +421,7 @@ impl UuHost for Game {
         read(|t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
-        let mut io = [x, y];
-        // SAFETY: a live complex unit; two floats (AddCenterOffset: cu_more.rs)
-        unsafe {
-            let p = io.as_mut_ptr();
-            crate::units::cu_more::game::ee_units_cu_more(
-                crate::units::cu_more::EE_UNITS_CUM_DO_CENTER_OFFSET,
-                ptr_mut(complex),
-                0,
-                0,
-                0,
-                io[0],
-                io[1],
-                0.0,
-                p,
-                p.add(1),
-            );
-        }
-        (io[0], io[1])
+        crate::units::cu_more::game::center_offset(complex, x, y)
     }
     fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
         (crate::host::game().ee_units_map_mesh_q)(0, fwd_q(which), x, y) != 0
@@ -801,30 +784,8 @@ pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
 
 /// Reads a `std::vector<EEUnit*>`'s handles by vector handle.
 pub(crate) fn units_of_handle(h: u64) -> Vec<u64> {
-    // SAFETY: live unit vector handle
-    unsafe { units_of(ptr_mut(h)) }
-}
-
-/// Replaces a `std::vector<EEUnit*>`'s handles by vector handle.
-pub(crate) fn set_units_handle(h: u64, units: &[u64]) {
-    // SAFETY: live unit vector handle
-    unsafe { set_units(ptr_mut(h), units) }
-}
-
-/// Reads a `std::vector<EEUnit*>` by handle, runs `f`, and writes the updated handles back.
-pub(crate) fn with_cpp_units<R>(h: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    let mut units = units_of_handle(h);
-    let r = f(&mut units);
-    set_units_handle(h, &units);
-    r
-}
-
-/// A `std::vector<EEUnit*>`'s units.
-///
-/// # Safety
-/// `v` points to a live vector of units.
-pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
-    // SAFETY: the caller's contract; the buffer holds the vector's length
+    let v = ptr_mut::<c_void>(h);
+    // SAFETY: live unit vector handle; the buffer holds the vector's length
     unsafe {
         let n = (crate::host::game().ee_units_uu_host_units_len)(v) as usize;
         let mut out = vec![0; n];
@@ -833,6 +794,20 @@ pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
         }
         out
     }
+}
+
+/// Replaces a `std::vector<EEUnit*>`'s handles by vector handle.
+pub(crate) fn set_units_handle(h: u64, units: &[u64]) {
+    // SAFETY: live unit vector handle
+    unsafe { (crate::host::game().ee_units_uu_host_units_set)(ptr_mut(h), units) }
+}
+
+/// Reads a `std::vector<EEUnit*>` by handle, runs `f`, and writes the updated handles back.
+pub(crate) fn with_cpp_units<R>(h: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+    let mut units = units_of_handle(h);
+    let r = f(&mut units);
+    set_units_handle(h, &units);
+    r
 }
 
 /// A fresh, empty `std::vector<EEUnit*>` (its owner deletes it: [`units_vector_delete`]).
@@ -853,13 +828,4 @@ pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
     let r = f(v);
     units_vector_delete(v);
     r
-}
-
-/// Replaces a `std::vector<EEUnit*>`'s units.
-///
-/// # Safety
-/// `v` points to a live vector of units.
-pub unsafe fn set_units(v: *mut c_void, units: &[u64]) {
-    // SAFETY: the caller's contract
-    unsafe { (crate::host::game().ee_units_uu_host_units_set)(v, units) }
 }

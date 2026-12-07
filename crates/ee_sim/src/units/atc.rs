@@ -1035,18 +1035,9 @@ pub fn ee_units_atc_dump(p: *mut EeUnitsAtc, file: *mut c_void) {
     h.ctx = file;
     dump(AtcRef(p), &mut h);
 }
-/// `ReplaceUnits`: `count` (old, new) pairs at `swaps` (the physics' `EEPUnitSwap`s: two unit pointers each)
-///
-/// # Safety
-/// `p` is a live state; `swaps` holds `2 * count` units (null with `count` 0).
-pub unsafe fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: *const Unit, count: usize) {
-    let swaps: Vec<(Unit, Unit)> = if count == 0 || swaps.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: the contract
-        unsafe { (0..count).map(|i| (*swaps.add(2 * i), *swaps.add(2 * i + 1))).collect() }
-    };
-    replace_units(AtcRef(p), &mut host(), &swaps);
+/// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
+pub fn ee_units_atc_replace(p: *mut EeUnitsAtc, swaps: &[(Unit, Unit)]) {
+    replace_units(AtcRef(p), &mut host(), swaps);
 }
 
 /// The units' tiles in place (`mTileX`, `mTileY`: the `RTSUnit` record), for [`tile_distance_squared`] alone.

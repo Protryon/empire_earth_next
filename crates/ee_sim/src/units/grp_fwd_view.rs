@@ -43,10 +43,12 @@ pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
         }
         // `ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, a, 0, 0, NULL)` (units round 21)
         EE_UNITS_GROUP_OP_UPGRADE_INIT => {
-            let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT;
-            let n = null_mut();
-            // SAFETY: the player's live upgrades (the C++ case's call)
-            unsafe { crate::units::uc_rest::game::ee_units_uc_rest(w, n, n, a, 0, 0, null_mut()) };
+            crate::units::uc_rest::game::run_rest(
+                crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
+                (0, 0),
+                (a, 0, 0),
+                &mut [0.0; 4],
+            );
             0
         }
         _ => return None,
@@ -295,9 +297,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             }
             // units round 21 (fork E): the wall pieces' and farm drop sites' list (a fresh `std::vector<EEUnit*>`)
             EE_UNITS_UH_NEW_PIECES => crate::units::uu_host::units_vector_new() as i64,
-            EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of(p(b)).len() as i64,
+            EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of_handle(b).len() as i64,
             EE_UNITS_UH_PIECE_ID => {
-                let unit = crate::units::uu_host::units_of(p(b))[c as usize];
+                let unit = crate::units::uu_host::units_of_handle(b)[c as usize];
                 (*crate::units::rec::rts(unit)).mUnitID as u32 as i64
             }
             EE_UNITS_UH_DELETE_PIECES => {

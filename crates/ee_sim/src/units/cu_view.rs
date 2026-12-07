@@ -1245,7 +1245,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_STOP => {
-                crate::units::cu_inline::ee_units_cu_set_velocity(u.uf(), u.cx(), 0.0);
+                crate::units::cu_inline::ee_units_cu_set_velocity(&*u.uf(), &mut *u.cx(), 0.0);
                 0
             }
             EE_UNITS_CU_SET_PRODUCTION_TIME_FIELD => {
@@ -2391,52 +2391,45 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
 /// `kUnitCategoryBomb`
 const CU_VIEW_CATEGORY_BOMB: u32 = 11;
 
-/// The update context's unit and class (`EEUpdateUnit`, `EEUpdateClass`).
-///
 /// The answer of `EEUpdateRead`'s read `code` (EEUnitUpdate.cpp) when it is a plain record read (None: the game's
 /// host answers it).
-///
-/// # Safety
-/// `ctx` is a sequence's live `EEUpdateContext`, on the simulation thread.
-pub(crate) unsafe fn upd_read_view(ctx: *mut std::ffi::c_void, code: i32) -> Option<i64> {
+pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64> {
     use crate::units::actions::*;
     use crate::units::update::*;
-    // SAFETY: the caller's contract; each read is a member of live objects, as its C++ did
-    unsafe {
-        let ctx = &*ctx.cast::<crate::units::upd_entry::EeUnitsUpdateContext>();
-        let (u, class) = (U(ctx.mUnit as u64), ctx.mClass as u64);
-        let links = &(*at::<crate::world::UnitClass>(class, 0)).links;
-        Some(match code {
-            EE_UNITS_UPD_R_FRAME => ulong(u.frame()),
-            EE_UNITS_UPD_R_PHYSICS_MODEL => i64::from(!links.mPhysicsModel.is_null()),
-            EE_UNITS_UPD_R_MINE => i64::from((*u.cx()).mMine.is_some()),
-            EE_UNITS_UPD_R_MINE_RESOURCE_TYPE => rec::with_units(|units| {
-                units
-                    .get_by_handle(u.0)
-                    .and_then(|u| u.complex.mMine)
-                    .and_then(|id| units.get(id))
-                    .map_or(0, |m| ulong(m.unit.mResourceType))
-            }),
-            EE_UNITS_ACT_R_QUEUED_GOALS => i64::from(goals::queue_len(u.0, 0)? > 1),
-            EE_UNITS_ACT_R_DEATH_EFFECT => i64::from(!links.mDeathEffect.is_null()),
-            EE_UNITS_ACT_R_DEATH_SOUND => i64::from(
-                !(*at::<crate::world::UnitClassUpgrade>(crate::ids::StatsHandle::opt_u64((*u.uf()).mStats), 0))
-                    .links
-                    .mDeathSound
-                    .is_null(),
-            ),
-            EE_UNITS_ACT_R_BLOOD_STAIN => i64::from(!(*u.links()).mBloodStainEffect.is_null()),
-            EE_UNITS_ACT_R_HOME_BASE => i64::from((*u.cx()).mHomeBase.is_some()),
-            EE_UNITS_ACT_R_BOMBER => {
-                let projectile = crate::world::unit_class::class_id_to_handle(links.mProjectileClass);
-                i64::from(
-                    projectile != 0
-                        && (*at::<crate::world::UnitClass>(projectile, 0)).fields.mCategory == CU_VIEW_CATEGORY_BOMB,
-                )
-            }
-            _ => return None,
-        })
-    }
+    let u = U(unit);
+    Some(match code {
+        EE_UNITS_UPD_R_FRAME => ulong(u.frame()),
+        EE_UNITS_UPD_R_PHYSICS_MODEL => {
+            i64::from(rec::with_class(class, |c| !c.links().mPhysicsModel.is_null()).unwrap_or(false))
+        }
+        EE_UNITS_UPD_R_MINE => i64::from(with_unit(unit, |u| u.complex.mMine.is_some()).unwrap_or(false)),
+        EE_UNITS_UPD_R_MINE_RESOURCE_TYPE => rec::with_units(|units| {
+            units
+                .get_by_handle(unit)
+                .and_then(|u| u.complex.mMine)
+                .and_then(|id| units.get(id))
+                .map_or(0, |m| ulong(m.unit.mResourceType))
+        }),
+        EE_UNITS_ACT_R_QUEUED_GOALS => i64::from(goals::queue_len(unit, 0)? > 1),
+        EE_UNITS_ACT_R_DEATH_EFFECT => {
+            i64::from(rec::with_class(class, |c| !c.links().mDeathEffect.is_null()).unwrap_or(false))
+        }
+        EE_UNITS_ACT_R_DEATH_SOUND => i64::from(rec::with_read(|t| {
+            rec::unit_view(t, unit).and_then(|u| u.stats()).is_some_and(|s| !s.links().mDeathSound.is_null())
+        })),
+        EE_UNITS_ACT_R_BLOOD_STAIN => i64::from(rec::with_read(|t| {
+            rec::unit_view(t, unit).and_then(|u| u.class()).is_some_and(|c| !c.links().mBloodStainEffect.is_null())
+        })),
+        EE_UNITS_ACT_R_HOME_BASE => i64::from(with_unit(unit, |u| u.complex.mHomeBase.is_some()).unwrap_or(false)),
+        EE_UNITS_ACT_R_BOMBER => i64::from(
+            crate::world::game_hooks::with_world(|w| {
+                let proj_id = w.unit_classes().by_handle(class)?.links.mProjectileClass?;
+                Some(w.class(proj_id)?.fields.mCategory == CU_VIEW_CATEGORY_BOMB)
+            })
+            .unwrap_or(false),
+        ),
+        _ => return None,
+    })
 }
 
 /// The answer of `EEUpdateAct`'s operation `code` (EEUnitUpdate.cpp) when it is a record read or store or one Rust
