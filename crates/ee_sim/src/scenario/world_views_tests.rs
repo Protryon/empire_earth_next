@@ -123,7 +123,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
     assert_eq!(x(EE_SCENARIO_WX_EFFECT_TASK_AREA, 0), Some(0xffff_fff0));
     assert_eq!(x(EE_SCENARIO_WX_PLAYER_IS_CURRENT, 1), Some(1));
     assert_eq!(x(EE_SCENARIO_WX_PLAYER_IS_CURRENT, 0), Some(0));
-    assert_eq!(x(EE_SCENARIO_WX_CLASS_COUNT, 0), Some(0));
+    assert_eq!(x(EE_SCENARIO_WX_CLASS_COUNT, 0), Some(1));
     // a statement on C++ objects stays the C++ host's
     assert_eq!(x(EE_SCENARIO_WX_DETACH, SOLDIER), None);
 }
@@ -132,9 +132,9 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
 fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let f = fixture();
     let k = |op, a0: usize| ask(&f, 0, op, [a0 as i64, 0, 0, 0, 0, 0]);
-    assert_eq!(k(EE_SCENARIO_WK_PLAYER, 1), Some(addr(&*f.player) as i64));
-    assert_eq!(k(EE_SCENARIO_WK_PLAYER_ID, addr(&*f.player)), Some(1));
-    assert_eq!(k(EE_SCENARIO_WK_FIRST_UNIT, addr(&*f.player)), Some(f.tree_addr as i64));
+    assert_eq!(k(EE_SCENARIO_WK_PLAYER, 1), Some(f.player_addr as i64));
+    assert_eq!(k(EE_SCENARIO_WK_PLAYER_ID, f.player_addr), Some(1));
+    assert_eq!(k(EE_SCENARIO_WK_FIRST_UNIT, f.player_addr), Some(f.tree_addr as i64));
     assert_eq!(k(EE_SCENARIO_WK_NEXT_UNIT, f.tree_addr), Some(f.soldier_addr as i64));
     assert_eq!(k(EE_SCENARIO_WK_UNIT_CLASS, f.soldier_addr), Some(addr(&*f.class) as i64));
     assert_eq!(k(EE_SCENARIO_WK_UNIT_COMPLEX, f.tree_addr), Some(0));
@@ -176,7 +176,7 @@ fn the_camera_statements_of_the_rounds_and_the_effects() {
 #[test]
 fn a_player_s_index_is_the_last_slot_holding_it() {
     let mut f = fixture();
-    let p = addr(&*f.player) as u64;
+    let p = f.player_addr as u64;
     f.world.rts.mPlayers[0] = p as *mut _;
     let _guard = with_test_world_offsets(fake_world_offsets(0));
     // SAFETY: the fixture lives
@@ -191,7 +191,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
 fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let _guard = with_fixture_world(&f);
-    let (player, tree, soldier) = (addr(&*f.player) as i64, f.tree_addr as i64, f.soldier_addr as i64);
+    let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
     let ev = |op, a0, a1| event(op, &[a0, a1, 0, 0]);
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER, 1, 0), Some(player));
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER_ID, player, 0), Some(1));

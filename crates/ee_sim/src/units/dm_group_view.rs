@@ -68,14 +68,12 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             EE_UNITS_DM_DOPPELGANGER_FACING => {
                 crate::units::host_fwd::with_complex_unit(unit(), |c| c.complex.mFacing as i64).unwrap_or(0)
             }
-            EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => {
-                crate::units::rec::with_unit(unit(), |x| match op {
-                    EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
-                    EE_UNITS_DM_DG_IS_VALID => i64::from(x.rts.mIsValid),
-                    _ => x.rts.mPlayer as usize as i64,
-                })
-                .unwrap_or(0)
-            }
+            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::unit_player_handle(unit()) as i64,
+            EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID => crate::units::rec::with_unit(unit(), |x| match op {
+                EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
+                _ => i64::from(x.rts.mIsValid),
+            })
+            .unwrap_or(0),
             _ => return None,
         })
     }
@@ -210,7 +208,10 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_ACTION_CHANGED => {
-            let class = crate::units::rec::with_unit(a, |u| u.unit.mUnitClass as u64)?;
+            let class = crate::units::rec::unit_class_handle(a);
+            if class == 0 {
+                return None;
+            }
             let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
             // SAFETY: the member's call on the live unit and its class
             crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);

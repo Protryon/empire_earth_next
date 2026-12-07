@@ -70,6 +70,10 @@ pub fn players_resize(n: usize) {
 /// `mPlayers[i] = pl`.
 pub fn player_set(i: usize, pl: P) {
     lists(|l| l.players[i] = pl);
+    #[cfg(not(test))]
+    if let Some(id) = ee_sim::ids::PlayerId::from_index(i) {
+        crate::sim_world::with_world_mut(|w| w.stage_player(id, pl));
+    }
 }
 
 /// `mLoadedPlayers.push_back(pl)`.

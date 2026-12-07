@@ -42,7 +42,7 @@ fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: the unit's class record, as uf
-    unsafe { &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) }
+    unsafe { &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::unit_class(u)) }
 }
 
 /// The units of a player's list, each one's next read after the body ran.

@@ -379,6 +379,11 @@ impl UnitClassTable {
         self.slots.iter().filter_map(|s| s.as_deref()).find(|c| c.as_handle() == handle)
     }
 
+    /// Looks up the [`ClassId`] of a registered class by its stable handle (`u64`).
+    pub fn id_of_handle(&self, handle: u64) -> Option<ClassId> {
+        self.by_handle(handle).map(UnitClass::id)
+    }
+
     /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.
     pub fn iter(&self) -> impl Iterator<Item = (ClassId, &UnitClass)> {
         self.slots.iter().enumerate().filter_map(|(i, slot)| slot.as_deref().map(|c| (ClassId::new(i as u16), c)))
@@ -455,6 +460,26 @@ pub fn class_handle_at(index: usize) -> Option<u64> {
         return val;
     }
     CLASS_HANDLES.read().unwrap_or_else(|e| e.into_inner()).get(index).copied().filter(|&p| p != 0).map(|p| p as u64)
+}
+
+/// Transitional reader: looks up the [`ClassId`] of a registered class handle (`0` -> `None`).
+pub fn class_id_of_handle(handle: u64) -> Option<ClassId> {
+    if handle == 0 {
+        return None;
+    }
+    let target = handle as usize;
+    #[cfg(test)]
+    if let Some(found) =
+        TEST_CLASS_HANDLES.with(|t| t.borrow().as_ref().and_then(|v| v.iter().position(|&p| p == target)))
+    {
+        return Some(ClassId::new(found as u16));
+    }
+    CLASS_HANDLES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .position(|&p| p == target)
+        .map(|i| ClassId::new(i as u16))
 }
 
 /// Transitional reader: registered unit-type count (`EEUnitClass::GetUnitTypes().size()`).

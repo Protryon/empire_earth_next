@@ -334,7 +334,7 @@ mod units_sys {
 }
 
 fn unit_class(u: P) -> P {
-    crate::gamecpp::records::un(u).mUnitClass as P
+    crate::gamecpp::records::unit_class(u)
 }
 
 fn new_str() -> WStr {

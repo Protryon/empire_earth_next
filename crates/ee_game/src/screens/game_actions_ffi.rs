@@ -675,7 +675,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
     use crate::gamecpp::calamity_objects as cal;
     use crate::gamecpp::globals::get;
     use crate::gamecpp::pobj;
-    use crate::gamecpp::records::{g_player, g_rts, g_world, rts, un, world_current_player};
+    use crate::gamecpp::records::{g_player, g_rts, g_world, rts, world_current_player};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
 
@@ -800,7 +800,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                     crate::rts::units::ee_rts_unit_resolve(i[2] as u32) as usize as i64
                 }
                 (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
-                    let cls = un(p).mUnitClass as u64;
+                    let cls = crate::gamecpp::records::unit_class(p) as u64;
                     sys::ee_units_uu_targetable(0, cls, 0) as i64
                 }
                 (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_VALID_TILE) => {

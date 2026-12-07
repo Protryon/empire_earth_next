@@ -36,12 +36,14 @@ fn contains(n: usize, unit_type: i64) -> bool {
 
 /// A unit's `mPlayer`.
 fn unit_player(u: u64) -> Option<usize> {
-    with_unit(u, |unit| unit.rts.mPlayer as usize)
+    let p = crate::units::rec::unit_player_handle(u) as usize;
+    (p != 0).then_some(p)
 }
 
 /// A unit's `mUnitClass`.
 fn unit_class(u: u64) -> Option<usize> {
-    with_unit(u, |unit| unit.unit.mUnitClass as usize)
+    let c = crate::units::rec::unit_class_handle(u) as usize;
+    (c != 0).then_some(c)
 }
 
 /// A class's `mTechnology`.

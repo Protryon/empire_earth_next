@@ -116,7 +116,7 @@ mod game {
                     return;
                 }
             }
-            let on_tile = read_unit(unit, |u| !u.rts.mTile.is_null()).unwrap_or(false);
+            let on_tile = read_unit(unit, |u| u.rts.mTile.is_some()).unwrap_or(false);
             if path.len() > 1 && on_tile {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {

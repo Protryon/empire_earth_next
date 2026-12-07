@@ -374,12 +374,12 @@ struct World {
     sim_world: ee_sim::World,
     unit_ids: Vec<UnitId>,
     unit_handles: Vec<u64>,
-    classes: Vec<Box<FClass>>,
+    classes: Vec<u64>,
     stats: Vec<Box<FStats>>,
-    players: Vec<Box<FPlayer>>,
+    players: Vec<u64>,
     goals: Vec<u64>,
     commands: Vec<Box<FCommand>>,
-    map: Box<ee_sim::world::Map>,
+    map: u64,
     by_id: BTreeMap<u32, usize>,
 }
 
@@ -401,10 +401,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
         players: vec![],
         goals: vec![],
         commands: vec![],
-        map: Box::new(ee_sim::world::Map::new(1.0)),
+        map: 0,
         by_id: BTreeMap::new(),
     };
-    for k in &g.classes {
+    for (i, k) in g.classes.iter().enumerate() {
         let mut c = FClass::new();
         c.fields.mCategory = k.category;
         c.fields.mTileSize = k.tile;
@@ -419,7 +419,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.mIsObstacle = k.obstacle;
         c.fields.mFacesCamera = k.faces;
         c.fields.mIsLandBuildingClass = k.land;
-        w.classes.push(c);
+        let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
+        w.classes.push(h);
     }
     for k in &g.stats {
         let mut s = FStats::new(std::ptr::null_mut());
@@ -430,26 +431,30 @@ fn build(g: &Golden, f: &KFrame) -> World {
         w.stats.push(s);
     }
     for (i, k) in g.players.iter().enumerate() {
-        let mut p = FPlayer::default();
-        p.head.rts.mPlayerID = i as u32;
-        p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
-        p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
-        w.players.push(Box::new(p));
+        let mut p = Box::new(ee_sim::world::Player::new());
+        p.rts.mPlayerID = i as u32;
+        p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
+        p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
+        let h = p.as_handle();
+        w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
+        w.players.push(h);
     }
-    w.map.rts.mSize = 64;
-    w.map.rts.mU19561C = 4;
-    w.map.reserve_tiles(64 * 64);
-    w.map.reset_grid(64 * 64);
+    let mut map = Box::new(ee_sim::world::Map::new(1.0));
+    map.rts.mSize = 64;
+    map.rts.mU19561C = 4;
+    map.reserve_tiles(64 * 64);
+    map.reset_grid(64 * 64);
     for i in 0..64 * 64 {
         let (x, y) = (i % 64, i / 64);
-        let (idx, _) = w.map.take_next_tile(map_z(x as f32, y as f32)).unwrap();
-        w.map.set_grid_slot(x, y, Some(idx));
+        let (idx, _) = map.take_next_tile(map_z(x as f32, y as f32)).unwrap();
+        map.set_grid_slot(x, y, Some(idx));
     }
     for ((x, y), count, _) in &f.tiles {
-        let tile = w.map.tile_mut(*x as i64, *y as i64).unwrap();
+        let tile = map.tile_mut(*x as i64, *y as i64).unwrap();
         tile.set_visibility_word(0, count | count << 16);
         tile.set_visibility_word(1, count | count << 16);
     }
+    w.map = w.sim_world.install_map(map);
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
         u.rts.mUnitID = k.id;
@@ -461,9 +466,13 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.unit.mHitPoints = k.hp;
         u.unit.mHiddenFlags = k.hidden;
         u.rts.mObjectKind.mValue = 1;
-        u.rts.mTile = ptr(w.map.tile(k.tile.0 as i64, k.tile.1 as i64).map_or(0, |t| t.as_handle() as usize));
-        u.rts.mPlayer = ptr(addr(&*w.players[k.player]));
-        u.unit.mUnitClass = ptr(addr(&*w.classes[k.class]));
+        u.rts.mTile = w
+            .sim_world
+            .map()
+            .and_then(|m| m.tile(k.tile.0 as i64, k.tile.1 as i64))
+            .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
+        u.rts.mPlayer = ee_sim::ids::PlayerId::new(k.player as u8);
+        u.unit.mUnitClass = Some(ee_sim::ids::ClassId::new(k.class as u16));
         u.unit.mStats = ptr(addr(&*w.stats[k.stats]));
         if let Some(c) = &k.complex {
             u.rts.mObjectKind.mValue = 2;
@@ -510,17 +519,17 @@ fn build(g: &Golden, f: &KFrame) -> World {
         }
     }
     for ((x, y), _, ids) in &f.tiles {
-        let tile = w.map.tile_mut(*x as i64, *y as i64).unwrap();
+        let tile = w.sim_world.map_mut().unwrap().tile_mut(*x as i64, *y as i64).unwrap();
         // the list as printed, first entry first (H5 prepend order)
         for id in ids.iter().rev() {
             tile.add_unit_raw(handles[w.by_id[id]] as u64);
         }
     }
-    let current = &mut w.players[f.current];
+    let current = w.sim_world.player_mut(ee_sim::ids::PlayerId::new(f.current as u8).unwrap()).unwrap();
     let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
     let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
-    current.head.objects.mViewedUnit = ptr(viewed);
-    current.head.objects.mSelectedViewedUnit = ptr(selected_viewed);
+    current.objects.mViewedUnit = ptr(viewed);
+    current.objects.mSelectedViewedUnit = ptr(selected_viewed);
     w
 }
 
@@ -553,7 +562,7 @@ impl Host<'_> {
         &self.f.units[i]
     }
     fn class_of(&self, handle: u64) -> &KClass {
-        let i = self.w.classes.iter().position(|c| addr(&**c) as u64 == handle).expect("a fake class");
+        let i = self.w.classes.iter().position(|&c| c == handle).expect("a fake class");
         &self.g.classes[i]
     }
 }
@@ -624,7 +633,7 @@ impl FillHost for Host<'_> {
         self.out.pointed = true;
     }
     fn label(&mut self, _out: *mut EeGfxFillUnit, player: u64) {
-        let i = self.w.players.iter().position(|p| addr(&**p) as u64 == player).unwrap();
+        let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
@@ -793,9 +802,9 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,
-        player: addr(&*w.players[f.current]) as u64,
-        world_player: addr(&*w.players[0]) as u64,
-        map: addr(&*w.map) as u64,
+        player: w.players[f.current],
+        world_player: w.players[0],
+        map: w.map,
         picked: f.rect.as_ptr(),
         picked_count: f.rect.len(),
         pointed,
@@ -807,11 +816,14 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
     }
 }
 
+static REPLAY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
+    let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let g = parse();
     assert_eq!(g.frames.len(), 40);
-    let class_handles_of = |w: &World| -> Vec<usize> { w.classes.iter().map(|c| addr(&**c)).collect() };
+    let class_handles_of = |w: &World| -> Vec<usize> { w.classes.iter().map(|&c| c as usize).collect() };
     // the pools' slots as last dumped (the C++'s pool keeps a slot's members between frames)
     let mut pool: Vec<Option<Entry>> = vec![None; 0x200];
     let mut objects: Vec<Option<Vec<String>>> = vec![None; 0x600];
@@ -932,21 +944,23 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
 // c_long is 32 or 64 bits by the data model
 #[allow(clippy::unnecessary_cast)]
 fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
+    let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use crate::gfx::effect_views;
     use crate::gfx::fill::unit_drawn_facts;
     use ee_sim::world::{PlayerView, TileView};
     let g = parse();
     let mut checked = 0;
     for f in g.frames.iter().take(12) {
-        let w = build(&g, f);
-        let current = addr(&*w.players[f.current]) as u64;
+        let mut w = build(&g, f);
+        let current = w.players[f.current];
+        ee_sim::world::game_hooks::with_world_mut(|sw| std::mem::swap(sw, &mut w.sim_world));
         for (i, k) in f.units.iter().enumerate() {
             let class = &g.classes[k.class];
             let stats = &g.stats[k.stats];
             // SAFETY: the fake world lives through the test
             unsafe {
                 let t = WorldRead::begin();
-                let u = UnitView::of_id_in(&t, &w.sim_world, w.unit_ids[i]);
+                let u = UnitView::of_id(&t, w.unit_ids[i]);
                 let p = PlayerView::of(&t, current);
                 assert_eq!(effect_views::unit_scale(u).to_bits(), stats.scale.to_bits());
                 assert_eq!(effect_views::selection_size(u).to_bits(), class.selection.to_bits());
@@ -973,15 +987,25 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!(effect_views::market_unbuilt(u), class.kind == 0x321 && !c.built && !c.foundation);
                 }
                 // the drawn facts of a unit on its tile
-                let raw_tile = w.sim_world.units().get(w.unit_ids[i]).unwrap().rts.mTile;
-                let Some(tile_handle) = (!raw_tile.is_null()).then_some(raw_tile as u64) else {
+                let (tile_handle, words) = ee_sim::world::game_hooks::with_world(|sw| {
+                    let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.mTile;
+                    let th = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).map(|t| t.as_handle());
+                    let words = sw
+                        .map()
+                        .unwrap()
+                        .tile(k.tile.0 as i64, k.tile.1 as i64)
+                        .unwrap()
+                        .visibility_word(0)
+                        .unwrap_or(0);
+                    (th, words)
+                });
+                let Some(tile_handle) = tile_handle else {
                     continue;
                 };
                 let unit = u.unwrap();
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = p.unwrap();
                 let facts = unit_drawn_facts(unit, tile, player, f.free, 7, 9);
-                let words = w.map.tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
                 assert_eq!(facts.seen, (words >> ((f.current & 1) << 4) & 0xff) > 1);
                 assert_eq!(
                     (facts.food, facts.has_complex, facts.category, facts.owner_id, facts.unit_type, facts.tile_size),
@@ -1002,6 +1026,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
             }
             checked += 1;
         }
+        ee_sim::world::game_hooks::with_world_mut(|sw| std::mem::swap(sw, &mut w.sim_world));
     }
     assert!(checked > 200, "{checked}");
 }

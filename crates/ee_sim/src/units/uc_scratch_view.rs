@@ -15,7 +15,7 @@ use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_capt
 use crate::combat::{
     EeCombatHealIn, EeCombatHealOut, EeCombatRegenerateIn, EeCombatRegenerateOut, EeCombatTimerIn, EeCombatTimerOut,
 };
-use crate::units::rec::{unit_view, with_unit};
+use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::game::uc_host;
 use crate::units::uc_body::*;
@@ -92,8 +92,14 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
     let u = x.u()?;
     if u.is_complex() && u.complex_fields().mIsFoundation {
         let w = crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
-        let (player, class) = with_unit(x.unit, |u| (u.rts.mPlayer, u.unit.mUnitClass))?;
-        return Some(ub_body(w, [player as u64, class as u64], [0, 0, 0]) as u64);
+        let (player, class) = crate::world::game_hooks::with_world(|w| {
+            let u = crate::units::rec::unit_in(w, x.unit)?;
+            Some((
+                crate::units::rec::player_handle_in(w, u.rts.mPlayer),
+                u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, crate::world::UnitClass::as_handle),
+            ))
+        })?;
+        return Some(ub_body(w, [player, class], [0, 0, 0]) as u64);
     }
     Some(u.stats()?.links().mModel as u64)
 }

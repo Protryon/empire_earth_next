@@ -121,14 +121,11 @@ pub mod game {
 
     /// Whether unit `id` is a placed animal or fish of a known animal type.
     fn is_animal_on_map(id: crate::ids::UnitId) -> bool {
-        let Some((tile_x, tile_y, class_h)) = crate::cp::cp_world(|w| {
-            w.units().get(id).map(|u| (u.rts.mTileX, u.rts.mTileY, u.unit.mUnitClass as usize as u64))
+        let Some((tile_x, tile_y, family, unit_type)) = crate::cp::cp_world(|w| {
+            let u = w.units().get(id)?;
+            let cls = w.class(u.unit.mUnitClass?)?;
+            Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mFamily, cls.fields.mUnitType as i32))
         }) else {
-            return false;
-        };
-        let Some((family, unit_type)) =
-            world_read(|t| crate::cp::cp_class_view(t, class_h).map(|c| (c.family() as u32, c.unit_type() as i32)))
-        else {
             return false;
         };
         (family == FAMILY_ANIMAL || family == FAMILY_FISH)
@@ -247,9 +244,10 @@ pub mod game {
                     )
                 }
                 EE_CP_HERD_CAN_MOVE_ON => {
-                    let (class_h, stats_h) =
-                        with_unit(a, |u| (u.unit.mUnitClass as usize as u64, u.unit.mStats as usize as u64))
-                            .unwrap_or((0, 0));
+                    let (class_h, stats_h) = with_unit(a, |u| {
+                        (crate::units::rec::class_handle(u.unit.mUnitClass), u.unit.mStats as usize as u64)
+                    })
+                    .unwrap_or((0, 0));
                     let t = WorldRead::begin();
                     let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
                     let stats = crate::world::StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
@@ -331,7 +329,7 @@ pub mod game {
                     );
                 }
                 EE_CP_HERD_ACTION_CHANGED => {
-                    let class = with_unit(a, |u| u.unit.mUnitClass.cast()).unwrap_or(std::ptr::null_mut());
+                    let class = p(crate::units::rec::unit_class_handle(a));
                     crate::units::uck_kinds::game::ee_units_uck_call(
                         crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
                         class,
@@ -399,7 +397,7 @@ pub mod game {
                     return (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_MEDIA, a) as i64
                 }
                 EE_CP_HERD_FLEE => {
-                    let class = with_unit(a, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
+                    let class = crate::units::rec::unit_class_handle(a);
                     crate::units::cls_move_host::ee_units_mv_flee(class, a)
                 }
                 EE_CP_HERD_DAMAGE_FACTOR => {

@@ -339,7 +339,7 @@ pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSav
 /// The complex unit's class category (`mUnitClass->mCategory`).
 fn category_of(c: usize) -> i64 {
     // SAFETY: the live unit's record
-    let class = unsafe { (*unit_fields(c)).mUnitClass } as usize;
+    let class = crate::gamecpp::records::unit_class(c);
     crate::gamecpp::records::uc(class).mCategory as i64
 }
 
@@ -730,13 +730,7 @@ fn missile_sweep() {
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
-                    &[
-                        if launchers[k] != 0 {
-                            launchers[k]
-                        } else {
-                            (unsafe { (*unit_fields(a)).mUnitClass }) as usize
-                        } as i64,
-                    ],
+                    &[if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) } as i64],
                     &[],
                 );
                 crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);

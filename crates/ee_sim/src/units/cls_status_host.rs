@@ -52,9 +52,9 @@ impl StatusHost for ClsGame {
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
         crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
-            let player = u.rts.mPlayer as u64;
-            let player_id =
-                w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32);
+            let pl = u.rts.mPlayer.and_then(|id| w.player(id));
+            let player = pl.map_or(0, crate::world::Player::as_handle);
+            let player_id = pl.map_or(0, |p| p.raw_id() as i32);
             st::UnitMeta {
                 id: u.rts.mUnitID,
                 hit_points: u.unit.mHitPoints,

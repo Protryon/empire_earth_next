@@ -454,10 +454,12 @@ fn gather_type(goal: P) -> u64 {
 
 /// Who took a unit: 0 a human's unit, 1 a computer player's, 2 none or the world's (player 0).
 fn killer(unit: P) -> usize {
-    let owner = crate::gamecpp::records::with_units(|units| {
+    let owner = crate::sim_world::with_world(|w| {
+        let units = w.units();
         let cx_id = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
         let attacker_id = units.get(cx_id)?.complex.mLastAttacker?;
-        Some(units.get(attacker_id)?.rts.mPlayer as usize)
+        let pid = units.get(attacker_id)?.rts.mPlayer?;
+        w.player(pid).map(|p| p.as_handle() as usize)
     })
     .unwrap_or(0);
     if owner == 0 || player_id(owner) == 0 {

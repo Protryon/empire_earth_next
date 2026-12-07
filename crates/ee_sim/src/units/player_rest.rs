@@ -937,7 +937,7 @@ pub mod game {
             run(&mut crate::units::group_host::GameGroups, p, EE_UNITS_PLAYER_DO_RESET_TECH_TREE, 0, 0, 0, 0.0);
         }
         fn unit_player(&mut self, u: u64) -> u64 {
-            crate::units::rec::with_unit(u, |v| v.rts.mPlayer as u64).unwrap_or(0)
+            crate::units::rec::unit_player_handle(u)
         }
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(p)

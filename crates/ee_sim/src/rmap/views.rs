@@ -141,7 +141,7 @@ mod tests {
     fn the_map_tiles_classes_units_and_players_from_the_views() {
         let f = fixture();
         let _guard = with_test_world_offsets(fake_world_offsets(0));
-        let map = addr(&*f.map);
+        let map = f.map_addr;
         assert_eq!(dimensions(map), (7, 8, 2));
         assert_eq!(tile(map, 1, 0), 0);
         assert_eq!(tile(map, -1, 0), 0);
@@ -153,11 +153,11 @@ mod tests {
         let c = class_of(k);
         assert_eq!((c.is_wall, c.tile_size, c.enabled), (true, 0, false));
         let soldier = unit(f.soldier_addr);
-        assert_eq!((soldier.complex, soldier.class, soldier.player), (f.soldier_addr, k, addr(&*f.player)));
+        assert_eq!((soldier.complex, soldier.class, soldier.player), (f.soldier_addr, k, f.player_addr));
         let tree = unit(f.tree_addr);
         assert_eq!((tree.complex, tree.resource_type, tree.resource_amount, tree.paid_for), (0, 2, 300, false));
-        let p = addr(&*f.player);
+        let p = f.player_addr;
         assert_eq!((player_id(p), player_enemy(p, 2), player_enemy(p, 3)), (1, 1, 0));
-        assert_eq!((class_count(), class(0)), (0, 0));
+        assert_eq!((class_count(), class(0)), (1, k));
     }
 }

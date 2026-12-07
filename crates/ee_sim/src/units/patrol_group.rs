@@ -659,11 +659,11 @@ impl PatrolGroupHost for Ffi {
                 0,
             );
         }
-        let player = with_unit_or(unit, |u| u.rts.mPlayer as u64);
+        let player = crate::units::rec::unit_player_handle(unit);
         (crate::host::game().ee_rts_player_kill_unit)(vp(player), vp(unit), false);
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
-        let player = with_unit_or(unit, |u| u.rts.mPlayer as u64);
+        let player = crate::units::rec::unit_player_handle(unit);
         crate::units::player_rest::game::run_rest(
             player,
             crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,

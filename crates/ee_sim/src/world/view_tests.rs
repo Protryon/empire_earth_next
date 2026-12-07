@@ -80,8 +80,10 @@ pub(crate) struct Fixture {
     pub(crate) stats: Box<FakeStats>,
     pub(crate) goal: u64,
     pub(crate) action: Box<u32>,
-    pub(crate) map: Box<crate::world::Map>,
+    pub(crate) map_addr: usize,
+    pub(crate) player_addr: usize,
     pub(crate) tile_array: Box<[usize; 4]>,
+    _class_guard: crate::world::unit_class::TestClassHandles,
 }
 
 impl Drop for Fixture {
@@ -90,6 +92,8 @@ impl Drop for Fixture {
             w.units_mut().remove(self.tree_id);
             w.units_mut().remove(self.soldier_id);
             w.units_mut().remove(self.cargo_id);
+            let _ = w.take_player(crate::ids::PlayerId::new(1).unwrap());
+            let _ = w.take_map();
         });
         crate::units::goal_obj::dealloc(self.goal);
     }
@@ -104,6 +108,61 @@ pub(crate) fn fixture() -> Fixture {
         let (cid, ch) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         (tid, th, sid, sh, cid, ch)
     });
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mUnitType = 0x2e7;
+    class.fields.mFamily = 9;
+    class.fields.mRange = 4.5;
+    class.fields.mUnloadRange = 2.0;
+    class.fields.mTechnology = 12;
+    class.fields.mIsWall = true;
+    let class_addr = addr(&*class);
+    let class_guard = crate::world::unit_class::with_test_class_handles(&[class_addr]);
+
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    // the map: 2 x 2, tile (1, 0) missing
+    map.rts.mSize = 2;
+    map.rts.mU19561C = 3;
+    map.rts.mL195610 = 7;
+    map.rts.mL195614 = 8;
+    map.fields.mMapCharacteristics = 0x40;
+    map.reserve_tiles(3);
+    map.reset_grid(4);
+    let mut tile_addrs = [0usize; 3];
+    for (i, slot) in [(0, (0, 0)), (1, (0, 1)), (2, (1, 1))] {
+        let (idx, handle) = map.take_next_tile(0.5 * i as f32).unwrap();
+        map.set_grid_slot(slot.0, slot.1, Some(idx));
+        let t = map.tile_by_array_index_mut(idx as usize).unwrap();
+        t.set_terrain_type(i as i32 + 1);
+        t.set_ai_value(-3 + i as i8);
+        tile_addrs[i] = handle as usize;
+    }
+    let t0 = map.tile_by_array_index_mut(0).unwrap();
+    t0.set_visibility_word(0, 0x0002_0102);
+    t0.set_visibility_word(1, 0x0000_00ff);
+    // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
+    t0.add_unit_raw(0);
+    t0.add_unit_raw(tree_h);
+
+    let mut sim_player = Box::new(crate::world::Player::new());
+    sim_player.rts.mPlayerID = 1;
+    sim_player.rts.mSlot = 0xff;
+    sim_player.rts.mSeesAll = true;
+    sim_player.objects.mColor = ee_base::math::types::GeColor { red: 0.25, green: 0.5, blue: 0.75 };
+    sim_player.saved.mEnemies[2] = 1;
+    sim_player.saved.mResourceCaps[3] = 500;
+    sim_player.fields.mTributeFee = 0.4;
+    sim_player.objects.mSelectedGroup = fake(0x77);
+    sim_player.objects.mViewedUnit = fake(0x55);
+    sim_player.objects.mSelectedViewedUnit = fake(0x66);
+    sim_player.objects.mFirstUnit = fake(tree_h as usize);
+    let player_addr = sim_player.as_handle() as usize;
+
+    let map_addr = crate::world::game_hooks::with_world_mut(|w| {
+        w.set_player(crate::ids::PlayerId::new(1).unwrap(), sim_player);
+        w.install_map(map) as usize
+    });
+
     let mut f = Fixture {
         world: Box::default(),
         player: Box::default(),
@@ -112,48 +171,21 @@ pub(crate) fn fixture() -> Fixture {
         cargo_id,
         tree_addr: tree_h as usize,
         soldier_addr: soldier_h as usize,
-        class: UnitClass::new(),
+        class,
         stats: UnitClassUpgrade::new(std::ptr::null_mut()),
         goal,
         action: Box::new(5000),
-        map: Box::new(crate::world::Map::new(1.0)),
-        tile_array: Box::new([0; 4]),
+        map_addr,
+        player_addr,
+        tile_array: Box::new([tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]]),
+        _class_guard: class_guard,
     };
-    // the class and stats
-    f.class.fields.mCategory = 6;
-    f.class.fields.mUnitType = 0x2e7;
-    f.class.fields.mFamily = 9;
-    f.class.fields.mRange = 4.5;
-    f.class.fields.mUnloadRange = 2.0;
     f.stats.fields.mRange = 5.5;
     f.stats.fields.mScale = 1.25;
     f.stats.fields.mMaxHitPoints = 150;
-    // the map: 2 x 2, tile (1, 0) missing
-    f.map.rts.mSize = 2;
-    f.map.rts.mU19561C = 3;
-    f.map.rts.mL195610 = 7;
-    f.map.rts.mL195614 = 8;
-    f.map.fields.mMapCharacteristics = 0x40;
-    f.map.reserve_tiles(3);
-    f.map.reset_grid(4);
-    let mut tile_addrs = [0usize; 3];
-    for (i, slot) in [(0, (0, 0)), (1, (0, 1)), (2, (1, 1))] {
-        let (idx, handle) = f.map.take_next_tile(0.5 * i as f32).unwrap();
-        f.map.set_grid_slot(slot.0, slot.1, Some(idx));
-        let t = f.map.tile_by_array_index_mut(idx as usize).unwrap();
-        t.set_terrain_type(i as i32 + 1);
-        t.set_ai_value(-3 + i as i8);
-        tile_addrs[i] = handle as usize;
-    }
-    *f.tile_array = [tile_addrs[0], 0, tile_addrs[1], tile_addrs[2]];
-    let t0 = f.map.tile_by_array_index_mut(0).unwrap();
-    t0.set_visibility_word(0, 0x0002_0102);
-    t0.set_visibility_word(1, 0x0000_00ff);
     // the units
-    let class_addr = addr(&*f.class);
     let stats_addr = addr(&*f.stats);
     let action_addr = addr(&*f.action);
-    let player = addr(&*f.player);
     let tree_addr = f.tree_addr;
     crate::world::game_hooks::with_world_mut(|w| {
         let tree = w.units_mut().get_mut(tree_id).unwrap();
@@ -163,8 +195,8 @@ pub(crate) fn fixture() -> Fixture {
         tree.rts.mTileY = 0;
         tree.rts.mIsValid = true;
         tree.rts.mNext = Some(soldier_id);
-        tree.rts.mPlayer = fake(player);
-        tree.rts.mTile = fake(tile_addrs[0]);
+        tree.rts.mPlayer = crate::ids::PlayerId::new(1);
+        tree.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         tree.unit.mHitPoints = 40;
         tree.unit.mResourceAmount = 300;
         tree.unit.mResourceType = 2;
@@ -175,10 +207,10 @@ pub(crate) fn fixture() -> Fixture {
         soldier.rts.mTileX = 1;
         soldier.rts.mTileY = 1;
         soldier.rts.mIsValid = true;
-        soldier.rts.mPlayer = fake(player);
-        soldier.rts.mTile = fake(tile_addrs[2]);
+        soldier.rts.mPlayer = crate::ids::PlayerId::new(1);
+        soldier.rts.mTile = Some(crate::ids::TilePos::new(1, 1));
         soldier.unit.mHitPoints = 90;
-        soldier.unit.mUnitClass = fake(class_addr);
+        soldier.unit.mUnitClass = Some(crate::ids::ClassId::new(0));
         soldier.unit.mStats = fake(stats_addr);
         soldier.unit.mComplexUnit = Some(soldier_id);
         soldier.complex.mHeight = 1.5;
@@ -207,9 +239,7 @@ pub(crate) fn fixture() -> Fixture {
         cargo.rts.mUnitID = 0x0100_0003;
         cargo.unit.mComplexUnit = Some(cargo_id);
     });
-    f.class.fields.mTechnology = 12;
-    f.class.fields.mIsWall = true;
-    // the player's list: the tree, then the soldier (the cargo is in no list)
+    // keep f.player populated for direct FakePlayer checks
     f.player.head.rts.mPlayerID = 1;
     f.player.head.rts.mSlot = 0xff;
     f.player.head.rts.mSeesAll = true;
@@ -221,13 +251,9 @@ pub(crate) fn fixture() -> Fixture {
     f.player.head.objects.mViewedUnit = fake(0x55);
     f.player.head.objects.mSelectedViewedUnit = fake(0x66);
     f.player.head.objects.mFirstUnit = fake(tree_addr);
-    // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
-    let t0 = f.map.tile_by_array_index_mut(0).unwrap();
-    t0.add_unit_raw(0);
-    t0.add_unit_raw(tree_addr as u64);
     // the world: slot 1 and the map
-    f.world.rts.mPlayers[1] = player as *mut _;
-    f.world.rts.mMap = addr(&*f.map) as *mut _;
+    f.world.rts.mPlayers[1] = f.player_addr as *mut _;
+    f.world.rts.mMap = f.map_addr as *mut _;
     f.world.rts.mNumPlayers = 2;
     f.world.fields.mCurrentPlayer = 1;
     f.world.rts.mGameSpeed = 1.5;
@@ -366,7 +392,7 @@ fn players_world_map_and_tiles() {
     // SAFETY: the fixture's
     assert_eq!(unsafe { TileView::of(&t, f.tile_array[3] as u64) }.map(|t| t.terrain_type()), Some(3));
     // SAFETY: as above
-    assert_eq!(unsafe { MapView::of(&t, addr(&*f.map) as u64) }.map(|m| m.size()), Some(2));
+    assert_eq!(unsafe { MapView::of(&t, f.map_addr as u64) }.map(|m| m.size()), Some(2));
 }
 
 /// FNV-1a 64 of the words, little-endian.

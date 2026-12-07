@@ -202,12 +202,23 @@ fn world(kind: i32) -> World {
     effect.fields.mDuration = 1500;
     effect.object = addr(&*effect_object);
     let mut sim_world = ee_sim::World::new();
+    let class_id = ee_sim::ids::ClassId::new(500);
+    let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
+    let mut sim_player = Box::new(ee_sim::world::Player::new());
+    sim_player.rts.mPlayerID = 3;
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.set_player(player_id, sim_player);
+        let mut c = FClass::new();
+        c.fields.mTileSize = 2;
+        c.fields.mIsLandBuildingClass = true;
+        w.unit_classes_mut().insert(class_id, c);
+    });
     let mut u0 = Box::new(Unit::new(true));
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {
-        u.unit.mUnitClass = ptr(addr(&*class));
+        u.unit.mUnitClass = Some(class_id);
         u.unit.mStats = ptr(addr(&*stats));
-        u.rts.mPlayer = ptr(addr(&*player));
+        u.rts.mPlayer = Some(player_id);
         u.unit.mHitPoints = 40;
         u.rts.mObjectKind.mValue = 1;
     }

@@ -162,9 +162,11 @@ pub(crate) fn resolve(id: u32) -> u64 {
 /// carried out by [`make`].
 #[cfg(not(test))]
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    let planned = crate::units::rec::with_units(|units| {
+    let planned = crate::world::game_hooks::with_world(|w| {
+        let units = w.units();
         let complex_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| units.handle_of_opt(unit.unit.mComplexUnit));
-        let player_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64);
+        let player_of =
+            |u: u64| units.get_by_handle(u).map_or(0, |unit| crate::units::rec::player_handle_in(w, unit.rts.mPlayer));
         plan(spec, &resolve, &complex_of, &player_of)
     });
     match planned {

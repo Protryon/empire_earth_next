@@ -318,7 +318,7 @@ const RESOURCE_FOOD: usize = 2;
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: usize) -> i64 {
     // SAFETY: a live unit of the world and its class
-    unsafe { (*gc::records::uc_fields((*unit_fields(u)).mUnitClass as usize)).mUnitType as i64 }
+    unsafe { (*gc::records::uc_fields(gc::records::unit_class(u))).mUnitType as i64 }
 }
 
 /// `(unsigned)goal->mKind`

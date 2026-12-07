@@ -308,11 +308,11 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         x if x == ga_k(EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_LAND_BUILDING) => {
             #[cfg(not(test))]
             {
-                let cls = rec::un(as_unit(p, iv(1))).mUnitClass;
+                let cls = rec::unit_class(as_unit(p, iv(1)));
                 i64::from(
                     sys::ee_units_uck_dispatch(
                         ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                        cls.cast(),
+                        core::ptr::with_exposed_provenance_mut(cls),
                         null_mut(),
                         0,
                         0,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
             let unit = (*(dop as *const ee_sim::units::obj_fields::EeUnitsDopFields)).mUnit as usize;
-            rec::rts(unit).mPlayer as usize as i64
+            rec::unit_player(unit) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[iv(1) as usize];
@@ -517,8 +517,8 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let u = p as usize;
-                let pl = rec::rts(u).mPlayer as u64;
-                let cls = rec::un(u).mUnitClass as usize;
+                let pl = rec::unit_player(u) as u64;
+                let cls = rec::unit_class(u);
                 let ut = (*rec::uc_fields(cls)).mUnitType as i32;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
                     sys::ee_units_player_econ(

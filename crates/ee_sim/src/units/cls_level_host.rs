@@ -82,7 +82,7 @@ impl LevelHost for ClsGame {
         read_unit(unit, |u| u.complex.mFacing as u64).unwrap_or(0)
     }
     fn unit_class(&mut self, unit: u64) -> u64 {
-        read_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0)
+        crate::units::rec::unit_class_handle(unit)
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
         let mut io = EeUnitsClsIo { a: player, b: i64::from(foundation), ..Default::default() };

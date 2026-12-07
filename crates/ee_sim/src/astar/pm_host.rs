@@ -525,8 +525,10 @@ fn unit_path_op(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePath
                 Some(0)
             }
             crate::astar::graph_search::EE_PATH_GRAPH_TERRAIN_FLAGS => {
-                let class = crate::astar::world_view::read_unit(h, |u| u.unit.mUnitClass as usize as u64)
-                    .filter(|&cls| cls != 0)?;
+                let class = crate::units::rec::unit_class_handle(h);
+                if class == 0 {
+                    return None;
+                }
                 let goal = &mut *core::ptr::with_exposed_provenance_mut::<
                     crate::astar::graph_search::EeAStarGraphGoalRec,
                 >(io.h[1] as usize);

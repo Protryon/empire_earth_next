@@ -140,8 +140,11 @@ pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option
 
 /// Unit `u`'s player's upgrade of its class (`u->GetPlayer()->mUnitClassUpgrades[u->GetUnitClass()->mUnitType]`).
 fn unit_upgrade(u: u64) -> Option<u64> {
-    let (player, ty) =
-        crate::units::rec::with_unit_class(u, |unit, cls| (unit.rts.mPlayer as u64, cls.fields.mUnitType as usize))?;
+    let (player, ty) = crate::world::game_hooks::with_world(|w| {
+        let unit = crate::units::rec::unit_in(w, u)?;
+        let cls = w.class(unit.unit.mUnitClass?)?;
+        Some((crate::units::rec::player_handle_in(w, unit.rts.mPlayer), cls.fields.mUnitType as usize))
+    })?;
     Some(at(player, ty))
 }
 
@@ -172,11 +175,11 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
         return None;
     }
-    let (player, ty) = crate::units::rec::with_unit_class_by(
-        unit,
-        |u| u.complex.mLauncherClass as u64,
-        |u, cls| (u.rts.mPlayer as u64, cls.fields.mUnitType as usize),
-    )?;
+    let (player, ty) = crate::world::game_hooks::with_world(|w| {
+        let u = crate::units::rec::unit_in(w, unit)?;
+        let cls = w.class(u.complex.mLauncherClass?)?;
+        Some((crate::units::rec::player_handle_in(w, u.rts.mPlayer), cls.fields.mUnitType as usize))
+    })?;
     let upgrade = at(player, ty);
     f[0] = crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mLaunchSpeed)?;
     Some(0)

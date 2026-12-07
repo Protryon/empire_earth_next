@@ -127,7 +127,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
                 0
             }
             EE_UNITS_SWEEP_OP_PRODUCE_UNIT => {
-                let class = (*crate::units::rec::unit(a)).mUnitClass as usize as u64;
+                let class = crate::units::rec::unit_class_handle(a);
                 i64::from(crate::units::uc_produce::game::ee_units_uc_produce(p(class), p(a), p(b), false))
             }
             EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER | EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT => {

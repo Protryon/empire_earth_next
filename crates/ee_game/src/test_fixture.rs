@@ -293,7 +293,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if c.h == 0 {
                     return Some(0);
                 }
-                let uc = rec::un(c.h as usize).mUnitClass as usize;
+                let uc = rec::unit_class(c.h as usize);
                 if uc == 0 {
                     return Some(0);
                 }

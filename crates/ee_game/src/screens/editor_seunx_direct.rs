@@ -10,7 +10,7 @@ use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::direct::{self, Cpp};
 
 use crate::gamecpp::globals::get;
-use crate::gamecpp::records::{cx, g_player, g_world, settings, uc_fields, un, world_current_player};
+use crate::gamecpp::records::{cx, g_player, g_world, settings, uc_fields, world_current_player};
 use crate::gamecpp::{h, O};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
@@ -301,7 +301,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEOBX_SELECTED_NAME_ID => {
             let unit = selected_unit(i[0]);
             // SAFETY: the selected unit and its class are live
-            return Some(unsafe { (*uc_fields(un(unit as _).mUnitClass as usize as _)).mNameStringID } as i32);
+            return Some(unsafe { (*uc_fields(crate::gamecpp::records::unit_class(unit as _))).mNameStringID } as i32);
         }
         _ => return crate::screens::editor_sorted::seobx(op, i),
     }

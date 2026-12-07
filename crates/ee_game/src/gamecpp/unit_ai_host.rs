@@ -131,9 +131,9 @@ unsafe fn wonder_started_chat(unit: usize, target: usize) {
     let mut fmt = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
     let mut name = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
-    let target_class = rec::un(target).mUnitClass as P;
+    let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
-    let pl = rec::rts(unit).mPlayer as P;
+    let pl = rec::unit_player(unit);
     let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec);
     let fmt_ptr = ee_uwstring_text(fmt.rec);
     let name_ptr = ee_uwstring_text(name.rec);
@@ -168,7 +168,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
                 0
             }
             EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
-                let class = rec::un(a as usize).mUnitClass as P;
+                let class = rec::unit_class(a as usize);
                 ee_uwstring_append(wstr::state((*ctx).text as usize), class_name_ptr(class));
                 0
             }
@@ -203,7 +203,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
                 #[cfg(not(test))]
                 {
                     let target = (*io).i[0] as u64;
-                    let class = rec::un(target as usize).mUnitClass as u64;
+                    let class = rec::unit_class(target as usize) as u64;
                     if sys::ee_units_uu_targetable(a, class, 0) == 0 {
                         sys::ee_error_verify(
                             c"EEUnitAI.cpp".as_ptr(),
@@ -223,7 +223,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
                 0
             }
             EE_COMBAT_G_CLASS_NAME => {
-                let class = rec::un(a as usize).mUnitClass as P;
+                let class = rec::unit_class(a as usize);
                 if class == 0 {
                     0
                 } else {
@@ -459,7 +459,7 @@ pub unsafe fn upgrade_host(op: i32, _upgrade: *mut c_void, _object: *mut c_void,
 /// cbindgen:ignore
 pub fn dop_host(op: i32, unit: u64, _a: u64, b: i64, _c: i64) -> i64 {
     if op == ee_sim::units::dop_repair::EE_UNITS_DOP_ADD_WONDER {
-        let pl = rec::rts(unit as usize).mPlayer as P;
+        let pl = rec::unit_player(unit as usize);
         crate::gamecpp::gameops_direct::pl_add_wonder(pl, &[unit as i64, i64::from(b != 0)], &[]);
     }
     0
@@ -739,7 +739,7 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 0
             }
             EE_UNITS_UB_UPGRADES_COPY => {
-                let pl = rec::rts(a as usize).mPlayer as u64;
+                let pl = rec::unit_player(a as usize) as u64;
                 let items = crate::civilization::fields(player_civ(pl) as P).mPurchasedUpgrades.as_slice().to_vec();
                 UB_SCRATCH.with(|s| s.borrow_mut().upgrades = items);
                 0
@@ -790,7 +790,7 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 0
             }
             EE_UNITS_UB_ADAPTATION_CHAT => {
-                let pl = rec::rts(a as usize).mPlayer as P;
+                let pl = rec::unit_player(a as usize);
                 let msg = UB_SCRATCH.with(|s| s.borrow().message.clone());
                 wstr::add_chat_line(
                     crate::gamecpp::pcolor(pl),

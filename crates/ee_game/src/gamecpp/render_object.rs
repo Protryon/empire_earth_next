@@ -1100,7 +1100,7 @@ fn tile_has_tree(tile: P) -> bool {
 fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
     let head = out as *mut EeGfxFillObject;
     let unit = crate::gamecpp::records::dop::unit(d);
-    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
+    let class = crate::gamecpp::records::unit_class(unit);
     let scale = crate::gamecpp::records::uc(class).mScale;
     let id = h(O::RoUnitId, unit, &[]) as i32;
     let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
@@ -1166,7 +1166,7 @@ fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
 fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameInfo) {
     let head = out as *mut EeGfxFillUnit;
     let unit = crate::gamecpp::records::dop::unit(d);
-    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
+    let class = crate::gamecpp::records::unit_class(unit);
     let scale = dop::scale(d);
     let mut t = GeTransformation::default();
     if crate::gamecpp::records::dop::is_complex(d) {

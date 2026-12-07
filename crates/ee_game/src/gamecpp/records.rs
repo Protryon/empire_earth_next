@@ -304,12 +304,83 @@ pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
     outer_part_with_id_in(units, id, unit).0
 }
 
+/// Resolves an `Option<PlayerId>` to its player handle (`0` when `None` or absent).
+pub fn player_handle(pid: Option<ee_sim::ids::PlayerId>) -> P {
+    let Some(pid) = pid else {
+        return 0;
+    };
+    crate::sim_world::with_world(|w| w.player_handle(pid) as P)
+}
+
+/// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
+pub fn unit_player(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    crate::sim_world::with_world(|w| {
+        let pid = w.units().get_by_handle(u as u64)?.rts.mPlayer?;
+        Some(w.player_handle(pid) as P)
+    })
+    .unwrap_or(0)
+}
+
+/// Resolves an `Option<ClassId>` to its class handle (`0` when `None` or absent) without locking `World`.
+pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
+    cid.and_then(|c| ee_sim::world::unit_class::class_handle_at(c.index())).unwrap_or(0) as P
+}
+
+/// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
+pub fn unit_class(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    crate::sim_world::with_world(|w| {
+        let cid = w.units().get_by_handle(u as u64)?.unit.mUnitClass?;
+        w.class(cid).map(|c| c.as_handle() as P)
+    })
+    .unwrap_or(0)
+}
+
+/// `u->mLauncherClass` as a transitional handle (`0` when `None` or absent).
+pub fn unit_launcher_class(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    crate::sim_world::with_world(|w| {
+        let cid = w.units().get_by_handle(u as u64)?.complex.mLauncherClass?;
+        w.class(cid).map(|c| c.as_handle() as P)
+    })
+    .unwrap_or(0)
+}
+
+/// Resolves an `Option<TilePos>` to its tile handle (`0` when `None` or absent).
+pub fn tile_handle(pos: Option<ee_sim::ids::TilePos>) -> P {
+    let Some(pos) = pos else {
+        return 0;
+    };
+    crate::sim_world::with_world(|w| w.map()?.tile_at_pos(pos).map(|t| t.as_handle() as P)).unwrap_or(0)
+}
+
+/// `u->mTile` as a transitional handle (`0` when `None` or absent).
+pub fn unit_tile(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    crate::sim_world::with_world(|w| {
+        let pos = w.units().get_by_handle(u as u64)?.rts.mTile?;
+        w.map()?.tile_at_pos(pos).map(|t| t.as_handle() as P)
+    })
+    .unwrap_or(0)
+}
+
 /// `unit->mComplexUnit->mUnitClass` resolved via the `Units` arena.
 pub fn unit_complex_class(unit: P) -> P {
-    with_units(|units| {
+    crate::sim_world::with_world(|w| {
+        let units = w.units();
         let uid = unit_id_in(units, unit as u64).expect("live unit");
         let cid = units.get(uid).expect("live unit").unit.mComplexUnit.expect("live complex unit");
-        units.get(cid).expect("live complex unit").unit.mUnitClass as P
+        let cls_id = units.get(cid).expect("live complex unit").unit.mUnitClass;
+        cls_id.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P)
     })
 }
 
@@ -690,12 +761,12 @@ pub mod dop {
 
     /// `GetPlayer()`: the unit's owner
     pub fn player(d: P) -> P {
-        super::with_unit(unit(d), |u| u.rts.mPlayer as P)
+        super::unit_player(unit(d))
     }
 
     /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
     pub fn upgrade(d: P) -> P {
-        let cls = super::with_unit(unit(d), |u| u.unit.mUnitClass as P);
+        let cls = super::unit_class(unit(d));
         super::player_upgrade(player(d), super::uc(cls).mUnitType)
     }
 
@@ -706,6 +777,6 @@ pub mod dop {
 
     /// `GetScale()`: a complex one's, else the unit class's
     pub fn scale(d: P) -> f32 {
-        complex(d).map_or_else(|| super::uc(super::with_unit(unit(d), |u| u.unit.mUnitClass as P)).mScale, |c| c.mScale)
+        complex(d).map_or_else(|| super::uc(super::unit_class(unit(d))).mScale, |c| c.mScale)
     }
 }

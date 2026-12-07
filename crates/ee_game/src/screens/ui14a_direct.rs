@@ -62,7 +62,7 @@ fn bc<'a>(call: usize) -> &'a mut BoxCallHead {
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize) -> usize {
-    r::un(unit).mUnitClass as usize
+    r::unit_class(unit)
 }
 /// `unit->mComplexUnit` (`GetComplexUnit()`).
 fn complex_of(unit: usize) -> usize {
@@ -133,7 +133,7 @@ pub(crate) fn mf_set_ui_state(rec: usize, state: i32) {
 }
 /// `gWorld.GetCurrentPlayer() == mPicked->mPlayer`.
 pub(crate) fn picked_owned_by_current(rec: usize) -> bool {
-    es_direct::current_player() == r::rts(fc(rec).o.mPicked as usize).mPlayer as usize
+    es_direct::current_player() == r::unit_player(fc(rec).o.mPicked as usize)
 }
 /// `mFirst->GetUnitClass()->mMinRange`.
 pub(crate) fn first_min_range(rec: usize) -> f32 {
@@ -517,7 +517,7 @@ fn econ(player: usize, kind: u32, a: i64, b: i64) -> i64 {
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
 pub(crate) fn sb_count_queued(call: usize, improvement: i64, kind: i64) -> i64 {
-    let player = r::rts(bc(call).o.mComplex as usize).mPlayer as usize;
+    let player = r::unit_player(bc(call).o.mComplex as usize);
     let a = improvement as u32 as i32 as i64;
     econ(player, ee_sim::units::player_econ::EE_UNITS_ECON_COUNT_QUEUED, a, kind as i32 as i64) as i32 as i64
 }
@@ -892,7 +892,9 @@ fn up_attribute(call: usize) -> i64 {
 }
 /// `ee_units_player_econ(EEPlayerRefs(unit->mPlayer), kind, NULL, unit type, attribute, 0, 0, 0, 0.0f, text)`.
 fn up_econ(call: usize, unit: i64, kind: u32, unit_type: i64, text: *mut c_void) -> i64 {
-    let refs = ee_sim::units::player::ee_units_player_refs(r::rts(unit as usize).mPlayer as *const c_void);
+    let refs = ee_sim::units::player::ee_units_player_refs(core::ptr::with_exposed_provenance::<c_void>(
+        r::unit_player(unit as usize),
+    ));
     let none = core::ptr::null_mut();
     // SAFETY: the live player's references; the call's live text (or NULL)
     unsafe {
@@ -1166,19 +1168,19 @@ pub(crate) fn pt_unit_complex(p: usize) -> usize {
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     let unit_type = r::uc(class_of(unit)).mUnitType;
     // SAFETY: the unit's live player and its queued improvements
-    let queued = unsafe { &mut (*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued };
+    let queued = unsafe { &mut (*r::pl_fields(r::unit_player(unit))).mQueued };
     ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as i32 as i64
 }
 pub(crate) fn pt_progress(unit: usize) -> f32 {
     // SAFETY: the unit's live player and its queued improvements
-    let queued = unsafe { &(*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued };
+    let queued = unsafe { &(*r::pl_fields(r::unit_player(unit))).mQueued };
     ee_sim::units::player::ee_units_queued_timer(queued, r::uc(class_of(unit)).mUnitType)
 }
 /// `PT_UNIT(p)->GetPlayer()->mUnitClassUpgrades[node->mData->mUnitClass]`.
 pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {
     // SAFETY: the live node's data
     let class = unsafe { (*tt::node_data(node)).mUnitClass } as u32;
-    r::player_upgrade(r::rts(portrait_unit(p)).mPlayer as usize, class)
+    r::player_upgrade(r::unit_player(portrait_unit(p)), class)
 }
 
 // ---- the map's tiles

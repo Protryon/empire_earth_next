@@ -157,7 +157,13 @@ impl AgHost for AgGame {
         // `gWorld.GetUnit(id)`'s class's inner collision sphere
         crate::world::game_hooks::with_world(|w| {
             let uid = w.units().id_by_saved(crate::ids::SavedUnitId::new(id))?;
-            let cls = w.units().get(uid)?.unit.mUnitClass as u64;
+            let cls = w
+                .units()
+                .get(uid)?
+                .unit
+                .mUnitClass
+                .and_then(|cid| w.class(cid))
+                .map_or(0, crate::world::UnitClass::as_handle);
             Some(w.unit_classes().by_handle(cls)?.fields.mInnerCollisionSphere)
         })
     }

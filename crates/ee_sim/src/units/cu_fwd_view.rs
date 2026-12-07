@@ -111,7 +111,7 @@ fn is_complex(unit: u64) -> bool {
 
 /// `mUnitClass`
 fn class(unit: u64) -> u64 {
-    with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0)
+    crate::units::rec::unit_class_handle(unit)
 }
 
 /// `mUnitClass`'s `fields` record.
@@ -189,7 +189,7 @@ pub(crate) fn put(file: u64, text: &str) -> i64 {
 
 /// `mPlayer` (an `EEPlayer*`)
 pub(crate) fn owner(unit: u64) -> u64 {
-    with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0)
+    crate::units::rec::unit_player_handle(unit)
 }
 
 /// `GetUnitClass()->GetUnitType()`
@@ -283,14 +283,11 @@ fn graphic_effect(index: u32) -> u64 {
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
-    crate::units::host_fwd::with_unit_and_class(unit, |_, u, cls| {
-        let c = u.unit.mUnitClass as u64;
-        if c == 0 {
-            return None;
-        }
-        let category = cls?.fields.mCategory;
+    crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| {
+        let cls = cls?;
+        let category = cls.fields.mCategory;
         let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-        (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then_some(c)
+        (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| cls.as_handle())
     })
     .flatten()
     .unwrap_or(0)

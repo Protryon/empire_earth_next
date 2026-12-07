@@ -886,7 +886,7 @@ mod game {
 
     /// `unit->GetUnitClass()`
     fn class_of(unit: *mut c_void) -> *mut c_void {
-        crate::units::rec::with_unit(unit as u64, |u| u.unit.mUnitClass.cast()).unwrap_or(std::ptr::null_mut())
+        std::ptr::with_exposed_provenance_mut(crate::units::rec::unit_class_handle(unit as u64) as usize)
     }
 
     /// # Safety

@@ -550,9 +550,9 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         } else {
                             crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION
                         };
-                        let class = crate::units::rec::with_unit(a, |u| u.unit.mUnitClass)
-                            .unwrap_or(std::ptr::null_mut())
-                            .cast::<c_void>();
+                        let class = std::ptr::with_exposed_provenance_mut::<c_void>(
+                            crate::units::rec::unit_class_handle(a) as usize,
+                        );
                         crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                             row,
                             class,
@@ -674,7 +674,9 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         );
                     }
                     pr::EE_UNITS_PLAYER_BODY_ACTION_CHANGED => {
-                        let class = (*crate::units::rec::unit(a)).mUnitClass.cast::<c_void>();
+                        let class = std::ptr::with_exposed_provenance_mut::<c_void>(
+                            crate::units::rec::unit_class_handle(a) as usize,
+                        );
                         let what = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
                         crate::units::uck_kinds::game::ee_units_uck_call(what, class, av, 0, 0, 0, 0.0);
                     }
@@ -711,7 +713,7 @@ fn physics() -> *mut c_void {
 
 /// Unit `u`'s owner (`mPlayer`).
 fn owner_of(u: u64) -> u64 {
-    crate::units::rec::with_unit(u, |u| u.rts.mPlayer as usize as u64).unwrap_or(0)
+    crate::units::rec::unit_player_handle(u)
 }
 
 /// `UWideString::operator=(const char*)` on a live C++ string (lle/UWideString.h: one pointer to its Rust record).

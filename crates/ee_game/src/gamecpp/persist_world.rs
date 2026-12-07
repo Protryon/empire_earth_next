@@ -814,7 +814,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
 fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     let r = *rts(u);
     io.v[0] = r.mUnitID as i64;
-    let class = crate::gamecpp::records::un(u).mUnitClass as P;
+    let class = crate::gamecpp::records::unit_class(u);
     io.v[1] = if class != 0 { crate::gamecpp::records::uc(class).mUnitType as i64 } else { -1 };
     let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the player's record
@@ -877,7 +877,7 @@ pub fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
     // reads its terrain), as MoveTo sets it without adding the unit to the tile
     if !g.is_complex && map() != 0 {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[g.tile_x as i64, g.tile_y as i64], &[]) as usize;
-        rts(unit).mTile = tile as *mut _;
+        rts(unit).mTile = (tile != 0).then(|| ee_sim::ids::TilePos::new(g.tile_x as u16, g.tile_y as u16));
     }
     if g.resource_type != u32::MAX {
         // 0.272

@@ -17,8 +17,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
-use crate::ids::{GoalId, GroupId, PatrolGroupId, UnitId};
-use crate::units::obj_fields::EeCxxPlayer;
+use crate::ids::{ClassId, GoalId, GroupId, PatrolGroupId, PlayerId, TilePos, UnitId};
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
@@ -29,10 +28,10 @@ pub struct EeUnitsRtsUnitFields {
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
     pub mNext: Option<UnitId>,
     pub mPrevious: Option<UnitId>,
-    /// +0x14 its tile (0: not selectable by the hot keys)
-    pub mTile: *mut EeCxxRtsTile,
+    /// +0x14 its tile (`None`: off the map / not selectable by the hot keys)
+    pub mTile: Option<TilePos>,
     /// +0x18 its owner
-    pub mPlayer: *mut EeCxxPlayer,
+    pub mPlayer: Option<PlayerId>,
     /// the unit's tile (-10000: off the map)
     pub mTileX: i32,
     pub mTileY: i32,
@@ -64,8 +63,8 @@ impl Default for EeUnitsRtsUnitFields {
             mTileNode: std::ptr::null_mut(),
             mNext: None,
             mPrevious: None,
-            mTile: std::ptr::null_mut(),
-            mPlayer: std::ptr::null_mut(),
+            mTile: None,
+            mPlayer: None,
             mTileX: 0,
             mTileY: 0,
             mUnitID: 0,
@@ -94,7 +93,7 @@ pub struct EeUnitsUnitFields {
     /// 0x10: `MoveTo` moved it; 0x20 and the low 2 bits: `UpdateHidden`
     pub mHiddenFlags: u8,
     /// +0x2c (the unit store reads it: EEUnitStore.h)
-    pub mUnitClass: *mut EeCxxUnitClass,
+    pub mUnitClass: Option<ClassId>,
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
     pub mComplexUnit: Option<UnitId>,
     /// +0x34 (provisional name)
@@ -221,7 +220,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x1bc (mAreaEffectTemplate1 copies of the model's wheels: Virtual64/Virtual30)
     pub mWheels: *mut *mut EeCxxWheel,
     /// +0x1c0 provisional name (drop object: the dropped class)
-    pub mLauncherClass: *mut EeCxxUnitClass,
+    pub mLauncherClass: Option<ClassId>,
     /// +0x1c8 provisional name (0x5e407 and the teleport calamity call into it; the unit store reads it)
     pub mActiveGroup: Option<GroupId>,
     /// +0x1cc: the unit carrying this one (None: selectable by the aircraft hot key; the fire and plague
@@ -366,7 +365,7 @@ impl Default for EeUnitsUnitFields {
             mHitPoints: 0,
             mResourceAmount: 0,
             mHiddenFlags: 0,
-            mUnitClass: std::ptr::null_mut(),
+            mUnitClass: None,
             mComplexUnit: None,
             mStats: std::ptr::null_mut(),
         }
@@ -482,7 +481,7 @@ impl Default for EeUnitsComplexUnitFields {
             mHasShiftQueuedBuild: false,
             mOrbitals: std::ptr::null_mut(),
             mWheels: std::ptr::null_mut(),
-            mLauncherClass: std::ptr::null_mut(),
+            mLauncherClass: None,
             mActiveGroup: None,
             mPreviousPart: None,
             mNextPart: None,
@@ -611,7 +610,16 @@ mod tests {
 
     #[test]
     fn the_pointer_members_default_to_null() {
-        let (u, c) = (EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
-        assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_none() && c.mSound.is_null());
+        let (r, u, c) =
+            (EeUnitsRtsUnitFields::default(), EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
+        assert!(
+            r.mTile.is_none()
+                && r.mPlayer.is_none()
+                && u.mUnitClass.is_none()
+                && u.mStats.is_null()
+                && c.mLauncherClass.is_none()
+                && c.mOwner.is_none()
+                && c.mSound.is_null()
+        );
     }
 }

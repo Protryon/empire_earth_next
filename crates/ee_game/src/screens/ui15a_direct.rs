@@ -1890,7 +1890,7 @@ pub(crate) fn pt_total_cost(unit: usize) -> i64 {
 }
 
 pub(crate) fn pt_unit_building(p: usize) -> bool {
-    let uc = r::un(pt_unit(p)).mUnitClass as usize;
+    let uc = r::unit_class(pt_unit(p));
     let cat = r::uc(uc).mCategory as usize;
     cat < 256
         && ee_sim::units::cls_dispatch::EE_UNIT_CLASS_BODIES[ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING]
@@ -1902,8 +1902,8 @@ pub(crate) fn pt_name_improvement(p: usize) {
     let u = pt_unit(p);
     let stats = r::un(u).mStats as usize;
     let stats_uc = r::stats_links(stats).mUnitClass as usize;
-    let uc = r::un(u).mUnitClass as usize;
-    let player = r::rts(u).mPlayer as usize;
+    let uc = r::unit_class(u);
+    let player = r::unit_player(u);
     // SAFETY: live unit, player, queued improvement table, and scratch string
     unsafe {
         let queued = &mut (*r::pl_fields(player)).mQueued;
@@ -1922,7 +1922,7 @@ pub(crate) fn su_lasso_type(ctl: usize, unit: usize, mode: i64) {
     let lasso =
         with_rec!(ctl, SelectUnits, crate::screens::hud_fields::EeScreensSelectUnitsObjects, |f| f.mLasso as usize);
     let vp = core::ptr::addr_of!(gobj::gViewport) as *const GeViewport;
-    let unit_type = r::uc(r::un(unit).mUnitClass as usize).mUnitType as u32;
+    let unit_type = r::uc(r::unit_class(unit)).mUnitType as u32;
     let unit_id = r::rts(unit).mUnitID as i32;
     // SAFETY: live lasso action, viewport rectangle, and unit
     unsafe {
@@ -1978,7 +1978,7 @@ fn cursor_read(ctx: usize) -> &'static crate::screens::hud_direct::EeScreensCurs
 fn can_attack_class(cx: usize, target_class: usize) -> bool {
     let target = r::uc(target_class);
     let stats = r::stats(r::un(cx).mStats as usize);
-    let own_uc = r::uc(r::un(cx).mUnitClass as usize);
+    let own_uc = r::uc(r::unit_class(cx));
     // SAFETY: reading C++ `bool` as raw byte
     let is_flare = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(target.mIsFlare).cast::<u8>()) != 0 };
     stats.mAttack > 0.0
@@ -2074,7 +2074,7 @@ pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
     // SAFETY: live selected group and target unit
     let u = { ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize };
     let cx = r::complex_of(u);
-    let tc = r::un(cr.target as usize).mUnitClass as usize;
+    let tc = r::unit_class(cr.target as usize);
     can_attack_class(cx, tc)
 }
 
@@ -2084,7 +2084,7 @@ pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
     let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize;
     let cx = r::complex_of(u);
     let cargo_u = r::unit_handle_opt(r::cx(cx).mCargo[cargo as usize]);
-    let tc = r::un(cr.target as usize).mUnitClass as usize;
+    let tc = r::unit_class(cr.target as usize);
     can_attack_class(cargo_u, tc)
 }
 
@@ -2712,7 +2712,7 @@ pub(crate) fn mg_remove_hot_keys(group: usize) {
 pub(crate) fn mg_complex_rally(complex: usize) -> bool {
     use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
     use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
-    let uc = r::un(complex).mUnitClass as usize;
+    let uc = r::unit_class(complex);
     let f = r::uc(uc);
     let is_land = crate::gamecpp::gameops_direct::uc_is_land_building(uc, &[], &[]) != 0;
     (is_land && f.mCanSetRallyPoint)
@@ -2971,7 +2971,7 @@ pub(crate) fn sb_text_stats_name(call: usize) {
 
 pub(crate) fn sb_text_civ(call: usize) {
     let b = box_full(call);
-    let pl = r::rts(b.head.o.mUnit as usize).mPlayer as usize;
+    let pl = r::unit_player(b.head.o.mUnit as usize);
     let civ_off = core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization);
     // SAFETY: live `EEPlayer::mCivilization.mName`
     unsafe {
@@ -4282,7 +4282,7 @@ pub(crate) fn tt_cs_progress_completed() {
 }
 
 fn uc_research_vec(unit: usize) -> *const *const i32 {
-    let cls = r::un(unit).mUnitClass as usize;
+    let cls = r::unit_class(unit);
     // In EEUnitClass: mName (UString, 1 pointer) is immediately followed by std::vector<long> mResearchTechnologies.
     let name_addr = rec::<EeUStringObj>(cls, Rec::ClassName) as usize;
     (name_addr + core::mem::size_of::<usize>()) as *const *const i32

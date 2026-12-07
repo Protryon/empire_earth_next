@@ -227,7 +227,7 @@ fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
 fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
-        let cls = crate::gamecpp::records::with_unit(unit, |u| u.unit.mUnitClass as P);
+        let cls = crate::gamecpp::records::unit_class(unit);
         return crate::gamecpp::gameops_direct::uc_is_land_building(cls, &[], &[]) != 0;
     }
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
@@ -251,18 +251,24 @@ fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
 
 fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
     let unit = unit as P;
-    let (complex, cls, alive, player, outer_id, outer_cls) = crate::gamecpp::records::with_units(|units| {
+    let (complex, cls, alive, player, outer_id, outer_cls) = crate::sim_world::with_world(|w| {
+        let units = w.units();
         let uid = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live picked unit");
         let u = units.get(uid).expect("live picked unit");
         let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
         let ou = units.get(oid).expect("live outer unit");
+        let player_ptr = u
+            .rts
+            .mPlayer
+            .and_then(|pid| w.player(pid))
+            .map_or(std::ptr::null(), |p| std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize));
         (
             u.unit.mComplexUnit.is_some(),
-            u.unit.mUnitClass as usize,
+            crate::gamecpp::records::class_handle(u.unit.mUnitClass),
             u.unit.mHitPoints > 0,
-            u.rts.mPlayer as *const c_void,
+            player_ptr,
             ou.rts.mUnitID,
-            ou.unit.mUnitClass as P,
+            crate::gamecpp::records::class_handle(ou.unit.mUnitClass),
         )
     });
     EeGfxPickBoxUnit {

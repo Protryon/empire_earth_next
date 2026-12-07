@@ -968,8 +968,9 @@ pub mod game {
         }
         fn unit_action_changed(&mut self, unit: u32) {
             let complex = by_id(unit);
-            let class = crate::units::rec::with_unit(complex as u64, |u| u.unit.mUnitClass as *mut c_void)
-                .unwrap_or(std::ptr::null_mut());
+            let class = std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_class_handle(
+                complex as u64,
+            ) as usize);
             // SAFETY: a registered unit is live; its class's ActionChanged
             crate::units::uck_kinds::game::ee_units_uck_call(
                 crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,

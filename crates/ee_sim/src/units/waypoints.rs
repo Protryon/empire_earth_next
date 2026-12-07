@@ -215,7 +215,7 @@ mod game {
     use crate::astar::pm::{self, PathCall};
     use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
-    use crate::units::rec::{unit_view, with_unit, with_unit_mut};
+    use crate::units::rec::{unit_view, with_unit_mut};
     use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_LOCATION, EE_UNITS_GOAL_PATH_TAKEN};
     use crate::world::{UnitView, WorldRead, WorldView};
 
@@ -253,7 +253,7 @@ mod game {
                 return 0;
             }
             EE_UNITS_WP_ACTION_CHANGED => {
-                let class = with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+                let class = crate::units::rec::unit_class_handle(unit);
                 crate::units::uck_kinds::game::call(
                     crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
                     [class, unit, 0],

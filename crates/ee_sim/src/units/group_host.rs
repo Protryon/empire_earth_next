@@ -118,7 +118,7 @@ impl GameGroups {
                 unsafe {
                     crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                         crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
-                        (*crate::units::rec::unit(b)).mUnitClass as *mut _,
+                        std::ptr::with_exposed_provenance_mut(crate::units::rec::unit_class_handle(b) as usize),
                         std::ptr::null_mut(),
                         b,
                         0,
@@ -337,7 +337,7 @@ impl GroupHost for GameGroups {
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         // the unit's class's GetTerrainFlags (gather_spot.rs)
-        let class = read_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+        let class = crate::units::rec::unit_class_handle(unit);
         crate::units::gather_spot::class_terrain_flags(class, unit).map(u8::from)
     }
     fn continent_of(&mut self, unit: u64) -> u16 {
@@ -511,7 +511,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
-        let tile = read_unit(unit, |u| u.rts.mTile as u64).unwrap_or(0);
+        let tile = crate::units::rec::unit_tile_handle(unit);
         let id = self.player_id(player);
         crate::units::dm_body::game::run_dm(
             crate::units::dm_body::EE_UNITS_DM_DO_HAS_OF_PLAYER,

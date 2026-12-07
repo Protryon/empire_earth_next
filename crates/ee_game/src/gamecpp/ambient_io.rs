@@ -301,7 +301,7 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
 fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, copied
-    let k = unsafe { *crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) };
+    let k = unsafe { *crate::gamecpp::records::uc_fields(crate::gamecpp::records::unit_class(u)) };
     // SAFETY: the analyzer's counts, the caller's
     let c = unsafe { &mut *counts };
     count_class(c, &k);
@@ -347,7 +347,7 @@ fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_v
     let u = unit as P;
     // SAFETY: the unit's class record, read at once
     let resource =
-        unsafe { (*crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P)).mResourceType };
+        unsafe { (*crate::gamecpp::records::uc_fields(crate::gamecpp::records::unit_class(u))).mResourceType };
     if resource == RESOURCE_WOOD {
         ee_gamecpp_ambient_add_tree(counts, unit);
     }

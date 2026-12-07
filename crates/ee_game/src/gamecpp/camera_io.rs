@@ -367,9 +367,12 @@ impl CameraHost for CameraIoHost {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
         let (complex, cls) = if unit != 0 {
             crate::gamecpp::records::with_units(|units| {
-                units
-                    .get_by_handle(unit as u64)
-                    .map_or((0, 0), |u| (units.handle_of_opt(u.unit.mComplexUnit) as P, u.unit.mUnitClass as usize))
+                units.get_by_handle(unit as u64).map_or((0, 0), |u| {
+                    (
+                        units.handle_of_opt(u.unit.mComplexUnit) as P,
+                        crate::gamecpp::records::class_handle(u.unit.mUnitClass),
+                    )
+                })
             })
         } else {
             (0, 0)

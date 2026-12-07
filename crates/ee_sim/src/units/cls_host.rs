@@ -388,7 +388,7 @@ impl TrHost for ClsGame {
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
-        let class = crate::units::rec::with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+        let class = crate::units::rec::unit_class_handle(unit);
         crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
@@ -428,9 +428,9 @@ impl TrHost for ClsGame {
 
 impl AirHost for ClsGame {
     fn plain(&mut self, obj: u64) -> air::Plain {
-        crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
+        crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
             let mut p = air::Plain {
-                tile: u.rts.mTile as u64,
+                tile: crate::units::rec::tile_handle_in(w, u.rts.mTile),
                 velocity: u.complex.mVelocity,
                 arrived: u.complex.mHasArrived,
                 ammunition: u.complex.mAmmunition as u32,

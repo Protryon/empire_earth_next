@@ -214,9 +214,9 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                let (cls, pl) = rec::with_unit(u, |unit| (unit.unit.mUnitClass as usize, unit.rts.mPlayer));
+                let (cls, pl) = (rec::unit_class(u), rec::unit_player(u));
                 let ut = (*rec::uc_fields(cls)).mUnitType;
-                sys::ee_units_ghost_create(ut as i64, pl.cast(), fv(0), 1);
+                sys::ee_units_ghost_create(ut as i64, std::ptr::with_exposed_provenance_mut(pl), fv(0), 1);
             }
             0
         }
@@ -381,7 +381,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS => {
             #[cfg(not(test))]
             {
-                let cls = rec::with_unit(q as usize, |unit| unit.unit.mUnitClass as usize);
+                let cls = rec::unit_class(q as usize);
                 let ut = (*rec::uc_fields(cls)).mUnitType;
                 ee_sim::units::host_fwd::player_class_media(
                     p as usize as u64,

@@ -93,7 +93,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 io.i[3] as u32,
             )),
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP => {
-                crate::units::player_stats::player_record((*rec::rts(a)).mPlayer as u64, 1, 6, 1);
+                crate::units::player_stats::player_record(rec::unit_player_handle(a), 1, 6, 1);
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CAN_CAST_AT => i64::from(
@@ -131,7 +131,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
-                let player = (*rec::rts(a)).mPlayer as u64;
+                let player = rec::unit_player_handle(a);
                 let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(p(b), io.i[0] as u32 as i32, 0x20, 1.0);
                 if !(*crate::units::player_objects::objects_of(player)).mComputerPlayer.is_null() {
                     (*crate::cp::fields::fields_of(player)).scale_cost(cost) as i64
@@ -147,13 +147,13 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS => {
-                let epoch = crate::units::host_fwd::player_epoch((*rec::rts(a)).mPlayer as u64);
+                let epoch = crate::units::host_fwd::player_epoch(rec::unit_player_handle(a));
                 crate::units::host_fwd::epoch_high_tech_tools(epoch)
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
                 crate::units::host_fwd::preload_post(
                     0x409,
-                    (*rec::rts(a)).mPlayer as u64,
+                    rec::unit_player_handle(a),
                     (*rec::class(a)).mUnitType as i32,
                 );
                 0
@@ -238,7 +238,9 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
                 let stats = if a != 0 { (*rec::unit(a)).mStats as usize as *const _ } else { std::ptr::null() };
-                let class = (*rec::unit(a)).mUnitClass as usize as *const _;
+                let t = rec::read_token();
+                let class =
+                    rec::class_view(&t, rec::unit_class_handle(a)).map_or(std::ptr::null(), |c| c.fields().ptr());
                 let ok =
                     crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, io.i[0] as i32 as i32);
                 i64::from(ok != 0)
@@ -527,7 +529,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
-                i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
+                i64::from(tile_visible_to(b, crate::units::rec::unit_player_handle(a)))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_SPACE_MAP => crate::units::host_fwd::is_space_map(),
             // player a's event at unit b's tile, text i[0]
