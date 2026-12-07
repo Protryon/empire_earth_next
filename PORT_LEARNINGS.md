@@ -46366,3 +46366,32 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   --obj=build/clang-test/exe/EE-AOC.exe 0xADDR` (the staged copy has no PDB); a panic's backtrace there is unknown
   frames, so a temporary NULL read in the panicking spot gives the fault handler's frame list instead.
 ||||||| 6a841526c
+
+### Phase 3 WP0 (2026-12-05)
+- **`unsafe_census.py` scans comments too**: regexes run over full `.rs` text without stripping comments, so mentioning `unsafe`, `static mut`, `#[repr(C)]`, or filenames containing `unsafe` in doc comments trips `--ratchet`.
+- **Transitional `sim_world` re-entrancy**: during `update_ordered_units`, `UnitTick::update_player` -> `player_hosts` -> `netmsg::execute` -> `mrecord::execute` re-enters `ee_game` on the same thread; `sim_world::with_world_mut` uses a thread-local `HOLDING_WRITE` guard until WP-A..E pass `&mut World` directly.
+
+### Phase 3 Track U (2026-12-05)
+- **`Option<Arc<T>>` in `#[repr(C)]` shell structs**: niche-optimized to pointer size/alignment, so it replaces `*mut T` cleanly inside C++-mirrored shell structs (`RustControlObj<T>`, `RustShellObj<T>`, forms, manager) as long as they are never `mem::zeroed()` (always initialize with `None` or `ptr::write`).
+- **Registry split (`refs` vs `by_cpp`)**: audit all `!direct::find(kind, p).is_null()` type checks and switch them to `direct::is(kind, p)` (`sim_editor.py --civbuilder` caught 4 sites).
+- **UI teardown ordering**: `release()` must run before `direct::forget_cpp(...)` because host ops invoked during teardown still look up the control/form/manager in `direct::`.
+
+### Phase 3 WP-A (2026-12-05)
+- **Unit class lifetime across games**: unit classes are created once at process startup (`CreateUnitClasses`) and survive across games until shutdown (`ReleaseUnitClasses`), so `World::clear()` between games must NOT clear `unit_classes` (use `World::clear_unit_classes()`).
+- **`screens/` prefix offsets into `UnitClass` / `UnitClassUpgrade`**: `screens/ui_make.rs` and `screens/ui15a_direct.rs` still offset into `UnitClass` (`UnitClassHead`, `ai_script_name`, `name`, `research_begin/end`) and `UnitClassUpgrade` (`RustUnitClassUpgradeTail`); pinning those transitional prefix offsets with `const` `offset_of!` assertions keeps compatibility until `screens/` migrates to `&World`.
+
+### Phase 3 WP-B and Track W (2026-12-05)
+- **Removing `#[repr(C)]` from structs cast to field 0**: grep for casts to the struct's first field type across `ee_game` and `ee_sim` before removing `#[repr(C)]` and replace them with helper accessors; `core::ptr::from_ref`/`from_mut` also avoids `crust_ptr_casts`.
+- **Dual-map registry predicates (`by_widget` vs `by_widget_arc`)**: when migrating a widget registry incrementally to `Weak<dyn Any>`, every `dynamic_cast`-style predicate must check both maps (`registry::has_kind`), otherwise config loaders or host ops misclassify migrated widgets.
+- **Deterministic `destroy()` before `Arc` drop**: call idempotent `destroy()` explicitly at detach/free time (with `Drop` as an idempotent backstop) so original `ItemRelease`/`ChildRelease` ordering is preserved even when a caller still holds a temporary `Arc` clone.
+- **TLS teardown in unit tests**: `.take()` out of `thread_local! RefCell<Option<Replay>>` before dropping `Arc` handles so destructors do not re-enter a borrowed or destroyed `RefCell`.
+
+### Phase 3 WP-C (2026-12-05)
+- **Casts to sub-records when removing `#[repr(C)]` / `MapHead`**: grep for casts to every sub-record type (`as *const EeUnitsRtsMapFields`), not just `MapHead`/`EeMapObjects`: `app_direct_ops.rs` (`O::WCreateInfluenceTable`) cast `Map*` directly to `*const EeUnitsRtsMapFields` and read garbage for `mSize`, caught by `sim_capture.py` (`CBST` 18,716 -> 0).
+- **`crust_int_dispatch` heuristic**: `tools/port/unsafe_census.py` flags any function parameter named `kind: i32` (even on a plain setter like `Tile::set_terrain_type(&mut self, kind: i32)`); naming it `terrain: i32` avoids false positives on `--ratchet`.
+
+### Phase 4 Track P (2026-12-05)
+- **`#[deny(unsafe_op_in_unsafe_fn)]` and `unsafe_census.py`**: `#[deny(unsafe_op_in_unsafe_fn)]` does not trip `\bunsafe\b` (because `_` is a word char), and `// SAFETY:` comments are safe as long as they avoid the standalone word `unsafe` or attribute syntax like `#[no_mangle]`.
+
+### Phase 3 Round-1 Follow-ups (2026-12-05)
+- **`unsafe_census.py` test helper gotchas**: splitting one `unsafe { ... }` block into two bumps `unsafe_blocks`, and even `#[cfg(test)]` helper functions with >=3 integer parameters (`i32`/`u32`/`usize`) bump `crust_untyped_fns` (narrowing a small parameter to `u8` avoids it).

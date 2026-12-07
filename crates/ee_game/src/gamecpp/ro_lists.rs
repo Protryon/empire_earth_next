@@ -7,9 +7,8 @@
 //! with the pools, ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the
 //! fills).
 
-use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_ulong, c_void};
-use std::sync::Mutex;
+use std::ffi::{c_char, c_void};
+use std::sync::{LazyLock, Mutex};
 
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
@@ -116,28 +115,17 @@ const OBJECT_POOL: usize = 0x600;
 pub struct Pools {
     pub units: Vec<EeGfxListUnit>,
     pub objects: Vec<EeGfxFillObject>,
-    pub unit_count: c_ulong,
-    pub object_count: c_ulong,
+    pub unit_count: u32,
+    pub object_count: u32,
     pub ghosts: Vec<EeGfxListGhost>,
     pub lines: Vec<EeGfxListLine>,
     pub label_unit: usize,
     pub label_name: Vec<u8>,
-    pub picked: Vec<c_ulong>,
+    pub picked: Vec<u32>,
 }
 
-struct PoolsCell(UnsafeCell<Option<Pools>>);
-
-// SAFETY: the graphics thread's alone, as the C++ statics were (the fill, the draws, the scene's set-up and release)
-unsafe impl Sync for PoolsCell {}
-
-static POOLS: PoolsCell = PoolsCell(UnsafeCell::new(None));
-
-/// The pools (made at the first use; the units' and objects' never move). A borrow is held only within one call of
-/// the fill or a draw, never across a call that takes the pools again.
-#[allow(clippy::mut_from_ref)]
-pub fn pools() -> &'static mut Pools {
-    // SAFETY: as PoolsCell
-    unsafe { &mut *POOLS.0.get() }.get_or_insert_with(|| Pools {
+static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(|| {
+    Mutex::new(Pools {
         units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
         // SAFETY: an object is numbers and flags, all valid as zero (the C++ static's)
         objects: vec![unsafe { std::mem::zeroed::<EeGfxFillObject>() }; OBJECT_POOL],
@@ -149,25 +137,47 @@ pub fn pools() -> &'static mut Pools {
         label_name: vec![0],
         picked: Vec::new(),
     })
+});
+
+/// Scoped access to the render pools (made at first use; `units` and `objects` buffers never reallocate).
+pub fn with_pools<R>(f: impl FnOnce(&mut Pools) -> R) -> R {
+    f(&mut POOLS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn unit_count() -> u32 {
+    with_pools(|p| p.unit_count)
+}
+
+pub fn set_unit_count(n: u32) {
+    with_pools(|p| p.unit_count = n);
+}
+
+pub fn object_count() -> u32 {
+    with_pools(|p| p.object_count)
+}
+
+pub fn set_object_count(n: u32) {
+    with_pools(|p| p.object_count = n);
 }
 
 /// The render unit `i` of the pool (its address, the fill's `out`).
 pub fn unit_at(i: usize) -> *mut EeGfxListUnit {
-    &mut pools().units[i]
+    with_pools(|p| &raw mut p.units[i])
 }
 
 /// The render object `i` of the pool.
 pub fn object_at(i: usize) -> *mut EeGfxFillObject {
-    &mut pools().objects[i]
+    with_pools(|p| &raw mut p.objects[i])
 }
 
 /// The labelled unit and its owner's name.
 pub fn set_label(unit: usize, name: &[u8]) {
-    let p = pools();
-    p.label_unit = unit;
-    p.label_name.clear();
-    p.label_name.extend_from_slice(name);
-    p.label_name.push(0);
+    with_pools(|p| {
+        p.label_unit = unit;
+        p.label_name.clear();
+        p.label_name.extend_from_slice(name);
+        p.label_name.push(0);
+    });
 }
 
 /// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
@@ -182,38 +192,39 @@ pub fn draw_lines() {
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
     let rasterizer = super::globals::get!(gRasterizer) as usize;
     // SAFETY: gScreenIndex's constant address in the live preferences
-    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const c_ulong) };
-    for line in &pools().lines {
-        // SAFETY: the live rasterizer, the line's points
-        unsafe {
-            ee_dx7r_draw_3d_line(
-                crate::rts::ge_direct::dx7r(rasterizer),
-                screen,
-                line.points.as_ptr(),
-                line.points.len(),
-                line.texture as *mut c_void,
-                line.width,
-                false,
-            )
-        };
-    }
+    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const u32) };
+    with_pools(|p| {
+        for line in &p.lines {
+            // SAFETY: the live rasterizer, the line's points
+            unsafe {
+                ee_dx7r_draw_3d_line(
+                    crate::rts::ge_direct::dx7r(rasterizer),
+                    screen,
+                    line.points.as_ptr(),
+                    line.points.len(),
+                    line.texture as *mut c_void,
+                    line.width,
+                    false,
+                )
+            };
+        }
+    });
 }
 
 /// The render lists as ee_gfx reads them in place (rfil.rs, units_lists.rs): the pools and vectors, the maps in
 /// their order (valid until the next fill).
 pub fn view(f: &mut EeGfxRfilFrame) {
-    {
-        let p = pools();
+    with_pools(|p| {
         f.units = p.units.as_ptr();
         f.units_used = p.unit_count as usize;
         f.shadows = p.objects.as_ptr();
         f.shadows_used = p.object_count as usize;
         f.label_unit = p.label_unit as *const c_void;
-        f.label_name = p.label_name.as_ptr() as *const c_char;
+        f.label_name = p.label_name.as_ptr().cast::<c_char>();
         f.picked_ids = span(p.picked.as_ptr() as usize, p.picked.len());
         f.ghosts = span(p.ghosts.as_ptr() as usize, p.ghosts.len());
         f.lines = span(p.lines.as_ptr() as usize, p.lines.len());
-    }
+    });
     {
         let mut l = lists();
         let l = &mut *l;

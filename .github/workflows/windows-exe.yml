@@ -1,0 +1,47 @@
+name: windows-exe
+on:
+  push:
+    branches: [rust]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-exe
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+      - name: LLVM (llvm-rc for EE-AOC.rc)
+        run: choco upgrade llvm -y --no-progress
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
+      - name: Fetch built-in fonts
+        run: python -I tools/fetch_posix.py fonts
+      - name: Build the x86_64 exe
+        run: python -I tools/build_game.py --bin ee-aoc -j 4
+      - name: Publish the exe to the rolling release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/game/EE-AOC.exe EE-AOC.exe
+          cp build/game/EE-AOC.pdb EE-AOC.pdb 2>/dev/null || true
+          if ! gh release view windows-exe -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create windows-exe -R "$GITHUB_REPOSITORY" \
+              --title "Windows exe (rolling)" --prerelease --target "$GITHUB_SHA" \
+              --notes "The newest Windows x86_64 EE-AOC.exe built from the rust branch."
+          fi
+          gh release upload windows-exe -R "$GITHUB_REPOSITORY" --clobber EE-AOC.exe
+          if [ -f EE-AOC.pdb ]; then
+            gh release upload windows-exe -R "$GITHUB_REPOSITORY" --clobber EE-AOC.pdb
+          fi

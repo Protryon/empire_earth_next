@@ -3,8 +3,6 @@
 //! wait, the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
 //! WON object's release and the camera's grab.
 
-use core::ffi::c_long;
-
 use crate::gamecpp::globals::get;
 
 /// `ee_physics_post(gPhysics, 0x509)`.
@@ -64,7 +62,7 @@ pub fn gv_not_korean() -> bool {
 
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
-    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value as c_long);
+    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value);
 }
 
 /// `delete gWonNet`'s object `won` (its Rust object freed).
@@ -80,7 +78,7 @@ pub fn mfb_release_grab_scroll() {
 
 /// `&gWorld` (gamecpp global_objects.rs' storage).
 fn world() -> *mut core::ffi::c_void {
-    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast()
+    crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast()
 }
 
 /// `gWorld.ClearGhostUnits()`.
@@ -99,11 +97,14 @@ pub fn ug_restart_units() {
     crate::gamecpp::world::ee_gamecpp_world_sight_all(world(), true);
 }
 
+/// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
+pub fn ug_apply_engines() {
+    crate::gamecpp::world::apply_engines(world() as usize);
+}
+
 /// `gGameState.Clear()`.
 pub fn ug_state_clear() {
-    crate::gamecpp::state::ee_gamecpp_state_clear(
-        core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
-    );
+    crate::gamecpp::state::ee_gamecpp_state_clear(crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast());
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
@@ -114,7 +115,7 @@ pub fn sc_cl_unpause() {
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players() {
     let max = crate::gamecpp::records::world(world() as usize).mMaxPlayers;
-    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as core::ffi::c_ulong);
+    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as u32);
 }
 
 /// `gWorld.Clear()` (game core 24: was EEUserInterface.cpp's shim).
@@ -129,7 +130,7 @@ pub fn preferences_save() -> bool {
 
 /// `(int32_t)gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim).
 pub fn sc_preferences_save() -> i32 {
-    crate::gamecpp::preferences::save_g_prefs() as i32
+    crate::gamecpp::preferences::save_g_prefs()
 }
 
 /// `EESetGameViewRectangle(GERectangle(left, top, right, bottom))` (game core 24: was EEScreens.cpp's shim).

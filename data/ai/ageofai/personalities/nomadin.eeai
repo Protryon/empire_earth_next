@@ -1,0 +1,214 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Tomyris rides with the wind: fierce to those who block the way, generous to those who ride beside her, and quick to
+// leave an old quarrel behind.
+register_personality()
+
+personality = {
+    name = "Tomyris",
+    // the tribes give her a new name with every age: khanum, queen, empress
+    title => epoch < epoch.dark ? "Khanum" : epoch < epoch.industrial ? "Queen" : "Empress",
+    civilization => "Wind Tribes",
+    color = ["lime", "green"],
+    aggression = 80%,
+    loyalty = 30%,
+    pride = 55%,
+    greed = 45%,
+    forgiveness = 75%,
+    caution = 30%,
+    talk = 70%,
+    // leanings (strategy_plans): fast riders, wide plains, ships along the coast
+    air_force = 40%,
+    navy = 60%,
+    pressure = 70%,
+    defences = 35%,
+    spread = 80%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A nomad queen of horse archers: restless, fierce, generous to friends, forgets old enemies quickly.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 45%,
+}
+
+// Tomyris reads a rider at a glance
+weakling => them.strength * 2 < me.strength
+worthy => me.strength * 2 < them.strength
+// blood between us: more than a skirmish
+my_dead => them.kills(me, units) > many_dead
+their_dead => me.kills(them, units) > many_dead
+// an oath given and broken: theirs
+oathbreaker => them.betrayals(me) > 0
+// a bond that lasted - only where we are allied (nothing otherwise)
+old_bond => me.alliance_minutes(them) > 30
+// a war that has run long - only at war
+long_war => me.war_minutes(them) > 30
+// they have paid her before: a guest-gift, never a leash
+paid_me => them.tribute(me, 20) > 0
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Two tents on a wide steppe, {them}. We will know each other well before the snows.",
+        players > 5 && chance(50%) ? "So many camps. The grazing will be thin this year.",
+        allied && chance(50%) ? "Ride with me, {them}. The grass is good and the wind is at our backs.",
+    ] ?? [
+        "I am Tomyris. The steppe is my house, the horse my door.",
+        "Greetings, {them}. You stand on open ground. My riders have already counted you.",
+        "Say what you came to say, {them}. The herds are moving.",
+    ],
+    war_declared => [
+        weakling && chance(50%) ? "War, {them}? My riders will ride circles around your army until it forgets which way is home.",
+        worthy && chance(50%) ? "A bigger host, {them}. But the steppe does not care for numbers - only for speed.",
+    ] ?? [
+        "War? Good. My riders have grown fat and lazy on the plains.",
+        "You declare war, {them}? Then pray your walls are tall and your horses fast.",
+        "So it is war. Then we ride.",
+    ],
+    betrayed => [
+    ] ?? [
+        "You broke your oath to me, {them}. My riders remember every promise you made and broke.",
+        "An oath on the steppe is a rope. You frayed it, {them}.",
+    ],
+    peace_accept => [
+        "Peace. Good. The herds can cross your land again.",
+        "Agreed, {them}. I am tired of burying riders.",
+        "Peace, then. But my riders will watch the horizon.",
+    ],
+    peace_refuse => [
+        "Peace while your horses graze my pastures, {them}? No.",
+        "Not until your riders have gone back across the river, {them}.",
+    ],
+    block_refuse => [
+        "I do not treat with the friends of {enemy}, {them}. Their horses drink from my wells.",
+    ],
+    block_refuse_own => [
+        "My riders are bound to {enemy}, {them}. Ask them.",
+    ],
+    vassal_grumble => [
+        "A rider who complains about the saddle should walk. Walk, {them}.",
+    ],
+    ask_lord => [
+        "I bow to no one, {them}. The steppe has no throne.",
+    ],
+    alliance_offer => [
+        "Ride with me, {them}. Two hordes can take more than one.",
+        "An alliance, {them}? I will bring the horses - you bring the ground.",
+    ],
+    offer_accepted => [
+        "Agreed. Our riders will ride together, {them}.",
+        "A good bond, {them}. The wind will carry it.",
+    ],
+    offer_withdrawn => [
+        "You hesitated, {them}. The horde does not wait for the cautious.",
+        "No answer? Then my riders ride on without you.",
+    ],
+    betray => [
+        "The horde rides for you, {them}. Do not look for a tent.",
+        "You thought the steppe was far away, {them}. Look again.",
+    ],
+    tribute_thanks => [
+        "The horses will eat well this winter, {them}.",
+        "Received, {them}. It buys grain for the herd.",
+    ],
+    tribute_small => [
+        "A handful of grain, {them}. The herd will need more.",
+        "A thin gift. The steppe is a hard host.",
+    ],
+    attack => [
+        "My riders are riding, {them}. Listen for the hooves.",
+        "We come across the grass, {them}. Your walls will not stop a horse.",
+    ],
+    attack_threat => [
+        "You will hear us before you see us, {them}.",
+        "Count your sentries, {them}. My riders have already passed them.",
+    ],
+    under_attack => [
+        "To horse! The camp is attacked!",
+        "Break camp! Ride to the river!",
+        "Bring the bows - every rider to the ridge!",
+    ],
+    building_lost => [
+        "They burned the tents, {them}. We will raise new ones.",
+        "A tent is nothing. The herd is everything.",
+    ],
+    landing => [
+        "We have crossed the river, {them}. The horses are already grazing on your side.",
+    ],
+    territory_taken => [
+        "This grass is good, {them}. My herd will winter here.",
+    ],
+    territory_lost => [
+        "You have taken a pasture, {them}. There are others.",
+    ],
+    territory_held => [
+        "The pasture is mine, {them}. My riders water there.",
+    ],
+    title => [
+        "Tomyris. Nomad Queen.",
+    ],
+    epoch_up => [
+        "{epoch}. The world grows smaller - the horse will outrun it.",
+        "{epoch}. Iron for the riders, more grass for the herd.",
+        "{epoch}. Even the steppe must change, it seems.",
+    ],
+    enemy_ahead => [
+        "{them} grows fat. The wolves should visit, {them}.",
+        "{them} is ahead? A rider does not envy the plow.",
+    ],
+    winning => [
+        "The steppe is ours, {them}. It always was.",
+        "Your army is footsore, {them}. Mine is not.",
+    ],
+    losing => [
+        "The herd is scattered. Gather them and ride.",
+        "A bad day on the grass. We will ride again.",
+    ],
+    desperate => [
+        "The last riders form the line. Hold!",
+        "Break the camp - ride for the passes!",
+    ],
+    enemy_defeated => [
+        "{them} is gone. The grass will grow over their walls.",
+        "The steppe has taken another city, {them}.",
+    ],
+    ally_defeated => [
+        "{them} has fallen. The horde is smaller now.",
+    ],
+    defeated => [
+        "The steppe is wide enough for you, {them}. We will ride elsewhere.",
+        "You have won the ground. You will never win the grass.",
+    ],
+    surrender => [
+        "I yield the camp, {them}. The horses stay mine.",
+        "Take the tents. I will ride.",
+    ],
+    capitulate => [
+        "Enough. The riding is done.",
+    ],
+    capitulate_accepted => [
+        "Peace. Good. The herd can rest.",
+    ],
+    capitulate_refused => [
+        "Then we ride, {them}.",
+    ],
+    all_submitted => [
+        "The whole steppe answers to you, {them}. Ride well.",
+    ],
+    other_victory => [
+        "{them} has won. The grass does not care.",
+    ],
+    wonder_help => [
+        "A wonder? My riders will guard it. It is a good landmark from the saddle.",
+    ],
+    wonder_nohelp => [
+        "A wonder, {them}? Build whatever you like. My herd is moving.",
+    ],
+    help_land => [
+        "My riders are coming, {them}. Hold the line.",
+        "Two hordes ride faster than one, {them}.",
+    ],
+    help_none => [
+        "I cannot spare a rider, {them}. The herd is on the move.",
+        "Ride your own horses, {them}.",
+    ],
+}

@@ -16,6 +16,16 @@ static REGISTRY: Registry<c_void> = Registry::new();
 static SHADOWED: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
 /// The world is being cleared (`EEWorld::Clear`): an id resolves to its oldest live unit.
 static WORLD_CLEARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Units invalidated (out of the registry and every list) whose references still keep them alive, oldest first:
+/// `(id, unit)`. The original's holders kept pointers, so an id resolved while a reference was held still named the
+/// unit; a holder that resolves the id it kept a reference on ([`ee_units_resolve_referenced`]) must keep finding it
+/// until the last dereference frees it. [`ee_units_unregister`] adds the unit on the invalidation's `FreeNode` and
+/// drops it on the freeing one.
+static DYING: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn dying() -> std::sync::MutexGuard<'static, Vec<(u32, usize)>> {
+    DYING.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn shadowed() -> std::sync::MutexGuard<'static, Vec<(u32, usize)>> {
     SHADOWED.lock().unwrap_or_else(|e| e.into_inner())
@@ -32,6 +42,10 @@ pub fn ee_units_register(id: u32, unit: *mut c_void) {
 
 /// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did. A shadowed `unit`
 /// of `id` is dropped either way.
+///
+/// The invalidation's `FreeNode` (the entry still names `unit`) keeps the unit in [`DYING`]: a holder that resolves
+/// its id while a reference keeps it alive still finds it. The last dereference's `FreeNode` (the entry is gone)
+/// drops it, the object freed.
 pub fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
     {
         let mut s = shadowed();
@@ -39,7 +53,14 @@ pub fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
             s.retain(|&(i, u)| !(i == id && u == unit as usize));
         }
     }
-    REGISTRY.unregister(id, unit)
+    let removed = REGISTRY.unregister(id, unit);
+    let mut d = dying();
+    if removed {
+        d.push((id, unit as usize));
+    } else {
+        d.retain(|&(_, u)| u != unit as usize);
+    }
+    removed
 }
 
 /// The world's clear starts (`on`) or ends (`EEWorld::Clear`). While it runs, an id resolves to the unit that has
@@ -60,6 +81,20 @@ pub fn ee_units_resolve(id: u32) -> *mut c_void {
         }
     }
     REGISTRY.resolve(id)
+}
+
+/// The unit a holder that kept a reference on it resolves by id: the registered unit, else one invalidated but not
+/// yet freed ([`DYING`]). The original's holders kept pointers, so a unit it invalidated (out of every list) was
+/// still reached while a reference kept it alive; resolving a dead unit's id to null made their Rust twins read
+/// through null (path_done's `mBoundedPathTiles.clear()`, the active lists' reference count). Null when no unit of
+/// the id is alive at all.
+pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
+    let live = REGISTRY.resolve(id);
+    if !live.is_null() {
+        return live;
+    }
+    // the newest dying unit of the id (an older one is a freed id's, if it was reused)
+    dying().iter().rev().find(|&&(i, _)| i == id).map_or(core::ptr::null_mut(), |&(_, u)| u as *mut c_void)
 }
 
 /// A unit enters a player's list: its record (replacing any under its id).
@@ -262,16 +297,13 @@ pub fn ee_units_heal_unit(player: *mut c_void, selection: *mut c_void, target: u
 
 /// `EEMPathTo::Execute`'s body (`group::path_to`) for the sender, its selection, the message's point (read, and
 /// written back as the body adjusted it) and its options.
-///
-/// # Safety
-/// `x` and `y` point to the message's floats for the call.
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_path_to(
+pub fn ee_units_path_to(
     player: *mut c_void,
     selection: *mut c_void,
-    x: *mut f32,
-    y: *mut f32,
+    x: &mut f32,
+    y: &mut f32,
     facing: f32,
     forced: bool,
     rotating: bool,
@@ -281,13 +313,9 @@ pub unsafe fn ee_units_path_to(
     with_host!(host => {
         let (player, selection) = (crate::units::host::HostRef(player), crate::units::host::HostRef(selection));
         let o = crate::units::group::PathToOptions { facing, forced, rotating, queued, group_movement };
-        // SAFETY: the caller's two floats
-        let (px, py) = unsafe { (*x, *y) };
-        if let Some((nx, ny)) = crate::units::group::path_to(&mut host, player, selection, px, py, o) {
-            unsafe {
-                *x = nx;
-                *y = ny;
-            }
+        if let Some((nx, ny)) = crate::units::group::path_to(&mut host, player, selection, *x, *y, o) {
+            *x = nx;
+            *y = ny;
         }
     })
 }
@@ -596,6 +624,22 @@ mod tests {
         assert!(!ee_units_unregister(id, 0x2000usize as *mut c_void));
         assert!(ee_units_unregister(id, unit));
         assert!(ee_units_resolve(id).is_null());
+    }
+
+    #[test]
+    fn a_referenced_unit_resolves_after_invalidation_until_it_is_freed() {
+        // ids no other test of this crate uses (the static is shared by the test binary's threads)
+        let id = 0xfe00_0044;
+        let unit = 0x5000usize as *mut c_void;
+        ee_units_register(id, unit);
+        assert_eq!(ee_units_resolve_referenced(id), unit);
+        // the invalidation's FreeNode: out of the registry, still referenced (a path node, an active list)
+        assert!(ee_units_unregister(id, unit));
+        assert!(ee_units_resolve(id).is_null());
+        assert_eq!(ee_units_resolve_referenced(id), unit);
+        // the freeing FreeNode: the last reference went
+        assert!(!ee_units_unregister(id, unit));
+        assert!(ee_units_resolve_referenced(id).is_null());
     }
 
     #[test]

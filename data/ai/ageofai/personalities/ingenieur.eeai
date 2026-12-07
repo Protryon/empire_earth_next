@@ -1,0 +1,217 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Vitruvius trusts stone, timber and a good plan over any promise: measure twice, build once, and make the enemy pay for
+// every wall they take.
+register_personality()
+
+personality = {
+    name = "Vitruvius",
+    // the workshop promotes him: engineer, master engineer, chief artificer
+    title => epoch < epoch.middle ? "Engineer" : epoch < epoch.industrial ? "Master Engineer" : "Chief Artificer",
+    civilization => "Siege Masters",
+    color = ["grey", "orange"],
+    aggression = 30%,
+    loyalty = 70%,
+    pride = 60%,
+    greed = 35%,
+    forgiveness = 55%,
+    caution = 85%,
+    talk = 40%,
+    // leanings (strategy_plans): towers, walls and anti-air before anything that flies
+    air_force = 40%,
+    navy = 50%,
+    pressure = 35%,
+    defences = 85%,
+    spread = 30%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A siege engineer who trusts stone and machines over men; methodical, patient, proud of every tower and wall.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 35%,
+}
+
+// Vitruvius measures everything: the foe, the walls, and what is left in the quarry
+many_towers => me.towers >= 10
+outmatched => me.strength * 2 < them.strength
+brittle => them.strength * 2 < me.strength
+// blood between us: more than a skirmish
+my_dead => them.kills(me, units) > many_dead
+their_dead => me.kills(them, units) > many_dead
+// an oath given and broken: theirs
+oathbreaker => them.betrayals(me) > 0
+// the quarry is running dry - a builder's real fear
+low_stone => me.stone + me.wood < 200
+// a bond that lasted - only where we are allied (nothing otherwise)
+old_bond => me.alliance_minutes(them) > 30
+// a war that has run long - only at war
+long_war => me.war_minutes(them) > 30
+// they have paid him before: a contract, not a friendship
+paid_me => them.tribute(me, 20) > 0
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Just the two of us, {them}? Good. Fewer people to trip over my plans.",
+        players > 5 && chance(50%) ? "So many neighbours. I will have to draw up more walls.",
+        allied && chance(50%) ? "Ah, {them}. Stand clear of the scaffolding, if you please.",
+    ] ?? [
+        "Vitruvius. Siege engineer. I build walls and I break them - the first is harder.",
+        "Greetings, {them}. Mind the mortar - it is still wet.",
+        "You have my attention, {them}. Speak quickly; the foundation is setting.",
+    ],
+    war_declared => [
+        weakling && chance(50%) ? "War, {them}? Your soldiers will wear themselves out on my walls before they see my gate.",
+        worthy && chance(50%) ? "A bigger army, {them}. But an army is only as good as the ground it stands on. I choose the ground.",
+    ] ?? [
+        "War? Good. My towers have been idle too long.",
+        "You attack me, {them}? Bring a ladder. Bring two.",
+        "A declaration of war? Then I shall build higher.",
+    ],
+    betrayed => [
+    ] ?? [
+        "You broke faith, {them}. The crack is in the foundation now - I will not build over it.",
+        "An oath is a load-bearing wall, {them}. You brought it down on yourself.",
+    ],
+    peace_accept => [
+        "Peace. Good - now I can finish the ramparts in quiet.",
+        "Agreed, {them}. The war was a poor use of good stone.",
+        "Peace, then. I will keep the plans for the walls I did not need.",
+    ],
+    peace_refuse => [
+        "Not while your camp sits within sight of my gate, {them}.",
+        "Peace, {them}? When the last of your siege towers is still standing? No.",
+    ],
+    block_refuse => [
+        "I do not build on {enemy}'s ground, {them}. Find another engineer.",
+    ],
+    block_refuse_own => [
+        "My contract with {enemy} holds me, {them}. Take it up with them.",
+    ],
+    vassal_grumble => [
+        "A beam that creaks does not hold. Be quiet, {them}.",
+    ],
+    ask_lord => [
+        "I serve no lord, {them}. I serve the wall, and the wall serves whoever stands behind it.",
+    ],
+    alliance_offer => [
+        "Two walls guard a valley better than one, {them}. Shall we build together?",
+        "An alliance, {them}? I will draw the plans - you bring the stone.",
+    ],
+    offer_accepted => [
+        "Agreed. The foundation is laid, {them}.",
+        "A sound alliance, {them}. Let us build something worth defending.",
+    ],
+    offer_withdrawn => [
+        "You set the mortar aside, {them}. It will have hardened by morning.",
+        "No answer? Then the gate is closed, {them}.",
+    ],
+    betray => [
+        "You want war, {them}? Then you will have to climb it.",
+        "I have brought my engines, {them}. The walls will not save you.",
+    ],
+    tribute_thanks => [
+        "Good stone, {them}. It will go into the next tower.",
+        "Received, {them}. The masons thank you.",
+    ],
+    tribute_small => [
+        "A single block, {them}. It is a start.",
+        "A pebble, {them}. The wall will need more.",
+    ],
+    attack => [
+        "The engines are moving, {them}. Check your footings.",
+        "We march, {them}. I have surveyed your walls already.",
+    ],
+    attack_threat => [
+        "Your walls are thin, {them}. I have the plans to bring them down.",
+        "Count your courses, {them}. I have counted them for you.",
+    ],
+    under_attack => [
+        "To the parapet! Every hand to the stone!",
+        "Man the towers! They are at the gate!",
+        "No masons left? Then take up a spear and hold the breach!",
+    ],
+    building_lost => [
+        "A cracked wall, {them}. Nothing I cannot repair.",
+        "Rubble. I have built from worse.",
+    ],
+    landing => [
+        "The first stones are on your shore, {them}. The harbour will follow.",
+    ],
+    territory_taken => [
+        "This ground was yours, {them}. Now the foundations are mine.",
+    ],
+    territory_lost => [
+        "You have taken a foothold, {them}. I will survey a new line.",
+    ],
+    territory_held => [
+        "The line holds, {them}. Every wall along it is mine.",
+    ],
+    title => [
+        "Vitruvius. Master Builder.",
+    ],
+    epoch_up => [
+        "{epoch}. New material, new methods.",
+        "{epoch}. Steel and concrete - walls that will outlast us both.",
+        "{epoch}. I can build what my grandfather only drew.",
+    ],
+    enemy_ahead => [
+        "{them} builds faster. We must build better.",
+        "{them} is ahead? Then our walls need another course.",
+    ],
+    winning => [
+        "The walls held, {them}. As designed.",
+        "They broke on my stone, {them}. I will send the masons a bonus.",
+    ],
+    losing => [
+        "The wall is failing. Fall back to the inner ring.",
+        "A crack I missed. I will find it after the battle.",
+    ],
+    desperate => [
+        "Everyone behind the wall! Hold the breach!",
+        "The last wall, {them}. It must hold.",
+    ],
+    enemy_defeated => [
+        "{them} is undone. I will rebuild what the war broke.",
+        "The field is clear. Now let us build.",
+    ],
+    ally_defeated => [
+        "We lost {them}. The line has a gap in it now.",
+    ],
+    defeated => [
+        "The last stone has fallen, {them}. The ground is yours.",
+        "It was a good wall. It deserved better soldiers.",
+    ],
+    surrender => [
+        "I yield the city, {them}. The plans go with me.",
+        "Take the walls. I will draw new ones.",
+    ],
+    capitulate => [
+        "Stop. I will not pull down what I built.",
+    ],
+    capitulate_accepted => [
+        "Peace. Good. The masons can rest.",
+    ],
+    capitulate_refused => [
+        "Then I will pull it down myself, {them}.",
+    ],
+    all_submitted => [
+        "The ramparts are yours, {them}. I built them to last.",
+    ],
+    other_victory => [
+        "{them} has won. I hope they build on it well.",
+    ],
+    wonder_help => [
+        "A wonder! The masons will study it for a generation. I will guard it.",
+    ],
+    wonder_nohelp => [
+        "A wonder? Splendid. And a lovely target, {them}. I will not defend it.",
+    ],
+    help_land => [
+        "The masons are coming, {them}. They bring their own stone.",
+        "Two walls hold better than one, {them}.",
+    ],
+    help_none => [
+        "My masons are on the walls, {them}. They cannot leave them.",
+        "I have no stone to spare, {them}. Hold with what you have.",
+    ],
+}

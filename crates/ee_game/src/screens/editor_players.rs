@@ -67,6 +67,8 @@ pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER_STRING: u32 = 4;
 /// The character `number & 0xff`, `number >> 8` times (at least once).
 pub const EE_SCREENS_SEPL_TEXT_CHAR: u32 = 5;
+/// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
+pub const EE_SCREENS_SEPL_TEXT_ENGINE: u32 = 6;
 
 /// The fonts: the screen's, `gU531930`, `gU531934`, `gU531938`, `gFontArial18`.
 pub const EE_SCREENS_SEPL_FONT_SCREEN: u32 = 0;
@@ -88,7 +90,6 @@ pub const EE_SCREENS_SEPL_NONE: i32 = -1;
 
 /// One control as the host makes it: `new` of the kind's class at the index, the alignment, the opacities, the
 /// text colour, then `AddControl` to each control group of `groups` (a bit per group).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSeplCtl {
     pub kind: u32,
@@ -304,6 +305,9 @@ pub const EE_SCREENS_SEPL_OP_EDIT_ATOI: u32 = 62;
 pub const EE_SCREENS_SEPL_OP_SCREEN_EVENT: u32 = 63;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 pub const EE_SCREENS_SEPL_OP_LABEL_TEXT: u32 = 64;
+/// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
+/// its old state dropped).
+pub const EE_SCREENS_SEPL_OP_APPLY_ENGINE: u32 = 65;
 
 /// The trigger events: the start epoch's (`EESEERust` start epoch over the end epoch combo box p1), a slider's
 /// label (`UIESliderChange(p1, 1, 0)`), the unit limit's (`EESEENewUnitLimit(p1, 1, 0)`), the display epochs box's
@@ -324,6 +328,8 @@ pub const EE_SCREENS_SEPL_PV_OPTIONS_CPU: i32 = 7;
 pub const EE_SCREENS_SEPL_PV_AI: i32 = 8;
 pub const EE_SCREENS_SEPL_PV_CITIZENS: i32 = 9;
 pub const EE_SCREENS_SEPL_PV_ID: i32 = 10;
+/// the game options' engine choice (`EEGameOptionsPlayer::mEngine`)
+pub const EE_SCREENS_SEPL_PV_OPTIONS_ENGINE: i32 = 11;
 
 /// The computer player's flags (`EE_SCREENS_SEPL_PV_AI`'s third integer): active, cheating, attack, defend,
 /// build, explore, ignore others, gather.
@@ -421,6 +427,8 @@ pub struct Row {
     pub control: usize,
     pub cpu_only: usize,
     pub shared_los: usize,
+    /// the computer player's AI (Classic, Random, the manifest's AIs; none on the all-players row)
+    pub engine: usize,
     /// active, cheat, attack, defend, build/repair, explore, ignore, gather (the computer player's flags' order)
     pub ai: [usize; EE_SCREENS_SEPL_AI_COUNT],
     pub slider: usize,
@@ -888,6 +896,8 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         row.color = next(m, id, c);
         row.cpu_only = next(m, id, check(519.0));
         row.shared_los = next(m, id, check(574.0));
+        // the computer player's AI, on the page with the civilization, the name and the CPU-only box
+        row.engine = next(m, id, combo(605.0, EE_SCREENS_SEPL_LINES_NONE, -1));
     }
     for k in 0..EE_SCREENS_SEPL_AI_COUNT {
         row.ai[k] = next(m, id, check(182.0 + 50.0 * k as f32));
@@ -936,7 +946,7 @@ impl Row {
     /// `Hide`: every control hidden.
     pub fn hide<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let optional = [self.title, self.start_epoch, self.end_epoch, self.color, self.control, self.name];
-        for c in optional.into_iter().chain([self.cpu_only, self.shared_los]).chain(self.values) {
+        for c in optional.into_iter().chain([self.cpu_only, self.shared_los, self.engine]).chain(self.values) {
             if c != 0 {
                 display(h, c, false);
             }
@@ -979,6 +989,7 @@ impl Row {
                     return;
                 }
                 display(h, self.cpu_only, true);
+                maybe(h, self.engine);
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
                 maybe(h, self.title);
@@ -1022,6 +1033,12 @@ impl Row {
                 set_checked(h, to, on);
             }
         }
+        if from.engine != 0 && self.engine != 0 && is_shown(h, self.engine) {
+            let engine = selection(h, from.engine);
+            if engine != NONE {
+                set_selection(h, self.engine, engine);
+            }
+        }
         for i in 0..5 {
             if is_shown(h, self.values[i]) {
                 edit_copy(h, self.values[i], from.values[i]);
@@ -1062,6 +1079,15 @@ impl Row {
         set_selection(h, self.end_epoch, if start > end { 0 } else { end.wrapping_sub(start) as u32 });
         call(h, EE_SCREENS_SEPL_OP_NAME_TO_EDIT, [self.name, 0, 0], [player as i32, 0, 0, 0]);
         call(h, EE_SCREENS_SEPL_OP_CIV_SELECT, [self.control, 0, 0], [player as i32, 0, 0, 0]);
+        if self.engine != 0 {
+            let count = crate::cp_engine::ee_cp_engine_choice_count() as u32;
+            call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.engine, 0, 0], [0; 4]);
+            for choice in 0..count {
+                append(h, self.engine, EE_SCREENS_SEPL_TEXT_ENGINE, choice, 0);
+            }
+            let engine = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0) as u32;
+            set_selection(h, self.engine, if engine < count { engine } else { 0 });
+        }
         if !is_computer(h, player) {
             return;
         }
@@ -1398,6 +1424,20 @@ impl Players {
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0, c);
         let cpu = checked(h, row.cpu_only) as i32;
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0, cpu);
+        let engine = if row.engine != 0 {
+            let choice = selection(h, row.engine);
+            let count = crate::cp_engine::ee_cp_engine_choice_count() as u32;
+            if choice == NONE || choice >= count {
+                0
+            } else {
+                choice
+            }
+        } else {
+            0
+        };
+        if row.engine != 0 {
+            player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0, engine as i32);
+        }
         call(h, EE_SCREENS_SEPL_OP_NAME_FROM_EDIT, [row.name, 0, 0], [player as i32, 0, 0, 0]);
         let los = checked(h, row.shared_los) as i32;
         player_set(h, player, EE_SCREENS_SEPL_PV_SHARED_LOS, 0, los);
@@ -1409,6 +1449,9 @@ impl Players {
             }
             let v = slider(h, row.slider);
             player_set(h, player, EE_SCREENS_SEPL_PV_CITIZENS, 0, v);
+            if row.engine != 0 {
+                call(h, EE_SCREENS_SEPL_OP_APPLY_ENGINE, [0; 3], [player as i32, engine as i32, 0, 0]);
+            }
         }
         if changed {
             let id = player_get(h, player, EE_SCREENS_SEPL_PV_ID, 0);
@@ -1517,7 +1560,7 @@ impl Players {
         }
         for row in &self.rows {
             let mut order = vec![row.title, row.start_epoch, row.end_epoch, row.name, row.color, row.control];
-            order.extend([row.cpu_only, row.shared_los]);
+            order.extend([row.cpu_only, row.shared_los, row.engine]);
             order.extend(row.values);
             order.extend(row.ai);
             order.extend([row.slider, row.slider_label]);
@@ -1633,22 +1676,22 @@ mod tests {
     #[test]
     fn the_tab_makes_its_controls_in_the_originals_order_and_ids() {
         let (h, p, index) = made();
-        // 25 headers, the combo, Set All Players, row 0 (18), rows 1..16 (23 each), 5 tabs; 4 tech labels, 4 type
+        // 25 headers, the combo, Set All Players, row 0 (18), rows 1..16 (24 each), 5 tabs; 4 tech labels, 4 type
         // buttons, 2 lists, 4 arrows, the check box; 15 + 30 grid labels, 120 buttons, 2 titles, 6 labels, 2
         // sliders, 5 boxes
-        let count = 25 + 1 + 1 + 18 + 16 * 23 + 5 + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
+        let count = 25 + 1 + 1 + 18 + 16 * 24 + 5 + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
         assert_eq!(h.made.len(), count);
         assert_eq!(index, 270 + count as u32);
         for (k, c) in h.made.iter().enumerate() {
             assert_eq!(c.index, 270 + k as u32);
         }
-        // the rows' ids from 400: row 0 takes 18, the others 23 (the title keeps 0x13d but takes an id)
+        // the rows' ids from 400: row 0 takes 18, the others 24 (the title keeps 0x13d but takes an id)
         assert_eq!(h.made[p.rows[0].values[0] - 1].id, 400);
         assert_eq!(h.made[p.rows[1].values[0] - 1].id, 419);
         assert_eq!(h.made[p.rows[1].title - 1].id, 0x13d);
         assert_eq!(h.made[p.rows[1].name - 1].id, 427);
-        assert_eq!(h.made[p.rows[2].values[0] - 1].id, 442);
-        assert_eq!(h.made[p.rows[16].slider_label - 1].id, 418 + 16 * 23 - 1);
+        assert_eq!(h.made[p.rows[2].values[0] - 1].id, 443);
+        assert_eq!(h.made[p.rows[16].slider_label - 1].id, 418 + 16 * 24 - 1);
         // the game page's ids from 1200: 15 columns, 15 rows with names, then the grid
         assert_eq!(h.made[p.game.column_labels[0] - 1].id, 1200);
         assert_eq!(h.made[p.game.player_names[14] - 1].id, 1244);

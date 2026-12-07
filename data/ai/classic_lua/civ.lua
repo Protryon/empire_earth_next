@@ -488,7 +488,10 @@ local function choose_garrison(view, memory)
             return
         end
     end
-    if U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen) then
+    -- a nomad/no-capitol start's only town is a settlement: fill it even while citizens are queued and without the
+    -- workers a second centre would need (the settlement becomes the seat's town centre)
+    local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
+    if not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)) then
         return
     end
     local early = memory.t.personality.early_town_centers or 0
@@ -499,7 +502,13 @@ local function choose_garrison(view, memory)
     end
     local tx, ty = R.town(view)
     if tx == nil then
-        return
+        -- the placement's town tile can stay unset after a landing: a settlement of its own is the town then
+        local first = ai.units{type = C.settlement, built = true}[1]
+        local u = first ~= nil and R.unit(first) or nil
+        if u == nil then
+            return
+        end
+        tx, ty = u.x, u.y
     end
     local candidates = {}
     for _, id in ipairs(ai.units{type = C.settlement, built = true}) do
@@ -515,7 +524,8 @@ local function choose_garrison(view, memory)
     local u = R.unit(id)
     local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
     local needed = room * 5 // 2
-    if U.workers(view, memory) < needed and not U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
+    if not no_town and U.workers(view, memory) < needed
+            and not U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
         return
     end
     civ.garrison = id
@@ -648,7 +658,10 @@ function M.update(view, memory)
         if civ.next_garrison > 0 then
             choose_garrison(view, memory)
         end
-        civ.next_garrison = view.time + b.town_center_upgrade_timer * 60000
+        -- a nomad/no-capitol start's settlement is the only town: look again soon, not after the behaviour's five
+        -- minutes (the first check runs before the bootstrap has built it)
+        local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
+        civ.next_garrison = view.time + (no_town and 20000 or b.town_center_upgrade_timer * 60000)
     end
     -- UnitAdded: a new citizen heads for the garrison or the fortress being filled (DEVIATION: every 2 s the idle
     -- citizens go, as fill_garrison takes them)

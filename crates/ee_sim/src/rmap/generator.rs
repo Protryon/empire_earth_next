@@ -8,11 +8,12 @@ use crate::rmap::map::{
     is_cell_set, Circle, Map, Player, Ring, Team, CHARACTERISTIC_EARTH_OR_MARS, OBJECT_COUNT, OBJECT_TREE,
     TEAM_INNER_NEUTRAL, TEAM_MOON, TEAM_OUTER_NEUTRAL,
 };
-use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, Point, Rotation, Vector, HALF_PI, TWO_PI};
+use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, um_cos, um_sin, Point, Rotation, Vector, HALF_PI, TWO_PI};
 use crate::rmap::points::{find_closest_point, place_point_on_ring, place_points_on_ring, relax_points, spread_points};
 use crate::rmap::resources::{
     can_place_resource, place_objects, place_player_objects, place_resources, place_spaced_objects,
 };
+use ee_base::util::EeUtilFractal;
 
 const NEUTRAL_SCALE: f32 = 1.0;
 
@@ -63,6 +64,11 @@ pub fn create_flat_map(map: &mut Map) {
 /// `CMUCreateLandWaterMap`, with `CreatePlayerClumps` choosing the land or island grower: every owner's land mass,
 /// one step of each owner in turn until none grows.
 pub fn create_land_water_map(map: &mut Map) {
+    // "Age of AI" shapes its own continents (the borrowed script's clumps make a Continental map).
+    if map.aoi {
+        aoi_land(map);
+        return;
+    }
     let player_count = map.players.len();
     if map.clump_circles.is_empty() {
         map.clump_circles.resize(player_count, Vec::<Circle>::new());
@@ -133,6 +139,492 @@ pub fn create_land_water_map(map: &mut Map) {
             }
         }
         player.radius = sqrt(player.radius);
+    }
+}
+
+/// A smooth sample of a coarse fractal (`EeUtilFractal` of `dim` values a side): bilinear with a smoothstep weight,
+/// wrapping at the edges. The "Age of AI" coastline and biome noise.
+pub(crate) fn aoi_noise(f: &EeUtilFractal, dim: u32, x: f32, y: f32) -> f32 {
+    let fx = x.floor();
+    let fy = y.floor();
+    let x0 = (fx as i64).rem_euclid(dim as i64) as u32;
+    let y0 = (fy as i64).rem_euclid(dim as i64) as u32;
+    let x1 = (x0 + 1) % dim;
+    let y1 = (y0 + 1) % dim;
+    let tx = x - fx;
+    let ty = y - fy;
+    let tx = tx * tx * (3.0 - 2.0 * tx);
+    let ty = ty * ty * (3.0 - 2.0 * ty);
+    let a = f.value(x0, y0) * (1.0 - tx) + f.value(x1, y0) * tx;
+    let b = f.value(x0, y1) * (1.0 - tx) + f.value(x1, y1) * tx;
+    a * (1.0 - ty) + b * ty
+}
+
+/// A deterministic 0..1 value for a cell (`lattice noise`): the river's drift.
+pub(crate) fn aoi_hash(x: i32, y: i32, seed: u32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 15;
+    (h >> 8) as f32 * (1.0 / 16_777_216.0)
+}
+
+/// A continent: an ellipse around a set of starts, its coast warped by [`aoi_noise`].
+#[derive(Clone, Copy)]
+struct AoiBlob {
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    bite: bool,
+}
+
+/// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, an
+/// archipelago, or a donut (per the options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts,
+/// an islet around every other start (the borrowed script's neutrals) and dry ground under every player. It replaces
+/// the borrowed script's
+/// land clumps at the same point of the pipeline, so the height map, the shorelines, the cliffs, the textures, the
+/// forests and the resources are all built on this shape; the old post-processing reshaped the mesh after they had
+/// been made (trees and units in the sea, stale tile heights, no shorelines).
+pub fn aoi_land(map: &mut Map) {
+    let opts = map.aoi_opts;
+    let extent = map.s.maximum_x as i32;
+    if extent < 16 {
+        return;
+    }
+    let e = extent as f32;
+    let seed = map.s.seed;
+    let land_scale = [0.88f32, 1.0, 1.12][opts[2].clamp(0, 2) as usize];
+    // a smooth coast: one fractal value per 8 cells, sampled bilinearly (the grids are powers of two)
+    let dim = (((extent / 8) as u32) | 1).next_power_of_two().max(4);
+    let mut coast = EeUtilFractal::new(dim);
+    coast.compute(0.5, 1.0, seed ^ 0xA01F_C0A5);
+    let noise_scale = dim as f32 / e;
+
+    // the players' starts, split into the west and east halves of the map
+    let mut west: Vec<Point> = Vec::new();
+    let mut east: Vec<Point> = Vec::new();
+    let mut all: Vec<Point> = Vec::new();
+    for p in &map.players {
+        if p.is_neutral {
+            continue;
+        }
+        all.push(p.position);
+        if p.position.x < e * 0.5 {
+            west.push(p.position);
+        } else {
+            east.push(p.position);
+        }
+    }
+    // a continent inscribed in a box across the map, its y range from its starts
+    let box_blob = |pts: &[Point], x0: f32, x1: f32| -> AoiBlob {
+        let (lo, hi) = if pts.is_empty() {
+            (e * 0.35, e * 0.65)
+        } else {
+            (pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min), pts.iter().map(|p| p.y).fold(0.0f32, f32::max))
+        };
+        AoiBlob {
+            cx: (x0 + x1) * 0.5,
+            cy: (lo + hi) * 0.5,
+            rx: ((x1 - x0) * 0.5).max(e * 0.04),
+            ry: ((hi - lo) * 0.5 + e * 0.18).max(e * 0.30) * land_scale,
+            bite: false,
+        }
+    };
+    // the box of one half, widened to hold every start of it (and never past the channel)
+    let half_box = |pts: &[Point], plain: (f32, f32), low: f32, high: f32| -> (f32, f32) {
+        let a = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min) - e * 0.04;
+        let b = pts.iter().map(|p| p.x).fold(0.0f32, f32::max) + e * 0.04;
+        (a.min(plain.0).max(low), b.max(plain.1).min(high))
+    };
+    let mut blobs: Vec<AoiBlob> = Vec::new();
+    let mut hole: Option<AoiBlob> = None;
+    if !all.is_empty() {
+        match opts[0].clamp(0, 4) {
+            // one continent across the map
+            1 => blobs.push(box_blob(&all, e * 0.08, e * 0.92)),
+            // the archipelago: one island round each start, deep water between them
+            3 => {
+                for p in &all {
+                    let r = e * 0.105;
+                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
+                }
+            }
+            // the donut: one wide continent round a central sea, the starts kept on the ring
+            4 => {
+                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70 * land_scale, bite: false });
+                let nearest = all
+                    .iter()
+                    .map(|p| {
+                        let (dx, dy) = (p.x - e * 0.5, p.y - e * 0.5);
+                        (dx * dx + dy * dy).sqrt()
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                let r = (nearest * 0.55).min(e * 0.22);
+                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
+            }
+            // the old world a wide strip, the new world a smaller one
+            2 => {
+                if west.is_empty() || east.is_empty() {
+                    blobs.push(box_blob(&all, e * 0.08, e * 0.92));
+                } else {
+                    let (x0, x1) = half_box(&west, (e * 0.04, e * 0.47), 0.0, e * 0.49);
+                    blobs.push(box_blob(&west, x0, x1));
+                    let (x0, x1) = half_box(&east, (e * 0.63, e * 0.96), e * 0.61, e);
+                    blobs.push(box_blob(&east, x0, x1));
+                }
+            }
+            // two continents, one each side of an open channel (one continent when a side has no player)
+            _ => {
+                if west.is_empty() || east.is_empty() {
+                    blobs.push(box_blob(&all, e * 0.08, e * 0.92));
+                } else {
+                    // the box edge past which the coast must not reach the channel
+                    let edge = e * (0.5 - 0.075 / land_scale);
+                    let (x0, x1) = half_box(&west, (e * 0.06, edge), 0.0, edge);
+                    blobs.push(box_blob(&west, x0, x1));
+                    let (x0, x1) = half_box(&east, (e - edge, e * 0.94), e - edge, e);
+                    blobs.push(box_blob(&east, x0, x1));
+                }
+            }
+        }
+    }
+    if blobs.is_empty() {
+        blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.40, bite: false });
+    }
+    // an islet around every other start (the neutral players the borrowed script would have given islands); the
+    // archipelago already has a full island round every player's start
+    let ring_layout = matches!(opts[0].clamp(0, 4), 3 | 4);
+    let islands = blobs.len();
+    for p in &map.players {
+        if ring_layout && !p.is_neutral {
+            continue;
+        }
+        // neutrals (and moons) get a slightly larger safe islet, so their towns and mines
+        // are not squeezed onto a single tile (upstream: a start's yard and the ring round it)
+        let radius = e * if p.is_neutral { 0.06 } else { 0.04 };
+        blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius, bite: false });
+    }
+
+    let n = map.s.grid_size + 1;
+    let stride = n as usize;
+    let mut owner = vec![0u32; stride * stride];
+    for x in 0..=extent {
+        for y in 0..=extent {
+            let (ux, uy) = (x as u32, y as u32);
+            if map.valid_tiles.get(ux, uy) == 0 {
+                continue;
+            }
+            if let Some(h) = &hole {
+                let (fx, fy) = ((x as f32 - h.cx) / h.rx, (y as f32 - h.cy) / h.ry);
+                let f = fx * fx + fy * fy;
+                if f < 1.0 {
+                    continue;
+                }
+            }
+            let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55;
+            let mut continent = f32::INFINITY;
+            let mut island = f32::INFINITY;
+            let mut bitten = false;
+            for (bi, b) in blobs.iter().enumerate() {
+                let (fx, fy) = ((x as f32 - b.cx) / b.rx, (y as f32 - b.cy) / b.ry);
+                let f = fx * fx + fy * fy;
+                if bi < islands {
+                    if b.bite {
+                        if f < 1.0 {
+                            bitten = true;
+                        }
+                    } else if f < continent {
+                        continent = f;
+                    }
+                } else if f < island {
+                    island = f;
+                }
+            }
+            if bitten {
+                continue;
+            }
+            if !(island + warp < 1.0) && continent + warp >= 1.0 {
+                continue;
+            }
+            // the nearest player's land
+            let mut best = 0u32;
+            let mut best_d = f32::INFINITY;
+            for (pi, p) in map.players.iter().enumerate() {
+                let (dx, dy) = (p.position.x - x as f32, p.position.y - y as f32);
+                let d = dx * dx + dy * dy;
+                if d < best_d {
+                    best_d = d;
+                    best = pi as u32;
+                }
+            }
+            owner[x as usize * stride + y as usize] = best + 1;
+        }
+    }
+    // rotation (opts[1]): -1 picks one from the seed; 0..3 rotate the whole land mask that many
+    // quarter turns, so a "two continents" map can run north/south as well (upstream mg_layout)
+    let mut rot = opts[1];
+    if rot < 0 {
+        rot = ((map.s.seed >> 5) & 3) as i32;
+    }
+    rot = rot.clamp(0, 3);
+    if rot != 0 {
+        let mut rotated = vec![0u32; stride * stride];
+        for x in 0..=extent {
+            for y in 0..=extent {
+                let (rx, ry) = match rot {
+                    1 => (extent - y, x),
+                    2 => (extent - x, extent - y),
+                    _ => (y, extent - x),
+                };
+                rotated[rx as usize * stride + ry as usize] = owner[x as usize * stride + y as usize];
+            }
+        }
+        owner = rotated;
+    }
+    // dry ground under every start (a disc, so the flat area is land): applied AFTER rotation so the
+    // start's land follows the rotated mask and the start stays dry
+    for (pi, p) in map.players.iter().enumerate() {
+        let (px, py) = (p.position.x as i32, p.position.y as i32);
+        for dy in -6..=6 {
+            for dx in -6..=6 {
+                if dx * dx + dy * dy > 36 {
+                    continue;
+                }
+                let (x, y) = (px + dx, py + dy);
+                if x < 0 || y < 0 || x > extent || y > extent {
+                    continue;
+                }
+                if map.valid_tiles.get(x as u32, y as u32) == 0 {
+                    continue;
+                }
+                owner[x as usize * stride + y as usize] = pi as u32 + 1;
+                map.flat_tiles.set(x as u32, y as u32, 1);
+            }
+        }
+    }
+    // the mask, and every player's land for its forests and resources
+    let mut tiles_by_player: Vec<Vec<Point>> = vec![Vec::new(); map.players.len()];
+    for x in 0..=extent {
+        for y in 0..=extent {
+            let (ux, uy) = (x as u32, y as u32);
+            if map.valid_tiles.get(ux, uy) == 0 {
+                continue;
+            }
+            let o = owner[x as usize * stride + y as usize];
+            if o == 0 {
+                map.tiles.set(ux, uy, 0);
+                continue;
+            }
+            let pi = o as usize - 1;
+            let p = &map.players[pi];
+            let value = if p.is_neutral {
+                let mut v = (p.index & 0x3ff).wrapping_add(0x400);
+                if p.is_moon {
+                    v |= 0x8000;
+                }
+                v
+            } else {
+                p.index.wrapping_add(1)
+            };
+            map.tiles.set(ux, uy, value);
+            tiles_by_player[pi].push(Point::new(x as f32, y as f32));
+        }
+    }
+    for (pi, p) in map.players.iter_mut().enumerate() {
+        let mut tiles = std::mem::take(&mut tiles_by_player[pi]);
+        let count = tiles.len();
+        // forest centres spread through the player's land (they start a free radius away from each)
+        let mut centers = Vec::with_capacity(4);
+        centers.push(p.position);
+        if count > 0 {
+            for k in 1..4 {
+                centers.push(tiles[count * k / 4]);
+            }
+        }
+        p.radius = sqrt(tiles.iter().map(|t| p.position.distance_to_squared(*t)).fold(0.0f32, f32::max));
+        p.tile_count = count as i32;
+        p.tiles.clear();
+        p.tiles.append(&mut tiles);
+        p.clump_centers = centers;
+    }
+}
+
+/// "Age of AI": a meandering river down each continent, with fords. Carved into the height grid after the smoothing
+/// and before it reaches the mesh (its depth in elevation units: the sea level is the land threshold), so the water,
+/// the water tiles and the shorelines are the map's own; the rest of the map is built on them.
+pub fn aoi_rivers(map: &mut Map) {
+    let opts = map.aoi_opts;
+    if opts[4] <= 0 {
+        return;
+    }
+    // rivers only make sense on the continent layouts (upstream carves into continental land)
+    if matches!(opts[0].clamp(0, 4), 3 | 4) {
+        return;
+    }
+    let extent = map.s.maximum_x as i32;
+    if extent < 32 {
+        return;
+    }
+    let e = extent as f32;
+    let range = (map.s.max_int_elevation.wrapping_sub(map.s.min_int_elevation)) as f32;
+    if range <= 0.0 {
+        return;
+    }
+    // the sea level in height units (0 in elevation units): carve the river below this so it becomes water
+    let sea = -(map.s.min_int_elevation as f32 / range);
+    // one elevation unit below the sea: the mesh's water, and deep enough that `ApplyHeights` keeps it
+    let deep = sea - 1.0 / range;
+    let mut west = Vec::new();
+    let mut east = Vec::new();
+    for p in &map.players {
+        if p.is_neutral {
+            continue;
+        }
+        if p.position.x < e * 0.5 {
+            west.push(p.position.x);
+        } else {
+            east.push(p.position.x);
+        }
+    }
+    let mean = |v: &[f32], fallback: f32| {
+        if v.is_empty() {
+            fallback
+        } else {
+            v.iter().sum::<f32>() / v.len() as f32
+        }
+    };
+    let centres: Vec<f32> = match opts[0].clamp(0, 2) {
+        1 => vec![e * 0.5],
+        2 => vec![mean(&west, e * 0.30), mean(&east, e * 0.80)],
+        _ => vec![mean(&west, e * 0.25), mean(&east, e * 0.75)],
+    };
+    let per = if opts[4] >= 2 { 2 } else { 1 };
+    for centre in centres {
+        for k in 0..per {
+            let offset = (k as f32 - (per as f32 - 1.0) * 0.5) * e * 0.10;
+            aoi_carve_river(map, centre + offset, extent, map.s.seed, deep);
+        }
+    }
+}
+
+/// One river: a line down `centre` that drifts by a cell every four rows, three rows of ford every eighteen, never
+/// through a player's flat area. Carves two cells wide (one tile) into the height grid and marks its water tiles.
+fn aoi_carve_river(map: &mut Map, start: f32, extent: i32, seed: u32, deep: f32) {
+    let e = extent as f32;
+    // stay on the river's continent
+    let low = (start - e * 0.12).max(2.0) as i32;
+    let high = (start + e * 0.12).min(e - 2.0) as i32;
+    let mut rx = start.round() as i32;
+    for y in 0..=extent {
+        if y % 4 == 0 {
+            let drift = aoi_hash(0, y / 4, seed ^ 0xA01F_21FE);
+            if drift < 0.40 {
+                rx -= 1;
+            } else if drift > 0.60 {
+                rx += 1;
+            }
+            rx = rx.clamp(low, high);
+        }
+        // a ford every eighteen rows: three rows left standing
+        if y % 18 < 3 {
+            continue;
+        }
+        if map
+            .players
+            .iter()
+            .any(|p| !p.is_neutral && (p.position.x - rx as f32).abs() <= 6.0 && (p.position.y - y as f32).abs() <= 6.0)
+        {
+            continue;
+        }
+        for dx in 0..2 {
+            let (ux, uy) = ((rx + dx) as u32, y as u32);
+            if map.valid_tiles.get(ux, uy) == 0 || map.tiles.get(ux, uy) & 0x7fff == 0 {
+                continue;
+            }
+            map.heights.set(ux, uy, deep);
+            // the tiles touching these cells are water (the same rule as `ApplyHeights`: any low corner)
+            for tx in (rx + dx - 1)..=(rx + dx) {
+                for ty in (y - 1)..=y {
+                    if tx < 0 || ty < 0 || tx > extent || ty > extent {
+                        continue;
+                    }
+                    if map.valid_tiles.get(tx as u32, ty as u32) == 0 {
+                        continue;
+                    }
+                    map.tiles.set(tx as u32, ty as u32, 0);
+                }
+            }
+        }
+    }
+}
+
+/// "Age of AI": a plateau on each player's land, away from the start: a raised disc whose edge falls off
+/// smoothly (upstream `mg_heights`' plateau fade), so a continent has high ground and cliffs. Only the
+/// continent layouts get one (the islands are too small), and it never rises over the start's flat disc.
+pub fn aoi_highlands(map: &mut Map) {
+    let opts = map.aoi_opts;
+    if matches!(opts[0].clamp(0, 4), 3 | 4) {
+        return;
+    }
+    let extent = map.s.maximum_x as i32;
+    if extent < 32 {
+        return;
+    }
+    let sea = map.s.land_elevation_threshold;
+    // a raise of a tenth of the way to the top of the height range
+    let high = sea + 0.10 * (1.0 - sea).max(0.05);
+    for (pi, p) in map.players.iter().enumerate() {
+        if p.is_neutral || p.tiles.is_empty() {
+            continue;
+        }
+        let (cx, cy) = (p.position.x, p.position.y);
+        let radius = p.radius.max(6.0);
+        let plate_r = (radius * 0.30).max(2.0);
+        let fall = (plate_r * 0.6).max(1.0);
+        let off = radius * 0.75;
+        // keep the whole plateau clear of the start's flat disc
+        if off - plate_r - fall < 7.0 {
+            continue;
+        }
+        let ang = aoi_hash(pi as i32, 60, map.s.seed ^ 0xA01F_00C1) * 6.2831853;
+        let (ax, ay) = (um_cos(ang), um_sin(ang));
+        let (px, py) = (cx + ax * off, cy + ay * off);
+        // a long ridge rather than a disc: upstream's ranges (a crest line with flanks)
+        let r_along = plate_r * 1.8;
+        let r_across = plate_r * 0.7;
+        let reach = r_along.max(r_across) + fall;
+        let x0 = ((px - reach) as i32).max(0);
+        let x1 = ((px + reach) as i32).min(extent);
+        let y0 = ((py - reach) as i32).max(0);
+        let y1 = ((py + reach) as i32).min(extent);
+        let band = 0.5f32; // the falloff, in normalized ellipse distance
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                let (ux, uy) = (x as u32, y as u32);
+                if map.valid_tiles.get(ux, uy) == 0 || map.flat_tiles.get(ux, uy) != 0 {
+                    continue;
+                }
+                // only raise land, never the sea
+                if map.tiles.get(ux, uy) & 0x7fff == 0 {
+                    continue;
+                }
+                let dx = x as f32 - px;
+                let dy = y as f32 - py;
+                let du = dx * ax + dy * ay;
+                let dv = -dx * ay + dy * ax;
+                let (eu, ev) = (du / r_along, dv / r_across);
+                let d = (eu * eu + ev * ev).sqrt();
+                let t = ((1.0 + band - d) / band).clamp(0.0, 1.0);
+                let t = t * t * (3.0 - 2.0 * t);
+                let h = map.heights.get(ux, uy);
+                if high > h {
+                    map.heights.set(ux, uy, h + (high - h) * t);
+                }
+            }
+        }
     }
 }
 
@@ -680,6 +1172,8 @@ pub enum Step {
     HeightMap,
     FilterHeightMap,
     Shallows,
+    AoiRivers,
+    AoiHighlands,
     Resources,
     Trees,
 }
@@ -694,6 +1188,8 @@ pub fn run_step(map: &mut Map, step: Step) {
         Step::HeightMap => fractal::create_height_map(map),
         Step::FilterHeightMap => fractal::filter_height_map(map),
         Step::Shallows => generate_shallows(map),
+        Step::AoiRivers => aoi_rivers(map),
+        Step::AoiHighlands => aoi_highlands(map),
         Step::Resources => generate_resources(map),
         Step::Trees => create_trees(map),
     }
@@ -840,5 +1336,296 @@ mod tests {
         let b = teams[0].positions[1];
         // the chord of 0.5 radians on a ring of radius 10: 2 r sin(0.25)
         assert!((a.distance_to(b) - 2.0 * 10.0 * 0.247_404).abs() < 0.1, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn aoi_land_makes_two_continents_with_dry_starts() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.players = vec![
+            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(50.0, 30.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        for (i, player) in map.players.iter().enumerate() {
+            let (x, y) = (player.position.x as u32, player.position.y as u32);
+            assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "player {} starts in the sea", i + 1);
+            assert_eq!(player.tile_count as usize, player.tiles.len());
+            assert!(player.tile_count > 100, "player {} has {} tiles", i + 1, player.tile_count);
+            assert!(!player.clump_centers.is_empty());
+            assert!(player.tiles.iter().all(|t| map.tiles.get(t.x as u32, t.y as u32) & 0x7fff != 0));
+        }
+        // the channel between them is water
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_highlands_raise_land_but_not_the_start_disc() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [1, 0, 1, 1, 0];
+        map.s.land_elevation_threshold = 0.5;
+        map.players = vec![Player { position: Point::new(32.0, 32.0), index: 1, ..Player::default() }];
+        aoi_land(&mut map);
+        let before = map.heights.clone();
+        aoi_highlands(&mut map);
+        let raised = (0..64).any(|x| (0..64).any(|y| map.heights.get(x, y) > before.get(x, y) + 1e-6));
+        assert!(raised, "a continent got no high ground");
+        // the start's flat disc is untouched
+        assert_eq!(map.heights.get(32, 32), before.get(32, 32));
+        assert_eq!(map.flat_tiles.get(32, 32), 1);
+    }
+
+    #[test]
+    fn aoi_layouts_produce_distinct_land_counts() {
+        let run = |layout: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [layout, 0, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(16.0, 20.0), index: 1, ..Player::default() },
+                Player { position: Point::new(48.0, 44.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            (0..64)
+                .flat_map(|x| (0..64).map(move |y| (x, y)))
+                .filter(|&(x, y)| map.tiles.get(x, y) & 0x7fff != 0)
+                .count()
+        };
+        let counts: Vec<usize> = (0..5).map(run).collect();
+        // every layout makes some land
+        assert!(counts.iter().all(|&c| c > 100), "a layout made almost no land: {counts:?}");
+        // the archipelago (islands) is the least land of the set
+        assert_eq!(counts[3], *counts.iter().min().unwrap(), "archipelago is not the least land: {counts:?}");
+        // the one continent and donut are the most
+        assert!(counts[1] > counts[3] && counts[4] > counts[3], "layout land counts: {counts:?}");
+    }
+
+    #[test]
+    fn aoi_more_rivers_carve_more_water() {
+        let run = |rivers: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, 1, 1, rivers];
+            map.s.min_int_elevation = -10;
+            map.s.max_int_elevation = 10;
+            map.s.land_elevation_threshold = 0.5;
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            aoi_rivers(&mut map);
+            let sea = -(map.s.min_int_elevation as f32 / 20.0);
+            (0..64).flat_map(|x| (0..64).map(move |y| (x, y))).filter(|&(x, y)| map.heights.get(x, y) < sea).count()
+        };
+        let one = run(1);
+        let two = run(2);
+        assert!(one > 0, "rivers=1 carved nothing");
+        assert!(two > one, "rivers=2 ({two}) did not carve more than rivers=1 ({one})");
+    }
+
+    #[test]
+    fn aoi_one_continent_has_no_central_channel() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [1, 0, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(20.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(44.0, 32.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // one continent: the middle column is mostly dry (no north-south channel)
+        let dry = (4..60).filter(|&y| map.tiles.get(32, y) & 0x7fff != 0).count();
+        assert!(dry > 40, "one-continent map has a channel: only {dry} dry of 56");
+    }
+
+    #[test]
+    fn aoi_two_continents_are_split_by_a_channel() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [0, 0, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // the middle column is mostly water (the channel)
+        let water = (4..60).filter(|&y| map.tiles.get(32, y) & 0x7fff == 0).count();
+        assert!(water > 30, "two-continent map has no channel: only {water} water of 56");
+    }
+
+    #[test]
+    fn aoi_rotation_keeps_starts_dry() {
+        for rot in 0..4 {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, rot, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            for p in &map.players {
+                let (x, y) = (p.position.x as u32, p.position.y as u32);
+                assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "rot {rot}: start in sea");
+            }
+        }
+    }
+
+    #[test]
+    fn aoi_rotation_changes_the_land_mask() {
+        let base = |rot: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, rot, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            map
+        };
+        let m0 = base(0);
+        let m1 = base(1);
+        // rotation must change at least one tile's land/water status
+        let mut diff = 0;
+        for x in 0..64 {
+            for y in 0..64 {
+                let a = m0.tiles.get(x, y) & 0x7fff != 0;
+                let b = m1.tiles.get(x, y) & 0x7fff != 0;
+                if a != b {
+                    diff += 1;
+                }
+            }
+        }
+        assert!(diff > 100, "rotation 1 changed only {diff} tiles");
+    }
+
+    #[test]
+    fn aoi_land_option_changes_continent_height() {
+        // land_scale (opts[2]) must affect the continent's vertical extent
+        let run = |land: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, land, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            map
+        };
+        let a = run(0);
+        let b = run(2);
+        // the number of land tiles should differ
+        let la: usize = (0..64)
+            .flat_map(|x| (0..64).map(move |y| (x, y)))
+            .filter(|&(x, y)| a.tiles.get(x, y) & 0x7fff != 0)
+            .count();
+        let lb: usize = (0..64)
+            .flat_map(|x| (0..64).map(move |y| (x, y)))
+            .filter(|&(x, y)| b.tiles.get(x, y) & 0x7fff != 0)
+            .count();
+        assert!(
+            (la as i32 - lb as i32).abs() > 50,
+            "land option changed land by only {}",
+            (la as i32 - lb as i32).abs()
+        );
+    }
+
+    #[test]
+    fn aoi_rivers_option_carves_water() {
+        let run = |rivers: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, 1, 1, rivers];
+            map.s.min_int_elevation = -10;
+            map.s.max_int_elevation = 10;
+            map.s.land_elevation_threshold = 0.5;
+            map.players = vec![Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() }];
+            aoi_land(&mut map);
+            aoi_rivers(&mut map);
+            map
+        };
+        let a = run(0);
+        let b = run(1);
+        // rivers=1 must carve at least one cell below the sea level
+        let carved_a = (0..64).any(|x| (0..64).any(|y| a.heights.get(x, y) < 0.5));
+        let carved_b = (0..64).any(|x| (0..64).any(|y| b.heights.get(x, y) < 0.5));
+        assert!(!carved_a, "rivers=0 carved a river");
+        assert!(carved_b, "rivers=1 carved no river");
+    }
+
+    #[test]
+    fn aoi_rotation_turns_the_channel() {
+        // rotation 1 (a quarter turn) moves the vertical channel to a horizontal one
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [0, 1, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(50.0, 30.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // the centre stays water
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+        // a horizontal band through the middle is mostly water
+        let water: usize = (0..=64).filter(|&x| map.tiles.get(x, 32) & 0x7fff == 0).count();
+        assert!(water > 32, "rotation did not open a horizontal channel: {water}");
+    }
+
+    #[test]
+    fn aoi_archipelago_gives_each_start_its_own_island() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [3, -1, 1, 1, 1];
+        map.players = vec![
+            Player { position: Point::new(20.0, 20.0), index: 1, ..Player::default() },
+            Player { position: Point::new(44.0, 44.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        for player in &map.players {
+            let (x, y) = (player.position.x as u32, player.position.y as u32);
+            assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "a start is in the sea");
+            assert!(player.tile_count > 100, "a start has only {} tiles", player.tile_count);
+        }
+        // the middle between the two islands is deep water
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_donut_keeps_the_centre_at_sea() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [4, -1, 1, 1, 1];
+        map.players = vec![
+            Player { position: Point::new(20.0, 20.0), index: 1, ..Player::default() },
+            Player { position: Point::new(44.0, 20.0), index: 2, ..Player::default() },
+            Player { position: Point::new(20.0, 44.0), index: 3, ..Player::default() },
+            Player { position: Point::new(44.0, 44.0), index: 4, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        for player in &map.players {
+            let (x, y) = (player.position.x as u32, player.position.y as u32);
+            assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "a start is in the sea");
+        }
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0, "the donut's centre is not sea");
+    }
+
+    #[test]
+    fn aoi_rivers_carve_water_and_leave_fords() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.s.min_int_elevation = -10;
+        map.s.max_int_elevation = 10;
+        map.s.land_elevation_threshold = 0.5;
+        map.aoi_opts = [0, -1, 1, 1, 1];
+        map.players = vec![Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() }];
+        map.tiles = Grid::new(65, 1);
+        aoi_rivers(&mut map);
+        // a water cell in the river and none in the ford rows
+        assert!((8..=20).any(|x| map.heights.get(x, 10) < map.s.land_elevation_threshold));
+        assert!((0..64).all(|x| map.heights.get(x, 1) >= map.s.land_elevation_threshold));
     }
 }

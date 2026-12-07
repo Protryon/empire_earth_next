@@ -358,9 +358,17 @@ pub fn unit_added<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, unit:
         return;
     }
     let town = h.town();
-    if town[0] == CP_NO_TILE && town[1] == CP_NO_TILE && i.land_building == 0 {
+    if town[0] == CP_NO_TILE && town[1] == CP_NO_TILE && i.land_building == 0 && !on_water(h, i.tile) {
         h.set_town(i.tile);
     }
+}
+
+/// A unit on deep or shallow water (a boat, a transport) never sets the town-centre tile: a nomad start's
+/// transport at sea must not poison the town's tile before its citizens land.
+fn on_water<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
+    const DEEP_WATER: i32 = 1;
+    const SHALLOW_WATER: i32 = 10;
+    h.has_map() && h.tile_terrain(t).is_some_and(|terrain| terrain == DEEP_WATER || terrain == SHALLOW_WATER)
 }
 
 // ---- CanBuildAt
@@ -1602,7 +1610,6 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
 }
 
 /// What `EECPNextPlaceSearch` returns: found, x, y, gap.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCpPlaceResult {
     pub found: u8,
@@ -1704,12 +1711,11 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
 
 /// `EECPPlacement` (ee/EECPPlacement.h, a view of this record; the original's build manager, of which only the town
 /// centre tile, the player and the Rust placement are left): made by `Init`, freed by the destructor.
-#[repr(C)]
 pub struct EeCpPlacementObj {
     /// `mTownCenterTile` (-10000, -10000: none)
-    pub town: [std::os::raw::c_long; 2],
+    pub town: [i32; 2],
     /// `mPlayer` (the `EEComputerPlayer*`)
-    pub player: *mut std::ffi::c_void,
+    pub player: u64,
     /// `mRust`: the site tiles and the classes seen (place_game.rs)
-    pub rust: *mut EeCpPlacement,
+    pub rust: Box<EeCpPlacement>,
 }
