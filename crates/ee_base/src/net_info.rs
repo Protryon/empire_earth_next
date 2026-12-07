@@ -68,17 +68,16 @@ pub fn reverse_lookup(address: u32, out: &mut [u8]) -> bool {
 
 #[cfg(unix)]
 fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
-    // SAFETY: `libc::sockaddr_in` is a plain C struct where all-zeroes is valid.
-    let mut native: libc::sockaddr_in = unsafe { std::mem::zeroed() };
-    #[cfg(target_vendor = "apple")]
-    {
-        native.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
-    }
-    native.sin_family = libc::AF_INET as libc::sa_family_t;
-    native.sin_port = 0;
-    native.sin_addr.s_addr = address;
-    // SAFETY: valid `sockaddr_in` and `host` buffer of their respective lengths; no service requested.
+    // SAFETY: `libc::sockaddr_in` is a plain C struct; `getnameinfo` writes at most `host.len()` bytes.
     unsafe {
+        let mut native: libc::sockaddr_in = std::mem::zeroed();
+        #[cfg(target_vendor = "apple")]
+        {
+            native.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+        }
+        native.sin_family = libc::AF_INET as libc::sa_family_t;
+        native.sin_port = 0;
+        native.sin_addr.s_addr = address;
         libc::getnameinfo(
             (&raw const native).cast(),
             std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,

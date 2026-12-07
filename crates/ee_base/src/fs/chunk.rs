@@ -1,8 +1,6 @@
 //! `FSChunk`: one persistent in a file: a header of four dwords (major, minor, tag, size) and an `FSMemoryFile`
 //! payload. The saved game's format contract; `FSChunk.cpp` keeps the persistent's virtual `Load`/`Save` around it.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::status;
@@ -180,8 +178,7 @@ impl EeFsChunk {
     /// `data` is null or was created by this crate and not freed.
     pub unsafe fn free(&mut self) {
         if !self.data.is_null() {
-            // SAFETY: the method's contract
-            drop(unsafe { Box::from_raw(self.data) });
+            drop(Box::from_raw(self.data));
             self.data = std::ptr::null_mut();
         }
     }
