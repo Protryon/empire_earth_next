@@ -148,7 +148,8 @@ fn research_all(pl: P) {
             }
         }
         // SAFETY: the player's live queued improvements
-        unsafe { ee_sim::units::player::ee_units_queued_op((*super::records::pl_fields(pl)).mQueued, 0, i as u32, 0) };
+        let queued = unsafe { &mut (*super::records::pl_fields(pl)).mQueued };
+        ee_sim::units::player::ee_units_queued_op(queued, 0, i as u32, 0);
     }
 }
 

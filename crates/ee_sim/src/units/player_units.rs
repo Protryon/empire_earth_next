@@ -252,8 +252,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         f(unsafe { &mut *self.fields })
     }
     pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
-        // SAFETY: the record's wonder state, live while the player is (made by its constructors); as saved_mut
-        f(unsafe { &mut *(*self.fields).mWonderState })
+        // SAFETY: the record's wonder state, live while the player is; as saved_mut
+        f(unsafe { &mut (*self.fields).mWonderState })
     }
     fn allow(&mut self, tech: i64, allowed: bool) {
         self.h.ask(EE_UNITS_PLAYER_TECH_ALLOW, &[tech, i64::from(allowed)]);
@@ -600,13 +600,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::GetNumHeroes`: the living heroes and/or those in production.
     pub fn num_heroes(&mut self, living: bool, in_production: bool) -> i32 {
-        let f = self.fields_mut(|f| *f);
+        let (num_heroes, num_in_production) = self.fields_mut(|f| (f.mNumHeroes, f.mNumHeroesInProduction));
         let mut result = 0;
         if living {
-            result = f.mNumHeroes;
+            result = num_heroes;
         }
         if in_production {
-            result = result.wrapping_add(f.mNumHeroesInProduction);
+            result = result.wrapping_add(num_in_production);
         }
         result
     }
@@ -1009,7 +1009,7 @@ pub unsafe fn ee_units_player_share_bonus(
             .iter()
             .map(|r| {
                 (!r.fields.is_null()).then(|| ShareView {
-                    holds: (*(*r.fields).mWonderState).powers.contains(&4),
+                    holds: (*r.fields).mWonderState.powers.contains(&4),
                     enemies: (*r.saved).mEnemies,
                 })
             })
@@ -1021,20 +1021,6 @@ pub unsafe fn ee_units_player_share_bonus(
             let change = share_change(share_balance(&views, i), remove, bonus, bonus2, limit);
             (*refs[i].fields).mShareBonus = (*refs[i].fields).mShareBonus.wrapping_add(change);
         }
-    }
-}
-
-/// A new, empty wonder state (the constructors').
-pub fn ee_units_wonders_new() -> *mut EeUnitsPlayerWonders {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// `wonders` came from [`ee_units_wonders_new`] (or is null) and is not used after.
-pub unsafe fn ee_units_wonders_free(wonders: *mut EeUnitsPlayerWonders) {
-    if !wonders.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(wonders) });
     }
 }
 
