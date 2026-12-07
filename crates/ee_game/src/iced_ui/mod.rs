@@ -20,6 +20,7 @@ pub mod campaign;
 pub mod chat_log;
 pub mod civ_builder;
 pub mod file_picker;
+pub mod hud;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod post_game;
@@ -39,7 +40,7 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 #[cfg(not(test))]
 use ee_ui::managerobj::EeUiManagerCall;
-use iced_core::{Event, Point, Size};
+use iced_core::{Event, Point, Rectangle, Size};
 
 /// The main menu's form (`dbuiforms.csv`, `main_menu_screen`).
 pub const FORM_MAIN_MENU: u32 = 12;
@@ -69,6 +70,8 @@ pub const FORM_CIV_NAME: u32 = civ_builder::FORM_CIV_NAME;
 pub const FORM_CIV_SAVE: u32 = civ_builder::FORM_CIV_SAVE;
 /// The civilization builder load dialog (`dbuiforms.csv`, `civbuilder_load_civilization_form`).
 pub const FORM_CIV_LOAD: u32 = civ_builder::FORM_CIV_LOAD;
+/// The in-game HUD form (`dbuiforms.csv`, `scott_main_game_form`).
+pub const FORM_MAIN_GAME: u32 = hud::FORM_MAIN_GAME;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,10 +90,11 @@ pub enum ScreenId {
     CivName,
     CivSave,
     CivLoad,
+    Hud,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 14] = [
+const ALL_SCREENS: [ScreenId; 15] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -105,6 +109,7 @@ const ALL_SCREENS: [ScreenId; 14] = [
     ScreenId::CivName,
     ScreenId::CivSave,
     ScreenId::CivLoad,
+    ScreenId::Hud,
 ];
 
 impl ScreenId {
@@ -124,6 +129,7 @@ impl ScreenId {
             ScreenId::CivName => FORM_CIV_NAME,
             ScreenId::CivSave => FORM_CIV_SAVE,
             ScreenId::CivLoad => FORM_CIV_LOAD,
+            ScreenId::Hud => FORM_MAIN_GAME,
         }
     }
 
@@ -143,6 +149,7 @@ impl ScreenId {
             FORM_CIV_NAME => Some(ScreenId::CivName),
             FORM_CIV_SAVE => Some(ScreenId::CivSave),
             FORM_CIV_LOAD => Some(ScreenId::CivLoad),
+            FORM_MAIN_GAME => Some(ScreenId::Hud),
             _ => None,
         }
     }
@@ -165,6 +172,7 @@ impl ScreenId {
             ScreenId::ChatLog => &FAILED_CHAT_LOG,
             ScreenId::PostGame => &FAILED_POST_GAME,
             ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => &FAILED_CIV_BUILDER,
+            ScreenId::Hud => &FAILED_HUD,
         }
     }
 
@@ -187,6 +195,7 @@ impl ScreenId {
             ScreenId::ChatLog => s.mIcedChatLog,
             ScreenId::PostGame => s.mIcedPostGame,
             ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
+            ScreenId::Hud => s.mIcedHud,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -207,6 +216,7 @@ impl ScreenId {
             ScreenId::CivName => "civilization builder name dialog",
             ScreenId::CivSave => "civilization builder save dialog",
             ScreenId::CivLoad => "civilization builder load dialog",
+            ScreenId::Hud => "in-game HUD",
         }
     }
 }
@@ -225,6 +235,7 @@ static FAILED_PAUSE_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_CHAT_LOG: AtomicBool = AtomicBool::new(false);
 static FAILED_POST_GAME: AtomicBool = AtomicBool::new(false);
 static FAILED_CIV_BUILDER: AtomicBool = AtomicBool::new(false);
+static FAILED_HUD: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -239,6 +250,7 @@ enum OpenedTexts {
     ChatLog(chat_log::Texts),
     PostGame(Box<post_game::Texts>),
     CivBuilder(Box<civ_builder::Snapshot>),
+    Hud(Box<hud::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -254,6 +266,7 @@ enum ScreenMessage {
     ChatLog(chat_log::Message),
     PostGame(post_game::Message),
     CivBuilder(civ_builder::Message),
+    Hud(hud::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -272,6 +285,7 @@ enum ScreenAction {
     ChatEvent(u32),
     PostGameEvent(u32),
     CivBuilder(civ_builder::Action),
+    Hud(hud::Action),
 }
 
 /// What the threads hand each other.
@@ -296,6 +310,15 @@ struct Mailbox {
     /// last civ builder snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_civ_builder: Option<civ_builder::Snapshot>,
+    /// to the HUD screen: live HUD refreshes (resources, selection, command card, clock)
+    updated_hud: Option<Box<hud::Snapshot>>,
+    /// last HUD snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_hud: Option<hud::Snapshot>,
+    /// logical rectangles occupied by visible HUD panels (for center-viewport pass-through hit testing)
+    hud_hit_rects: Vec<Rectangle>,
+    /// whether a mouse press started over a HUD panel (so the matching release goes to iced, not the 3D world)
+    hud_mouse_captured: bool,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -321,6 +344,7 @@ enum Screen {
     ChatLog(chat_log::ChatLogDialog),
     PostGame(Box<post_game::PostGameScreen>),
     CivBuilder(Box<civ_builder::CivBuilderScreen>),
+    Hud(Box<hud::HudScreen>),
 }
 
 impl Screen {
@@ -339,6 +363,7 @@ impl Screen {
             Screen::ChatLog(_) => ScreenId::ChatLog,
             Screen::PostGame(_) => ScreenId::PostGame,
             Screen::CivBuilder(c) => ScreenId::from_form(c.active_form()).unwrap_or(ScreenId::CivBuilder),
+            Screen::Hud(_) => ScreenId::Hud,
         }
     }
 
@@ -354,6 +379,7 @@ impl Screen {
             Screen::ChatLog(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatLog),
             Screen::PostGame(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::PostGame),
             Screen::CivBuilder(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivBuilder),
+            Screen::Hud(h) => h.view::<ee_iced::Renderer>(size).map(ScreenMessage::Hud),
         }
     }
 
@@ -411,6 +437,7 @@ impl Screen {
             (Screen::CivBuilder(c), ScreenMessage::CivBuilder(msg)) => {
                 c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect()
             }
+            (Screen::Hud(h), ScreenMessage::Hud(msg)) => h.update(msg).map(ScreenAction::Hud).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -430,6 +457,7 @@ struct Runtime {
     chat_log_assets: Option<chat_log::Assets>,
     post_game_assets: Option<post_game::Assets>,
     civ_builder_assets: Option<civ_builder::Assets>,
+    hud_assets: Option<hud::Assets>,
     active: Option<Screen>,
 }
 
@@ -448,6 +476,7 @@ impl Runtime {
             chat_log_assets: None,
             post_game_assets: None,
             civ_builder_assets: None,
+            hud_assets: None,
             active: None,
         }
     }
@@ -629,6 +658,22 @@ impl Runtime {
                 self.active = Some(Screen::CivBuilder(Box::new(civ_builder::CivBuilderScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::Hud(snap) => {
+                if let Some(Screen::Hud(h)) = self.active.as_mut() {
+                    h.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.hud_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = hud::Assets::load().map_err(|e| (ScreenId::Hud, e))?;
+                        self.hud_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::Hud(Box::new(hud::HudScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -672,6 +717,7 @@ pub fn pump_begin() {
         let mut last_rmap = None;
         let mut last_fp = None;
         let mut last_civ = None;
+        let mut last_hud = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -703,6 +749,11 @@ pub fn pump_begin() {
                 last_civ = Some(snap.clone());
                 OpenedTexts::CivBuilder(Box::new(snap))
             }
+            ScreenId::Hud => {
+                let snap = read_hud_snapshot(form);
+                last_hud = Some(snap.clone());
+                OpenedTexts::Hud(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -714,6 +765,10 @@ pub fn pump_begin() {
             m.last_file_picker = last_fp;
             m.updated_civ_builder = None;
             m.last_civ_builder = last_civ;
+            m.updated_hud = None;
+            m.last_hud = last_hud;
+            m.hud_hit_rects.clear();
+            m.hud_mouse_captured = false;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -744,6 +799,14 @@ pub fn pump_begin() {
             if m.last_civ_builder.as_ref() != Some(&snap) {
                 m.last_civ_builder = Some(snap.clone());
                 m.updated_civ_builder = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::Hud {
+        let snap = read_hud_snapshot(form);
+        mailbox(|m| {
+            if m.last_hud.as_ref() != Some(&snap) {
+                m.last_hud = Some(snap.clone());
+                m.updated_hud = Some(Box::new(snap));
             }
         });
     }
@@ -817,6 +880,7 @@ pub fn pump_begin() {
                 crate::screens::post_game_ffi::dispatch(&mut host, event);
             }
             ScreenAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
+            ScreenAction::Hud(act) => dispatch_hud_action(form, act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -995,12 +1059,121 @@ fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action) {
     }
 }
 
+#[cfg(not(test))]
+struct LiveHudHost(Cpp);
+
+#[cfg(not(test))]
+impl hud::HudHost for LiveHudHost {
+    fn string(&mut self, id: u32) -> String {
+        crate::screens::hud_direct::resource_string(id as i64)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn label_text(&mut self, control: u32) -> String {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+
+    fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
+            return None;
+        }
+        let mut f = [0.0f32; 4];
+        let cur = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
+        let max = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
+        Some((cur as i32, max as i32))
+    }
+
+    fn control_help_id(&mut self, control: u32) -> u32 {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return 0;
+        }
+        direct::with_fields(ctl, |f| f.mStringTableID).unwrap_or(0)
+    }
+}
+
+#[cfg(not(test))]
+fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
+    hud::Snapshot::read(&mut LiveHudHost(form))
+}
+
+#[cfg(not(test))]
+fn dispatch_hud_action(form: Cpp, action: hud::Action) {
+    match action {
+        hud::Action::MainGameEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::main_game_ffi::dispatch(&mut host, event);
+        }
+        hud::Action::OptionsEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+        }
+        hud::Action::TriggerControl(control) => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                let mut f = [0.0f32; 4];
+                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            }
+        }
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
-    if ACTIVE.load(Ordering::SeqCst) == 0 {
+    let active = ACTIVE.load(Ordering::SeqCst);
+    if active == 0 {
         return false;
     }
     let Some(event) = ee_iced::events::mouse_event(event_type, button, wheel) else { return false };
+    if active == FORM_MAIN_GAME {
+        let pointer = crate::gamecpp::msg_direct::mouse_position();
+        let point = Point::new(pointer.x, pointer.y);
+        return mailbox(|m| {
+            let over_hud = hud::is_point_in_rects(point, &m.hud_hit_rects);
+            match event {
+                Event::Mouse(iced_core::mouse::Event::ButtonPressed(_)) => {
+                    if over_hud {
+                        m.hud_mouse_captured = true;
+                        m.events.push((event, None));
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Event::Mouse(iced_core::mouse::Event::ButtonReleased(_)) => {
+                    if m.hud_mouse_captured || over_hud {
+                        m.hud_mouse_captured = false;
+                        m.events.push((event, None));
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => {
+                    if over_hud {
+                        m.events.push((event, None));
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        });
+    }
     mailbox(|m| m.events.push((event, None)));
     true
 }
@@ -1014,13 +1187,14 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap, updated_fp, updated_civ) = mailbox(|m| {
+    let (events, opened, updated_rmap, updated_fp, updated_civ, updated_hud) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
             m.opened.take(),
             m.updated_random_map.take(),
             m.updated_file_picker.take(),
             m.updated_civ_builder.take(),
+            m.updated_hud.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -1050,6 +1224,11 @@ pub fn draw_frame() {
                 c.refresh_snapshot(*snap);
             }
         }
+        if let Some(snap) = updated_hud {
+            if let Some(Screen::Hud(h)) = rt.active.as_mut() {
+                h.set_snapshot(*snap);
+            }
+        }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
         for (event, at) in events {
             match at {
@@ -1058,6 +1237,7 @@ pub fn draw_frame() {
             }
         }
         let mut messages = Vec::new();
+        let mut logical_size = Size::ZERO;
         ee_render::gx::ffi::draw_overlay(&mut |t| {
             let target = ee_iced::Target {
                 adapter: t.adapter,
@@ -1068,13 +1248,19 @@ pub fn draw_frame() {
                 physical: t.physical,
                 logical: t.logical,
             };
+            logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
             messages = rt.overlay.frame(&target, Point::new(pointer.x, pointer.y), |size| screen.view(size));
         });
         let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let probed = rt.overlay.probed().to_vec();
+        let hud_hit_rects = match screen {
+            Screen::Hud(h) => h.hit_rects(logical_size),
+            _ => Vec::new(),
+        };
         mailbox(|m| {
             m.outbox.extend(sent);
             m.probed = probed;
+            m.hud_hit_rects = hud_hit_rects;
         });
     });
 }
@@ -1128,6 +1314,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CIV_NAME), Some(ScreenId::CivName));
         assert_eq!(ScreenId::from_form(FORM_CIV_SAVE), Some(ScreenId::CivSave));
         assert_eq!(ScreenId::from_form(FORM_CIV_LOAD), Some(ScreenId::CivLoad));
+        assert_eq!(ScreenId::from_form(FORM_MAIN_GAME), Some(ScreenId::Hud));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -1144,5 +1331,6 @@ mod tests {
         assert_eq!(ScreenId::CivName.form_id(), FORM_CIV_NAME);
         assert_eq!(ScreenId::CivSave.form_id(), FORM_CIV_SAVE);
         assert_eq!(ScreenId::CivLoad.form_id(), FORM_CIV_LOAD);
+        assert_eq!(ScreenId::Hud.form_id(), FORM_MAIN_GAME);
     }
 }

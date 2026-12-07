@@ -139,6 +139,8 @@ pub struct EeAppSettingsFields {
     pub mIcedPostGame: bool,
     /// port: the civilization builder screen drawn by iced (config.yaml `ui_iced: civ_builder`)
     pub mIcedCivBuilder: bool,
+    /// port: the in-game HUD drawn by iced (config.yaml `ui_iced: hud`)
+    pub mIcedHud: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -243,6 +245,7 @@ impl Default for EeAppSettingsFields {
             mIcedChatLog: false,
             mIcedPostGame: false,
             mIcedCivBuilder: false,
+            mIcedHud: false,
         }
     }
 }
@@ -422,6 +425,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "chat_log", s!(mIcedChatLog)),
         flag("ui_iced", "post_game", s!(mIcedPostGame)),
         flag("ui_iced", "civ_builder", s!(mIcedCivBuilder)),
+        flag("ui_iced", "hud", s!(mIcedHud)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
