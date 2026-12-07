@@ -29,6 +29,10 @@ fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
     ee_gamecpp_ro_fog_factor(*super::records::ref_of(location), fog)
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
+    // the units' scene's models under render.engine wgpu: recorded for the new renderer (ro_models.rs)
+    if super::ro_models::record(model, opacity) {
+        return 0;
+    }
     hf(O::RrModelDraw, model as P, &[], &[opacity]) as i32
 }
 fn camera() -> GeTransformation {

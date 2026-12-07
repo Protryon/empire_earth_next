@@ -362,6 +362,31 @@ def input_check(g):
     return dict(key='F3', paused=states, ok=ok, held=held)
 
 
+def view_moves(g, tiles=8.0):
+    """The game view draws the world: the camera moved `tiles` east (fixture camera), the view must change (at most
+    VIEW_MAX_SAME of its pixels as before); then moved back. A view whose 3D draws all fail keeps its last picture,
+    lit and colourful, whatever the camera does (59b022549: the z buffer never cleared) -> evidence."""
+    from session_exercise import view_unchanged_share
+    home = fixture_driver.camera(g)
+    before = (g.out / 'play.bmp').read_bytes()
+    fixture_driver._command(g, f'camera {GAME} {round((home["tx"] + tiles) * 100)} {round(home["ty"] * 100)}',
+                            ('camera-moved',), 'the camera moved east')
+    time.sleep(2.0)
+    after = fixture_driver.frame(g, 'view-moved')
+    same = view_unchanged_share(after, before)
+    fixture_driver._command(g, f'camera {GAME} {round(home["tx"] * 100)} {round(home["ty"] * 100)}',
+                            ('camera-moved',), 'the camera moved back')
+    g.note(f'VIEW MOVES: {same:.1%} of the view unchanged after the camera moved {tiles} tiles')
+    if same > VIEW_MAX_SAME:
+        raise RuntimeError(f'the game view did not follow the camera: {same:.1%} of it unchanged after a move of '
+                           f'{tiles} tiles (most {VIEW_MAX_SAME:.0%}): no 3D drawn')
+    return dict(unchanged=round(same, 4), tiles=tiles)
+
+
+# the share of the game view that may stay the same after the camera moved 8 tiles (a drawn world: well under it)
+VIEW_MAX_SAME = 0.8
+
+
 def view_check(g):
     """TEST ONLY (--view-check; the SGVW trace, tools/sgvw.py): the in-game reads of the screens' read view that no
     other step reaches, through the fixture's screenevent command on the game form: the game speed (faster, then
@@ -461,6 +486,8 @@ def tour(g, a, summary):
         time.sleep(2)
         fixture_driver.dismiss(g, g.state())   # the form may open between the last sample and the capture
         milestone(g, results, 'play', GAME, check=True, minimap=a.play_seconds >= 10, differ='gameplay')
+        if a.exercise == 'tour':
+            summary['view_moves'] = view_moves(g)
         if a.input_check:
             summary['input'] = input_check(g)
         if a.exercise == 'tour':
@@ -945,12 +972,21 @@ def scenes(g, a, summary):
             park = (int(rs.PARK[0] * window[0]), int(rs.PARK[1] * window[1]))
             command(f'pointer {form} {park[0]} {park[1]} 60000', ('pointer-moved',))
             time.sleep(2.0)
+            # the first frame presented after a request may have been begun before the camera moved (a busy machine
+            # draws a frame for seconds under WARP): with everything held, frames are taken until two in a row agree
             first = fixture_driver.frame(g, step['shot'])
             again = fixture_driver.frame(g, step['shot'] + '.again')
+            settle = 0
+            while first != again and settle < rs.SETTLE_FRAMES:
+                settle += 1
+                g.note(f'SCENE {step["shot"]}: the frame moved; another ({settle})')
+                first = again
+                again = fixture_driver.frame(g, step['shot'] + '.again')
+            (g.out / (step['shot'] + '.bmp')).write_bytes(first)
             (g.out / (step['shot'] + '.again.bmp')).unlink()
             cam = fixture_driver.camera(g)
             row = dict(milestone=step['shot'], pt=g.state()['telemetry'].get('ticks'), camera=cam,
-                       steady=first == again)
+                       steady=first == again, settle_frames=settle)
             shots.append(row)
             results.append(row)
             g.note(f'SCENE {step["shot"]}: {fixture_driver._fmt(cam)} steady {first == again}')

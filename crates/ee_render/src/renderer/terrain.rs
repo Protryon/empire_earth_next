@@ -255,9 +255,26 @@ pub fn terrain_ripple((x, y): (u32, u32), z: f32, time: f32, ripple: Ripple) -> 
 
 /// A window texel: the visibility, and the rippled height when there is one.
 pub fn window_texel(visibility: f32, rippled: Option<f32>) -> [f32; 4] {
+    water_texel(visibility, rippled, 0.0)
+}
+
+/// A window texel with the water's surface height at the point (the water pass reads it).
+pub fn water_texel(visibility: f32, rippled: Option<f32>, water: f32) -> [f32; 4] {
     match rippled {
-        Some(z) => [visibility, z, 1.0, 0.0],
-        None => [visibility, 0.0, 0.0, 0.0],
+        Some(z) => [visibility, z, 1.0, water],
+        None => [visibility, 0.0, 0.0, water],
+    }
+}
+
+/// The water's surface height `TransformToCamera` gives the point (x, y) of terrain height `z` at the water clock
+/// `time`: over sunken ground the wave around 0, over dry ground (a shore's water corner) the wave's half below 0.
+pub fn water_height((x, y): (u32, u32), z: f32, time: f32, ripple: Ripple) -> f32 {
+    let (fx, fy) = (x as f32, y as f32);
+    let wave = (fx * fy + time).sin();
+    if z < 0.0 {
+        wave * ripple.water_height
+    } else {
+        (wave - 1.0) * ripple.water_height * 0.5
     }
 }
 
@@ -266,6 +283,8 @@ pub fn window_texel(visibility: f32, rippled: Option<f32>) -> [f32; 4] {
 pub enum CornerAt {
     /// a map point: its height and lit colour from the points texture, its visibility from the window
     Point(u32, u32),
+    /// the water's surface over a map point: its height from the window (the wave)
+    Water(u32, u32),
     /// a world point (the skirts, the cliffs, the empty view's black quads)
     World([f32; 3]),
 }
@@ -279,6 +298,8 @@ pub enum CornerColor {
     White,
     /// a constant colour (R, G, B bytes: the highlights')
     Constant([u8; 3]),
+    /// the water's lit colour (the frame's, [`WaterDraw::color`])
+    Water,
 }
 
 /// A polygon corner: where, its colour, the point whose visibility darkens it (None: fully visible), its alpha
@@ -294,23 +315,25 @@ pub struct TerrainCorner {
 
 impl TerrainCorner {
     /// The corner as the vertex shader reads it: position (x, y, z) or the point's (x, y), flags (bit 0: a map
-    /// point; bits 1-2: the colour; bit 3: visibility from a point; bit 4: the fog's alpha), the visibility point,
-    /// the alpha, the texture coordinate: 10 words.
+    /// point; bits 1-2: the colour; bit 3: visibility from a point; bit 4: the fog's alpha; bit 5: the water's
+    /// height; bit 6: the water's colour), the visibility point, the alpha, the texture coordinate: 10 words.
     pub fn gpu(&self) -> [u32; 10] {
         let f = f32::to_bits;
         let (position, point_flag) = match self.at {
             CornerAt::Point(x, y) => ([f(x as f32), f(y as f32), 0], 1),
+            CornerAt::Water(x, y) => ([f(x as f32), f(y as f32), 0], 1 | 32),
             CornerAt::World(p) => (p.map(f), 0),
         };
-        let (color, constant) = match self.color {
-            CornerColor::Lit => (0, 0),
-            CornerColor::Black => (1, 0),
-            CornerColor::White => (2, 0),
-            CornerColor::Constant([r, g, b]) => (3, u32::from_le_bytes([r, g, b, 0])),
+        let (color, constant, water_color) = match self.color {
+            CornerColor::Lit => (0, 0, 0),
+            CornerColor::Black => (1, 0, 0),
+            CornerColor::White => (2, 0, 0),
+            CornerColor::Constant([r, g, b]) => (3, u32::from_le_bytes([r, g, b, 0]), 0),
+            CornerColor::Water => (0, 0, 64),
         };
         let (vx, vy, vis_flag) = self.visibility.map_or((0, 0, 0), |(x, y)| (x, y, 1));
         let fog_alpha = u32::from(self.alpha.is_none());
-        let flags = point_flag | (color << 1) | (vis_flag << 3) | (fog_alpha << 4);
+        let flags = point_flag | (color << 1) | (vis_flag << 3) | (fog_alpha << 4) | water_color;
         [
             position[0],
             position[1],
@@ -392,6 +415,9 @@ pub struct TerrainDraw {
     pub camera_to_clip: [[f32; 4]; 4],
     pub viewport: [u32; 4],
     pub fog: Option<Fog>,
+    /// the water over the terrain (R3.3: set at the water's scene, drawn by `Pass::Water` on the terrain's
+    /// textures and camera); None: no water drawn
+    pub water: Option<super::water::WaterDraw>,
 }
 
 /// One planned polygon as the terrain pass reads it (`GeVisiblePolygon` resolved to map points).
@@ -536,9 +562,9 @@ pub fn scene_matrices(
 }
 
 /// The uniform block: the camera's inverse and camera to clip (by columns, as WGSL reads them), the half pixel and
-/// the MIP bias, the fog (start, end, on) and its colour.
-pub fn uniforms(t: &TerrainDraw) -> [f32; 44] {
-    let mut out = [0.0f32; 44];
+/// the MIP bias, the fog (start, end, on) and its colour, the water's colour.
+pub fn uniforms(t: &TerrainDraw) -> [f32; 48] {
+    let mut out = [0.0f32; 48];
     for column in 0..4 {
         for row in 0..4 {
             out[column * 4 + row] = t.camera_inverse[row][column];
@@ -554,6 +580,9 @@ pub fn uniforms(t: &TerrainDraw) -> [f32; 44] {
         out[37] = fog.end;
         out[38] = 1.0;
         out[40..43].copy_from_slice(&fog.color.map(|c| f32::from(c) / 255.0));
+    }
+    if let Some(water) = &t.water {
+        out[44..47].copy_from_slice(&water.color);
     }
     out
 }

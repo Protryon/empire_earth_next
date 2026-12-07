@@ -157,6 +157,11 @@ impl EeGeTextureManager {
     pub fn name_of(&self, texture: usize) -> Option<&[u8]> {
         (texture != 0).then(|| self.textures.iter().find(|(_, &t)| t == texture).map(|(n, _)| n.as_slice())).flatten()
     }
+
+    /// The cached textures: each name and texture.
+    pub fn entries(&self) -> impl Iterator<Item = (&[u8], usize)> {
+        self.textures.iter().map(|(n, &t)| (n.as_slice(), t))
+    }
 }
 
 /// The `EeGeTexField` of a host operation's `a` (the manager passes only its own values).
