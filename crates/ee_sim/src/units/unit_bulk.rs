@@ -331,33 +331,21 @@ pub fn dump(
 }
 
 /// `ResetEEComplexUnit`'s record members.
-///
-/// # Safety
-/// `cx` is the unit's live record; `input` readable.
-pub unsafe fn ee_units_complex_reset(cx: *mut EeUnitsComplexUnitFields, input: *const EeUnitsComplexResetIn) {
-    // SAFETY: the caller's contract; no host call while the references live
-    unsafe { reset(&mut *cx, &*input) };
+pub fn ee_units_complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
+    reset(cx, input);
 }
 
 /// `CopyFrom`'s record copies: `block` 0 [`copy_first`] (with `input`), 1 [`copy_second`], 2 [`copy_third`].
-///
-/// # Safety
-/// `cx` and `other` are two live units' records (not the same); `input` readable for block 0.
-pub unsafe fn ee_units_complex_copy(
+pub fn ee_units_complex_copy(
     block: u32,
-    cx: *mut EeUnitsComplexUnitFields,
-    other: *const EeUnitsComplexUnitFields,
-    input: *const EeUnitsComplexCopyIn,
+    cx: &mut EeUnitsComplexUnitFields,
+    other: &EeUnitsComplexUnitFields,
+    input: Option<&EeUnitsComplexCopyIn>,
 ) {
-    // SAFETY: the caller's contract; the copies are made from a value of the other record
-    unsafe {
-        let other = &*other;
-        let cx = &mut *cx;
-        match block {
-            0 => copy_first(cx, other, &*input),
-            1 => copy_second(cx, other),
-            _ => copy_third(cx, other),
-        }
+    match block {
+        0 => copy_first(cx, other, input.expect("ee_units_complex_copy block 0 requires input")),
+        1 => copy_second(cx, other),
+        _ => copy_third(cx, other),
     }
 }
 

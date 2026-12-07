@@ -13,7 +13,9 @@ use ee_base::ustring::{ee_ustring_delete, ee_ustring_new, EeUString, EeUStringOb
 
 use crate::ids::ClassId;
 use crate::world::heads::UnitClassHead;
-use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks, EE_UNIT_CLASS_EFFECTS};
+use crate::world::unit_class_fields::{
+    AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
+};
 
 /// Read-only mirror of live class table handles (`Vec<usize>`, 0 for empty slots), synced
 /// whenever [`UnitClassTable`] is populated or cleared so transitional callers that do not
@@ -146,7 +148,7 @@ impl UnitClass {
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
     #[inline]
     pub fn effect_handle(&self, i: usize) -> u64 {
-        self.links.effect_member(i) as usize as u64
+        self.links.effect_member(i).raw() as u64
     }
 
     /// Typed class id (`ClassId`).
@@ -248,11 +250,11 @@ impl UnitClass {
             let eff = *slot;
             if !eff.is_null() {
                 // SAFETY: each effect pointer was referenced during class construction.
-                unsafe { ee_base::util::refcount::release(eff.cast()) };
-                *slot = std::ptr::null_mut();
+                unsafe { ee_base::util::refcount::release(eff.as_ptr().cast()) };
+                *slot = GraphicEffectHandle::NONE;
             }
         }
-        self.links.mAIScript = std::ptr::null_mut();
+        self.links.mAIScript = AiScriptHandle::NONE;
         for k in 0..6 {
             self.clear_related(k);
         }

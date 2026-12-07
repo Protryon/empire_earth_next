@@ -9,6 +9,7 @@
 //! arithmetic are here. Every handle is an `EEUnit*` (a continent's: an `EEAIContinent*`), 0 for none.
 
 use crate::combat::ceil;
+use crate::combat::cg_query::QueryContext;
 use crate::combat::damage::apply_hit;
 use crate::combat::reads::{
     EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_A_WEAPON_TAG, EE_COMBAT_CLASS_PROJECTILE, EE_COMBAT_H_GOAL_TARGET,
@@ -19,7 +20,7 @@ use crate::combat::reads::{
 };
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::um::lrintf;
-use std::ffi::c_void;
+use std::cell::RefCell;
 
 // ---- the reads (`QueryHost::read`; reads.rs's numbering goes on)
 
@@ -641,16 +642,22 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
 
 // ---- the C ABI
 
-/// The C++ host of the bodies here: the reads' table and the operations (`ctx`: the reads' context).
+/// The host of the bodies here: the reads' table and the operations (`ctx`: the reads' context).
 #[derive(Clone, Copy)]
-pub struct EeCombatWorldHost {
-    pub query: EeCombatQueryHost,
-    pub op: unsafe fn(ctx: *mut c_void, code: i32, object: u64, other: u64, args: &mut EeCombatWorldArgs) -> u64,
+pub struct EeCombatWorldHost<'a> {
+    pub query: EeCombatQueryHost<'a>,
+    pub op: fn(
+        ctx: Option<&RefCell<QueryContext>>,
+        code: i32,
+        object: u64,
+        other: u64,
+        args: &mut EeCombatWorldArgs,
+    ) -> u64,
     /// the call's class (`EEUnitClass*`: Attacked's or FireShot's, else the unit's)
     pub class: u64,
 }
 
-impl QueryHost for EeCombatWorldHost {
+impl QueryHost for EeCombatWorldHost<'_> {
     fn read(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> u32 {
         self.query.read(code, object, arg)
     }
@@ -681,7 +688,7 @@ impl QueryHost for EeCombatWorldHost {
     }
 }
 
-impl WorldHost for EeCombatWorldHost {
+impl WorldHost for EeCombatWorldHost<'_> {
     fn op(&mut self, code: i32, object: EeCombatHandle, other: EeCombatHandle, args: &mut EeCombatWorldArgs) -> u64 {
         if crate::combat::world_views::answers(code) && crate::world::game_hooks::is_installed() {
             if let Some(r) = crate::combat::world_views::with_read(|t| {
@@ -707,13 +714,13 @@ impl WorldHost for EeCombatWorldHost {
         if let Some(r) = crate::combat::cg_view::world_plain(code, object, other, args) {
             return r;
         }
-        // SAFETY: the table's contract: `ctx` is the live query context
         #[cfg(not(test))]
-        if let Some(r) = unsafe { crate::combat::cg_view::world_context(self.query.ctx, code, object, other, args) } {
-            return r;
+        if let Some(ctx) = self.query.ctx {
+            if let Some(r) = crate::combat::cg_view::world_context(ctx, code, object, other, args) {
+                return r;
+            }
         }
-        // SAFETY: the table's contract: `ctx` is live for the call that handed it over
-        unsafe { (self.op)(self.query.ctx, code, object, other, args) }
+        (self.op)(self.query.ctx, code, object, other, args)
     }
 }
 

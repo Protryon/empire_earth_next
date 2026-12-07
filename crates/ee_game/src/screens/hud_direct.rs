@@ -14,7 +14,7 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNBCmp, PlatMbsNInc};
+use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNInc};
 use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct::{self, Cpp};
@@ -232,7 +232,7 @@ pub(crate) unsafe fn main_form(
             // SAFETY: the chat's NUL-terminated buffer; the rest is copied before the chat is assigned
             let rest = unsafe {
                 let mut next = PlatMbsNInc((*(*call).chat.rec).string as *const u8, a as usize) as *const u8;
-                if PlatMbsNBCmp(next, c"\n".as_ptr().cast(), 1) == 0 {
+                if *next == b'\n' {
                     next = PlatMbsInc(next);
                 }
                 direct::c_bytes(next as *const c_void)

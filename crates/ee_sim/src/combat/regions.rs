@@ -197,40 +197,20 @@ pub unsafe fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
     }
 }
 
-/// The saved order (see [`EeCombatUnitRegions::order`]; a null table: no region) into `out` (up to `cap`); answers
-/// its length.
-///
-/// # Safety
-/// `table` is null or a live table; `out` is null or holds `cap` values.
-pub unsafe fn ee_combat_regions_order(table: *const EeCombatUnitRegions, out: *mut u32, cap: usize) -> usize {
-    // SAFETY: caller guarantees `table` is null or live and `out` is null or writable for `cap` values
-    let order = match table.as_ref() {
+/// The saved order (see [`EeCombatUnitRegions::order`]; `None`: no region).
+pub fn regions_order(table: Option<&EeCombatUnitRegions>) -> Vec<u32> {
+    match table {
         Some(t) => t.order(unit_id),
         None => vec![0],
-    };
-    if !out.is_null() {
-        let n = order.len().min(cap);
-        std::ptr::copy_nonoverlapping(order.as_ptr(), out, n);
     }
-    order.len()
 }
 
-/// Puts back saved region `index`'s order from `ids` (`count` of them): 1 put back, 0 the region holds other
+/// Puts back saved region `index`'s order from `ids`: 1 put back, 0 the region holds other
 /// units, -1 no table or no such region (the load stops putting back).
-///
-/// # Safety
-/// `table` is null or a live table; `ids` holds `count` values.
-pub unsafe fn ee_combat_regions_restore(
-    table: *mut EeCombatUnitRegions,
-    index: u32,
-    ids: *const u32,
-    count: usize,
-) -> i32 {
-    // SAFETY: caller guarantees `table` is null or live and `ids` holds `count` values
-    let Some(t) = table.as_mut() else {
+pub fn regions_restore(table: Option<&mut EeCombatUnitRegions>, index: u32, ids: &[u32]) -> i32 {
+    let Some(t) = table else {
         return -1;
     };
-    let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
     if index as usize >= t.count() {
         return -1;
     }

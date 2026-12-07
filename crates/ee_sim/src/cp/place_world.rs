@@ -220,18 +220,18 @@ mod game {
                     i64::from(TileView::of(&t, tile).is_some_and(|t| t.units().next().is_none()))
                 }
                 pg::EE_CP_PLACE_SHORE_NEXT_TO => {
-                    extern "C" fn add(list: *mut std::ffi::c_void, x: i32, y: i32) {
-                        // SAFETY: the vector below
-                        // SAFETY: the Vec below
-                        unsafe { (*list.cast::<Vec<(i64, i64)>>()).push((x as i64, y as i64)) }
-                    }
                     let mut tiles = input_pairs(io);
-                    crate::astar::area_shore::ee_astar_continent_shore_next_to(
-                        a,
-                        v0 as u16,
-                        std::ptr::from_mut(&mut tiles).cast(),
-                        add,
-                    );
+                    let id = v0 as u16;
+                    let shore = crate::astar::objects::with_continent(a, |c| {
+                        c.lists().map_or(Vec::new(), |l| l.shore().to_vec())
+                    })
+                    .unwrap_or_default();
+                    let cm = crate::astar::world_view::cm();
+                    for t in shore.iter().rev() {
+                        if id == 0 || cm.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, t.x, t.y, id)) {
+                            tiles.push((t.x as i64, t.y as i64));
+                        }
+                    }
                     for (x, y) in tiles {
                         push(io, x, y);
                     }

@@ -943,10 +943,8 @@ pub mod game {
             crate::units::host_fwd::player_id_of(p)
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            crate::units::rec::with_player_ref(p, |pl| {
-                (pl.names.mName.bytes().to_vec(), pl.civilization.mName.bytes().to_vec())
-            })
-            .unwrap_or_else(|| (Vec::new(), Vec::new()))
+            crate::units::rec::with_player_ref(p, |pl| (pl.names.mName.bytes_vec(), pl.civilization.mName.bytes_vec()))
+                .unwrap_or_else(|| (Vec::new(), Vec::new()))
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {

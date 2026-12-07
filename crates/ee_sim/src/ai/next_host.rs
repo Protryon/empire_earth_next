@@ -51,12 +51,7 @@ pub(super) enum GoalTargetKind {
 }
 
 fn cpp(op: i32, me: CpHandle, args: [i64; 3]) -> i64 {
-    // SAFETY: the C++ switch over the live game
-    unsafe {
-        crate::ai::units_bind::tech_ops::next(op, args[0], args[1]).unwrap_or_else(|| {
-            (crate::host::game().ee_ai_next_host)(op, me.as_ptr(), args[0], args[1], args[2], std::ptr::null_mut())
-        })
-    }
+    super::host(op, me, args[0], args[1], args[2])
 }
 
 /// One of the computer player's host operations (ee_sim::cp's EE_CP_PLAYER_*, EE_CP_CENTER_*).
@@ -92,9 +87,10 @@ pub(super) fn area_hull(player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
         return None;
     }
     let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
-    // SAFETY: `area` is a live `EEAIArea*` returned by `GetNearestArea`
-    let q = unsafe { crate::astar::area_ops::closest_hull_point(crate::astar::cm_io::area(area as u64), p) };
-    Some((q.x, q.y))
+    crate::astar::objects::with_area(area as u64, |a, _| {
+        let q = crate::astar::area_ops::closest_hull_point(a, p);
+        (q.x, q.y)
+    })
 }
 
 pub(super) fn sim_hash() -> [i64; 5] {
@@ -120,8 +116,7 @@ pub(super) fn forests_len() -> usize {
 pub(super) fn forest_id(index: usize) -> i32 {
     let h = cm_table(EeAStarCmTable::Forests).get(index).copied().unwrap_or(0);
     if h != 0 {
-        // SAFETY: live forest in the continent manager's table
-        unsafe { crate::astar::cm_io::forest(h) }.id as i32
+        crate::astar::objects::with_forest(h, |f| f.id as i32).unwrap_or(-1)
     } else {
         -1
     }
@@ -132,22 +127,22 @@ pub(super) fn forest_point(index: usize, tile: [i32; 2], hull: bool) -> (i32, i3
     if h == 0 {
         return (0, 0);
     }
-    // SAFETY: live forest in the continent manager's table
-    unsafe {
+    crate::astar::objects::with_area(h, |a, tiles| {
         if hull {
             let q = crate::astar::area_ops::closest_hull_point(
-                crate::astar::cm_io::area(h),
+                a,
                 crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] },
             );
             (q.x, q.y)
         } else {
-            let q = ee_base::sparse::ee_sparse_closest_point(crate::astar::cm_io::area_tiles(h), tile[0], tile[1]);
+            let q = tiles.set.closest_point(crate::astar::continent_grid::EePoint { x: tile[0], y: tile[1] });
             (q.x, q.y)
         }
-    }
+    })
+    .unwrap_or((0, 0))
 }
 
-pub(super) fn read_file(path: &CStr) -> Option<Vec<u8>> {
+fn plat_open(path: &CStr, read: bool) -> Option<Vec<u8>> {
     // SAFETY: `path` is a valid NUL-terminated path passed to `PlatFOpen`
     unsafe {
         let f = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr(), c"rb".as_ptr()).cast::<libc::FILE>();
@@ -155,30 +150,29 @@ pub(super) fn read_file(path: &CStr) -> Option<Vec<u8>> {
             return None;
         }
         let mut bytes = Vec::new();
-        let mut buffer = [0u8; 4096];
-        loop {
-            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
-            if n == 0 {
-                break;
+        let mut ok = true;
+        if read {
+            let mut buffer = [0u8; 4096];
+            loop {
+                let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), f);
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buffer[..n]);
             }
-            bytes.extend_from_slice(&buffer[..n]);
+            ok = libc::ferror(f) == 0;
         }
-        let ok = libc::ferror(f) == 0;
         libc::fclose(f);
         ok.then_some(bytes)
     }
 }
 
+pub(super) fn read_file(path: &CStr) -> Option<Vec<u8>> {
+    plat_open(path, true)
+}
+
 pub(super) fn file_exists(path: &CStr) -> bool {
-    // SAFETY: `path` is a valid NUL-terminated path passed to `PlatFOpen`
-    unsafe {
-        let f = ee_base::plat_sys::file::imp::PlatFOpen(path.as_ptr(), c"rb".as_ptr()).cast::<libc::FILE>();
-        if f.is_null() {
-            return false;
-        }
-        libc::fclose(f);
-        true
-    }
+    plat_open(path, false).is_some()
 }
 
 pub(super) fn town_tile_raw(me: CpHandle) -> Option<(i32, i32)> {
@@ -307,8 +301,11 @@ pub(super) fn areas_line() -> Vec<u8> {
         areas.len(),
     );
     for a in areas.iter() {
-        // SAFETY: the serial table's live areas
-        let kind = if a.area != 0 { unsafe { crate::astar::cm_io::area(a.area) }.area_type as i64 } else { -1 };
+        let kind = if a.area != 0 {
+            crate::astar::objects::with_area(a.area, |r, _| r.area_type as i64).unwrap_or(-1)
+        } else {
+            -1
+        };
         l.push_str(&format!(" {}/{}", a.serial as u32, kind));
     }
     l.push('\n');

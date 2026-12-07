@@ -105,14 +105,9 @@ fn abs(v: f32) -> f32 {
 }
 
 /// `EEFindLandingPoint(unit, ioTarget)` (EEWheel.cpp's forwarder).
-///
-/// # Safety
-/// `unit` a live complex unit, `target` three floats.
 #[cfg(not(test))]
-pub unsafe fn ee_units_find_landing_point(unit: u64, target: *mut [f32; 3]) {
+pub fn ee_units_find_landing_point(unit: u64, target: &mut [f32; 3]) {
     let l = crate::units::unit_geom::with_unit(unit, |u| u.location()).expect("a live unit");
-    // SAFETY: the caller's contract
-    let target = unsafe { &mut *target };
     find_landing_point(&mut |x, y| crate::units::uu_host::can_get_to(unit, x, y), [l[0], l[1]], target);
 }
 

@@ -108,7 +108,7 @@ pub fn selected_contains(player: P, complex: P) -> bool {
     // SAFETY: a live player's objects
     let group = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup };
     // SAFETY: the player's live group
-    ee_sim::units::group_host::ee_units_group_contains(group as *mut _, complex as *mut c_void)
+    ee_sim::units::group_host::ee_units_group_contains(group.cast(), complex as *mut c_void)
 }
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`

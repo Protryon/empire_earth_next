@@ -78,14 +78,14 @@ pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) ->
 /// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
 #[cfg_attr(test, allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct CpHandle(pub(crate) u64);
+pub struct CpHandle(pub(crate) u64);
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
     pub(crate) const NULL: Self = Self(0);
 
     #[inline]
-    pub(crate) fn from_ptr(p: *mut std::ffi::c_void) -> Self {
+    pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)
     }
 

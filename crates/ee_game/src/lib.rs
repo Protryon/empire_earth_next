@@ -305,6 +305,7 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
     ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
+        after_load_world: physics::after_load_world_rust,
         rts_free_node: |unit| {
             rts::units::ffi::ee_rts_unit_free_node(core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(
                 unit as usize,

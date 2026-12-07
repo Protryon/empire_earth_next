@@ -17,7 +17,7 @@ use ee_base::math::um;
 use ee_sim::app::capture_record::{self, Record};
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
-use ee_sim::astar::request::{ee_path_request_dereference, ee_path_request_done, ee_path_request_tiles};
+use ee_sim::astar::request::{ee_path_request_dereference, ee_path_request_done, path_tiles};
 use ee_sim::astar::storage::AStarRect;
 
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
@@ -265,16 +265,13 @@ pub fn ee_gamecpp_storm_request_route(storm: *mut c_void) {
 
 /// `TakePath`: the finished route reversed (to pop from the back); the request released.
 fn take_path(s: P) {
-    let r = *request(s) as *const c_void;
-    // SAFETY: the storm's finished request: its tiles as (x, y) pairs
-    let mut tiles = vec![0 as i32; 2 * unsafe { ee_path_request_tiles(r, std::ptr::null_mut(), 0) } as usize];
-    unsafe { ee_path_request_tiles(r, tiles.as_mut_ptr(), (tiles.len() / 2) as u32) };
+    let r = *request(s);
+    let tiles = path_tiles(r as u64);
     let path = &mut sm(s).path;
     path.clear();
-    for k in (0..tiles.len() / 2).rev() {
-        path.push([tiles[2 * k], tiles[2 * k + 1]]);
+    for &t in tiles.iter().rev() {
+        path.push(t);
     }
-    // SAFETY: as cancel_request
     ee_path_request_dereference(r as *mut c_void);
     *request(s) = 0;
 }

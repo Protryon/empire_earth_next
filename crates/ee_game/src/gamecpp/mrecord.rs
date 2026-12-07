@@ -188,7 +188,7 @@ fn alloc_record(kind: u8, can_send_when_out: bool) -> P {
         fast_selection_id: 0,
         can_send_when_out,
         record: [0; MR_RECORD_BYTES / 8],
-        string: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        string: ee_base::ustring::EeUWideStringObj::new(),
         list: std::ptr::null_mut(),
     })) as P
 }
@@ -261,20 +261,19 @@ pub fn execute(m: P, framing: u8) {
     let (list, len) = list_bytes(m);
     // SAFETY: a live game record: its selection id, record and list
     unsafe {
-        // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
-        let host = core::mem::transmute::<
-            unsafe extern "C" fn(u32, *mut c_void) -> i64,
-            ee_sim::netmsg::bodies::EeNetMsgHostFn,
-        >(super::msg_host::ee_gamecpp_netmsg_host);
+        let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| {
+            super::msg_host::ee_gamecpp_netmsg_host(op, (call as *mut ee_sim::netmsg::bodies::EeNetMsgCall).cast())
+        };
+        let rec = &mut *record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>();
+        let list_slice = if len == 0 { &[] } else { core::slice::from_raw_parts(list, len) };
         ee_sim::netmsg::bodies::ee_netmsg_execute(
             host,
-            m as *mut c_void,
+            m as u64,
             message_type(m),
             crate::lle::nemsg::originating_slot(m),
             *fast,
-            record(m),
-            list,
-            len,
+            rec,
+            list_slice,
             framing,
         )
     }
@@ -369,8 +368,8 @@ pub unsafe fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *const EeGam
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
                 verify(!v.string.is_null(), 111);
-                // mString = *v.string (SAFETY: the record's string, the sender's)
-                unsafe { ee_base::ustring::ee_uwstring_assign(wide_state(string(m)), wide_state(v.string as P)) };
+                // mString = *v.string
+                super::wstr::assign_from(string(m), v.string as P);
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
                 verify(!v.list.is_null() && v.list_element >= f.size as usize, 115);
@@ -540,8 +539,7 @@ pub unsafe fn ee_gamecpp_mrecord_slots(message: *mut c_void, slots: *mut EeNetMs
         // SAFETY: an offset inside the record
         let mut slot = EeNetMsgSlot { data: unsafe { rec.add(f.offset as usize) }, size: f.size, count: 0, offset: 0 };
         if f.kind == EE_NETMSG_RECORD_FIELD_STRING {
-            // SAFETY: the record's string
-            let (data, size) = c_text(unsafe { ee_base::ustring::ee_uwstring_text(wide_state(string(m))) } as P);
+            let (data, size) = c_text(super::wstr::obj(string(m)).string() as P);
             slot = EeNetMsgSlot { data, size, count: 0, offset: 0 };
         } else if f.kind == EE_NETMSG_RECORD_FIELD_LIST || f.kind == EE_NETMSG_RECORD_FIELD_BLOB {
             let (data, bytes) = list_bytes(m);

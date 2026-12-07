@@ -73,7 +73,7 @@ impl AgHost for AgGame {
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&mut self, g: u64) -> EeUnitsAgGroup {
-        let f = go::fields_of(g);
+        let f = go::active_group_fields(g);
         let goal = go::goal_of(g);
         let count = go::len(g as usize as go::G) as u32;
         EeUnitsAgGroup {

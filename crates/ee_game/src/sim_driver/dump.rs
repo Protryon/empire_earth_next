@@ -174,10 +174,7 @@ pub fn dump_state(path: &str) {
     ));
     // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
     for (l, name) in ["UPDATE", "ACTIVATE", "DEACTIVATE"].iter().enumerate() {
-        // SAFETY: the counting call, then a buffer of that many ids
-        let n = unsafe { ee_sim::app::active_ffi::ee_app_active_list(l as u32, std::ptr::null_mut(), 0) };
-        let mut ids = vec![0u32; n];
-        unsafe { ee_sim::app::active_ffi::ee_app_active_list(l as u32, ids.as_mut_ptr(), ids.len()) };
+        let ids = ee_sim::app::active_ffi::active_list(l as u32);
         let mut s = format!("{name} {}:", ids.len());
         for id in ids {
             s.push_str(&format!(" {}", lu(h(O::DmActiveUnitId, 0, &[i64::from(id)]))));
@@ -286,7 +283,7 @@ fn dump_players(o: &mut Out) {
             continue;
         }
         let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::pobj(p).mFirstUnit as usize;
+        let mut u = gc::pobj(p).mFirstUnit.raw();
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
             u = crate::gamecpp::records::unit_next(u);
@@ -505,12 +502,8 @@ fn dump_regions(o: &mut Out) {
     if table.is_null() {
         return;
     }
-    // SAFETY: the map's live region table, under the world's lock: the counting call, then a buffer of that size
-    let n = unsafe { ee_sim::combat::regions::ee_combat_regions_order(table, std::ptr::null_mut(), 0) };
-    let mut order = vec![0u32; n];
-    if n != 0 {
-        unsafe { ee_sim::combat::regions::ee_combat_regions_order(table, order.as_mut_ptr(), order.len()) };
-    }
+    // SAFETY: the map's live region table, under the world's lock
+    let order = ee_sim::combat::regions::regions_order(unsafe { table.as_ref() });
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;

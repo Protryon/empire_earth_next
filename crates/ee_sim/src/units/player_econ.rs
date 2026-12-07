@@ -336,7 +336,10 @@ pub mod game {
                 }
                 EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
                 // SCALE_COST
-                _ if computer => (*crate::cp::fields::fields_of(p)).scale_cost(a as i32) as i64,
+                _ if computer => crate::units::host_fwd::with_player(p, |pl| {
+                    pl.computer.as_deref().map_or(a, |cp| cp.fields.scale_cost(a as i32) as i64)
+                })
+                .unwrap_or(a),
                 _ => a,
             }
         }

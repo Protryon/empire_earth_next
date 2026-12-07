@@ -15,11 +15,10 @@
 mod golden;
 pub mod held;
 
-use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::plat_sys::thread::imp as sys;
 
@@ -37,7 +36,7 @@ const WAIT_MAX: usize = 64;
 const PRIORITY_ERROR: i32 = 0x7FFF_FFFF;
 
 /// A window-event pump (`TSThread::SetEventPump`): true when it dispatched an event.
-pub type EeTsPump = Option<unsafe extern "C" fn() -> bool>;
+pub type EeTsPump = Option<fn() -> bool>;
 /// A thread's function (`TSScheduler::CreateThread`): its result is the thread's exit code.
 pub type EeTsThreadFunction = Option<unsafe extern "C" fn(*mut c_void) -> u32>;
 
@@ -73,7 +72,7 @@ pub trait Host {
     fn thread_terminate(&self, thread: *mut c_void) -> bool;
     fn sleep(&self, milliseconds: u32);
     /// Calls the window-event pump once.
-    fn pump(&self, pump: unsafe extern "C" fn() -> bool) -> bool;
+    fn pump(&self, pump: fn() -> bool) -> bool;
 }
 
 /// The game's host: the platform layer and the Error System.
@@ -157,8 +156,8 @@ impl Host for PlatHost {
     fn sleep(&self, milliseconds: u32) {
         crate::plat_core::time::PlatSleep(milliseconds)
     }
-    fn pump(&self, pump: unsafe extern "C" fn() -> bool) -> bool {
-        unsafe { pump() }
+    fn pump(&self, pump: fn() -> bool) -> bool {
+        pump()
     }
 }
 
@@ -172,14 +171,10 @@ fn native(host: &impl Host) -> i32 {
 
 /// `TSCriticalSection`: a recursive platform mutex with its owner and recursion count (written under the lock).
 pub struct EeTsSection {
-    mutex: *mut c_void,
+    mutex: AtomicPtr<c_void>,
     owner: AtomicU32,
     count: AtomicU32,
 }
-
-// SAFETY: the mutex handle is the platform's, usable from any thread; the rest is atomic.
-unsafe impl Send for EeTsSection {}
-unsafe impl Sync for EeTsSection {}
 
 impl EeTsSection {
     pub fn new(host: &impl Host) -> Self {
@@ -187,10 +182,13 @@ impl EeTsSection {
         if mutex.is_null() {
             host.verify(0, "this->mSection != NULL");
         }
-        EeTsSection { mutex, owner: AtomicU32::new(0), count: AtomicU32::new(0) }
+        EeTsSection { mutex: AtomicPtr::new(mutex), owner: AtomicU32::new(0), count: AtomicU32::new(0) }
     }
     pub fn destroy(self, host: &impl Host) {
-        host.mutex_destroy(self.mutex);
+        self.destroy_handle(host);
+    }
+    fn destroy_handle(&self, host: &impl Host) {
+        host.mutex_destroy(self.mutex.load(Relaxed));
     }
     fn entered(&self, host: &impl Host) {
         if self.count.fetch_add(1, Relaxed).wrapping_add(1) == 1 {
@@ -198,18 +196,18 @@ impl EeTsSection {
         }
     }
     pub fn enter(&self, host: &impl Host) {
-        host.mutex_lock(self.mutex);
+        host.mutex_lock(self.mutex.load(Relaxed));
         self.entered(host);
     }
     pub fn leave(&self, host: &impl Host) {
         if self.count.fetch_sub(1, Relaxed).wrapping_sub(1) == 0 {
             self.owner.store(0, Relaxed);
         }
-        host.mutex_unlock(self.mutex);
+        host.mutex_unlock(self.mutex.load(Relaxed));
     }
     /// Enters only if no other thread holds the section (the harness's UI fixture).
     pub fn try_enter(&self, host: &impl Host) -> bool {
-        if !host.mutex_try_lock(self.mutex) {
+        if !host.mutex_try_lock(self.mutex.load(Relaxed)) {
             return false;
         }
         self.entered(host);
@@ -217,7 +215,7 @@ impl EeTsSection {
     }
     /// (mutex, owner, count)
     pub fn state(&self) -> (*mut c_void, u32, u32) {
-        (self.mutex, self.owner.load(Relaxed), self.count.load(Relaxed))
+        (self.mutex.load(Relaxed), self.owner.load(Relaxed), self.count.load(Relaxed))
     }
 }
 
@@ -225,13 +223,9 @@ impl EeTsSection {
 
 /// `TSEvent`: a platform event (manual or automatic reset).
 pub struct EeTsEvent {
-    handle: *mut c_void,
+    handle: AtomicPtr<c_void>,
     manual: bool,
 }
-
-// SAFETY: the platform's event handle, usable from any thread.
-unsafe impl Send for EeTsEvent {}
-unsafe impl Sync for EeTsEvent {}
 
 impl EeTsEvent {
     /// `TSScheduler::CreateEvent` -> the event, or the error (the native error recorded).
@@ -240,27 +234,27 @@ impl EeTsEvent {
         if handle.is_null() {
             return Err(native(host));
         }
-        Ok(Box::new(EeTsEvent { handle, manual }))
+        Ok(Box::new(EeTsEvent { handle: AtomicPtr::new(handle), manual }))
     }
     #[allow(clippy::boxed_local)]
     pub fn destroy(self: Box<Self>, host: &impl Host) {
-        host.event_destroy(self.handle);
+        host.event_destroy(self.handle.load(Relaxed));
     }
     pub fn handle(&self) -> *mut c_void {
-        self.handle
+        self.handle.load(Relaxed)
     }
     pub fn is_manual(&self) -> bool {
         self.manual
     }
     pub fn set(&self, host: &impl Host) -> i32 {
-        if host.event_set(self.handle) {
+        if host.event_set(self.handle.load(Relaxed)) {
             EE_TS_OK
         } else {
             native(host)
         }
     }
     pub fn clear(&self, host: &impl Host) -> i32 {
-        if host.event_reset(self.handle) {
+        if host.event_reset(self.handle.load(Relaxed)) {
             EE_TS_OK
         } else {
             native(host)
@@ -268,7 +262,7 @@ impl EeTsEvent {
     }
     /// `EE_TS_TIMEOUT` on time-out.
     pub fn wait(&self, host: &impl Host, timeout: u32) -> i32 {
-        match host.event_wait(self.handle, timeout) {
+        match host.event_wait(self.handle.load(Relaxed), timeout) {
             EE_TS_WAIT_TIMEOUT => EE_TS_TIMEOUT,
             EE_TS_WAIT_FAILED => native(host),
             _ => EE_TS_OK,
@@ -279,7 +273,7 @@ impl EeTsEvent {
         if events.len() > WAIT_MAX {
             return EE_TS_WAIT_FAILED;
         }
-        let handles: Vec<*mut c_void> = events.iter().map(|e| e.handle).collect();
+        let handles: Vec<*mut c_void> = events.iter().map(|e| e.handle.load(Relaxed)).collect();
         host.event_wait_any(&handles, timeout)
     }
 }
@@ -352,7 +346,7 @@ impl EeTsLock {
     }
     /// (the writer section's state, the two events' handles)
     pub fn state(&self) -> ((*mut c_void, u32, u32), *mut c_void, *mut c_void) {
-        (self.write.state(), self.no_readers.handle, self.reading.handle)
+        (self.write.state(), self.no_readers.handle(), self.reading.handle())
     }
 }
 
@@ -366,25 +360,40 @@ pub struct EeTsPosted {
     pub parameter2: *mut c_void,
 }
 
+enum ThreadBody {
+    Raw { function: EeTsThreadFunction, parameter: AtomicPtr<c_void> },
+    Closure(Mutex<Option<Box<dyn FnOnce() + Send + 'static>>>),
+}
+
+struct PostedRaw {
+    message: u32,
+    parameter1: AtomicPtr<c_void>,
+    parameter2: AtomicPtr<c_void>,
+}
+
+impl PostedRaw {
+    fn to_posted(&self) -> EeTsPosted {
+        EeTsPosted {
+            message: self.message,
+            parameter1: self.parameter1.load(Relaxed),
+            parameter2: self.parameter2.load(Relaxed),
+        }
+    }
+}
+
 /// `TSThread`: a platform thread with its message-id queue (under the message lock, which callers may hold too) and
 /// its posted-message queue (under the post lock).
 pub struct EeTsThread {
     message_lock: EeTsSection,
-    messages: UnsafeCell<VecDeque<u32>>,
+    messages: Mutex<VecDeque<u32>>,
     name: Mutex<Vec<u8>>,
-    function: EeTsThreadFunction,
-    parameter: *mut c_void,
+    body: ThreadBody,
     handle: AtomicPtr<c_void>,
     thread_id: AtomicU32,
     suspended: AtomicBool,
-    post_lock: *mut c_void,
-    posted: UnsafeCell<VecDeque<EeTsPosted>>,
+    post_lock: AtomicPtr<c_void>,
+    posted: Mutex<VecDeque<PostedRaw>>,
 }
-
-// SAFETY: `messages` is touched only under the message lock, `posted` only under the post lock; handles are the
-// platform's; the rest is atomic or set before the thread object is shared.
-unsafe impl Send for EeTsThread {}
-unsafe impl Sync for EeTsThread {}
 
 impl EeTsThread {
     /// The members in the original's order: the post lock, then the message lock's section.
@@ -399,22 +408,39 @@ impl EeTsThread {
         let post_lock = host.mutex_create();
         EeTsThread {
             message_lock: EeTsSection::new(host),
-            messages: UnsafeCell::default(),
+            messages: Mutex::default(),
             name: Mutex::default(),
-            function,
-            parameter,
+            body: ThreadBody::Raw { function, parameter: AtomicPtr::new(parameter) },
             handle: AtomicPtr::new(handle),
             thread_id: AtomicU32::new(thread_id),
             suspended: AtomicBool::new(suspended),
-            post_lock,
-            posted: UnsafeCell::default(),
+            post_lock: AtomicPtr::new(post_lock),
+            posted: Mutex::default(),
+        }
+    }
+    fn new_closure(host: &impl Host, f: Box<dyn FnOnce() + Send + 'static>, suspended: bool) -> Self {
+        let post_lock = host.mutex_create();
+        EeTsThread {
+            message_lock: EeTsSection::new(host),
+            messages: Mutex::default(),
+            name: Mutex::default(),
+            body: ThreadBody::Closure(Mutex::new(Some(f))),
+            handle: AtomicPtr::new(std::ptr::null_mut()),
+            thread_id: AtomicU32::new(0),
+            suspended: AtomicBool::new(suspended),
+            post_lock: AtomicPtr::new(post_lock),
+            posted: Mutex::default(),
         }
     }
     /// The destructor: the handle closed (the thread runs on), the message and post locks destroyed.
-    fn destroy(self, host: &impl Host) {
+    fn destroy_handles(&self, host: &impl Host) {
         host.thread_close(self.handle.load(Relaxed));
-        self.message_lock.destroy(host);
-        host.mutex_destroy(self.post_lock);
+        self.message_lock.destroy_handle(host);
+        host.mutex_destroy(self.post_lock.load(Relaxed));
+    }
+    #[cfg(test)]
+    fn destroy(self, host: &impl Host) {
+        self.destroy_handles(host);
     }
     fn handle(&self) -> *mut c_void {
         self.handle.load(Relaxed)
@@ -455,16 +481,18 @@ impl EeTsThread {
 
     /// Posts a message; `queue` also queues its id (under the message lock).
     pub fn post(&self, host: &impl Host, message: u32, p1: *mut c_void, p2: *mut c_void, queue: bool) -> i32 {
-        host.mutex_lock(self.post_lock);
-        // SAFETY: under the post lock
-        unsafe { (*self.posted.get()).push_back(EeTsPosted { message, parameter1: p1, parameter2: p2 }) };
-        host.mutex_unlock(self.post_lock);
+        host.mutex_lock(self.post_lock.load(Relaxed));
+        self.posted.lock().unwrap_or_else(|e| e.into_inner()).push_back(PostedRaw {
+            message,
+            parameter1: AtomicPtr::new(p1),
+            parameter2: AtomicPtr::new(p2),
+        });
+        host.mutex_unlock(self.post_lock.load(Relaxed));
         if !queue {
             return EE_TS_OK;
         }
         self.message_lock.enter(host);
-        // SAFETY: under the message lock
-        unsafe { (*self.messages.get()).push_back(message) };
+        self.messages.lock().unwrap_or_else(|e| e.into_inner()).push_back(message);
         self.message_lock.leave(host);
         EE_TS_OK
     }
@@ -474,10 +502,9 @@ impl EeTsThread {
     /// (0x12) or a WM_USER (0x400+) one; anything else counts only while queued ids are left (one is dropped).
     pub fn receive(&self, host: &impl Host, scheduler: &Scheduler) -> (i32, Option<EeTsPosted>) {
         let mut message = EeTsPosted { message: 0, parameter1: std::ptr::null_mut(), parameter2: std::ptr::null_mut() };
-        host.mutex_lock(self.post_lock);
-        // SAFETY: under the post lock
-        let taken = unsafe { (*self.posted.get()).pop_front() };
-        host.mutex_unlock(self.post_lock);
+        host.mutex_lock(self.post_lock.load(Relaxed));
+        let taken = self.posted.lock().unwrap_or_else(|e| e.into_inner()).pop_front().map(|p| p.to_posted());
+        host.mutex_unlock(self.post_lock.load(Relaxed));
         let posted = taken.is_some();
         if let Some(m) = taken {
             message = m;
@@ -486,14 +513,16 @@ impl EeTsThread {
             return (EE_TS_NOT_FOUND, None);
         }
         self.message_lock.enter(host);
-        // SAFETY: under the message lock
-        let messages = unsafe { &mut *self.messages.get() };
-        let result = if (posted && (message.message == 0x12 || message.message >= 0x400)) || !messages.is_empty() {
-            EE_TS_OK
-        } else {
-            EE_TS_NOT_FOUND
+        let result = {
+            let mut messages = self.messages.lock().unwrap_or_else(|e| e.into_inner());
+            let r = if (posted && (message.message == 0x12 || message.message >= 0x400)) || !messages.is_empty() {
+                EE_TS_OK
+            } else {
+                EE_TS_NOT_FOUND
+            };
+            messages.pop_front();
+            r
         };
-        messages.pop_front();
         self.message_lock.leave(host);
         (result, Some(message))
     }
@@ -558,11 +587,16 @@ impl EeTsThread {
 
     /// The thread's procedure: its function on its parameter.
     pub fn run(&self) -> u32 {
-        match self.function {
+        match &self.body {
             // SAFETY: the function and parameter the creator gave
-            #[allow(clippy::unnecessary_cast)]
-            Some(f) => unsafe { f(self.parameter) as u32 },
-            None => 0,
+            ThreadBody::Raw { function: Some(f), parameter } => unsafe { f(parameter.load(Relaxed)) },
+            ThreadBody::Raw { function: None, .. } => 0,
+            ThreadBody::Closure(slot) => {
+                if let Some(f) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    f();
+                }
+                0
+            }
         }
     }
 
@@ -570,11 +604,17 @@ impl EeTsThread {
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     fn state(&self) -> (*mut c_void, u32, bool, *mut c_void, (*mut c_void, u32, u32), Vec<u32>, Vec<EeTsPosted>) {
-        // SAFETY: the golden is single-threaded
-        let (m, p) = unsafe {
-            ((*self.messages.get()).iter().copied().collect(), (*self.posted.get()).iter().copied().collect())
-        };
-        (self.handle(), self.thread_id(), self.is_suspended(), self.post_lock, self.message_lock.state(), m, p)
+        let m = self.messages.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().collect();
+        let p = self.posted.lock().unwrap_or_else(|e| e.into_inner()).iter().map(PostedRaw::to_posted).collect();
+        (
+            self.handle(),
+            self.thread_id(),
+            self.is_suspended(),
+            self.post_lock.load(Relaxed),
+            self.message_lock.state(),
+            m,
+            p,
+        )
     }
 }
 
@@ -582,7 +622,7 @@ impl EeTsThread {
 
 /// `TSScheduler`'s thread registry (in registration order) and `TSThread`'s window-event pump.
 pub struct Scheduler {
-    threads: Mutex<Vec<usize>>,
+    threads: Mutex<Vec<Arc<EeTsThread>>>,
     pump: Mutex<EeTsPump>,
     pump_thread: AtomicU32,
 }
@@ -591,12 +631,22 @@ impl Scheduler {
     pub const fn new() -> Self {
         Scheduler { threads: Mutex::new(Vec::new()), pump: Mutex::new(None), pump_thread: AtomicU32::new(0) }
     }
-    fn threads(&self) -> std::sync::MutexGuard<'_, Vec<usize>> {
+    fn threads(&self) -> std::sync::MutexGuard<'_, Vec<Arc<EeTsThread>>> {
         self.threads.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// The registered threads, in order.
     pub fn list(&self) -> Vec<*mut EeTsThread> {
-        self.threads().iter().map(|&t| t as *mut EeTsThread).collect()
+        self.threads().iter().map(|t| Arc::as_ptr(t) as *mut EeTsThread).collect()
+    }
+    #[cfg(test)]
+    pub(crate) fn list_arcs(&self) -> Vec<Arc<EeTsThread>> {
+        self.threads().clone()
+    }
+    fn lookup(&self, thread: *const EeTsThread) -> Option<Arc<EeTsThread>> {
+        if thread.is_null() {
+            return None;
+        }
+        self.threads().iter().find(|t| Arc::as_ptr(t) == thread).cloned()
     }
 
     /// `CreateThread(function, ...)`: registers and starts a thread object -> (it, the start's result).
@@ -626,52 +676,67 @@ impl Scheduler {
         stack: u32,
         suspended: bool,
     ) -> i32 {
-        let thread = EeTsThread::new(host, function, parameter, std::ptr::null_mut(), 0, suspended);
-        let thread = Box::into_raw(Box::new(thread));
-        self.threads().push(thread as usize);
-        *out = thread;
-        // SAFETY: just made; the registry owns it until DestroyThread
-        unsafe { (*thread).start(host, stack) }
+        let thread = Arc::new(EeTsThread::new(host, function, parameter, std::ptr::null_mut(), 0, suspended));
+        let raw = Arc::as_ptr(&thread) as *mut EeTsThread;
+        self.threads().push(Arc::clone(&thread));
+        *out = raw;
+        thread.start(host, stack)
+    }
+
+    fn create_closure_thread(
+        &self,
+        host: &impl Host,
+        f: Box<dyn FnOnce() + Send + 'static>,
+        stack: u32,
+        suspended: bool,
+    ) -> (*mut EeTsThread, i32) {
+        let thread = Arc::new(EeTsThread::new_closure(host, f, suspended));
+        let raw = Arc::as_ptr(&thread) as *mut EeTsThread;
+        self.threads().push(Arc::clone(&thread));
+        let result = thread.start(host, stack);
+        if result != EE_TS_OK {
+            self.destroy_thread(host, raw);
+            return (std::ptr::null_mut(), result);
+        }
+        (raw, result)
     }
 
     /// The private `CreateThread(handle, id, suspended)`: registers an existing thread.
     pub fn register_thread(&self, host: &impl Host, handle: *mut c_void, thread_id: u32, suspended: bool) -> i32 {
-        let thread = EeTsThread::new(host, None, std::ptr::null_mut(), handle, thread_id, suspended);
-        let thread = Box::into_raw(Box::new(thread));
-        self.threads().push(thread as usize);
+        let thread = Arc::new(EeTsThread::new(host, None, std::ptr::null_mut(), handle, thread_id, suspended));
+        self.threads().push(thread);
         EE_TS_OK
     }
 
     /// Unregisters and destroys a thread object; `EE_TS_NOT_FOUND` when it is not registered (NULL is ignored).
-    ///
-    /// # Safety
-    /// `thread` is NULL or a thread object of this registry (a registered one is freed).
-    pub unsafe fn destroy_thread(&self, host: &impl Host, thread: *mut EeTsThread) -> i32 {
+    pub fn destroy_thread(&self, host: &impl Host, thread: *mut EeTsThread) -> i32 {
         if thread.is_null() {
             return EE_TS_OK;
         }
         let mut threads = self.threads();
-        let Some(index) = threads.iter().position(|&t| t == thread as usize) else { return EE_TS_NOT_FOUND };
-        Box::from_raw(thread).destroy(host);
-        threads.remove(index);
+        let Some(index) = threads.iter().position(|t| std::ptr::eq(Arc::as_ptr(t), thread)) else {
+            return EE_TS_NOT_FOUND;
+        };
+        let removed = threads.remove(index);
+        removed.destroy_handles(host);
         EE_TS_OK
     }
 
     /// The calling thread's registry index.
     pub fn current_index(&self, host: &impl Host) -> Option<usize> {
         let id = host.current_thread_id();
-        // SAFETY: registered threads are live until DestroyThread
-        self.threads().iter().position(|&t| unsafe { (*(t as *const EeTsThread)).thread_id() } == id)
+        self.threads().iter().position(|t| t.thread_id() == id)
     }
     /// The calling thread's object (NULL when it is not registered).
     pub fn current(&self, host: &impl Host) -> *mut EeTsThread {
         let id = host.current_thread_id();
         let threads = self.threads();
-        // SAFETY: as above
-        threads
-            .iter()
-            .find(|&&t| unsafe { (*(t as *const EeTsThread)).thread_id() } == id)
-            .map_or(std::ptr::null_mut(), |&t| t as *mut EeTsThread)
+        threads.iter().find(|t| t.thread_id() == id).map_or(std::ptr::null_mut(), |t| Arc::as_ptr(t) as *mut EeTsThread)
+    }
+    #[cfg(test)]
+    pub(crate) fn current_arc(&self, host: &impl Host) -> Option<Arc<EeTsThread>> {
+        let id = host.current_thread_id();
+        self.threads().iter().find(|t| t.thread_id() == id).cloned()
     }
 
     pub fn set_pump(&self, pump: EeTsPump, thread_id: u32) {
@@ -705,8 +770,7 @@ impl Scheduler {
     pub fn shutdown(&self, host: &impl Host) {
         let thread = self.current(host);
         if !thread.is_null() {
-            // SAFETY: registered
-            unsafe { self.destroy_thread(host, thread) };
+            self.destroy_thread(host, thread);
         }
     }
 }
@@ -951,157 +1015,187 @@ pub fn ee_ts_initialize() -> i32 {
 /// `TSInitialize`: registers [`ee_ts_shutdown`] with the engine's shutdown list (ee_util), then the calling (main)
 /// thread (`kErrorFailed` when the registration fails, as the original; it never does).
 pub fn ee_ts_system_initialize() -> i32 {
-    if crate::util::ee_util_register_shutdown(ee_ts_shutdown) != 0 {
+    if crate::util::system::register_shutdown_fn(ee_ts_shutdown) != 0 {
         return 9;
     }
     ee_ts_initialize()
 }
 /// The Thread System's shutdown (`URegisterShutdown`): destroys the calling thread's object.
-pub extern "C" fn ee_ts_shutdown(_forced: bool) {
+pub fn ee_ts_shutdown(_forced: bool) {
     SCHEDULER.shutdown(&PlatHost)
 }
 
-/// Safe Rust wrappers over the Thread System's event and thread handles for downstream crates.
-#[allow(clippy::unnecessary_cast)]
+/// Safe Rust wrappers over the Thread System's section, event, and thread handles for downstream crates.
 pub mod safe {
     use super::*;
-    use std::ffi::c_void;
+
+    struct OwnedSection(Option<EeTsSection>);
+    impl Drop for OwnedSection {
+        fn drop(&mut self) {
+            if let Some(s) = self.0.take() {
+                s.destroy(&PlatHost);
+            }
+        }
+    }
+
+    struct OwnedEvent(Option<Box<EeTsEvent>>);
+    impl Drop for OwnedEvent {
+        fn drop(&mut self) {
+            if let Some(e) = self.0.take() {
+                e.destroy(&PlatHost);
+            }
+        }
+    }
+
+    static SAFE_SECTIONS: Mutex<Vec<Option<Arc<OwnedSection>>>> = Mutex::new(Vec::new());
+    static SAFE_EVENTS: Mutex<Vec<Option<Arc<OwnedEvent>>>> = Mutex::new(Vec::new());
+
+    fn insert_slot<T>(table: &Mutex<Vec<Option<Arc<T>>>>, value: T) -> usize {
+        let mut slots = table.lock().unwrap_or_else(|e| e.into_inner());
+        let arc = Arc::new(value);
+        if let Some((i, slot)) = slots.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
+            *slot = Some(arc);
+            i + 1
+        } else {
+            slots.push(Some(arc));
+            slots.len()
+        }
+    }
+
+    fn get_slot<T>(table: &Mutex<Vec<Option<Arc<T>>>>, id: usize) -> Option<Arc<T>> {
+        if id == 0 {
+            return None;
+        }
+        table.lock().unwrap_or_else(|e| e.into_inner()).get(id - 1).and_then(|s| s.clone())
+    }
+
+    fn remove_slot<T>(table: &Mutex<Vec<Option<Arc<T>>>>, id: usize) -> Option<Arc<T>> {
+        if id == 0 {
+            return None;
+        }
+        table.lock().unwrap_or_else(|e| e.into_inner()).get_mut(id - 1).and_then(Option::take)
+    }
 
     /// Create a new recursive critical section.
     pub fn section_new() -> usize {
-        ee_ts_section_new() as usize
+        insert_slot(&SAFE_SECTIONS, OwnedSection(Some(EeTsSection::new(&PlatHost))))
     }
 
     /// Destroy a critical section created by `section_new`.
     pub fn section_free(section: usize) {
-        if section != 0 {
-            // SAFETY: caller owns this section handle.
-            unsafe { ee_ts_section_free(section as *mut EeTsSection) };
-        }
+        drop(remove_slot(&SAFE_SECTIONS, section));
     }
 
     /// Enter a critical section.
     pub fn section_enter(section: usize) {
-        if section != 0 {
-            // SAFETY: `section` is a live section handle.
-            unsafe { ee_ts_section_enter(section as *const EeTsSection) };
+        if let Some(s) = get_slot(&SAFE_SECTIONS, section) {
+            if let Some(sec) = s.0.as_ref() {
+                sec.enter(&PlatHost);
+            }
         }
     }
 
     /// Leave a critical section.
     pub fn section_leave(section: usize) {
-        if section != 0 {
-            // SAFETY: `section` is a live section handle.
-            unsafe { ee_ts_section_leave(section as *const EeTsSection) };
+        if let Some(s) = get_slot(&SAFE_SECTIONS, section) {
+            if let Some(sec) = s.0.as_ref() {
+                sec.leave(&PlatHost);
+            }
         }
     }
 
     /// Create a new event (manual reset when `manual` is true). Returns 0 on failure.
     pub fn event_new(manual: bool) -> usize {
-        let mut out: *mut EeTsEvent = std::ptr::null_mut();
-        // SAFETY: `out` is a valid local pointer.
-        if unsafe { ee_ts_event_new(&mut out, manual) } != EE_TS_OK {
-            return 0;
+        match EeTsEvent::create(&PlatHost, manual) {
+            Ok(e) => insert_slot(&SAFE_EVENTS, OwnedEvent(Some(e))),
+            Err(_) => 0,
         }
-        out as usize
     }
 
-    /// Destroy an event previously created by `event_new` / `ee_ts_event_new`.
+    /// Destroy an event previously created by `event_new`.
     pub fn event_free(event: usize) {
-        if event != 0 {
-            // SAFETY: caller owns this event handle.
-            unsafe { ee_ts_event_free(event as *mut EeTsEvent) };
-        }
+        drop(remove_slot(&SAFE_EVENTS, event));
     }
 
     /// Set (signal) an event.
     pub fn event_set(event: usize) -> i32 {
-        if event == 0 {
-            return EE_TS_OK as i32;
+        match get_slot(&SAFE_EVENTS, event) {
+            Some(e) => e.0.as_deref().map_or(EE_TS_OK, |ev| ev.set(&PlatHost)),
+            None => EE_TS_OK,
         }
-        // SAFETY: `event` is a live event handle.
-        unsafe { ee_ts_event_set(event as *const EeTsEvent) as i32 }
     }
 
     /// Clear (reset) an event.
     pub fn event_clear(event: usize) -> i32 {
-        if event == 0 {
-            return EE_TS_OK as i32;
+        match get_slot(&SAFE_EVENTS, event) {
+            Some(e) => e.0.as_deref().map_or(EE_TS_OK, |ev| ev.clear(&PlatHost)),
+            None => EE_TS_OK,
         }
-        // SAFETY: `event` is a live event handle.
-        unsafe { ee_ts_event_clear(event as *const EeTsEvent) as i32 }
     }
 
     /// Wait on a single event up to `timeout` ms.
     pub fn event_wait(event: usize, timeout: u32) -> i32 {
-        if event == 0 {
-            return EE_TS_WAIT_FAILED;
+        match get_slot(&SAFE_EVENTS, event) {
+            Some(e) => e.0.as_deref().map_or(EE_TS_WAIT_FAILED, |ev| ev.wait(&PlatHost, timeout)),
+            None => EE_TS_WAIT_FAILED,
         }
-        // SAFETY: `event` is a live event handle.
-        unsafe { ee_ts_event_wait(event as *const EeTsEvent, timeout) as i32 }
     }
 
     /// Wait on any of `events` up to `timeout` ms.
     pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
-        let ptrs: Vec<*const EeTsEvent> = events.iter().map(|&e| e as *const EeTsEvent).collect();
-        // SAFETY: `ptrs` holds `ptrs.len()` event pointers.
-        unsafe { ee_ts_event_wait_any(ptrs.as_ptr(), ptrs.len() as u32, timeout) }
+        let arcs: Vec<Arc<OwnedEvent>> = {
+            let slots = SAFE_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut out = Vec::with_capacity(events.len());
+            for &id in events {
+                let Some(arc) = id.checked_sub(1).and_then(|i| slots.get(i)).and_then(|s| s.clone()) else {
+                    return EE_TS_WAIT_FAILED;
+                };
+                out.push(arc);
+            }
+            out
+        };
+        let refs: Vec<&EeTsEvent> = arcs.iter().filter_map(|a| a.0.as_deref()).collect();
+        EeTsEvent::wait_any(&PlatHost, &refs, timeout)
     }
 
     /// Underlying platform handle (`TSEvent::GetHandle`), or 0 if `event == 0`.
     pub fn event_handle(event: usize) -> usize {
-        if event == 0 {
-            return 0;
+        match get_slot(&SAFE_EVENTS, event) {
+            Some(e) => e.0.as_deref().map_or(0, |ev| ev.handle() as usize),
+            None => 0,
         }
-        // SAFETY: `event` is a live event handle.
-        unsafe { ee_ts_event_handle(event as *const EeTsEvent) as usize }
-    }
-
-    unsafe extern "C" fn closure_trampoline(param: *mut c_void) -> u32 {
-        let f: Box<Box<dyn FnOnce() + Send + 'static>> = Box::from_raw(param.cast());
-        f();
-        0
     }
 
     /// Spawn a scheduler-registered thread running `f`. Returns 0 on failure.
     pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32, suspended: bool) -> usize {
-        let boxed: Box<Box<dyn FnOnce() + Send + 'static>> = Box::new(f);
-        let raw = Box::into_raw(boxed).cast::<c_void>();
-        let mut out: *mut EeTsThread = std::ptr::null_mut();
-        // SAFETY: `closure_trampoline` takes ownership of `raw` when the thread runs.
-        if unsafe { ee_ts_thread_new(&mut out, Some(closure_trampoline), raw, stack, suspended) } != EE_TS_OK {
-            // SAFETY: thread did not start, reclaim closure.
-            unsafe { drop(Box::from_raw(raw.cast::<Box<dyn FnOnce() + Send + 'static>>())) };
+        let (raw, result) = SCHEDULER.create_closure_thread(&PlatHost, f, stack, suspended);
+        if result != EE_TS_OK {
             return 0;
         }
-        out as usize
+        raw as usize
     }
 
     /// Destroy a thread created by `thread_spawn` / `ee_ts_thread_new`.
     pub fn thread_free(thread: usize) -> i32 {
         if thread == 0 {
-            return EE_TS_OK as i32;
+            return EE_TS_OK;
         }
-        // SAFETY: `thread` is a registered thread handle.
-        unsafe { ee_ts_thread_free(thread as *mut EeTsThread) as i32 }
+        SCHEDULER.destroy_thread(&PlatHost, thread as *mut EeTsThread)
     }
 
     /// Set a thread's priority.
     pub fn thread_set_priority(thread: usize, priority: i32) -> i32 {
-        if thread == 0 {
-            return EE_TS_OK as i32;
+        match SCHEDULER.lookup(thread as *const EeTsThread) {
+            Some(t) => t.set_priority(&PlatHost, priority),
+            None => EE_TS_OK,
         }
-        // SAFETY: `thread` is a live thread handle.
-        unsafe { ee_ts_thread_set_priority(thread as *const EeTsThread, priority) as i32 }
     }
 
     /// Set a thread's name.
     pub fn thread_set_name(thread: usize, name: &str) {
-        if thread == 0 {
-            return;
+        if let Some(t) = SCHEDULER.lookup(thread as *const EeTsThread) {
+            t.set_name(name.as_bytes());
         }
-        // SAFETY: `thread` is a live thread handle.
-        unsafe { (*(thread as *const EeTsThread)).set_name(name.as_bytes()) }
     }
 }
 
@@ -1196,8 +1290,8 @@ mod tests {
             true
         }
         fn sleep(&self, _: u32) {}
-        fn pump(&self, p: unsafe extern "C" fn() -> bool) -> bool {
-            unsafe { p() }
+        fn pump(&self, p: fn() -> bool) -> bool {
+            p()
         }
     }
 
@@ -1243,11 +1337,13 @@ mod tests {
         assert_eq!(r, EE_TS_OK);
         assert_eq!(sch.current(&h), t);
         assert_eq!(sch.current_index(&h), Some(0));
-        assert_eq!(unsafe { (*t).resume(&h) }, EE_TS_OK);
-        assert!(!unsafe { (*t).is_suspended() });
-        assert_eq!(unsafe { sch.destroy_thread(&h, t) }, EE_TS_OK);
+        let arc = sch.lookup(t).unwrap();
+        assert_eq!(arc.resume(&h), EE_TS_OK);
+        assert!(!arc.is_suspended());
+        drop(arc);
+        assert_eq!(sch.destroy_thread(&h, t), EE_TS_OK);
         assert!(sch.current(&h).is_null());
-        assert_eq!(unsafe { sch.destroy_thread(&h, std::ptr::null_mut()) }, EE_TS_OK);
+        assert_eq!(sch.destroy_thread(&h, std::ptr::null_mut()), EE_TS_OK);
     }
 
     #[test]

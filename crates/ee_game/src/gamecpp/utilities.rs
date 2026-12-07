@@ -362,7 +362,8 @@ fn world_map() -> *mut c_void {
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
 pub fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
     let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
-        .mSelectedGroup as P;
+        .mSelectedGroup
+        .raw();
     if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }

@@ -257,7 +257,7 @@ fn open(l: &mut Log) {
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = pobj(pl).mComputerPlayer as P;
+        let ai = pobj(pl).mComputerPlayer.raw();
         let kind = if crate::gamecpp::records::player_is_human(pl) {
             "human"
         } else if ai != 0 {
@@ -542,8 +542,7 @@ pub fn ee_units_order_log_host(op: u8, key: i64, text: &mut [u8]) -> usize {
         }
         return 0;
     }
-    // SAFETY: `text` has `text.len()` writable bytes
-    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text.as_mut_ptr(), text.len()) }
+    ee_sim::ai::names_db::name_copy(op, key, text)
 }
 
 /// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource

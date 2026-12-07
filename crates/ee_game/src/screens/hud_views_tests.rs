@@ -56,7 +56,7 @@ fn hud_reads_over_the_views() {
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
     let mut stats = FakeStats::new(Some(base_cid));
-    stats.links.mButton = 0xb00 as *mut _;
+    stats.links.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(0xb00);
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;
@@ -138,8 +138,8 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::units::group_obj::detached(&units);
     ee_sim::world::game_hooks::with_world_mut(|w| {
         let me = w.player_mut(me_id).unwrap();
-        me.objects.mSelectedGroup = group as usize as *mut _;
-        me.objects.mSelectedViewedUnit = airport_h as usize as *mut _;
+        me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
+        me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
     });
     let c = citizen_h as i64;
     let p = airport_h as i64;
@@ -311,7 +311,8 @@ fn hud_reads_over_the_views() {
     }
     stats.fields.mMaxVelocity = 2.5;
     ee_sim::world::game_hooks::with_world_mut(|w| {
-        w.player_mut(me_id).unwrap().objects.mFirstUnit = citizen_h as usize as *mut _;
+        w.player_mut(me_id).unwrap().objects.mFirstUnit =
+            ee_sim::units::player_objects::UnitPtrHandle::from_raw(citizen_h as usize);
     });
     let mut keep = Vec::new();
     let units = hot_key_units(true, [1.0, 2.0], &mut keep);

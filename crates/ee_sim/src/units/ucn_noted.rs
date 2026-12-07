@@ -3,8 +3,6 @@
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
 //! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`W`]).
 
-use std::ffi::c_void;
-
 use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
 use crate::world::WorldRead;
@@ -73,19 +71,8 @@ fn done(n: Note) {
     n.end(&mut UcbdGame);
 }
 
-fn ptr(v: u64) -> *mut c_void {
-    v as usize as *mut c_void
-}
-
 fn uck(what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
     crate::units::uck_kinds::game::call(what, [class, unit, a], [b, c], f)
-}
-
-#[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-fn tile_of(p: *const [i32; 2]) -> [i32; 2] {
-    // SAFETY: the caller's live tile
-    let t = unsafe { *p };
-    [t[0] as i32, t[1] as i32]
 }
 
 use crate::units::uck_kinds as k;
@@ -112,72 +99,58 @@ pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, re
 }
 
 /// `FindBoardingLocation` (note 32).
-///
-/// # Safety
-/// `at` is a live point, `out` a writable one.
-pub unsafe fn ee_units_ucn_boarding_location(
+pub fn ee_units_ucn_boarding_location(
     class: u64,
     unit: u64,
     transport: u64,
-    at: *const f32,
-    out: *mut f32,
+    at: &[f32; 3],
+    out: &mut [f32; 3],
 ) -> bool {
     let mut n = note(32);
-    let read_pt = |ptr: *const f32| {
-        // SAFETY: the caller's contract: three readable floats
-        unsafe { [*ptr, *ptr.add(1), *ptr.add(2)] }
-    };
-    let p = read_pt(at);
-    n.c(&mut W, class).u(&mut W, unit).u(&mut W, transport).p(p);
-    let r =
-        uck(k::EE_UNITS_UCK_DO_BOARDING_LOCATION, class, unit, transport, at as usize as i64, out as usize as i64, 0.0)
-            != 0;
+    n.c(&mut W, class).u(&mut W, unit).u(&mut W, transport).p(*at);
+    let r = uck(
+        k::EE_UNITS_UCK_DO_BOARDING_LOCATION,
+        class,
+        unit,
+        transport,
+        at.as_ptr() as usize as i64,
+        out.as_mut_ptr() as usize as i64,
+        0.0,
+    ) != 0;
     n.i(i64::from(r));
-    n.p(read_pt(out));
+    n.p(*out);
     done(n);
     r
 }
 
 /// `FindRendezvousTiles` (note 4).
-///
-/// # Safety
-/// `units` a live `std::vector<EEComplexUnit*>`, the outs writable tiles.
-pub unsafe fn ee_units_ucn_rendezvous_tiles(
+pub fn ee_units_ucn_rendezvous_tiles(
     class: u64,
-    units: u64,
+    units: &[u64],
     transport: u64,
-    out_transport: *mut [i32; 2],
-    out_unit: *mut [i32; 2],
+    out_transport: &mut [i32; 2],
+    out_unit: &mut [i32; 2],
 ) {
     let mut n = note(4);
-    n.c(&mut W, class).us(&mut W, units).u(&mut W, transport);
-    // SAFETY: the caller's contract
-    unsafe {
-        crate::units::cls_host::ee_units_tr_rendezvous_tiles(class, ptr(units), transport, out_transport, out_unit)
-    };
-    n.t(tile_of(out_transport)).t(tile_of(out_unit));
+    n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport);
+    crate::units::cls_host::ee_units_tr_rendezvous_tiles(class, units, transport, out_transport, out_unit);
+    n.t(*out_transport).t(*out_unit);
     done(n);
 }
 
 /// `FindUnloadTiles` (note 5).
-///
-/// # Safety
-/// `destination` a live tile, the outs writable tiles.
-pub unsafe fn ee_units_ucn_unload_tiles(
+pub fn ee_units_ucn_unload_tiles(
     class: u64,
     transport: u64,
-    destination: *const [i32; 2],
-    out_unload: *mut [i32; 2],
-    out_first: *mut [i32; 2],
-    out_tile: *mut [i32; 2],
+    destination: [i32; 2],
+    out_unload: &mut [i32; 2],
+    out_first: &mut [i32; 2],
+    out_tile: &mut [i32; 2],
 ) {
     let mut n = note(5);
-    n.c(&mut W, class).u(&mut W, transport).t(tile_of(destination));
-    // SAFETY: the caller's contract
-    unsafe {
-        crate::units::cls_host::ee_units_tr_unload_tiles(class, transport, destination, out_unload, out_first, out_tile)
-    };
-    n.t(tile_of(out_unload)).t(tile_of(out_first)).t(tile_of(out_tile));
+    n.c(&mut W, class).u(&mut W, transport).t(destination);
+    crate::units::cls_host::ee_units_tr_unload_tiles(class, transport, destination, out_unload, out_first, out_tile);
+    n.t(*out_unload).t(*out_first).t(*out_tile);
     done(n);
 }
 
@@ -392,28 +365,17 @@ pub fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -> bool {
 }
 
 /// `CanUnloadNear` (note 9).
-///
-/// # Safety
-/// Three live tiles.
-pub unsafe fn ee_units_ucn_can_unload_near(
+pub fn ee_units_ucn_can_unload_near(
     class: u64,
     transport: u64,
     cargo: u64,
-    unload: *const [i32; 2],
-    first: *const [i32; 2],
-    destination: *const [i32; 2],
+    unload: [i32; 2],
+    first: [i32; 2],
+    destination: [i32; 2],
 ) -> bool {
     let mut n = note(9);
-    n.c(&mut W, class)
-        .u(&mut W, transport)
-        .u(&mut W, cargo)
-        .t(tile_of(unload))
-        .t(tile_of(first))
-        .t(tile_of(destination));
-    // SAFETY: the caller's contract
-    let r = unsafe {
-        crate::units::cls_host::ee_units_tr_can_unload_near(class, transport, cargo, unload, first, destination)
-    };
+    n.c(&mut W, class).u(&mut W, transport).u(&mut W, cargo).t(unload).t(first).t(destination);
+    let r = crate::units::cls_host::ee_units_tr_can_unload_near(class, transport, cargo, unload, first, destination);
     n.i(i64::from(r));
     n.s(&mut W, cargo);
     done(n);

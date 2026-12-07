@@ -536,13 +536,8 @@ pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
     if s.is_null() {
         return Vec::new();
     }
-    // SAFETY: a live UString: its record's NUL-terminated buffer (or NULL)
-    let t = unsafe { ee_base::ustring::ee_ustring_text(s as *const ee_base::ustring::EeUString) };
-    if t.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: as above
-    unsafe { std::ffi::CStr::from_ptr(t) }.to_bytes().to_vec()
+    // SAFETY: a live UString record
+    unsafe { (*(s as *const ee_base::ustring::EeUString)).as_bytes().to_vec() }
 }
 
 /// `GEScreen`'s members (lle/GEScreen.h, no vtable): the texture manager, the rasterizer index, `mDX7`.

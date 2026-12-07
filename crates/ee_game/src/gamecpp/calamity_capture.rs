@@ -53,8 +53,7 @@ impl Record {
     }
     /// The record under a tag's number (EECaptureTag's value).
     pub(crate) fn commit_tag(self, tag: u32) {
-        // SAFETY: our payload
-        unsafe { ee_sim::app::capture::ee_app_capture_commit(tag, self.0.as_ptr(), self.0.len()) };
+        ee_sim::app::capture::commit(tag, &self.0);
     }
 }
 
@@ -317,8 +316,7 @@ pub fn ee_gamecpp_capture_calamity_classes() {
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: P) {
     let mut length: i32 = 0; // GetPosition's out value
-                             // SAFETY: the live memory file (an FSFile)
-    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut length) };
+    ee_base::fs::CppFile(file as *mut _).position(&mut length);
     r.u32(length as u32);
     if length > 0 {
         let data = hp(O::FxMemoryData, file, &[]) as *const u8;
@@ -676,7 +674,7 @@ pub unsafe fn ee_gamecpp_capture_can_cast_record(
 /// The player's `skip`-th living unit with a complex unit.
 fn living_unit(pl: P, skip: i64) -> P {
     let mut skip = skip;
-    let mut u = pobj(pl).mFirstUnit as P;
+    let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
         // SAFETY: a live unit's record
         let alive = unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } > 0;

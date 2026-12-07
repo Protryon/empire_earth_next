@@ -668,11 +668,12 @@ pub mod game {
         }
         // SAFETY: the host table's contract: `ctx` is a live host context, player/records are live
         unsafe {
-            if crate::scenario::host_native::write(ctx, op, player, b, c, d) {
+            let hctx = &*ctx.cast::<EeScenarioHostContext>();
+            if crate::scenario::host_native::write(hctx, op, player, b, c, d) {
                 return;
             }
             if (objeval::EE_SCENARIO_WRITE_OBJ_CLEAR..=objeval::EE_SCENARIO_WRITE_OBJ_TRUNCATE).contains(&op) {
-                object_write(ctx, (*ctx.cast::<EeScenarioHostContext>()).object, op, b);
+                object_write(ctx, hctx.object, op, b);
                 return;
             }
             (crate::host::game().ee_scenariocpp_host_write)(op, player, b, c, d)
@@ -749,7 +750,8 @@ pub mod game {
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         // SAFETY: the host table's contract
         unsafe {
-            crate::scenario::host_native::read(ctx, op, a, b, c, d, &unit_by_id, &manager)
+            let hctx = &*ctx.cast::<EeScenarioHostContext>();
+            crate::scenario::host_native::read(hctx, op, a, b, c, d, &unit_by_id, &manager)
                 .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_host_read)(op, a, b, c, d))
         }
     }

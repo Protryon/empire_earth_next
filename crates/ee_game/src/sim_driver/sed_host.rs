@@ -711,26 +711,31 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text, EeUWideStringObj};
-    use ee_sim::scenario::elements::{self as el, of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry as en;
-    use ee_sim::scenario::ffi as q;
     use ee_sim::scenario::lists::*;
+    use ee_sim::world::unit_arrays::RawArray;
     let e = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
     let index = a[0] as usize;
     // SAFETY: (every read and write) the live manager or element, as the C++ cases did; a text is a C string
     unsafe {
-        let text = || s.map_or(std::ptr::null(), |t| t.as_ptr());
+        let bytes = || s.map_or(&[][..], CStr::to_bytes);
         // `*string = s` (`operator=(const char*)`)
-        let set_text = |w: &mut EeUWideStringObj| ee_uwstring_assign_text(w.rec, text());
+        let set_text = |w: &mut EeUWideStringObj| w.assign_bytes(bytes());
         // `*string = UWideString(s)`
         let set_wide = |w: &mut EeUWideStringObj| {
-            let mut t = EeUWideStringObj::from_bytes(s.map_or(&[][..], |t| t.to_bytes()));
-            ee_uwstring_assign(w.rec, t.rec);
-            t.free();
+            let mut t = EeUWideString::from_bytes(bytes());
+            if let Some(r) = w.as_record_mut() {
+                r.assign_from(&t);
+            }
+            t.free_buffer();
         };
-        let timed = || en::element_record(en::EE_SCENARIO_EN_MANAGER_TIMED, p as u64) as usize as *mut _;
+        let timed = || {
+            &mut *(en::element_record(en::EE_SCENARIO_EN_MANAGER_TIMED, p as u64) as usize
+                as *mut ee_sim::scenario::manager::EeScenarioTimedQueue)
+        };
         let at = |list: u32| en::manager_lists(e).list(list).get(a[0] as u32 as usize).copied().unwrap_or(0) as i64;
         let find = |list: u32| en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null);
         let tr = || of::<EESMTrigger>(e);
@@ -738,11 +743,11 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         let ar = || of::<EESMArea>(e);
         let ob = || of::<EESMObject>(e);
         Some(match op {
-            O::SmTimedCount => q::ee_scenario_timed_count(timed()) as u32 as i64,
-            O::SmTimedEffect => q::ee_scenario_timed_at(timed(), a[0] as u32 as usize).mEffectIndex as i64,
-            O::SmTimedTime => q::ee_scenario_timed_at(timed(), a[0] as u32 as usize).mTime as i64,
+            O::SmTimedCount => timed().entries.len() as u32 as i64,
+            O::SmTimedEffect => timed().entries[a[0] as u32 as usize].mEffectIndex as i64,
+            O::SmTimedTime => timed().entries[a[0] as u32 as usize].mTime as i64,
             O::SmAddTimedEffect => {
-                q::ee_scenario_timed_add(timed(), a[0] as i32, a[1] as u32, false);
+                timed().add(a[0] as i32, a[1] as u32, false);
                 0
             }
             O::SmFindCondition => find(EE_SCENARIO_LIST_CONDITIONS),
@@ -752,7 +757,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             O::SmGetObject => at(EE_SCENARIO_LIST_OBJECTS),
             O::SmGetArea => at(EE_SCENARIO_LIST_AREAS),
             O::SmClearImportErrors => {
-                el::ee_scenario_strings_clear(&mut en::data_of(e).mImportErrors);
+                en::data_of(e).mImportErrors.clear();
                 0
             }
             O::SmImportErrorCount => en::data_of(e).mImportErrors.mCount as i64,
@@ -812,11 +817,11 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
             O::EffectObjectCount => ef().mObjects.mCount as i64,
             O::EffectObjectAt => *ef().mObjects.mData.add(index) as i64,
             O::EffectClearObjects => {
-                el::ee_scenario_ids_assign(&mut ef().mObjects, std::ptr::null(), 0);
+                ef().mObjects.assign(&[]);
                 0
             }
             O::EffectPushObject => {
-                el::ee_scenario_ids_push(&mut ef().mObjects, a[0] as u32);
+                ef().mObjects.push(a[0] as u32);
                 0
             }
             O::ObjectUnitCount => ob().mUnits.mCount as i64,
@@ -1230,8 +1235,7 @@ pub fn mem_length(file: usize) -> u32 {
 /// A memory file's position.
 pub fn mem_position(file: usize) -> i32 {
     let mut n: i32 = 0;
-    // SAFETY: the live memory file (an FSFile)
-    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut n) };
+    ee_base::fs::CppFile(file as *mut _).position(&mut n);
     n
 }
 

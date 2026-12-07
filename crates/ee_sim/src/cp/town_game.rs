@@ -36,100 +36,101 @@ impl TownHost for Game {
 /// 6; once EETown.cpp's): the tiles, the hull, the continents. `None` for the town's other operations (town_world.rs).
 fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
     use super::town::*;
-    use crate::astar::cm_io;
     use crate::astar::continent_grid::EePoint;
     use crate::astar::hull::EeHullPoint;
+    use crate::astar::objects;
     let (x, y) = (io.v[0], io.v[1]);
     let p = EeHullPoint::new(x as i32, y as i32);
     let cm = crate::astar::world_view::cm();
-    // SAFETY: `area` is the town's live `EEAIArea*`; `a` is 0 or another live town.
-    unsafe {
-        let rec = cm_io::area(area);
-        let tiles = std::ptr::from_mut(cm_io::area_tiles(area));
-        Some(match op {
-            EE_CP_TOWN_NUM_TILES => i64::from(ee_base::sparse::ee_sparse_size(tiles)),
-            EE_CP_TOWN_HULL_CONTAINS => i64::from(crate::astar::area_ops::ee_astar_area_hull_contains(rec, p)),
-            EE_CP_TOWN_HULL_POINTS => {
-                let mut n = 0;
-                let points = crate::astar::area::ee_astar_area_hull_points(rec, &mut n);
-                for k in 0..n {
-                    let q = *points.add(k);
-                    io.list.push([q.x as i64, q.y as i64, 0, 0]);
-                }
-                0
+    Some(match op {
+        EE_CP_TOWN_NUM_TILES => objects::with_area(area, |_, tiles| i64::from(tiles.set.size())).unwrap_or(0),
+        EE_CP_TOWN_HULL_CONTAINS => {
+            objects::with_area(area, |rec, _| i64::from(crate::astar::area_ops::hull_contains(rec, p))).unwrap_or(0)
+        }
+        EE_CP_TOWN_HULL_POINTS => {
+            let pts: Vec<(i64, i64)> =
+                objects::with_area(area, |rec, _| rec.hull_points().iter().map(|q| (q.x as i64, q.y as i64)).collect())
+                    .unwrap_or_default();
+            for (qx, qy) in pts {
+                io.list.push([qx, qy, 0, 0]);
             }
-            EE_CP_TOWN_TILE_INSERT => {
-                ee_base::sparse::ee_sparse_insert(tiles, x as i32, y as i32);
-                0
+            0
+        }
+        EE_CP_TOWN_TILE_INSERT => {
+            objects::with_area(area, |_, tiles| tiles.set.insert(EePoint { x: x as i32, y: y as i32 }));
+            0
+        }
+        EE_CP_TOWN_TILE_CONTAINS => {
+            objects::with_area(area, |_, tiles| i64::from(tiles.set.contains(EePoint { x: x as i32, y: y as i32 })))
+                .unwrap_or(0)
+        }
+        EE_CP_TOWN_TILE_REMOVE => {
+            objects::with_area(area, |_, tiles| tiles.set.remove(EePoint { x: x as i32, y: y as i32 }));
+            0
+        }
+        EE_CP_TOWN_TILES => {
+            let target = if a != 0 { a } else { area };
+            let mut points = Vec::new();
+            objects::with_area(target, |_, tiles| {
+                tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
+            });
+            for q in points {
+                io.list.push([i64::from(q.x), i64::from(q.y), 0, 0]);
             }
-            EE_CP_TOWN_TILE_CONTAINS => i64::from(ee_base::sparse::ee_sparse_contains(tiles, x as i32, y as i32)),
-            EE_CP_TOWN_TILE_REMOVE => {
-                ee_base::sparse::ee_sparse_remove(tiles, x as i32, y as i32);
-                0
+            0
+        }
+        EE_CP_TOWN_CREATE => {
+            let points: Vec<EePoint> = io.input.iter().map(|&(x, y)| EePoint { x, y }).collect();
+            crate::astar::cm_host::area_create(area, &points);
+            0
+        }
+        EE_CP_TOWN_SET_HULL => {
+            let points: Vec<EeHullPoint> = io.input.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
+            objects::with_area(area, |rec, _| crate::astar::area_ops::set_hull_points(rec, &points));
+            0
+        }
+        EE_CP_TOWN_CLEAR_HULL => {
+            objects::with_area(area, |rec, _| rec.clear_hull());
+            0
+        }
+        EE_CP_TOWN_CLOSEST_HULL => {
+            let q = objects::with_area(area, |rec, _| crate::astar::area_ops::closest_hull_point(rec, p))
+                .unwrap_or_default();
+            io.v[0] = q.x as i64;
+            io.v[1] = q.y as i64;
+            0
+        }
+        EE_CP_TOWN_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
+        EE_CP_TOWN_CONNECTED => {
+            let Some(r) = cm else { return Some(0) };
+            for id in crate::astar::cm_queries::adjacent_ids(r, x as u16, true) {
+                io.list.push([i64::from(id), 0, 0, 0]);
             }
-            EE_CP_TOWN_TILES => {
-                let set = if a != 0 { std::ptr::from_mut(cm_io::area_tiles(a)) } else { tiles };
-                let mut n = 0;
-                let points = ee_base::sparse::ee_sparse_points(set, false, 1, &mut n);
-                let points: Vec<EePoint> = (0..n).map(|k| *points.add(k)).collect();
-                for q in points {
-                    io.list.push([i64::from(q.x), i64::from(q.y), 0, 0]);
-                }
-                0
+            0
+        }
+        EE_CP_TOWN_CONTINENT => {
+            let c = cm.and_then(|r| {
+                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(x as u16 as usize).copied()
+            });
+            let c = c.unwrap_or(0);
+            if c == 0 {
+                return Some(-1);
             }
-            EE_CP_TOWN_CREATE => {
-                let points: Vec<EePoint> = io.input.iter().map(|&(x, y)| EePoint { x, y }).collect();
-                crate::astar::cm_host::area_create(area, &points);
-                0
-            }
-            EE_CP_TOWN_SET_HULL => {
-                let points: Vec<EeHullPoint> = io.input.iter().map(|&(x, y)| EeHullPoint::new(x, y)).collect();
-                crate::astar::area_ops::set_hull_points(rec, &points);
-                0
-            }
-            EE_CP_TOWN_CLEAR_HULL => {
-                crate::astar::area::ee_astar_area_clear_hull(rec);
-                0
-            }
-            EE_CP_TOWN_CLOSEST_HULL => {
-                let q = crate::astar::area_ops::closest_hull_point(rec, p);
-                io.v[0] = q.x as i64;
-                io.v[1] = q.y as i64;
-                0
-            }
-            EE_CP_TOWN_CONTINENT_AT => cm.map_or(0, |r| i64::from(r.continent_id_at(x as i32, y as i32))),
-            EE_CP_TOWN_CONNECTED => {
-                let Some(r) = cm else { return Some(0) };
-                for id in crate::astar::cm_queries::adjacent_ids(r, x as u16, true) {
-                    io.list.push([i64::from(id), 0, 0, 0]);
-                }
-                0
-            }
-            EE_CP_TOWN_CONTINENT => {
-                let c = cm.and_then(|r| {
-                    r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                        .get(x as u16 as usize)
-                        .copied()
+            if y != 0 {
+                let (mut this, mut other) = (EeHullPoint::new(0, 0), EeHullPoint::new(0, 0));
+                // SAFETY: `c` and `area` are live areas on the simulation thread.
+                io.v[2] = i64::from(unsafe {
+                    crate::astar::area_continent::ee_astar_area_closest_points_of(c, area, &mut this, &mut other)
                 });
-                let c = c.unwrap_or(0);
-                if c == 0 {
-                    return Some(-1);
-                }
-                if y != 0 {
-                    let (mut this, mut other) = (EeHullPoint::new(0, 0), EeHullPoint::new(0, 0));
-                    io.v[2] = i64::from(crate::astar::area_continent::ee_astar_area_closest_points_of(
-                        c, area, &mut this, &mut other,
-                    ));
-                    io.v[3] = this.x as i64;
-                    io.v[4] = this.y as i64;
-                    io.v[5] = other.x as i64;
-                    io.v[6] = other.y as i64;
-                }
-                i64::from(cm_io::continent(c).category)
+                io.v[3] = this.x as i64;
+                io.v[4] = this.y as i64;
+                io.v[5] = other.x as i64;
+                io.v[6] = other.y as i64;
             }
-            _ => return None,
-        })
-    }
+            objects::with_continent(c, |r| i64::from(r.category)).unwrap_or(0)
+        }
+        _ => return None,
+    })
 }
 
 fn with_town<R>(town: u64, area: u64, f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
@@ -221,9 +222,11 @@ pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize
 /// constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: i32) -> u64 {
     let h = crate::astar::objects::new_town_storage(player);
-    let o = std::ptr::with_exposed_provenance_mut(h as usize);
-    let f = crate::astar::objects::town_fields_ptr(h);
-    super::town_world::ee_cp_town_construct(o, o, f, id);
+    crate::astar::objects::with_area(h, |a, _| a.area_type = 5); // kAIAreaTown
+    with_town(h, h, crate::astar::objects::town_fields_ptr(h), |t| {
+        t.set_town_id(id);
+        t.reset();
+    });
     h
 }
 

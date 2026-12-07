@@ -148,7 +148,7 @@ pub(crate) fn get(tree: P, id: i32) -> P {
 /// The player's tree (`mTechnologies`; 0 without one).
 pub(crate) fn player_tree(player: P) -> P {
     // SAFETY: a live player's pointer member
-    unsafe { (*ee_sim::world::player_fields::objects_of(player as u64)).mTechnologies as P }
+    unsafe { (*ee_sim::world::player_fields::objects_of(player as u64)).mTechnologies.raw() }
 }
 
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.

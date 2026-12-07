@@ -145,13 +145,6 @@ pub unsafe fn ee_units_cls_can_enter(c: *const EeUnitsUnitClassFields, other: *c
 
 /// # Safety
 /// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_cls_num_goal_queues(c: *const EeUnitsUnitClassFields) -> i32 {
-    // SAFETY: live class record
-    num_goal_queues(unsafe { &*c })
-}
-
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
 pub unsafe fn ee_units_cls_can_move_on_terrain(
     c: *const EeUnitsUnitClassFields,
     stats: *const EeUnitsUnitClassUpgradeFields,

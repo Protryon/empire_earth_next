@@ -107,8 +107,8 @@ ee_base::cpp_shims! {
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
-    use ee_base::fs::cppfile::{ee_fs_read_ulong, CppFile};
-    use ee_base::fs::FsWrite;
+    use ee_base::fs::cppfile::CppFile;
+    use ee_base::fs::{FsFile, FsWrite};
 
     pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
         core::ptr::with_exposed_provenance_mut(physics)
@@ -242,9 +242,9 @@ pub(crate) mod rust {
     fn file(file: usize) -> CppFile {
         CppFile(file as *mut c_void)
     }
-    pub fn read_ulong(file: usize, out: ShimOut<u32>) -> i32 {
-        // SAFETY: a live C++ file and the body's out value
-        unsafe { ee_fs_read_ulong(file as *mut c_void, out.0) }
+    pub fn read_ulong(f: usize, out: ShimOut<u32>) -> i32 {
+        // SAFETY: the body's out value
+        file(f).read_u32(unsafe { &mut *out.0 })
     }
     pub fn read_bool(f: usize, out: ShimOut<bool>) -> i32 {
         // SAFETY: the body's out value
@@ -775,28 +775,25 @@ impl PhysicsPlat for Plat {
         r
     }
     fn timer_stop(&mut self, timer: *mut c_void) {
-        // SAFETY: the C++ TMTimer's Rust timer
-        unsafe { ee_base::time::ee_time_timer_stop(timer.cast()) };
+        ee_base::time::timer_stop(ee_base::time::TimerId(timer as usize));
     }
     fn timer_start(&mut self, timer: *mut c_void) -> i32 {
-        // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) as i32 }
+        ee_base::time::timer_start(ee_base::time::TimerId(timer as usize))
     }
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32) {
-        // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_set_interval(timer.cast(), interval as u32, 0) };
+        ee_base::time::timer_set_interval(ee_base::time::TimerId(timer as usize), interval, 0);
     }
     fn timer_set_type(&mut self, timer: *mut c_void, kind: u32) {
-        // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_set_type(timer.cast(), kind) };
+        ee_base::time::timer_set_type(ee_base::time::TimerId(timer as usize), kind);
     }
     fn timer_set_event(&mut self, timer: *mut c_void, event: *mut c_void) {
-        // SAFETY: as timer_stop; TMTimer::SetEvent hands the event's platform handle
-        unsafe {
-            let handle =
-                if event.is_null() { core::ptr::null_mut() } else { ee_base::ts::ee_ts_event_handle(event.cast()) };
-            ee_base::time::ee_time_timer_set_event(timer.cast(), handle.cast());
-        }
+        // SAFETY: TMTimer::SetEvent hands the event's platform handle
+        let handle = if event.is_null() {
+            core::ptr::null_mut()
+        } else {
+            unsafe { ee_base::ts::ee_ts_event_handle(event.cast()) }
+        };
+        ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), handle.cast());
     }
     fn fp_precision53(&mut self) {
         ee_base::util::ee_util_fp_set_precision(FP_PRECISION_53);

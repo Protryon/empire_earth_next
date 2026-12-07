@@ -130,23 +130,29 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
     // the player's own
     unsafe {
+        use crate::units::player_objects::{
+            AtcHandle, ComputerPlayerHandle, GroupHandle, HumanPlayerHandle, PlayerGroupsHandle, PlayerListsHandle,
+            RtsUnitHandle, SelectedGroupHandle, TechTreeHandle, UnitSetHandle,
+        };
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];
         match op {
-            EE_UNITS_PLAYER_BODY_SET_ACTIVE => (*o).mActiveGroup = ptr(a),
-            EE_UNITS_PLAYER_BODY_SET_SELECTED => (*o).mSelectedGroup = ptr(a),
-            EE_UNITS_PLAYER_BODY_SET_HOT_KEY => (*o).mGroups[b as usize] = ptr(a),
-            EE_UNITS_PLAYER_BODY_SELECTED_VIEWED => return Some((*o).mSelectedViewedUnit as i64),
-            EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED => (*o).mSelectedViewedUnit = ptr(a),
-            EE_UNITS_PLAYER_BODY_SET_VIEWED => (*o).mViewedUnit = ptr(a),
-            EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit as i64),
-            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = ptr(a),
-            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete(*atc(b)),
-            EE_UNITS_PLAYER_BODY_ATC_REPAIR => return Some(crate::units::atc::host_repair_pointers(*atc(b)) as i64),
-            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update(*atc(b)),
+            EE_UNITS_PLAYER_BODY_SET_ACTIVE => (*o).mActiveGroup = SelectedGroupHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_SET_SELECTED => (*o).mSelectedGroup = SelectedGroupHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_SET_HOT_KEY => (*o).mGroups[b as usize] = GroupHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_SELECTED_VIEWED => return Some((*o).mSelectedViewedUnit.raw() as i64),
+            EE_UNITS_PLAYER_BODY_SET_SELECTED_VIEWED => (*o).mSelectedViewedUnit = RtsUnitHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_SET_VIEWED => (*o).mViewedUnit = RtsUnitHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_LAST_UNIT => return Some((*o).mLastUnit.raw() as i64),
+            EE_UNITS_PLAYER_BODY_ATC_SET => *atc(b) = AtcHandle::from_raw(a as usize),
+            EE_UNITS_PLAYER_BODY_ATC_DELETE => crate::units::atc::delete((*atc(b)).as_ptr()),
+            EE_UNITS_PLAYER_BODY_ATC_REPAIR => {
+                return Some(crate::units::atc::host_repair_pointers((*atc(b)).as_ptr()) as i64)
+            }
+            EE_UNITS_PLAYER_BODY_ATC_UPDATE => crate::units::atc::host_update((*atc(b)).as_ptr()),
             EE_UNITS_PLAYER_BODY_STORE_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
-            EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = ptr(0),
-            EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = ptr(0),
+            EE_UNITS_PLAYER_BODY_HEALED_CLEAR => (*o).mHealedUnitSet = UnitSetHandle::NONE,
+            EE_UNITS_PLAYER_BODY_TECH_NULL => (*o).mTechnologies = TechTreeHandle::NONE,
             EE_UNITS_PLAYER_BODY_TECH_NEW
             | EE_UNITS_PLAYER_BODY_TECH_COPY
             | EE_UNITS_PLAYER_BODY_TECH_DELETE
@@ -209,8 +215,8 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_ADD_CHECKSUM => {
                 (**cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a)).add(b"EEPlayer", b as u32);
             }
-            EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ptr(0),
-            EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = ptr(0),
+            EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ComputerPlayerHandle::NONE,
+            EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = HumanPlayerHandle::NONE,
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
                 (*fields(p)).mQueued.map.clear();
             }
@@ -218,13 +224,15 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 (*fields(p)).mWonderState.counts.clear();
                 (*fields(p)).mWonderState.powers.clear();
             }
-            EE_UNITS_PLAYER_BODY_LISTS_NEW => (*o).mLists = crate::units::player_lists::ee_units_lists_new(),
-            EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::ee_units_lists_free((*o).mLists),
+            EE_UNITS_PLAYER_BODY_LISTS_NEW => {
+                (*o).mLists = PlayerListsHandle::from_ptr(crate::units::player_lists::ee_units_lists_new())
+            }
+            EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::ee_units_lists_free((*o).mLists.as_ptr()),
             EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => {
-                (*o).mGroupLists = crate::units::group_obj::ee_units_player_groups_new()
+                (*o).mGroupLists = PlayerGroupsHandle::from_ptr(crate::units::group_obj::ee_units_player_groups_new())
             }
             EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => {
-                crate::units::group_obj::ee_units_player_groups_free((*o).mGroupLists)
+                crate::units::group_obj::ee_units_player_groups_free((*o).mGroupLists.as_ptr())
             }
             EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*fields(p)).mBB44 = false,
             EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*fields(p)).mPopulationLimitBonus = 0,
@@ -450,7 +458,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     let (x, y) = crate::units::rec::unit_view(&t, a)?.tile_xy();
                     let time = crate::world::WorldView::global(&t)?.game_time();
                     drop(t);
-                    (*(*o).mLists).off_map(crate::units::player_lists::OffMapOp::Add {
+                    (*(*o).mLists.as_ptr()).off_map(crate::units::player_lists::OffMapOp::Add {
                         unit: a,
                         x: x as i32,
                         y: y as i32,
@@ -485,7 +493,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         let st = crate::units::player_objects::statistics_of(p);
                         (*st).mName.assign_str("");
                         (*st).mEndTime = 0;
-                        (*(*st).mStats).clear();
+                        (*(*st).mStats.as_ptr()).clear();
                     }
                     EE_UNITS_PLAYER_BODY_STATS_NAME => {
                         let st = crate::units::player_objects::statistics_of(p);
@@ -1036,11 +1044,12 @@ pub unsafe fn player(
                 ));
             }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
-                return Some(if !(*objects(p)).mComputerPlayer.is_null() {
-                    (*crate::cp::fields::fields_of(p as u64)).scale_cost(a0 as i32) as i64
-                } else {
-                    a0
-                });
+                return Some(
+                    crate::units::host_fwd::with_player(p as u64, |pl| {
+                        pl.computer.as_deref().map_or(a0, |cp| cp.fields.scale_cost(a0 as i32) as i64)
+                    })
+                    .unwrap_or(a0),
+                );
             }
             crate::units::player::EE_UNITS_PLAYER_TAKE => {
                 if !(*objects(p)).mComputerPlayer.is_null() {
@@ -1075,7 +1084,7 @@ pub unsafe fn player(
                 } else {
                     std::ptr::null()
                 };
-                (*objects(p)).mHealedUnitSet = set as usize as *mut _;
+                (*objects(p)).mHealedUnitSet = crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
                 return Some(0);
             }
             // the unit added to or removed from its town or herd (player_areas.rs)
@@ -1255,7 +1264,7 @@ pub unsafe fn player(
                 EE_UNITS_PLAYER_TECH_OBSOLETE, EE_UNITS_PLAYER_UNIT_NODE,
             };
             let a = io.i;
-            let tree = (*objects(p)).mTechnologies as usize;
+            let tree = (*objects(p)).mTechnologies.raw();
             let get = |id: i64| to::tree_get(tree as *mut _, id as i32) as usize;
             match op {
                 EE_UNITS_PLAYER_NODE | EE_UNITS_PLAYER_X_NODE => return Some(get(a[0]) as i64),
@@ -1282,7 +1291,7 @@ pub unsafe fn player(
                 EE_UNITS_PLAYER_UNIT_NODE => {
                     let t = crate::world::WorldRead::begin();
                     let u = crate::units::rec::unit_view(&t, a[0] as u64)?;
-                    let owner = (*objects(u.player()?.handle())).mTechnologies as usize;
+                    let owner = (*objects(u.player()?.handle())).mTechnologies.raw();
                     return Some(to::tree_get(owner as *mut _, u.class()?.technology() as i32) as i64);
                 }
                 _ => {}
@@ -1318,7 +1327,7 @@ pub unsafe fn player(
             EE_UNITS_PLAYER_X_CLASS_WEIGHT => class()?.unit_class().fields.mWeight as i64,
             EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => class()?.unit_class().fields.mFlightTime as i64,
             // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
-            EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements as usize as i64,
+            EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements.raw() as i64,
             EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
                 let class = std::ptr::from_ref(&stats()?.class()?.unit_class().fields);
                 i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32 as i32))
@@ -1390,9 +1399,9 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
             EE_UNITS_PLAYER_TICK_X_VIEWED_ALONE | EE_UNITS_PLAYER_TICK_X_SELECTED_VIEWED_ALONE => {
                 let o = objects(p);
                 let unit = if op == EE_UNITS_PLAYER_TICK_X_VIEWED_ALONE {
-                    (*o).mViewedUnit as usize as u64
+                    (*o).mViewedUnit.raw() as u64
                 } else {
-                    (*o).mSelectedViewedUnit as usize as u64
+                    (*o).mSelectedViewedUnit.raw() as u64
                 };
                 return Some(i32::from(unit != 0 && crate::units::cu_fwd_view::reference_count(unit) == 1));
             }
@@ -1434,7 +1443,7 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
             }
             // the wonders' heal: unit io.i's type in the healed units' set; the world table's
             EE_UNITS_PLAYER_TICK_X_HEALED => {
-                let set = (*objects(p)).mHealedUnitSet as usize as *const _;
+                let set = (*objects(p)).mHealedUnitSet.cast();
                 let t = WorldRead::begin();
                 let unit_type = crate::units::rec::unit_view(&t, io.i as u64)?.class()?.unit_type();
                 return Some(i32::from(crate::app::unit_sets::ee_unit_set_contains(set, unit_type as u32)));
@@ -1512,7 +1521,9 @@ pub fn save(
     unsafe {
         match op {
             EE_UNITS_PLAYER_SAVE_STORE_PLAYER_TABLE => crate::units::us_fill::game::ee_units_store_player_table(p),
-            EE_UNITS_PLAYER_SAVE_X_TECH_NULL => (*objects(p)).mTechnologies = std::ptr::null_mut(),
+            EE_UNITS_PLAYER_SAVE_X_TECH_NULL => {
+                (*objects(p)).mTechnologies = crate::units::player_objects::TechTreeHandle::NONE
+            }
             EE_UNITS_PLAYER_SAVE_X_TECH_INDEX | EE_UNITS_PLAYER_SAVE_X_TECH_PLAYER => {
                 // SetPlayerIndex(mPlayerID), SetPlayer(this) (its index too)
                 let t = (*objects(p)).mTechnologies.cast::<crate::tech::nodes::EeTechTreeFields>();

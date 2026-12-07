@@ -673,10 +673,10 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             }
             Op::OptGetMapTypeIndex => {
                 let mut index = MAP_INDEX.load(Ordering::Relaxed) as u32;
-                let name =
-                    std::ffi::CString::new(crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE)).unwrap_or_default();
-                // SAFETY: a C string, our out value (EERMFindGenerator: the index set only when found)
-                ee_sim::rmap::object::ee_rmap_find_generator(name.as_ptr(), &mut index);
+                let name = crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE);
+                if let Some(found) = ee_sim::rmap::object::find_generator_index(&name) {
+                    index = found;
+                }
                 MAP_INDEX.store(index as usize, Ordering::Relaxed);
                 index as i32 as isize
             }
@@ -899,12 +899,12 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
                 0
             }
             Op::SierraSetDirectory => {
-                use ee_base::ustring::{ee_ustring_append_text, ee_ustring_assign, ee_ustring_startup_path};
-                // SAFETY: a live spec; the startup directory Rust's; a C string
+                use ee_base::ustring::ee_ustring_startup_path;
+                // SAFETY: a live spec; the startup directory Rust's
                 {
-                    let dir = (*spec(a)).directory.us();
-                    ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
-                    ee_ustring_append_text(dir, c"Sierra Update\\".as_ptr());
+                    let dir = &mut (*spec(a)).directory;
+                    dir.assign(&*ee_ustring_startup_path(true));
+                    dir.append_str("Sierra Update\\");
                 }
                 0
             }
@@ -1010,8 +1010,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             Op::SaveGetLength => {
                 let mut length: u32 = 0;
-                // SAFETY: the saved game's live spec
-                ee_base::fs::cppfile::ee_fs_file_get_length(spec(save(a).spec as isize), &mut length);
+                ee_base::fs::CppFile(save(a).spec as *mut _).length(&mut length);
                 SAVE_LENGTH.store(length as usize, Ordering::Relaxed);
                 0
             }

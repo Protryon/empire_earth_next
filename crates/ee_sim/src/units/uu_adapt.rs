@@ -237,11 +237,9 @@ pub(crate) fn doppler_pitch_of(unit: u64, volume: f32, camera: [f32; 3], pitch: 
 }
 
 /// `EEFindFreeFarm`
-/// # Safety
-/// As above.
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: *mut i32) -> u64 {
-    find_free_farm(&mut game::Game, unit, free_only, unsafe { &mut *ring })
+pub fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+    find_free_farm(&mut game::Game, unit, free_only, ring)
 }
 
 /// `EEGetFootprintDistance`
@@ -265,23 +263,19 @@ pub unsafe fn ee_units_uu_next_tile(x: i32, y: i32, direction: i32, distance: i3
     }
 }
 
-/// `EEIsLineBlocked` (`wall` an `EEUnit**`)
-/// # Safety
-/// As above.
+/// `EEIsLineBlocked` (`wall` an `EEUnit*` handle)
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_uu_line_blocked_at(
+pub fn ee_units_uu_line_blocked_at(
     x1: i32,
     y1: i32,
     x2: i32,
     y2: i32,
-    wall: *mut u64,
-    out_x: *mut i32,
-    out_y: *mut i32,
+    wall: &mut u64,
+    out_x: &mut i32,
+    out_y: &mut i32,
 ) -> bool {
-    // SAFETY: caller's contract for out pointers
-    let (wall, out) = unsafe { (&mut *wall, (&mut *out_x, &mut *out_y)) };
-    line_blocked(&mut game::Game, [x1, y1], [x2, y2], wall, out)
+    line_blocked(&mut game::Game, [x1, y1], [x2, y2], wall, (out_x, out_y))
 }
 
 /// Safe `EECanPlace` entry point for Rust callers.

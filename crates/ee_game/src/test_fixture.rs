@@ -297,7 +297,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if uc == 0 {
                     return Some(0);
                 }
-                let script = rec::uc_links(uc).mAIScript as usize;
+                let script = rec::uc_links(uc).mAIScript.raw();
                 if script == 0 {
                     return Some(0);
                 }
@@ -316,7 +316,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
                 if cur != 0 {
                     // SAFETY: cur is the live current EEPlayer*
-                    (*ee_sim::world::player_fields::objects_of(cur as u64)).mActiveGroup as usize as i64
+                    (*ee_sim::world::player_fields::objects_of(cur as u64)).mActiveGroup.raw() as i64
                 } else {
                     0
                 }
@@ -1227,7 +1227,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                let pm = rec::uc_links(p).mPhysicsModel as *const i32;
+                let pm = rec::uc_links(p).mPhysicsModel.as_ptr().cast::<i32>();
                 if pm.is_null() {
                     return Some(0);
                 }
@@ -1674,13 +1674,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                let mut mode = s.unwrap_or(&[]).to_vec();
-                mode.push(0);
-                // SAFETY: p is a live FSFileSpec*, mode is NUL-terminated
-                {
-                    ee_base::fs::cppfile::ee_fs_file_fopen(ptr::<ee_base::fs::spec::EeFsSpec>(p), mode.as_ptr().cast())
-                        as i64
-                }
+                let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
+                ee_base::fs::CppFile(ptr(p)).as_file_mut().fopen(&mode) as i64
             }
             O::SpecGets => {
                 if p == 0 || a[0] == 0 || a[1] <= 0 {
@@ -1860,14 +1855,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                use ee_base::ustring::{ee_ustring_append_text, ee_ustring_assign, ee_ustring_startup_path};
-                let mut sub = s.unwrap_or(&[]).to_vec();
-                sub.push(0);
+                use ee_base::ustring::ee_ustring_startup_path;
+                let sub = s.unwrap_or(&[]);
                 // SAFETY: p is a live FSFileSpec*
                 {
-                    let dir = (*(ptr::<ee_base::fs::spec::EeFsSpec>(p))).directory.us();
-                    ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
-                    ee_ustring_append_text(dir, sub.as_ptr().cast());
+                    let dir = &mut (*(ptr::<ee_base::fs::spec::EeFsSpec>(p))).directory;
+                    dir.assign(&*ee_ustring_startup_path(true));
+                    dir.append_bytes(sub);
                 }
                 0
             }
@@ -1877,27 +1871,22 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            // SAFETY: p is a live FSFileSpec*
             O::SpecOpenWrite => {
                 if p == 0 {
                     0
                 } else {
-                    ee_base::fs::cppfile::file_open(ptr(p), 2) as i64
+                    ee_base::fs::CppFile(ptr(p)).open(2) as i64
                 }
             }
             O::SpecWrite => {
                 if p == 0 || a[0] == 0 || a[2] == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live FSFileSpec*, a[0..3] are buffer, length, out-written
-                {
-                    ee_base::fs::cppfile::ee_fs_file_write(
-                        ptr::<ee_base::fs::spec::EeFsSpec>(p),
-                        a[0] as *const u8,
-                        a[1] as u32,
-                        a[2] as *mut u32,
-                    ) as i64
-                }
+                let len = a[1] as u32 as usize;
+                let data = if len == 0 { &[] } else { core::slice::from_raw_parts(a[0] as *const u8, len) };
+                let (status, written) = ee_base::fs::CppFile(ptr(p)).as_file_mut().write_bytes(data);
+                *(a[2] as *mut u32) = written;
+                status as i64
             }
             #[cfg(not(test))]
             O::CivTimer => crate::screens::civ_whole_ffi::ee_screens_cb_timer_expired() as i64,
@@ -2157,7 +2146,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
                 // SAFETY: w is live; p is a live EEUIFScenarioEditor*
                 {
-                    let non_empty = i32::from(ee_base::ustring::ee_uwstring_length(w.rec) > 0);
+                    let non_empty = i32::from(w.length() > 0);
                     crate::sim_driver::sed_host::ee_screens_sefm_call(
                         (*(cptr::<SeEditorForm>(p))).rust,
                         crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
@@ -2526,15 +2515,12 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     _description: ee_base::ustring::EeUStringObj,
                     name: ee_base::ustring::EeUStringObj,
                 }
-                let mut text = s.unwrap_or(&[]).to_vec();
-                text.push(0);
                 // SAFETY: allocates EESEAQuickSaveLoad and assigns mName
                 {
                     let act = crate::gamecpp::game_actions_cpp_host::ga_new(
                         crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
                     );
-                    let name = &mut (*(act as *mut ActionWithName)).name;
-                    ee_base::ustring::ee_ustring_assign_text(name.us(), text.as_ptr().cast());
+                    (*(act as *mut ActionWithName)).name.assign_bytes(s.unwrap_or(&[]));
                     act as usize as i64
                 }
             }
@@ -2549,14 +2535,16 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
             }
             O::MemNew => {
-                use ee_base::fs::spec::{ee_fs_spec_init, EeFsMemFileObj, TempSpec, EE_FS_KIND_MEMORY};
-                use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
-                let mut spec = TempSpec::new().into_inner();
-                // SAFETY: fresh spec + static startup paths
-                ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true));
+                use ee_base::fs::spec::{EeFsMemFileObj, TempSpec, EE_FS_KIND_MEMORY};
+                use ee_base::ustring::EeUStringObj;
+                let mut spec = TempSpec::startup().into_inner();
                 spec.kind = EE_FS_KIND_MEMORY;
-                let state = ee_base::fs::ffi::ee_fs_mem_new(a[0] as u32 as usize, a[1] != 0, a[2] as u32 as usize);
-                let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+                let state = Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::new(
+                    a[0] as u32 as usize,
+                    a[1] != 0,
+                    a[2] as u32 as usize,
+                )));
+                let temporary_file_name = EeUStringObj::new();
                 Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as usize
                     as i64
             }
@@ -2571,37 +2559,21 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EeFsMemFileObj*, a[0] is a live FSFileSpec*
-                {
-                    ee_base::fs::ffi::ee_fs_mem_load_prefixed(
-                        (*(cptr::<ee_base::fs::spec::EeFsMemFileObj>(p))).state,
-                        ptr(a[0] as usize),
-                    ) as i64
-                }
+                let st = &mut *(*(cptr::<ee_base::fs::spec::EeFsMemFileObj>(p))).state;
+                st.load_prefixed(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
             }
             O::MemLength => {
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EeFsMemFileObj* (prefix EeFsSpec), a[0] is writable c_ulong*
-                {
-                    ee_base::fs::cppfile::ee_fs_file_get_length(
-                        cptr::<ee_base::fs::spec::EeFsSpec>(p),
-                        a[0] as *mut u32,
-                    ) as i64
-                }
+                ee_base::fs::CppFile(ptr(p)).length(&mut *(a[0] as *mut u32)) as i64
             }
-            O::ChunkNew => {
-                let mut chunk: ee_base::fs::EeFsChunk = { core::mem::zeroed() };
-                // SAFETY: initializes EeFsChunk
-                ee_base::fs::ffi::ee_fs_chunk_init(&mut chunk);
-                Box::into_raw(Box::new(chunk)) as usize as i64
-            }
+            O::ChunkNew => Box::into_raw(Box::new(ee_base::fs::EeFsChunk::new())) as usize as i64,
             O::ChunkFree => {
                 if p != 0 {
                     // SAFETY: p came from O::ChunkNew
-                    let mut chunk = { Box::from_raw(ptr::<ee_base::fs::EeFsChunk>(p)) };
-                    ee_base::fs::ffi::ee_fs_chunk_free(&mut *chunk);
+                    let mut chunk = Box::from_raw(ptr::<ee_base::fs::EeFsChunk>(p));
+                    chunk.free();
                 }
                 0
             }
@@ -2624,21 +2596,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EeFsChunk*, a[0] is a live FSMemoryFile*
-                {
-                    ee_base::fs::ffi::ee_fs_chunk_save_to_file(ptr::<ee_base::fs::EeFsChunk>(p), ptr(a[0] as usize))
-                        as i64
-                }
+                (*ptr::<ee_base::fs::EeFsChunk>(p)).save_to_file(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
             }
             O::ChunkLoadFromFile => {
                 if p == 0 || a[0] == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EeFsChunk*, a[0] is a live FSMemoryFile*
-                {
-                    ee_base::fs::ffi::ee_fs_chunk_load_from_file(ptr::<ee_base::fs::EeFsChunk>(p), ptr(a[0] as usize))
-                        as i64
-                }
+                (*ptr::<ee_base::fs::EeFsChunk>(p)).load_from_file(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
             }
             O::CivListTabbedTo => {
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::TabbedTo, 0, 0, &[0.0; 4]);
@@ -2650,10 +2614,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             O::ControlTabable => i64::from(
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::GetTabable, 0, 0, &[0.0; 4]) != 0,
             ),
-            O::WideNew => {
-                Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() }))
-                    as usize as i64
-            }
+            O::WideNew => Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::new())) as usize as i64,
             _ => return None,
         }
     };
@@ -2736,7 +2697,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 if p == 0 {
                     Vec::new()
                 } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes().to_vec()
+                    (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes_vec()
                 }
             }
             // SAFETY: p is a live EEPlayer*
@@ -2744,7 +2705,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 if p == 0 {
                     Vec::new()
                 } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes().to_vec()
+                    (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes_vec()
                 }
             }
             O::SmMediaSection => {
@@ -2753,14 +2714,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 }
                 let media = ee_sim::scenario::entry::manager_media(ptr(p));
                 // SAFETY: media is &SM->mMediaStrings
-                let ws = { ee_sim::scenario::elements::ee_scenario_media_section(media.cast(), a as u32) }
-                    as *const ee_base::ustring::EeUWideStringObj;
-                if ws.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: ws points to a live UWideString
-                    (*ws).bytes().to_vec()
-                }
+                (*media.cast::<ee_sim::scenario::elements::EESMMediaStrings>()).section(a as usize).bytes().to_vec()
             }
             // SAFETY: p is a live UWideString*
             O::WideText => {

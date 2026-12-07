@@ -171,7 +171,7 @@ fn max_hit_points(stats: u64) -> Option<i32> {
 }
 
 /// The class's `mHealDelay`, `mAmmunition` and `mBehavior`
-fn class_members(class: u64) -> Option<(f32, i32, *mut crate::world::unit_fields::EeCxxUnitBehavior)> {
+fn class_members(class: u64) -> Option<(f32, i32, Option<crate::ids::BehaviorId>)> {
     read_class(class, |k| (k.unit_class().fields.mHealDelay, k.unit_class().fields.mAmmunition, k.links().mBehavior))
 }
 
@@ -295,28 +295,34 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_SET_CREATION_SOUND => {
                 let rec = ptr_ref::<ee_data::tables::DbUnitClass>(unit);
-                (*class_links_mut(class)).mCreationSound =
-                    (crate::host::game().ee_units_snd_get)((*rec).mCreationSound as u32).cast();
+                (*class_links_mut(class)).mCreationSound = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(
+                    (crate::host::game().ee_units_snd_get)((*rec).mCreationSound as u32).cast(),
+                );
                 0
             }
             EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => {
                 let rec = ptr_ref::<ee_data::tables::DbUnitClass>(unit);
                 let id = if b == 0 { (*rec).mAcknowledgeSound1 } else { (*rec).mAcknowledgeSound2 };
                 (*class_links_mut(class)).mAcknowledgeSounds[b as usize] =
-                    (crate::host::game().ee_units_snd_get)(id as u32).cast();
+                    crate::world::unit_class_fields::SoundObjectHandle::from_ptr(
+                        (crate::host::game().ee_units_snd_get)(id as u32).cast(),
+                    );
                 0
             }
             EE_UNITS_UC_SET_SELECTION_SOUND => {
                 let rec = ptr_ref::<ee_data::tables::DbUnitClass>(unit);
                 let id = if b == 0 { (*rec).mSelectionSound1 } else { (*rec).mSelectionSound2 };
                 (*class_links_mut(class)).mSelectionSounds[b as usize] =
-                    (crate::host::game().ee_units_snd_get)(id as u32).cast();
+                    crate::world::unit_class_fields::SoundObjectHandle::from_ptr(
+                        (crate::host::game().ee_units_snd_get)(id as u32).cast(),
+                    );
                 0
             }
             EE_UNITS_UC_SET_DEATH_SOUND => {
                 let rec = ptr_ref::<ee_data::tables::DbUnitClass>(unit);
-                (*class_links_mut(class)).mDeathSound =
-                    (crate::host::game().ee_units_snd_get)((*rec).mDeathSound as u32).cast();
+                (*class_links_mut(class)).mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(
+                    (crate::host::game().ee_units_snd_get)((*rec).mDeathSound as u32).cast(),
+                );
                 0
             }
             EE_UNITS_UC_R_SOUND_VOLUME => {
@@ -450,8 +456,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 ) as usize as i64
             }
             EE_UNITS_UC_PHYSICS_STEP => {
-                let pm = class_links(class)?.mPhysicsModel.cast::<i32>();
-                crate::units::pm::ee_units_pm_step(*pm as i32, p(unit));
+                let pm = class_links(class)?.mPhysicsModel.as_ptr().cast::<i32>();
+                crate::units::pm::ee_units_pm_step(*pm, p(unit));
                 0
             }
             EE_UNITS_UC_SOUND_PARAMETERS => {
@@ -501,7 +507,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_RESET_TRAIL_TIMER => {
-                let fx = class_links(class)?.mTrailEffect.cast::<ee_data::tables::EeDataGraphicEffectFields>();
+                let fx = class_links(class)?.mTrailEffect.as_ptr().cast::<ee_data::tables::EeDataGraphicEffectFields>();
                 let t = (*fx).mTime1 as i32;
                 let slot = &mut (*cx(unit)).mTrailEffectTimer;
                 if *slot != t {
@@ -513,7 +519,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 use crate::world::effects::{effects, EffectPlace, EffectRequest};
                 let m = *ptr_ref::<[[f32; 4]; 4]>(a);
                 effects().create(&EffectRequest {
-                    graphic_effect: class_links(class)?.mRippleEffect as u64,
+                    graphic_effect: class_links(class)?.mRippleEffect.raw() as u64,
                     place: EffectPlace::Transformation(ee_base::math::types::GeTransformation { m }),
                 });
                 0
@@ -528,8 +534,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
                         crate::units::rec::unit_handle(u.mOwner),
                         stats,
-                        ptr_ref::<[f32; 3]>(a),
-                        ptr_ref::<[f32; 3]>(b as u64),
+                        *ptr_ref::<[f32; 3]>(a),
+                        *ptr_ref::<[f32; 3]>(b as u64),
                         &mut f[0],
                     ) != 0,
                 )
@@ -563,7 +569,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UCB_ADD_PENDING => {
-                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists;
+                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists.as_ptr();
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
                 0
             }
@@ -605,7 +611,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UCA_AIRPLANE_MODEL => {
-                let pm = class_links(class)?.mPhysicsModel.cast::<i32>();
+                let pm = class_links(class)?.mPhysicsModel.as_ptr().cast::<i32>();
                 i64::from(!pm.is_null() && (*pm == 1 || *pm == 10))
             }
             EE_UNITS_UC_TERRAIN_PITCH => {
@@ -945,8 +951,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_SET_BEHAVIOR => {
-                (*cx(unit)).mBehavior =
-                    crate::world::unit_fields::behavior_id_from_handle(class_members(class)?.2 as usize as u64);
+                (*cx(unit)).mBehavior = class_members(class)?.2;
                 0
             }
             // the effects (world effects.rs: the game's registered ones)
@@ -963,19 +968,19 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_ATTACHED_EFFECT_ON => {
-                unit_effect(a, class_links(class)?.mAttachedEffect as u64, 0, b != 0);
+                unit_effect(a, class_links(class)?.mAttachedEffect.raw() as u64, 0, b != 0);
                 0
             }
             EE_UNITS_UC_CREATION_EFFECT_ON | EE_UNITS_UC_WORLD_CREATION_EFFECT_ON => {
-                unit_effect(a, class_links(class)?.mCreationEffect as u64, 0, false);
+                unit_effect(a, class_links(class)?.mCreationEffect.raw() as u64, 0, false);
                 0
             }
             EE_UNITS_UC_DEATH_EFFECT_ON => {
-                unit_effect(unit, class_links(class)?.mDeathEffect as u64, 0, false);
+                unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, 0, false);
                 0
             }
             EE_UNITS_UC_TRAIL_EFFECT_ON => {
-                unit_effect(unit, class_links(class)?.mTrailEffect as u64, 0, false);
+                unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, 0, false);
                 0
             }
             EE_UNITS_UC_HORSE_BREATH => {
@@ -1165,9 +1170,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UCB_QUEUE_SHIFT_MODE => {
                 let owner = (*queue(unit, b as usize as i64)).unit;
-                i64::from(
-                    (*crate::world::player_fields::fields_of(crate::units::rec::unit_player_handle(owner))).mShiftMode,
-                )
+                let player = crate::units::rec::unit_player_handle(owner);
+                i64::from(crate::units::host_fwd::with_player(player, |pl| pl.fields.mShiftMode).unwrap_or(false))
             }
             EE_UNITS_UCB_REMOVE_KILLED => {
                 (crate::host::game().ee_rts_player_remove_killed_units)(p(a));
@@ -1354,12 +1358,16 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_SET_BUTTON => {
                 let rec = &*ptr_ref::<ee_data::tables::DbUnitClass>(unit);
-                (*class_links_mut(class)).mButton = (crate::host::game().ee_units_btn_get)(rec.mButton as i32).cast();
+                (*class_links_mut(class)).mButton = crate::world::unit_class_fields::ButtonHandle::from_ptr(
+                    (crate::host::game().ee_units_btn_get)(rec.mButton).cast(),
+                );
                 0
             }
             EE_UNITS_UC_SET_MODEL => {
                 let rec = &*ptr_ref::<ee_data::tables::DbUnitClass>(unit);
-                (*class_links_mut(class)).mModel = (crate::host::game().ee_units_media_get)(rec.mGraphic as u32).cast();
+                (*class_links_mut(class)).mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_ptr(
+                    (crate::host::game().ee_units_media_get)(rec.mGraphic as u32).cast(),
+                );
                 0
             }
             EE_UNITS_UC_ANIMAL_ID => (*ptr_ref::<ee_data::tables::EeDataAnimalFields>(a)).mAnimalID as i64,
@@ -1392,7 +1400,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL,
-                    (*class_links_mut(cls)).mModel as u64,
+                    (*class_links_mut(cls)).mModel.raw() as u64,
                 );
                 0
             }
@@ -1401,7 +1409,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_ACKNOWLEDGE + b as usize,
-                    (*class_links_mut(cls)).mAcknowledgeSounds[b as usize] as u64,
+                    (*class_links_mut(cls)).mAcknowledgeSounds[b as usize].raw() as u64,
                 );
                 0
             }
@@ -1410,7 +1418,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION,
-                    (*class_links_mut(cls)).mCreationSound as u64,
+                    (*class_links_mut(cls)).mCreationSound.raw() as u64,
                 );
                 0
             }
@@ -1419,7 +1427,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH,
-                    (*class_links_mut(cls)).mDeathSound as u64,
+                    (*class_links_mut(cls)).mDeathSound.raw() as u64,
                 );
                 0
             }
@@ -1428,7 +1436,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_SELECTION + b as usize,
-                    (*class_links_mut(cls)).mSelectionSounds[b as usize] as u64,
+                    (*class_links_mut(cls)).mSelectionSounds[b as usize].raw() as u64,
                 );
                 0
             }
@@ -1814,7 +1822,7 @@ pub(crate) fn cls(
                 if let Some(r) = crate::astar::world_view::cm() {
                     for id in crate::astar::cm_queries::adjacent_ids(r, b as u16, false) {
                         crate::units::cls_host::ee_units_cls_push(
-                            io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
+                            &mut *io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
                             i32::from(id),
                             0,
                         );
@@ -1834,13 +1842,8 @@ pub(crate) fn cls(
 /// As the host's: the live shot and class.
 extern "C" fn push_cls_tile(ctx: *mut c_void, x: i32, y: i32) {
     // SAFETY: valid EeUnitsClsListHandle from io.list
-    unsafe {
-        crate::units::cls_host::ee_units_cls_push(
-            ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
-            x as i32,
-            y as i32,
-        );
-    }
+    let list = unsafe { &mut *ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>() };
+    crate::units::cls_host::ee_units_cls_push(list, x, y);
 }
 
 pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
@@ -1879,7 +1882,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
                 0
             }
             EE_COMBAT_SHOT_DEATH_EFFECT => {
-                unit_effect(unit, class_links(class)?.mDeathEffect as u64, 0, false);
+                unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, 0, false);
                 0
             }
             EE_COMBAT_SHOT_UNLOAD_CARGO => {
@@ -1921,8 +1924,8 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
                 0
             }
             EE_COMBAT_SHOT_STEP_PHYSICS => {
-                let pm = class_links(class)?.mPhysicsModel.cast::<i32>();
-                crate::units::pm::ee_units_pm_step(*pm as i32, p(unit));
+                let pm = class_links(class)?.mPhysicsModel.as_ptr().cast::<i32>();
+                crate::units::pm::ee_units_pm_step(*pm, p(unit));
                 0
             }
             _ => return None,
@@ -1998,7 +2001,8 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 use crate::world::effects::{effects, EffectPlace, EffectRequest};
                 let place =
                     EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x: at[0], y: at[1], z: at[2] } };
-                effects().create(&EffectRequest { graphic_effect: class_links(class)?.mSplashEffect as u64, place });
+                effects()
+                    .create(&EffectRequest { graphic_effect: class_links(class)?.mSplashEffect.raw() as u64, place });
                 0
             }
             EE_COMBAT_SHOT_X_SET_LOCATION_XYZ => {

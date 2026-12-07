@@ -1029,8 +1029,7 @@ impl PruneHost for Prune<'_> {
             Some(k) => self.rec().tables().area(self.serial(choke, k)),
         };
         let c = self.cm.at(EeAStarCmTable::Continents, edge);
-        // SAFETY: live areas
-        let (a, b) = unsafe { crate::astar::area_continent::closest_points_of(c, target) }.1;
+        let (a, b) = crate::astar::area_continent::closest_points_of(c, target).1;
         let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 1
     }

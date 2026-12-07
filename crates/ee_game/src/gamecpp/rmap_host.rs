@@ -5,17 +5,13 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::fs::cppfile;
-use ee_base::fs::spec::{self, EeFsString, TempSpec};
-use ee_base::ustring::{
-    ee_ustring_assign, ee_ustring_assign_text, ee_ustring_length, ee_ustring_startup_path, ee_ustring_text,
-    EeUStringObj,
-};
+use ee_base::fs::spec::{EeFsString, TempSpec};
+use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
 use ee_render::ge::tmobj::{
     ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_point_edit, ee_ge_tm_tile_edit, EeGeTerrainMesh,
 };
 use ee_sim::rmap::object::EeRmapCpp as O;
-use ee_sim::rmap::rmv::{ee_rmap_script_bytes_push, EeRmapScriptBytes};
+use ee_sim::rmap::rmv::EeRmapScriptBytes;
 use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_BUILT;
 
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
@@ -70,16 +66,13 @@ fn startup(directory: bool) -> *const EeFsString {
 
 fn push_bytes(sink: i64, bytes: &[u8]) {
     // SAFETY: `sink` is the live `EeRmapScriptBytes` of `object.rs::text`
-    unsafe { ee_rmap_script_bytes_push(sink as *mut EeRmapScriptBytes, bytes.as_ptr(), bytes.len()) };
+    unsafe { (*(sink as *mut EeRmapScriptBytes)).push(bytes) };
 }
 
 fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
-    // SAFETY: a live `UString` handle
-    unsafe {
-        let ptr = ee_ustring_text(s.rec);
-        let len = ee_ustring_length(s.rec) as usize;
-        if !ptr.is_null() {
-            ee_rmap_script_bytes_push(sink as *mut EeRmapScriptBytes, ptr.cast(), len);
+    if let Some(r) = s.as_record() {
+        if !r.string.is_null() {
+            push_bytes(sink, r.text_bytes());
         }
     }
 }
@@ -104,18 +97,10 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
-    // SAFETY: live options, map, generator C string, and 3-float out_location
-    unsafe {
-        ee_sim::rmap::object::ee_rmap_create_random_map(
-            core::ptr::from_mut(&mut world).cast(),
-            map as *mut c_void,
-            options as *mut c_void,
-            local_index,
-            generator,
-            seed,
-            out_location.as_mut_ptr(),
-        )
-    }
+    // SAFETY: live generator C string
+    let generator_bytes = unsafe { std::ffi::CStr::from_ptr(generator) }.to_bytes();
+    let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, options };
+    ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator_bytes, seed, out_location)
 }
 
 /// The answer to the random map's operation `op` (`p` the world it makes the map in, an `RmapWorld*`, or the object
@@ -260,18 +245,13 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::FindNew => {
-            let mut directory = TempSpec::new();
-            let mut file = TempSpec::new();
-            unsafe {
-                spec::ee_fs_basic_init(&mut directory.0);
-                spec::ee_fs_spec_init(&mut directory.0, startup(false), startup(true));
-                spec::ee_fs_basic_init(&mut file.0);
-                spec::ee_fs_spec_init(&mut file.0, startup(false), startup(true));
-                ee_ustring_assign(directory.0.volume.us(), (*startup(false)).usc());
-                let mut d = (*startup(true)).bytes().to_vec();
-                d.extend_from_slice(b"Data\\Random Map Scripts\\\0");
-                ee_ustring_assign_text(directory.0.directory.us(), d.as_ptr().cast());
-            }
+            let mut directory = TempSpec::startup();
+            let file = TempSpec::startup();
+            let (vol, dir) = unsafe { (&*startup(false), &*startup(true)) };
+            directory.0.volume.assign(vol);
+            let mut d = dir.bytes().to_vec();
+            d.extend_from_slice(b"Data\\Random Map Scripts\\");
+            directory.0.directory.assign_bytes(&d);
             Box::into_raw(Box::new(RmapFind { directory, file })) as i64
         }
         O::FindDelete => {
@@ -279,20 +259,12 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::FindFirst => {
-            let find = unsafe { &mut *(p as *mut RmapFind) };
-            unsafe {
-                cppfile::ee_fs_file_first_file(
-                    &mut find.directory.0,
-                    c"*.rmv".as_ptr(),
-                    &mut find.file.0,
-                    startup(false),
-                    startup(true),
-                ) as i64
-            }
+            let (find, vol, dir) = unsafe { (&mut *(p as *mut RmapFind), &*startup(false), &*startup(true)) };
+            find.directory.0.first_file(c"*.rmv", &mut find.file.0, vol, dir) as i64
         }
         O::FindNext => {
             let find = unsafe { &mut *(p as *mut RmapFind) };
-            unsafe { cppfile::ee_fs_file_next_file(&mut find.directory.0, &mut find.file.0) as i64 }
+            find.directory.0.next_file(&mut find.file.0) as i64
         }
         O::FindName => {
             let find = unsafe { &*(p as *const RmapFind) };

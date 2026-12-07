@@ -152,7 +152,7 @@ pub fn needs_sort_of(g: u64) -> bool {
 }
 
 /// Returns a copy of an active group's plain fields (`EeUnitsActiveGroupFields`).
-pub fn fields_of(g: u64) -> EeUnitsActiveGroupFields {
+pub fn active_group_fields(g: u64) -> EeUnitsActiveGroupFields {
     try_group(g, |gr| gr.fields).unwrap_or_default()
 }
 

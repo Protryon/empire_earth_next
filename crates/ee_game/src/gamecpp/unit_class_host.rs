@@ -7,8 +7,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
-use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
@@ -69,7 +68,7 @@ unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
         let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
         sys::ee_units_improve_change_level_records(
             cls_fields,
-            cls_links.mImprovements.cast(),
+            cls_links.mImprovements.as_ptr().cast(),
             core::ptr::addr_of_mut!((*upg).fields).cast(),
             cls_fields,
             proj_fields,
@@ -102,7 +101,7 @@ unsafe fn improvement_host(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_load_file((*c.upgrade).name.rec.cast(), c.file) as i32
+                sys::ee_uwstring_load_file((*c.upgrade).name_rec().cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -111,7 +110,7 @@ unsafe fn improvement_host(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                sys::ee_uwstring_save_file((*c.upgrade).name.rec.cast(), c.file) as i32
+                sys::ee_uwstring_save_file((*c.upgrade).name_rec().cast(), c.file) as i32
             }
             #[cfg(test)]
             0
@@ -228,7 +227,7 @@ pub unsafe fn uc_host(
                 let c = uc_mut(cls);
                 let text = c.ai_script_name_str();
                 let script = sys::ee_units_script_get(text.as_ptr().cast(), text.len());
-                c.links.mAIScript = core::ptr::with_exposed_provenance_mut::<c_void>(script as usize);
+                c.links.mAIScript = ee_sim::world::unit_class_fields::AiScriptHandle::from_raw(script as usize);
             }
             0
         }
@@ -250,24 +249,24 @@ pub unsafe fn uc_host(
         }
         EE_UNITS_UC_DB_LOAD => {
             ee_data::tables::ee_data_objects_clear();
-            let file = core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize);
+            let mut file = CppFile(core::ptr::with_exposed_provenance_mut(a as usize));
             let rec_size = ee_data::tables::ee_data_object_record_size();
             let mut buf = vec![0u8; rec_size];
-            let mut count: u32 = 0;
-            let mut read: u32 = 0;
-            ee_fs_file_open(file, FILE_ACCESS_READ);
-            let mut res = ee_fs_file_read(file, core::ptr::from_mut(&mut count).cast(), 4, &mut read);
+            let mut count_bytes = [0u8; 4];
+            file.open(FILE_ACCESS_READ);
+            let mut res = file.as_file_mut().read_bytes(&mut count_bytes).0;
+            let count = u32::from_le_bytes(count_bytes);
             if res == 0 {
                 ee_data::tables::ee_data_objects_begin(count as usize);
                 for i in 0..count as usize {
-                    res = ee_fs_file_read(file, buf.as_mut_ptr().cast(), rec_size as u32, &mut read);
+                    res = file.as_file_mut().read_bytes(&mut buf).0;
                     ee_data::tables::ee_data_objects_load(i, &buf);
                     if res != 0 {
                         break;
                     }
                 }
             }
-            ee_fs_file_close(file);
+            file.close();
             res as i64
         }
         EE_UNITS_UC_DB_DELETE => {
@@ -434,15 +433,15 @@ pub unsafe fn uc_host(
         EE_UNITS_UC_CHAIN_CAPTURE => {
             UC_CHAIN.with(|ch| {
                 let chain = ch.borrow();
-                ee_sim::combat::captured::ee_combat_chain_capture(
-                    a as u32,
+                let inp = core::slice::from_raw_parts(
                     core::ptr::with_exposed_provenance::<u8>(b as usize),
                     core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchIn>(),
-                    chain.as_ptr(),
-                    chain.len(),
+                );
+                let out = core::slice::from_raw_parts(
                     core::ptr::with_exposed_provenance::<u8>(c as usize),
                     core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchOut>(),
                 );
+                ee_sim::combat::captured::chain_capture(a as u32, inp, &chain, out);
             });
             0
         }
@@ -483,7 +482,7 @@ pub unsafe fn uc_host(
             {
                 let pl = rec::unit_player(unit_p);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let epoch = crate::tech_tree::objects::current_epoch(tech as P) as i32;
+                let epoch = crate::tech_tree::objects::current_epoch(tech.raw()) as i32;
                 let rules = ee_data::ffi::game_rules();
                 let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
                 let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
@@ -547,7 +546,7 @@ pub unsafe fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut 
             0
         }
         2 => {
-            ee_uwstring_assign((*upg).name.rec, wstr::state(value as P));
+            ee_uwstring_assign((*upg).name_rec(), wstr::state(value as P));
             0
         }
         3 => {

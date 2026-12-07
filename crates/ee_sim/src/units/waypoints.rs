@@ -437,7 +437,7 @@ mod game {
             drop_path_safe(unit);
             let mut target = next;
             // SAFETY: a live unit, three floats
-            unsafe { crate::units::landing::ee_units_find_landing_point(unit, &mut target) };
+            crate::units::landing::ee_units_find_landing_point(unit, &mut target);
             add_safe(unit, target, false);
         }
     }

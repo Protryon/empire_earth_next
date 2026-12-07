@@ -39,7 +39,7 @@ pub struct NodeView<'t> {
 impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
-        let tree = self.player().objects.mTechnologies as usize;
+        let tree = self.player().objects.mTechnologies.raw();
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.

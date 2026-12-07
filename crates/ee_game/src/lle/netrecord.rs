@@ -100,7 +100,7 @@ const _: () = assert!(
 
 /// The bare record (`NEMessage(type)`: one reference, no slots; no block yet, two empty strings, no inputs).
 fn alloc(message_type: u8) -> usize {
-    let s = || ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+    let s = ee_base::ustring::EeUWideStringObj::new;
     Box::into_raw(Box::new(EeNeRecordObj {
         reference_count: 1,
         message_type,
@@ -215,11 +215,16 @@ impl RecordCpp for Native {
     }
     fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
         // SAFETY: a live string, a C text
-        unsafe { ee_base::ustring::ee_uwstring_assign_text(string_of(record, ordinal), text) }
+        unsafe {
+            if let Some(r) = string_of(record, ordinal).as_mut() {
+                let bytes = if text.is_null() { &[][..] } else { core::ffi::CStr::from_ptr(text).to_bytes() };
+                r.assign_bytes(bytes);
+            }
+        }
     }
     fn string_chars(&mut self, record: usize, ordinal: u32) -> *const c_char {
         // SAFETY: a live string
-        unsafe { ee_base::ustring::ee_uwstring_text(string_of(record, ordinal)) }
+        unsafe { string_of(record, ordinal).as_ref().map_or(core::ptr::null(), |r| r.string) }
     }
     fn string_at(&mut self, record: usize, ordinal: u32) -> usize {
         // SAFETY: the member's address (a `UWideString` is its handle)
@@ -582,16 +587,8 @@ pub unsafe fn import<C: RecordCpp>(c: &mut C, record: usize, data: *mut u8) {
 
 /// The codec's inputs walk with a Rust closure.
 unsafe fn walk_inputs(data: *const u8, each: &mut dyn FnMut(*const u8) -> u32) {
-    unsafe extern "C" fn trampoline(context: *mut c_void, data: *const u8) -> u32 {
-        // SAFETY: the closure handed below
-        let f = unsafe { &mut *(context as *mut &mut dyn FnMut(*const u8) -> u32) };
-        f(data)
-    }
-    let mut each = each;
-    // SAFETY: the received list; the trampoline takes the closure
-    unsafe {
-        ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, trampoline, core::ptr::from_mut(&mut each).cast::<c_void>())
-    };
+    // SAFETY: the received list; the closure handles each input pointer
+    unsafe { ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, each) };
 }
 
 /// `BuildNEMessage`: a record for an engine type, else the verify (NULL).

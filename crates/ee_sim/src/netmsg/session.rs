@@ -18,8 +18,8 @@ pub struct EeNetSessCall {
     pub v: [i64; 8],
 }
 
-/// The C++ host (EEServer.cpp's `EESessionHost`).
-pub type EeNetSessHostFn = unsafe extern "C" fn(op: u32, call: *mut EeNetSessCall) -> i64;
+/// The host callback (was EEServer.cpp's `EESessionHost`).
+pub type EeNetSessHostFn = fn(op: u32, call: &mut EeNetSessCall) -> i64;
 
 // ---- the host's operations (v0: the kind, then the values) ----
 /// a lock entered (v1 1) or left (v1 0): `EE_NETMSG_SESS_LOCK_*`
@@ -443,8 +443,7 @@ struct GameHost {
 impl SessHost for GameHost {
     fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
         let mut call = EeNetSessCall { frame: self.frame, v };
-        // SAFETY: the host is the C++ one the forwarder passed, the frame its own
-        unsafe { (self.host)(op, &mut call) }
+        (self.host)(op, &mut call)
     }
 }
 

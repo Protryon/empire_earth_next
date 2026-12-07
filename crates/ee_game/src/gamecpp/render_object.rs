@@ -71,7 +71,7 @@ fn scaffolding_model(class: P, player: usize) -> P {
         return 0;
     };
     let upgrade = super::records::player_upgrade(super::records::g_player(player), u32::from(scaffolding.raw()));
-    super::records::stats_links(upgrade).mModel as P
+    super::records::stats_links(upgrade).mModel.raw()
 }
 
 /// A render unit of the pool by its head (the fill's `out`).
@@ -1253,7 +1253,7 @@ fn fill_ghost_records() {
                 g.mPlayer as P,
                 crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType,
             );
-            let source = super::records::stats_links(upgrade).mModel as P;
+            let source = super::records::stats_links(upgrade).mModel.raw();
             // SAFETY: the record's unit head
             unsafe { (*head).source = source as u64 };
             h(O::GobjLoadMedia, source, &[]);

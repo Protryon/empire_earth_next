@@ -38,12 +38,6 @@ pub struct EeUnitStatsRecord {
     pub can_fire_over_walls: u8,
 }
 
-/// The record of a stats object (a `UnitClassUpgrade` address).
-pub fn fields_of(object: u64) -> *const EeUnitsUnitClassUpgradeFields {
-    (object as usize + std::mem::offset_of!(crate::world::UnitClassUpgrade, fields))
-        as *const EeUnitsUnitClassUpgradeFields
-}
-
 /// Reads the compact [`EeUnitStatsRecord`] from a live stats record.
 pub fn stats_from_fields(f: &EeUnitsUnitClassUpgradeFields) -> EeUnitStatsRecord {
     EeUnitStatsRecord {
@@ -67,12 +61,7 @@ pub fn stats_from_fields(f: &EeUnitsUnitClassUpgradeFields) -> EeUnitStatsRecord
 ///
 /// The object is live while a live unit points to it (its player's upgrades outlive the player's units).
 pub fn stats_of(object: u64) -> Option<EeUnitStatsRecord> {
-    if object == 0 {
-        return None;
-    }
-    let p = fields_of(object);
-    // SAFETY: `object` is a live `UnitClassUpgrade` (or test stats record) while the unit holds it.
-    Some(stats_from_fields(unsafe { &*p }))
+    crate::units::rec::with_stats(object, |s| stats_from_fields(&s.upgrade().fields))
 }
 
 /// `EEUnitClassUpgrade::Init`'s copies from the class before `Reapply` (the original's statements in order; the

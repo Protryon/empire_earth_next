@@ -415,7 +415,7 @@ pub(crate) mod calls {
                     crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
                 }
                 EE_UNITS_UB_APPROACH_ATTACH_POINT => {
-                    i64::from(ee_units_lf_attach_point(a, ptr_mut::<[f32; 3]>(b)) != 0)
+                    i64::from(ee_units_lf_attach_point(a, &mut *ptr_mut::<[f32; 3]>(b)) != 0)
                 }
                 EE_UNITS_UB_BALLISTIC_PITCH => {
                     let st = with_unit(a, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
@@ -423,9 +423,9 @@ pub(crate) mod calls {
                         ee_units_lf_ballistic_pitch(
                             a,
                             st,
-                            ptr_ref::<[f32; 3]>(b),
-                            ptr_ref::<[f32; 3]>(c as u64),
-                            ptr_mut::<f32>(d as u64),
+                            *ptr_ref::<[f32; 3]>(b),
+                            *ptr_ref::<[f32; 3]>(c as u64),
+                            &mut *ptr_mut::<f32>(d as u64),
                         ) != 0,
                     )
                 }
@@ -532,7 +532,7 @@ pub(crate) mod views {
                 EE_UNITS_UB_NUM_PLAYERS => WorldView::global(t)?.num_players() as i64,
                 EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(t)?.loading_saved_game()),
                 EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
-                EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit as i64))?,
+                EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit.raw() as i64))?,
                 EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_units(|units| {
                     units.get_by_handle(a as u64).map(|u| units.handle_of_opt(u.rts.mNext) as i64)
                 })?,

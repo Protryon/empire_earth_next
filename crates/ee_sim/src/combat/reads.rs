@@ -8,11 +8,13 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
-use std::ffi::c_void;
+use std::cell::RefCell;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arccos;
+
+use crate::combat::cg_query::QueryContext;
 
 use crate::combat::geometry::matrix;
 use crate::combat::store::{
@@ -782,23 +784,25 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
 
 // ---- the C ABI
 
+/// Callback type for [`EeCombatQueryHost::intersects`].
+pub type CombatIntersectsFn =
+    fn(ctx: Option<&RefCell<QueryContext>>, candidate: u64, line: Option<&[f32; 6]>, lod: u32, scale: f32) -> i32;
+
 /// The internal host of the reads (see [`QueryHost`]; `ctx` is the call's query context).
 #[derive(Clone, Copy)]
-pub struct EeCombatQueryHost {
-    pub ctx: *mut c_void,
-    pub read: unsafe fn(ctx: *mut c_void, code: i32, object: u64, arg: i32) -> u32,
-    pub handle: fn(ctx: *mut c_void, code: i32, object: u64, arg: i32) -> u64,
-    pub act: fn(ctx: *mut c_void, code: i32, object: u64, arg: i32),
+pub struct EeCombatQueryHost<'a> {
+    pub ctx: Option<&'a RefCell<QueryContext>>,
+    pub read: fn(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32) -> u32,
+    pub handle: fn(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32) -> u64,
+    pub act: fn(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32),
     /// the location's `mMatrix` row by row
-    pub location: fn(ctx: *mut c_void, object: u64) -> [f32; 16],
+    pub location: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16],
     /// `line`: start x, y, z, direction x, y, z (None: whole model, not a segment)
-    pub intersects: unsafe fn(ctx: *mut c_void, candidate: u64, line: Option<&[f32; 6]>, lod: u32, scale: f32) -> i32,
-    pub footprint_tile: unsafe fn(ctx: *mut c_void, object: u64) -> [i32; 2],
+    pub intersects: CombatIntersectsFn,
+    pub footprint_tile: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [i32; 2],
 }
 
-// SAFETY (every call below): the table's contract: `ctx` is live for the call that handed it over, and the callbacks
-// are callable with it.
-impl QueryHost for EeCombatQueryHost {
+impl QueryHost for EeCombatQueryHost<'_> {
     fn read(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> u32 {
         // the plain member reads over the world views (query_views.rs), else the host's
         if let Some(v) = crate::combat::world_views::with_read(|t| {
@@ -813,24 +817,24 @@ impl QueryHost for EeCombatQueryHost {
         }) {
             return v;
         }
-        // SAFETY: the table's contract (`ctx` the query context)
-        unsafe {
-            #[cfg(not(test))]
-            if let Some(v) = crate::combat::cg_view::query_context_read(self.ctx, code, object, arg) {
+        #[cfg(not(test))]
+        if let Some(ctx) = self.ctx {
+            if let Some(v) = crate::combat::cg_view::query_context_read(ctx, code, object, arg) {
                 return v;
             }
-            (self.read)(self.ctx, code, object, arg)
         }
+        (self.read)(self.ctx, code, object, arg)
     }
     fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
         #[cfg(not(test))]
         if let Some(v) = crate::combat::cg_view::query_plain_handle(code, object) {
             return v;
         }
-        // SAFETY: the table's contract (`ctx` the query context)
         #[cfg(not(test))]
-        if let Some(v) = unsafe { crate::combat::cg_view::query_context_handle(self.ctx, code) } {
-            return v;
+        if let Some(ctx) = self.ctx {
+            if let Some(v) = crate::combat::cg_view::query_context_handle(ctx, code) {
+                return v;
+            }
         }
         (self.handle)(self.ctx, code, object, arg)
     }
@@ -839,10 +843,11 @@ impl QueryHost for EeCombatQueryHost {
         if crate::combat::cg_view::query_plain_act(code, object, arg).is_some() {
             return;
         }
-        // SAFETY: the table's contract (`ctx` the query context)
         #[cfg(not(test))]
-        if unsafe { crate::combat::cg_view::query_context_act(self.ctx, code, object) }.is_some() {
-            return;
+        if let Some(ctx) = self.ctx {
+            if crate::combat::cg_view::query_context_act(ctx, code, object).is_some() {
+                return;
+            }
         }
         (self.act)(self.ctx, code, object, arg);
     }
@@ -851,10 +856,10 @@ impl QueryHost for EeCombatQueryHost {
     }
     fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
         let rows = [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z];
-        unsafe { (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0 }
+        (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0
     }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
-        let out = unsafe { (self.footprint_tile)(self.ctx, object) };
+        let out = (self.footprint_tile)(self.ctx, object);
         (out[0], out[1])
     }
     /// the world's table (Rust's, regions.rs) and the unit's tile (its view)

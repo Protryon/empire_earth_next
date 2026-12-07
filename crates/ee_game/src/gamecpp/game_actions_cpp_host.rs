@@ -12,10 +12,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
 use ee_base::time::{
     ee_time_get, ee_time_poll_is_running, ee_time_poll_poll, ee_time_poll_start, ee_time_poll_stop, EeTimePoll,
 };
-use ee_base::ustring::{
-    ee_ustring_assign, ee_ustring_assign_text, ee_ustring_text, ee_uwstring_assign, ee_uwstring_assign_text,
-    ee_uwstring_length, ee_uwstring_text, EeUStringObj, EeUWideStringObj,
-};
+use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -81,13 +78,13 @@ pub(crate) fn ga_new(kind: u32) -> *mut c_void {
             point: core::mem::zeroed(),
             edges: core::mem::zeroed(),
             poll,
-            text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-            player_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-            game_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-            file_name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-            description: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-            name: EeUStringObj { rec: ee_base::ustring::ee_ustring_new() },
-            detected_name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+            text: EeUWideStringObj::new(),
+            player_name: EeUWideStringObj::new(),
+            game_name: EeUWideStringObj::new(),
+            file_name: EeUStringObj::new(),
+            description: EeUStringObj::new(),
+            name: EeUStringObj::new(),
+            detected_name: EeUWideStringObj::new(),
             players: Vec::new(),
         });
         let p = Box::into_raw(obj);
@@ -128,10 +125,7 @@ unsafe fn cstr_bytes(p: *const c_char) -> &'static [u8] {
 }
 
 unsafe fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
-    let mut z = Vec::with_capacity(bytes.len() + 1);
-    z.extend_from_slice(bytes);
-    z.push(0);
-    ee_ustring_assign_text((*spec).file.us(), z.as_ptr().cast());
+    (*spec).file.assign_bytes(bytes);
 }
 
 /// cbindgen:ignore
@@ -141,7 +135,6 @@ mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::ee_screens_civ_apply_file;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
-    pub(crate) use ee_base::fs::ffi::ee_fs_mem_save_prefixed;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_find;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
@@ -175,7 +168,7 @@ unsafe fn ga_comms() -> *const NeCommsObj {
     crate::gamecpp::globals::get!(gCommunications) as *const NeCommsObj
 }
 
-unsafe fn ga_format_s(fmt: &[u8], arg: &[u8]) -> Vec<u8> {
+fn ga_format_s(fmt: &[u8], arg: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(fmt.len() + arg.len() + 1);
     let mut replaced = false;
     let mut idx = 0;
@@ -194,23 +187,13 @@ unsafe fn ga_format_s(fmt: &[u8], arg: &[u8]) -> Vec<u8> {
 }
 
 unsafe fn ga_sink_ustring(ctx: *mut c_void, data: *const u8, len: usize) {
-    let dst = (*(ctx as *mut EeUStringObj)).rec;
-    let mut buf = Vec::with_capacity(len + 1);
-    if !data.is_null() && len > 0 {
-        buf.extend_from_slice(core::slice::from_raw_parts(data, len));
-    }
-    buf.push(0);
-    ee_ustring_assign_text(dst, buf.as_ptr().cast());
+    let bytes = if !data.is_null() && len > 0 { core::slice::from_raw_parts(data, len) } else { &[] };
+    (*(ctx as *mut EeUStringObj)).assign_bytes(bytes);
 }
 
 unsafe fn ga_sink_uwstring(ctx: *mut c_void, data: *const u8, len: usize) {
-    let dst = (*(ctx as *mut EeUWideStringObj)).rec;
-    let mut buf = Vec::with_capacity(len + 1);
-    if !data.is_null() && len > 0 {
-        buf.extend_from_slice(core::slice::from_raw_parts(data, len));
-    }
-    buf.push(0);
-    ee_uwstring_assign_text(dst, buf.as_ptr().cast());
+    let bytes = if !data.is_null() && len > 0 { core::slice::from_raw_parts(data, len) } else { &[] };
+    (*(ctx as *mut EeUWideStringObj)).assign_bytes(bytes);
 }
 
 const fn ga_k(op: u32, field: i64) -> u32 {
@@ -446,20 +429,20 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let a = ga_obj(r);
-                let ws = if iv(1) != 0 { (*a).game_name.rec } else { (*a).player_name.rec };
-                i64::from(sys::ee_screens_valid_name(ee_uwstring_text(ws), ee_uwstring_length(ws)))
+                let ws = if iv(1) != 0 { &(*a).game_name } else { &(*a).player_name };
+                i64::from(sys::ee_screens_valid_name(ws.string(), ws.length()))
             }
             #[cfg(test)]
             0
         }
         EE_SCREENS_GAH_N_PLAYER_NAME => {
-            let dst = gobj::gPlayerName.0 as *const EeUWideStringObj;
-            ee_uwstring_assign((*dst).rec, (*ga_obj(r)).player_name.rec);
+            let dst = gobj::gPlayerName.0 as *mut EeUWideStringObj;
+            (*dst).assign(&(*ga_obj(r)).player_name);
             0
         }
         EE_SCREENS_GAH_N_HOST_NAME => {
-            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as *const EeUWideStringObj;
-            ee_uwstring_assign((*dst).rec, (*ga_obj(r)).game_name.rec);
+            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as *mut EeUWideStringObj;
+            (*dst).assign(&(*ga_obj(r)).game_name);
             0
         }
         EE_SCREENS_GAH_N_OPT_COPY => {
@@ -469,48 +452,45 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_SIERRA_ID => {
-            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_SIERRA_USER_ID) as *const EeUWideStringObj;
-            ee_uwstring_assign((*dst).rec, (*ga_obj(r)).player_name.rec);
+            let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_SIERRA_USER_ID) as *mut EeUWideStringObj;
+            (*dst).assign(&(*ga_obj(r)).player_name);
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED_MATCH) => {
             let a = ga_obj(r);
-            let desc = cstr_bytes(ee_ustring_text((*a).description.rec));
-            let det = cstr_bytes(ee_uwstring_text((*a).detected_name.rec));
-            let gname = cstr_bytes(ee_uwstring_text((*a).game_name.rec));
-            i64::from(desc == b"EEService" && det == gname)
+            i64::from((*a).description.bytes() == b"EEService" && (*a).detected_name.bytes() == (*a).game_name.bytes())
         }
         EE_SCREENS_GAH_N_CLEAR_TEXT => {
-            ee_uwstring_assign_text((*ga_obj(r)).text.rec, c"".as_ptr());
+            (*ga_obj(r)).text.assign_str("");
             0
         }
         EE_SCREENS_GAH_N_CLEAR_GAME_NAME => {
-            ee_uwstring_assign_text((*ga_obj(r)).game_name.rec, c"".as_ptr());
+            (*ga_obj(r)).game_name.assign_str("");
             0
         }
         EE_SCREENS_GAH_N_CLEAR_NAME => {
-            ee_ustring_assign_text((*ga_obj(r)).name.rec, c"".as_ptr());
+            (*ga_obj(r)).name.assign_str("");
             0
         }
         EE_SCREENS_GAH_N_KEEP_TEXT => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            ee_uwstring_assign((*ga_obj(r)).text.rec, (*names).mName.rec);
+            (*ga_obj(r)).text.assign(&(*names).mName.as_obj());
             0
         }
         EE_SCREENS_GAH_N_KEEP_HUMAN => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            ee_ustring_assign_text((*ga_obj(r)).name.rec, ee_uwstring_text((*names).mHumanName.rec));
+            (*ga_obj(r)).name.assign_bytes((*names).mHumanName.as_obj().bytes());
             0
         }
         EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
             let pl = rec::g_player(iv(1) as usize);
             let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                 as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-            ee_uwstring_assign((*ga_obj(r)).game_name.rec, (*names).mName.rec);
+            (*ga_obj(r)).game_name.assign(&(*names).mName.as_obj());
             0
         }
         EE_SCREENS_GAH_E_APPLY_IMPROVEMENT => {
@@ -549,7 +529,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl = rec::g_player(pl_idx);
                 let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
                     as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-                sys::ee_screens_civ_apply_file(ee_ustring_text((*names).mCivilizationFile.rec), pl as *mut c_void);
+                sys::ee_screens_civ_apply_file((*names).mCivilizationFile.as_obj().string(), pl as *mut c_void);
             }
             0
         }
@@ -565,26 +545,26 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
         EE_SCREENS_GAH_E_SPEC_QUICK => {
             let a = ga_obj(r);
             let mut buf = b"EEQuickSave".to_vec();
-            buf.extend_from_slice(cstr_bytes(ee_ustring_text((*a).name.rec)));
+            buf.extend_from_slice((*a).name.bytes());
             set_spec_file_bytes(p as *mut EeFsSpec, &buf);
             0
         }
         EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
             let a = ga_obj(r);
-            ee_ustring_assign((*(p as *mut EeFsSpec)).file.us(), (*a).file_name.rec);
+            (*(p as *mut EeFsSpec)).file.assign(&(*a).file_name);
             0
         }
         EE_SCREENS_GAH_E_TEXT_NAME => {
             let a = ga_obj(r);
             let mut buf = b"EEQuickSave".to_vec();
-            buf.extend_from_slice(cstr_bytes(ee_ustring_text((*a).name.rec)));
+            buf.extend_from_slice((*a).name.bytes());
             buf.push(0);
             let out = crate::gamecpp::persist_text::ee_gamecpp_save_text_name(
                 buf.as_ptr().cast(),
                 (buf.len() - 1) as u32,
                 true,
             );
-            ee_ustring_assign_text((*a).file_name.rec, out);
+            (*a).file_name.assign_bytes(cstr_bytes(out));
             0
         }
         EE_SCREENS_GAH_E_WRITE => {
@@ -601,7 +581,8 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let mf = p as *const FsMemoryFileObj;
-                sys::ee_fs_mem_save_prefixed((*mf).state.cast(), iv(1) as usize as *mut c_void);
+                let st = &mut *((*mf).state as *mut ee_base::fs::EeFsMemFile);
+                st.save_prefixed(&mut ee_base::fs::CppFile(iv(1) as usize as *mut c_void));
             }
             0
         }
@@ -614,7 +595,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_CHAT_APPEND => {
-            let text = ee_uwstring_text((*ga_obj(r)).text.rec);
+            let text = (*ga_obj(r)).text.string();
             ee_ui::direct::label_call(p, ee_ui::labelobj::EeUiLabelCall::SetText, text as isize, 0);
             0
         }
@@ -739,7 +720,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_PRINT_TEXT => {
-            let arg = cstr_bytes(ee_uwstring_text((*ga_obj(r)).text.rec));
+            let arg = (*ga_obj(r)).text.bytes();
             GA_SCRATCH.with(|sc| {
                 let mut sc = sc.borrow_mut();
                 sc.msg = ga_format_s(&sc.fmt, arg);
@@ -747,7 +728,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_PRINT_GAME => {
-            let arg = cstr_bytes(ee_uwstring_text((*ga_obj(r)).game_name.rec));
+            let arg = (*ga_obj(r)).game_name.bytes();
             GA_SCRATCH.with(|sc| {
                 let mut sc = sc.borrow_mut();
                 sc.msg = ga_format_s(&sc.fmt, arg);
@@ -776,13 +757,13 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_ADDRESS_GAME => {
-            let mut s = cstr_bytes(ee_uwstring_text((*ga_obj(r)).game_name.rec)).to_vec();
+            let mut s = (*ga_obj(r)).game_name.bytes().to_vec();
             s.push(0);
             GA_SCRATCH.with(|sc| sc.borrow_mut().addr = s);
             0
         }
         EE_SCREENS_GAH_N_ADDRESS_NAME => {
-            let mut s = cstr_bytes(ee_ustring_text((*ga_obj(r)).name.rec)).to_vec();
+            let mut s = (*ga_obj(r)).name.bytes().to_vec();
             s.push(0);
             GA_SCRATCH.with(|sc| sc.borrow_mut().addr = s);
             0
@@ -816,12 +797,9 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             {
                 let a = ga_obj(r);
                 let vals = [i64::from(iv(1) != 0), crate::gamecpp::globals::get!(gBinaryChecksum) as i64];
-                let strs = [
-                    ee_uwstring_text(
-                        *addr_of!(crate::gamecpp::global_objects::gGameVersion)
-                            .cast::<*const ee_base::ustring::EeUWideString>(),
-                    ),
-                    ee_uwstring_text((*a).player_name.rec),
+                let strs: [*const c_char; 2] = [
+                    (*(addr_of!(crate::gamecpp::global_objects::gGameVersion) as *const EeUWideStringObj)).string(),
+                    (*a).player_name.string(),
                 ];
                 crate::lle::netrecord::new_filled(
                     ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
@@ -862,9 +840,9 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             let a = ga_obj(r);
             ee_net::net::ffi_client::ee_net_cl_connect_text(
                 (*c).client,
-                cstr_bytes(ee_ustring_text((*a).file_name.rec)),
-                cstr_bytes(ee_ustring_text((*a).description.rec)),
-                cstr_bytes(ee_uwstring_text((*a).detected_name.rec)),
+                (*a).file_name.bytes(),
+                (*a).description.bytes(),
+                (*a).detected_name.bytes(),
             ) as i64
         }
         EE_SCREENS_GAH_N_SEND_TO_SERVER => {
@@ -933,7 +911,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;
+                let start_epoch = (*tech.cast::<ee_sim::tech::nodes::EeTechTreeFields>()).mStartEpoch as usize;
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
@@ -970,7 +948,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
-                let start_epoch = (*(tech as *const ee_sim::tech::nodes::EeTechTreeFields)).mStartEpoch as usize;
+                let start_epoch = (*tech.cast::<ee_sim::tech::nodes::EeTechTreeFields>()).mStartEpoch as usize;
                 let se = crate::screens::editor_form_ffi::editor_rust();
                 let lt = crate::screens::editor_form_ffi::ee_screens_sefm_get(
                     se,
@@ -1026,7 +1004,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             {
                 let a = ga_obj(r);
                 let se = crate::screens::editor_form_ffi::editor_rust();
-                let has = i32::from(ee_uwstring_length((*a).text.rec) > 0);
+                let has = i32::from((*a).text.length() > 0);
                 crate::screens::editor_form_ffi::ee_screens_sefm_call(
                     se,
                     crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
@@ -1038,7 +1016,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             0
         }
         EE_SCREENS_GAH_N_NEW_SERVER => {
-            let name = ee_uwstring_text((*ga_obj(r)).game_name.rec);
+            let name = (*ga_obj(r)).game_name.string();
             let adapter = gobj::with_pref(|p| p.mNetworkAdapter as u32);
             crate::gamecpp::globals::set!(
                 gCommunications,

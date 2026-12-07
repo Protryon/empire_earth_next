@@ -18,11 +18,11 @@ use std::ptr::addr_of_mut;
 use ee_base::fs::CppFile;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
-use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
+use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
+use ee_sim::combat::regions::{regions_order, regions_restore, EeCombatUnitRegions};
 use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
@@ -397,19 +397,11 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
             cp_state_block(world, file as u64, what + load as u32, file_primitive)
         });
         if let Some(block) = loaded {
-            ee_sim::world::game_hooks::after_load(Box::new(move || {
-                let zones = crate::sim_world::with_world_mut(|w| match block {
-                    LoadedCpBlock::Timers => {
-                        w.cp_timers.apply_loaded_timers();
-                        None
-                    }
-                    LoadedCpBlock::Claims(zones) => {
-                        w.cp_timers.apply_loaded_claims();
-                        Some(zones)
-                    }
-                });
-                if let Some(zones) = zones {
-                    apply_loaded_zones(zones);
+            ee_sim::world::game_hooks::after_load_world(Box::new(move |w| match block {
+                LoadedCpBlock::Timers => w.cp_timers.apply_loaded_timers(),
+                LoadedCpBlock::Claims(zones) => {
+                    w.cp_timers.apply_loaded_claims();
+                    apply_loaded_zones(w, zones);
                 }
             }));
         }
@@ -632,13 +624,10 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
                 // SAFETY: the list holds `cap` ids
                 let ids: Vec<u32> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as u32).collect();
                 // SAFETY: the map's table (or null)
-                return unsafe { ee_combat_regions_restore(table, io.a as u32, ids.as_ptr(), ids.len()) } as i64;
+                return regions_restore(unsafe { table.as_mut() }, io.a as u32, &ids) as i64;
             }
             // SAFETY: as above
-            let n = unsafe { ee_combat_regions_order(table, std::ptr::null_mut(), 0) };
-            let mut order = vec![0u32; n];
-            // SAFETY: as above
-            unsafe { ee_combat_regions_order(table, order.as_mut_ptr(), order.len()) };
+            let order = regions_order(unsafe { table.as_ref() });
             for (k, &v) in order.iter().enumerate() {
                 fill(io, k, v as u64);
             }
@@ -672,11 +661,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let which = io.a as u32;
     let cx = io.b as P;
     if op == EE_UNITS_WORLD_STEP_LIST {
-        // SAFETY: the lists' copies out
-        let n = unsafe { ee_app_active_list(which, std::ptr::null_mut(), 0) };
-        let mut ids = vec![0u32; n];
-        // SAFETY: as above
-        unsafe { ee_app_active_list(which, ids.as_mut_ptr(), ids.len()) };
+        let ids = active_list(which);
         for (i, &id) in ids.iter().enumerate() {
             let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
             fill(io, i, unit as u64);
@@ -691,8 +676,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
                 crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P))
             })
             .collect();
-        // SAFETY: the ids' copy in
-        unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
+        active_set_list(which, &ids);
     } else if op == EE_UNITS_WORLD_STEP_DROP {
         crate::gamecpp::unit_dereference(cx);
         if which == 0 {
@@ -735,12 +719,12 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
             }
         });
         let ends = pobj(pl);
-        ends.mFirstUnit = if n == 0 { 0 } else { order[0] } as *mut _;
-        ends.mLastUnit = if n == 0 { 0 } else { order[n - 1] } as *mut _;
+        ends.mFirstUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] });
+        ends.mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] });
         return 0;
     }
     let mut n = 0;
-    let mut owned = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+    let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
@@ -772,7 +756,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
@@ -784,7 +768,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u);
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };

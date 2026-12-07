@@ -47,10 +47,7 @@ pub(super) fn new_picker_storage() -> P {
 mod imp {
     use std::ffi::c_void;
 
-    use ee_base::fs::cppfile::{
-        ee_fs_file_create, ee_fs_file_get_length, ee_fs_file_read, ee_fs_file_set_position, ee_fs_file_write,
-    };
-    use ee_base::fs::spec::EeFsSpec;
+    use ee_base::fs::CppFile;
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_base::ts::{
@@ -103,7 +100,7 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
-    use ee_sim::combat::captured::ee_combat_effect_weapon_point;
+    use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
         EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
     };
@@ -457,11 +454,11 @@ mod imp {
                 O::FxDynComplex => complex_cast(p) as i64,
                 // ---- the players and their groups
                 O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,
-                O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit as P),
-                O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit as P),
-                O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
+                O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit.raw()),
+                O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit.raw()),
+                O::GuSelectedGroup => pobj(p).mSelectedGroup.raw() as i64,
                 O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
-                O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
+                O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit.raw() as i64,
                 O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as u32 as i32) as i64,
                 O::GuMainUiState => rec::main_form().map_or(0, |m| m.mUIState as i64),
                 // ---- the graphic objects and effects (the registered object layout)
@@ -654,9 +651,10 @@ mod imp {
                     let tile = map::map_tile(map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64);
                     (map::tile_height(tile) < 0.0) as i64
                 }
-                O::FxMemoryData => {
-                    ee_base::fs::ffi::ee_fs_mem_data((*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state) as i64
-                }
+                O::FxMemoryData => (*(p as *const ee_base::fs::spec::EeFsMemFileObj))
+                    .state()
+                    .and_then(|s| s.data())
+                    .unwrap_or(std::ptr::null()) as i64,
                 // `gWorld.GetEffectManager()->CreatePlacedEffect(point, effect, NULL)` (the manager is its Rust object)
                 O::FxWorldPlacedEffect => {
                     let manager = rec::g_fields().mEffectManager as *const *mut c_void;
@@ -1116,30 +1114,24 @@ mod imp {
                     0
                 }
                 // ---- the files (FSFile's members: its record, ee_base fs cppfile.rs)
-                O::FileSpecCreate => ee_fs_file_create(p as *mut EeFsSpec) as i64,
+                O::FileSpecCreate => CppFile(p as *mut _).create() as i64,
                 O::FxMemoryLength => {
-                    ee_fs_file_get_length(
-                        p as *const EeFsSpec,
-                        core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize),
-                    );
+                    CppFile(p as *mut _).length(&mut *core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize));
                     0
                 }
                 O::FwMemoryRewind => {
-                    ee_fs_file_set_position(p as *mut EeFsSpec, 0, 0, false); // kFileOriginBegin
+                    CppFile(p as *mut _).set_position(0, 0, false); // kFileOriginBegin
                     0
                 }
-                O::FwReadU32 | O::FwReadI32 => ee_fs_file_read(
-                    p as *mut EeFsSpec,
-                    core::ptr::with_exposed_provenance_mut::<u8>(a[0] as usize),
-                    4,
-                    std::ptr::null_mut(),
-                ) as i64,
-                O::FwWriteU32 | O::FwWriteI32 => ee_fs_file_write(
-                    p as *mut EeFsSpec,
-                    core::ptr::with_exposed_provenance::<u8>(a[0] as usize),
-                    4,
-                    std::ptr::null_mut(),
-                ) as i64,
+                O::FwReadU32 | O::FwReadI32 => {
+                    let buf =
+                        std::slice::from_raw_parts_mut(core::ptr::with_exposed_provenance_mut::<u8>(a[0] as usize), 4);
+                    CppFile(p as *mut _).as_file_mut().read_bytes(buf).0 as i64
+                }
+                O::FwWriteU32 | O::FwWriteI32 => {
+                    let buf = std::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u8>(a[0] as usize), 4);
+                    CppFile(p as *mut _).as_file_mut().write_bytes(buf).0 as i64
+                }
                 // ---- the graphic effects' table and the models' tag points (gfx geffect_table.rs, tags.rs)
                 O::FwGeffGet => ee_gfx_geffect_get(a[0] as u32 as u32) as i64,
                 O::FwGeffCount => ee_gfx_geffect_count() as u32 as i64,
@@ -1261,7 +1253,7 @@ mod imp {
                 }
                 O::RoStatsName => {
                     (ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)
-                        + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, name)) as i64
+                        + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as i64
                 }
                 O::FxWeaponPoint => {
                     let site = a[0] as i32;
@@ -1324,12 +1316,7 @@ mod imp {
                         input.chain = chain.len() as i32;
                     }
                     let mut start = [0.0f32; 3];
-                    ee_combat_effect_weapon_point(
-                        site,
-                        &input,
-                        if chain.is_empty() { std::ptr::null() } else { chain.as_ptr() },
-                        start.as_mut_ptr(),
-                    );
+                    effect_weapon_point(site, &input, &chain, &mut start);
                     *out_start = Ge3DPoint { x: start[0], y: start[1], z: start[2] };
                     0
                 }
@@ -1402,9 +1389,9 @@ mod imp {
                     0
                 }
                 // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)
-                O::FwMemoryNew => {
-                    ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64
-                }
+                O::FwMemoryNew => ee_base::fs::path_obj::new_memory_file(Box::into_raw(Box::new(
+                    ee_base::fs::EeFsMemFile::new(1000, true, 1),
+                ))) as i64,
                 O::FwMemoryDelete | O::FxFileSpecDelete => {
                     if p != 0 {
                         ee_base::fs::path_obj::delete_found_file(core::ptr::with_exposed_provenance_mut(p));

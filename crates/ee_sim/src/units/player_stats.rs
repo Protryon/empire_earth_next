@@ -58,27 +58,27 @@ impl Default for Series {
     }
 }
 
-/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
-/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
-/// base does: player/tech round 8).
+use crate::units::player_objects::UWideStringHandle;
+
+crate::units::player_objects::define_player_handle! {
+    /// `Send`-safe opaque handle to [`EeUnitsPlayerStats`].
+    PlayerStatsHandle => EeUnitsPlayerStats;
+}
+
+/// `EEPlayerStatistics`'s members: the 31 series (Rust's), the end time and the name (saved).
 #[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
-    pub mStats: *mut EeUnitsPlayerStats,
+    pub mStats: PlayerStatsHandle,
     pub mEndTime: u32,
-    pub mName: ee_base::ustring::EeUWideStringObj,
+    pub mName: UWideStringHandle,
 }
 
 impl Default for EeUnitsPlayerStatistics {
-    /// no series, a null name handle (the test fakes' state; the C++ constructor makes them)
+    /// no series, a null name handle (the test fakes' state; the constructor makes them)
     fn default() -> Self {
-        EeUnitsPlayerStatistics {
-            mStats: std::ptr::null_mut(),
-            mEndTime: 0,
-            mName: ee_base::ustring::EeUWideStringObj::null(),
-        }
+        EeUnitsPlayerStatistics { mStats: PlayerStatsHandle::NONE, mEndTime: 0, mName: UWideStringHandle::null() }
     }
 }
 
@@ -339,7 +339,7 @@ pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, se
         0
     };
     // SAFETY: the caller's contract
-    unsafe { ee_units_stats_set((*s).mStats, op, series, value, time as i32 as u32, flags) };
+    unsafe { ee_units_stats_set((*s).mStats.as_ptr(), op, series, value, time as i32 as u32, flags) };
 }
 
 /// [`ee_units_stats_record`] on player `player`'s statistics (`mSavedGroups`).

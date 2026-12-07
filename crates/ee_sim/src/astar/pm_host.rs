@@ -361,19 +361,6 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             i64::from(crate::astar::objects::with_sub(h, |s, _| s.lists.neighbors.contains(&io.h[1])).unwrap_or(false))
         }
         EE_PATH_GRAPH_OBJECT => sub_sector(io.i[0]) as i64,
-        crate::astar::graph_search::EE_PATH_REQUEST_FLAGS => {
-            // the goal's flags = the request's (`EECPASGFlags::operator=`), from the request's record
-            // SAFETY: the operation's live request and search's live goal record
-            unsafe {
-                let r = crate::astar::request::record(h);
-                let goal = &mut *core::ptr::with_exposed_provenance_mut::<
-                    crate::astar::graph_search::EeAStarGraphGoalRec,
-                >(io.h[1] as usize);
-                goal.flags_player = r.r.flags_player;
-                goal.path_flags = r.r.flags;
-            }
-            0
-        }
         EE_PATH_GRAPH_ENDS => {
             for k in 0..2 {
                 let (x, y) = clamp_tile(raw, 0, io.i[2 * k], io.i[2 * k + 1]);

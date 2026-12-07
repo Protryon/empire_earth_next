@@ -101,7 +101,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     let class = || unit().and_then(|u| u.class());
     let current = || world.current_player();
     let selection = || current().map_or(0, |pl| pl.selected_group_handle() as usize);
-    let active = |pl: usize| crate::gamecpp::pobj(pl).mActiveGroup as usize;
+    let active = |pl: usize| crate::gamecpp::pobj(pl).mActiveGroup.raw();
     let comms = crate::gamecpp::net::global;
     let comms_ptr = || get!(gCommunications) as usize;
     let (op, field) = (key >> 8, (key & 0xff) as i64);

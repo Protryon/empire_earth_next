@@ -231,7 +231,7 @@ pub fn unit_rate(unit: u64, which: i32) -> f32 {
         let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0.0 };
         let Some(stats) = u.stats() else { return 0.0 };
         let group = u.active_group_handle();
-        let group_fields = (group != 0).then(|| crate::units::group_obj::fields_of(group));
+        let group_fields = (group != 0).then(|| crate::units::group_obj::active_group_fields(group));
         rate(group_fields.as_ref(), &stats.upgrade().fields, which)
     })
 }

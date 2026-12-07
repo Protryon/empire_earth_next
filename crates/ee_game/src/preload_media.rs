@@ -10,10 +10,7 @@ use std::ffi::c_void;
 
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
-use ee_base::ustring::{
-    ee_ustring_append_text, ee_ustring_assign, ee_ustring_load_file, ee_ustring_new, ee_ustring_new_text,
-    ee_ustring_startup_path, EeUStringObj,
-};
+use ee_base::ustring::{ee_ustring_load_file, ee_ustring_startup_path, EeUStringObj};
 use ee_data::db_tables::{media, sounds};
 use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 
@@ -462,7 +459,7 @@ fn sound_new() -> P {
         kind: EE_MEDIA_KIND_SOUND,
         fields: ee_data::tables::EeDataSoundFields::default(),
         usage: EeDataMediaUse::default(),
-        members: EeGameSoundMembers { mName: EeUStringObj { rec: ee_ustring_new() }, mSampleID: 0 },
+        members: EeGameSoundMembers { mName: EeUStringObj::new(), mSampleID: 0 },
     })) as P
 }
 
@@ -682,29 +679,27 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
 /// `ReadNewMusic`: "Data\Music\New Music.txt" (a score name and four reverb values) as a music record into `out`;
 /// the result of the first failing file call, else 0.
 pub fn read_new_music(out: &mut [u8]) -> i32 {
-    use ee_base::fs::spec::{self as fs, TempSpec};
+    use ee_base::fs::spec::TempSpec;
     let (volume, startup) = (ee_ustring_startup_path(false), ee_ustring_startup_path(true));
     let mut directory = TempSpec::new();
     let mut file = TempSpec::new();
-    // SAFETY: the specs' own strings and live startup strings
-    unsafe {
-        ee_ustring_assign(directory.0.volume.us(), (*volume).usc());
-        ee_ustring_assign(directory.0.directory.us(), (*startup).usc());
-        // the original's "Data\Music\\" (sic: "\M" is an M)
-        ee_ustring_append_text(directory.0.directory.us(), c"DataMusic\\".as_ptr());
-        let mut result =
-            fs::ee_fs_spec_first_file(&mut directory.0, c"New Music.txt".as_ptr(), &mut file.0, volume, startup);
+    // SAFETY: live startup strings
+    let (vol, dir) = unsafe { (&*volume, &*startup) };
+    directory.0.volume.assign(vol);
+    directory.0.directory.assign(dir);
+    // the original's "Data\Music\\" (sic: "\M" is an M)
+    directory.0.directory.append_str("DataMusic\\");
+    let mut result = directory.0.first_file(c"New Music.txt", &mut file.0, vol, dir);
+    if result == 0 {
+        result = file.0.fopen(c"r");
         if result == 0 {
-            result = fs::ee_fs_spec_fopen(&mut file.0, c"r".as_ptr());
-            if result == 0 {
-                let (name, reverb) = scan_new_music(&fs::ee_fs_spec_read_stream(&mut file.0));
-                let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-                ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
-                result = fs::ee_fs_spec_close(&mut file.0);
-            }
+            let (name, reverb) = scan_new_music(&file.0.read_stream());
+            let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
+            result = file.0.close();
         }
-        result
     }
+    result
 }
 
 /// `fscanf(file, "%255s\n")` then four `fscanf(file, "%f\n")`: the score's name (at most 255 bytes, NUL-terminated)
@@ -855,7 +850,7 @@ const GRAPHIC_NAMES: usize = 32;
 /// 14 parts' texture and model, the shadow's model and texture); a record with no media index is deleted again.
 pub fn load_graphic_objects(file: P) -> i32 {
     let object = Cell::new(0 as P);
-    let mut name = EeUStringObj { rec: ee_ustring_new() };
+    let mut name = EeUStringObj::new();
     let result = read_table(
         file,
         ee_data::tables::ee_data_graphic_object_record_size(),
@@ -873,7 +868,7 @@ pub fn load_graphic_objects(file: P) -> i32 {
                 for slot in 0..GRAPHIC_NAMES {
                     ee_ustring_load_file(name.us(), file as *mut c_void);
                     *graphic_name_slot(obj, slot) =
-                        Box::into_raw(Box::new(EeUStringObj { rec: ee_ustring_new_text(name.string()) })).cast();
+                        Box::into_raw(Box::new(EeUStringObj::from_bytes(name.bytes()))).cast();
                 }
             }
         },
@@ -1070,8 +1065,7 @@ pub fn sound_unload_media(sound: P) -> i32 {
 extern "C" fn music_load_step(song: *mut c_void) -> i32 {
     let m = music_obj(song as P);
     let mut id: i32 = 0;
-    // SAFETY: song file name is a live UWString
-    let name = unsafe { std::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(m.mFileName.rec)) }.to_bytes();
+    let name = m.mFileName.bytes();
     let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as i32;
     if result == 0 {
         m.mScoreID = id;

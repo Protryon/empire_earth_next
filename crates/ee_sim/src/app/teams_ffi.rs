@@ -1,8 +1,6 @@
-//! The teams' C ABI (rust/sim/app.h): the world's teams (were `EEWorld::mTeams`, a `std::vector<EETeam>`; Rust owns
-//! them since round 12 and is their only store since game core round 16), the stances read through the world's
-//! callbacks.
+//! The teams' store (were `EEWorld::mTeams`, a `std::vector<EETeam>`; Rust owns them since round 12 and is their
+//! only store since game core round 16), the stances read through the world's callbacks.
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use super::teams::{self, Teams};
@@ -36,59 +34,32 @@ pub fn ee_app_teams_contains(team: usize, player: u32) -> bool {
 /// The world's players as the teams read them.
 #[derive(Clone, Copy)]
 pub struct EeAppTeamsWorld {
-    pub ctx: *mut c_void,
     /// `mPlayers[i] != NULL`
-    pub present: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    pub present: fn(u32) -> bool,
     /// `mPlayers[i]->mObserverMode`
-    pub observer: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    pub observer: fn(u32) -> bool,
     /// `mPlayers[a]->mEnemies[b] != 0`
-    pub enemy: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
-}
-
-/// The callbacks as closures over the caller's world.
-fn calls(w: EeAppTeamsWorld) -> (impl Fn(u32) -> bool, impl Fn(u32) -> bool, impl Fn(u32, u32) -> bool) {
-    // SAFETY (each): the C++'s callbacks over its own world
-    (
-        move |i| unsafe { (w.present)(w.ctx, i) },
-        move |i| unsafe { (w.observer)(w.ctx, i) },
-        move |a, b| unsafe { (w.enemy)(w.ctx, a, b) },
-    )
+    pub enemy: fn(u32, u32) -> bool,
 }
 
 /// `EEWorld::AddAlliance`.
-///
-/// # Safety
-/// `w` points to live callbacks for the call's duration.
-pub unsafe fn ee_app_teams_ally(a: u32, b: u32, w: *const EeAppTeamsWorld) {
-    let (_, _, enemy) = calls(*w);
-    with_teams(|t| teams::add_alliance(t, a, b, &enemy));
+pub fn ee_app_teams_ally(a: u32, b: u32, w: &EeAppTeamsWorld) {
+    with_teams(|t| teams::add_alliance(t, a, b, &w.enemy));
 }
 
 /// `EEWorld::BreakAlliance`.
-///
-/// # Safety
-/// As [`ee_app_teams_ally`].
-pub unsafe fn ee_app_teams_break(a: u32, b: u32, w: *const EeAppTeamsWorld) {
-    let (present, _, enemy) = calls(*w);
-    with_teams(|t| teams::break_alliance(t, a, b, &present, &enemy));
+pub fn ee_app_teams_break(a: u32, b: u32, w: &EeAppTeamsWorld) {
+    with_teams(|t| teams::break_alliance(t, a, b, &w.present, &w.enemy));
 }
 
 /// `EEWorld::RemovePlayerFromTeams`.
-///
-/// # Safety
-/// As [`ee_app_teams_ally`].
-pub unsafe fn ee_app_teams_remove(player: u32, w: *const EeAppTeamsWorld) {
-    let (present, _, enemy) = calls(*w);
-    with_teams(|t| teams::remove_player(t, player, &present, &enemy));
+pub fn ee_app_teams_remove(player: u32, w: &EeAppTeamsWorld) {
+    with_teams(|t| teams::remove_player(t, player, &w.present, &w.enemy));
 }
 
 /// `EEWorld::RebuildTeams`' teams over `count` players.
-///
-/// # Safety
-/// As [`ee_app_teams_ally`].
-pub unsafe fn ee_app_teams_rebuild(count: u32, w: *const EeAppTeamsWorld) {
-    let (_, observer, enemy) = calls(*w);
-    let rebuilt = teams::rebuild(count, &observer, &enemy);
+pub fn ee_app_teams_rebuild(count: u32, w: &EeAppTeamsWorld) {
+    let rebuilt = teams::rebuild(count, &w.observer, &w.enemy);
     with_teams(|t| *t = rebuilt);
 }
 
@@ -97,22 +68,14 @@ pub fn ee_app_teams_clear() {
     with_teams(|t| t.clear());
 }
 
-fn set_team(team: usize, players: &[u32]) {
+/// Team `team` (`team` = its count: a new team at the end) set to `players` (a load's teams, in order).
+pub fn set_team(team: usize, players: &[u32]) {
     with_teams(|t| {
         if team >= t.len() {
             t.resize(team + 1, Vec::new());
         }
         t[team] = players.to_vec();
     });
-}
-
-/// Team `team` (`team` = its count: a new team at the end) set to `n` players (a load's teams, in order).
-///
-/// # Safety
-/// `players` holds `n` ids.
-pub unsafe fn ee_app_teams_set(team: usize, players: *const u32, n: usize) {
-    let players = if n == 0 { &[][..] } else { std::slice::from_raw_parts(players, n) };
-    set_team(team, players);
 }
 
 /// The team count (`team` = -1 as usize) or team `team`'s players into `out` (at most `cap`) -> the length.

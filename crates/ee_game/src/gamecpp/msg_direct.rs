@@ -250,7 +250,7 @@ pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
 pub(crate) fn voting_propose(edict: u16) {
     let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
     // SAFETY: the world's live vote (its record at the member's address)
-    unsafe { ee_sim::app::voting::ee_app_voting_propose(voting as *mut ee_sim::app::voting::EeAppVoting, edict, 15) };
+    unsafe { ee_sim::app::voting::propose(&mut *(voting as *mut ee_sim::app::voting::EeAppVoting), edict, 15) };
 }
 
 /// `gWorld.mScenarioManager->mLastChatText = text` (a live UWideString).
@@ -270,7 +270,7 @@ pub(crate) fn scenario_set_last_chat(text: P) {
 
 /// `pl->mGroups[i]` (a hot-key group).
 pub(crate) fn saved_group(pl: P, i: i64) -> P {
-    super::pobj(pl).mGroups[i as usize] as P
+    super::pobj(pl).mGroups[i as usize].raw()
 }
 
 /// `pl->mSavedGroups.Record(op, series, value)` (EEPlayerStatistics::Record, EEPlayer.cpp: op 0 Set, 1 raised, 2
@@ -291,7 +291,7 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     };
     // SAFETY: the live player's statistics series
     unsafe {
-        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
+        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
         ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
     }
 }

@@ -1639,13 +1639,15 @@ pub fn gt_player(index: u32) -> usize {
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
     // SAFETY: a live player's names record
-    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::names_of(player as u64)).mName.rec });
+    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::names_of(player as u64)).mName.as_ptr() });
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
 pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
     // SAFETY: a live player's civilization record
-    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::civilization_of(player as u64)).mName.rec });
+    str_direct::out_wide(out, unsafe {
+        (*ee_sim::units::player_objects::civilization_of(player as u64)).mName.as_ptr()
+    });
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
@@ -1979,13 +1981,24 @@ fn map_type_text(options: usize) -> *const core::ffi::c_char {
 /// `EERMFindGenerator(GOPT(options)->GetMapType(), *line)`.
 pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     // SAFETY: a C string; the out number of the call
-    unsafe { ee_sim::rmap::object::ee_rmap_find_generator(map_type_text(options), line.0) as i32 }
+    let name = unsafe { std::ffi::CStr::from_ptr(map_type_text(options)) }.to_bytes();
+    match ee_sim::rmap::object::find_generator_index(name) {
+        Some(index) => {
+            // SAFETY: the out number of the call
+            unsafe { *line.0 = index };
+            0
+        }
+        None => 3,
+    }
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(GOPT(options)->GetMapType())))`.
 pub fn le_map_display(options: usize, o: EeScreensShimOut) {
+    let raw = map_type_text(options);
     // SAFETY: a C string
-    str_direct::out_wide_of_text(o, unsafe { ee_sim::rmap::object::ee_rmap_generator_display(map_type_text(options)) });
+    let name = unsafe { std::ffi::CStr::from_ptr(raw) }.to_bytes();
+    let display = ee_sim::rmap::object::generator_display_cstr(name).unwrap_or(raw);
+    str_direct::out_wide_of_text(o, display);
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
@@ -2184,20 +2197,20 @@ fn set_debug_sound(sound: *mut c_void) {
 }
 
 pub fn sc_dsu_sound1() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[0].cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[0].as_ptr().cast())
 }
 pub fn sc_dsu_sound2() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[1].cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[1].as_ptr().cast())
 }
 pub fn sc_dsu_sound3() {
-    set_debug_sound(dsu_class().mCreationSound.cast())
+    set_debug_sound(dsu_class().mCreationSound.as_ptr().cast())
 }
 pub fn sc_dsu_sound4() {
-    set_debug_sound(dsu_class().mDeathSound.cast())
+    set_debug_sound(dsu_class().mDeathSound.as_ptr().cast())
 }
 pub fn sc_dsu_sound5() {
-    set_debug_sound(dsu_class().mSelectionSounds[0].cast())
+    set_debug_sound(dsu_class().mSelectionSounds[0].as_ptr().cast())
 }
 pub fn sc_dsu_sound6() {
-    set_debug_sound(dsu_class().mSelectionSounds[1].cast())
+    set_debug_sound(dsu_class().mSelectionSounds[1].as_ptr().cast())
 }

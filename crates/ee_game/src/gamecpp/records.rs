@@ -194,7 +194,7 @@ pub fn world_computer(index: usize) -> P {
     let t = world_read();
     ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
         // SAFETY: the live player's pointer member
-        unsafe { (*ee_sim::world::player_fields::objects_of(pl.handle())).mComputerPlayer as P }
+        unsafe { (*ee_sim::world::player_fields::objects_of(pl.handle())).mComputerPlayer.raw() }
     })
 }
 
@@ -460,7 +460,8 @@ pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
 pub fn player_upgrade(player: P, unit_type: u32) -> P {
     // SAFETY: a live player's upgrade array (one entry a unit class)
     unsafe {
-        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
+        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.as_ptr().add(unit_type as usize)
+            as P
     }
 }
 
@@ -566,7 +567,7 @@ pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
 /// A unit class's upgrade table (`mImprovements`: its Rust record).
 pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
     // SAFETY: the caller's live class's table
-    unsafe { &*uc_links(c).mImprovements }
+    unsafe { &*uc_links(c).mImprovements.as_ptr() }
 }
 
 /// `gUIManager`'s record (the manager is live: the C++ read it through the global).
@@ -772,7 +773,7 @@ pub mod dop {
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
     pub fn model(d: P) -> P {
-        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel as P, |c| c.mModel as P)
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel.raw(), |c| c.mModel as P)
     }
 
     /// `GetScale()`: a complex one's, else the unit class's

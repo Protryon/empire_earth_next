@@ -1266,14 +1266,13 @@ pub fn action_changed(kind: i32, host: &mut impl ActionHost, record: &mut dyn Fn
 ///
 /// # Safety
 /// `host` points to a valid table for the call.
-pub unsafe fn ee_units_action_changed(
+pub fn ee_units_action_changed(
     kind: i32,
     id: u32,
     object: u64,
-    host: *const crate::units::update::EeUnitsUpdateHost,
+    host: &crate::units::update::EeUnitsUpdateHost,
 ) -> bool {
-    // SAFETY: the caller's contract
-    let mut h = crate::units::update_views::ViewUpdateHost { host: unsafe { &*host }, unit: object };
+    let mut h = crate::units::update_views::ViewUpdateHost { host, unit: object };
     let mut record = || with_store(|s| crate::units::step::record_of(s, id, object).copied());
     action_changed(kind, &mut h, &mut record)
 }

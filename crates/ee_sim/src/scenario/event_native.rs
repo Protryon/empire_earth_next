@@ -245,8 +245,11 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_MOVE_QUEUED => {
-                let q = &mut (*crate::world::player_fields::fields_of(a[0] as u64)).mQueued;
-                crate::units::player::ee_units_queued_op(q, 1, a[1] as u32, a[2] as u32);
+                crate::world::game_hooks::with_world_mut(|w| {
+                    if let Some(p) = w.player_id_of_addr(a[0] as usize).and_then(|id| w.player_mut(id)) {
+                        crate::units::player::ee_units_queued_op(&mut p.fields.mQueued, 1, a[1] as u32, a[2] as u32);
+                    }
+                });
                 0
             }
             EE_SCENARIO_EV_REPLACE_UNIT => {

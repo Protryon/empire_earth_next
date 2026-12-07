@@ -11,8 +11,10 @@ use crate::world::unit_fields::EeCxxUnitClassUpgrade;
 
 /// The array's start and length (empty without a player).
 fn bounds(player: u64) -> (*mut *mut EeCxxUnitClassUpgrade, usize) {
-    crate::units::player::with_player(player, |p| (p.objects.mUnitClassUpgrades, p.objects.mUnitClassUpgradeCount))
-        .unwrap_or((std::ptr::null_mut(), 0))
+    crate::units::player::with_player(player, |p| {
+        (p.objects.mUnitClassUpgrades.as_ptr(), p.objects.mUnitClassUpgradeCount)
+    })
+    .unwrap_or((std::ptr::null_mut(), 0))
 }
 
 /// The number of slots (the vector's `size()`).
@@ -38,7 +40,7 @@ pub fn resize(player: u64, n: usize) {
     clear(player);
     crate::units::player::with_player_mut(player, |p| {
         let array = Box::into_raw(v.into_boxed_slice());
-        p.objects.mUnitClassUpgrades = array.cast();
+        p.objects.mUnitClassUpgrades = crate::units::player_objects::UnitClassUpgradesHandle::from_ptr(array.cast());
         p.objects.mUnitClassUpgradeCount = n;
     });
 }
@@ -52,7 +54,7 @@ pub fn clear(player: u64) {
     // SAFETY: the array `resize` made (a boxed slice of `len`), not used after
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(begin, len)) });
     crate::units::player::with_player_mut(player, |p| {
-        p.objects.mUnitClassUpgrades = std::ptr::null_mut();
+        p.objects.mUnitClassUpgrades = crate::units::player_objects::UnitClassUpgradesHandle::NONE;
         p.objects.mUnitClassUpgradeCount = 0;
     });
 }

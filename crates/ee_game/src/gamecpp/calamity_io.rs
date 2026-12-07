@@ -8,10 +8,10 @@
 use std::ffi::c_void;
 
 use ee_sim::tech::calamity_record::*;
-use ee_sim::tech::calamity_update::EeCalamityParams;
+use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState};
 use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
-use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update, EeCalamityHostFfi};
+use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update};
 
 use super::calamity::{ee_gamecpp_calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
@@ -141,9 +141,13 @@ pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, l
     let ffi = EeCalamityIoFfi { ctx: core::ptr::from_mut(&mut io).cast(), call: Some(calamity_io_call) };
     let fields = crate::gamecpp::records::cal_fields(c);
     if loading {
-        ee_calamity_record_load(fields, ffi)
+        let mut f = *fields;
+        let result = ee_sim::tech::calamity_record::load_ffi(&mut f, ffi);
+        *fields = f;
+        result
     } else {
-        ee_calamity_record_save(fields, ffi)
+        let f = *fields;
+        ee_sim::tech::calamity_record::save_ffi(&f, ffi)
     }
 }
 
@@ -169,14 +173,19 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
     // SAFETY: the live calamity; the host lives through the run
     unsafe {
         let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-        let ffi = EeCalamityHostFfi { ctx: core::ptr::from_mut(&mut host).cast(), call: ee_gamecpp_calamity_call };
+        let ctx = core::ptr::from_mut(&mut host).cast::<c_void>();
+        let call = |s: &mut EeCalamityState, c: &EeCalamityCall| {
+            let mut reply = EeCalamityReply::default();
+            ee_gamecpp_calamity_call(ctx, s, c, &mut reply);
+            reply
+        };
         let r = match which {
-            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, &ffi) as i32,
+            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
-                ee_calamity_stop(params, &mut state, &ffi);
+                ee_calamity_stop(params, &mut state, call);
                 0
             }
-            _ => ee_calamity_update(params, &mut state, elapsed, &ffi) as i32,
+            _ => ee_calamity_update(params, &mut state, elapsed, call) as i32,
         };
         ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
         r

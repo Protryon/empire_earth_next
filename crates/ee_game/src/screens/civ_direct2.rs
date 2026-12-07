@@ -110,7 +110,7 @@ pub(crate) fn civh_show_selection_areas(player: i32) {
     // SAFETY: the live player's objects record and its selected group
     unsafe {
         let group = (*objects_of(p)).mSelectedGroup;
-        ee_sim::units::group_host::ee_units_group_do(group as *mut _, 7, core::ptr::null_mut());
+        ee_sim::units::group_host::ee_units_group_do(group.cast(), 7, core::ptr::null_mut());
     }
 }
 
@@ -460,7 +460,7 @@ fn civ_name(civ: usize) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: a live civilization's record
-    unsafe { (*(civ as *const ee_sim::units::player_civ::EeGameCivFields)).mName.bytes().to_vec() }
+    unsafe { (*(civ as *const ee_sim::units::player_civ::EeGameCivFields)).mName.bytes_vec() }
 }
 
 /// `EEShimOut(out, civ->mName)`.
@@ -480,7 +480,7 @@ pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bo
         return false;
     }
     // SAFETY: the live player's names record
-    let mut name = unsafe { (*ee_sim::units::player_objects::names_of(p)).mCivilizationFile.bytes().to_vec() };
+    let mut name = unsafe { (*ee_sim::units::player_objects::names_of(p)).mCivilizationFile.bytes_vec() };
     name.extend_from_slice(b".civ");
     name == text_bytes(file)
 }

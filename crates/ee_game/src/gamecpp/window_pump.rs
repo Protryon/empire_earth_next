@@ -56,11 +56,8 @@ pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> St
 }
 
 /// The pump: one window event handled (true), or none waiting (false).
-///
-/// # Safety
-/// Called by the thread scheduler on the window's thread.
 #[cfg(not(test))]
-pub unsafe extern "C" fn pump() -> bool {
+pub fn pump() -> bool {
     crate::iced_ui::pump_begin();
     let mut event = PlatInputEvent::zeroed();
     // SAFETY: a zeroed event to fill

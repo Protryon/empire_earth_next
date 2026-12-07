@@ -57,16 +57,18 @@ pub unsafe fn ee_units_statistics_file(
     unsafe {
         let mut cpp_file = ee_base::fs::CppFile(file);
         let r = if save {
-            (*s).mName.as_record().map_or(0, |rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file))
+            (*s).mName.with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file)).unwrap_or(0)
         } else {
-            (*s).mName.as_record_mut().map_or(0, |rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file))
+            (*s).mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
         };
         if r != 0 {
             r
         } else if save {
-            crate::units::player_stats::save(&*(*s).mStats, (*s).mEndTime, |op, io| file_primitive(file, op, 0, io))
+            crate::units::player_stats::save(&*(*s).mStats.as_ptr(), (*s).mEndTime, |op, io| {
+                file_primitive(file, op, 0, io)
+            })
         } else {
-            crate::units::player_stats::load(&mut *(*s).mStats, &mut (*s).mEndTime, |op, io| {
+            crate::units::player_stats::load(&mut *(*s).mStats.as_ptr(), &mut (*s).mEndTime, |op, io| {
                 file_primitive(file, op, 0, io)
             })
         }
@@ -109,12 +111,12 @@ pub unsafe fn answer(
                 0
             }
             EE_UNITS_PLAYER_SAVE_AIR_LOAD => crate::units::atc_save::ee_units_atc_load(
-                &mut *pl.objects.mAirTraffic[index as usize],
+                &mut *pl.objects.mAirTraffic[index as usize].as_ptr(),
                 f,
                 file_primitive,
             ),
             EE_UNITS_PLAYER_SAVE_AIR_SAVE => crate::units::atc_save::ee_units_atc_save(
-                &*pl.objects.mAirTraffic[index as usize],
+                &*pl.objects.mAirTraffic[index as usize].as_ptr(),
                 f,
                 file_primitive,
                 unit_id,
@@ -140,13 +142,13 @@ pub unsafe fn answer(
             EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl
                 .names
                 .mCivilizationFile
-                .as_record_mut()
-                .map_or(0, |rec| ee_base::ustring::ustring_load(rec, &mut ee_base::fs::CppFile(f))),
+                .with_record_mut(|rec| ee_base::ustring::ustring_load(rec, &mut ee_base::fs::CppFile(f)))
+                .unwrap_or(0),
             EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl
                 .names
                 .mCivilizationFile
-                .as_record()
-                .map_or(0, |rec| ee_base::ustring::ustring_save(rec, &mut ee_base::fs::CppFile(f))),
+                .with_record(|rec| ee_base::ustring::ustring_save(rec, &mut ee_base::fs::CppFile(f)))
+                .unwrap_or(0),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
                 crate::units::player_events::ee_units_events_file(&pl.events, f, file_primitive, save)
             }
@@ -203,15 +205,20 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
             EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl
                 .names
                 .mName
-                .as_record_mut()
-                .map_or(0, |rec| ee_base::ustring::uwstring_load(rec, &mut ee_base::fs::CppFile(f))),
+                .with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut ee_base::fs::CppFile(f)))
+                .unwrap_or(0),
             EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl
                 .names
                 .mName
-                .as_record()
-                .map_or(0, |rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f))),
+                .with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f)))
+                .unwrap_or(0),
             EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING => {
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, &mut *pl.objects.mGroupLists, true, false);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(
+                    pv,
+                    &mut *pl.objects.mGroupLists.as_ptr(),
+                    true,
+                    false,
+                );
                 0
             }
             #[allow(clippy::unnecessary_cast)]

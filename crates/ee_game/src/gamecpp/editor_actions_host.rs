@@ -6,8 +6,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
-use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::gamecpp::global_objects as gobj;
@@ -420,9 +420,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_SPEC_READ => {
-            let mut count: u32 = 0;
-            ee_fs_file_read(p as *mut EeFsSpec, q.cast(), iv(0) as u32 as u32, &mut count);
-            SEAX.with(|s| s.borrow_mut().read_count = count);
+            let len = iv(0) as u32 as usize;
+            let buf = if len == 0 { &mut [] } else { core::slice::from_raw_parts_mut(q.cast::<u8>(), len) };
+            let (_, got) = CppFile(p).as_file_mut().read_bytes(buf);
+            SEAX.with(|s| s.borrow_mut().read_count = got.unwrap_or(0));
             0
         }
         EE_SCREENS_SEAX_READ_COUNT => SEAX.with(|s| s.borrow().read_count as isize),
@@ -541,13 +542,13 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_OPTIONS_NEW => {
             let mut opts = Box::new(core::mem::zeroed::<EeGameOptionsObj>());
             for pl in &mut opts.players {
-                pl.name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+                pl.name = ee_base::ustring::EeUWideStringObj::new();
                 pl.fields = crate::app::game_options::player_default();
             }
-            opts.campaign_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-            opts.scenario_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-            opts.map_type = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-            opts.map_name = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            opts.campaign_name = ee_base::ustring::EeUWideStringObj::new();
+            opts.scenario_name = ee_base::ustring::EeUWideStringObj::new();
+            opts.map_type = ee_base::ustring::EeUWideStringObj::new();
+            opts.map_name = ee_base::ustring::EeUWideStringObj::new();
             let ptr = Box::into_raw(opts);
             crate::gamecpp::options::ee_gamecpp_options_init(ptr.cast());
             ptr as usize as isize
@@ -594,8 +595,8 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             let sel = SEAX.with(|s| s.borrow().sel);
             let list = ee_ui::direct::combo_list(ctl);
             let mut bytes = ee_ui::direct::list_line(list, sel as isize).unwrap_or_default();
-            bytes.extend_from_slice(if iv(0) != 0 { b".txt\0" } else { b".dat\0" });
-            ee_base::ustring::ee_ustring_assign_text((*(p as *mut EeFsSpec)).file.us(), bytes.as_ptr().cast());
+            bytes.extend_from_slice(if iv(0) != 0 { b".txt" } else { b".dat" });
+            (*(p as *mut EeFsSpec)).file.assign_bytes(&bytes);
             0
         }
         EE_SCREENS_SEAX_EDIT_INT => {

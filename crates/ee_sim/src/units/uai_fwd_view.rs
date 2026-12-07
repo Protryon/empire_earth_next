@@ -440,7 +440,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                 let airport = a as u64;
                 let player = crate::units::rec::unit_player_handle(airport);
                 let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
-                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
+                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx].as_ptr();
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
                 0
             }

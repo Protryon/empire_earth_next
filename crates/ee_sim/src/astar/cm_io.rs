@@ -131,6 +131,7 @@ pub(crate) unsafe fn area<'a>(h: u64) -> &'a mut EeAStarAreaRecord {
     &mut obj::<EeAStarAreaObj>(h).area
 }
 
+#[cfg(not(test))]
 pub(crate) unsafe fn area_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
     &mut obj::<EeAStarAreaObj>(h).tiles
 }

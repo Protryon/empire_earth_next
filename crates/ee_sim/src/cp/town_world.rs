@@ -153,7 +153,7 @@ pub(crate) mod game {
                 // mPlayer->AddPatrolGroup(mPatrolGroup)
                 // SAFETY: the town's live owner and its lists
                 unsafe {
-                    let lists = (*crate::world::player_fields::objects_of(player)).mLists;
+                    let lists = (*crate::world::player_fields::objects_of(player)).mLists.as_ptr();
                     ee_units_lists_add(lists, EE_UNITS_LISTS_PATROLS, g as usize as u64);
                 }
                 0
@@ -213,8 +213,7 @@ pub(crate) mod game {
         }
         let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied();
         match c {
-            // SAFETY: the manager's live continent
-            Some(c) if c != 0 => unsafe { crate::astar::cm_io::continent(c) }.category == 1,
+            Some(c) if c != 0 => crate::astar::objects::with_continent(c, |r| r.category == 1).unwrap_or(false),
             _ => false,
         }
     }
@@ -222,14 +221,10 @@ pub(crate) mod game {
     /// `FindPatrolGroup` (0xac116): an own path point's group on a hull vertex, referenced.
     fn find_patrol(town: u64, f: &mut EeTownFields) {
         let player = f.mPlayer as usize as u64;
-        let hull: Vec<(i64, i64)> = {
-            let mut n = 0;
-            // SAFETY: the town's area record and its n hull points
-            unsafe {
-                let points = crate::astar::area::ee_astar_area_hull_points(crate::astar::cm_io::area(town), &mut n);
-                (0..n).map(|k| *points.add(k)).map(|p| (p.x as i64, p.y as i64)).collect()
-            }
-        };
+        let hull: Vec<(i64, i64)> = crate::astar::objects::with_area(town, |a, _| {
+            a.hull_points().iter().map(|p| (p.x as i64, p.y as i64)).collect()
+        })
+        .unwrap_or_default();
         for (x, y) in hull {
             if !f.mPatrolGroup.is_null() {
                 break;
@@ -260,16 +255,6 @@ pub(crate) mod game {
                 }
             }
         }
-    }
-
-    /// `EETown(player, id)`'s body after its members (`mPlayer`, `mPatrolGroup` NULL): the id, the area's kind, `Reset`.
-    pub fn ee_cp_town_construct(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, id: i32) {
-        // SAFETY: `f` and `area` are the freshly allocated town record and area.
-        unsafe {
-            (*f).mTownID = id;
-            crate::astar::cm_io::area(area as u64).area_type = 5; // kAIAreaTown
-        }
-        super::super::town_game::reset(town, area, f);
     }
 
     /// `EETown::IsTownUnit`.

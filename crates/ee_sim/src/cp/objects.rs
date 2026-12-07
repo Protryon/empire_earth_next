@@ -13,27 +13,36 @@ pub struct EeCxxCpNextState {
     _opaque: [u8; 0],
 }
 
-/// Computer-player runtime object pointers and engine kind.
+crate::units::player_objects::define_player_handle! {
+    /// Opaque handle to `EECPPlacement`.
+    CpPlacementHandle => EeCxxCpPlacement;
+    /// Opaque handle to `EECPNextState`.
+    CpNextStateHandle => EeCxxCpNextState;
+    /// Opaque handle to the per-unit Lua interface state.
+    CpUnitsStateHandle => c_void;
+}
+
+/// Computer-player runtime object handles and engine kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCpObjects {
     /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
-    pub mPlacement: *mut EeCxxCpPlacement,
+    pub mPlacement: CpPlacementHandle,
     /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1)
     pub mEngine: u8,
     /// the next engine's state (null until made)
-    pub mNextState: *mut EeCxxCpNextState,
+    pub mNextState: CpNextStateHandle,
     /// the per-unit Lua interface's state (null until used)
-    pub mUnitsState: *mut c_void,
+    pub mUnitsState: CpUnitsStateHandle,
 }
 
 impl Default for EeCpObjects {
-    /// default values: null pointers, the next engine
+    /// default values: null handles, the next engine
     fn default() -> Self {
         EeCpObjects {
-            mPlacement: std::ptr::null_mut(),
+            mPlacement: CpPlacementHandle::NONE,
             mEngine: 1,
-            mNextState: std::ptr::null_mut(),
-            mUnitsState: std::ptr::null_mut(),
+            mNextState: CpNextStateHandle::NONE,
+            mUnitsState: CpUnitsStateHandle::NONE,
         }
     }
 }

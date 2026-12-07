@@ -122,6 +122,17 @@ impl EeUString {
         Self::from_bytes(source.as_bytes())
     }
 
+    /// `UString(const UString&)`: the source's length and capacity, its text up to the terminator.
+    pub fn clone_record(&self) -> Self {
+        let cap = self.capacity;
+        let mut s = Self { string: allocate(cap), length: self.length, capacity: cap };
+        if !self.string.is_null() {
+            let n = (self.as_bytes().len() + 1).min((cap as usize).max(1));
+            s.buf_mut()[..n].copy_from_slice(&self.buf()[..n]);
+        }
+        s
+    }
+
     /// The full allocated buffer (`capacity.max(1)` bytes, or empty if null).
     pub(crate) fn buf(&self) -> &[u8] {
         if self.string.is_null() {
@@ -168,6 +179,11 @@ impl EeUString {
         &b[..(self.length as usize).min(b.len())]
     }
 
+    /// CStr view of the text up to the first NUL terminator (empty if null).
+    pub fn as_cstr(&self) -> &CStr {
+        CStr::from_bytes_until_nul(self.buf()).unwrap_or(c"")
+    }
+
     /// Lossy UTF-8 view of the text up to the NUL terminator.
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.as_bytes())
@@ -184,6 +200,22 @@ impl EeUString {
             self.buf_mut()[0] = 0;
         }
         self.length = 0;
+    }
+
+    /// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's
+    /// whole buffer and measures.
+    pub fn assign_from(&mut self, source: &EeUString) {
+        let size = source.capacity;
+        if size > self.capacity {
+            self.replace_buf(allocate(size), size);
+        }
+        if !source.string.is_null() && size > 0 {
+            self.buf_mut()[..size as usize].copy_from_slice(&source.buf()[..size as usize]);
+        }
+        if size > 0 {
+            self.buf_mut()[(size - 1) as usize] = 0;
+            self.measure();
+        }
     }
 
     /// `operator=(const char*)` from a byte slice (up to its first NUL).
@@ -215,6 +247,25 @@ impl EeUString {
             let buf = self.buf_mut();
             buf[start..start + n].copy_from_slice(&source[..n]);
             buf[start + n] = 0;
+            self.measure();
+        }
+    }
+
+    /// `operator+=(const char*)` from a Rust `&str` (truncates to remaining capacity).
+    pub fn append_str(&mut self, source: &str) {
+        self.append_bytes(source.as_bytes());
+    }
+
+    /// `operator+=(const UString&)` (truncates to remaining capacity).
+    pub fn append_from(&mut self, source: &EeUString) {
+        let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
+        if space != 0 && !source.string.is_null() {
+            let n = source.length.min(space) as usize;
+            let start = self.length as usize;
+            let src = &source.buf()[..n.min(source.buf().len())];
+            let buf = self.buf_mut();
+            buf[start..start + src.len()].copy_from_slice(src);
+            buf[start + src.len()] = 0;
             self.measure();
         }
     }

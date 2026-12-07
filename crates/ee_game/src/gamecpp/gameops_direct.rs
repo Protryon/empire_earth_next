@@ -599,9 +599,7 @@ mod imp {
     use super::super::{map, rast, O, P};
 
     use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
-    use ee_base::fs::cppfile::ee_fs_file_close;
-    use ee_base::fs::cppfile::ee_fs_file_open;
-    use ee_base::fs::cppfile::ee_fs_read_ulong;
+    use ee_base::fs::{CppFile, FsFile};
     use ee_render::ge::tmobj::ee_ge_tm_is_valid;
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
@@ -735,7 +733,7 @@ mod imp {
                 )
             } as P;
         }
-        rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel as P
+        rec::stats_links(ee_sim::ids::StatsHandle::opt_raw(rec::un(u).mStats)).mModel.raw()
     }
 
     /// `gWorld.mEffectManager->mRust`.
@@ -1759,7 +1757,7 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                let effect = rec::uc_links(p).mCreationEffect as P;
+                let effect = rec::uc_links(p).mCreationEffect.raw();
                 if effect != 0 {
                     super::super::fx_world::ee_gamecpp_fw_unit_effect(
                         effects(),
@@ -2432,34 +2430,24 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_fs_file_open(v(p).cast(), FILE_ACCESS_READ);
-                0
-            }
-        }
+        CppFile(v(p)).open(FILE_ACCESS_READ);
+        0
     }
 
     /// `FileClose`.
     #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_fs_file_close(v(p).cast());
-                0
-            }
-        }
+        CppFile(v(p)).close();
+        0
     }
 
     /// `FileReadULong`.
     #[allow(unused_variables)]
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_fs_read_ulong(v(p), core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize)) as i64 }
+        // SAFETY: the C++ case's call, over the live out value the caller passed
+        CppFile(v(p)).read_u32(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize) }) as i64
     }
 
     /// `CxEffectHeight`.

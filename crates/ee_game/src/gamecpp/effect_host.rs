@@ -37,7 +37,8 @@ use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfx
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_sim::app::capture::{
-    ee_app_capture_active, ee_app_capture_commit, ee_app_capture_exclusive, ee_app_capture_keeps, ee_app_capture_only,
+    commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
+    ee_app_capture_only,
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
@@ -568,7 +569,7 @@ pub fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
 pub fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let cx = unit_complex(head(eff(ask)).unit as P);
     let kind = class_fields(unit_class(cx)).mUnitType;
-    let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
+    let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup.raw();
     let has = |kind: i64| {
         // SAFETY: a live group
         ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0
@@ -661,7 +662,7 @@ fn goal_unit(unit: u32) -> P {
 
 pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
     let pl = crate::gamecpp::records::g_player(player as usize);
-    let group = pobj(pl).mSelectedGroup as P;
+    let group = pobj(pl).mSelectedGroup.raw();
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record
     let shift_mode = unsafe { (*crate::gamecpp::records::pl_fields(pl)).mShiftMode };
@@ -804,8 +805,13 @@ pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len:
         EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
         EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
         EeGfxCaptureOp::Commit => {
-            // SAFETY: the caller's bytes
-            unsafe { ee_app_capture_commit(tag, data, len as usize) };
+            let payload = if len == 0 || data.is_null() {
+                &[]
+            } else {
+                // SAFETY: the caller's bytes
+                unsafe { std::slice::from_raw_parts(data, len as usize) }
+            };
+            ee_app_capture_commit(tag, payload);
             0
         }
         EeGfxCaptureOp::Only => {
@@ -988,7 +994,7 @@ pub fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
     if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
         return;
     }
-    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect as usize;
+    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect.raw();
     if geff != 0 {
         // SAFETY: the caller's point
         unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };
@@ -1003,7 +1009,7 @@ pub fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
         return;
     }
     let cls = unit_class(cx);
-    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect as usize;
+    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect.raw();
     if geff == 0 {
         return;
     }

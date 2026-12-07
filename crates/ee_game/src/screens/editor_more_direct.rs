@@ -446,14 +446,16 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             // SAFETY: the live player's names record; its name a live string
             let name = unsafe { &mut (*ee_sim::units::player_objects::names_of(player as u64)).mName };
             match op {
-                EE_SCREENS_SEPL_OP_NAME_TO_EDIT => crate::screens::editor_direct::edit_set_text(c, name.bytes()),
+                EE_SCREENS_SEPL_OP_NAME_TO_EDIT => crate::screens::editor_direct::edit_set_text(c, &name.bytes_vec()),
                 EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
                     let line = crate::screens::editor_direct::edit_line(c);
+                    let mut obj = name.as_obj();
                     // SAFETY: the player's live name
-                    unsafe { crate::screens::editor_trigx_ffi::wide_set(name, &line) }
+                    unsafe { crate::screens::editor_trigx_ffi::wide_set(&mut obj, &line) };
+                    *name = ee_sim::units::player_objects::UWideStringHandle::from_ptr(obj.rec);
                 }
                 _ => {
-                    let text = direct::c_text(name.bytes());
+                    let text = direct::c_text(&name.bytes_vec());
                     direct::label_call_f(
                         c,
                         ee_ui::labelobj::EeUiLabelCall::SetText,
@@ -536,7 +538,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEPX_PLAYER_APPLY_CIV => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);
-                let file = (*ee_sim::units::player_objects::names_of(pl as u64)).mCivilizationFile.string();
+                let file = (*ee_sim::units::player_objects::names_of(pl as u64)).mCivilizationFile.as_obj().string();
                 crate::screens::civ_whole_ffi::ee_screens_civ_apply_file(file, pl as *mut c_void);
             }
             EE_SCREENS_SEPX_COMBO_SELECT_BLUE => combo_selected_bg(p[2], [0.0, 0.0, 1.0]),
@@ -1005,7 +1007,8 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SETNX_CLASS_BUTTON_TEXTURE => {
                 let btn = crate::gamecpp::records::uc_links(crate::gamecpp::records::uc_at(i[0] as usize) as usize)
-                    .mButton as usize;
+                    .mButton
+                    .raw();
                 *(ptr::<usize>(p[0] as usize)) = (*(btn as *const EeGameButton)).members.mTexture as usize;
                 0
             }

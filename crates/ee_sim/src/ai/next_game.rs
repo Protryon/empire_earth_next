@@ -130,14 +130,14 @@ pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
 /// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
 pub(crate) fn units_state_of(me: CpHandle) -> *mut c_void {
-    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState)
+    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState.as_ptr())
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
     crate::cp::objects::with_objects(me as u64, |o| {
         if o.mNextState.is_null() {
-            o.mNextState = ee_ai_next_state_new().cast();
+            o.mNextState = crate::cp::objects::CpNextStateHandle::from_ptr(ee_ai_next_state_new().cast());
         }
         o.mNextState.cast()
     })
@@ -568,20 +568,18 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 
 /// Frees `me`'s next state if present (its Lua states with it).
 pub(crate) fn free_next_state(me: CpHandle) {
-    let s = crate::cp::objects::with_objects(me.0, |o| std::mem::replace(&mut o.mNextState, std::ptr::null_mut()));
+    let s = crate::cp::objects::with_objects(me.0, |o| {
+        std::mem::replace(&mut o.mNextState, crate::cp::objects::CpNextStateHandle::NONE)
+    });
     if !s.is_null() {
         // SAFETY: `s` was allocated by `ee_ai_next_state_new` and nulled above before drop.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
     }
 }
 
-/// Sets the state's AI id.
-///
-/// # Safety
-/// `s` is a live state; `data` holds `len` bytes.
-pub unsafe fn ee_ai_next_state_set_ai(s: *mut c_void, data: *const u8, len: usize) {
-    let s = &mut *s.cast::<NextState>();
-    s.ai = if len == 0 { Vec::new() } else { std::slice::from_raw_parts(data, len).to_vec() };
+/// Sets the computer player's AI id (making its next state when missing).
+pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
+    with_next_mut(me, |s| s.ai = ai.to_vec());
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
@@ -2366,65 +2364,63 @@ fn save_check(me: CpHandle, s: &mut NextState, bytes: &[u8]) {
 
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
-///
-/// # Safety
-/// `me` is a live computer player.
-pub unsafe fn next_save(me: *mut c_void, out: &mut Vec<u8>) -> bool {
-    let me = CpHandle::from_ptr(me);
-    let p = next_state_of(me);
-    if p.is_null() {
+pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
+    if next_state_of(me).is_null() {
         return true;
     }
-    let s = &mut *p;
-    let mut ok = true;
-    let memory = if s.restore {
-        s.restore_bytes.clone()
-    } else {
-        let mut m = Vec::new();
-        if s.started && !s.failed {
-            if let Some(lua) = s.lua.as_mut() {
-                if !lua.save_memory(&mut m) {
-                    let (st, e) = last_error(lua);
-                    error(me, Some(s), "save", st, &e);
-                    m.clear();
-                    ok = false;
+    with_next_mut(me, |s| {
+        let mut ok = true;
+        let memory = if s.restore {
+            s.restore_bytes.clone()
+        } else {
+            let mut m = Vec::new();
+            if s.started && !s.failed {
+                if let Some(lua) = s.lua.as_mut() {
+                    if !lua.save_memory(&mut m) {
+                        let (st, e) = last_error(lua);
+                        error(me, Some(s), "save", st, &e);
+                        m.clear();
+                        ok = false;
+                    }
                 }
             }
-        }
-        m
-    };
-    let bytes = next_save::encode(&s.to_save(&memory));
-    out.extend_from_slice(&bytes);
-    trace(me, NEXT, "next.save", &format!("bytes={} memory={} hash={:08x}", bytes.len(), memory.len(), fnv32(&memory)));
-    save_check(me, s, &bytes);
-    ok
+            m
+        };
+        let bytes = next_save::encode(&s.to_save(&memory));
+        out.extend_from_slice(&bytes);
+        trace(
+            me,
+            NEXT,
+            "next.save",
+            &format!("bytes={} memory={} hash={:08x}", bytes.len(), memory.len(), fnv32(&memory)),
+        );
+        save_check(me, s, &bytes);
+        ok
+    })
 }
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
-///
-/// # Safety
-/// `me` is a live computer player; `data` holds `len` bytes.
-pub unsafe fn ee_ai_next_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
-    if len == 0 {
+pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
         return true;
     }
-    let me = CpHandle::from_ptr(me);
-    let bytes = std::slice::from_raw_parts(data, len);
-    let s = &mut *state_of(me);
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
-    s.lua = None;
-    s.from_save(d);
-    trace(
-        me,
-        NEXT,
-        "next.load",
-        &format!(
-            "bytes={len} memory={} hash={:08x} script={}",
-            s.restore_bytes.len(),
-            fnv32(&s.restore_bytes),
-            String::from_utf8_lossy(&s.script)
-        ),
-    );
+    with_next_mut(me, |s| {
+        s.lua = None;
+        s.from_save(d);
+        trace(
+            me,
+            NEXT,
+            "next.load",
+            &format!(
+                "bytes={} memory={} hash={:08x} script={}",
+                bytes.len(),
+                s.restore_bytes.len(),
+                fnv32(&s.restore_bytes),
+                String::from_utf8_lossy(&s.script)
+            ),
+        );
+    });
     true
 }
 

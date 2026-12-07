@@ -66,12 +66,12 @@ mod game {
         // SAFETY: the caller's live list and event
         let (l, e) = unsafe { (&mut *list, event) };
         let ev = || unsafe { &*e };
-        let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev().kind - 1) as usize] as P;
+        let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev().kind - 1) as usize].raw();
         // SAFETY (every call below): the game's live sound manager, mini map, mesh and sound objects
         unsafe {
             match op {
                 EE_UNITS_EVENTS_PLAYING => {
-                    return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound as usize))
+                    return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound.raw()))
                         as i32
                 }
                 EE_UNITS_EVENTS_TEXT => {
@@ -91,18 +91,19 @@ mod game {
                     0,
                 ),
                 EE_UNITS_EVENTS_X_PLAY => {
-                    l.mPlayed =
-                        ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false)
-                            as *mut _
+                    l.mPlayed = ee_sim::units::player_events::EventSoundInstHandle::from_raw(
+                        ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false),
+                    )
                 }
-                EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound as usize),
-                EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed as usize),
+                EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.raw()),
+                EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.raw()),
                 EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = ev().source_x as f32,
                 EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = ev().source_y as f32,
                 EE_UNITS_EVENTS_X_PING_ON => ping().mB12185 = true,
                 EE_UNITS_EVENTS_X_SOUND_GET => {
-                    l.mSounds[(ev().kind - 1) as usize] =
-                        crate::preload_media::sound_get(EVENT_SOUNDS[(ev().kind - 1) as usize] as _) as *mut _
+                    l.mSounds[(ev().kind - 1) as usize] = ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(
+                        crate::preload_media::sound_get(EVENT_SOUNDS[(ev().kind - 1) as usize] as _),
+                    )
                 }
                 EE_UNITS_EVENTS_X_SOUND_LOAD => {
                     crate::preload_media::sound_load_media(sound_at(l));
@@ -215,7 +216,7 @@ pub(crate) mod hosts {
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
         // SAFETY: a live player's array of the classes' upgrades
-        unsafe { *player_mut(p).objects.mUnitClassUpgrades.add(k) as P }
+        unsafe { *player_mut(p).objects.mUnitClassUpgrades.as_ptr().add(k) as P }
     }
 
     /// An upgrade's `mImprovement`: its sixteen levels, then `mTotalCost`.
@@ -256,9 +257,9 @@ pub(crate) mod hosts {
             ee_sim::app::player_capture::ee_app_capture_player_state(
                 p as u64,
                 game_time,
-                pl.statistics.mStats,
+                pl.statistics.mStats.as_ptr(),
                 pl.statistics.mEndTime,
-                pl.events.mList,
+                pl.events.mList.as_ptr(),
             );
             ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
         }
@@ -394,12 +395,12 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
                     let list = &*(swaps as *const crate::physics::EePhysicsSwapList);
-                    let atc = player_mut(p).objects.mAirTraffic[b as usize];
+                    let atc = player_mut(p).objects.mAirTraffic[b as usize].as_ptr();
                     ee_sim::units::atc::ee_units_atc_replace(atc, list.data.cast(), list.len);
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
-                    *player_mut(p).objects.mUnitClassUpgrades.add(b as usize) = if class != 0 {
+                    *player_mut(p).objects.mUnitClassUpgrades.as_ptr().add(b as usize) = if class != 0 {
                         ptr(ee_units_upgrade_call(UPGRADE_NEW, std::ptr::null_mut(), 0, ptr(class)) as P).cast()
                     } else {
                         std::ptr::null_mut()
@@ -437,7 +438,7 @@ pub(crate) mod hosts {
                     ee_render::ge::tmobj::ee_ge_tm_tile_edit(mesh(), b as u32, c as u32, 2, v);
                 }
                 EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
-                    let tree = player_mut(p).objects.mTechnologies as P;
+                    let tree = player_mut(p).objects.mTechnologies.raw();
                     let sum =
                         crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
                     let name = c"EETechTree".as_ptr();
@@ -525,17 +526,12 @@ pub(crate) mod hosts {
         let (p, v) = (ctx.player as P, io.v);
         match op {
             EE_CP_PLAYER_CIV_APPLY => {
-                use ee_base::ustring::{ee_ustring_assign, ee_ustring_new_text, EeUStringObj};
                 // SAFETY: the file's NUL-terminated name; the player's live name record
                 unsafe {
-                    let mut name = EeUStringObj {
-                        rec: ee_ustring_new_text(core::ptr::with_exposed_provenance::<c_char>(a as usize)),
-                    };
                     let file =
                         std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes();
                     let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
-                    ee_ustring_assign(player_mut(p).names.mCivilizationFile.rec, name.rec);
-                    name.free();
+                    player_mut(p).names.mCivilizationFile.as_obj().assign_bytes(file);
                     return r;
                 }
             }

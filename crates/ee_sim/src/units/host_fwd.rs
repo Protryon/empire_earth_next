@@ -57,7 +57,9 @@ thread_local! {
 /// `unit->mStats->mModel` (`EEModel*`).
 pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
     with_world_read(|t| {
-        crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(null_mut(), |s| s.links().mModel.cast())
+        crate::units::rec::unit_view(t, unit)
+            .and_then(|u| u.stats())
+            .map_or(null_mut(), |s| s.links().mModel.as_ptr().cast())
     })
 }
 
@@ -148,11 +150,6 @@ pub(crate) fn tick_seconds() -> f32 {
 /// `&gWorld` address via `WorldView::global`.
 fn world_address() -> u64 {
     with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.handle()))
-}
-
-/// `EeDataGraphicEffectFields` of a live graphic effect handle.
-fn graphic_effect_fields_of(fx: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    crate::world::game_hooks::graphic_effect_fields(fx)
 }
 
 /// `player->mTechnologies->mCurrentEpoch`.
@@ -420,7 +417,8 @@ pub(crate) fn unit_model(unit: u64) -> u64 {
                 stats,
                 std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
             ))
-            .mModel as u64
+            .mModel
+            .raw() as u64
         }
     }
 }
@@ -1079,9 +1077,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                     (*rts(unit)).mTileY,
                     b as i32,
                     c as i32,
-                    a as usize as *mut u64,
-                    xy,
-                    xy.add(1),
+                    &mut *(a as usize as *mut u64),
+                    &mut *xy,
+                    &mut *xy.add(1),
                 ))
             }
             // the combat world's bodies (combat world.rs) and their CBXR records
@@ -1134,9 +1132,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
                         unit,
                         crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats),
-                        points,
-                        points.add(1),
-                        f.as_mut_ptr(),
+                        *points,
+                        *points.add(1),
+                        &mut f[0],
                     ) != 0,
                 )
             }
@@ -1359,9 +1357,10 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CU_DUMP_GROUP => {
-                let action =
-                    crate::units::group_obj::fields_of((*cx(unit)).mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
-                        .mAction;
+                let action = crate::units::group_obj::active_group_fields(
+                    (*cx(unit)).mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
+                )
+                .mAction;
                 let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
                 crate::units::cu_fwd_view::put(a, &text)
             }
@@ -1639,7 +1638,8 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     cls,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 let target = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
                 create_unit_effect(target, fx, 0, false);
                 0
@@ -1650,7 +1650,8 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     cls,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 let gate = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
                 let target = crate::units::rec::with_units(|units| {
                     units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
@@ -1672,7 +1673,14 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 ))
                 .mDeathSound;
                 let fp = pc::<f32>(a);
-                (crate::host::game().ee_units_snd_play_sample)(snd.cast(), *fp, *fp.add(1), *fp.add(2), false, true);
+                (crate::host::game().ee_units_snd_play_sample)(
+                    snd.as_ptr().cast(),
+                    *fp,
+                    *fp.add(1),
+                    *fp.add(2),
+                    false,
+                    true,
+                );
                 0
             }
             EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
@@ -1776,13 +1784,13 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let t = crate::world::WorldRead::begin();
                 let player = crate::world::WorldView::global(&t).and_then(|w| w.player(b as usize));
                 i64::from(player.is_some_and(|pl| {
-                    let cp = (*crate::units::player_objects::objects_of(pl.handle())).mComputerPlayer as u64;
+                    let cp = (*crate::units::player_objects::objects_of(pl.handle())).mComputerPlayer.raw() as u64;
                     cp != 0 && !(*crate::cp::objects::objects_of(cp)).mUnitsState.is_null()
                 }))
             }
             // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
             crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
-                let effect = &*graphic_effect_fields_of(a);
+                let effect = &*crate::world::game_hooks::graphic_effect_fields(a);
                 let input = crate::combat::EeCombatDamageEffectIn {
                     old_hit_points: (*uf(unit)).mHitPoints as i32,
                     hit_points: b as i32,
@@ -1818,10 +1826,10 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     crate::units::rec::unit_class_handle(other),
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 );
-                let effect = links.mShotEffect as u64;
+                let effect = links.mShotEffect.raw() as u64;
                 i64::from(
                     effect != 0
-                        && (*graphic_effect_fields_of(effect)).mKind as i64
+                        && (*crate::world::game_hooks::graphic_effect_fields(effect)).mKind as i64
                             == crate::game_ids::EEEffectKind::kEffect3DTracers as i64,
                 )
             }
@@ -1829,7 +1837,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_EU_ADD_OFF_MAP => {
                 let player = crate::units::rec::unit_player_handle(unit);
                 let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
-                (*(*crate::units::player_objects::objects_of(player)).mLists).off_map(
+                (*(*crate::units::player_objects::objects_of(player)).mLists.as_ptr()).off_map(
                     crate::units::player_lists::OffMapOp::Add {
                         unit,
                         x: (*rts(unit)).mTileX,
@@ -2246,7 +2254,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                 let u = resolve(a as u32);
                 let player = crate::units::rec::unit_player_handle(u);
                 let idx = (*crate::units::rec::class(u)).mAirTrafficType as usize - 1;
-                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
+                let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx].as_ptr();
                 crate::units::atc::host_clear_airport_queue(atc, p(u), 0);
                 0
             }
@@ -2305,7 +2313,8 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                     upg,
                     std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
-                .mCreationSound as usize as i64
+                .mCreationSound
+                .raw() as i64
             }
             EE_UNITS_UH_PLAY_SOUND => {
                 (crate::host::game().ee_units_snd_play_sample)(p(b), 0.0, 0.0, 1.0, true, false);
@@ -2488,7 +2497,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
         let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
         let complex_of = |u: u64| crate::units::rec::complex_handle(u);
         let group = |player: u64, i: i64| {
-            (*crate::units::player_objects::objects_of(player)).mGroups[i as usize] as *mut c_void as *mut _
+            (*crate::units::player_objects::objects_of(player)).mGroups[i as usize].cast::<c_void>() as *mut _
         };
         let unit_call =
             |what: i32, u: u64, x: i64| crate::units::unit_calls::game::ee_units_unit_call(what, p(u), x, 0, 0, 0);
@@ -2519,8 +2528,9 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                     a,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
-                let fields = &*graphic_effect_fields_of(fx);
+                .mDamageEffect
+                .raw() as u64;
+                let fields = &*crate::world::game_hooks::graphic_effect_fields(fx);
                 i64::from(fields.mParam2.to_bits())
             }
             EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {
@@ -2528,7 +2538,8 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                     crate::units::rec::unit_class_handle(a),
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 create_unit_effect(a, fx, 0, false);
                 0
             }
@@ -2554,7 +2565,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_UB_ADD_PENDING_UNITS => {
-                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists;
+                let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists.as_ptr();
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
                 0
             }
@@ -2710,13 +2721,12 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 );
                 0
             }
-            EE_UNITS_UB_TABLE_MODEL => {
-                (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
-                    class_at(c as usize),
-                    std::mem::offset_of!(crate::world::UnitClass, links),
-                ))
-                .mModel as usize as i64
-            }
+            EE_UNITS_UB_TABLE_MODEL => (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                class_at(c as usize),
+                std::mem::offset_of!(crate::world::UnitClass, links),
+            ))
+            .mModel
+            .raw() as i64,
             EE_UNITS_UB_FIND_DROP_LOCATION => {
                 crate::combat::cg_query::ee_units_cgq_find_drop_location(a, b, pm::<[f32; 3]>(c as u64)) as i64
             }
@@ -2820,7 +2830,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_UB_NUM_PENDING => crate::units::player_lists::ee_units_lists_len(
-                (*crate::units::player_objects::objects_of(a)).mLists,
+                (*crate::units::player_objects::objects_of(a)).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_PENDING,
             ) as u32 as i64,
             EE_UNITS_UB_PENDING_UNIT => {
@@ -2864,7 +2874,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             }
             EE_UNITS_UB_PURCHASED_AT => {
                 let list = &(*pc::<crate::units::player_civ::EeGameCivFields>(a)).mPurchasedUpgrades;
-                i64::from(*list.mItems.add(c as usize))
+                i64::from(list.as_slice()[c as usize])
             }
             // gWorld.mMap->GetTile(c, d) != NULL
             EE_UNITS_UB_TILE_EXISTS => {
