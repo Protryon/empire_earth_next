@@ -2773,7 +2773,7 @@ pub fn draw_frame() {
         }
         let mut messages = Vec::new();
         let mut logical_size = Size::ZERO;
-        ee_render::gx::ffi::draw_overlay(&mut |t| {
+        crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {
                 adapter: t.adapter,
                 device: t.device,
