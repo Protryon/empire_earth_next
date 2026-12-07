@@ -1582,7 +1582,7 @@ fn g_mesh_normal(_: *mut c_void, x: f32, y: f32, out: *mut Ge3DPoint) {
     let mut n = GeVector::default();
     // SAFETY: as above; the caller's point
     unsafe {
-        crate::ge::tmobj::ee_ge_tm_mesh_normal((world().mesh)(), x, y, &mut n);
+        crate::ge::tmobj::ee_ge_tm_mesh_normal(&*(world().mesh)(), x, y, &mut n);
         *out = Ge3DPoint { x: n.x, y: n.y, z: n.z };
     }
 }
