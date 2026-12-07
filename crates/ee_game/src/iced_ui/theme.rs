@@ -18,6 +18,8 @@ pub const DESIGN: Size = Size::new(1024.0, 768.0);
 pub const GOLD_BUTTON_TEXTURE: &str = "eegenericbutton_gold";
 /// The generic silver-framed panel texture (`dbuiback.csv`: `textures\EEGenericBack.sst`).
 pub const GENERIC_BACK_TEXTURE: &str = "eegenericback";
+/// The gold-framed panel texture (`dbuiback.csv`: `textures\EEGenericBack_gold.sst`).
+pub const GOLD_PANEL_TEXTURE: &str = "eegenericback_gold";
 /// The shared UI controls sprite sheet (`textures\uicontrols.png`, 128 x 128, 20 x 20 cells).
 pub const UI_CONTROLS_TEXTURE: &str = "uicontrols";
 /// The stretched middle columns (`mNormalLeft`..`mNormalRight`) and frame rows (`mNormalTop`..`mNormalBottom`,
@@ -86,6 +88,12 @@ pub fn load_gold_button_skin() -> Result<ButtonSkin, String> {
 /// Loads [`GENERIC_BACK_TEXTURE`] and cuts it into a [`PanelSkin`].
 pub fn load_panel_skin() -> Result<PanelSkin, String> {
     let tex = texture(GENERIC_BACK_TEXTURE)?;
+    Ok(PanelSkin::cut(&tex))
+}
+
+/// Loads [`GOLD_PANEL_TEXTURE`] and cuts it into a [`PanelSkin`].
+pub fn load_gold_panel_skin() -> Result<PanelSkin, String> {
+    let tex = texture(GOLD_PANEL_TEXTURE)?;
     Ok(PanelSkin::cut(&tex))
 }
 
@@ -175,6 +183,12 @@ pub fn scale_rect(rect: [f32; 4], size: Size) -> Rectangle {
     Rectangle { x: x0 * sx, y: y0 * sy, width: (x1 - x0) * sx, height: (y1 - y0) * sy }
 }
 
+/// Scales a `[left, top, right, bottom]` fractional rectangle (0.0..=1.0, `dbuicontrols.csv` type 4) to `size`.
+pub fn scale_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
+    let [l, t, r, b] = rect;
+    Rectangle { x: l * size.width, y: t * size.height, width: (r - l) * size.width, height: (b - t) * size.height }
+}
+
 /// Places `content` at `(x, y)` sized `width` x `height` in a full-size layer.
 pub fn place<'a, M: 'a, R: UiRenderer + 'a>(
     content: impl Into<Element<'a, M, R>>,
@@ -245,6 +259,27 @@ pub(crate) fn synthetic_panel_skin() -> PanelSkin {
                 [210, 230, 235, 255]
             } else if x < 28 && y < 38 {
                 [200, 205, 195, 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            pixels.extend_from_slice(&color);
+        }
+    }
+    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
+}
+
+/// Synthetic `EEGenericBack_gold` panel skin (64 x 64) for unit tests.
+#[cfg(test)]
+pub(crate) fn synthetic_gold_panel_skin() -> PanelSkin {
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let color = if x >= 57 {
+                [215, 180, 75, 255]
+            } else if (49..56).contains(&x) && y < 7 {
+                [240, 210, 110, 255]
+            } else if x < 28 && y < 38 {
+                [225, 190, 85, 255]
             } else {
                 [0, 0, 0, 0]
             };

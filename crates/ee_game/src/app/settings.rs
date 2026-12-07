@@ -125,6 +125,12 @@ pub struct EeAppSettingsFields {
     pub mIcedSettings: bool,
     /// port: the random map setup screen drawn by iced (config.yaml `ui_iced: random_map`)
     pub mIcedRandomMap: bool,
+    /// port: the in-game pause/options menu drawn by iced (config.yaml `ui_iced: pause_menu`)
+    pub mIcedPauseMenu: bool,
+    /// port: the in-game chat log dialog drawn by iced (config.yaml `ui_iced: chat_log`)
+    pub mIcedChatLog: bool,
+    /// port: the post-game summary screen drawn by iced (config.yaml `ui_iced: post_game`)
+    pub mIcedPostGame: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -222,6 +228,9 @@ impl Default for EeAppSettingsFields {
             mIcedSinglePlayer: false,
             mIcedSettings: false,
             mIcedRandomMap: false,
+            mIcedPauseMenu: false,
+            mIcedChatLog: false,
+            mIcedPostGame: false,
         }
     }
 }
@@ -394,6 +403,9 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "single_player", s!(mIcedSinglePlayer)),
         flag("ui_iced", "settings", s!(mIcedSettings)),
         flag("ui_iced", "random_map", s!(mIcedRandomMap)),
+        flag("ui_iced", "pause_menu", s!(mIcedPauseMenu)),
+        flag("ui_iced", "chat_log", s!(mIcedChatLog)),
+        flag("ui_iced", "post_game", s!(mIcedPostGame)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
