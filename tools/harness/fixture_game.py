@@ -402,6 +402,29 @@ def chat_check(g):
     return dict(seq=seq, capture=capture)
 
 
+def sp_shells(g, _a, summary):
+    """Walks the Single Player shell screens: Campaign Picker (8), Load Game (13), and Scenario Picker (20)."""
+    results = summary['milestones']
+    PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD = 8, 13, 20
+    menu_trigger(g, 0, SINGLE, 'single player')
+    milestone(g, results, 'single-player', SINGLE)
+
+    menu_trigger(g, 2, PLAY_CAMPAIGN, 'campaign picker', form=SINGLE, iced_key='campaign')
+    milestone(g, results, 'campaign-picker', PLAY_CAMPAIGN)
+    menu_trigger(g, 9, SINGLE, 'single player from campaign', form=PLAY_CAMPAIGN, iced_key='back')
+
+    menu_trigger(g, 4, SP_LOAD, 'load game', form=SINGLE, iced_key='load_game')
+    time.sleep(0.5)   # async SPL_LOAD_SCREEN file-list fill
+    milestone(g, results, 'load-game', SP_LOAD)
+    menu_trigger(g, 2, SINGLE, 'single player from load game', form=SP_LOAD, iced_key='cancel')
+
+    menu_trigger(g, 3, SCENARIO_LOAD, 'scenario picker', form=SINGLE, iced_key='scenario')
+    time.sleep(0.5)   # async SCL_LOAD_SCREEN file-list fill
+    milestone(g, results, 'scenario-picker', SCENARIO_LOAD)
+    menu_trigger(g, 1, SINGLE, 'single player from scenario', form=SCENARIO_LOAD, iced_key='cancel')
+    summary['result'] = 'PASS'
+
+
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
@@ -852,6 +875,8 @@ def run(a):
         milestone(g, summary['milestones'], 'main-menu', MAIN)
         if a.exercise == 'menu':
             summary['result'] = 'PASS'
+        elif a.exercise == 'sp-shells':
+            sp_shells(g, a, summary)
         elif a.exercise in ('tour', 'random-game'):
             tour(g, a, summary)
         elif a.exercise == 'editor':
@@ -906,7 +931,8 @@ def main():
     ap.add_argument('--tree', choices=['open'], help='(kept for old command lines: open is the only tree)')
     ap.add_argument('--out', help='the evidence directory (default build/fixture_game/<time>[-s<K>])')
     ap.add_argument('--slot', type=int, help='the harness slot (default EE_HARNESS_SLOT; tools/harness/slot.py)')
-    ap.add_argument('--exercise', choices=['menu', 'tour', 'random-game', 'editor', 'ai-game'], default='tour')
+    ap.add_argument('--exercise', choices=['menu', 'sp-shells', 'tour', 'random-game', 'editor', 'ai-game'],
+                    default='tour')
     ap.add_argument('--timeout', type=float, default=1800, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=None, help='wall seconds of play after the start')
