@@ -47,6 +47,7 @@ pub mod won_internet;
 pub mod won_staging;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -110,20 +111,12 @@ pub const FORM_CIV_CHOICE: u32 = civ_choice::FORM_CIV_CHOICE;
 pub const FORM_CHAT_INPUT: u32 = chat_input::FORM_CHAT_INPUT;
 /// The splash / loading screen (`dbuiforms.csv`, `splash_screen`).
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
-/// The scenario editor sub-dialogs overlay (Map/Players/Areas/Instructions/Groups/Tech over `EEUIFScenarioEditor`).
-pub const FORM_EDITOR_SUBSCREENS: u32 = editor_subscreens::FORM_EDITOR_SUBSCREENS;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
-/// The scenario editor triggers / conditions / effects / actions sub-dialog overlay (`EESETriggerScreen`).
-pub const FORM_EDITOR_TRIGGERS: u32 = editor_triggers::FORM_EDITOR_TRIGGERS;
 /// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
 /// The WON Internet lobby & account screens (`ee_won_lobby` Internet/Login mode).
 pub const FORM_WON_INTERNET: u32 = won_internet::FORM_WON_INTERNET;
-/// The WON multiplayer dialogs overlay (`ui_iced.won_dialogs`).
-pub const FORM_WON_DIALOGS: u32 = won_dialogs::FORM_WON_DIALOGS;
-/// The multiplayer game staging room & scenario transfer screen (`ee_won_lobby` staging mode).
-pub const FORM_WON_STAGING: u32 = won_staging::FORM_WON_STAGING;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,7 +155,6 @@ pub enum ScreenId {
     WonStaging,
 }
 
-#[cfg(not(test))]
 const ALL_SCREENS: [ScreenId; 32] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
@@ -199,8 +191,12 @@ const ALL_SCREENS: [ScreenId; 32] = [
 ];
 
 impl ScreenId {
-    pub const fn form_id(self) -> u32 {
-        match self {
+    /// The toolkit form iced draws in the screen's place (the toolkit then draws nothing of it), or `None` for a
+    /// screen that is no toolkit form of its own: the scenario editor's triggers dialog (drawn over the editor's form,
+    /// which the toolkit keeps drawing) and the lobbies' staging room and dialogs (no toolkit form). The editor's
+    /// sub-dialogs replace the editor's form, as its main shell does.
+    pub const fn toolkit_form(self) -> Option<u32> {
+        Some(match self {
             ScreenId::MainMenu => FORM_MAIN_MENU,
             ScreenId::SinglePlayer => FORM_SINGLE_PLAYER,
             ScreenId::Settings => FORM_SETTINGS,
@@ -220,22 +216,21 @@ impl ScreenId {
             ScreenId::GameTools => FORM_GAME_TOOLS,
             ScreenId::ScenarioIntro => FORM_SCENARIO_INTRO,
             ScreenId::Diplomacy => FORM_DIPLOMACY,
-            ScreenId::ScenarioEditor => FORM_SCENARIO_EDITOR,
+            ScreenId::ScenarioEditor | ScreenId::EditorSubscreens => FORM_SCENARIO_EDITOR,
             ScreenId::CustomCampaign => FORM_CUSTOM_CAMPAIGN,
             ScreenId::CampaignScenario => FORM_CAMPAIGN_SCENARIO,
             ScreenId::CivChoice => FORM_CIV_CHOICE,
             ScreenId::ChatInput => FORM_CHAT_INPUT,
             ScreenId::Splash => FORM_SPLASH,
-            ScreenId::EditorSubscreens => FORM_EDITOR_SUBSCREENS,
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
-            ScreenId::EditorTriggers => FORM_EDITOR_TRIGGERS,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
             ScreenId::WonInternet => FORM_WON_INTERNET,
-            ScreenId::WonDialogs => FORM_WON_DIALOGS,
-            ScreenId::WonStaging => FORM_WON_STAGING,
-        }
+            ScreenId::EditorTriggers | ScreenId::WonDialogs | ScreenId::WonStaging => return None,
+        })
     }
 
+    /// The screen of toolkit form `id` (the scenario editor's form names its main shell: [`screen_for`] picks among
+    /// the editor's three screens).
     pub const fn from_form(id: u32) -> Option<ScreenId> {
         match id {
             FORM_MAIN_MENU => Some(ScreenId::MainMenu),
@@ -263,23 +258,19 @@ impl ScreenId {
             FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
             FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
             FORM_SPLASH => Some(ScreenId::Splash),
-            FORM_EDITOR_SUBSCREENS => Some(ScreenId::EditorSubscreens),
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
-            FORM_EDITOR_TRIGGERS => Some(ScreenId::EditorTriggers),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
             FORM_WON_INTERNET => Some(ScreenId::WonInternet),
-            FORM_WON_DIALOGS => Some(ScreenId::WonDialogs),
-            FORM_WON_STAGING => Some(ScreenId::WonStaging),
             _ => None,
         }
     }
 
-    /// The screen's layer in the overlay: its form, but one for the civilization builder's four forms (one iced
-    /// screen draws the builder and its dialogs).
-    const fn layer_key(self) -> u32 {
+    /// The screen's layer in the overlay: the screen itself, but one for the civilization builder's four forms (one
+    /// iced screen draws the builder and its dialogs).
+    const fn layer(self) -> ScreenId {
         match self {
-            ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => FORM_CIV_BUILDER,
-            other => other.form_id(),
+            ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => ScreenId::CivBuilder,
+            other => other,
         }
     }
 
@@ -510,38 +501,38 @@ enum OpenedTexts {
 }
 
 impl OpenedTexts {
-    /// The layer the texts open (see [`ScreenId::layer_key`]).
-    fn layer_key(&self) -> u32 {
+    /// The layer the texts open (see [`ScreenId::layer`]).
+    fn layer(&self) -> ScreenId {
         match self {
-            OpenedTexts::MainMenu(_) => FORM_MAIN_MENU,
-            OpenedTexts::SinglePlayer(_) => FORM_SINGLE_PLAYER,
-            OpenedTexts::Settings(_) => FORM_SETTINGS,
-            OpenedTexts::RandomMap(_) => FORM_RANDOM_MAP,
-            OpenedTexts::Campaign(_) => FORM_CAMPAIGN,
-            OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, _) => FORM_SP_LOAD,
-            OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, _) => FORM_SCENARIO_LOAD,
-            OpenedTexts::PauseMenu(_) => FORM_PAUSE_MENU,
-            OpenedTexts::ChatLog(_) => FORM_CHAT_LOG,
-            OpenedTexts::PostGame(_) => FORM_POST_GAME,
-            OpenedTexts::CivBuilder(_) => FORM_CIV_BUILDER,
-            OpenedTexts::Hud(_) => FORM_MAIN_GAME,
-            OpenedTexts::SaveGame(_) => FORM_SAVE_GAME,
-            OpenedTexts::GameTools(_) => FORM_GAME_TOOLS,
-            OpenedTexts::ScenarioIntro(_) => FORM_SCENARIO_INTRO,
-            OpenedTexts::Diplomacy(_) => FORM_DIPLOMACY,
-            OpenedTexts::ScenarioEditor(_) => FORM_SCENARIO_EDITOR,
-            OpenedTexts::CustomCampaign(_) => FORM_CUSTOM_CAMPAIGN,
-            OpenedTexts::CampaignScenario(_) => FORM_CAMPAIGN_SCENARIO,
-            OpenedTexts::CivChoice(_) => FORM_CIV_CHOICE,
-            OpenedTexts::ChatInput(_) => FORM_CHAT_INPUT,
-            OpenedTexts::Splash(_) => FORM_SPLASH,
-            OpenedTexts::EditorSubscreens(_) => FORM_EDITOR_SUBSCREENS,
-            OpenedTexts::CampaignEditor(_) => FORM_CAMPAIGN_EDITOR,
-            OpenedTexts::EditorTriggers(_) => FORM_EDITOR_TRIGGERS,
-            OpenedTexts::LanLobby(_) => FORM_LAN_LOBBY,
-            OpenedTexts::WonInternet(_) => FORM_WON_INTERNET,
-            OpenedTexts::WonDialogs(_) => FORM_WON_DIALOGS,
-            OpenedTexts::WonStaging(_) => FORM_WON_STAGING,
+            OpenedTexts::MainMenu(_) => ScreenId::MainMenu,
+            OpenedTexts::SinglePlayer(_) => ScreenId::SinglePlayer,
+            OpenedTexts::Settings(_) => ScreenId::Settings,
+            OpenedTexts::RandomMap(_) => ScreenId::RandomMap,
+            OpenedTexts::Campaign(_) => ScreenId::Campaign,
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, _) => ScreenId::LoadSave,
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, _) => ScreenId::ScenarioPicker,
+            OpenedTexts::PauseMenu(_) => ScreenId::PauseMenu,
+            OpenedTexts::ChatLog(_) => ScreenId::ChatLog,
+            OpenedTexts::PostGame(_) => ScreenId::PostGame,
+            OpenedTexts::CivBuilder(_) => ScreenId::CivBuilder,
+            OpenedTexts::Hud(_) => ScreenId::Hud,
+            OpenedTexts::SaveGame(_) => ScreenId::SaveGame,
+            OpenedTexts::GameTools(_) => ScreenId::GameTools,
+            OpenedTexts::ScenarioIntro(_) => ScreenId::ScenarioIntro,
+            OpenedTexts::Diplomacy(_) => ScreenId::Diplomacy,
+            OpenedTexts::ScenarioEditor(_) => ScreenId::ScenarioEditor,
+            OpenedTexts::CustomCampaign(_) => ScreenId::CustomCampaign,
+            OpenedTexts::CampaignScenario(_) => ScreenId::CampaignScenario,
+            OpenedTexts::CivChoice(_) => ScreenId::CivChoice,
+            OpenedTexts::ChatInput(_) => ScreenId::ChatInput,
+            OpenedTexts::Splash(_) => ScreenId::Splash,
+            OpenedTexts::EditorSubscreens(_) => ScreenId::EditorSubscreens,
+            OpenedTexts::CampaignEditor(_) => ScreenId::CampaignEditor,
+            OpenedTexts::EditorTriggers(_) => ScreenId::EditorTriggers,
+            OpenedTexts::LanLobby(_) => ScreenId::LanLobby,
+            OpenedTexts::WonInternet(_) => ScreenId::WonInternet,
+            OpenedTexts::WonDialogs(_) => ScreenId::WonDialogs,
+            OpenedTexts::WonStaging(_) => ScreenId::WonStaging,
         }
     }
 }
@@ -699,6 +690,9 @@ impl ScreenAction {
 struct Mailbox {
     /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
     stack: Vec<ScreenId>,
+    /// the toolkit form under the top screen (its id; 0 for none): the fixture's `iclick` names it, as its `click`
+    /// does, also for a screen that is no toolkit form of its own (the editor's sub-dialogs over the editor's form)
+    top_form: u32,
     /// to the top screen: input events, each at the pointer (`None`) or at a point of its own (the fixture's clicks)
     events: Vec<(Event, Option<Point>)>,
     /// to the screens: their texts, as each (re)opened (it starts over)
@@ -1160,7 +1154,7 @@ impl Screen {
 
 /// Graphics-thread runtime: the iced overlay, cached per-screen assets, and the currently active screen.
 struct Runtime {
-    overlay: ee_iced::Overlay<ScreenMessage>,
+    overlay: ee_iced::Overlay<ScreenMessage, ScreenId>,
     fonts_loaded: bool,
     main_menu_assets: Option<main_menu::Assets>,
     single_player_assets: Option<single_player::Assets>,
@@ -1241,10 +1235,10 @@ impl Runtime {
     /// A screen (re)opened: its widget state starts over, and its big pictures are uploaded before its first frame.
     fn open(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         self.ensure_fonts();
-        let key = texts.layer_key();
+        let key = texts.layer();
         self.overlay.reset_layer(key);
         self.open_screen(texts)?;
-        if let Some(screen) = self.layers.iter().find(|s| s.id().layer_key() == key) {
+        if let Some(screen) = self.layers.iter().find(|s| s.id().layer() == key) {
             self.overlay.preload(key, screen.preload_images());
         }
         Ok(())
@@ -1252,13 +1246,13 @@ impl Runtime {
 
     /// The screen on layer `id`'s.
     fn layer_mut(&mut self, id: ScreenId) -> Option<&mut Screen> {
-        self.layers.iter_mut().find(|s| s.id().layer_key() == id.layer_key())
+        self.layers.iter_mut().find(|s| s.id().layer() == id.layer())
     }
 
     /// `screen` up: in its layer's place, or on top.
     fn install(&mut self, screen: Screen) {
-        let key = screen.id().layer_key();
-        match self.layers.iter_mut().find(|s| s.id().layer_key() == key) {
+        let key = screen.id().layer();
+        match self.layers.iter_mut().find(|s| s.id().layer() == key) {
             Some(slot) => *slot = screen,
             None => self.layers.push(screen),
         }
@@ -1266,7 +1260,7 @@ impl Runtime {
 
     /// The layers as `stack` has them (bottom first): the screens not in it close.
     fn arrange(&mut self, stack: &[ScreenId]) {
-        let place = |s: &Screen| stack.iter().position(|id| id.layer_key() == s.id().layer_key());
+        let place = |s: &Screen| stack.iter().position(|id| id.layer() == s.id().layer());
         self.layers.retain(|s| place(s).is_some());
         self.layers.sort_by_key(|s| place(s));
     }
@@ -1777,19 +1771,10 @@ pub fn pump_begin() {
         ee_base::plat_sdl::exports::set_clipboard_text(&copied);
     }
     let (stack, toolkit_drawn) = iced_stack();
-    // each form once, to its final state (the graphics thread reads them while the toolkit draws)
-    for screen in ALL_SCREENS {
-        if !matches!(screen, ScreenId::EditorTriggers | ScreenId::WonDialogs) {
-            let id = screen.form_id();
-            ee_ui::iced_forms::set(id, screen.is_enabled() && !toolkit_drawn.contains(&id));
-        }
-    }
-    ee_ui::iced_forms::set(
-        FORM_SCENARIO_EDITOR,
-        (ScreenId::ScenarioEditor.is_enabled() || ScreenId::EditorSubscreens.is_enabled())
-            && !toolkit_drawn.contains(&FORM_SCENARIO_EDITOR),
-    );
+    // all forms at once, to their final state (the graphics thread reads them while the toolkit draws)
     let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
+    ee_ui::iced_forms::replace(iced_drawn_forms(ALL_SCREENS.into_iter().filter(|s| s.is_enabled()), &toolkit_drawn));
+    let top_form = stack.last().map_or(0, |&(_, form)| form_id_of(form));
     let was = mailbox(|m| m.stack.clone());
     let mut opened = Vec::new();
     for &(screen, form) in &stack {
@@ -1816,6 +1801,7 @@ pub fn pump_begin() {
         }
         m.opened.extend(opened);
         m.stack = ids;
+        m.top_form = top_form;
     });
     if redraw {
         // the menus' frames are drawn when the toolkit has something to redraw: one frame drawn before this pump
@@ -1827,6 +1813,21 @@ pub fn pump_begin() {
     }
     let Some(&(_, form)) = stack.last() else { return };
     dispatch_actions(form);
+}
+
+/// The toolkit forms iced draws: those of the `enabled` screens (see [`ScreenId::toolkit_form`]), but not the ones the
+/// toolkit must draw (`toolkit_drawn`: under a toolkit form).
+fn iced_drawn_forms(enabled: impl IntoIterator<Item = ScreenId>, toolkit_drawn: &[u32]) -> BTreeSet<u32> {
+    enabled.into_iter().filter_map(ScreenId::toolkit_form).filter(|id| !toolkit_drawn.contains(id)).collect()
+}
+
+/// The toolkit id of `form` (0 for none).
+#[cfg(not(test))]
+fn form_id_of(form: Cpp) -> u32 {
+    if form.is_null() {
+        return 0;
+    }
+    direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32
 }
 
 /// The iced screens up, bottom first, each with its toolkit form: the lobbies (not toolkit forms) alone, else the
@@ -1907,7 +1908,7 @@ fn split_stack<T: Copy>(visible: &[T], screen_of: impl Fn(&T) -> Option<ScreenId
             None => under_toolkit = true,
             Some(_) if under_toolkit => toolkit_drawn.push(*form),
             Some(screen) => {
-                if !iced.iter().any(|(s, _)| s.layer_key() == screen.layer_key()) {
+                if !iced.iter().any(|(s, _)| s.layer() == screen.layer()) {
                     iced.push((screen, *form));
                 }
             }
@@ -1946,7 +1947,7 @@ fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
         ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
-            let snap = read_civ_builder_snapshot(screen.form_id());
+            let snap = read_civ_builder_snapshot(form_id_of(form));
             OpenedTexts::CivBuilder(Box::new(snap))
         }
         ScreenId::Hud => {
@@ -2041,7 +2042,7 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen.is_civ_builder() {
-        let snap = read_civ_builder_snapshot(screen.form_id());
+        let snap = read_civ_builder_snapshot(form_id_of(form));
         mailbox(|m| {
             if m.last_civ_builder.as_ref() != Some(&snap) {
                 m.last_civ_builder = Some(snap.clone());
@@ -3703,7 +3704,7 @@ pub fn draw_frame() {
                 overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
                     layers
                         .iter()
-                        .map(|s| ee_iced::overlay::Layer { key: s.id().layer_key(), element: s.view(size) })
+                        .map(|s| ee_iced::overlay::Layer { key: s.id().layer(), element: s.view(size) })
                         .collect()
                 });
         });
@@ -3749,7 +3750,7 @@ pub fn fixture_lines() -> String {
 /// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
     mailbox(|m| {
-        if form == 0 || m.stack.last().map(|s| s.form_id()) != Some(form) {
+        if form == 0 || m.stack.is_empty() || m.top_form != form {
             return false;
         }
         let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
@@ -3763,68 +3764,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn screen_ids_round_trip_with_form_ids() {
-        assert_eq!(ScreenId::from_form(FORM_MAIN_MENU), Some(ScreenId::MainMenu));
-        assert_eq!(ScreenId::from_form(FORM_SINGLE_PLAYER), Some(ScreenId::SinglePlayer));
-        assert_eq!(ScreenId::from_form(FORM_SETTINGS), Some(ScreenId::Settings));
-        assert_eq!(ScreenId::from_form(FORM_RANDOM_MAP), Some(ScreenId::RandomMap));
-        assert_eq!(ScreenId::from_form(FORM_CAMPAIGN), Some(ScreenId::Campaign));
-        assert_eq!(ScreenId::from_form(FORM_SP_LOAD), Some(ScreenId::LoadSave));
-        assert_eq!(ScreenId::from_form(FORM_SCENARIO_LOAD), Some(ScreenId::ScenarioPicker));
-        assert_eq!(ScreenId::from_form(FORM_PAUSE_MENU), Some(ScreenId::PauseMenu));
-        assert_eq!(ScreenId::from_form(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
-        assert_eq!(ScreenId::from_form(FORM_POST_GAME), Some(ScreenId::PostGame));
-        assert_eq!(ScreenId::from_form(FORM_CIV_BUILDER), Some(ScreenId::CivBuilder));
-        assert_eq!(ScreenId::from_form(FORM_CIV_NAME), Some(ScreenId::CivName));
-        assert_eq!(ScreenId::from_form(FORM_CIV_SAVE), Some(ScreenId::CivSave));
-        assert_eq!(ScreenId::from_form(FORM_CIV_LOAD), Some(ScreenId::CivLoad));
-        assert_eq!(ScreenId::from_form(FORM_MAIN_GAME), Some(ScreenId::Hud));
-        assert_eq!(ScreenId::from_form(FORM_SAVE_GAME), Some(ScreenId::SaveGame));
-        assert_eq!(ScreenId::from_form(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
-        assert_eq!(ScreenId::from_form(FORM_SCENARIO_INTRO), Some(ScreenId::ScenarioIntro));
-        assert_eq!(ScreenId::from_form(FORM_DIPLOMACY), Some(ScreenId::Diplomacy));
-        assert_eq!(ScreenId::from_form(FORM_SCENARIO_EDITOR), Some(ScreenId::ScenarioEditor));
-        assert_eq!(ScreenId::from_form(FORM_CUSTOM_CAMPAIGN), Some(ScreenId::CustomCampaign));
-        assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_SCENARIO), Some(ScreenId::CampaignScenario));
-        assert_eq!(ScreenId::from_form(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
-        assert_eq!(ScreenId::from_form(FORM_CHAT_INPUT), Some(ScreenId::ChatInput));
-        assert_eq!(ScreenId::from_form(FORM_SPLASH), Some(ScreenId::Splash));
-        assert_eq!(ScreenId::from_form(FORM_EDITOR_SUBSCREENS), Some(ScreenId::EditorSubscreens));
-        assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_EDITOR), Some(ScreenId::CampaignEditor));
-        assert_eq!(ScreenId::from_form(FORM_EDITOR_TRIGGERS), Some(ScreenId::EditorTriggers));
-        assert_eq!(ScreenId::from_form(FORM_LAN_LOBBY), Some(ScreenId::LanLobby));
-        assert_eq!(ScreenId::from_form(FORM_WON_INTERNET), Some(ScreenId::WonInternet));
-        assert_eq!(ScreenId::from_form(FORM_WON_DIALOGS), Some(ScreenId::WonDialogs));
-        assert_eq!(ScreenId::from_form(FORM_WON_STAGING), Some(ScreenId::WonStaging));
+    fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
+        // the screens that are toolkit forms of their own: the form names the screen again
+        for screen in ALL_SCREENS {
+            let Some(form) = screen.toolkit_form() else { continue };
+            match screen {
+                // the editor's sub-dialogs replace the editor's form: the form names the main shell (screen_for picks)
+                ScreenId::EditorSubscreens => assert_eq!(ScreenId::from_form(form), Some(ScreenId::ScenarioEditor)),
+                _ => assert_eq!(ScreenId::from_form(form), Some(screen), "{screen:?}"),
+            }
+        }
+        // no toolkit form of their own: drawn over the editor's form, or the lobbies' (no form)
+        for screen in [ScreenId::EditorTriggers, ScreenId::WonDialogs, ScreenId::WonStaging] {
+            assert_eq!(screen.toolkit_form(), None, "{screen:?}");
+        }
+        // the scenario editor's form is u32::MAX (past the old 64-bit mask, which dropped it: drawn twice)
+        assert_eq!(ScreenId::ScenarioEditor.toolkit_form(), Some(u32::MAX));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
-        assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
-        assert_eq!(ScreenId::SinglePlayer.form_id(), FORM_SINGLE_PLAYER);
-        assert_eq!(ScreenId::Settings.form_id(), FORM_SETTINGS);
-        assert_eq!(ScreenId::RandomMap.form_id(), FORM_RANDOM_MAP);
-        assert_eq!(ScreenId::Campaign.form_id(), FORM_CAMPAIGN);
-        assert_eq!(ScreenId::LoadSave.form_id(), FORM_SP_LOAD);
-        assert_eq!(ScreenId::ScenarioPicker.form_id(), FORM_SCENARIO_LOAD);
-        assert_eq!(ScreenId::PauseMenu.form_id(), FORM_PAUSE_MENU);
-        assert_eq!(ScreenId::ChatLog.form_id(), FORM_CHAT_LOG);
-        assert_eq!(ScreenId::PostGame.form_id(), FORM_POST_GAME);
-        assert_eq!(ScreenId::CivBuilder.form_id(), FORM_CIV_BUILDER);
-        assert_eq!(ScreenId::CivName.form_id(), FORM_CIV_NAME);
-        assert_eq!(ScreenId::CivSave.form_id(), FORM_CIV_SAVE);
-        assert_eq!(ScreenId::CivLoad.form_id(), FORM_CIV_LOAD);
-        assert_eq!(ScreenId::Hud.form_id(), FORM_MAIN_GAME);
-        assert_eq!(ScreenId::SaveGame.form_id(), FORM_SAVE_GAME);
-        assert_eq!(ScreenId::GameTools.form_id(), FORM_GAME_TOOLS);
-        assert_eq!(ScreenId::ScenarioIntro.form_id(), FORM_SCENARIO_INTRO);
-        assert_eq!(ScreenId::Diplomacy.form_id(), FORM_DIPLOMACY);
-        assert_eq!(ScreenId::ScenarioEditor.form_id(), FORM_SCENARIO_EDITOR);
-        assert_eq!(ScreenId::CustomCampaign.form_id(), FORM_CUSTOM_CAMPAIGN);
-        assert_eq!(ScreenId::CampaignScenario.form_id(), FORM_CAMPAIGN_SCENARIO);
-        assert_eq!(ScreenId::CivChoice.form_id(), FORM_CIV_CHOICE);
-        assert_eq!(ScreenId::ChatInput.form_id(), FORM_CHAT_INPUT);
-        assert_eq!(ScreenId::Splash.form_id(), FORM_SPLASH);
-        assert_eq!(ScreenId::EditorSubscreens.form_id(), FORM_EDITOR_SUBSCREENS);
-        assert_eq!(ScreenId::CampaignEditor.form_id(), FORM_CAMPAIGN_EDITOR);
+    }
+
+    #[test]
+    fn iced_draws_the_forms_of_the_enabled_screens_unless_the_toolkit_must() {
+        let forms = |enabled: &[ScreenId], toolkit_drawn: &[u32]| {
+            iced_drawn_forms(enabled.iter().copied(), toolkit_drawn).into_iter().collect::<Vec<_>>()
+        };
+        // the scenario editor's form (u32::MAX) with its main shell or with its sub-dialogs on
+        assert_eq!(forms(&[ScreenId::ScenarioEditor], &[]), [FORM_SCENARIO_EDITOR]);
+        assert_eq!(forms(&[ScreenId::EditorSubscreens], &[]), [FORM_SCENARIO_EDITOR]);
+        // the triggers dialog alone: drawn over the toolkit's editor, which stays the toolkit's
+        assert!(forms(&[ScreenId::EditorTriggers], &[]).is_empty());
+        // a form under a toolkit form is the toolkit's
+        assert_eq!(forms(&[ScreenId::Hud, ScreenId::PauseMenu], &[FORM_MAIN_GAME]), [FORM_PAUSE_MENU]);
+        assert_eq!(
+            forms(&ALL_SCREENS, &[]).len(),
+            ALL_SCREENS.iter().filter_map(|s| s.toolkit_form()).collect::<BTreeSet<_>>().len()
+        );
     }
 
     /// A runtime whose main menu and single player pictures are the tests' (no files, no fonts from disk).
@@ -3847,7 +3822,7 @@ mod tests {
         rt.open(OpenedTexts::SinglePlayer(single_player::Texts::default())).expect("opens");
         rt.arrange(&[ScreenId::SinglePlayer]);
         assert!(matches!(rt.layers.as_slice(), [Screen::SinglePlayer(_)]), "the main menu is gone");
-        rt.overlay.reset_layer(FORM_MAIN_MENU);
+        rt.overlay.reset_layer(ScreenId::MainMenu);
         assert_eq!(
             pictures(&rt),
             single.preload_images(),
@@ -3995,8 +3970,8 @@ mod tests {
         for screen in [ScreenId::PauseMenu, ScreenId::MainMenu, ScreenId::Diplomacy] {
             assert!(!screen.passes_through(), "{screen:?}");
         }
-        assert_eq!(ScreenId::CivSave.layer_key(), ScreenId::CivBuilder.layer_key());
-        assert_ne!(ScreenId::LoadSave.layer_key(), ScreenId::ScenarioPicker.layer_key());
+        assert_eq!(ScreenId::CivSave.layer(), ScreenId::CivBuilder.layer());
+        assert_ne!(ScreenId::LoadSave.layer(), ScreenId::ScenarioPicker.layer());
     }
 
     #[test]
@@ -4038,13 +4013,8 @@ mod tests {
         assert!(!ScreenAction::Settings(settings::Action::SetRange { control: 1, value: 50 }).plays_click_sound());
         assert!(!ScreenAction::ListSelect { form: 1, control: 1, line: 0 }.plays_click_sound());
         assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
-        assert_eq!(ScreenId::EditorTriggers.form_id(), FORM_EDITOR_TRIGGERS);
-        assert_eq!(ScreenId::LanLobby.form_id(), FORM_LAN_LOBBY);
-        assert_eq!(ScreenId::WonInternet.form_id(), FORM_WON_INTERNET);
         assert!(ScreenAction::WonInternet(won_internet::Action::RefreshGames).plays_click_sound());
-        assert_eq!(ScreenId::WonDialogs.form_id(), FORM_WON_DIALOGS);
         assert!(ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog).plays_click_sound());
-        assert_eq!(ScreenId::WonStaging.form_id(), FORM_WON_STAGING);
         assert!(ScreenAction::WonStaging(won_staging::Action::LaunchGame).plays_click_sound());
         assert!(!ScreenAction::WonStaging(won_staging::Action::SendChat("hi".into())).plays_click_sound());
     }

@@ -33,10 +33,6 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
 };
 
-/// Logical form id for the iced Scenario Editor Sub-Dialogs overlay (hosted over `EEUIFScenarioEditor`,
-/// `u32::MAX`, when `ui_iced.editor_subscreens` is enabled).
-pub const FORM_EDITOR_SUBSCREENS: u32 = 0xFFFF_FFFE;
-
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_map.rs`, `editor_area.rs`, `editor_instructions.rs`,
 // `editor_form.rs`).
 pub const CTL_TAB_BASE: u32 = 220;
