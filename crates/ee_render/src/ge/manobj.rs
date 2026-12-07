@@ -140,7 +140,7 @@ pub(crate) unsafe fn direct_op(
         EeGeManOp::PathReference => cppobj::reference(obj),
         EeGeManOp::PathDereference | EeGeManOp::BaseDereference => cppobj::release(obj),
         EeGeManOp::DumpText => {
-            let stream = (*(obj as *const ee_base::fs::spec::EeFsSpec)).stream;
+            let stream = ee_base::fs::CppFile(obj as *mut c_void).as_file().as_spec().stream;
             if !stream.is_null() {
                 fputs(a as *const std::ffi::c_char, stream);
             }
@@ -166,21 +166,23 @@ pub(crate) unsafe fn direct_op(
         }
         EeGeManOp::ModelNewEmpty => return Some(cppobj::made::model_make_empty(owner) as isize),
         EeGeManOp::ModelFindFile => {
-            return Some(crate::openformats::find::ee_of_find_model(
-                crate::openformats::find::fs_file_host,
-                obj as *mut c_void,
-                a as *const std::ffi::c_char,
-                b as *const crate::ge::model_ffi::EeGeSharedFrames,
-                c as *mut *mut crate::ge::model_store::CemModel,
-            ) as isize);
+            let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
+            let entries: Vec<(u32, i32)> =
+                crate::ge::model_ffi::EeGeSharedFrames::entries(b as *const crate::ge::model_ffi::EeGeSharedFrames)
+                    .iter()
+                    .map(|e| (e.frame, e.offset))
+                    .collect();
+            let (r, model) = crate::openformats::find::find_model_in_path(obj, name, &entries);
+            *(c as *mut *mut crate::ge::model_store::CemModel) =
+                model.map_or(std::ptr::null_mut(), |m| Box::into_raw(Box::new(m)));
+            return Some(r as isize);
         }
         EeGeManOp::TexFindFile => {
-            return Some(crate::openformats::find::ee_of_find_texture(
-                crate::openformats::find::fs_file_host,
-                obj as *mut c_void,
-                a as *const std::ffi::c_char,
-                c as *mut *mut ee_base::png::PngTexture,
-            ) as isize);
+            let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
+            let (r, tex) = crate::openformats::find::find_texture_in_path(obj, name);
+            *(c as *mut *mut ee_base::png::PngTexture) =
+                tex.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
+            return Some(r as isize);
         }
         EeGeManOp::TexNew => return Some(cppobj::made::texture_make(owner) as isize),
         EeGeManOp::TexNewFromSurface => {
