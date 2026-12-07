@@ -527,4 +527,3 @@ pub(crate) fn mouse_delete() {
         drop(Box::from_raw(m));
     }
 }
-
