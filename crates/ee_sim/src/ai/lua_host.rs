@@ -164,8 +164,7 @@ const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value
 /// Short-lived access to `l`'s `Host` (never held across a Lua call).
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
     let h = l.alloc_userdata().cast::<Host>();
-    // SAFETY: `h` is the live `Host` for `l`; the borrow ends before returning.
-    f(unsafe { &mut *h })
+    f(crate::world::unit_arrays::mut_at(h as usize))
 }
 
 // ---- the tree -> Lua (inside a protected call: may raise a memory error)
@@ -990,8 +989,7 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
                 }
                 return ctx.error_cstr(c"the personality has no %s function", job.text);
             }
-            // SAFETY: `j` is the live `Job` on `LuaHost::call`'s stack.
-            unsafe { (*j).found = true };
+            crate::world::unit_arrays::mut_at::<Job>(j as usize).found = true;
             match job.value {
                 None => ctx.push_nil(),
                 Some(v) => push_value(ctx, v, 0),
@@ -1098,8 +1096,7 @@ impl LuaHost {
     /// Exclusive access to the inner `Host` while no Lua call is active (never held across a Lua API call).
     #[inline(always)]
     fn host_mut(&mut self) -> &mut Host {
-        // SAFETY: `self.raw` is owned by `self` and no Lua call is active while this short borrow lives.
-        unsafe { &mut *self.raw }
+        crate::world::unit_arrays::mut_at(self.raw as usize)
     }
 
     fn fail(&mut self, status: Status, error: Vec<u8>) -> bool {

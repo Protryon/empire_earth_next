@@ -89,8 +89,7 @@ impl EeTechNodeDataFields {
         if self.mClassTable == 0 {
             self.mClassTable = Box::into_raw(Box::<EeTechClassTable>::default()) as usize;
         }
-        // SAFETY: the table this record owns
-        unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechClassTable>(self.mClassTable) }
+        crate::world::unit_arrays::mut_at::<EeTechClassTable>(self.mClassTable)
     }
     /// The unit classes (`mUnitClasses`).
     pub fn unit_classes(&self) -> &[u32] {

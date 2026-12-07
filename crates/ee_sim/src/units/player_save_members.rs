@@ -46,23 +46,26 @@ pub fn ee_units_statistics_file(
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
-    // SAFETY: `s.mStats` is owned by `s`; `file` is an open `FSFile`.
-    unsafe {
-        let mut cpp_file = ee_base::fs::CppFile(f);
-        let r = if save {
-            s.mName.with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file)).unwrap_or(0)
-        } else {
-            s.mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
-        };
-        if r != 0 {
-            r
-        } else if save {
-            crate::units::player_stats::save(&*s.mStats.as_ptr(), s.mEndTime, |op, io| file_primitive(file, op, 0, io))
-        } else {
-            crate::units::player_stats::load(&mut *s.mStats.as_ptr(), &mut s.mEndTime, |op, io| {
-                file_primitive(file, op, 0, io)
-            })
-        }
+    let mut cpp_file = ee_base::fs::CppFile(f);
+    let r = if save {
+        s.mName.with_record(|rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file)).unwrap_or(0)
+    } else {
+        s.mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
+    };
+    if r != 0 {
+        r
+    } else if save {
+        crate::units::player_stats::save(
+            crate::world::unit_arrays::ref_at(s.mStats.as_ptr() as usize),
+            s.mEndTime,
+            |op, io| file_primitive(file, op, 0, io),
+        )
+    } else {
+        crate::units::player_stats::load(
+            crate::world::unit_arrays::mut_at(s.mStats.as_ptr() as usize),
+            &mut s.mEndTime,
+            |op, io| file_primitive(file, op, 0, io),
+        )
     }
 }
 

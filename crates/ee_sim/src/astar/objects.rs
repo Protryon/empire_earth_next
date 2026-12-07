@@ -119,8 +119,7 @@ fn raw_ref<'a, T>(ptr: usize) -> &'a T {
 }
 
 fn raw_mut<'a, T>(ptr: usize) -> &'a mut T {
-    // SAFETY: `ptr` is a live `Box<T>` owned exclusively by `AreaTable` for the borrow's duration.
-    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<T>(ptr) }
+    crate::world::unit_arrays::mut_at(ptr)
 }
 
 fn take_box<T>(ptr: usize) -> Box<T> {

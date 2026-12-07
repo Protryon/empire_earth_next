@@ -1228,13 +1228,16 @@ impl EvHost for EeScenarioEvGame {
             // SAFETY: the C++ host's contract (EEEvent.cpp): the arguments its op names
             // (the tech tree's statements are Rust's: tech_native.rs; the world's reads answered by the views:
             // world_views.rs event)
-            ev_compose(op, a, &mut |op, a| unsafe {
+            ev_compose(op, a, &mut |op, a| {
                 if let Some(v) = crate::scenario::tech_native::event(op, &a) {
                     return v;
                 }
                 let mut read = |file: i64, value: &mut u32| {
-                    ee_base::fs::cppfile::ee_fs_read_ulong(core::ptr::with_exposed_provenance_mut(file as usize), value)
-                        as i64
+                    let mut v = 0i32;
+                    let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(file as usize));
+                    let r = f.read_i32(&mut v);
+                    *value = v as u32;
+                    i64::from(r)
                 };
                 if let Some(v) = with_table(|t| t.op(op, &a, &mut read)) {
                     return v;
