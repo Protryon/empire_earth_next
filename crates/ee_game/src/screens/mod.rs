@@ -375,7 +375,7 @@ mod post_game_ffi;
 pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
-mod save_load_ffi;
+pub(crate) mod save_load_ffi;
 pub mod scenario_editor;
 #[cfg(not(test))]
 mod scenario_editor_ffi;

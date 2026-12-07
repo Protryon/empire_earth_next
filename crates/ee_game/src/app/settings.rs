@@ -125,6 +125,12 @@ pub struct EeAppSettingsFields {
     pub mIcedSettings: bool,
     /// port: the random map setup screen drawn by iced (config.yaml `ui_iced: random_map`)
     pub mIcedRandomMap: bool,
+    /// port: the campaign picker screen drawn by iced (config.yaml `ui_iced: campaign`)
+    pub mIcedCampaign: bool,
+    /// port: the single-player load game screen drawn by iced (config.yaml `ui_iced: load_save`)
+    pub mIcedLoadSave: bool,
+    /// port: the scenario picker screen drawn by iced (config.yaml `ui_iced: scenario_picker`)
+    pub mIcedScenarioPicker: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -222,6 +228,9 @@ impl Default for EeAppSettingsFields {
             mIcedSinglePlayer: false,
             mIcedSettings: false,
             mIcedRandomMap: false,
+            mIcedCampaign: false,
+            mIcedLoadSave: false,
+            mIcedScenarioPicker: false,
         }
     }
 }
@@ -394,6 +403,9 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "single_player", s!(mIcedSinglePlayer)),
         flag("ui_iced", "settings", s!(mIcedSettings)),
         flag("ui_iced", "random_map", s!(mIcedRandomMap)),
+        flag("ui_iced", "campaign", s!(mIcedCampaign)),
+        flag("ui_iced", "load_save", s!(mIcedLoadSave)),
+        flag("ui_iced", "scenario_picker", s!(mIcedScenarioPicker)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

@@ -16,6 +16,8 @@
 //! The threads meet in [`Mailbox`], one lock held only around its own reads and writes (never across a screen event
 //! or a frame).
 
+pub mod campaign;
+pub mod file_picker;
 pub mod main_menu;
 pub mod random_map;
 pub mod settings;
@@ -43,6 +45,12 @@ pub const FORM_SINGLE_PLAYER: u32 = 6;
 pub const FORM_SETTINGS: u32 = 5;
 /// The random map setup / lobby form (`dbuiforms.csv`, `multi_single_setup_screen_lobby`, single-player mode only).
 pub const FORM_RANDOM_MAP: u32 = 26;
+/// The campaign picker form (`dbuiforms.csv`, `play_campaign_form`).
+pub const FORM_CAMPAIGN: u32 = 8;
+/// The single player load game form (`dbuiforms.csv`, `single_player_load_game_screen`).
+pub const FORM_SP_LOAD: u32 = 13;
+/// The scenario picker form (`dbuiforms.csv`, `scenario_load_screen`).
+pub const FORM_SCENARIO_LOAD: u32 = 20;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,11 +59,21 @@ pub enum ScreenId {
     SinglePlayer,
     Settings,
     RandomMap,
+    Campaign,
+    LoadSave,
+    ScenarioPicker,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 4] =
-    [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::Settings, ScreenId::RandomMap];
+const ALL_SCREENS: [ScreenId; 7] = [
+    ScreenId::MainMenu,
+    ScreenId::SinglePlayer,
+    ScreenId::Settings,
+    ScreenId::RandomMap,
+    ScreenId::Campaign,
+    ScreenId::LoadSave,
+    ScreenId::ScenarioPicker,
+];
 
 impl ScreenId {
     pub const fn form_id(self) -> u32 {
@@ -64,6 +82,9 @@ impl ScreenId {
             ScreenId::SinglePlayer => FORM_SINGLE_PLAYER,
             ScreenId::Settings => FORM_SETTINGS,
             ScreenId::RandomMap => FORM_RANDOM_MAP,
+            ScreenId::Campaign => FORM_CAMPAIGN,
+            ScreenId::LoadSave => FORM_SP_LOAD,
+            ScreenId::ScenarioPicker => FORM_SCENARIO_LOAD,
         }
     }
 
@@ -73,6 +94,9 @@ impl ScreenId {
             FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
             FORM_SETTINGS => Some(ScreenId::Settings),
             FORM_RANDOM_MAP => Some(ScreenId::RandomMap),
+            FORM_CAMPAIGN => Some(ScreenId::Campaign),
+            FORM_SP_LOAD => Some(ScreenId::LoadSave),
+            FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
             _ => None,
         }
     }
@@ -83,6 +107,9 @@ impl ScreenId {
             ScreenId::SinglePlayer => &FAILED_SINGLE_PLAYER,
             ScreenId::Settings => &FAILED_SETTINGS,
             ScreenId::RandomMap => &FAILED_RANDOM_MAP,
+            ScreenId::Campaign => &FAILED_CAMPAIGN,
+            ScreenId::LoadSave => &FAILED_LOAD_SAVE,
+            ScreenId::ScenarioPicker => &FAILED_SCENARIO_PICKER,
         }
     }
 
@@ -98,6 +125,9 @@ impl ScreenId {
             ScreenId::SinglePlayer => s.mIcedSinglePlayer,
             ScreenId::Settings => s.mIcedSettings,
             ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
+            ScreenId::Campaign => s.mIcedCampaign,
+            ScreenId::LoadSave => s.mIcedLoadSave,
+            ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -108,6 +138,9 @@ impl ScreenId {
             ScreenId::SinglePlayer => "single player menu",
             ScreenId::Settings => "game settings screen",
             ScreenId::RandomMap => "random map setup",
+            ScreenId::Campaign => "campaign picker",
+            ScreenId::LoadSave => "load game screen",
+            ScreenId::ScenarioPicker => "scenario picker",
         }
     }
 }
@@ -119,6 +152,9 @@ static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
 static FAILED_SETTINGS: AtomicBool = AtomicBool::new(false);
 static FAILED_RANDOM_MAP: AtomicBool = AtomicBool::new(false);
+static FAILED_CAMPAIGN: AtomicBool = AtomicBool::new(false);
+static FAILED_LOAD_SAVE: AtomicBool = AtomicBool::new(false);
+static FAILED_SCENARIO_PICKER: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -127,6 +163,8 @@ enum OpenedTexts {
     SinglePlayer(single_player::Texts),
     Settings(Box<settings::Texts>),
     RandomMap(Box<random_map::Snapshot>),
+    Campaign(campaign::Texts),
+    FilePicker(file_picker::FilePickerKind, file_picker::Snapshot),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -136,6 +174,8 @@ enum ScreenMessage {
     SinglePlayer(single_player::Message),
     Settings(settings::Message),
     RandomMap(random_map::Message),
+    Campaign(campaign::Message),
+    FilePicker(file_picker::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -148,6 +188,8 @@ enum ScreenAction {
     LobbyEvent { control: u32, event: u32 },
     LobbyCombo { control: u32, selection: u32, event: u32 },
     LobbyCheckbox { control: u32, checked: bool, event: u32 },
+    SaveLoadEvent(u32),
+    ListSelect { form: u32, control: u32, line: u32 },
 }
 
 /// What the threads hand each other.
@@ -162,6 +204,11 @@ struct Mailbox {
     /// last snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_random_map: Option<random_map::Snapshot>,
+    /// to the file picker screen: live file-list refreshes after async fill or delete
+    updated_file_picker: Option<file_picker::Snapshot>,
+    /// last file-picker snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_file_picker: Option<file_picker::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -181,6 +228,8 @@ enum Screen {
     SinglePlayer(single_player::SinglePlayer),
     Settings(Box<settings::SettingsScreen>),
     RandomMap(random_map::RandomMap),
+    Campaign(Box<campaign::CampaignPicker>),
+    FilePicker(Box<file_picker::FilePicker>),
 }
 
 impl Screen {
@@ -190,6 +239,11 @@ impl Screen {
             Screen::SinglePlayer(_) => ScreenId::SinglePlayer,
             Screen::Settings(_) => ScreenId::Settings,
             Screen::RandomMap(_) => ScreenId::RandomMap,
+            Screen::Campaign(_) => ScreenId::Campaign,
+            Screen::FilePicker(f) => match f.kind() {
+                file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
+            },
         }
     }
 
@@ -199,6 +253,8 @@ impl Screen {
             Screen::SinglePlayer(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::SinglePlayer),
             Screen::Settings(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Settings),
             Screen::RandomMap(r) => r.view::<ee_iced::Renderer>(size).map(ScreenMessage::RandomMap),
+            Screen::Campaign(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::Campaign),
+            Screen::FilePicker(f) => f.view::<ee_iced::Renderer>(size).map(ScreenMessage::FilePicker),
         }
     }
 
@@ -231,6 +287,19 @@ impl Screen {
                 })
                 .into_iter()
                 .collect(),
+            (Screen::Campaign(c), ScreenMessage::Campaign(msg)) => {
+                c.update(msg).map(ScreenAction::Event).into_iter().collect()
+            }
+            (Screen::FilePicker(f), ScreenMessage::FilePicker(msg)) => f
+                .update(msg)
+                .into_iter()
+                .map(|a| match a {
+                    file_picker::Action::Event(ev) => ScreenAction::SaveLoadEvent(ev),
+                    file_picker::Action::SelectLine { form, control, line } => {
+                        ScreenAction::ListSelect { form, control, line }
+                    }
+                })
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -244,6 +313,8 @@ struct Runtime {
     single_player_assets: Option<single_player::Assets>,
     settings_assets: Option<settings::Assets>,
     random_map_assets: Option<random_map::Assets>,
+    campaign_assets: Option<campaign::Assets>,
+    file_picker_assets: Option<file_picker::Assets>,
     active: Option<Screen>,
 }
 
@@ -256,6 +327,8 @@ impl Runtime {
             single_player_assets: None,
             settings_assets: None,
             random_map_assets: None,
+            campaign_assets: None,
+            file_picker_assets: None,
             active: None,
         }
     }
@@ -337,6 +410,42 @@ impl Runtime {
                 self.active = Some(Screen::RandomMap(random_map::RandomMap::new(assets, *snap)));
                 Ok(())
             }
+            OpenedTexts::Campaign(t) => {
+                if let Some(Screen::Campaign(c)) = self.active.as_mut() {
+                    c.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.campaign_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = campaign::Assets::load().map_err(|e| (ScreenId::Campaign, e))?;
+                        self.campaign_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::Campaign(Box::new(campaign::CampaignPicker::new(assets, t))));
+                Ok(())
+            }
+            OpenedTexts::FilePicker(kind, snap) => {
+                let id = match kind {
+                    file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
+                    file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
+                };
+                if let Some(Screen::FilePicker(f)) = self.active.as_mut().filter(|s| s.id() == id) {
+                    f.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.file_picker_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = file_picker::Assets::load().map_err(|e| (id, e))?;
+                        self.file_picker_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::FilePicker(Box::new(file_picker::FilePicker::new(kind, assets, snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -378,6 +487,7 @@ pub fn pump_begin() {
     if was != active {
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
         let mut last_rmap = None;
+        let mut last_fp = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -390,6 +500,17 @@ pub fn pump_begin() {
                 last_rmap = Some(snap.clone());
                 OpenedTexts::RandomMap(Box::new(snap))
             }
+            ScreenId::Campaign => OpenedTexts::Campaign(campaign::Texts::read(&mut host)),
+            ScreenId::LoadSave => {
+                let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
+                last_fp = Some(snap.clone());
+                OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, snap)
+            }
+            ScreenId::ScenarioPicker => {
+                let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
+                last_fp = Some(snap.clone());
+                OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -397,6 +518,8 @@ pub fn pump_begin() {
             m.probed.clear();
             m.updated_random_map = None;
             m.last_random_map = last_rmap;
+            m.updated_file_picker = None;
+            m.last_file_picker = last_fp;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -406,6 +529,19 @@ pub fn pump_begin() {
             if m.last_random_map.as_ref() != Some(&snap) {
                 m.last_random_map = Some(snap.clone());
                 m.updated_random_map = Some(Box::new(snap));
+            }
+        });
+    } else if matches!(screen, ScreenId::LoadSave | ScreenId::ScenarioPicker) {
+        let kind = match screen {
+            ScreenId::LoadSave => file_picker::FilePickerKind::LoadGame,
+            _ => file_picker::FilePickerKind::Scenario,
+        };
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = file_picker::Snapshot::read(&mut host, kind);
+        mailbox(|m| {
+            if m.last_file_picker.as_ref() != Some(&snap) {
+                m.last_file_picker = Some(snap.clone());
+                m.updated_file_picker = Some(snap);
             }
         });
     }
@@ -458,6 +594,14 @@ pub fn pump_begin() {
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
                 crate::screens::lobby_form_ffi::dispatch(&mut host, event);
             }
+            ScreenAction::SaveLoadEvent(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::save_load_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::ListSelect { form: form_id, control, line } => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+            }
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -493,8 +637,9 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap) =
-        mailbox(|m| (std::mem::take(&mut m.events), m.opened.take(), m.updated_random_map.take()));
+    let (events, opened, updated_rmap, updated_fp) = mailbox(|m| {
+        (std::mem::take(&mut m.events), m.opened.take(), m.updated_random_map.take(), m.updated_file_picker.take())
+    });
     RUNTIME.with_borrow_mut(|slot| {
         let rt = slot.get_or_insert_with(Runtime::new);
         if let Some(texts) = opened {
@@ -510,6 +655,11 @@ pub fn draw_frame() {
         if let Some(snap) = updated_rmap {
             if let Some(Screen::RandomMap(r)) = rt.active.as_mut() {
                 r.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_fp {
+            if let Some(Screen::FilePicker(f)) = rt.active.as_mut() {
+                f.set_snapshot(snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -580,11 +730,17 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_SINGLE_PLAYER), Some(ScreenId::SinglePlayer));
         assert_eq!(ScreenId::from_form(FORM_SETTINGS), Some(ScreenId::Settings));
         assert_eq!(ScreenId::from_form(FORM_RANDOM_MAP), Some(ScreenId::RandomMap));
+        assert_eq!(ScreenId::from_form(FORM_CAMPAIGN), Some(ScreenId::Campaign));
+        assert_eq!(ScreenId::from_form(FORM_SP_LOAD), Some(ScreenId::LoadSave));
+        assert_eq!(ScreenId::from_form(FORM_SCENARIO_LOAD), Some(ScreenId::ScenarioPicker));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
         assert_eq!(ScreenId::SinglePlayer.form_id(), FORM_SINGLE_PLAYER);
         assert_eq!(ScreenId::Settings.form_id(), FORM_SETTINGS);
         assert_eq!(ScreenId::RandomMap.form_id(), FORM_RANDOM_MAP);
+        assert_eq!(ScreenId::Campaign.form_id(), FORM_CAMPAIGN);
+        assert_eq!(ScreenId::LoadSave.form_id(), FORM_SP_LOAD);
+        assert_eq!(ScreenId::ScenarioPicker.form_id(), FORM_SCENARIO_LOAD);
     }
 }
