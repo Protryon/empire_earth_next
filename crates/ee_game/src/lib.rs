@@ -374,9 +374,7 @@ pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
     ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
-    unsafe {
-        gamecpp::global_objects::init_globals();
-    }
+    gamecpp::global_objects::init_globals();
     // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
     // global_objects.rs'; never freed, as the process ends with it)
     tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
