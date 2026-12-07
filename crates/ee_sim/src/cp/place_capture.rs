@@ -13,9 +13,8 @@
 
 use std::cell::Cell;
 use std::mem::offset_of;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use ee_base::plat_sys::thread::imp::PlatCurrentThreadId;
+use std::sync::OnceLock;
+use std::thread::ThreadId;
 
 use super::fields::EeCpFields;
 use super::lists::{centers_digest, lists_digest};
@@ -28,8 +27,8 @@ thread_local! {
     static EVENT_DEPTH: Cell<i32> = const { Cell::new(0) };
 }
 
-/// The computer players' Update thread (0: not noted yet).
-static EVENT_THREAD: AtomicU32 = AtomicU32::new(0);
+/// The computer players' Update thread (unset until its first call while capture is on).
+static EVENT_THREAD: OnceLock<ThreadId> = OnceLock::new();
 
 /// `EECaptureTag`: the four characters as a little-endian word.
 const fn tag(name: &[u8; 4]) -> u32 {
@@ -55,14 +54,14 @@ fn depth(events: bool) -> &'static std::thread::LocalKey<Cell<i32>> {
 
 /// Whether a scope opened now records: it is the outermost of its kind, the capture is on and (CPEV) this is the
 /// noted thread. Counts the depth either way.
-fn enter(events: bool, active: bool, thread: u32) -> bool {
+fn enter(events: bool, active: bool, thread: Option<ThreadId>) -> bool {
     let outer = depth(events).with(|d| {
         let v = d.get();
         d.set(v + 1);
         v == 0
     });
-    let noted = EVENT_THREAD.load(Ordering::Relaxed);
-    outer && active && (!events || (noted != 0 && thread == noted))
+    let noted = EVENT_THREAD.get().copied();
+    outer && active && (!events || (noted.is_some() && thread == noted))
 }
 
 fn leave(events: bool) {
@@ -145,16 +144,11 @@ impl EeCpPlaceScope {
     }
 }
 
-fn current_thread_id() -> u32 {
-    // SAFETY: the platform's thread id
-    unsafe { PlatCurrentThreadId() }
-}
-
 /// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
 pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
     let active = capture_record::active();
-    let thread = if events && active { current_thread_id() } else { 0 };
+    let thread = if events && active { Some(std::thread::current().id()) } else { None };
     if !enter(events, active, thread) {
         return None;
     }
@@ -202,8 +196,8 @@ impl EeCpPlaceScope {
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
 pub fn ee_cp_capture_thread() {
-    if EVENT_THREAD.load(Ordering::Relaxed) == 0 && capture_record::active() {
-        EVENT_THREAD.store(current_thread_id(), Ordering::Relaxed);
+    if EVENT_THREAD.get().is_none() && capture_record::active() {
+        let _ = EVENT_THREAD.set(std::thread::current().id());
     }
 }
 
@@ -220,14 +214,14 @@ mod tests {
     #[test]
     fn only_the_outermost_scope_of_a_kind_records() {
         // the capture off: never records, the depths still count
-        assert!(!enter(false, false, 0));
-        assert!(!enter(false, true, 0)); // nested
+        assert!(!enter(false, false, None));
+        assert!(!enter(false, true, None)); // nested
         leave(false);
         leave(false);
-        assert!(enter(false, true, 0));
-        assert!(!enter(false, true, 0));
+        assert!(enter(false, true, None));
+        assert!(!enter(false, true, None));
         // the other kind keeps its own depth; CPEV needs the noted thread (none here)
-        assert!(!enter(true, true, 7));
+        assert!(!enter(true, true, Some(std::thread::current().id())));
         leave(true);
         leave(false);
         leave(false);

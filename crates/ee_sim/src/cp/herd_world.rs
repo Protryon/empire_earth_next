@@ -606,39 +606,37 @@ pub mod game {
     /// # Safety
     /// `area` a live `EEAIArea*`.
     pub(crate) fn area_op(area: u64, op: i32, io: &mut EeHerdIo) -> Option<i64> {
-        use crate::astar::cm_io;
         use crate::astar::hull::EeHullPoint;
         use herd::*;
-        // SAFETY: the caller's contract (`area` is a live `EEAIArea*`)
-        unsafe {
-            Some(match op {
-                EE_CP_HERD_HULL_BOUNDS => {
-                    let b = cm_io::area(area).hull_bounds;
-                    io.v[0] = b.bottom as i64;
-                    io.v[1] = b.left as i64;
-                    io.v[2] = b.right as i64;
-                    io.v[3] = b.top as i64;
-                    0
-                }
-                EE_CP_HERD_HULL_CONTAINS => {
-                    let p = EeHullPoint::new(io.v[0] as i32, io.v[1] as i32);
-                    i64::from(crate::astar::area_ops::ee_astar_area_hull_contains(cm_io::area(area), p))
-                }
-                EE_CP_HERD_HAS_MAP => {
-                    world_read(|t| i64::from(WorldView::global(t).is_some_and(|w| w.map().is_some())))
-                }
-                EE_CP_HERD_MAP_TILE_AT => world_read(|t| {
-                    let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
-                    i64::from(tile.is_some())
-                }),
-                EE_CP_HERD_BASE_POINT => {
-                    // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
-                    let p = crate::astar::cm_world::ee_astar_area_random_point(area);
-                    (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
-                }
-                _ => return None,
-            })
-        }
+        Some(match op {
+            EE_CP_HERD_HULL_BOUNDS => {
+                let b = crate::astar::objects::with_area(area, |a, _| a.hull_bounds).unwrap_or_default();
+                io.v[0] = b.bottom as i64;
+                io.v[1] = b.left as i64;
+                io.v[2] = b.right as i64;
+                io.v[3] = b.top as i64;
+                0
+            }
+            EE_CP_HERD_HULL_CONTAINS => {
+                let p = EeHullPoint::new(io.v[0] as i32, io.v[1] as i32);
+                i64::from(
+                    crate::astar::objects::with_area(area, |a, _| crate::astar::area_ops::hull_contains(a, p))
+                        .unwrap_or(false),
+                )
+            }
+            EE_CP_HERD_HAS_MAP => world_read(|t| i64::from(WorldView::global(t).is_some_and(|w| w.map().is_some()))),
+            EE_CP_HERD_MAP_TILE_AT => world_read(|t| {
+                let tile = WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
+                i64::from(tile.is_some())
+            }),
+            EE_CP_HERD_BASE_POINT => {
+                // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
+                // SAFETY: `area` is a live `EEAIArea*`
+                let p = unsafe { crate::astar::cm_world::ee_astar_area_random_point(area) };
+                (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
+            }
+            _ => return None,
+        })
     }
 
     /// `EE_CP_HERD_UNIT`: the unit's record, from the world views (its waypoints and model from the C++).

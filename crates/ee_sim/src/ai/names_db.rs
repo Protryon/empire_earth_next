@@ -71,17 +71,12 @@ pub fn tech_by_name(name: &[u8]) -> i64 {
     names(1).key_of(name)
 }
 
-/// A name into `buf` (room for `cap`, truncated past it) -> its length: `op` 0 a class's, else a tech's (the game
+/// A name into `buf` (truncated past its length) -> its length: `op` 0 a class's, else a tech's (the game
 /// log's orders, EEPhysics.cpp `ee_units_order_log_host`).
-///
-/// # Safety
-/// `buf` holds `cap` writable bytes.
-pub unsafe fn ee_ai_name_copy(op: u8, key: i64, buf: *mut u8, cap: usize) -> usize {
+pub fn name_copy(op: u8, key: i64, buf: &mut [u8]) -> usize {
     let name = if op != 0 { tech_name(key) } else { class_name(key) };
-    let n = name.len().min(cap);
-    if n > 0 {
-        std::ptr::copy_nonoverlapping(name.as_ptr(), buf, n);
-    }
+    let n = name.len().min(buf.len());
+    buf[..n].copy_from_slice(&name[..n]);
     n
 }
 

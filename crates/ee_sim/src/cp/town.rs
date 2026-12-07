@@ -172,6 +172,11 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
         Town { h, f }
     }
 
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn set_town_id(&mut self, id: i32) {
+        self.f.mTownID = id;
+    }
+
     fn f(&mut self) -> &mut EeTownFields {
         self.f
     }

@@ -56,8 +56,7 @@ fn cp_objects(cp: *mut c_void) -> *mut ee_sim::cp::objects::EeCpObjects {
 
 /// `EECPNextSetAI`: the computer player's AI id (its state made when missing).
 pub fn set_ai(cp: *mut c_void, ai: &[u8]) {
-    // SAFETY: the state's AI id from the bytes
-    unsafe { ee_ai_next_state_set_ai(next_state_get(cp), ai.as_ptr(), ai.len()) };
+    next_state_set_ai(ee_sim::ai::CpHandle::from_ptr(cp), ai);
 }
 
 /// The manifest entry of the seat's AI (null: none).
@@ -387,17 +386,11 @@ pub unsafe fn ee_ai_units_host_cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: 
 
 /// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.
 pub fn units_on_attack_player(cp: *mut c_void, player: i32, defend: bool) {
-    let units = cp_objects(cp);
-    // SAFETY: the live computer player's per-unit state (or none)
-    unsafe {
-        if !(*units).mUnitsState.is_null() {
-            ee_sim::ai::units_bind::ee_ai_units_on_player(
-                (*units).mUnitsState.as_ptr(),
-                if defend { 9 } else { 8 },
-                player,
-                0,
-                0,
-            );
-        }
-    }
+    ee_sim::ai::units_bind::units_on_player(
+        ee_sim::ai::CpHandle::from_ptr(cp),
+        if defend { 9 } else { 8 },
+        player,
+        0,
+        0,
+    );
 }

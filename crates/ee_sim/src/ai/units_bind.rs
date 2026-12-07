@@ -95,74 +95,76 @@ impl EeAiUnitsFacts {
     }
 }
 
-/// The host: the world's and the continent manager's reads in Rust ([`world_op`]), the rest the C++'s.
-///
-/// # Safety
-/// The operation's objects are live; `out` is its record (or null).
-unsafe fn ee_ai_units_host(op: i32, player: CpHandle, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
+/// The host: the world's and the continent manager's reads in Rust ([`world_ops`]), the rest the C++'s.
+fn host_out_abc(op: i32, player: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::cm_io;
-    if let Some(r) = tech_ops::op(op, player, a, b) {
-        return r;
-    }
-    let player_ptr = player.as_ptr();
-    if let Some(r) = host_ops::op(op, player_ptr, a, b, c, out) {
-        return r;
-    }
-    if let Some(r) = world_ops::op(op, player, a, b, c) {
-        return r;
-    }
-    if let Some(r) = case_ops::op(op, player_ptr, a, b, c, out) {
-        return r;
-    }
-    let t = crate::world::WorldRead::begin();
-    let cm = crate::astar::world_view::cm();
-    let continents = || cm.map_or(&[][..], |r| &r.tables().tables[EeAStarCmTable::Continents as usize][..]);
-    match op {
-        EE_AI_UNITS_HOST_NOW => crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()),
-        EE_AI_UNITS_HOST_CONTINENT => {
-            // `GetContinent(tile, c ? kAIPathWaterBody : kAIPathLandMass)`, its CNTQ record and all
-            let Some(r) = cm else { return 0 };
-            i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
+    let [a, b, c] = args;
+    // SAFETY: the host switch over the live game (the simulation thread, inside a call from it)
+    unsafe {
+        if let Some(r) = tech_ops::op(op, player, a, b) {
+            return r;
         }
-        EE_AI_UNITS_HOST_LAST_ATTACKER => crate::ai::ai_world(|w| {
-            let units = w.units();
-            crate::ai::unit_id_in(w, a as u64)
-                .and_then(|id| units.get(id))
-                .map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker) as i64)
-        }),
-        EE_AI_UNITS_HOST_IS_TRANSPORT => {
-            let category = crate::world::ClassView::of(&t, a as u64).map_or(0, |k| k.category());
-            i64::from([0x10, 0x11, 0x12, 0x21, 0x1d].contains(&category))
+        let player_ptr = player.as_ptr();
+        if let Some(r) = host_ops::op(op, player_ptr, a, b, c, out) {
+            return r;
         }
-        more::EE_AI_UNITS_HOST_AREA_AT => {
-            let id = cm.map_or(0, |r| r.continent_id_at(a as i32, b as i32));
-            if id == 0 {
-                0
-            } else {
-                continents().get(id as usize).copied().unwrap_or(0) as i64
+        if let Some(r) = world_ops::op(op, player, a, b, c) {
+            return r;
+        }
+        if let Some(r) = case_ops::op(op, player_ptr, a, b, c, out) {
+            return r;
+        }
+        let t = crate::world::WorldRead::begin();
+        let cm = crate::astar::world_view::cm();
+        let continents = || cm.map_or(&[][..], |r| &r.tables().tables[EeAStarCmTable::Continents as usize][..]);
+        match op {
+            EE_AI_UNITS_HOST_NOW => crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()),
+            EE_AI_UNITS_HOST_CONTINENT => {
+                // `GetContinent(tile, c ? kAIPathWaterBody : kAIPathLandMass)`, its CNTQ record and all
+                let Some(r) = cm else { return 0 };
+                i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
             }
-        }
-        more::EE_AI_UNITS_HOST_AREA_BY_ID => {
-            if a <= 0 || a as usize >= continents().len() {
-                0
-            } else {
-                continents()[a as usize] as i64
+            EE_AI_UNITS_HOST_LAST_ATTACKER => crate::ai::ai_world(|w| {
+                let units = w.units();
+                crate::ai::unit_id_in(w, a as u64)
+                    .and_then(|id| units.get(id))
+                    .map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker) as i64)
+            }),
+            EE_AI_UNITS_HOST_IS_TRANSPORT => {
+                let category = crate::world::ClassView::of(&t, a as u64).map_or(0, |k| k.category());
+                i64::from([0x10, 0x11, 0x12, 0x21, 0x1d].contains(&category))
             }
+            more::EE_AI_UNITS_HOST_AREA_AT => {
+                let id = cm.map_or(0, |r| r.continent_id_at(a as i32, b as i32));
+                if id == 0 {
+                    0
+                } else {
+                    continents().get(id as usize).copied().unwrap_or(0) as i64
+                }
+            }
+            more::EE_AI_UNITS_HOST_AREA_BY_ID => {
+                if a <= 0 || a as usize >= continents().len() {
+                    0
+                } else {
+                    continents()[a as usize] as i64
+                }
+            }
+            more::EE_AI_UNITS_HOST_AREA_INFO => {
+                let h = a as u64;
+                let r = &mut *out.cast::<more::EeAiUnitsArea>();
+                if let Some((id, category)) = crate::astar::objects::with_continent(h, |c| (c.id, c.category)) {
+                    r.id = id as i32;
+                    r.category = category as i32;
+                }
+                r.tiles = crate::astar::objects::with_area(h, |_, tiles| tiles.set.size()).unwrap_or(0);
+                0
+            }
+            more::EE_AI_UNITS_HOST_FOREST_AT => {
+                let Some(r) = cm else { return 0 };
+                i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as i32, b as i32) != 0)
+            }
+            _ => (crate::host::game().ee_ai_units_host_cpp)(op, player_ptr, a, b, c, out),
         }
-        more::EE_AI_UNITS_HOST_AREA_INFO => {
-            let h = a as u64;
-            let r = &mut *out.cast::<more::EeAiUnitsArea>();
-            r.id = cm_io::continent(h).id as i32;
-            r.category = cm_io::continent(h).category as i32;
-            r.tiles = ee_base::sparse::ee_sparse_size(cm_io::area_tiles(h)) as i32;
-            0
-        }
-        more::EE_AI_UNITS_HOST_FOREST_AT => {
-            let Some(r) = cm else { return 0 };
-            i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as i32, b as i32) != 0)
-        }
-        _ => (crate::host::game().ee_ai_units_host_cpp)(op, player_ptr, a, b, c, out),
     }
 }
 
@@ -184,11 +186,6 @@ fn host_out(op: i32, me: CpHandle, a: i64, out: *mut c_void) -> i64 {
 
 fn host_out_ab(request: i32, me: CpHandle, a: i64, b: i64, out: *mut c_void) -> i64 {
     host_out_abc(request, me, [a, b, 0], out)
-}
-
-fn host_out_abc(request: i32, me: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
-    // SAFETY: the C++ switch over the live game (the simulation thread, inside a call from it)
-    unsafe { ee_ai_units_host(request, me, args[0], args[1], args[2], out) }
 }
 
 fn now() -> i32 {
@@ -843,16 +840,14 @@ pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
-///
-/// # Safety
-/// `s` is a live state.
-pub unsafe fn ee_ai_units_on_player(s: *mut c_void, ev_kind: i32, player: i32, x: i32, y: i32) {
-    let s = &mut *s.cast::<UnitsState>();
-    if ev_kind == EV_FLARE {
-        s.event_add(EV_FLARE, 0, player, x, y, now());
-    } else {
-        s.event_add(ev_kind, 0, player, -1, 0, now());
-    }
+pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
+    with_units_state_mut(me, |s| {
+        if ev_kind == EV_FLARE {
+            s.event_add(EV_FLARE, 0, player, x, y, now());
+        } else {
+            s.event_add(ev_kind, 0, player, -1, 0, now());
+        }
+    });
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
@@ -1068,12 +1063,7 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
-        {
-            // SAFETY: a live player's name record; empty when the record was never made
-            let names = crate::units::player_objects::names_of(other.handle());
-            let name_obj = unsafe { (*names).mName.as_obj() };
-            set_str(l, c"name", name_obj.as_cstr());
-        }
+        set_str(l, c"name", other.player().names.mName.as_obj().as_cstr());
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
         let color = other.color();
         set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as i32);
@@ -3167,8 +3157,7 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
         crate::ai::binding_trace::ee_ai_binding_trace_set_out(crate::ai::next_game::debug_out);
     }
     for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
-        // SAFETY: `l` is a live state with the `ai` table on top.
-        unsafe { lua_pushlightuserdata(l.raw(), player) };
+        l.push_lightuserdata(player);
         let f = if trace { UNITS_TRACED[k] } else { UNITS_UNTRACED[k] };
         l.push_cclosure(f, 1);
         l.set_field(-2, name);
@@ -3182,48 +3171,39 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
 /// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (nothing without a
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
-///
-/// # Safety
-/// `me` is a live computer player, `units` its per-unit state (or null).
-pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>) {
-    if units.is_null() {
-        return;
-    }
-    let s = &*units.cast::<UnitsState>();
-    let bytes = s.save();
-    out.extend_from_slice(&bytes);
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
-        return;
-    }
-    let mut copy = UnitsState::default();
-    let same = copy.load(&bytes) && copy.save() == bytes;
-    trace(
-        CpHandle::from_ptr(me),
-        c"next.savecheck",
-        &format!(
-            "units={} bytes={} held={} events={} memory={} trades={}",
-            if same { "same" } else { "DIFFERENT" },
-            bytes.len(),
-            s.held.len(),
-            s.events.len(),
-            s.memory.len(),
-            s.trades.len()
-        ),
-    );
+pub fn units_save(me: CpHandle, out: &mut Vec<u8>) {
+    with_units_state(me, |s| {
+        let bytes = s.save();
+        out.extend_from_slice(&bytes);
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
+            return;
+        }
+        let mut copy = UnitsState::default();
+        let same = copy.load(&bytes) && copy.save() == bytes;
+        trace(
+            me,
+            c"next.savecheck",
+            &format!(
+                "units={} bytes={} held={} events={} memory={} trades={}",
+                if same { "same" } else { "DIFFERENT" },
+                bytes.len(),
+                s.held.len(),
+                s.events.len(),
+                s.memory.len(),
+                s.trades.len()
+            ),
+        );
+    });
 }
 
 /// `EECPUnitsLoad`: the per-unit state from its bytes (made when missing; empty: none) -> false when they are not
 /// a block.
-///
-/// # Safety
-/// `me` is a live computer player; `data` holds `len` bytes.
-pub unsafe fn ee_ai_units_load(me: *mut c_void, data: *const u8, len: usize) -> bool {
-    if len == 0 {
+pub fn units_load(me: CpHandle, bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
         return true;
     }
-    let bytes = std::slice::from_raw_parts(data, len);
-    (*state_of(CpHandle::from_ptr(me))).load(bytes)
+    StateRef::of(me).get_mut().load(bytes)
 }
 
 // the rest of the bindings (lane A round 2)
