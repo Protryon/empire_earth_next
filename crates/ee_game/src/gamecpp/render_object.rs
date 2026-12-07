@@ -414,6 +414,7 @@ pub fn restart_frame_clocks(now: u32) {
         e.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
+    ee_render::ge::tmobj::EeGeTerrainMesh::restart_water_animation();
 }
 
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the

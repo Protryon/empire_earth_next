@@ -216,8 +216,13 @@ pub struct EeGeTerrainMesh {
     num_visible_tiles: u32,
 }
 
-/// `sWaterLastTime`: the last water step's time, shared by every mesh as the original's file static.
+/// `sWaterLastTime`: the last water step's time, shared by every mesh as the original's file static (a u32; or
+/// [`WATER_RESTART`]).
 static WATER_LAST_TIME: AtomicU64 = AtomicU64::new(0);
+
+/// TEST ONLY: `WATER_LAST_TIME` after [`EeGeTerrainMesh::restart_water_animation`]: the next step runs from time 0
+/// and frame 0 (no u32 time is this value).
+const WATER_RESTART: u64 = u64::MAX;
 
 /// A fresh render vertex as `GETMRenderVertex()` leaves it (the point at the origin, the colour white; the rest
 /// zero where the original left it unset).
@@ -448,10 +453,11 @@ impl EeGeTerrainMesh {
         let frames = tm(p).water_animation.len() as u32;
         let set = tm(p).texture_sets.get(tm(p).global_water_set_id as usize).copied().unwrap_or(0);
         let now = Self::op(p, EeGeTmOp::Time, 0, 0, 0) as u32;
-        let last = WATER_LAST_TIME.load(Ordering::Relaxed) as u32;
+        let last = WATER_LAST_TIME.load(Ordering::Relaxed);
         let m = tm(p);
+        let (last, from) = if last == WATER_RESTART { (0, 0) } else { (last as u32, m.water_animation_frame) };
         let Some((frame, new_last)) =
-            terrain_water::water_animation_step(now, last, m.water_animation_period, m.water_animation_frame, frames)
+            terrain_water::water_animation_step(now, last, m.water_animation_period, from, frames)
         else {
             return;
         };
@@ -466,6 +472,13 @@ impl EeGeTerrainMesh {
             }
             m.water_animation[i as usize] = texture;
         }
+    }
+
+    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the water animation
+    /// restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its whole
+    /// periods since 0), whatever meshes and frames ran before.
+    pub fn restart_water_animation() {
+        WATER_LAST_TIME.store(WATER_RESTART, Ordering::Relaxed);
     }
 
     /// `UpdateVisibleTerrain(camera, viewport, ...)`: the frame planned for the viewport over the map's terrain

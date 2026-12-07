@@ -218,6 +218,30 @@ fn the_water_animation_steps_by_whole_periods() {
 }
 
 #[test]
+fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
+    let _lock = WATER_CLOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (p, mut terrain) = mesh(2, 2);
+    // SAFETY: `p` is live
+    unsafe {
+        ee_ge_tm_register_texture_set(&mut *p, 0x1211 as *mut c_void);
+        terrain.register_color_set(&[1]);
+        crate::ge::tmobj::EeGeTerrainMesh::set_global_water_state(p, &mut terrain, 0, 0, 100, 1.0);
+        obj(p).water_materials = vec![Material::of(0), Material::of(0)];
+        // a history: the shared clock at 1050 and this mesh's frame at 1
+        WATER_LAST_TIME.store(1050, Ordering::Relaxed);
+        obj(p).water_animation_frame = 1;
+        crate::ge::tmobj::EeGeTerrainMesh::restart_water_animation();
+        CLOCK.with(|c| *c.borrow_mut() = 1350);
+        crate::ge::tmobj::EeGeTerrainMesh::update_water_animation(p);
+        // 13 periods from 0 over two frames, whatever came before
+        assert_eq!(obj(p).water_animation_frame, 1);
+        assert_eq!(WATER_LAST_TIME.load(Ordering::Relaxed), 1300);
+        CLOCK.with(|c| *c.borrow_mut() = 5000);
+        crate::ge::tmobj::EeGeTerrainMesh::destroy(p);
+    }
+}
+
+#[test]
 fn the_out_forms_write_what_the_plain_ones_return() {
     // SAFETY: a live mesh and valid outs
     unsafe {
