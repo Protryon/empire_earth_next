@@ -286,17 +286,15 @@ impl Rast {
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
-        self.dx7_mut().clear_z(r, z, self.screen);
+        self.dx7_mut().clear_z(clear_rect(rectangle), z, self.screen);
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
-        self.dx7_mut().clear(r, [0.0, 0.0, 0.0], self.screen);
+        self.dx7_mut().clear(clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen);
     }
-    /// `GetDirtyRectangleSupport`.
+    /// `GetDirtyRectangleSupport` (the card flags' second; the first is `GetCanModulateTextureAlpha`).
     pub(crate) fn dirty_rectangle_support(self) -> bool {
-        self.dx7_mut().card_flags(self.screen).0
+        self.dx7_mut().card_flags(self.screen).1
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
     pub(crate) fn light_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField) {
@@ -460,6 +458,11 @@ pub(crate) fn frame_viewport() -> *mut GeViewport {
     std::ptr::with_exposed_provenance_mut(addr)
 }
 
+/// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
+fn clear_rect(r: &GeRectangle) -> [f32; 4] {
+    [r.left, r.top, r.right, r.bottom]
+}
+
 fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
     // SAFETY: a live viewport
     unsafe { &*viewport }
@@ -596,9 +599,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rectangle_is_four_floats() {
-        // ee_dx7r_clear reads the GERectangle as float[4]
-        assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
-        assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
+    fn a_clear_takes_the_rectangle_as_left_top_right_bottom() {
+        // the rasterizer's Clear and ClearZBuffer (ee_render dx7 raster.rs) take [left, top, right, bottom]; a
+        // GERectangle's members are bottom, left, right, top (the editor's view was never cleared in the order of
+        // the members)
+        let r = GeRectangle { bottom: 600.0, left: 10.0, right: 1024.0, top: 20.0 };
+        assert_eq!(clear_rect(&r), [10.0, 20.0, 1024.0, 600.0]);
     }
 }
