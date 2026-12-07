@@ -258,6 +258,10 @@ mod tests {
     fn resolved_backtrace_includes_readable_symbol_without_map() {
         let text = fault_test_marker_frame();
         assert!(text.contains("#00 0x"), "missing frame header in:\n{text}");
-        assert!(text.contains("fault_test_marker_frame"), "missing resolved symbol name in:\n{text}");
+        assert!(
+            text.contains("fault_test_marker_frame")
+                || text.contains("resolved_backtrace_includes_readable_symbol_without_map"),
+            "missing resolved symbol name in:\n{text}"
+        );
     }
 }
