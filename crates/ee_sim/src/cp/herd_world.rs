@@ -195,7 +195,7 @@ pub mod game {
                     let Some(id) = crate::cp::unit_id_in(w, a) else { return };
                     if let Some(u) = w.units_mut().get_mut(id) {
                         match op {
-                            EE_CP_HERD_SET_HERD => u.complex.mHerd = std::ptr::with_exposed_provenance_mut(b as usize),
+                            EE_CP_HERD_SET_HERD => u.complex.mHerd = crate::ids::HerdHandle::from_u64(b),
                             EE_CP_HERD_SET_GRAZE => u.complex.mGrazeTime = v[0] as u32,
                             EE_CP_HERD_SET_GROW_TIME => u.complex.mGrowTime = v[0] as u32,
                             EE_CP_HERD_SET_TARGET_SEARCH => u.complex.mTargetSearchTimer = v[0] as i32,
@@ -227,7 +227,7 @@ pub mod game {
                 EE_CP_HERD_UNIT_WAYPOINTS => return crate::units::waypoints::list(a).len() as i64,
                 EE_CP_HERD_UNIT_MODEL => {
                     // mStats->mModel (the upgrade's links record; an EEGraphicObject is its EEMedia)
-                    let stats = with_unit(a, |u| u.unit.mStats as usize).unwrap_or(0);
+                    let stats = with_unit(a, |u| crate::ids::StatsHandle::opt_raw(u.unit.mStats)).unwrap_or(0);
                     return (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(stats)).model_handle()
                         as i64;
                 }
@@ -245,7 +245,10 @@ pub mod game {
                 }
                 EE_CP_HERD_CAN_MOVE_ON => {
                     let (class_h, stats_h) = with_unit(a, |u| {
-                        (crate::units::rec::class_handle(u.unit.mUnitClass), u.unit.mStats as usize as u64)
+                        (
+                            crate::units::rec::class_handle(u.unit.mUnitClass),
+                            crate::ids::StatsHandle::opt_u64(u.unit.mStats),
+                        )
                     })
                     .unwrap_or((0, 0));
                     let t = WorldRead::begin();

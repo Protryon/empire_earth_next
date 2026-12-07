@@ -1773,7 +1773,7 @@ pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
     // SAFETY: live `EEUIBUpgradeCall`, live `EEUnit*` and `EEUIBUpgrade*`
     let btn = unsafe { (*c).o.mButton as usize };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    let stats = r::un(a as usize).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(a as usize).mStats);
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live class fields and upgrade call string handle
     unsafe {
@@ -1786,7 +1786,7 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
     // SAFETY: live `EEUIBUpgradeCall`
     let btn = unsafe { (*c).o.mButton as usize };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
-    let stats = r::un(a as usize).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(a as usize).mStats);
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live unit class, upgrade table, stats, levels, and call text
     unsafe {
@@ -1866,7 +1866,7 @@ pub(crate) fn pt_face_bitmap(p: usize) {
 }
 
 pub(crate) fn pt_improvement_level(unit: usize, kind: i64) -> i64 {
-    let stats = r::un(unit).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
     // SAFETY: live unit upgrade's 16 improvement levels
     unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.levels()[kind as i32 as usize] as i64)
 }
@@ -1884,7 +1884,7 @@ pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
 }
 
 pub(crate) fn pt_total_cost(unit: usize) -> i64 {
-    let stats = r::un(unit).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(unit).mStats);
     // SAFETY: live unit upgrade
     unsafe { r::upgrade_ptr(stats).as_ref() }.map_or(0, |up| up.total_cost as i64)
 }
@@ -1900,7 +1900,7 @@ pub(crate) fn pt_unit_building(p: usize) -> bool {
 
 pub(crate) fn pt_name_improvement(p: usize) {
     let u = pt_unit(p);
-    let stats = r::un(u).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(u).mStats);
     let stats_uc = r::class_handle(r::stats_links(stats).mUnitClass);
     let uc = r::unit_class(u);
     let player = r::unit_player(u);
@@ -1977,7 +1977,7 @@ fn cursor_read(ctx: usize) -> &'static crate::screens::hud_direct::EeScreensCurs
 
 fn can_attack_class(cx: usize, target_class: usize) -> bool {
     let target = r::uc(target_class);
-    let stats = r::stats(r::un(cx).mStats as usize);
+    let stats = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(cx).mStats));
     let own_uc = r::uc(r::unit_class(cx));
     // SAFETY: reading C++ `bool` as raw byte
     let is_flare = unsafe { core::ptr::read_volatile(core::ptr::addr_of!(target.mIsFlare).cast::<u8>()) != 0 };
@@ -2947,7 +2947,7 @@ fn upgrade_name_rec(upgrade: usize) -> *mut ee_base::ustring::EeUWideString {
 }
 
 pub(crate) fn sb_name_empty_fill(call: usize) -> bool {
-    let stats = r::un(box_full(call).head.o.mUnit as usize).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_full(call).head.o.mUnit as usize).mStats);
     // SAFETY: live stats name
     unsafe {
         let s = ee_uwstring_text(upgrade_name_rec(stats));
@@ -2961,7 +2961,7 @@ pub(crate) fn sb_name_empty(call: usize) -> bool {
 
 pub(crate) fn sb_text_stats_name(call: usize) {
     let b = box_full(call);
-    let stats = r::un(b.head.o.mUnit as usize).mStats as usize;
+    let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(b.head.o.mUnit as usize).mStats);
     // SAFETY: live call text and stats name
     unsafe { ee_uwstring_assign(b.head.text.rec, upgrade_name_rec(stats)) };
 }
@@ -3076,7 +3076,7 @@ pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
         ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
     )
     .mLongValue;
-    let power = r::stats(r::un(cx).mStats as usize).mPower as i32;
+    let power = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(cx).mStats)).mPower as i32;
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
 }
 

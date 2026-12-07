@@ -515,7 +515,7 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
             // target (units round 14)
             EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
-                let node = read_unit(object, |u| u.rts.mTileNode as usize)?;
+                let node = read_unit(object, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode))?;
                 let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
                 // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
                 unsafe { *ptr_of::<usize>((node + slot) as u64) as u64 }

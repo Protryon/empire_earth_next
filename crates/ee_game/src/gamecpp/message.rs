@@ -803,7 +803,7 @@ fn saved_group_select(m: P) {
                 crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-                let stats = uf(unit).mStats;
+                let stats = ee_sim::ids::StatsHandle::opt_raw(uf(unit).mStats);
                 // SAFETY: the unit's live upgrade: its eight media members from mButton
                 // (EEUnitClassUpgrade::Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1))
                 let sound = unsafe {

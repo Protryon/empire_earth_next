@@ -536,7 +536,7 @@ pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
             *list as i64
         }
         EE_SCENARIO_CAP_NEXT_UNIT => {
-            let node = rts(p as usize).mTileNode as *const usize;
+            let node = ee_sim::ids::TileNodeHandle::opt_raw(rts(p as usize).mTileNode) as *const usize;
             *node as i64
         }
         EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
@@ -610,7 +610,7 @@ pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
             0
         }
         EE_SCENARIO_CAP_UNIT_NAME => {
-            let stats = crate::gamecpp::records::un(p as usize).mStats as usize;
+            let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as usize).mStats);
             let name = stats_name_obj(stats);
             ee_uwstring_text((*name).rec) as usize as i64
         }
@@ -945,7 +945,7 @@ pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: &[i64; 6]) -> i64 
             #[cfg(not(test))]
             {
                 let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
-                let st = crate::gamecpp::records::un(u).mStats
+                let st = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats)
                     as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
                 let media = ee_sim::units::upgrade_media::EeUnitsUpgradeMedia {
                     slots: core::ptr::addr_of_mut!((*st).mButton).cast(),
@@ -1247,7 +1247,7 @@ pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i
         EE_SCENARIO_WORLD_RENAME_UNIT => {
             let head = &*(run as *const EeScenarioRunHead);
             let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
-            let stats = crate::gamecpp::records::un(unit(args[0])).mStats as usize;
+            let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(unit(args[0])).mStats);
             ee_uwstring_assign((*stats_name_obj(stats)).rec, eff.mNewName.rec);
             0
         }
@@ -1370,12 +1370,12 @@ pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: &[i64; 6]) -> i6
             0
         }
         EE_SCENARIO_WC_SOUND => {
-            let stats = crate::gamecpp::records::un(a[0] as usize).mStats
+            let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(a[0] as usize).mStats)
                 as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
             i64::from(!(*stats).mCreationSound.is_null())
         }
         EE_SCENARIO_WC_SOUND_PLAY => {
-            let stats = crate::gamecpp::records::un(a[0] as usize).mStats
+            let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(a[0] as usize).mStats)
                 as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
             let snd = (*stats).mCreationSound as *const c_void;
             if !snd.is_null() {

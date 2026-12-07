@@ -617,7 +617,7 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
         unit = with_units(|units| {
             let uid = unit_id_in(units, unit as u64).expect("live damaged unit");
             let u = units.get(uid).expect("live damaged unit");
-            if !u.rts.mTileNode.is_null() {
+            if u.rts.mTileNode.is_some() {
                 outer_part_with_id_in(units, uid, unit).0
             } else {
                 unit
@@ -755,7 +755,7 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
         let mut cur = target as P;
         let uid = unit_id_in(units, cur as u64).expect("live target");
         let u = units.get(uid).expect("live target");
-        let out_id = if !u.rts.mTileNode.is_null() {
+        let out_id = if u.rts.mTileNode.is_some() {
             let (outer, oid) = outer_part_with_id_in(units, uid, cur);
             cur = outer;
             oid

@@ -473,7 +473,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
         u.rts.mPlayer = ee_sim::ids::PlayerId::new(k.player as u8);
         u.unit.mUnitClass = Some(ee_sim::ids::ClassId::new(k.class as u16));
-        u.unit.mStats = ptr(addr(&*w.stats[k.stats]));
+        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w.stats[k.stats]));
         if let Some(c) = &k.complex {
             u.rts.mObjectKind.mValue = 2;
             u.physical_model.location.m = c.transform;
@@ -494,7 +494,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             }
             if c.command >= 0 {
                 w.commands.push(Box::new(FCommand { kind: c.command as u32 }));
-                u.complex.mCommand = ptr(addr(&**w.commands.last().unwrap()));
+                u.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&**w.commands.last().unwrap()));
             }
         }
         w.by_id.insert(k.id, w.unit_ids.len());

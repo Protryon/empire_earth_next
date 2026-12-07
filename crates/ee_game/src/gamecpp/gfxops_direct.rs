@@ -1260,7 +1260,8 @@ mod imp {
                     0
                 }
                 O::RoStatsName => {
-                    (rec::un(p).mStats as usize + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, name)) as i64
+                    (ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)
+                        + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, name)) as i64
                 }
                 O::FxWeaponPoint => {
                     let site = a[0] as i32;
@@ -1332,7 +1333,9 @@ mod imp {
                     *out_start = Ge3DPoint { x: start[0], y: start[1], z: start[2] };
                     0
                 }
-                O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
+                O::FxUnMaxHitPoints => {
+                    rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mMaxHitPoints as i64
+                }
                 // the selection boxes (the main game's and the editor's) and the editor's brush
                 O::RoEditorSelectUnits => crate::screens::ui_objects::editor_select_units() as i64,
                 O::RoSelectionIsDrawn => (*crate::screens::ui_objects::select_units_fields(p)).mD1 as i64,

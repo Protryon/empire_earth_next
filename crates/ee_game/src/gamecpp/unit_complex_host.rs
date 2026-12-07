@@ -128,7 +128,7 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
                 let cname = CStr::from_ptr(class_name_ptr(cls)).to_string_lossy();
                 let r = rec::rts(lu);
                 let cx = rec::cx(lu);
-                let cmd_type = (*(cx.mCommand as *const u32)) as u32;
+                let cmd_type = *(ee_sim::ids::ActionHandle::opt_raw(cx.mCommand) as *const u32);
                 let aname = CStr::from_ptr(sys::ee_units_script_action_name(cmd_type)).to_string_lossy();
                 let line = format!(
                     "Leaking Unit: {} at ({},{}). UnitID: {} with action:{}, with {:.6} growth rate\n",
@@ -205,7 +205,7 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
                     un as *const _,
                     rec::cx(u) as *const _,
                     rec::uc(rec::class_handle(un.mUnitClass)) as *const _,
-                    rec::stats(un.mStats as usize) as *const _,
+                    rec::stats(ee_sim::ids::StatsHandle::opt_raw(un.mStats)) as *const _,
                     (core::ptr::with_exposed_provenance::<c_void>(c as usize)).cast(),
                     dump_write,
                     core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),

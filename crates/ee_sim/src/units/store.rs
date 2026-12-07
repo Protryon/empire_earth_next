@@ -349,7 +349,7 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
             .and_then(|cid| crate::world::unit_class::class_handle_at(cid.index()))
             .unwrap_or(0) as usize;
         refresh_class(r, class);
-        r.stats = member!(p, mStats) as usize as u64;
+        r.stats = crate::ids::StatsHandle::opt_u64(member!(p, mStats));
         r.complex = if member!(p, mComplexUnit).is_some() { EE_UNIT_COMPLEX_SELF } else { EE_UNIT_COMPLEX_NONE };
     }
     if r.complex_fields != 0 {
@@ -362,7 +362,7 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
             r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
             r.goal_id = crate::units::goal_obj::goal_id_at(goal) as u32;
         }
-        let command = member!(p, mCommand) as usize;
+        let command = crate::ids::ActionHandle::opt_raw(member!(p, mCommand));
         r.command = match (command, action_type_offset) {
             (0, _) | (_, None) => 0,
             (cmd, Some(off)) => {
@@ -371,7 +371,7 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
             }
         };
         r.active_group = u8::from(member!(p, mActiveGroup).is_some());
-        r.herd = u8::from(!member!(p, mHerd).is_null());
+        r.herd = u8::from(member!(p, mHerd).is_some());
         r.container = u8::from(member!(p, mContainer).is_some());
     }
 }
@@ -1370,15 +1370,15 @@ mod tests {
         let mut unit = Box::new(EeUnitsUnitFields {
             mUnitClass: Some(crate::ids::ClassId::new(0)),
             mComplexUnit: Some(crate::ids::UnitId::from_parts(1, 1)),
-            mStats: std::ptr::with_exposed_provenance_mut(0x5000),
+            mStats: crate::ids::StatsHandle::from_raw(0x5000),
             ..Default::default()
         });
         let mut cx = Box::new(EeUnitsComplexUnitFields {
             mActiveGroup: Some(crate::ids::GroupId::from_parts(1, 1)),
             mContainer: None,
-            mCommand: std::ptr::with_exposed_provenance_mut(std::ptr::addr_of!(action) as usize),
+            mCommand: crate::ids::ActionHandle::from_raw(std::ptr::addr_of!(action) as usize),
             mGoalState: crate::ids::GoalId::from_raw(goal),
-            mHerd: std::ptr::with_exposed_provenance_mut(0x80),
+            mHerd: crate::ids::HerdHandle::from_raw(0x80),
             ..Default::default()
         });
         let mut r = EeUnitRecord {
@@ -1399,7 +1399,7 @@ mod tests {
         // no class, no goal, no command, no complex unit
         unit.mUnitClass = None;
         unit.mComplexUnit = None;
-        cx.mCommand = std::ptr::null_mut();
+        cx.mCommand = None;
         cx.mGoalState = None;
         refresh_pointers(&mut r, Some(0));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));

@@ -410,7 +410,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
         EE_UNITS_UC_HAS_PHYSICS_MODEL => i64::from(!cls()?.links().mPhysicsModel.is_null()),
         // RefreshSound's
-        EE_UNITS_UC_HAS_SOUND => i64::from(!u()?.complex_fields().mSound.is_null()),
+        EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
         EE_UNITS_UC_TICKS_DONE => ulong(physics_saved(&world()?)?.mNumTicksDone),
         EE_UNITS_UC_UNIT_ID => i64::from(u()?.id()),
         // CreateDeathUnit's
@@ -482,7 +482,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = cls()?.unit_class().fields.mMaxAngularVelocity;
             0
         }
-        EE_UNITS_UC_SOUND_INSTANCE => obj(u()?.complex_fields().mSound),
+        EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_IS_HORSE => i64::from(cls()?.unit_class().fields.mIsHorse),
         EE_UNITS_UC_FRACTION => {
             f[0] = u()?.complex_fields().mAnimationFraction;
@@ -513,7 +513,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             let current = x.current_player()?;
             i64::from(u()?.player().map_or(0, |p| p.handle()) == current)
         }
-        EE_UNITS_UC_TILE_NODE => crate::units::rec::with_unit(a, |u| u.rts.mTileNode as usize as i64)?,
+        EE_UNITS_UC_TILE_NODE => {
+            crate::units::rec::with_unit(a, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64)?
+        }
         // `IsPathMarker()`: a waypoint or a path point (was EECPEngineHelpers.cpp's)
         EE_UNITS_UC_IS_PATH_MARKER => {
             let kind = o()?.class()?.unit_type();

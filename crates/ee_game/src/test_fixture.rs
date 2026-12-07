@@ -1176,7 +1176,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 {
                     return Some(-1);
                 }
-                let cmd = rec::cx(p).mCommand as *const u32;
+                let cmd = ee_sim::ids::ActionHandle::opt_raw(rec::cx(p).mCommand) as *const u32;
                 if !cmd.is_null() {
                     // SAFETY: cmd is a live EEUnitAction* (first field mType: u32)
                     *cmd as i32 as i64

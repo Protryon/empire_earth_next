@@ -325,11 +325,6 @@ impl<H: SaveHost> SaveHost for ViewSaveHost<'_, H> {
 
 // ---- the loads' plain stores (unit_load.rs `EE_UNITS_UNIT_LOAD_SET`)
 
-/// A pointer member's value from a saved id as `reinterpret_cast<T*>(theValue)` (the `unsigned long` zero-extended).
-fn as_pointer<T>(v: u32) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(v as usize)
-}
-
 /// Resolves the launcher class id for `EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS` before borrowing `Units`.
 fn resolve_launcher_class(v: u32) -> Option<crate::ids::ClassId> {
     if v == 0 || v == u32::MAX {
@@ -407,7 +402,7 @@ fn load_set_unit(
             u.pending_load_refs_mut().mine = u32::MAX;
         }
         EE_UNITS_UNIT_LOAD_SET_HERD => {
-            u.complex.mHerd = as_pointer(v);
+            u.complex.mHerd = crate::ids::HerdHandle::from_raw(v as usize);
         }
         EE_UNITS_UNIT_LOAD_SET_HOLDER => {
             u.complex.mHolder = None;

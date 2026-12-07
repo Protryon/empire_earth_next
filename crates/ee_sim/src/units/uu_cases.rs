@@ -36,7 +36,7 @@ pub fn class<'a>(u: u64) -> &'a mut EeUnitsUnitClassFields {
 
 /// `unit->mStats`'s record.
 pub fn stats<'a>(u: u64) -> &'a mut EeUnitsUnitClassUpgradeFields {
-    sf(with_unit(u, |unit| unit.unit.mStats as usize).unwrap_or(0))
+    sf(with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats)).unwrap_or(0))
 }
 
 /// Unit class handle at table index `i` (0 if empty or out of bounds).
@@ -142,7 +142,8 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             with_unit(cx, |u| i64::from(u.complex.mIsBuilt)).unwrap_or(0)
         }
         EE_UNITS_UB_HIT_FRACTION => {
-            let (hp, st) = with_unit(a, |u| (u.unit.mHitPoints, u.unit.mStats as usize)).unwrap_or((0, 0));
+            let (hp, st) = with_unit(a, |u| (u.unit.mHitPoints, crate::ids::StatsHandle::opt_raw(u.unit.mStats)))
+                .unwrap_or((0, 0));
             (hp as f32 / sf(st).mMaxHitPoints as f32).to_bits() as i64
         }
         EE_UNITS_UB_COMPLEX_OF => complex(a) as i64,
@@ -417,7 +418,7 @@ pub(crate) mod calls {
                     i64::from(ee_units_lf_attach_point(a, ptr_mut::<[f32; 3]>(b)) != 0)
                 }
                 EE_UNITS_UB_BALLISTIC_PITCH => {
-                    let st = with_unit(a, |u| u.unit.mStats as usize as u64).unwrap_or(0);
+                    let st = with_unit(a, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
                     i64::from(
                         ee_units_lf_ballistic_pitch(
                             a,
@@ -535,7 +536,9 @@ pub(crate) mod views {
                 EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_units(|units| {
                     units.get_by_handle(a as u64).map(|u| units.handle_of_opt(u.rts.mNext) as i64)
                 })?,
-                EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| u.rts.mTileNode as usize as i64)?,
+                EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| {
+                    crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64
+                })?,
                 EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
                 EE_UNITS_UB_COMMAND => i64::from(unit_view(t, a as u64)?.command_type()),
                 _ => return None,

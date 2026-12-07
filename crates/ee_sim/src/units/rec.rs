@@ -246,7 +246,8 @@ pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 /// # Safety
 /// A live `EEUnit` with stats.
 pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
-    let st = with_unit(u, |unit| unit.unit.mStats as usize).unwrap_or_else(|| unsafe { (*unit(u)).mStats as usize });
+    let st = with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats))
+        .unwrap_or_else(|| unsafe { crate::ids::StatsHandle::opt_raw((*unit(u)).mStats) });
     at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
 }
 

@@ -217,7 +217,7 @@ fn world(kind: i32) -> World {
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {
         u.unit.mUnitClass = Some(class_id);
-        u.unit.mStats = ptr(addr(&*stats));
+        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*stats));
         u.rts.mPlayer = Some(player_id);
         u.unit.mHitPoints = 40;
         u.rts.mObjectKind.mValue = 1;
@@ -227,7 +227,7 @@ fn world(kind: i32) -> World {
     u0.physical_model.scale = 0.5;
     u0.physical_model.frame = 7;
     u0.complex.mAnimation = 2;
-    u0.complex.mCommand = ptr(addr(&*command));
+    u0.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&*command));
     u1.rts.mTileX = 4;
     u1.rts.mTileY = 6;
     let (id0, h0) = sim_world.units_mut().insert(u0, true);

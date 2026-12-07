@@ -64,7 +64,7 @@ fn ids_from_pointer_members() {
         let u = world.units_mut().get_mut(u_id).unwrap();
         u.complex.mHomeBase = Some(base_id);
         u.complex.mContainer = Some(transport_id);
-        u.complex.mHerd = std::ptr::with_exposed_provenance_mut(addr(&*herd));
+        u.complex.mHerd = crate::ids::HerdHandle::from_raw(addr(&*herd));
         u.physical_model.frame = 6;
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
         u.complex.mHealEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 3 };
@@ -107,7 +107,7 @@ fn queries_and_fallbacks() {
     stats.fields.mPower = 12;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.unit.mStats = std::ptr::with_exposed_provenance_mut(addr(&*stats));
+        u.unit.mStats = crate::ids::StatsHandle::from_raw(addr(&*stats));
         u.complex.mCollisionTile.mX = 3;
         u.complex.mCollisionTile.mY = -4;
         u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };
@@ -127,7 +127,7 @@ fn queries_and_fallbacks() {
     assert_eq!(io.f, 3.5);
     assert!(rec.ops.is_empty());
     // no stats: the C++ host's (its own outcome)
-    world.units_mut().get_mut(u_id).unwrap().unit.mStats = std::ptr::null_mut();
+    world.units_mut().get_mut(u_id).unwrap().unit.mStats = None;
     let (v, ops) = ask(&world, u_id, EE_UNITS_UNIT_SAVE_MAX, EE_UNITS_UNIT_SAVE_MAX_POWER);
     assert_eq!((v, ops.len()), (77, 1));
     // a section of a deque and an EEUnit's id: the C++ host's
@@ -219,7 +219,10 @@ fn load_stores_in_place() {
     assert_eq!(pending.owner, 0xffff_ffff);
     assert_eq!(pending.mine, u32::MAX);
     assert!(u.complex.mHomeBase.is_none() && u.complex.mOwner.is_none() && u.complex.mMine.is_none());
-    assert_eq!((u.complex.mCollisionTile.mY, u.physical_model.frame, u.complex.mHerd as usize), (-7, 4, 12));
+    assert_eq!(
+        (u.complex.mCollisionTile.mY, u.physical_model.frame, crate::ids::HerdHandle::opt_raw(u.complex.mHerd)),
+        (-7, 4, 12)
+    );
     assert_eq!(
         rec.ops.iter().map(|o| o.1).collect::<Vec<_>>(),
         vec![EE_UNITS_UNIT_LOAD_SET_SCALE, EE_UNITS_UNIT_LOAD_SET_ACTION]

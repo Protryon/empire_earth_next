@@ -248,6 +248,76 @@ define_generational_id! {
     EffectId;
 }
 
+macro_rules! define_opaque_handle {
+    ($($(#[$meta:meta])* $name:ident;)*) => {
+        $(
+            $(#[$meta])*
+            #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+            pub struct $name(core::num::NonZeroUsize);
+
+            impl $name {
+                /// Wraps a non-zero raw address handle, returning `None` for `0`.
+                #[inline]
+                pub const fn from_raw(raw: usize) -> Option<Self> {
+                    match core::num::NonZeroUsize::new(raw) {
+                        Some(nz) => Some(Self(nz)),
+                        None => None,
+                    }
+                }
+
+                /// Wraps a non-zero `u64` handle, returning `None` for `0`.
+                #[inline]
+                pub const fn from_u64(raw: u64) -> Option<Self> {
+                    Self::from_raw(raw as usize)
+                }
+
+                /// Returns the underlying non-zero `usize` handle.
+                #[inline]
+                pub const fn raw(self) -> usize {
+                    self.0.get()
+                }
+
+                /// Returns the underlying non-zero handle as `u64`.
+                #[inline]
+                pub const fn raw_u64(self) -> u64 {
+                    self.0.get() as u64
+                }
+
+                /// Unwraps an optional handle to its `usize` address (`0` for `None`).
+                #[inline]
+                pub const fn opt_raw(opt: Option<Self>) -> usize {
+                    match opt {
+                        Some(h) => h.0.get(),
+                        None => 0,
+                    }
+                }
+
+                /// Unwraps an optional handle to its `u64` address (`0` for `None`).
+                #[inline]
+                pub const fn opt_u64(opt: Option<Self>) -> u64 {
+                    match opt {
+                        Some(h) => h.0.get() as u64,
+                        None => 0,
+                    }
+                }
+            }
+        )*
+    };
+}
+
+define_opaque_handle! {
+    /// Non-zero handle to a unit's tile-chain link node (`RTSUnitLink`).
+    TileNodeHandle;
+    /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
+    StatsHandle;
+    /// Non-zero handle to a unit's active script action (`EEUnitAction`).
+    ActionHandle;
+    /// Non-zero handle to a computer-player herd (`EEHerd`).
+    HerdHandle;
+    /// Non-zero handle to a sound-manager node (`SoundInstance`).
+    SoundInstanceHandle;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

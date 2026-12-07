@@ -529,7 +529,7 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             EE_UNITS_EUM_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
             // `ee_units_uck_sound(mUnitClass, this, mStats->mDeathSound, the three floors at a)`
             EE_UNITS_EU_DEATH_SOUND_PARAMETERS => {
-                let stats_ptr = with_unit(unit, |u| u.unit.mStats as u64).unwrap_or(0);
+                let stats_ptr = with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
                 let links = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     stats_ptr,
                     std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
@@ -875,7 +875,7 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 0
             }
             EE_UNITS_CU_SET_COMMAND => {
-                let cmd = find_action(unit, b as i32) as usize as *mut _;
+                let cmd = crate::ids::ActionHandle::from_u64(find_action(unit, b as i32));
                 with_unit_mut(unit, |u| u.complex.mCommand = cmd);
                 0
             }

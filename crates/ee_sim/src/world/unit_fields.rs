@@ -17,14 +17,17 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
-use crate::ids::{BehaviorId, ClassId, GoalId, GroupId, PatrolGroupId, PlayerId, TilePos, UnitId};
+use crate::ids::{
+    ActionHandle, BehaviorId, ClassId, GoalId, GroupId, HerdHandle, PatrolGroupId, PlayerId, SoundInstanceHandle,
+    StatsHandle, TileNodeHandle, TilePos, UnitId,
+};
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
-    /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
-    pub mTileNode: *mut EeCxxRtsUnitLink,
+    /// +0x08 the unit's link in the world's tile chain (`None`: not a valid target; the unit calamities' Virtual4C)
+    pub mTileNode: Option<TileNodeHandle>,
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
     pub mNext: Option<UnitId>,
     pub mPrevious: Option<UnitId>,
@@ -57,32 +60,8 @@ pub struct EeUnitsObjectKind {
     pub mValue: u8,
 }
 
-impl Default for EeUnitsRtsUnitFields {
-    fn default() -> Self {
-        Self {
-            mTileNode: std::ptr::null_mut(),
-            mNext: None,
-            mPrevious: None,
-            mTile: None,
-            mPlayer: None,
-            mTileX: 0,
-            mTileY: 0,
-            mUnitID: 0,
-            mIsQueuedForDelete: false,
-            mIsEditorSelected: false,
-            mIsNodeFreed: false,
-            mIsValid: false,
-            mObjectKind: EeUnitsObjectKind { mValue: 0 },
-            mInUnitStore: false,
-        }
-    }
-}
-
-// SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
-unsafe impl Send for EeUnitsRtsUnitFields {}
-
-/// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats pointers (units round 10).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats handles (units round 10).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUnitFields {
     /// saved
     pub mResourceType: u32,
@@ -97,12 +76,12 @@ pub struct EeUnitsUnitFields {
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
     pub mComplexUnit: Option<UnitId>,
     /// +0x34 (provisional name)
-    pub mStats: *mut EeCxxUnitClassUpgrade,
+    pub mStats: Option<StatsHandle>,
 }
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
 /// color, patrol group, and owned arrays.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
     pub mHeight: f32,
     pub mInitialContactHeading: f32,
@@ -238,7 +217,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x1e4 (Virtual04: mRegeneration->ReleaseHeld(this))
     pub mHolder: Option<UnitId>,
     /// +0x1e8 the unit's current script action (ee/EEUnitAction.h; the unit store reads it)
-    pub mCommand: *mut EeCxxUnitAction,
+    pub mCommand: Option<ActionHandle>,
     /// +0x1ec: a goal (EECPASGUHero::CheckCondition tests its mKind == 0xb; EECPASGUProphet::CanStillCast casts it
     /// to EEUnitGoal)
     pub mActiveGoal: Option<GoalId>,
@@ -253,7 +232,7 @@ pub struct EeUnitsComplexUnitFields {
     pub mMine: Option<UnitId>,
     /// +0x200 the unit's herd (EEHerd AddUnit 0xa1b45 sets it, RemoveUnit 0xa3749 clears it; the unit store reads
     /// it)
-    pub mHerd: *mut EeCxxHerd,
+    pub mHerd: Option<HerdHandle>,
     /// +0x204 (ResizeTurretAngles: owned Vec<f32> of turret angles)
     pub mTurretAngles: Vec<f32>,
     /// +0x208 the unit's behaviour index into `EEUnitBehavior::sTable`
@@ -261,7 +240,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x20c
     pub mBlockingUnit: Option<UnitId>,
     /// +0x25c
-    pub mSound: *mut EeCxxSoundInstance,
+    pub mSound: Option<SoundInstanceHandle>,
     /// the tile of the last collision (-10000: none; units round 12, with the handles below)
     pub mCollisionTile: EeUnitsTilePoint,
     /// saved; -1: none (`ReleaseConversionEffect`)
@@ -409,176 +388,10 @@ pub(crate) unsafe fn bool_byte(field: *const bool) -> u8 {
     u8::from(std::ptr::read_volatile(field.cast::<u8>()) != 0)
 }
 
-impl Default for EeUnitsUnitFields {
-    fn default() -> Self {
-        Self {
-            mResourceType: 0,
-            mHitPoints: 0,
-            mResourceAmount: 0,
-            mHiddenFlags: 0,
-            mUnitClass: None,
-            mComplexUnit: None,
-            mStats: std::ptr::null_mut(),
-        }
-    }
-}
-
-// SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
-unsafe impl Send for EeUnitsUnitFields {}
-
-impl Default for EeUnitsComplexUnitFields {
-    fn default() -> Self {
-        Self {
-            mHeight: 0.0,
-            mInitialContactHeading: 0.0,
-            mOpacity: 0.0,
-            mF21C: 0.0,
-            mF220: 0.0,
-            mLaunchYaw: 0.0,
-            mOpenFraction: 0.0,
-            mHealSearchTimer: 0.0,
-            mPushVelocityX: 0.0,
-            mPushVelocityY: 0.0,
-            mVelocity: 0.0,
-            mAnimationFraction: 0.0,
-            mGrowth: 0.0,
-            mCollisionRadius: 0.0,
-            mCollisionResolutionCount: 0.0,
-            mF24C: 0.0,
-            mSight: 0.0,
-            mCalamityFlags: 0,
-            mNextTriggerTime: 0,
-            mCurrentResearch: 0,
-            mAnimation: 0,
-            mCurrentPhysicsAction: 0,
-            mCurrentPhysicsOrder: 0,
-            mFacing: 0,
-            mGateDirection: 0,
-            mNumBuilders: 0,
-            mCrewHitPoints: 0,
-            mProductionTime: 0,
-            mTrailEffectTimer: 0,
-            mGarrisonCount: 0,
-            mGarrisonPopulation: 0,
-            mFlightTime: 0,
-            mRegenerationTimer: 0,
-            mExitingUnitID: 0,
-            mFormationSlot: 0,
-            mLastHitPoints: 0,
-            mReloadTimer: 0,
-            mCargoRoom: 0,
-            mRottingAwayTime: 0,
-            mTargetSearchTimer: 0,
-            mNumAreaEffects: 0,
-            mWakeTimer: 0,
-            mWorkTimer: 0,
-            mPositiveMorale: 0,
-            mNegativeMorale: 0,
-            mPowerRegenTimer: 0,
-            mPower: 0,
-            mNumPathRequests: 0,
-            mIsCollidable: 0,
-            mFormationRank: 0,
-            mWaterState: 0,
-            mAmmunition: 0,
-            mWeaponTagPoint: 0,
-            mNumOrbitals: 0,
-            mNumWheels: 0,
-            mNumTurretAngles: 0,
-            mU2FC: 0,
-            mAnimationTime: 0,
-            mConversionStartTime: 0,
-            mTimesUpdated: 0,
-            mNextFrame: 0,
-            mGrazeTime: 0,
-            mGrowTime: 0,
-            mNumAttackers: 0,
-            mCloaked: 0,
-            mPushImmuneUntil: 0,
-            mCamouflageTimer: 0,
-            mU32C: 0,
-            mAIState: 0,
-            mL334: 0,
-            mL338: 0,
-            mCollisionState: 0,
-            mExperience: 0,
-            mIsDeletable: false,
-            mIsCommandable: false,
-            mIsClearanceGranted: false,
-            mIsAnimationPaused: false,
-            mIsPaidFor: false,
-            mIsCloakable: false,
-            mIsCloaked: false,
-            mIsDisabled: false,
-            mIsLocked: false,
-            mIsTinted: false,
-            mIsPathDone: false,
-            mHasArrived: false,
-            mIsBuilt: false,
-            mIsDetachedFromAI: false,
-            mIsFiringHigh: false,
-            mB34F: false,
-            mIsRegrowing: false,
-            mIsFoundation: false,
-            mCanBeHidden: false,
-            mIsCitizen: false,
-            mIsPacked: false,
-            mIsSpecialAttack: false,
-            mU356: 0,
-            mDisabledReason: 0,
-            mPlanetID: 0,
-            mU35E: 0,
-            mRoll: 0.0,
-            mHasShiftQueuedBuild: false,
-            mOrbitals: Vec::new(),
-            mWheels: Vec::new(),
-            mLauncherClass: None,
-            mActiveGroup: None,
-            mPreviousPart: None,
-            mNextPart: None,
-            mHomeBase: None,
-            mContainer: None,
-            mLastAttacker: None,
-            mOwner: None,
-            mHolder: None,
-            mCommand: std::ptr::null_mut(),
-            mActiveGoal: None,
-            mGoalState: None,
-            mLastResource: None,
-            mGatheredResource: None,
-            mMine: None,
-            mHerd: std::ptr::null_mut(),
-            mTurretAngles: Vec::new(),
-            mBehavior: None,
-            mBlockingUnit: None,
-            mSound: std::ptr::null_mut(),
-            mCollisionTile: EeUnitsTilePoint::default(),
-            mConversionEffect: EeUnitsEffectHandle::default(),
-            mHealEffect: EeUnitsEffectHandle::default(),
-            mFireEffect: EeUnitsEffectHandle::default(),
-            mU0DC: U2DPointFloat::default(),
-            mProjectileStart: Ge3DPoint::default(),
-            mInitialContactLocation: Ge3DPoint::default(),
-            mLastMapPosition: Ge3DPoint::default(),
-            mAngularVelocity: GeOrientation::default(),
-            mOrientation: GeOrientation::default(),
-            mColor: GeColor::default(),
-            mPatrolGroup: None,
-            mCargo: Vec::new(),
-            mBuildQueue: Vec::new(),
-            mHeldUnits: Vec::new(),
-            mUnitVariables: Vec::new(),
-            mBoundedPathTiles: Vec::new(),
-            mCitizenBuildQueue: Vec::new(),
-            mIgnoredTargets: Vec::new(),
-            mAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
-            mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
-        }
-    }
-}
-
-// SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
-unsafe impl Send for EeUnitsComplexUnitFields {}
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<crate::world::unit::Unit>();
+};
 
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
@@ -664,13 +477,16 @@ mod tests {
         let (r, u, c) =
             (EeUnitsRtsUnitFields::default(), EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
         assert!(
-            r.mTile.is_none()
+            r.mTileNode.is_none()
+                && r.mTile.is_none()
                 && r.mPlayer.is_none()
                 && u.mUnitClass.is_none()
-                && u.mStats.is_null()
+                && u.mStats.is_none()
                 && c.mLauncherClass.is_none()
                 && c.mOwner.is_none()
-                && c.mSound.is_null()
+                && c.mCommand.is_none()
+                && c.mHerd.is_none()
+                && c.mSound.is_none()
         );
     }
 }

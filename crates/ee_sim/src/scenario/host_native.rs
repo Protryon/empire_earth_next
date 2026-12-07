@@ -535,7 +535,7 @@ pub unsafe fn world(
                     0
                 }
                 EE_SCENARIO_WX_HELD_ON_NODE => {
-                    read_unit(run_state().mHeld as u64, |u| !u.rts.mTileNode.is_null()) as i64
+                    read_unit(run_state().mHeld as u64, |u| u.rts.mTileNode.is_some()) as i64
                 }
                 // the calamity's class
                 EE_SCENARIO_WX_CAL_HAS => !run_state().mCalamity.is_null() as i64,
@@ -621,11 +621,12 @@ pub unsafe fn world(
                         let Some((_, cid)) = complex_of_id_in(w, uid) else {
                             return;
                         };
-                        let stats_ptr = w.units().get(uid).map_or(std::ptr::null_mut(), |unit| unit.unit.mStats);
-                        if stats_ptr.is_null() {
+                        let Some(stats_h) = w.units().get(uid).and_then(|unit| unit.unit.mStats) else {
                             return;
-                        }
-                        let stats = &(*stats_ptr.cast::<crate::world::UnitClassUpgrade>()).fields;
+                        };
+                        let stats =
+                            &(*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(stats_h.raw()))
+                                .fields;
                         if op == EE_SCENARIO_WC_SET_POWER {
                             let power = stats.mPower;
                             if let Some(unit) = w.units_mut().get_mut(cid) {

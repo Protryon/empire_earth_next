@@ -415,7 +415,7 @@ pub(crate) fn unit_model(unit: u64) -> u64 {
                 0,
             ) as u64
         } else {
-            let stats = (*uf(unit)).mStats as u64;
+            let stats = crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats);
             (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                 stats,
                 std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
@@ -779,18 +779,35 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 set_unit_frame(unit, b as u32);
                 0
             }
-            EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 1, 0.0, 0.0, 0.0)
-            }
-            EE_UNITS_CU_S_SOUND_REFERENCE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 0, 0.0, 0.0, 0.0)
-            }
-            EE_UNITS_CU_SOUND_STOP => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 2, 0.0, 0.0, 0.0)
-            }
-            EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 3, 0.0, 0.0, 0.0)
-            }
+            EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => (crate::host::game()
+                .ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                1,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_CU_S_SOUND_REFERENCE => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                0,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_CU_SOUND_STOP => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                2,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => (crate::host::game().ee_units_snd_node_op)(
+                crate::ids::SoundInstanceHandle::opt_raw((*cx(unit)).mSound),
+                3,
+                0.0,
+                0.0,
+                0.0,
+            ),
             EE_UNITS_CU_PLAY_FRAME_SOUND => {
                 let node = (crate::host::game().ee_units_snd_play_node)(p(a), f[0], f[1], f[2]);
                 crate::units::cu_small::game::ee_units_cu_small(
@@ -1116,7 +1133,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 i64::from(
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
                         unit,
-                        (*uf(unit)).mStats as u64,
+                        crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats),
                         points,
                         points.add(1),
                         f.as_mut_ptr(),
@@ -1648,7 +1665,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 0
             }
             EE_UNITS_EU_DEATH_SOUND_PLAY => {
-                let stats = (*uf(unit)).mStats as u64;
+                let stats = crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats);
                 let snd = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
                     stats,
                     std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
@@ -2492,7 +2509,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 0
             }
             EE_UNITS_UB_START_COMMAND_OF => {
-                let cmd = (*cx(complex_of(b))).mCommand as u64;
+                let cmd = crate::ids::ActionHandle::opt_u64((*cx(complex_of(b))).mCommand);
                 let kind = if cmd != 0 { (*pc::<crate::units::script::Action>(cmd)).kind as i32 as i64 } else { 0 };
                 body(crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION, a, kind, 0);
                 0
@@ -2994,8 +3011,14 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
             }
             EE_UNITS_SR_PROTECTED => i64::from(is_protected(a)),
             EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
-            EE_UNITS_SR_LIST_NEXT => (*((*rts(a)).mTileNode as *const [*mut c_void; 2]))[0] as usize as i64,
-            EE_UNITS_SR_LIST_PREV => (*((*rts(a)).mTileNode as *const [*mut c_void; 2]))[1] as usize as i64,
+            EE_UNITS_SR_LIST_NEXT => {
+                (*(crate::ids::TileNodeHandle::opt_raw((*rts(a)).mTileNode) as *const [*mut c_void; 2]))[0] as usize
+                    as i64
+            }
+            EE_UNITS_SR_LIST_PREV => {
+                (*(crate::ids::TileNodeHandle::opt_raw((*rts(a)).mTileNode) as *const [*mut c_void; 2]))[1] as usize
+                    as i64
+            }
             EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
             EE_UNITS_SR_ATTACK_FACTOR => {
                 f[0] = crate::combat::captured::ee_combat_attack_factor_of(

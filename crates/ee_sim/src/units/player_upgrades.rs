@@ -160,7 +160,7 @@ pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
         EE_UNITS_EUM_SET_STATS => {
             let upgrade = unit_upgrade(unit)?;
             crate::units::rec::with_unit_mut(unit, |u| {
-                u.unit.mStats = upgrade as usize as *mut _;
+                u.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
             });
             Some(0)
         }

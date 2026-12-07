@@ -107,7 +107,7 @@ pub(crate) fn cur_t_has_complex(ctx: usize) -> bool {
 }
 /// `mTarget->mStats->GetScale()`.
 pub(crate) fn cur_t_scale(ctx: usize) -> f32 {
-    r::stats(r::un(cur(ctx).target as usize).mStats as usize).mScale
+    r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(cur(ctx).target as usize).mStats)).mScale
 }
 pub(crate) fn cur_t_tile_x(ctx: usize) -> i32 {
     r::rts(cur(ctx).target as usize).mTileX as i32
@@ -218,7 +218,7 @@ pub(crate) fn md_can_be_attacked(rec: usize) -> bool {
 pub(crate) fn md_in_wonder_set(rec: usize) -> bool {
     let o = &fc(rec).o;
     let unit_type = r::uc(class_of(complex_of(o.mPicked as usize))).mUnitType;
-    let set = r::stats(r::un(o.mFirst as usize).mStats as usize).mWonderUnitSet;
+    let set = r::stats(ee_sim::ids::StatsHandle::opt_raw(r::un(o.mFirst as usize).mStats)).mWonderUnitSet;
     ee_sim::app::unit_sets::ee_unit_sets_contains(set as u32 as usize, unit_type as u32)
 }
 pub(crate) fn md_send_load_garrison(rec: usize) {
@@ -920,8 +920,9 @@ pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     // SAFETY: a read of the unit's stats
     let t = crate::gamecpp::records::world_read();
     // SAFETY: the unit's live stats
-    let class = unsafe { ee_sim::world::view::StatsView::of(&t, r::un(a as usize).mStats as u64) }
-        .map_or(0, |s| s.class_handle() as usize);
+    let class =
+        unsafe { ee_sim::world::view::StatsView::of(&t, ee_sim::ids::StatsHandle::opt_u64(r::un(a as usize).mStats)) }
+            .map_or(0, |s| s.class_handle() as usize);
     // SAFETY: the stats' live class
     unsafe {
         ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64

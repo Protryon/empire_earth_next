@@ -239,14 +239,14 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                             u.and_then(|u| u.unit.mUnitClass)
                                 .and_then(|cid| w.class(cid))
                                 .map_or(0, crate::world::UnitClass::as_handle),
-                            u.map_or(0, |u| u.unit.mStats as usize as u64),
+                            u.map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)),
                         ),
                         EE_CP_PLAYER_GOAL_STATE_KIND => id.map_or(UnitRead::Done(-1), UnitRead::UnitId),
                         EE_CP_PLAYER_REPAIRABLE => u.map_or(UnitRead::Done(0), |u| {
                             UnitRead::Repairable(
                                 i64::from(u.unit.mHitPoints),
                                 u.complex.mIsBuilt,
-                                u.unit.mStats as usize as u64,
+                                crate::ids::StatsHandle::opt_u64(u.unit.mStats),
                             )
                         }),
                         EE_CP_PLAYER_GROUP_REMOVE => UnitRead::Group(

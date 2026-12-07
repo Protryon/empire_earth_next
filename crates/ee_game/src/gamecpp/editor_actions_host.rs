@@ -455,7 +455,9 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            let (cx_id, stats) = rec::with_unit(p as usize, |unit| (unit.unit.mComplexUnit, unit.unit.mStats as usize));
+            let (cx_id, stats) = rec::with_unit(p as usize, |unit| {
+                (unit.unit.mComplexUnit, ee_sim::ids::StatsHandle::opt_raw(unit.unit.mStats))
+            });
             let stats_pow = rec::stats(stats).mPower;
             if let Some(cid) = cx_id {
                 rec::with_units_mut(|units| {

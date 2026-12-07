@@ -143,7 +143,7 @@ impl GameGroups {
                         as i64;
                 }
                 EE_UNITS_GROUP_OP_PLAY_SOUND => {
-                    let stats = (*crate::units::rec::unit(b)).mStats as usize;
+                    let stats = crate::ids::StatsHandle::opt_raw((*crate::units::rec::unit(b)).mStats);
                     let slots = std::ptr::addr_of!(
                         (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
                     ) as *const *mut c_void;

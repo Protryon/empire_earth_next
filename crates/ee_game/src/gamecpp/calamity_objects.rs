@@ -1362,7 +1362,9 @@ pub fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: *mut c_void
     match kind {
         cc::EE_CALAMITY_FUNCTOR_FIRE => {
             // alight: the burning effect once, then burn percent of its maximum hit points as damage unless carried
-            let max_hit_points = super::records::stats(crate::gamecpp::records::un(u).mStats as P).mMaxHitPoints as i32;
+            let max_hit_points =
+                super::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
+                    .mMaxHitPoints as i32;
             let damage = ee_sim::tech::ffi::ee_contagion_fire_burn(functor(fu).mBurn as i32, max_hit_points);
             if cx != 0 {
                 crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
