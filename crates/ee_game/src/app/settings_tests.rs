@@ -96,9 +96,9 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, s.records(), d.records(), false);
     read(&mut f, &mut t, s.records(), d.records(), true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 62 + 17);
+    assert_eq!(f.writes.len(), 63 + 17);
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
-    assert_eq!(f.writes[62], "game_options.map.size");
+    assert_eq!(f.writes[63], "game_options.map.size");
     assert_eq!(f.get("player", "name").unwrap(), "Unknown");
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("audio.music", "volume").unwrap(), "65");
