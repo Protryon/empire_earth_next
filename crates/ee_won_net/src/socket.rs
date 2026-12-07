@@ -412,6 +412,9 @@ impl Socket {
                     Ok(s) => s,
                     Err(e) => return self.record_error(&e),
                 };
+                if let Err(e) = ee_base::plat_sys::socket::safe::udp_ignore_port_unreachable(&raw) {
+                    return self.record_error(&e);
+                }
                 if let Err(e) = raw.set_broadcast(true) {
                     return self.record_error(&e);
                 }
