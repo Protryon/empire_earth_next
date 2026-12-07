@@ -62,8 +62,7 @@ struct PwCtx {
 
 /// `EEPWorldHelper::mScenarioManager` (after the tag; EESaveLoad.cpp's static_assert).
 fn scenario_of<'a>(helper: P) -> &'a mut P {
-    // SAFETY: a live helper's member, used before the next C++ call that changes it
-    unsafe { &mut *(helper as *mut P).add(1) }
+    super::records::at_head_mut(helper, core::mem::size_of::<P>())
 }
 
 /// `&EEPWorldHelper::mTimeOfDay`: the plain members after the tag and the scenario manager (EESaveLoad.cpp's
@@ -142,15 +141,12 @@ pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
     let helper = helper as P;
     *scenario_of(helper) = 0;
     super::teams::helper_new(helper);
-    // SAFETY: the helper's members
-    unsafe {
-        *fields(helper) = EePWorldHelperFields {
-            mUnitImprovementsAllowed: true,
-            mTeamsLocked: true,
-            mCheatsEnabled: true,
-            ..Default::default()
-        };
-    }
+    *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0) = EePWorldHelperFields {
+        mUnitImprovementsAllowed: true,
+        mTeamsLocked: true,
+        mCheatsEnabled: true,
+        ..Default::default()
+    };
 }
 
 /// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
@@ -158,27 +154,22 @@ pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
 pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
     *scenario_of(helper) = 0;
-    let f = fields(helper);
-    // SAFETY: the helper's and the world's members, each read before the next C++ call
-    unsafe {
-        (*f).mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
-        (*f).mZoom = super::camera_io::zoom();
-        (*f).mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
-        (*f).mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
-        (*f).mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
-        (*f).mC36 = 0;
-    }
+    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    f.mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
+    f.mZoom = super::camera_io::zoom();
+    f.mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
+    f.mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as u32;
+    f.mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
+    f.mC36 = 0;
     super::teams::helper_from_world(helper);
-    // SAFETY: as above
-    unsafe {
-        (*f).mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
-        (*f).mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
-        (*f).mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
-        (*f).mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
-        (*f).mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
-        (*f).mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
-        (*f).mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
-    }
+    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
+    f.mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
+    f.mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
+    f.mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
+    f.mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
+    f.mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
+    f.mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
+    f.mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
 }
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
@@ -186,8 +177,7 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
 pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
-    // SAFETY: the helper's live record
-    let f = unsafe { &mut *fields(helper) };
+    let f = super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     file.read_ulong(&mut f.mNumberOfWondersToWin);
     file.read_f32(&mut f.mTimeOfDay);
     file.read_i8(&mut f.mC36);
@@ -245,8 +235,7 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
 pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_save(helper, file);
-    // SAFETY: the helper's members (no C++ call changes them while they are written)
-    let f = unsafe { *fields(helper) };
+    let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);
     file.write_ulong(f.mNumberOfWondersToWin);
     file.write_f32(f.mTimeOfDay);
     file.write_i8(f.mC36);
@@ -472,12 +461,10 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
 /// The host of world_save.rs (was EEPWorldHost): the file's primitives, the version's predicates, the other systems'
 /// parts and the world's units by address.
 pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
-    let ctx = ctx.as_ptr::<PwCtx>() as *const PwCtx;
+    let ctx = ctx.as_ptr::<PwCtx>() as P;
     if is_primitive(op) {
-        // SAFETY: a primitive comes with the file's context
-        let c = unsafe { &*ctx };
+        let c = super::records::at_head_mut::<PwCtx>(ctx, 0);
         let mut sio = EeUnitsPlayerSaveIo { i: io.a, f: io.f, b: (io.b != 0) as u8 };
-        // SAFETY: the saved game's file
         let r = ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, &mut sio);
         io.a = sio.i;
         io.f = sio.f;
@@ -487,16 +474,14 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
     let u = io.a as P;
     match op {
         EE_UNITS_WORLD_HAS => {
-            // SAFETY: as above
-            let c = unsafe { &*ctx };
+            let c = super::records::at_head_mut::<PwCtx>(ctx, 0);
             match has_op(io.a) {
                 Some(has) => has(c.major, c.minor) as i64,
                 None => 0,
             }
         }
-        // SAFETY: as above
-        EE_UNITS_WORLD_PART_LOAD => part(unsafe { &*ctx }, true, io.a, io.b != 0),
-        EE_UNITS_WORLD_PART_SAVE => part(unsafe { &*ctx }, false, io.a, false),
+        EE_UNITS_WORLD_PART_LOAD => part(super::records::at_head_mut::<PwCtx>(ctx, 0), true, io.a, io.b != 0),
+        EE_UNITS_WORLD_PART_SAVE => part(super::records::at_head_mut::<PwCtx>(ctx, 0), false, io.a, false),
         EE_UNITS_WORLD_AFTER_LOAD => {
             let pending = io.a as usize;
             crate::physics::after_load_rust(Box::new(move || {
@@ -516,18 +501,16 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             while c != 0 {
                 fill(io, n, c as u64);
                 n += 1;
-                // SAFETY: a chained unit's live tile node (`RTSUnitLink`: mNext first)
-                c = unsafe { *(ee_sim::ids::TileNodeHandle::opt_raw(rts(c).mTileNode) as *const P) };
+                c = *super::records::at_head_mut::<P>(ee_sim::ids::TileNodeHandle::opt_raw(rts(c).mTileNode) as P, 0);
             }
             n as i64
         }
         EE_UNITS_WORLD_UNIT => world_unit(io.a as u32) as i64,
         EE_UNITS_WORLD_IN_CHAIN => {
             let node = crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize;
-            // SAFETY: the unit's live tile node (`RTSUnitLink`: mNext, mPrev)
             (node != 0
-                && (unsafe { *(node as *const P).add(1) } != 0 || crate::gamecpp::records::world_units_first() == u))
-                as i64
+                && (*super::records::at_head_mut::<P>(node, core::mem::size_of::<P>()) != 0
+                    || crate::gamecpp::records::world_units_first() == u)) as i64
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
         EE_UNITS_WORLD_LINK => {
@@ -586,8 +569,7 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             if tile.is_null() {
                 return 0;
             }
-            // SAFETY: live `Tile` owned by `map()`
-            let tile = unsafe { &mut *tile };
+            let tile = super::records::at_head_mut::<ee_sim::world::Tile>(tile as P, 0);
             if op == EE_UNITS_WORLD_TILE_UNITS {
                 for (n, &u) in tile.units().iter().enumerate() {
                     fill(io, n, u);
@@ -788,7 +770,7 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     io.v[1] = if class != 0 { crate::gamecpp::records::uc(class).mUnitType as i64 } else { -1 };
     let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the player's record
-    io.v[2] = if pl != 0 { unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID as i64 } } else { -1 };
+    io.v[2] = if pl != 0 { crate::gamecpp::records::pl_rts_mut(pl).mPlayerID as i64 } else { -1 };
     let f = *unf(u);
     io.v[3] = f.mHitPoints as i64;
     io.v[4] = r.mTileX as i64;

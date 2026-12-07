@@ -143,7 +143,7 @@ const STARTUP_FOLDERS: [&CStr; 6] =
 
 /// `spec->SetDirectory(gStartupDirectory + STARTUP_FOLDERS[k])`.
 fn set_startup_folder(spec: P, k: usize) {
-    h(O::UsgSetDirectory, spec, &[pa(STARTUP_FOLDERS[k].as_ptr() as P)]);
+    super::spec_set_startup_dir(spec, STARTUP_FOLDERS[k].to_bytes());
 }
 
 /// `strtoul(text, NULL, 10)` (the C library's: white space, a sign, the digits; ULONG_MAX past its range).
@@ -325,7 +325,7 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
         let observer = crate::gamecpp::records::pl_rts_mut(other).mObserverMode;
         if computer != 0 && !observer {
             // SAFETY: the player's saved numbers
-            let enemy = unsafe { (*crate::gamecpp::records::pl_saved(pl)).mEnemies[pid(computer) as usize] };
+            let enemy = crate::gamecpp::records::saved(pl).mEnemies[pid(computer) as usize];
             let is_enemy = computer != pl && enemy != 0;
             if !is_enemy {
                 allies.push(computer);
@@ -1187,8 +1187,7 @@ const SOUND_HOT_KEY_ALARM: i64 = 0x3c2;
 
 /// EEInitGamePools: the memory pools of the tile unit lists, sounds, doppelgangers and particles.
 pub fn ee_gamecpp_startup_game_pools() {
-    h(O::TileSetUnitListPool, 0, &[500, 100]);
-    h(O::SoundsPoolInit, 0, &[500, 100, 10]);
+    crate::rts::tile::set_unit_list_pool_size(500, 100);
     h(O::DoppelgangerSetPool, 0, &[500, 100]);
     h(O::DoppelgangerSetComplexPool, 0, &[100, 100]);
 }
@@ -1290,7 +1289,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::db_media::ee_gamecpp_db_button_unload();
     crate::preload_media::ee_preload_unload_effects();
     crate::preload_media::ee_preload_delete_media_table();
-    h(O::MusicObjectsClear, 0, &[]);
+    crate::preload_media::clear_songs();
     crate::preload_media::ee_preload_unload_sounds();
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
@@ -1303,11 +1302,11 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     ee_data_list_clear(EeDataList::UnitBehaviors);
     ee_data_list_clear(EeDataList::StartingResources);
     ee_data_list_clear(EeDataList::GameVariants);
-    h(O::WorldTableClear, 0, &[]);
+    ee_data::tables::ee_data_world_clear();
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    h(O::CalamityManagerDestroy, 0, &[]);
+    super::calamity_objects::calamity_manager_destroy();
     h(O::DeleteResource, 0, &[]);
     crate::gamecpp::sim_calls::cu_release_pool();
     h(O::NodePoolDumpStats, 0, &[]);

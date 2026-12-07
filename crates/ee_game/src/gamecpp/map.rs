@@ -53,11 +53,11 @@ fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     unsafe { crate::rts::map::map_mut(m) }
 }
 
-fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
+pub(crate) fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
     &mut map_mut(m).rts
 }
 
-fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
+pub(crate) fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     &mut map_mut(m).fields
 }
 
@@ -101,12 +101,6 @@ pub(crate) fn map_rts(m: P) -> *mut EeUnitsRtsMapFields {
     // SAFETY: a live map
     let t = crate::gamecpp::records::world_read();
     { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
-}
-
-pub(crate) fn map_fields(m: P) -> *mut EeUnitsMapFields {
-    // SAFETY: as above
-    let t = crate::gamecpp::records::world_read();
-    { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.fields().ptr() as *mut EeUnitsMapFields)
 }
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
@@ -285,6 +279,16 @@ fn mesh(m: P) -> *mut EeGeTerrainMesh {
     super::rast::mesh_of(m) as *mut EeGeTerrainMesh
 }
 
+#[derive(Clone, Copy)]
+struct MeshRef(*mut EeGeTerrainMesh);
+
+impl MeshRef {
+    fn get(self, val: EeGeTmVal) -> u32 {
+        // SAFETY: live terrain mesh
+        unsafe { ee_ge_tm_get(self.0, val) }
+    }
+}
+
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
 fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
     u32::from(super::rast::terrain_of(m).tile(x, y).texture_set_id)
@@ -361,7 +365,7 @@ pub fn map_destroy(m: P) {
     #[cfg(not(test))]
     map_delete_tiles(m);
     // SAFETY: the map's mesh
-    let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
+    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
     terrain_mesh(m, water as i64, false);
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
@@ -558,7 +562,7 @@ pub fn map_initialize(m: P) {
     map_register_terrain_sets(m);
     fields(m).mMapCharacteristics = 0;
     // SAFETY: the map's mesh
-    let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
+    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
     terrain_mesh(m, water as i64, true);
 }
 
@@ -958,7 +962,7 @@ pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
     let dm = dims(m);
     let mut host = MapIoHost::new(m, 0);
     // SAFETY: the map's record (read and written by the checksum in place)
-    let sum = app_map::compute_checksum(&mut host, &dm, unsafe { &mut (*super::map::map_fields(m)).mChecksumCursor });
+    let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
     ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
     sum
 }

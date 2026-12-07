@@ -239,7 +239,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
                 && unsafe { crate::cp_engine::ee_cp_engine_by_id(ai.as_ptr(), ai.len()) }.is_null()
             {
                 // SAFETY: the loaded player's record
-                let id = unsafe { (*ee_sim::world::player_fields::rts_of(pl as u64)).mPlayerID };
+                let id = super::records::pl_rts_mut(pl).mPlayerID;
                 crate::ai_host::engine_log(&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -391,8 +391,7 @@ pub struct EeGameSaveHeaderFields {
 
 /// The header's chunk tags.
 pub(crate) fn hdr_tags<'a>(header: P) -> &'a mut Vec<i32> {
-    // SAFETY: a live header's list (made by its constructor)
-    unsafe { &mut *((*hdr(header)).mChunkTypes as *mut Vec<i32>) }
+    super::records::at_head_mut(hdr_mut(header).mChunkTypes as P, 0)
 }
 
 /// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): the
@@ -519,8 +518,7 @@ pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
 
 /// Header `header`'s record as a mutable reference.
 pub(crate) fn hdr_mut<'a>(header: P) -> &'a mut EeGameSaveHeaderFields {
-    // SAFETY: a live header's record
-    unsafe { &mut *hdr(header) }
+    super::records::at_head_mut(hdr(header) as P, 0)
 }
 
 /// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,

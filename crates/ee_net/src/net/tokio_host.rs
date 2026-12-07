@@ -995,6 +995,7 @@ impl Host for TokioHost {
 // ---- Process-level handle tables & entry points (matching tcp_host.rs) ----
 
 static TCP: Mutex<Option<Arc<Tcp<TokioHost>>>> = Mutex::new(None);
+static REGISTERED_HANDLE: OnceLock<NetHandle> = OnceLock::new();
 static FALLBACK_RUNTIME: OnceLock<NetRuntime> = OnceLock::new();
 static CONNS: Mutex<Vec<Option<Box<Connection>>>> = Mutex::new(Vec::new());
 static SERVERS: Mutex<Vec<Option<Box<Server>>>> = Mutex::new(Vec::new());
@@ -1004,8 +1005,14 @@ static SERVERS: Mutex<Vec<Option<Box<Server>>>> = Mutex::new(Vec::new());
 /// Called by `ffi_protocol::initialize_with_runtime` before `activate()`. If never called (e.g. legacy fallback
 /// path or isolated tests), [`tcp()`] lazily creates a fallback [`NetRuntime`].
 pub fn set_runtime(handle: NetHandle) {
+    let _ = REGISTERED_HANDLE.set(handle.clone());
     let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
     *slot = Some(Arc::new(Tcp::new(TokioHost::new(handle))));
+}
+
+/// Returns the game's registered [`NetHandle`] if `set_runtime` has been called.
+pub fn runtime_handle() -> Option<NetHandle> {
+    REGISTERED_HANDLE.get().cloned()
 }
 
 fn tcp() -> Arc<Tcp<TokioHost>> {
