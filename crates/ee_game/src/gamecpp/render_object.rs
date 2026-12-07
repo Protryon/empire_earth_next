@@ -404,7 +404,7 @@ pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
 }
 
 /// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
-/// graphics thread's frozen clock): the grid, water, cloud and sway clocks at 0 and the last frame times at `now`,
+/// graphics thread's frozen clock): the grid, water, ripple, cloud and sway clocks at 0 and the last frame times at `now`,
 /// so the frames show the same phases whatever the run's history.
 pub fn restart_frame_clocks(now: u32) {
     *SCENE_LAST.lock().unwrap() = Some(now);
@@ -415,6 +415,7 @@ pub fn restart_frame_clocks(now: u32) {
     });
     super::globals::set!(gU4E9330, 0.0);
     ee_render::ge::tmobj::EeGeTerrainMesh::restart_water_animation();
+    ee_render::dx7::rastobj::EeDx7Rasterizer::restart_water_time();
     // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
     SWAY_CLOCK.store(0, Relaxed);
     SWAY_LAST.store(now, Relaxed);

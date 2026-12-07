@@ -950,6 +950,13 @@ impl EeDx7Rasterizer {
     pub(crate) fn with_water_time<R>(f: impl FnOnce(&mut f32) -> R) -> R {
         f(&mut WATER_TIME.lock().unwrap_or_else(|e| e.into_inner()))
     }
+
+    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): `sWaterTime` at 0. The
+    /// ripple's clock advances by each frame's scaled time since the game began, so a frozen frame showed the
+    /// waves of the run's history.
+    pub fn restart_water_time() {
+        Self::with_water_time(|t| *t = 0.0);
+    }
 }
 
 /// `ActivateScreen`'s host: the base record's screen and the activation's surfaces.
