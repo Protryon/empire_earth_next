@@ -17,7 +17,7 @@ pub mod held;
 
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -92,9 +92,7 @@ impl Host for PlatHost {
         crate::error::ee_error_record_native(error);
     }
     fn verify(&self, line: u32, expression: &str) {
-        let file = CString::new("crates/ee_base/src/ts/mod.rs").unwrap_or_default();
-        let expression = CString::new(expression).unwrap_or_default();
-        unsafe { crate::error::ee_error_verify(file.as_ptr(), line, expression.as_ptr()) }
+        crate::error::verify("crates/ee_base/src/ts/mod.rs", line, expression);
     }
     fn mutex_create(&self) -> *mut c_void {
         unsafe { sys::PlatMutexCreate().cast() }

@@ -29,7 +29,6 @@ mod sys {
     pub(crate) use crate::rts::graphics::ee_rts_graphics_post_resume;
     pub(crate) use crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post_event;
-    pub(crate) use ee_base::error::ee_error_verify;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_at;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
@@ -554,7 +553,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_MAP_VERIFY => {
                 if p == 0 {
-                    sys::ee_error_verify(c"EESEARust.cpp".as_ptr(), 249, c"static_cast<EEMap*>(p)".as_ptr());
+                    ee_base::error::verify("EESEARust.cpp", 249, "static_cast<EEMap*>(p)");
                 }
                 0
             }

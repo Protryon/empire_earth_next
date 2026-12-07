@@ -55,7 +55,7 @@ mod rust {
         // SAFETY: live `ESChecksum*` (pointer to `EeErrorChecksum` at offset 0)
         unsafe {
             let c = *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum);
-            ee_base::error::checksum::ee_error_checksum_add(c, c"RTSWorld".as_ptr(), players);
+            (*c).add(b"RTSWorld", players);
         }
     }
     /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
@@ -356,14 +356,11 @@ pub(crate) mod ffi {
         let mut lock = |slot: *mut *mut c_void| unsafe { ee_base::ts::ee_ts_lock_new(slot.cast()) };
         let mut verify = |ok: bool| {
             if !ok {
-                // SAFETY: C strings
-                unsafe {
-                    ee_base::error::ee_error_verify(
-                        c"C:\\EEX\\RTS Engine\\RTS Engine\\RTSWorld.cpp".as_ptr(),
-                        49,
-                        c"TSScheduler::CreateReadWriteLock(this->mLock) == keseOK".as_ptr(),
-                    )
-                }
+                ee_base::error::verify(
+                    "C:\\EEX\\RTS Engine\\RTS Engine\\RTSWorld.cpp",
+                    49,
+                    "TSScheduler::CreateReadWriteLock(this->mLock) == keseOK",
+                );
             }
         };
         unsafe { construct(&mut Ffi, world as usize, &mut lock, &mut verify) }

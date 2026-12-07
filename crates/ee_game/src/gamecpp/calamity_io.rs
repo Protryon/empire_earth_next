@@ -284,11 +284,7 @@ pub(crate) mod world {
                 0
             }
             _ => {
-                ee_base::error::ee_error_verify(
-                    c"C:\\EEX\\Empire Earth\\Calamities\\EEContagionManager.cpp".as_ptr(),
-                    1,
-                    c"false".as_ptr(),
-                );
+                ee_base::error::verify("C:\\EEX\\Empire Earth\\Calamities\\EEContagionManager.cpp", 1, "false");
                 0
             }
         }

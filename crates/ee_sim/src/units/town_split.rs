@@ -285,17 +285,9 @@ pub mod game {
                 EE_UNITS_TOWN_X_FILE => io.prim.i = self.file as i64,
                 EE_UNITS_TOWN_DEBUG => {
                     // `ESDebugOut("%.*s", len, bytes)` (its 1023-byte cut)
-                    // SAFETY: the walk's `len` bytes at `bytes`; NUL-terminated text and startup paths' live strings
-                    unsafe {
-                        let mut text = std::slice::from_raw_parts(io.bytes, io.len).to_vec();
-                        text.truncate(1023);
-                        text.push(0);
-                        ee_base::error::ee_error_debug_out(
-                            text.as_ptr().cast(),
-                            ee_base::ustring::ee_ustring_startup_path(false).cast(),
-                            ee_base::ustring::ee_ustring_startup_path(true).cast(),
-                        )
-                    };
+                    // SAFETY: the walk's `len` bytes at `bytes`
+                    let text = unsafe { std::slice::from_raw_parts(io.bytes, io.len) };
+                    ee_base::error::debug_out(text);
                 }
                 _ => {}
             }

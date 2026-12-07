@@ -415,15 +415,7 @@ pub fn find_in_manager(manager: usize, name: *const c_char, out: *mut usize) -> 
 pub fn debug_out_long(format: *const c_char, value: i32) {
     // SAFETY: a NUL-terminated format
     let text = unsafe { std::ffi::CStr::from_ptr(format) }.to_string_lossy().replace("%ld", &value.to_string());
-    let text = std::ffi::CString::new(text).unwrap_or_default();
-    // SAFETY: a NUL-terminated text; the startup paths' live strings
-    unsafe {
-        ee_base::error::ee_error_debug_out(
-            text.as_ptr(),
-            ee_base::ustring::ee_ustring_startup_path(false).cast(),
-            ee_base::ustring::ee_ustring_startup_path(true).cast(),
-        )
-    }
+    ee_base::error::debug_out_str(&text);
 }
 /// `inScreen->GetTextureManager()->GetPath()->FindFile(*inName, *outFile)` (`inName` a `UString`).
 pub fn find_text(screen: usize, name: usize, out: ee_base::shim::ShimOut<usize>) -> i32 {

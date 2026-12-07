@@ -205,7 +205,7 @@ pub fn new_multiplayer() -> P {
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
-    let rust = ee_base::error::checksum::ee_error_checksum_new(verbose);
+    let rust = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(verbose)));
     Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
 }
 
@@ -453,7 +453,9 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
             _ if p.is_null() => {}
             PS_TAG_CHECKSUM => {
                 let chunk = Box::from_raw(p as *mut ChecksumChunk);
-                ee_base::error::checksum::ee_error_checksum_free(chunk.rust);
+                if !chunk.rust.is_null() {
+                    drop(Box::from_raw(chunk.rust));
+                }
             }
             PS_TAG_SEED => drop(Box::from_raw(p as *mut SeedChunk)),
             PS_TAG_CAMERA => drop(Box::from_raw(p as *mut CameraChunk)),

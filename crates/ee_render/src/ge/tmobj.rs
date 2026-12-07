@@ -125,7 +125,7 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
             EeGeTmOp::Quantize => {
                 let q = ee_base::math::ffi::ee_ge_vector_quantized(a as *const GeVector);
                 if q.is_null() {
-                    ee_base::error::ee_error_verify(c"GE3DPoint.h".as_ptr(), 383, c"theVector != NULL".as_ptr());
+                    ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
                 }
                 q as isize
             }

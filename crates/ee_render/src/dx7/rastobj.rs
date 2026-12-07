@@ -282,7 +282,7 @@ impl EeDx7Rasterizer {
                 }
                 EeDx7RastOp::Verify => {
                     if a == 0 {
-                        ee_base::error::ee_error_verify(c"DX7Rasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
+                        ee_base::error::verify("DX7Rasterizer", b as u32, "a != 0");
                     }
                     return 0;
                 }

@@ -481,10 +481,7 @@ fn verify(ok: bool, line: u32, expression: &core::ffi::CStr) {
         return;
     }
     #[cfg(not(test))]
-    // SAFETY: C strings
-    unsafe {
-        ee_base::error::ee_error_verify(c"C:\\EEX\\RTS Engine\\Units\\RTSUnit.cpp".as_ptr(), line, expression.as_ptr())
-    };
+    ee_base::error::verify_bytes(b"C:\\EEX\\RTS Engine\\Units\\RTSUnit.cpp", line, expression.to_bytes());
     #[cfg(test)]
     panic!("verify {line}: {expression:?}");
 }
@@ -796,14 +793,20 @@ pub(crate) mod ffi {
             let names = ee_sim::units::player_objects::names_of(player as u64);
             // SAFETY: the live player's name record and the live checksum's
             unsafe {
-                ee_base::error::checksum::ee_error_checksum_add_wide(checksum_record(checksum), (*names).mName.rec)
-            };
+                let s = (*names).mName.rec;
+                let text = (!(*s).string.is_null()).then(|| core::ffi::CStr::from_ptr((*s).string.cast()).to_bytes());
+                let sum = ee_base::ustring::ee_uwstring_checksum(s);
+                (*checksum_record(checksum)).add_wide(text, sum);
+            }
         }
 
         /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
         pub fn checksum_add(checksum: usize, name: *const core::ffi::c_char, value: u32) {
             // SAFETY: the live checksum's record, a C string
-            unsafe { ee_base::error::checksum::ee_error_checksum_add(checksum_record(checksum), name, value) };
+            unsafe {
+                let desc = core::ffi::CStr::from_ptr(name).to_bytes();
+                (*checksum_record(checksum)).add(desc, value);
+            }
         }
 
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.

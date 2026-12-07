@@ -256,15 +256,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         }
         O::DebugOut => {
             let bytes = unsafe { core::ffi::CStr::from_ptr(a[0] as *const c_char) }.to_bytes();
-            let mut cut = bytes[..bytes.len().min(1023)].to_vec();
-            cut.push(0);
-            unsafe {
-                ee_base::error::ee_error_debug_out(
-                    cut.as_ptr().cast(),
-                    ee_ustring_startup_path(false).cast(),
-                    ee_ustring_startup_path(true).cast(),
-                )
-            };
+            ee_base::error::debug_out(bytes);
             0
         }
         O::FindNew => {
@@ -324,13 +316,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         }
         O::Verify => {
             if a[0] == 0 {
-                unsafe {
-                    ee_base::error::ee_error_verify(
-                        c"EERandomMap.cpp".as_ptr(),
-                        a[1] as i32 as u32,
-                        c"a[0] != 0".as_ptr(),
-                    )
-                };
+                ee_base::error::verify("EERandomMap.cpp", a[1] as i32 as u32, "a[0] != 0");
             }
             0
         }

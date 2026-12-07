@@ -44,8 +44,7 @@ const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
 /// `ESVERIFY_AT(condition, line)`
 fn verify(condition: bool, line: u32, expression: &CStr) {
     if !condition {
-        // SAFETY: C strings
-        unsafe { crate::error::ee_error_verify(FILE.as_ptr(), line, expression.as_ptr()) };
+        crate::error::verify_bytes(FILE.to_bytes(), line, expression.to_bytes());
     }
 }
 

@@ -460,14 +460,7 @@ pub(crate) fn error_message() -> P {
 /// `ESVERIFY_AT` of EESaveLoad.cpp's cases (their file and line).
 fn verify(ok: bool, line: u32, expression: &std::ffi::CStr) {
     if !ok {
-        // SAFETY: C strings
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp".as_ptr(),
-                line,
-                expression.as_ptr(),
-            )
-        };
+        ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp", line, expression.to_bytes());
     }
 }
 
@@ -931,12 +924,13 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
                 // SAFETY: the state's and the chunk's live sets
                 unsafe {
-                    ee_base::error::checksum::ee_error_checksum_assign(
-                        *((st + super::global_objects::STATE_CHECKSUM)
-                            as *const *mut ee_base::error::checksum::EeErrorChecksum),
-                        super::persistent::checksum_rust(c),
-                    )
-                };
+                    let dst = *((st + super::global_objects::STATE_CHECKSUM)
+                        as *const *mut ee_base::error::checksum::EeErrorChecksum);
+                    let src = super::persistent::checksum_rust(c);
+                    if !std::ptr::eq(dst, src) {
+                        (*dst).clone_from(&*src);
+                    }
+                }
             }
             PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,
             PS_TAG_EFFECTS => {

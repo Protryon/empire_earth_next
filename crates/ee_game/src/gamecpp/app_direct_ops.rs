@@ -170,16 +170,7 @@ fn screen_dx7_at(id: u32) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
 }
 
 fn debug_out_bytes(bytes: &[u8]) {
-    let mut cut = bytes[..bytes.len().min(1023)].to_vec();
-    cut.push(0);
-    // SAFETY: NUL-terminated text + startup paths
-    unsafe {
-        ee_base::error::ee_error_debug_out(
-            cut.as_ptr().cast(),
-            ee_ustring_startup_path(false).cast(),
-            ee_ustring_startup_path(true).cast(),
-        )
-    };
+    ee_base::error::debug_out(bytes);
 }
 
 /// Answers an `EeGameCpp` op from `EEMap.cpp` or `Empire Earth.cpp` in Rust; `None` falls through to C++.
@@ -475,11 +466,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ResStringVerify => {
                 let r = wstr::resource(p, a[0] as i32 as i64);
                 if r != 0 {
-                    ee_base::error::ee_error_verify(
-                        c"Empire Earth.cpp".as_ptr(),
-                        a[1] as i32 as u32,
-                        c"GetString == keseOK".as_ptr(),
-                    );
+                    ee_base::error::verify("Empire Earth.cpp", a[1] as i32 as u32, "GetString == keseOK");
                 }
                 0
             }
@@ -1810,8 +1797,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             // ---- utilities / checksum ops (sim round 5, were Empire Earth.cpp EECore10OpD)
             O::DuNewChecksum => {
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                let verbose = ee_base::error::checksum::ee_error_checksum_verbose(c);
-                Box::into_raw(Box::new(ee_base::error::checksum::ee_error_checksum_new(verbose))) as usize as i64
+                let verbose = (*c).verbose;
+                let fresh = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(verbose)));
+                Box::into_raw(Box::new(fresh)) as usize as i64
             }
             O::DuWorldChecksum => {
                 crate::rts::world::ffi::ee_rts_world_checksum(
@@ -1820,31 +1808,34 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 );
                 let seed = rec::user_interface().mRandomSeed;
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                ee_base::error::checksum::ee_error_checksum_add(c, c"EEWorld".as_ptr(), seed);
+                (*c).add(b"EEWorld", seed);
                 0
             }
             O::DuChecksumTotal => {
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                ee_base::error::checksum::ee_error_checksum_total(c) as i64
+                (*c).total() as i64
             }
             O::DuChecksumCompare => {
                 let c1 = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
                 let c2 = *(a[0] as usize as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                i64::from(ee_base::error::checksum::ee_error_checksum_compare(
-                    c1,
-                    c2,
-                    du_push_error,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                ))
+                let (same, errors) = (*c1).compare(&*c2);
+                let out = &mut *(a[1] as usize as *mut Vec<std::ffi::CString>);
+                for mut text in errors {
+                    text.retain(|&b| b != 0);
+                    out.push(std::ffi::CString::new(text).unwrap_or_default());
+                }
+                i64::from(same)
             }
             O::DuChecksumVerbose => {
                 let c = *(p as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                i64::from(ee_base::error::checksum::ee_error_checksum_verbose(c))
+                i64::from((*c).verbose)
             }
             O::DuChecksumDelete => {
                 if p != 0 {
                     let b = Box::from_raw(p as *mut *mut ee_base::error::checksum::EeErrorChecksum);
-                    ee_base::error::checksum::ee_error_checksum_free(*b);
+                    if !(*b).is_null() {
+                        drop(Box::from_raw(*b));
+                    }
                 }
                 0
             }
@@ -2114,8 +2105,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             // ---- Sim Round 6: remaining EeGameCpp ops from Empire Earth.cpp
             O::StChecksumReset => {
                 let c = *((p + gobj::STATE_CHECKSUM) as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                ee_base::error::checksum::ee_error_checksum_clear(c);
-                ee_base::error::checksum::ee_error_checksum_set_verbose(c, false);
+                (*c).clear();
+                (*c).verbose = false;
                 0
             }
             O::WSetMap => {
@@ -2859,13 +2850,6 @@ extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
 extern "C" fn ds_clear_tiles(list: *mut c_void) {
     // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
     unsafe { (*(list as *mut Vec<[i32; 2]>)).clear() };
-}
-
-extern "C" fn du_push_error(ctx: *mut c_void, text: *const c_char) {
-    // SAFETY: live Vec<CString> from DuErrorsNew + C string from ee_error_checksum_compare
-    let bytes = unsafe { CStr::from_ptr(text).to_bytes() };
-    let cstr = std::ffi::CString::new(bytes).unwrap_or_default();
-    unsafe { (*(ctx as *mut Vec<std::ffi::CString>)).push(cstr) };
 }
 
 extern "C" fn shutdown_persistents(_: bool) {

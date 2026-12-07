@@ -37,8 +37,6 @@ struct ImpCtx {
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
-
-    pub(crate) use ee_base::error::ee_error_verify;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
@@ -246,7 +244,7 @@ pub unsafe fn uc_host(
         EE_UNITS_UC_VERIFY => {
             #[cfg(not(test))]
             if b == 0 {
-                sys::ee_error_verify(c"EEUnitClass.cpp".as_ptr(), c as u32, c"verify".as_ptr());
+                ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
             }
             0
         }
@@ -513,10 +511,10 @@ pub unsafe fn uc_host(
         }
         EE_UNITS_UCB_R_VOLCANO_VERIFY => {
             #[cfg(not(test))]
-            sys::ee_error_verify(
-                c"EEUnitClass.cpp".as_ptr(),
+            ee_base::error::verify(
+                "EEUnitClass.cpp",
                 261,
-                c"EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)".as_ptr(),
+                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
             );
             0
         }

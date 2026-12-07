@@ -2892,23 +2892,20 @@ pub(crate) fn mg_player_unit(id: u32) -> usize {
 }
 
 pub(crate) fn mg_verify(line: i64) {
-    // SAFETY: C string literals
-    unsafe { ee_base::error::ee_error_verify(c"EEUserInterface.cpp".as_ptr(), line as i32 as u32, c"false".as_ptr()) };
+    ee_base::error::verify("EEUserInterface.cpp", line as i32 as u32, "false");
 }
 
 pub(crate) fn sba_bar_verify(bar: usize) {
     let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mBar);
     if p.is_null() {
-        // SAFETY: C string literals
-        unsafe { ee_base::error::ee_error_verify(c"EEUserInterface.cpp".as_ptr(), 125, c"mBar".as_ptr()) };
+        ee_base::error::verify("EEUserInterface.cpp", 125, "mBar");
     }
 }
 
 pub(crate) fn sba_value_verify(bar: usize) {
     let p = with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |f| f.mValue);
     if p.is_null() {
-        // SAFETY: C string literals
-        unsafe { ee_base::error::ee_error_verify(c"EEUserInterface.cpp".as_ptr(), 148, c"mValue".as_ptr()) };
+        ee_base::error::verify("EEUserInterface.cpp", 148, "mValue");
     }
 }
 
@@ -3014,25 +3011,11 @@ pub(crate) fn sb_stretch(call: usize, icon: i64, rectangle: i64, ctl: i64) {
 }
 
 pub(crate) fn sb_verify_armor_count() {
-    // SAFETY: C string literals
-    unsafe {
-        ee_base::error::ee_error_verify(
-            c"EEUserInterface.cpp".as_ptr(),
-            367,
-            c"this->mArmorAttributeCount <= keeuifmgsbMaxAttributes".as_ptr(),
-        );
-    }
+    ee_base::error::verify("EEUserInterface.cpp", 367, "this->mArmorAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
 pub(crate) fn sb_verify_count() {
-    // SAFETY: C string literals
-    unsafe {
-        ee_base::error::ee_error_verify(
-            c"EEUserInterface.cpp".as_ptr(),
-            708,
-            c"this->mAttributeCount <= keeuifmgsbMaxAttributes".as_ptr(),
-        );
-    }
+    ee_base::error::verify("EEUserInterface.cpp", 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
 pub(crate) fn sb_primary_width() -> u32 {
@@ -3177,8 +3160,7 @@ pub(crate) fn sbt_queue_verify(button: usize) {
     let q = with_rec!(button, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| f
         .mBuildQueue);
     if q.is_null() {
-        // SAFETY: C string literals
-        unsafe { ee_base::error::ee_error_verify(c"EEUserInterface.cpp".as_ptr(), 195, c"mBuildQueue".as_ptr()) };
+        ee_base::error::verify("EEUserInterface.cpp", 195, "mBuildQueue");
     }
 }
 
@@ -3756,14 +3738,11 @@ pub(crate) fn uim_capture_surface_release(capture: usize) {
 
 /// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
 pub(crate) fn uim_verify(line: u32) {
-    // SAFETY: C string literals
-    unsafe {
-        ee_base::error::ee_error_verify(
-            c"C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp".as_ptr(),
-            line as u32,
-            c"TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK".as_ptr(),
-        );
-    }
+    ee_base::error::verify(
+        "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
+        line,
+        "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK",
+    );
 }
 
 /// `((EEUIFMainGame*)main)->DisplayChat(colour, name, text, time, kind)`.
@@ -3853,14 +3832,11 @@ pub(crate) fn rasterizer_release_screen(index: u32) {
 /// `ESVERIFY_AT(result == keseOK, 252)`.
 pub(crate) fn verify_rasterizer_deactivated(result: i32) {
     if result != 0 {
-        // SAFETY: C string literals
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp".as_ptr(),
-                252,
-                c"inResult == keseOK".as_ptr(),
-            );
-        }
+        ee_base::error::verify(
+            "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
+            252,
+            "inResult == keseOK",
+        );
     }
 }
 
