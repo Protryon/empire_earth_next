@@ -75,6 +75,12 @@ pub enum EeRmapCpp {
     PlayerCount,
     /// `(*mGamePlayers)[a0]`
     Player,
+    /// `player->mPlayerID` (works for staged players before `World` owns them)
+    PlayerId,
+    /// `player->mEnemies[a0]`
+    PlayerEnemy,
+    /// `player->mMaxStartingCitizens`
+    PlayerMaxStartingCitizens,
     // ---- the rules, the tables, the classes (p: unused)
     RuleMapSizeCount,
     RuleMapSizeTiles,
@@ -520,7 +526,7 @@ impl GameHost for PassHost<'_> {
         views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        views::player_max_starting_citizens(self.world.player(player))
+        h(O::PlayerMaxStartingCitizens, self.world.player(player), &[]) as i32
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
         let c = views::class(class as i64);
@@ -933,8 +939,8 @@ impl RandomMap {
                 if assigned[j as usize] {
                     continue;
                 }
-                let id = views::player_id(world.player(j));
-                if views::player_enemy(world.player(i), id) == 0 {
+                let id = h(O::PlayerId, world.player(j), &[]);
+                if h(O::PlayerEnemy, world.player(i), &[id]) == 0 {
                     team.players.push(j as i32);
                     team.positions.push(Point::default());
                     assigned[j as usize] = true;

@@ -36,10 +36,10 @@ pub struct EeGfxRfilSpan {
 }
 
 /// One entry of a texture map (`std::multimap<GETexture*, entry*>`), in the map's order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeGfxRfilPair {
-    pub key: *const c_void,
-    pub value: *const c_void,
+    pub key: usize,
+    pub value: usize,
 }
 
 /// A flattened texture map: `count` pairs from `data`.
