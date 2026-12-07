@@ -406,7 +406,7 @@ impl EeGeTerrainMesh {
         for (dst, src) in m.a.water_texture_indices.iter_mut().zip(grid.iter()) {
             dst.copy_from_slice(src);
         }
-        terrain.set_water_colors(color_id, scale);
+        terrain.set_water_colors(ee_sim::terrain::ColorSetId(color_id), scale);
     }
 
     /// `UpdateFogOfWar(all)`: each visible point's visibility from the terrain's tile viewer counts, and the
