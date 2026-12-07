@@ -685,14 +685,7 @@ pub(crate) mod hosts {
 
     /// `ESVERIFY_AT(false, value)` (EEPlayer.cpp's).
     fn verify(value: i64) {
-        // SAFETY: NUL-terminated strings
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp".as_ptr(),
-                value as u32,
-                c"false".as_ptr(),
-            )
-        };
+        ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", value as u32, "false");
     }
 
     /// LoadUnit's and SaveUnit's parts (ee_units player_save.rs load_unit, save_unit; the base player's load

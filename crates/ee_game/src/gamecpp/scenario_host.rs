@@ -67,7 +67,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::app_direct_ops::ee_units_uu_host_tiles_set;
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
-    pub(crate) use ee_base::error::ee_error_verify;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
     pub(crate) use ee_sim::astar::area_ops::ee_astar_area_get_tiles;
@@ -476,7 +475,12 @@ pub(crate) unsafe fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         }
         EE_SCENARIO_EN_VERIFY => {
             #[cfg(not(test))]
-            sys::ee_error_verify(p.cast(), a as u32, core::ptr::with_exposed_provenance::<c_char>(b as usize));
+            {
+                let file = if p.is_null() { &b""[..] } else { core::ffi::CStr::from_ptr(p.cast()).to_bytes() };
+                let expr_ptr = core::ptr::with_exposed_provenance::<c_char>(b as usize);
+                let expr = if expr_ptr.is_null() { &b""[..] } else { core::ffi::CStr::from_ptr(expr_ptr).to_bytes() };
+                ee_base::error::verify_bytes(file, a as u32, expr);
+            }
             0
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_TILES_ASSIGN => {

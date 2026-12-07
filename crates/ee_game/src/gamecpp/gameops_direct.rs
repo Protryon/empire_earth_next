@@ -599,7 +599,6 @@ mod imp {
     use super::super::{map, rast, O, P};
 
     use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
-    use ee_base::error::ee_error_verify;
     use ee_base::fs::cppfile::ee_fs_file_close;
     use ee_base::fs::cppfile::ee_fs_file_open;
     use ee_base::fs::cppfile::ee_fs_read_ulong;
@@ -792,14 +791,7 @@ mod imp {
     /// `ESVERIFY_AT(ok, line)`.
     fn verify_at(ok: bool, line: i64) {
         if !ok {
-            // SAFETY: NUL-terminated strings
-            unsafe {
-                ee_error_verify(
-                    c"C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOps.cpp".as_ptr(),
-                    line as u32,
-                    c"a[0] != 0".as_ptr(),
-                )
-            };
+            ee_base::error::verify("C:\\EEX\\Empire Earth\\Empire Earth\\EEGameOps.cpp", line as u32, "a[0] != 0");
         }
     }
 

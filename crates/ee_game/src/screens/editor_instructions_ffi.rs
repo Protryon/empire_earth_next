@@ -262,10 +262,10 @@ pub(crate) fn sein_directories(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i
             EE_SCREENS_SEINX_IS_DIRECTORY => dir(&mut |spec| ee_fs_spec_is_directory(spec) as i32),
             EE_SCREENS_SEINX_CREATE_DIRECTORY => dir(&mut |spec| {
                 if ee_fs_spec_create_directory(spec) != 0 {
-                    ee_base::error::ee_error_verify(
-                        c"C:\\EEX\\Empire Earth\\Scenario Editor\\EEUIFScenarioEditor.cpp".as_ptr(),
-                        (536 + 3 * k) as _,
-                        c"sSeinDirectories[i[0]].CreateDirectory() == keseOK".as_ptr(),
+                    ee_base::error::verify(
+                        "C:\\EEX\\Empire Earth\\Scenario Editor\\EEUIFScenarioEditor.cpp",
+                        (536 + 3 * k) as u32,
+                        "sSeinDirectories[i[0]].CreateDirectory() == keseOK",
                     );
                 }
                 0

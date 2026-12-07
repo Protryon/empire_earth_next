@@ -379,7 +379,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
         }
         EeGeRastOp::Verify => {
             if a == 0 {
-                ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
+                ee_base::error::verify("GERasterizer", b as u32, "a != 0");
             }
             0
         }

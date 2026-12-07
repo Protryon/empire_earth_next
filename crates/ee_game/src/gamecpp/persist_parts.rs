@@ -13,10 +13,7 @@
 use crate::gamecpp::{cpo, pobj};
 use std::ffi::{c_void, CStr};
 
-use ee_base::error::checksum::{
-    ee_error_checksum_clear, ee_error_checksum_count, ee_error_checksum_entry, ee_error_checksum_push,
-    ee_error_checksum_set_verbose, ee_error_checksum_verbose, EeErrorChecksum,
-};
+use ee_base::error::checksum::EeErrorChecksum;
 use ee_base::ustring::{ee_ustring_new_text, ee_ustring_save_file, EeUStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
@@ -95,14 +92,7 @@ pub(super) fn players<'a>(helper: P) -> &'a mut Vec<P> {
 /// `ESVERIFY_AT` of the save and load bodies (the file was EESaveLoad.cpp's cases).
 fn verify(ok: bool, line: u32, expression: &CStr) {
     if !ok {
-        // SAFETY: C strings
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp".as_ptr(),
-                line,
-                expression.as_ptr(),
-            )
-        };
+        ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp", line, expression.to_bytes());
     }
 }
 
@@ -1038,16 +1028,15 @@ fn checksum_set(chunk: P) -> *mut EeErrorChecksum {
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
 pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> i32 {
     let (chunk, file) = (chunk as P, Pf(file as P));
-    let set = checksum_set(chunk);
     // SAFETY: the chunk's live set
-    unsafe { ee_error_checksum_clear(set) };
+    let set = unsafe { &mut *checksum_set(chunk) };
+    set.clear();
     let mut verbose = false;
     let mut r = file.read_bool(&mut verbose);
     if r != PF_OK {
         return r as i32;
     }
-    // SAFETY: as above
-    unsafe { ee_error_checksum_set_verbose(set, verbose) };
+    set.verbose = verbose;
     let mut count: i32 = 0;
     r = file.read_long(&mut count);
     if r != PF_OK {
@@ -1068,7 +1057,8 @@ pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> i32 {
         r = file.read_ulong(&mut value);
         if r == PF_OK {
             // SAFETY: the description's text (a live C++ `UString`), live until the next change of the string
-            unsafe { ee_error_checksum_push(set, (*(description.0 as *const EeUStringObj)).string(), value as u32) };
+            let bytes = unsafe { CStr::from_ptr((*(description.0 as *const EeUStringObj)).string()).to_bytes() };
+            set.push(bytes, value);
         }
         i += 1;
     }
@@ -1078,10 +1068,10 @@ pub fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> i32 {
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
 pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
     let (chunk, file) = (chunk as P, Pf(file as P));
-    let set = checksum_set(chunk);
     // SAFETY: the chunk's live set
-    let count = unsafe { ee_error_checksum_count(set) };
-    let mut r = file.write_bool(unsafe { ee_error_checksum_verbose(set) });
+    let set = unsafe { &*checksum_set(chunk) };
+    let count = set.entries.len();
+    let mut r = file.write_bool(set.verbose);
     if r != PF_OK {
         return r as i32;
     }
@@ -1091,11 +1081,9 @@ pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
     }
     let mut i = 0;
     while i < count && r == PF_OK {
-        let mut value: u32 = 0;
-        // SAFETY: the entry's length, then its text into a buffer one longer
-        let len = unsafe { ee_error_checksum_entry(set, i, std::ptr::null_mut(), 0, &mut value) };
-        let mut text = vec![0u8; len + 1];
-        unsafe { ee_error_checksum_entry(set, i, text.as_mut_ptr().cast(), text.len(), &mut value) };
+        let entry = &set.entries[i];
+        let mut text = entry.description.clone();
+        text.push(0);
         let text = CStr::from_bytes_until_nul(&text).map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
         // SAFETY: a fresh string from the entry's text, saved to the live file and freed
         r = unsafe {
@@ -1105,7 +1093,7 @@ pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
             r
         };
         if r == PF_OK {
-            r = file.write_ulong(value as u32);
+            r = file.write_ulong(entry.checksum);
         }
         i += 1;
     }

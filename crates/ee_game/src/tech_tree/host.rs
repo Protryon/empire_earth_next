@@ -169,14 +169,7 @@ fn event(id: i32) -> *const ee_sim::scenario::event::EeScenarioEvent {
 
 /// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).
 fn verify_failed(line: i64) {
-    // SAFETY: NUL-terminated strings
-    unsafe {
-        ee_base::error::ee_error_verify(
-            c"C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp".as_ptr(),
-            line as u32,
-            c"false".as_ptr(),
-        )
-    };
+    ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
 }
 
 /// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`'s record.

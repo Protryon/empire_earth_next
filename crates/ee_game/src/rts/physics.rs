@@ -139,12 +139,7 @@ pub(crate) mod rust {
     pub fn debug_out(text: *const c_char) {
         // SAFETY: the caller's NUL-terminated text
         let bytes = unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes();
-        let mut cut = bytes[..bytes.len().min(1023)].to_vec();
-        cut.push(0);
-        let (volume, directory) =
-            (ee_base::ustring::ee_ustring_startup_path(false), ee_base::ustring::ee_ustring_startup_path(true));
-        // SAFETY: a NUL-terminated text; the startup paths live for the process
-        unsafe { ee_base::error::ee_error_debug_out(cut.as_ptr().cast(), volume.cast(), directory.cast()) }
+        ee_base::error::debug_out(bytes);
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -834,16 +829,7 @@ impl PhysicsPlat for Plat {
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
-            let mut e = expression.to_vec();
-            e.push(0);
-            // SAFETY: C strings
-            unsafe {
-                ee_base::error::ee_error_verify(
-                    c"C:\\EEX\\RTS Engine\\Physics\\RTSPhysics.cpp".as_ptr(),
-                    line,
-                    e.as_ptr().cast(),
-                )
-            };
+            ee_base::error::verify_bytes(b"C:\\EEX\\RTS Engine\\Physics\\RTSPhysics.cpp", line, expression);
         }
     }
 }

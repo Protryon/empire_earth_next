@@ -206,11 +206,9 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL => (*world_fields_mut()).mExecutingLocalSelection = b != 0,
             // `((ESChecksum*)a)->AddChecksum("EEPlayer", b)` (lle/LowLevelEngine.h: one pointer to its record;
             // player/tech round 12: was EEPlayer.cpp's case)
-            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM => ee_base::error::checksum::ee_error_checksum_add(
-                *cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a),
-                c"EEPlayer".as_ptr(),
-                b as u32,
-            ),
+            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM => {
+                (**cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a)).add(b"EEPlayer", b as u32);
+            }
             EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ptr(0),
             EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = ptr(0),
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {

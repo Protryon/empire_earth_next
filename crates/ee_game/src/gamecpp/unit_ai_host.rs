@@ -45,8 +45,6 @@ const WEAPON_TOTAL: i32 = 6;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-
-    pub(crate) use ee_base::error::ee_error_verify;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
@@ -205,19 +203,15 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
                     let target = (*io).i[0] as u64;
                     let class = rec::unit_class(target as usize) as u64;
                     if sys::ee_units_uu_targetable(a, class, 0) == 0 {
-                        sys::ee_error_verify(
-                            c"EEUnitAI.cpp".as_ptr(),
+                        ee_base::error::verify(
+                            "EEUnitAI.cpp",
                             729,
-                            c"ee_units_uu_targetable(inA, target->GetClass(), 0) != 0".as_ptr(),
+                            "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0",
                         );
                     }
                     let w = rec::uc(class as P).mWeapon;
                     if !(0..WEAPON_TOTAL).contains(&w) {
-                        sys::ee_error_verify(
-                            c"EEUnitAI.cpp".as_ptr(),
-                            730,
-                            c"weapon >= 0 && weapon < keeucwTotal".as_ptr(),
-                        );
+                        ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
                     }
                 }
                 0

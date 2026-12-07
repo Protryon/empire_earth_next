@@ -21,7 +21,6 @@ mod runtime {
     use crate::gamecpp::unit_complex_host::cu_leaked_push as ee_units_cu_leaked_push;
     use crate::rts::units::ffi::ee_rts_unit_construct;
     use crate::screens::area_effect_ffi::ee_screens_ael_clear;
-    use ee_base::error::ee_error_verify;
     use ee_render::ge::modobj::ee_ge_pm_set_model;
     use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goals::{ee_units_gq_copy, ee_units_gq_free, ee_units_gq_new};
@@ -46,7 +45,7 @@ mod runtime {
         ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, u.cast(), null_mut(), 0, 0);
         (*u).rts.mObjectKind.mValue = 0;
         if (*u).rts.mIsValid {
-            ee_error_verify(c"Empire Earth.cpp".as_ptr(), 62, c"this->mIsValid == false".as_ptr());
+            ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
         }
         ee_units_store_remove_object(u as usize as u64);
         let node = (*u).rts.mTileNode as usize;

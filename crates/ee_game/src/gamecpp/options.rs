@@ -157,8 +157,7 @@ fn construct(o: P, line: u32) {
     let lock = (o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock;
     // SAFETY: the options' lock member
     if unsafe { ee_base::ts::ee_ts_lock_new(lock) } != ee_base::ts::EE_TS_OK {
-        // SAFETY: C strings
-        unsafe { ee_base::error::ee_error_verify(OPTIONS_CPP.as_ptr(), line, LOCK_EXPRESSION.as_ptr()) };
+        ee_base::error::verify_bytes(OPTIONS_CPP.to_bytes(), line, LOCK_EXPRESSION.to_bytes());
     }
     let l = defaults();
     *fields(o) = game_options::options_default(&l);

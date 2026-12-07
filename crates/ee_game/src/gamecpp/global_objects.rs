@@ -534,7 +534,7 @@ pub(crate) unsafe fn init_globals() {
 
         let st = gGameState.as_mut_ptr().cast::<GameStateM>();
         init_game_options(addr_of_mut!((*st).mGameOptions));
-        (*st).mChecksum = ee_base::error::checksum::ee_error_checksum_new(true);
+        (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
         crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
         // gUnitSetManager: empty; gAEManager: already zeroed.

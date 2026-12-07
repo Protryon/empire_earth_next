@@ -45,14 +45,11 @@ mod direct {
     }
 
     pub fn fonts_missing() {
-        // SAFETY: static strings
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"Graphics Engine.cpp".as_ptr(),
-                0,
-                c"PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)".as_ptr(),
-            )
-        }
+        ee_base::error::verify(
+            "Graphics Engine.cpp",
+            0,
+            "PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)",
+        );
     }
 
     pub fn tnl_rasterizer() -> *mut c_void {

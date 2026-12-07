@@ -108,8 +108,8 @@ fn stop(title: &CStr, text: &CStr, line: u32) {
     // SAFETY: C strings
     unsafe {
         ee_base::plat_core::message::PlatMessageShow(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
-        ee_base::error::ee_error_verify(DX_FILE.as_ptr(), line, text.as_ptr());
     }
+    ee_base::error::verify_bytes(DX_FILE.to_bytes(), line, text.to_bytes());
 }
 
 /// `PLAT_MESSAGE_ERROR` (platform/PlatMessage.h).

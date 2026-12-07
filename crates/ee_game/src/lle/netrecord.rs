@@ -308,10 +308,7 @@ pub(crate) fn verify_at(ok: bool, line: u32, expression: &core::ffi::CStr) {
         return;
     }
     #[cfg(not(test))]
-    // SAFETY: C strings
-    unsafe {
-        ee_base::error::ee_error_verify(NEMESSAGE_CPP.as_ptr(), line, expression.as_ptr())
-    };
+    ee_base::error::verify_bytes(NEMESSAGE_CPP.to_bytes(), line, expression.to_bytes());
     #[cfg(test)]
     panic!("verify: {expression:?} {line}");
 }

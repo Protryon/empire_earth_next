@@ -68,7 +68,9 @@ pub(crate) unsafe fn fs_file_host(op: EeOfFileOp, obj: *mut c_void, a: isize, b:
                 0
             }
             EeOfFileOp::Verify => {
-                ee_base::error::ee_error_verify(c"openformats".as_ptr(), 0, a as *const c_char);
+                let expr_ptr = a as *const c_char;
+                let expr = if expr_ptr.is_null() { &b""[..] } else { core::ffi::CStr::from_ptr(expr_ptr).to_bytes() };
+                ee_base::error::verify_bytes(b"openformats", 0, expr);
                 0
             }
         }

@@ -1154,14 +1154,7 @@ const DC_COLOR_SCALE: f32 = 1.0 / 255.0;
 /// `ESVERIFY_AT(ok, line)` (the C++ case's file and expression).
 fn verify(ok: bool, line: u32) {
     if !ok {
-        // SAFETY: C strings
-        unsafe {
-            ee_base::error::ee_error_verify(
-                c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp".as_ptr(),
-                line,
-                c"a[0] != 0".as_ptr(),
-            )
-        };
+        ee_base::error::verify("C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp", line, "a[0] != 0");
     }
 }
 

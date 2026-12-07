@@ -572,8 +572,7 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
 
 pub(crate) fn es_verify(line: u32, expression: EeUiShimText) {
     let expr = c_text(expression);
-    // SAFETY: NUL-terminated C strings
-    unsafe { ee_base::error::ee_error_verify(c"User Interface.cpp".as_ptr(), line, expr.as_ptr()) };
+    ee_base::error::verify_bytes(b"User Interface.cpp", line, expr.as_bytes());
 }
 
 pub(crate) fn instance_reference(instance: usize) {
