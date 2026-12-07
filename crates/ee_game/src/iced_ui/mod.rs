@@ -42,6 +42,7 @@ pub mod settings;
 pub mod single_player;
 pub mod splash;
 pub mod theme;
+pub mod won_staging;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -114,6 +115,8 @@ pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
 pub const FORM_EDITOR_TRIGGERS: u32 = editor_triggers::FORM_EDITOR_TRIGGERS;
 /// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
+/// The multiplayer game staging room & scenario transfer screen (`ee_won_lobby` staging mode).
+pub const FORM_WON_STAGING: u32 = won_staging::FORM_WON_STAGING;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,10 +150,11 @@ pub enum ScreenId {
     CampaignEditor,
     EditorTriggers,
     LanLobby,
+    WonStaging,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 29] = [
+const ALL_SCREENS: [ScreenId; 30] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -180,6 +184,7 @@ const ALL_SCREENS: [ScreenId; 29] = [
     ScreenId::CampaignEditor,
     ScreenId::EditorTriggers,
     ScreenId::LanLobby,
+    ScreenId::WonStaging,
 ];
 
 impl ScreenId {
@@ -214,6 +219,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::EditorTriggers => FORM_EDITOR_TRIGGERS,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
+            ScreenId::WonStaging => FORM_WON_STAGING,
         }
     }
 
@@ -248,6 +254,7 @@ impl ScreenId {
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_EDITOR_TRIGGERS => Some(ScreenId::EditorTriggers),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
+            FORM_WON_STAGING => Some(ScreenId::WonStaging),
             _ => None,
         }
     }
@@ -285,6 +292,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => &FAILED_CAMPAIGN_EDITOR,
             ScreenId::EditorTriggers => &FAILED_EDITOR_TRIGGERS,
             ScreenId::LanLobby => &FAILED_LAN_LOBBY,
+            ScreenId::WonStaging => &FAILED_WON_STAGING,
         }
     }
 
@@ -322,6 +330,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => s.mIcedCampaignEditor,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             ScreenId::LanLobby => s.mIcedLanLobby,
+            ScreenId::WonStaging => s.mIcedWonStaging,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -357,6 +366,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => "campaign editor",
             ScreenId::EditorTriggers => "scenario editor triggers dialog",
             ScreenId::LanLobby => "LAN lobby",
+            ScreenId::WonStaging => "multiplayer staging room",
         }
     }
 }
@@ -390,6 +400,7 @@ static FAILED_EDITOR_SUBSCREENS: AtomicBool = AtomicBool::new(false);
 static FAILED_CAMPAIGN_EDITOR: AtomicBool = AtomicBool::new(false);
 static FAILED_EDITOR_TRIGGERS: AtomicBool = AtomicBool::new(false);
 static FAILED_LAN_LOBBY: AtomicBool = AtomicBool::new(false);
+static FAILED_WON_STAGING: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -419,6 +430,7 @@ enum OpenedTexts {
     CampaignEditor(Box<campaign_editor::Snapshot>),
     EditorTriggers(Box<editor_triggers::Snapshot>),
     LanLobby(Box<lan_lobby::Snapshot>),
+    WonStaging(Box<won_staging::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -449,6 +461,7 @@ enum ScreenMessage {
     CampaignEditor(campaign_editor::Message),
     EditorTriggers(editor_triggers::Message),
     LanLobby(lan_lobby::Message),
+    WonStaging(won_staging::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -497,6 +510,7 @@ enum ScreenAction {
     CampaignEditor(campaign_editor::Action),
     EditorTriggers(editor_triggers::Action),
     LanLobby(lan_lobby::Action),
+    WonStaging(won_staging::Action),
     /// Plays an explicit UI sound effect on the UI thread (non-blocking for the graphics thread).
     #[allow(dead_code)]
     PlaySound(&'static str),
@@ -521,6 +535,15 @@ impl ScreenAction {
                 | ScreenAction::CampaignScenario(campaign_scenario::Action::Event(_))
                 | ScreenAction::CivChoice(civ_choice::Action::Event(_))
                 | ScreenAction::ChatInput(chat_input::Action::Event(_))
+                | ScreenAction::WonStaging(
+                    won_staging::Action::LaunchGame
+                        | won_staging::Action::StartCountdown(_)
+                        | won_staging::Action::CancelCountdown
+                        | won_staging::Action::LeaveGame
+                        | won_staging::Action::SetReady(_)
+                        | won_staging::Action::KickPlayer { .. }
+                        | won_staging::Action::BrowseGameFile(_)
+                )
         )
     }
 }
@@ -603,6 +626,10 @@ struct Mailbox {
     updated_lan_lobby: Option<Box<lan_lobby::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     last_lan_lobby: Option<lan_lobby::Snapshot>,
+    /// to the multiplayer staging room: live slots/settings/transfer/chat refreshes
+    updated_won_staging: Option<Box<won_staging::Snapshot>>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_won_staging: Option<won_staging::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -643,6 +670,7 @@ enum Screen {
     CampaignEditor(Box<campaign_editor::CampaignEditorScreen>),
     EditorTriggers(Box<editor_triggers::EditorTriggersScreen>),
     LanLobby(Box<lan_lobby::LanLobbyScreen>),
+    WonStaging(Box<won_staging::WonStagingScreen>),
 }
 
 impl Screen {
@@ -676,6 +704,7 @@ impl Screen {
             Screen::CampaignEditor(_) => ScreenId::CampaignEditor,
             Screen::EditorTriggers(_) => ScreenId::EditorTriggers,
             Screen::LanLobby(_) => ScreenId::LanLobby,
+            Screen::WonStaging(_) => ScreenId::WonStaging,
         }
     }
 
@@ -706,6 +735,7 @@ impl Screen {
             Screen::CampaignEditor(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignEditor),
             Screen::EditorTriggers(et) => et.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorTriggers),
             Screen::LanLobby(l) => l.view::<ee_iced::Renderer>(size).map(ScreenMessage::LanLobby),
+            Screen::WonStaging(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonStaging),
         }
     }
 
@@ -815,6 +845,9 @@ impl Screen {
             (Screen::LanLobby(l), ScreenMessage::LanLobby(msg)) => {
                 l.update(msg).into_iter().map(ScreenAction::LanLobby).collect()
             }
+            (Screen::WonStaging(w), ScreenMessage::WonStaging(msg)) => {
+                w.update(msg).into_iter().map(ScreenAction::WonStaging).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -849,6 +882,7 @@ struct Runtime {
     campaign_editor_assets: Option<campaign_editor::Assets>,
     editor_triggers_assets: Option<editor_triggers::Assets>,
     lan_lobby_assets: Option<lan_lobby::Assets>,
+    won_staging_assets: Option<won_staging::Assets>,
     active: Option<Screen>,
 }
 
@@ -882,6 +916,7 @@ impl Runtime {
             campaign_editor_assets: None,
             editor_triggers_assets: None,
             lan_lobby_assets: None,
+            won_staging_assets: None,
             active: None,
         }
     }
@@ -1310,6 +1345,22 @@ impl Runtime {
                 self.active = Some(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::WonStaging(snap) => {
+                if let Some(Screen::WonStaging(w)) = self.active.as_mut() {
+                    w.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.won_staging_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = won_staging::Assets::load().map_err(|e| (ScreenId::WonStaging, e))?;
+                        self.won_staging_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::WonStaging(Box::new(won_staging::WonStagingScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -1350,7 +1401,11 @@ pub fn pump_begin() {
         ScreenId::ScenarioEditor.is_enabled() || ScreenId::EditorSubscreens.is_enabled(),
     );
     let (form, id) = top_form();
-    let active_screen = if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
+    let active_screen = if ScreenId::WonStaging.is_enabled()
+        && ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0
+    {
+        Some(ScreenId::WonStaging)
+    } else if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
         Some(ScreenId::LanLobby)
     } else if id == FORM_SCENARIO_EDITOR && ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form)
     {
@@ -1386,6 +1441,7 @@ pub fn pump_begin() {
         let mut last_camp_ed = None;
         let mut last_editor_triggers = None;
         let mut last_lan_lobby = None;
+        let mut last_won_staging = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -1480,6 +1536,11 @@ pub fn pump_begin() {
                 last_lan_lobby = Some(snap.clone());
                 OpenedTexts::LanLobby(Box::new(snap))
             }
+            ScreenId::WonStaging => {
+                let snap = read_won_staging_snapshot();
+                last_won_staging = Some(snap.clone());
+                OpenedTexts::WonStaging(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -1517,6 +1578,8 @@ pub fn pump_begin() {
             m.last_editor_triggers = last_editor_triggers;
             m.updated_lan_lobby = None;
             m.last_lan_lobby = last_lan_lobby;
+            m.updated_won_staging = None;
+            m.last_won_staging = last_won_staging;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1647,6 +1710,14 @@ pub fn pump_begin() {
             if m.last_lan_lobby.as_ref() != Some(&snap) {
                 m.last_lan_lobby = Some(snap.clone());
                 m.updated_lan_lobby = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::WonStaging {
+        let snap = read_won_staging_snapshot();
+        mailbox(|m| {
+            if m.last_won_staging.as_ref() != Some(&snap) {
+                m.last_won_staging = Some(snap.clone());
+                m.updated_won_staging = Some(Box::new(snap));
             }
         });
     }
@@ -1831,6 +1902,7 @@ pub fn pump_begin() {
             ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
             ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
             ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
+            ScreenAction::WonStaging(act) => dispatch_won_staging_action(act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -2583,6 +2655,99 @@ fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     }
 }
 
+#[cfg(not(test))]
+struct LiveWonStagingHost;
+
+#[cfg(not(test))]
+impl won_staging::WonStagingHost for LiveWonStagingHost {
+    fn local_player_id(&mut self) -> u16 {
+        1
+    }
+
+    fn local_player_name(&mut self) -> String {
+        ee_won_lobby::gameprv::lan_player_name()
+    }
+
+    fn is_host(&mut self) -> bool {
+        ee_won_lobby::gameprv::lan_is_captain()
+    }
+
+    fn slots(&mut self) -> Vec<won_staging::PlayerSlot> {
+        let mut slots: Vec<won_staging::PlayerSlot> =
+            (0..won_staging::MAX_PLAYER_SLOTS as u8).map(won_staging::PlayerSlot::open).collect();
+        let is_host = ee_won_lobby::gameprv::lan_is_captain();
+        let name = ee_won_lobby::gameprv::lan_player_name();
+        slots[0].kind = won_staging::SlotKind::Human {
+            player_id: 1,
+            name: if name.is_empty() { String::from("Player") } else { name },
+            ping_ms: 0,
+            is_host,
+            is_local: true,
+        };
+        slots[0].ready = is_host || ee_won_lobby::gameprv::lan_is_ready();
+        slots
+    }
+
+    fn observers(&mut self) -> Vec<won_staging::ObserverSlot> {
+        (0..won_staging::MAX_OBSERVER_SLOTS as u8).map(won_staging::ObserverSlot::open).collect()
+    }
+
+    fn settings(&mut self) -> won_staging::GameSettings {
+        won_staging::GameSettings::default()
+    }
+
+    fn file_transfer(&mut self) -> Option<won_staging::FileTransferState> {
+        None
+    }
+
+    fn chat_log(&mut self) -> Vec<won_staging::ChatEntry> {
+        Vec::new()
+    }
+
+    fn status_banner(&mut self) -> String {
+        if ee_won_lobby::gameprv::lan_is_captain() {
+            String::from("Hosting Game")
+        } else {
+            String::from("In Staging Room")
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn read_won_staging_snapshot() -> won_staging::Snapshot {
+    won_staging::Snapshot::read(&mut LiveWonStagingHost)
+}
+
+#[cfg(not(test))]
+fn dispatch_won_staging_action(action: won_staging::Action) {
+    match action {
+        won_staging::Action::SetReady(_) | won_staging::Action::LaunchGame => {
+            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
+        }
+        won_staging::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
+        won_staging::Action::SetSlotKind { .. }
+        | won_staging::Action::SetSlotCiv { .. }
+        | won_staging::Action::SetSlotTeam { .. }
+        | won_staging::Action::SetSlotColor { .. }
+        | won_staging::Action::KickPlayer { .. }
+        | won_staging::Action::SetObserverKind { .. }
+        | won_staging::Action::SetGameMode(_)
+        | won_staging::Action::BrowseGameFile(_)
+        | won_staging::Action::SetMapType(_)
+        | won_staging::Action::SetMapSize(_)
+        | won_staging::Action::SetEpochRange { .. }
+        | won_staging::Action::SetResources(_)
+        | won_staging::Action::SetPopLimit(_)
+        | won_staging::Action::SetGameSpeed(_)
+        | won_staging::Action::SetVictory(_)
+        | won_staging::Action::SetDifficulty(_)
+        | won_staging::Action::SetFlag { .. }
+        | won_staging::Action::SendChat(_)
+        | won_staging::Action::StartCountdown(_)
+        | won_staging::Action::CancelCountdown => {}
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -2656,6 +2821,7 @@ pub fn draw_frame() {
         updated_camp_ed,
         updated_editor_triggers,
         updated_lan_lobby,
+        updated_won_staging,
     ) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
@@ -2675,6 +2841,7 @@ pub fn draw_frame() {
             m.updated_campaign_editor.take(),
             m.updated_editor_triggers.take(),
             m.updated_lan_lobby.take(),
+            m.updated_won_staging.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -2762,6 +2929,11 @@ pub fn draw_frame() {
         if let Some(snap) = updated_lan_lobby {
             if let Some(Screen::LanLobby(l)) = rt.active.as_mut() {
                 l.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_won_staging {
+            if let Some(Screen::WonStaging(w)) = rt.active.as_mut() {
+                w.refresh_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -2866,6 +3038,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_EDITOR), Some(ScreenId::CampaignEditor));
         assert_eq!(ScreenId::from_form(FORM_EDITOR_TRIGGERS), Some(ScreenId::EditorTriggers));
         assert_eq!(ScreenId::from_form(FORM_LAN_LOBBY), Some(ScreenId::LanLobby));
+        assert_eq!(ScreenId::from_form(FORM_WON_STAGING), Some(ScreenId::WonStaging));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -2909,5 +3082,8 @@ mod tests {
         assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
         assert_eq!(ScreenId::EditorTriggers.form_id(), FORM_EDITOR_TRIGGERS);
         assert_eq!(ScreenId::LanLobby.form_id(), FORM_LAN_LOBBY);
+        assert_eq!(ScreenId::WonStaging.form_id(), FORM_WON_STAGING);
+        assert!(ScreenAction::WonStaging(won_staging::Action::LaunchGame).plays_click_sound());
+        assert!(!ScreenAction::WonStaging(won_staging::Action::SendChat("hi".into())).plays_click_sound());
     }
 }
