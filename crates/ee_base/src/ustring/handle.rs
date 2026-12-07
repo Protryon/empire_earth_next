@@ -41,6 +41,13 @@ impl EeUStringObj {
     pub fn from_str_bytes(source: &str) -> Self {
         Self::from_bytes(source.as_bytes())
     }
+    /// Deep copy of this handle (`UString(const UString&)`).
+    pub fn clone_handle(&self) -> Self {
+        match self.as_record() {
+            Some(r) => EeUStringObj { rec: Box::into_raw(Box::new(r.clone_record())) },
+            None => Self::null(),
+        }
+    }
     /// A handle to a fresh record no `ee_ustring_init*` has initialised yet (the target of one, or of a
     /// substring / concatenation); freed by [`EeUStringObj::free`].
     pub fn blank() -> Self {
@@ -83,9 +90,22 @@ impl EeUStringObj {
     pub fn bytes(&self) -> &[u8] {
         self.as_record().map_or(&[], EeUString::as_bytes)
     }
+    /// CStr view of the text up to the terminator (empty if null).
+    pub fn as_cstr(&self) -> &CStr {
+        self.as_record().map_or(c"", EeUString::as_cstr)
+    }
     /// Lossy UTF-8 view of the text up to the terminator.
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.bytes())
+    }
+    /// `operator=(const UString&)`.
+    pub fn assign(&mut self, src: &Self) {
+        if ptr::eq(self.rec, src.rec) {
+            return;
+        }
+        if let (Some(dst), Some(src)) = (self.as_record_mut(), src.as_record()) {
+            dst.assign_from(src);
+        }
     }
     /// Assigns `source` bytes (up to its first NUL) if the handle is non-null.
     pub fn assign_bytes(&mut self, source: &[u8]) {
@@ -96,6 +116,33 @@ impl EeUStringObj {
     /// Assigns a Rust `&str` if the handle is non-null.
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
+    }
+    /// `operator+=(const char*)` from a byte slice if the handle is non-null.
+    pub fn append_bytes(&mut self, source: &[u8]) {
+        if let Some(r) = self.as_record_mut() {
+            r.append_bytes(source);
+        }
+    }
+    /// `operator+=(const char*)` from a Rust `&str` if the handle is non-null.
+    pub fn append_str(&mut self, source: &str) {
+        self.append_bytes(source.as_bytes());
+    }
+    /// `operator+=(const UString&)` if both handles are non-null.
+    pub fn append(&mut self, src: &Self) {
+        if ptr::eq(self.rec, src.rec) {
+            let copy = self.bytes().to_vec();
+            self.append_bytes(&copy);
+            return;
+        }
+        if let (Some(dst), Some(src)) = (self.as_record_mut(), src.as_record()) {
+            dst.append_from(src);
+        }
+    }
+    /// `ToLower` / `ToUpper` if the handle is non-null.
+    pub fn change_case(&mut self, upper: bool) {
+        if let Some(r) = self.as_record_mut() {
+            r.change_case(upper);
+        }
     }
     /// Empties the string if the handle is non-null.
     pub fn clear(&mut self) {
@@ -240,6 +287,10 @@ impl EeUWideStringObj {
     pub fn new() -> Self {
         EeUWideStringObj { rec: ee_uwstring_new() }
     }
+    /// `UWideString(characters)` (room for `characters` characters; freed by [`EeUWideStringObj::free`]).
+    pub fn with_characters(characters: u32) -> Self {
+        EeUWideStringObj { rec: ee_uwstring_new_characters(characters) }
+    }
     /// `UWideString(text)` (a Rust-made string; freed by [`EeUWideStringObj::free`] or handed to C++, whose
     /// destructor frees it).
     pub fn from_bytes(source: &[u8]) -> Self {
@@ -309,11 +360,31 @@ impl EeUWideStringObj {
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
     }
+    /// `operator+=` from a byte slice.
+    pub fn append_bytes(&mut self, source: &[u8]) {
+        if let Some(r) = self.as_record_mut() {
+            r.append_bytes(source);
+        }
+    }
     /// `operator+=` from a Rust `&str`.
     pub fn append_str(&mut self, source: &str) {
         if let Some(r) = self.as_record_mut() {
             r.append_str(source);
         }
+    }
+    /// `Insert` from a byte slice.
+    pub fn insert_bytes(&mut self, source: &[u8], position: u32, replace: bool) {
+        if let Some(r) = self.as_record_mut() {
+            r.insert_bytes(source, position, replace);
+        }
+    }
+    /// `Insert` from a Rust `&str`.
+    pub fn insert_str(&mut self, source: &str, position: u32, replace: bool) {
+        self.insert_bytes(source.as_bytes(), position, replace);
+    }
+    /// `Checksum` of the string's bytes.
+    pub fn checksum(&self) -> u32 {
+        self.as_record().map_or(0, EeUWideString::checksum)
     }
     /// `Clear`: empty, buffer kept.
     pub fn clear(&mut self) {

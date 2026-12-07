@@ -711,7 +711,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text, EeUWideStringObj};
+    use ee_base::ustring::{EeUWideString, EeUWideStringObj};
     use ee_sim::scenario::elements::{self as el, of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::ffi as q;
@@ -721,14 +721,16 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
     let index = a[0] as usize;
     // SAFETY: (every read and write) the live manager or element, as the C++ cases did; a text is a C string
     unsafe {
-        let text = || s.map_or(std::ptr::null(), |t| t.as_ptr());
+        let bytes = || s.map_or(&[][..], CStr::to_bytes);
         // `*string = s` (`operator=(const char*)`)
-        let set_text = |w: &mut EeUWideStringObj| ee_uwstring_assign_text(w.rec, text());
+        let set_text = |w: &mut EeUWideStringObj| w.assign_bytes(bytes());
         // `*string = UWideString(s)`
         let set_wide = |w: &mut EeUWideStringObj| {
-            let mut t = EeUWideStringObj::from_bytes(s.map_or(&[][..], |t| t.to_bytes()));
-            ee_uwstring_assign(w.rec, t.rec);
-            t.free();
+            let mut t = EeUWideString::from_bytes(bytes());
+            if let Some(r) = w.as_record_mut() {
+                r.assign_from(&t);
+            }
+            t.free_buffer();
         };
         let timed = || en::element_record(en::EE_SCENARIO_EN_MANAGER_TIMED, p as u64) as usize as *mut _;
         let at = |list: u32| en::manager_lists(e).list(list).get(a[0] as u32 as usize).copied().unwrap_or(0) as i64;

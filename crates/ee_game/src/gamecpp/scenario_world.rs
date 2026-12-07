@@ -285,7 +285,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 let m = g_fields().mScenarioManager as *mut super::scenario_host::EeScenarioManagerLayout;
                 let sec = ee_sim::scenario::elements::ee_scenario_media_section(&mut (*m).mMediaStrings, a[0] as u32)
                     as *mut ee_base::ustring::EeUWideStringObj;
-                ee_base::ustring::ee_uwstring_assign_text((*sec).rec, c"".as_ptr());
+                (*sec).assign_str("");
             }
         }
         EE_SCENARIO_WY_SOUND_OBJECT => {

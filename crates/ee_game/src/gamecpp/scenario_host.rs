@@ -9,10 +9,7 @@ use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
 use ee_base::math::types::Ge3DPoint;
-use ee_base::ustring::{
-    ee_ustring_init_text, ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_text,
-    EeUWideStringObj,
-};
+use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::cinematic::*;
@@ -296,12 +293,13 @@ pub(crate) unsafe fn text_op(
             if pl == 0 {
                 null_mut()
             } else {
-                ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec) as *mut c_void
+                (*ee_sim::units::player_objects::names_of(pl as u64)).mName.string() as *mut c_void
             }
         }
         EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME => {
             let pl = g_player(value as u32 as usize);
-            ee_uwstring_assign_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec, text);
+            let bytes = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
+            (*ee_sim::units::player_objects::names_of(pl as u64)).mName.assign_bytes(bytes);
             null_mut()
         }
         EE_SCENARIO_TEXT_OP_WRITE => {
@@ -323,12 +321,11 @@ pub(crate) unsafe fn text_op(
             libc::fgets(buf.as_mut_ptr(), 0x200, file.cast()).cast()
         }),
         EE_SCENARIO_TEXT_OP_ERROR_FORMAT => {
-            let mut s = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            let mut s = EeUWideStringObj::new();
             wstr::resource(core::ptr::from_mut(&mut s) as P, value as u32 as i64);
-            let p = ee_uwstring_text(s.rec);
-            let mut v = if p.is_null() { Vec::new() } else { CStr::from_ptr(p).to_bytes().to_vec() };
+            let mut v = s.bytes().to_vec();
             v.push(0);
-            ee_base::ustring::ee_uwstring_delete(s.rec);
+            s.free();
             TEXT_FMT.with(|f| *f.borrow_mut() = v);
             null_mut()
         }
@@ -366,11 +363,12 @@ pub(crate) unsafe fn text_op(
         }
         EE_SCENARIO_TEXT_OP_MEDIA => {
             let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as u32) as *const EeUWideStringObj;
-            ee_uwstring_text((*sec).rec) as *mut c_void
+            (*sec).string() as *mut c_void
         }
         EE_SCENARIO_TEXT_OP_SET_MEDIA => {
             let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as u32) as *mut EeUWideStringObj;
-            ee_uwstring_assign_text((*sec).rec, text);
+            let bytes = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
+            (*sec).assign_bytes(bytes);
             null_mut()
         }
         _ => null_mut(),
@@ -447,30 +445,32 @@ pub(crate) unsafe fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
             ((gobj::kSaveGameMajorVersion as i64) << 32) | (gobj::kSaveGameMinorVersion as i64)
         }
         EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as u32 as u32) as usize as i64,
-        EE_SCENARIO_EN_STRING_TEXT => ee_uwstring_text(wstr::state(p as usize)) as usize as i64,
+        EE_SCENARIO_EN_STRING_TEXT => wstr::obj(p as usize).string() as usize as i64,
         EE_SCENARIO_EN_STRING_SET_TEXT => {
-            ee_uwstring_assign_text(wstr::state(p as usize), core::ptr::with_exposed_provenance::<c_char>(a as usize));
+            let cp = core::ptr::with_exposed_provenance::<c_char>(a as usize);
+            let bytes = if cp.is_null() { &[][..] } else { CStr::from_ptr(cp).to_bytes() };
+            wstr::assign(p as usize, bytes);
             0
         }
         EE_SCENARIO_EN_STRING_ASSIGN => {
-            ee_uwstring_assign(wstr::state(p as usize), wstr::state(a as usize));
+            wstr::assign_from(p as usize, a as usize);
             0
         }
         EE_SCENARIO_EN_CAPTURE_SEED => capture(EE_SCENARIO_CAP_SEED, core::ptr::null(), 0, 0),
         EE_SCENARIO_EN_DATA_FIND => {
-            let mut s = EeFsString::blank();
-            ee_ustring_init_text(s.us(), core::ptr::with_exposed_provenance::<c_char>(a as usize));
+            let cp = core::ptr::with_exposed_provenance::<c_char>(a as usize);
+            let bytes = if cp.is_null() { &[][..] } else { CStr::from_ptr(cp).to_bytes() };
+            let mut s = EeFsString::from_bytes(bytes);
             let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
             let r = path_obj::ee_fs_path_find_file(path, &s, null_mut(), null_mut()) as i64;
             s.free();
             r
         }
-        EE_SCENARIO_EN_CAMPAIGN_PREFIX => {
-            let rec = (*(addr_of!(gobj::gU52A280) as *const EeFsString)).rec;
-            ee_base::ustring::ee_ustring_text(rec) as usize as i64
-        }
+        EE_SCENARIO_EN_CAMPAIGN_PREFIX => wstr::narrow::obj(addr_of!(gobj::gU52A280) as usize).string() as usize as i64,
         EE_SCENARIO_EN_STRING_APPEND_TEXT => {
-            ee_uwstring_append(wstr::state(p as usize), core::ptr::with_exposed_provenance::<c_char>(a as usize));
+            let cp = core::ptr::with_exposed_provenance::<c_char>(a as usize);
+            let bytes = if cp.is_null() { &[][..] } else { CStr::from_ptr(cp).to_bytes() };
+            wstr::append(p as usize, bytes);
             0
         }
         EE_SCENARIO_EN_VERIFY => {
@@ -519,7 +519,7 @@ pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
         EE_SCENARIO_CAP_MEDIA_SECTION => {
             let m = ptr::<EeScenarioManagerLayout>(p as usize);
             let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, a as u32) as *const EeUWideStringObj;
-            ee_uwstring_text((*sec).rec) as usize as i64
+            (*sec).string() as usize as i64
         }
         EE_SCENARIO_CAP_LAST_SUM => {
             let ph = g::get!(gPhysics) as *const EePhysicsObject;
@@ -612,7 +612,7 @@ pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
         EE_SCENARIO_CAP_UNIT_NAME => {
             let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(p as usize).mStats);
             let name = stats_name_obj(stats);
-            ee_uwstring_text((*name).rec) as usize as i64
+            (*name).string() as usize as i64
         }
         EE_SCENARIO_CAP_BEHAVIORS => {
             ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
@@ -656,7 +656,7 @@ pub(crate) fn list_op(op: u32, list: u32, index: usize) -> *mut c_void {
         EE_SCENARIO_LIST_OP_RESOURCE => {
             LIST_TEXT.with(|cell| {
                 let mut opt = cell.borrow_mut();
-                let s = opt.get_or_insert_with(|| EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() });
+                let s = opt.get_or_insert_with(EeUWideStringObj::new);
                 wstr::resource(s as *mut EeUWideStringObj as P, index as u32 as i64);
             });
             null_mut()
@@ -664,8 +664,7 @@ pub(crate) fn list_op(op: u32, list: u32, index: usize) -> *mut c_void {
         EE_SCENARIO_LIST_OP_TEXT => LIST_TEXT.with(|cell| {
             let opt = cell.borrow();
             match opt.as_ref() {
-                // SAFETY: live UWideStringObj
-                Some(s) => unsafe { ee_uwstring_text(s.rec) as *mut c_void },
+                Some(s) => s.string() as *mut c_void,
                 None => c"".as_ptr().cast_mut().cast::<c_void>(),
             }
         }),
@@ -869,13 +868,7 @@ unsafe fn sme_sound_path() -> Vec<u8> {
     let opts = crate::gamecpp::records::world_options_ptr(g_world());
     let fields = &*(opts as *const ee_sim::app::options_fields::EeAppOptionsFields);
     if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
-        let rec = (*(addr_of!(gobj::gU52A280) as *const EeFsString)).rec;
-        let p = ee_base::ustring::ee_ustring_text(rec);
-        if p.is_null() {
-            Vec::new()
-        } else {
-            CStr::from_ptr(p).to_bytes().to_vec()
-        }
+        wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {
         Vec::new()
     }
@@ -1231,7 +1224,7 @@ pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i
             let obj = Box::new(EeScenarioRunHead {
                 ctx,
                 state: ee_sim::scenario::run_state::ee_scenario_run_state_new(),
-                text: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+                text: EeUWideStringObj::new(),
                 wall_pieces: Vec::new(),
             });
             Box::into_raw(obj) as usize as i64
@@ -1240,7 +1233,7 @@ pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i
             if !run.is_null() {
                 let mut obj = Box::from_raw(run as *mut EeScenarioRunHead);
                 ee_sim::scenario::run_state::ee_scenario_run_state_free(&mut obj.state);
-                ee_base::ustring::ee_uwstring_delete(obj.text.rec);
+                obj.text.free();
             }
             0
         }
@@ -1248,7 +1241,7 @@ pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i
             let head = &*(run as *const EeScenarioRunHead);
             let eff = &*(head.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
             let stats = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(unit(args[0])).mStats);
-            ee_uwstring_assign((*stats_name_obj(stats)).rec, eff.mNewName.rec);
+            (*stats_name_obj(stats)).assign(&eff.mNewName);
             0
         }
         EE_SCENARIO_WORLD_RENAME_CLASS => {
@@ -1257,7 +1250,7 @@ pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i
             let cls = crate::gamecpp::records::uc_at(args[1] as usize);
             let ut = (*crate::gamecpp::records::uc_fields(cls)).mUnitType as usize;
             let upg = ee_sim::units::player_upgrades::at(g_player(args[0] as usize) as u64, ut) as usize;
-            ee_uwstring_assign((*stats_name_obj(upg)).rec, eff.mNewName.rec);
+            (*stats_name_obj(upg)).assign(&eff.mNewName);
             0
         }
         EE_SCENARIO_WORLD_EXPAND_MESSAGE => {

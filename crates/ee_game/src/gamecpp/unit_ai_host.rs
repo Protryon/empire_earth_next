@@ -9,7 +9,7 @@ use core::ptr::{addr_of, null_mut};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
-use ee_base::ustring::{ee_ustring_init_text, ee_uwstring_append, ee_uwstring_text, EeUWideStringObj};
+use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::cppobj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::combat::goal_dispatch::EE_COMBAT_G_CLASS_NAME;
@@ -52,7 +52,7 @@ mod sys {
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring())
+    (*rec::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
 }
 
 thread_local! {
@@ -79,12 +79,11 @@ pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
             }
             EE_UNITS_SCRIPT_H_FIND => SCRIPT_NAME.with(|s| {
                 let name = s.borrow();
-                let mut full = Vec::with_capacity(16 + name.len() + 5);
+                let mut full = Vec::with_capacity(16 + name.len() + 4);
                 full.extend_from_slice(b"Unit AI Scripts\\");
                 full.extend_from_slice(&name);
-                full.extend_from_slice(b".tai\0");
-                let mut fs_name = EeFsString::blank();
-                ee_ustring_init_text(fs_name.us(), full.as_ptr().cast());
+                full.extend_from_slice(b".tai");
+                let mut fs_name = EeFsString::from_bytes(&full);
                 let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
                 let r =
                     path_obj::ee_fs_path_find_file(path, &fs_name, a as usize as *mut *mut EeFsSpec, null_mut()) as i64;
@@ -126,15 +125,15 @@ pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
 unsafe fn wonder_started_chat(unit: usize, target: usize) {
-    let mut fmt = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
-    let mut name = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+    let mut fmt = EeUWideStringObj::new();
+    let mut name = EeUWideStringObj::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
     let pl = rec::unit_player(unit);
-    let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(pl as u64)).mName.rec);
-    let fmt_ptr = ee_uwstring_text(fmt.rec);
-    let name_ptr = ee_uwstring_text(name.rec);
+    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.string();
+    let fmt_ptr = fmt.string();
+    let name_ptr = name.string();
     let mut out = vec![0u8; 512];
     libc::snprintf(out.as_mut_ptr().cast(), out.len(), fmt_ptr, pl_name, name_ptr);
     let len = out.iter().position(|&b| b == 0).unwrap_or(out.len());
@@ -152,10 +151,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
             EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.is_null() && !(*ctx).text.is_null()),
             EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
                 let bytes = core::slice::from_raw_parts((*io).text, (*io).len);
-                let mut z = Vec::with_capacity(bytes.len() + 1);
-                z.extend_from_slice(bytes);
-                z.push(0);
-                ee_uwstring_append(wstr::state((*ctx).text as usize), z.as_ptr().cast());
+                wstr::append((*ctx).text as usize, bytes);
                 0
             }
             EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
@@ -167,7 +163,7 @@ pub extern "C" fn goal_host_op(ctx: *mut c_void, op: i32, a: u64, b: u64, io: *m
             }
             EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
                 let class = rec::unit_class(a as usize);
-                ee_uwstring_append(wstr::state((*ctx).text as usize), class_name_ptr(class));
+                wstr::append((*ctx).text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
                 0
             }
             EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => {
@@ -521,20 +517,9 @@ thread_local! {
     static UB_SCRATCH: RefCell<UbScratch> = RefCell::new(UbScratch::default());
 }
 
-unsafe fn res_string_bytes(id: i32) -> Option<Vec<u8>> {
+fn res_string_bytes(id: i32) -> Option<Vec<u8>> {
     let s = wstr::WStr::new();
-    let ok = wstr::resource(s.0, id as i64) == 0;
-    let bytes = if ok {
-        let p = ee_uwstring_text((*(s.0 as *const EeUWideStringObj)).rec);
-        if p.is_null() {
-            Vec::new()
-        } else {
-            CStr::from_ptr(p).to_bytes().to_vec()
-        }
-    } else {
-        Vec::new()
-    };
-    ok.then_some(bytes)
+    (wstr::resource(s.0, id as i64) == 0).then(|| wstr::bytes(s.0))
 }
 
 /// `ee_units_ub_host` (was `EEFOFindNewTargetNearOldTarget.cpp`).
@@ -697,26 +682,15 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                     v.extend_from_slice(&b.category);
                     v.extend_from_slice(b": ");
                     v.extend_from_slice(&b.attribute);
-                    v.extend_from_slice(format!(" {}%\0", c as i32).as_bytes());
+                    v.extend_from_slice(format!(" {}%", c as i32).as_bytes());
                     v
                 });
-                ee_base::ustring::ee_uwstring_assign_text(
-                    (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).rec,
-                    text.as_ptr().cast(),
-                );
+                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).assign_bytes(&text);
                 0
             }
             EE_UNITS_UB_POWER_TEXT => {
-                let text = UB_SCRATCH.with(|s| {
-                    let b = s.borrow();
-                    let mut v = b.attribute.clone();
-                    v.push(0);
-                    v
-                });
-                ee_base::ustring::ee_uwstring_assign_text(
-                    (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).rec,
-                    text.as_ptr().cast(),
-                );
+                let text = UB_SCRATCH.with(|s| s.borrow().attribute.clone());
+                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).assign_bytes(&text);
                 0
             }
             EE_UNITS_UB_STRINGS_RESET => {

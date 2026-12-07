@@ -1168,7 +1168,10 @@ impl Drop for Owned {
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
 pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
     // SAFETY: a live file spec; a C string
-    unsafe { ee_base::ustring::ee_ustring_assign_text((*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.us(), name) }
+    unsafe {
+        let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
+        (*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.assign_bytes(bytes);
+    }
 }
 
 /// A transformation's position.

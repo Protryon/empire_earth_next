@@ -14,7 +14,7 @@ use crate::gamecpp::{cpo, pobj};
 use std::ffi::{c_void, CStr};
 
 use ee_base::error::checksum::EeErrorChecksum;
-use ee_base::ustring::{ee_ustring_new_text, ee_ustring_save_file, EeUStringObj};
+use ee_base::ustring::{ee_ustring_save_file, EeUString, EeUStringObj, EeUWideStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 
@@ -438,15 +438,15 @@ pub(crate) fn hdr_media(header: P) -> P {
 }
 
 /// The header's four strings (name, description, player names, date).
-fn hdr_strings(header: P) -> [*mut *mut ee_base::ustring::EeUString; 4] {
+fn hdr_strings(header: P) -> [*mut EeUStringObj; 4] {
     let f = hdr(header);
     // SAFETY: the header's record (addresses only)
     unsafe {
         [
-            std::ptr::addr_of_mut!((*f).mName.rec),
-            std::ptr::addr_of_mut!((*f).mDescription.rec),
-            std::ptr::addr_of_mut!((*f).mPlayerNames.rec),
-            std::ptr::addr_of_mut!((*f).mDate.rec),
+            std::ptr::addr_of_mut!((*f).mName),
+            std::ptr::addr_of_mut!((*f).mDescription),
+            std::ptr::addr_of_mut!((*f).mPlayerNames),
+            std::ptr::addr_of_mut!((*f).mDate),
         ]
     }
 }
@@ -463,11 +463,11 @@ pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     // SAFETY: the fresh header's zeroed members
     unsafe {
         for s in hdr_strings(header) {
-            *s = ee_base::ustring::ee_ustring_new();
+            *s = EeUStringObj::new();
         }
         super::options::construct_in_place(hdr_options(header));
         for m in &mut (*(header as *mut HeaderM)).media {
-            m.rec = ee_base::ustring::ee_uwstring_new();
+            *m = EeUWideStringObj::new();
         }
         hdr_init(header);
     }
@@ -487,12 +487,12 @@ pub unsafe fn ee_gamecpp_hdr_delete(header: *mut c_void) {
     // SAFETY: the function's contract
     unsafe {
         drop(Box::from_raw((*hdr(header)).mChunkTypes as *mut Vec<i32>));
-        for m in (*(header as *mut HeaderM)).media.iter().rev() {
-            ee_base::ustring::ee_uwstring_delete(m.rec);
+        for m in (*(header as *mut HeaderM)).media.iter_mut().rev() {
+            m.free();
         }
         super::options::destruct_in_place(hdr_options(header));
         for s in hdr_strings(header).into_iter().rev() {
-            ee_base::ustring::ee_ustring_delete(*s);
+            (*s).free();
         }
         std::alloc::dealloc(header as *mut u8, std::alloc::Layout::new::<HeaderM>());
     }
@@ -537,11 +537,8 @@ pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
 fn hdr_init(header: P) {
     // SAFETY: the new header's record
     let f = unsafe { &mut *hdr(header) };
-    // SAFETY: the header's live strings
-    unsafe {
-        ee_base::ustring::ee_ustring_assign_text(f.mName.rec, c"Load game name".as_ptr());
-        ee_base::ustring::ee_ustring_assign_text(f.mDescription.rec, c"Load game description".as_ptr());
-    }
+    f.mName.assign_str("Load game name");
+    f.mDescription.assign_str("Load game description");
     f.mMajorVersion = 0;
     f.mL4E4 = 0;
     f.mChecksum = 0;
@@ -1082,16 +1079,10 @@ pub fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> i32 {
     let mut i = 0;
     while i < count && r == PF_OK {
         let entry = &set.entries[i];
-        let mut text = entry.description.clone();
-        text.push(0);
-        let text = CStr::from_bytes_until_nul(&text).map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
-        // SAFETY: a fresh string from the entry's text, saved to the live file and freed
-        r = unsafe {
-            let mut us = EeUStringObj { rec: ee_ustring_new_text(text) };
-            let r = ee_ustring_save_file(us.usc(), file.0 as *mut c_void) as i64;
-            us.free();
-            r
-        };
+        let mut us = EeUString::from_bytes(&entry.description);
+        // SAFETY: live string saved to the live file
+        r = unsafe { ee_ustring_save_file(&us, file.0 as *mut c_void) } as i64;
+        us.free_buffer();
         if r == PF_OK {
             r = file.write_ulong(entry.checksum);
         }

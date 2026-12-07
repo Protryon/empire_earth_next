@@ -84,10 +84,9 @@ pub fn ee_gamecpp_civ_init(civilization: *mut c_void) {
     let cv = civilization as P;
     let f = fields(cv);
     if f.mName.rec.is_null() {
-        f.mName.rec = ee_base::ustring::ee_uwstring_new();
+        f.mName = ee_base::ustring::EeUWideStringObj::new();
     }
-    // SAFETY: the live civilization's name (`mName = gEmptyString`)
-    unsafe { ee_base::ustring::ee_uwstring_assign_text(name(cv), c"".as_ptr()) };
+    f.mName.assign_str("");
     *available(cv) = 0;
     *maximum(cv) = 0;
     *no_points_added(cv) = true;
@@ -144,13 +143,9 @@ pub fn ee_gamecpp_civ_load(civilization: *mut c_void, major: u32, minor: u32, fi
             r = unsafe {
                 ee_base::ustring::ee_ustring_load_file(crate::gamecpp::wstr::narrow::state(old.0), f.0 as *mut c_void)
             } as _;
-            // SAFETY: the live civilization's name, the narrow string's text (`mName = (const char*)old`)
-            unsafe {
-                ee_base::ustring::ee_uwstring_assign_text(
-                    name(cv),
-                    (*(old.0 as *const ee_base::ustring::EeUStringObj)).string(),
-                )
-            };
+            // SAFETY: the narrow string's text (`mName = (const char*)old`)
+            let old_bytes = unsafe { (*(old.0 as *const ee_base::ustring::EeUStringObj)).bytes() };
+            fields(cv).mName.assign_bytes(old_bytes);
         } else {
             // SAFETY: the live civilization's name, the caller's open file
             r = unsafe { ee_base::ustring::ee_uwstring_load_file(name(cv), f.0 as *mut c_void) } as i64;

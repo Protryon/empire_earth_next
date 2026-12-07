@@ -400,12 +400,7 @@ fn civ_upgrades_purchased(m: P) {
     let apply = if md::can_buy_civilization() { !psaved(pl).mCivUpgradesPurchased } else { true };
     if apply {
         // name = m->mString
-        unsafe {
-            ee_base::ustring::ee_uwstring_assign(
-                super::mrecord::wide_state(name.0),
-                super::mrecord::wide_state(super::mrecord::string(m)),
-            )
-        };
+        wstr::assign_from(name.0, super::mrecord::string(m));
         if get::<i32>(m, 2) != 0 {
             res(&name, get::<i32>(m, 2) as i64);
         }
@@ -486,8 +481,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 r.value = (Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()) as i64
             }
             EE_TECH_CIVF_OP_STATE => {
-                // SAFETY: the record's live string
-                r.text = unsafe { ee_base::ustring::ee_uwstring_text(wstr::state(self.name)) };
+                r.text = wstr::obj(self.name).string();
                 r.characters = wstr::len(self.name) as u32;
                 r.upgrades = self.upgrades.as_ptr();
                 r.count = self.upgrades.len();
@@ -528,14 +522,8 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 Ffi.civf_strings_clear();
                 Ffi.civf_text_clear();
                 Ffi.civf_refuse_format();
-                // SAFETY: the scratch strings' live records
-                let format = unsafe { ee_base::ustring::ee_uwstring_text(scratch(S::kScratchCFFormat)) };
-                let format = if format.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: a NUL-terminated buffer
-                    unsafe { std::ffi::CStr::from_ptr(format) }.to_bytes().to_vec()
-                };
+                // SAFETY: the scratch string's live record
+                let format = unsafe { (*scratch(S::kScratchCFFormat)).as_bytes().to_vec() };
                 let names = [
                     wstr::bytes(crate::gamecpp::player_name(self.player)),
                     wstr::bytes(self.name),
@@ -543,15 +531,9 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 ];
                 use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
                 let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-                let mut text = c_format(&format, &args);
-                text.push(0);
-                // SAFETY: the scratch text's live record, a NUL-terminated text
-                unsafe {
-                    ee_base::ustring::ee_uwstring_assign_text(
-                        scratch(S::kScratchCFText),
-                        text.as_ptr().cast::<std::ffi::c_char>(),
-                    )
-                };
+                let text = c_format(&format, &args);
+                // SAFETY: the scratch text's live record
+                unsafe { (*scratch(S::kScratchCFText)).assign_bytes(&text) };
                 Ffi.civf_chat_type();
                 Ffi.civf_chat();
                 Ffi.civf_random();
@@ -764,8 +746,7 @@ fn unload_transport(goal: P) -> P {
 /// `f(UString(m->mString), UString("data\\Saved Games\\"))`: the record's file name and the saved games'
 /// directory as C++ `UString`s, for the saved games' load and save.
 fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> i32) -> i32 {
-    // SAFETY: the record's live string
-    let name = unsafe { ee_base::ustring::ee_uwstring_text(wstr::state(super::mrecord::string(m))) };
+    let name = wstr::obj(super::mrecord::string(m)).string();
     wstr::with_ustrings(name, c"data\\Saved Games\\".as_ptr(), f)
 }
 

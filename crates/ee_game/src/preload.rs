@@ -195,7 +195,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
 /// the host; on failure the game exits and shows the error.
 fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
-    let mut error = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+    let mut error = ee_base::ustring::EeUWideStringObj::new();
     // SAFETY: `gWorld.mLobbyOptions` is live; the pre-loader's thread is live (this runs on it)
     let (options, priority) = unsafe {
         let options =

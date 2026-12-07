@@ -464,7 +464,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             out.push(format!("  save -> {}", result as i32));
         }
         "load" => {
-            let mut name_obj = ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+            let mut name_obj = ee_base::ustring::EeUWideStringObj::new();
             let name = &mut name_obj as *mut ee_base::ustring::EeUWideStringObj as usize;
             // `EELoadCivilization(UString(name), EEGetCivilizationDirectory(true), name, list)`
             let mut list = Vec::new();

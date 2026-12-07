@@ -7,10 +7,7 @@ use core::ffi::{c_char, c_void};
 
 use ee_base::fs::cppfile;
 use ee_base::fs::spec::{self, EeFsString, TempSpec};
-use ee_base::ustring::{
-    ee_ustring_assign, ee_ustring_assign_text, ee_ustring_length, ee_ustring_startup_path, ee_ustring_text,
-    EeUStringObj,
-};
+use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
 use ee_render::ge::tmobj::{
     ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_point_edit, ee_ge_tm_tile_edit, EeGeTerrainMesh,
 };
@@ -74,12 +71,9 @@ fn push_bytes(sink: i64, bytes: &[u8]) {
 }
 
 fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
-    // SAFETY: a live `UString` handle
-    unsafe {
-        let ptr = ee_ustring_text(s.rec);
-        let len = ee_ustring_length(s.rec) as usize;
-        if !ptr.is_null() {
-            ee_rmap_script_bytes_push(sink as *mut EeRmapScriptBytes, ptr.cast(), len);
+    if let Some(r) = s.as_record() {
+        if !r.string.is_null() {
+            push_bytes(sink, r.text_bytes());
         }
     }
 }
@@ -267,10 +261,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
                 spec::ee_fs_spec_init(&mut directory.0, startup(false), startup(true));
                 spec::ee_fs_basic_init(&mut file.0);
                 spec::ee_fs_spec_init(&mut file.0, startup(false), startup(true));
-                ee_ustring_assign(directory.0.volume.us(), (*startup(false)).usc());
+                directory.0.volume.assign(&*startup(false));
                 let mut d = (*startup(true)).bytes().to_vec();
-                d.extend_from_slice(b"Data\\Random Map Scripts\\\0");
-                ee_ustring_assign_text(directory.0.directory.us(), d.as_ptr().cast());
+                d.extend_from_slice(b"Data\\Random Map Scripts\\");
+                directory.0.directory.assign_bytes(&d);
             }
             Box::into_raw(Box::new(RmapFind { directory, file })) as i64
         }

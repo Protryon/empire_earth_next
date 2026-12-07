@@ -402,10 +402,10 @@ fn screen_manager(screen: usize) -> usize {
 }
 /// `((FSPath*)ee_ge_texman_path(inManager->mRust))->FindFile(UString(inName), *outFile)`.
 pub fn find_in_manager(manager: usize, name: *const c_char, out: *mut usize) -> i32 {
-    let mut text = ee_base::fs::spec::EeFsString::blank();
-    // SAFETY: a C string into a blank string, freed after the search
+    // SAFETY: a C string into a temporary string, freed after the search
     unsafe {
-        ee_base::ustring::ee_ustring_init_text(text.us(), name);
+        let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
+        let mut text = ee_base::fs::spec::EeFsString::from_bytes(bytes);
         let result = manager_find(manager, &text, out);
         text.free();
         result

@@ -793,9 +793,9 @@ pub(crate) mod ffi {
             let names = ee_sim::units::player_objects::names_of(player as u64);
             // SAFETY: the live player's name record and the live checksum's
             unsafe {
-                let s = (*names).mName.rec;
-                let text = (!(*s).string.is_null()).then(|| core::ffi::CStr::from_ptr((*s).string.cast()).to_bytes());
-                let sum = ee_base::ustring::ee_uwstring_checksum(s);
+                let w = &(*names).mName;
+                let text = (!w.string().is_null()).then(|| w.bytes());
+                let sum = w.checksum();
                 (*checksum_record(checksum)).add_wide(text, sum);
             }
         }
