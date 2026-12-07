@@ -59,9 +59,33 @@ fn ask(f: &Fixture, unit: usize, op: u32, a: [i64; 6]) -> Option<i64> {
 const SOLDIER: i64 = 0x0100_0002;
 const TREE: i64 = 0x0100_0001;
 
+/// Registers a live container unit matching `f.tree` in the global `World::units()` arena so `UnitView::container()`
+/// resolves `f.soldier.complex.mContainer` through the real `UnitId` path; removes it on drop.
+struct ArenaContainerGuard(crate::ids::UnitId);
+
+impl ArenaContainerGuard {
+    fn install(f: &mut Fixture) -> Self {
+        let mut tree = Box::new(crate::world::unit::Unit::new(false));
+        tree.rts = f.tree.rts;
+        tree.unit = f.tree.unit;
+        let id = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(tree, false).0);
+        f.soldier.complex.mContainer = Some(id);
+        Self(id)
+    }
+}
+
+impl Drop for ArenaContainerGuard {
+    fn drop(&mut self) {
+        crate::world::game_hooks::with_world_mut(|w| {
+            w.units_mut().remove(self.0);
+        });
+    }
+}
+
 #[test]
 fn a_unit_s_values_by_id() {
-    let f = fixture();
+    let mut f = fixture();
+    let _container = ArenaContainerGuard::install(&mut f);
     let v = |field| ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [SOLDIER, field, 0, 0, 0, 0]);
     assert_eq!(v(EE_SCENARIO_UV_EXISTS), Some(1));
     assert_eq!(ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [7, EE_SCENARIO_UV_EXISTS, 0, 0, 0, 0]), Some(0));
@@ -88,7 +112,8 @@ fn a_unit_s_values_by_id() {
 
 #[test]
 fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
-    let f = fixture();
+    let mut f = fixture();
+    let _container = ArenaContainerGuard::install(&mut f);
     let x = |op, a0| ask(&f, 0, op, [a0, 0, 0, 0, 0, 0]);
     assert_eq!((x(EE_SCENARIO_WX_UNIT_TILE_X, SOLDIER), x(EE_SCENARIO_WX_UNIT_ON_TILE, SOLDIER)), (Some(1), Some(1)));
     assert_eq!(x(EE_SCENARIO_WX_UNIT_IN_CONTAINER, SOLDIER), Some(1));

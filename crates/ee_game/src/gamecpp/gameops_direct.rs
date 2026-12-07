@@ -1221,7 +1221,7 @@ mod imp {
     pub(crate) fn cx_is_carried(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
-        (!cx().mPreviousPart.is_null() || !cx().mNextPart.is_null()) as i64
+        (cx().mPreviousPart.is_some() || cx().mNextPart.is_some()) as i64
     }
 
     /// `CxOutermostCarrier`.
@@ -1800,7 +1800,7 @@ mod imp {
                     0,
                     std::ptr::null_mut(),
                 );
-                rec::cx(last as P).mPreviousPart as i64
+                rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
             }
         }
     }

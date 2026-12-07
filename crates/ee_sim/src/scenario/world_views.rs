@@ -558,7 +558,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
                 EE_SCENARIO_WX_UNIT_TILE_X => Some(unit(a[0]).map_or(0, |u| u.tile_xy().0)),
                 EE_SCENARIO_WX_UNIT_TILE_Y => Some(unit(a[0]).map_or(0, |u| u.tile_xy().1)),
                 EE_SCENARIO_WX_UNIT_HAS_COMPLEX => b(unit(a[0]).is_some_and(|u| u.complex_unit_handle() != 0)),
-                EE_SCENARIO_WX_UNIT_IN_CONTAINER => b(complex(a[0]).is_some_and(|c| c.container_handle() != 0)),
+                EE_SCENARIO_WX_UNIT_IN_CONTAINER => b(complex(a[0]).is_some_and(|c| c.container_id().is_some())),
                 EE_SCENARIO_WX_CONTAINER_ON_TILE => {
                     b(complex(a[0]).and_then(|c| c.container()).is_some_and(|k| k.tile().is_some()))
                 }
@@ -592,7 +592,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
                 EE_SCENARIO_WX_ROLLS => {
                     b(unit(a[0]).and_then(|u| u.class()).is_some_and(|k| k.unit_class().fields.mRollsWithTerrain))
                 }
-                EE_SCENARIO_WX_CONTAINER_NULL => b(complex(a[0]).is_some_and(|c| c.container_handle() == 0)),
+                EE_SCENARIO_WX_CONTAINER_NULL => b(complex(a[0]).is_some_and(|c| c.container_id().is_none())),
                 EE_SCENARIO_WX_TILE_SIZE => Some(unit(a[0]).and_then(|u| u.class()).map_or(0, |k| k.tile_size())),
                 EE_SCENARIO_WX_CATEGORY => Some(unit(a[0]).and_then(|u| u.class()).map_or(0, |k| k.category() as i64)),
                 EE_SCENARIO_WX_FLIGHT_TIME => Some(complex(a[0]).map_or(0, |c| c.complex_fields().mFlightTime as i64)),

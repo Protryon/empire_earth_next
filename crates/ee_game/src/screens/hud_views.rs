@@ -416,7 +416,7 @@ pub(crate) fn hot_key_units(aircraft: bool, target: [f32; 2], complexes: &mut Ve
         if c.tile_xy().0 != -10000 {
             r.flags |= EE_SCREENS_HK_F_C_TILE;
         }
-        if c.container_handle() != 0 {
+        if c.container_id().is_some() {
             r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
         }
         if c.complex_fields().mIsDisabled {

@@ -515,7 +515,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let stats = crate::units::player_upgrades::at((*rts(unit)).mPlayer as u64, launcher_type);
                 i64::from(
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
-                        u.mOwner as u64,
+                        crate::units::rec::unit_handle(u.mOwner),
                         stats,
                         ptr_ref::<[f32; 3]>(a),
                         ptr_ref::<[f32; 3]>(b as u64),
@@ -804,7 +804,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UCA_HOME_LOAD => {
                 use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_LOAD_CARGO};
-                ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, (*cx(unit)).mHomeBase.cast(), unit as i64, 1, 0);
+                let home = p(crate::units::rec::unit_handle((*cx(unit)).mHomeBase));
+                ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, home, unit as i64, 1, 0);
                 0
             }
             EE_UNITS_UC_INVERSE_MAX_VELOCITY => {

@@ -675,7 +675,7 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    let (cls, held) = with_unit(cx, |u| (u.unit.mUnitClass as P, !u.complex.mContainer.is_null()));
+    let (cls, held) = with_unit(cx, |u| (u.unit.mUnitClass as P, u.complex.mContainer.is_some()));
     let class = class_fields(cls);
     EeGfxGoalUnit {
         category: class.mCategory as u32,
@@ -738,7 +738,13 @@ pub fn ee_gamecpp_fx_goal_location(_: *mut c_void, unit: u32, queue: u32, goal: 
 
 pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
-    let at = if on_tile { cx } else { with_unit(cx, |u| u.complex.mContainer as usize) };
+    let at = if on_tile {
+        cx
+    } else {
+        with_units(|units| {
+            units.get_by_handle(cx as u64).map_or(0, |u| units.handle_of_opt(u.complex.mContainer) as usize)
+        })
+    };
     position(&cx_location(at))
 }
 

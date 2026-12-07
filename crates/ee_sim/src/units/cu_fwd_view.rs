@@ -543,7 +543,9 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 0
             }
             EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER => {
-                let last = with_unit(unit, |u| u.complex.mLastAttacker as u64).unwrap_or(0);
+                let last = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
+                });
                 unit_dereference(last);
                 0
             }
@@ -968,13 +970,17 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 0
             }
             EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE => {
-                let container = with_unit(a, |u| u.complex.mContainer as u64).unwrap_or(0);
+                let container = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mContainer))
+                });
                 unit_dereference(container);
                 0
             }
             // `mHolder->ReleaseHeld(this)`
             EE_UNITS_CU_HOLDER_RELEASE => {
-                let holder = with_unit(unit, |u| u.complex.mHolder as u64).unwrap_or(0);
+                let holder = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
+                });
                 crate::units::cu_body::game::ee_units_cu_body(
                     EE_UNITS_CU_DO_RELEASE_HELD,
                     p(holder),

@@ -1500,10 +1500,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             while node != 0 {
                 let mut unit = hp(O::RoNodeUnit, node, &[]);
                 if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
-                    unit = crate::gamecpp::records::un(unit).mComplexUnit as P;
-                    while !crate::gamecpp::records::cx(unit).mPreviousPart.is_null() {
-                        unit = crate::gamecpp::records::cx(unit).mPreviousPart as P;
-                    }
+                    unit = crate::gamecpp::records::with_units(|units| {
+                        crate::gamecpp::records::outer_part_in(units, unit)
+                    });
                 }
                 loop {
                     if is_unit_drawn(unit, tile, &mut drawn, player, free_camera)

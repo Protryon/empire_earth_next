@@ -378,7 +378,7 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
         };
         r.active_group = u8::from(!member!(p, mActiveGroup).is_null());
         r.herd = u8::from(!member!(p, mHerd).is_null());
-        r.container = u8::from(!member!(p, mContainer).is_null());
+        r.container = u8::from(member!(p, mContainer).is_some());
     }
 }
 
@@ -1380,7 +1380,7 @@ mod tests {
         });
         let mut cx = Box::new(EeUnitsComplexUnitFields {
             mActiveGroup: std::ptr::with_exposed_provenance_mut(0x40),
-            mContainer: std::ptr::null_mut(),
+            mContainer: None,
             mCommand: std::ptr::with_exposed_provenance_mut(std::ptr::addr_of!(action) as usize),
             mGoalState: std::ptr::with_exposed_provenance_mut(goal as usize),
             mHerd: std::ptr::with_exposed_provenance_mut(0x80),

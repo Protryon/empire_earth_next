@@ -347,15 +347,15 @@ impl CameraHost for CameraIoHost {
     }
     fn container(&mut self, id: u32) -> u32 {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex =
-            if unit != 0 { crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit as P) } else { 0 };
-        let cont =
-            if complex != 0 { crate::gamecpp::records::with_unit(complex, |u| u.complex.mContainer as P) } else { 0 };
-        if cont != 0 {
-            crate::gamecpp::records::with_unit(cont, |u| u.rts.mUnitID as u32)
-        } else {
-            id
+        if unit == 0 {
+            return id;
         }
+        crate::gamecpp::records::with_units(|units| {
+            let complex = units.get_by_handle(unit as u64)?.unit.mComplexUnit as u64;
+            let cont_id = units.get_by_handle(complex)?.complex.mContainer?;
+            Some(units.get(cont_id)?.rts.mUnitID)
+        })
+        .unwrap_or(id)
     }
     fn unit_point(&mut self, id: u32) -> Ge3DPoint {
         let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;

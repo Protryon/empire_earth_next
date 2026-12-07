@@ -22,16 +22,13 @@ pub fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxC
         return unit;
     }
     crate::units::rec::with_units(|units| {
-        let mut result = unit;
-        let mut cur = unit as u64;
-        while let Some(carrier) = units.get_by_handle(cur).map(|u| u.complex.mPreviousPart) {
-            if carrier.is_null() {
-                break;
-            }
-            result = carrier;
-            cur = carrier as u64;
+        let Some(mut cur_id) = units.id_of_handle(unit as u64) else {
+            return unit;
+        };
+        while let Some(carrier_id) = units.get(cur_id).and_then(|u| u.complex.mPreviousPart) {
+            cur_id = carrier_id;
         }
-        result
+        units.handle_of(cur_id).map_or(unit, |h| std::ptr::with_exposed_provenance_mut(h as usize))
     })
 }
 

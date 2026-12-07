@@ -36,7 +36,9 @@ pub(crate) fn cls_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsC
             }
             // `inUnit->mLastAttacker->Dereference()`
             EE_UNITS_CLS_MV_DEREFERENCE_LAST_ATTACKER => {
-                let attacker = crate::units::rec::with_unit(a, |u| u.complex.mLastAttacker as u64)?;
+                let attacker = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(a).map(|u| units.handle_of_opt(u.complex.mLastAttacker))
+                })?;
                 crate::units::cu_fwd_view::unit_dereference(attacker);
                 0
             }

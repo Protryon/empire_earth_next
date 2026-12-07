@@ -421,7 +421,9 @@ pub(crate) unsafe fn world_context(
                 u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), other as i64, 0, 0) != 0)
             }
             EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
-                let r = read_unit(object, |u| u.complex.mLastAttacker as usize as u64).unwrap_or(0);
+                let r = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(object).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
+                });
                 crate::units::cu_fwd_view::unit_dereference(r);
                 0
             }
@@ -623,10 +625,10 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                     }
                 })?
             }
-            EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_handle() != 0),
+            EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_id().is_some()),
             EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
                 write_unit(object, |u| {
-                    u.complex.mLastAttacker = std::ptr::null_mut();
+                    u.complex.mLastAttacker = None;
                 })?;
                 0
             }

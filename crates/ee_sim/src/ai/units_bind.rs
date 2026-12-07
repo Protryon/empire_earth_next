@@ -124,9 +124,10 @@ unsafe fn ee_ai_units_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64,
             i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
         }
         EE_AI_UNITS_HOST_LAST_ATTACKER => crate::ai::ai_world(|w| {
+            let units = w.units();
             crate::ai::unit_id_in(w, a as u64)
-                .and_then(|id| w.units().get(id))
-                .map_or(0, |u| u.complex.mLastAttacker as usize as i64)
+                .and_then(|id| units.get(id))
+                .map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker) as i64)
         }),
         EE_AI_UNITS_HOST_IS_TRANSPORT => {
             let category = crate::world::ClassView::of(&t, a as u64).map_or(0, |k| k.category());

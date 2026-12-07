@@ -504,12 +504,12 @@ fn build(g: &Golden, f: &KFrame) -> World {
             let l = w.cargo_lists.last().unwrap();
             let begin = l.as_ptr() as usize;
             let len = l.len();
+            let prev_id = if c.previous >= 0 { Some(w.unit_ids[w.by_id[&(c.previous as u32)]]) } else { None };
+            let next_id = if c.next >= 0 { Some(w.unit_ids[w.by_id[&(c.next as u32)]]) } else { None };
             let u = w.sim_world.units_mut().get_mut(w.unit_ids[i]).unwrap();
             u.unit.mComplexUnit = ptr(handles[i]);
-            u.complex.mPreviousPart =
-                if c.previous >= 0 { ptr(handles[w.by_id[&(c.previous as u32)]]) } else { std::ptr::null_mut() };
-            u.complex.mNextPart =
-                if c.next >= 0 { ptr(handles[w.by_id[&(c.next as u32)]]) } else { std::ptr::null_mut() };
+            u.complex.mPreviousPart = prev_id;
+            u.complex.mNextPart = next_id;
             u.complex.mCargo =
                 ee_sim::world::unit_fields::EeUnitsComplexUnitArray { mData: ptr(begin), mCount: len, mCapacity: 0 };
         }

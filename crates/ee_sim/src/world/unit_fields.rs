@@ -17,6 +17,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
+use crate::ids::UnitId;
 use crate::units::obj_fields::EeCxxPlayer;
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
@@ -224,21 +225,21 @@ pub struct EeUnitsComplexUnitFields {
     pub mLauncherClass: *mut EeCxxUnitClass,
     /// +0x1c8 provisional name (0x5e407 and the teleport calamity call into it; the unit store reads it)
     pub mActiveGroup: *mut EeCxxActiveGroup,
-    /// +0x1cc: the unit carrying this one (non-zero: not selectable by the aircraft hot key; the fire and plague
+    /// +0x1cc: the unit carrying this one (None: selectable by the aircraft hot key; the fire and plague
     /// functors walk the chain to the outermost carrier)
-    pub mPreviousPart: *mut EeCxxComplexUnit,
+    pub mPreviousPart: Option<UnitId>,
     /// +0x1d0 the next unit of a linked group (EEDoppelgangerManager 0x20278c walks it)
-    pub mNextPart: *mut EeCxxComplexUnit,
+    pub mNextPart: Option<UnitId>,
     /// +0x1d4
-    pub mHomeBase: *mut EeCxxComplexUnit,
+    pub mHomeBase: Option<UnitId>,
     /// +0x1d8 provisional name (aircraft in an airport: its position is the holder's; the unit store reads it)
-    pub mContainer: *mut EeCxxComplexUnit,
+    pub mContainer: Option<UnitId>,
     /// +0x1dc (released by Virtual04)
-    pub mLastAttacker: *mut EeCxxComplexUnit,
+    pub mLastAttacker: Option<UnitId>,
     /// +0x1e0 provisional name (SetOwner; referenced)
-    pub mOwner: *mut EeCxxComplexUnit,
+    pub mOwner: Option<UnitId>,
     /// +0x1e4 (Virtual04: mRegeneration->ReleaseHeld(this))
-    pub mHolder: *mut EeCxxComplexUnit,
+    pub mHolder: Option<UnitId>,
     /// +0x1e8 the unit's current script action (ee/EEUnitAction.h; the unit store reads it)
     pub mCommand: *mut EeCxxUnitAction,
     /// +0x1ec: a goal (EECPASGUHero::CheckCondition tests its mKind == 0xb; EECPASGUProphet::CanStillCast casts it
@@ -248,11 +249,11 @@ pub struct EeUnitsComplexUnitFields {
     /// store reads it
     pub mGoalState: *mut EeCxxUnitGoal,
     /// +0x1f4
-    pub mLastResource: *mut EeCxxRtsUnit,
+    pub mLastResource: Option<UnitId>,
     /// +0x1f8 (SetGatheredResource: referenced, its +0x2b tested)
-    pub mGatheredResource: *mut EeCxxUnit,
+    pub mGatheredResource: Option<UnitId>,
     /// +0x1fc (a unit: the mining building tests its +0x2b/+0x40; provisional name)
-    pub mMine: *mut EeCxxUnit,
+    pub mMine: Option<UnitId>,
     /// +0x200 the unit's herd (EEHerd AddUnit 0xa1b45 sets it, RemoveUnit 0xa3749 clears it; the unit store reads
     /// it)
     pub mHerd: *mut EeCxxHerd,
@@ -560,19 +561,19 @@ impl Default for EeUnitsComplexUnitFields {
             mWheels: std::ptr::null_mut(),
             mLauncherClass: std::ptr::null_mut(),
             mActiveGroup: std::ptr::null_mut(),
-            mPreviousPart: std::ptr::null_mut(),
-            mNextPart: std::ptr::null_mut(),
-            mHomeBase: std::ptr::null_mut(),
-            mContainer: std::ptr::null_mut(),
-            mLastAttacker: std::ptr::null_mut(),
-            mOwner: std::ptr::null_mut(),
-            mHolder: std::ptr::null_mut(),
+            mPreviousPart: None,
+            mNextPart: None,
+            mHomeBase: None,
+            mContainer: None,
+            mLastAttacker: None,
+            mOwner: None,
+            mHolder: None,
             mCommand: std::ptr::null_mut(),
             mActiveGoal: std::ptr::null_mut(),
             mGoalState: std::ptr::null_mut(),
-            mLastResource: std::ptr::null_mut(),
-            mGatheredResource: std::ptr::null_mut(),
-            mMine: std::ptr::null_mut(),
+            mLastResource: None,
+            mGatheredResource: None,
+            mMine: None,
             mHerd: std::ptr::null_mut(),
             mTurretAngles: std::ptr::null_mut(),
             mBehavior: std::ptr::null_mut(),
@@ -688,6 +689,6 @@ mod tests {
     #[test]
     fn the_pointer_members_default_to_null() {
         let (u, c) = (EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
-        assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_null() && c.mSound.is_null());
+        assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_none() && c.mSound.is_null());
     }
 }

@@ -1097,7 +1097,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             // `EEGetWaitingGatherer(mGatheredResource)` (uu_body.rs)
             EE_UNITS_CU_WAITING_GATHERER => crate::units::uu_body::game::ee_units_ub_body(
                 crate::units::uu_body::EE_UNITS_UB_DO_WAITING_GATHERER,
-                (*cx(unit)).mGatheredResource as u64,
+                crate::units::rec::unit_handle((*cx(unit)).mGatheredResource),
                 0,
                 0,
                 0,
@@ -1296,9 +1296,13 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             }
             // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
             EE_UNITS_CU_GATE_IS_SIDE_PART => {
-                let (next, previous) = ((*cx(unit)).mNextPart as u64, (*cx(unit)).mPreviousPart as u64);
-                let middle = next != 0 && (*cx(next)).mNextPart.is_null() && previous != 0;
-                i64::from((next == 0 && previous != 0) || middle)
+                let (next, previous) = ((*cx(unit)).mNextPart, (*cx(unit)).mPreviousPart);
+                let middle = next.is_some()
+                    && previous.is_some()
+                    && crate::units::rec::with_units(|units| {
+                        next.and_then(|id| units.get(id)).is_some_and(|n| n.complex.mNextPart.is_none())
+                    });
+                i64::from((next.is_none() && previous.is_some()) || middle)
             }
             // Init's flags from the class (a, else the unit's): collidable unless an aircraft that does not fly
             // over, a projectile or a waypoint; hideable when a mobile ground unit or an anti-air building
@@ -1357,7 +1361,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 let world = p(world_address());
                 (crate::host::game().ee_gamecpp_world_resource_users)(
                     world,
-                    (*cx(unit)).mGatheredResource.cast(),
+                    p(crate::units::rec::unit_handle((*cx(unit)).mGatheredResource)),
                     delta,
                 );
                 0
@@ -1621,7 +1625,9 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 ))
                 .mDamageEffect as u64;
                 let gate = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
-                let target = with_unit(gate, |u| u.complex.mPreviousPart as u64).unwrap_or(0);
+                let target = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
+                });
                 create_unit_effect(target, fx, 0, false);
                 0
             }
@@ -2538,7 +2544,9 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             EE_UNITS_UB_LAST_LINKED_CARRIER => {
                 let cls = class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE);
                 let gate = last_linked(cls, b);
-                with_unit(gate, |u| u.complex.mPreviousPart as u64).unwrap_or(0) as i64
+                crate::units::rec::with_units(|units| {
+                    units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
+                }) as i64
             }
             EE_UNITS_UB_DISTANCE_SQUARED_TO => {
                 let ma = unit_transform(a);
@@ -2709,7 +2717,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 crate::units::goals::ee_units_unit_drop_unsuited_goals(a, 0);
                 0
             }
-            EE_UNITS_UB_NEXT_PART => (*cx(a)).mNextPart as usize as i64,
+            EE_UNITS_UB_NEXT_PART => crate::units::rec::unit_handle((*cx(a)).mNextPart) as i64,
             EE_UNITS_UB_TECH_NUM_CLASSES => (*crate::units::rec::node_data(a)).class_count() as i64,
             EE_UNITS_UB_PART_LEFT_OUT => i64::from(
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
@@ -3236,7 +3244,9 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
                 let carrier = crate::units::cu_inline::ee_units_cu_outermost_carrier(pm(unit)) as usize as u64;
                 let cls = class_of_kind((*uf(unit)).mUnitClass as u64, crate::units::kinds::EE_CLASS_KIND_GATE);
                 let gate = last_linked(cls, carrier);
-                let pos = unit_position(with_unit(gate, |u| u.complex.mPreviousPart as u64).unwrap_or(0));
+                let pos = unit_position(crate::units::rec::with_units(|units| {
+                    units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
+                }));
                 out[..3].copy_from_slice(&pos);
                 0
             }

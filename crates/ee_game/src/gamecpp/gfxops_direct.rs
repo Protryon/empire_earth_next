@@ -437,7 +437,12 @@ mod imp {
                 O::RoUnitTileSize => class_of(p).mTileSize as i64,
                 O::RoUnitIsObstacle => class_of(p).mIsObstacle as i64,
                 O::RoUnitComplexIsFoundation => rec::with_unit(complex(p), |u| u.complex.mIsFoundation as i64),
-                O::RoUnitNextPart => rec::with_unit(complex(p), |u| u.complex.mNextPart as i64),
+                O::RoUnitNextPart => rec::with_units(|units| {
+                    let cx = units.get_by_handle(p as u64)?.unit.mComplexUnit as u64;
+                    let next = units.get_by_handle(cx)?.complex.mNextPart;
+                    Some(units.handle_of_opt(next) as i64)
+                })
+                .unwrap_or(0),
                 O::RoUnitHitPoints | O::FxUnGetHitPoints => rec::with_unit(p, |u| u.unit.mHitPoints as i64),
                 O::RoUnitHitPointsIsOne => rec::with_unit(p, |u| (u.unit.mHitPoints == 1) as i64),
                 O::RoComplexIsFoundation | O::FxIsFoundation => rec::with_unit(p, |u| u.complex.mIsFoundation as i64),

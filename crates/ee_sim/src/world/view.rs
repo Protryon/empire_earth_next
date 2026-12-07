@@ -510,25 +510,54 @@ impl<'t> UnitView<'t> {
     pub fn herd_handle(&self) -> u64 {
         self.complex_fields().mHerd as u64
     }
+    fn handle_of_opt(id: Option<crate::ids::UnitId>) -> u64 {
+        let Some(id) = id else {
+            return 0;
+        };
+        crate::world::game_hooks::with_world(|w| w.units().handle_of(id).unwrap_or(0))
+    }
+
+    fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<UnitView<'t>> {
+        let id = id?;
+        crate::world::game_hooks::with_world(|w| {
+            let u = w.units().get(id)?;
+            let kind = u.rts.mObjectKind.mValue;
+            debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
+            Some(UnitView { object: u.as_handle() as usize, unit_id: Some(id), kind, _t: PhantomData })
+        })
+    }
+
+    /// `mContainer`'s [`crate::ids::UnitId`]
+    pub fn container_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mContainer
+    }
     /// `mContainer`'s handle (0: none)
     pub fn container_handle(&self) -> u64 {
-        self.complex_fields().mContainer as u64
+        Self::handle_of_opt(self.complex_fields().mContainer)
     }
     /// `mContainer` (an airport holding an aircraft, a transport its cargo)
     pub fn container(&self) -> Option<UnitView<'t>> {
-        self.other(self.container_handle() as usize)
+        self.view_of_id(self.complex_fields().mContainer)
+    }
+    /// `mPreviousPart`'s [`crate::ids::UnitId`]
+    pub fn previous_part_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mPreviousPart
     }
     /// `mPreviousPart`'s handle (0: none, the first part of a linked group or a single unit)
     pub fn previous_part_handle(&self) -> u64 {
-        self.complex_fields().mPreviousPart as u64
+        Self::handle_of_opt(self.complex_fields().mPreviousPart)
     }
-    /// `mNextPart`'s handle (0: none)
     /// `mPreviousPart`
     pub fn previous_part(&self) -> Option<UnitView<'t>> {
-        self.other(self.previous_part_handle() as usize)
+        self.view_of_id(self.complex_fields().mPreviousPart)
     }
+    /// `mNextPart`'s [`crate::ids::UnitId`]
+    pub fn next_part_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mNextPart
+    }
+    /// `mNextPart`'s handle (0: none)
     pub fn next_part_handle(&self) -> u64 {
-        self.complex_fields().mNextPart as u64
+        Self::handle_of_opt(self.complex_fields().mNextPart)
     }
     /// `mCurrentResearch`
     pub fn current_research(&self) -> i64 {
@@ -570,29 +599,50 @@ impl<'t> UnitView<'t> {
     pub fn patrol_group_handle(&self) -> u64 {
         self.complex_fields().mPatrolGroup as u64
     }
+    pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mHomeBase
+    }
     pub fn home_base_handle(&self) -> u64 {
-        self.complex_fields().mHomeBase as u64
+        Self::handle_of_opt(self.complex_fields().mHomeBase)
+    }
+    pub fn gathered_resource_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mGatheredResource
     }
     pub fn gathered_resource_handle(&self) -> u64 {
-        self.complex_fields().mGatheredResource as u64
+        Self::handle_of_opt(self.complex_fields().mGatheredResource)
+    }
+    pub fn last_attacker_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mLastAttacker
     }
     pub fn last_attacker_handle(&self) -> u64 {
-        self.complex_fields().mLastAttacker as u64
+        Self::handle_of_opt(self.complex_fields().mLastAttacker)
+    }
+    pub fn owner_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mOwner
     }
     pub fn owner_handle(&self) -> u64 {
-        self.complex_fields().mOwner as u64
+        Self::handle_of_opt(self.complex_fields().mOwner)
+    }
+    pub fn mine_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mMine
     }
     pub fn mine_handle(&self) -> u64 {
-        self.complex_fields().mMine as u64
+        Self::handle_of_opt(self.complex_fields().mMine)
+    }
+    pub fn holder_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mHolder
     }
     pub fn holder_handle(&self) -> u64 {
-        self.complex_fields().mHolder as u64
+        Self::handle_of_opt(self.complex_fields().mHolder)
     }
     pub fn behavior_handle(&self) -> u64 {
         self.complex_fields().mBehavior as u64
     }
+    pub fn last_resource_id(&self) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mLastResource
+    }
     pub fn last_resource_handle(&self) -> u64 {
-        self.complex_fields().mLastResource as u64
+        Self::handle_of_opt(self.complex_fields().mLastResource)
     }
     /// A unit pointer member as a view (`home_base_handle` etc.; the C++ dereferenced it as a live unit).
     pub fn unit_at(&self, handle: u64) -> Option<UnitView<'t>> {
