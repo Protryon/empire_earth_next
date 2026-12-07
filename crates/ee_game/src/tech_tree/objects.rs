@@ -225,7 +225,7 @@ pub fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: b
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
 pub(crate) fn unit_class(node: P, i: usize) -> i32 {
     let d = nd(node);
-    d.unit_classes().get(i).map_or(d.mUnitClass, |&c| c as i32)
+    d.unit_classes().get(i).map_or(d.mDefaultUnitClass, |&c| c as i32)
 }
 
 /// `GetUnitClass(i)` for the C++.
