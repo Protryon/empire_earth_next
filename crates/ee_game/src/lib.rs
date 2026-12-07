@@ -74,18 +74,7 @@ use ee_data as _;
 // glTF -> .cem and PNG -> .sst (ee_openformats/src/ffi.rs): the open-format readers GEOpenFormatsFile.cpp calls
 use ee_render as _;
 
-// The platform layer's leaves: its `#[no_mangle]` functions and variables reach the staticlib through this
-// dependency.
-use ee_base as _;
-
-// The platform layer's PlatFile, PlatThread and PlatSocket: `#[no_mangle]` exports, as above.
-use ee_base as _;
-
-// The window (PlatWindow.h on SDL3) and the fonts (PlatFont.h): `#[no_mangle]` exports. Two
-// crates so that a program using only text does not pull in an object file that references SDL (the linker pulls whole
-// objects); ee_plat_sdl's exports are compiled out of `cargo test`, whose binaries do not link SDL.
-#[cfg(not(test))]
-use ee_base as _;
+// The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on SDL3, PlatFont).
 use ee_base as _;
 
 // the WON library's leaves (ee_won/src/ffi.rs): the buffers' and text helpers, CRC-16, MD5, Blowfish, ElGamal, the auth
@@ -591,3 +580,28 @@ pub mod won_glue;
 pub mod won_front;
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;
+
+/// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
+pub fn run_aoc(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    {
+        let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };
+        gamecpp::entry::run(&cmd)
+    }
+    #[cfg(not(windows))]
+    {
+        gamecpp::posix_main::run(args)
+    }
+}
+
+/// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
+pub fn run_sim(args: &[String]) -> i32 {
+    #[cfg(windows)]
+    {
+        sim_driver::ffi::sim_main(args)
+    }
+    #[cfg(not(windows))]
+    {
+        gamecpp::posix_main::run(args)
+    }
+}
