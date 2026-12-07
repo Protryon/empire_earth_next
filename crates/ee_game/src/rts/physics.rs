@@ -786,17 +786,16 @@ impl PhysicsPlat for Plat {
         unsafe { ee_base::ts::ee_ts_section_free(section.cast()) }
     }
     fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32 {
-        let mut raw: *mut ee_base::ts::EeTsThread = core::ptr::null_mut();
-        let r = ee_base::ts::SCHEDULER.create_thread_into(
+        // SAFETY: `slot` is the physics object's `mThread`, written before the OS thread starts
+        let out = unsafe { &mut *(core::ptr::from_mut(slot) as *mut *mut ee_base::ts::EeTsThread) };
+        ee_base::ts::SCHEDULER.create_rust_thread_into(
             &ee_base::ts::PlatHost,
-            &mut raw,
-            Some(ee_rts_physics_main),
+            out,
+            ee_rts_physics_main,
             parameter as *mut c_void,
             0,
             false,
-        );
-        *slot = raw.cast();
-        r
+        )
     }
     fn thread_free(&mut self, thread: *mut c_void) {
         ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
@@ -857,8 +856,7 @@ impl PhysicsPlat for Plat {
     }
     fn sim_after_tick(&mut self) {
         if let Some(f) = ee_base::plat_core::sim::gPlatSimAfterTick.get() {
-            // SAFETY: the simulation driver's hook
-            unsafe { f() };
+            f();
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -897,7 +895,7 @@ pub fn physics_destruct(physics: usize) {
 /// # Safety
 /// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-pub unsafe extern "C" fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
+pub unsafe fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
     main_loop(&mut Ffi, &mut Plat, physics as usize)
 }
 

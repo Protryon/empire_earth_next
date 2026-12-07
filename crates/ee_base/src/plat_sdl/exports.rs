@@ -53,7 +53,7 @@ fn set_last_error(text: &[u8]) {
 }
 
 /// Native Win32 window message hook callback.
-pub type PlatNativeMessageHook = unsafe extern "C" fn(*mut c_void, u32, u64, i64) -> c_int;
+pub type PlatNativeMessageHook = unsafe fn(*mut c_void, u32, u64, i64) -> c_int;
 
 /// The game's text for SDL: both UTF-8 (decision D6), so a terminated copy with any stray byte made U+FFFD.
 fn utf8_terminated(bytes: &[u8]) -> Vec<u8> {

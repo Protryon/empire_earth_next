@@ -183,7 +183,7 @@ mod tests {
 
     static STARTED: AtomicU32 = AtomicU32::new(0);
 
-    unsafe extern "C" fn mark_started(_: *mut c_void) -> u32 {
+    unsafe fn mark_started(_: *mut c_void) -> u32 {
         STARTED.store(1, Ordering::SeqCst);
         42
     }
@@ -219,7 +219,7 @@ mod tests {
         }
     }
 
-    unsafe extern "C" fn return_argument(p: *mut c_void) -> u32 {
+    unsafe fn return_argument(p: *mut c_void) -> u32 {
         p as usize as u32
     }
 
@@ -325,7 +325,7 @@ mod tests {
         let _guard = crate::plat_core::test_globals();
         // PlatThreadCreate promises COM around inMain; a second CoInitialize on the thread then says S_FALSE (1)
         use windows_sys::Win32::System::Com::{CoInitialize, CoUninitialize};
-        unsafe extern "C" fn second_init(_: *mut c_void) -> u32 {
+        unsafe fn second_init(_: *mut c_void) -> u32 {
             let r = CoInitialize(null());
             if r >= 0 {
                 CoUninitialize();

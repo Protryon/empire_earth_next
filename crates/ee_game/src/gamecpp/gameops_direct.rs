@@ -753,7 +753,7 @@ mod imp {
 
     fn sound<'a>(s: P) -> &'a ee_data::tables::EeDataSoundFields {
         // SAFETY: a live sound object's record
-        unsafe { &*crate::preload_media::sound_fields(s) }
+        &crate::preload_media::sound_obj(s).fields
     }
 
     /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
