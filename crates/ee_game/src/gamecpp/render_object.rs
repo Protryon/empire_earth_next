@@ -404,8 +404,8 @@ pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
 }
 
 /// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
-/// graphics thread's frozen clock): the grid, water and cloud clocks at 0 and the last frame times at `now`, so the
-/// frames show the same phases whatever the run's history.
+/// graphics thread's frozen clock): the grid, water, ripple, cloud and sway clocks at 0 and the last frame times at `now`,
+/// so the frames show the same phases whatever the run's history.
 pub fn restart_frame_clocks(now: u32) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     *TERRAIN_LAST.lock().unwrap() = Some(now);
@@ -414,6 +414,11 @@ pub fn restart_frame_clocks(now: u32) {
         e.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
+    ee_render::ge::tmobj::EeGeTerrainMesh::restart_water_animation();
+    ee_render::dx7::rastobj::EeDx7Rasterizer::restart_water_time();
+    // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
+    SWAY_CLOCK.store(0, Relaxed);
+    SWAY_LAST.store(now, Relaxed);
 }
 
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
@@ -681,15 +686,27 @@ pub fn ee_gamecpp_ro_lighting(kind: u32) {
     apply_lighting(kind);
 }
 
-fn apply_lighting(kind: EeGfxLighting) {
+/// The lighting's reads: the fog colour (gU4E9220), the sun's direction (gU4E9210) and the fade's light level.
+fn light_reads() -> ([f32; 3], GeVector, f32) {
     // SAFETY: the fade's light level, gU4E9220, gU4E9210 (read before any call)
-    let (fog, sun, fade) = unsafe {
+    unsafe {
         (
             *(hp(O::RoFogColor, 0, &[]) as *const [f32; 3]),
             *(hp(O::RoSunDirection, 0, &[]) as *const GeVector),
             (*(hp(O::RoSceneFade, 0, &[]) as *const EeGfxSceneFade)).light_fade,
         )
-    };
+    }
+}
+
+/// The sky's lights (the new renderer's sky, render.engine wgpu): the light fade and the clouds' colour.
+#[cfg(not(test))]
+pub(crate) fn sky_lights() -> (f32, EeGfxColor) {
+    let fade = light_reads().2;
+    (fade, with_env(|e| color(e.color54)))
+}
+
+fn apply_lighting(kind: EeGfxLighting) {
+    let (fog, sun, fade) = light_reads();
     let input = with_env(|e| EeGfxLightingInputs {
         light_fade: fade,
         fog_color: color(fog),

@@ -259,6 +259,8 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
         cloud_offset,
         media: te_media(),
     };
+    #[cfg(not(test))]
+    te_sky_meshes(&frame);
     // SAFETY: the raster table and the frame live through the call
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     // SAFETY: gU4E9220 (a GEColor: red, green, blue)
@@ -280,6 +282,52 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
         .collect();
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
+}
+
+/// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
+/// file; the sky's loads take no texture pack).
+#[cfg(not(test))]
+fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
+    let bytes = std::fs::read(format!("Data/Textures/{stem}.png")).ok()?;
+    ee_base::png::png_to_texture(&[&bytes]).ok()
+}
+
+/// The new renderer's sky this frame (render.engine wgpu, docs/progress/renderer-simplification-plan.md R3.1): the
+/// meshes the classic models get from the same facts, and their textures, into the frame's description.
+#[cfg(not(test))]
+fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
+    use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
+    use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad, Pass};
+    ee_render::gx::ffi::with_renderer(|r| {
+        if r.classic(Pass::Sky) || r.frame_mut().is_none() {
+            return;
+        }
+        let load = TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear };
+        let (mut cloud, mut stars) = (None, None);
+        if frame.space_map {
+            stars = r.textures_mut().named(STAR_TEXTURE_NAME, load, || sky_texture_png(STAR_TEXTURE_NAME));
+        } else if frame.media.draw_clouds {
+            cloud = r.textures_mut().named(CLOUD_TEXTURE_NAME, load, || sky_texture_png(CLOUD_TEXTURE_NAME));
+        }
+        let meshes = sky_meshes(frame, cloud, stars);
+        if let Some(f) = r.frame_mut() {
+            f.sky = Some(SkyDraw::new(meshes));
+        }
+    });
+}
+
+/// The scene's camera and lights on the frame's sky (when the new renderer draws it), before the terrain's scene.
+#[cfg(not(test))]
+pub fn te_place_sky() {
+    let (fade, cloud) = super::render_object::sky_lights();
+    let viewport = *super::rast::frame_viewport_mut();
+    let orthographic = orthographic();
+    ee_render::gx::ffi::with_renderer(|r| {
+        if let Some(sky) = r.frame_mut().and_then(|f| f.sky.as_mut()) {
+            ee_render::gfx::ro_terrain::place_sky(sky, &viewport, orthographic, fade, cloud);
+        }
+    });
 }
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
@@ -368,13 +416,15 @@ fn te_effects(_: *mut c_void) {
 
 /// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
 /// ro_terrain.rs), from the frame's snapshot.
-pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
+/// `sky`: the classic path draws the sky (false: the new renderer drew it).
+pub fn ee_gamecpp_te_render_scene(ro: *mut c_void, sky: bool) {
     let (space_map, grid_runs) = {
         let s = snapshot();
         (s.space_map, s.grid_runs.len())
     };
     let scene = EeGfxTerrainScene {
         context: std::ptr::null_mut(),
+        sky,
         space_map,
         draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
         orthographic: orthographic(),
