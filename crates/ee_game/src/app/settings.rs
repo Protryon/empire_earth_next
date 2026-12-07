@@ -161,6 +161,9 @@ pub struct EeAppSettingsFields {
     pub mIcedChatInput: bool,
     /// port: the splash / loading screen drawn by iced (config.yaml `ui_iced: splash`)
     pub mIcedSplash: bool,
+    /// port: the scenario editor triggers/conditions/effects/actions sub-dialogs drawn by iced (config.yaml
+    /// `ui_iced: editor_triggers`)
+    pub mIcedEditorTriggers: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -276,6 +279,7 @@ impl Default for EeAppSettingsFields {
             mIcedCivChoice: false,
             mIcedChatInput: false,
             mIcedSplash: false,
+            mIcedEditorTriggers: false,
         }
     }
 }
@@ -466,6 +470,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "civ_choice", s!(mIcedCivChoice)),
         flag("ui_iced", "chat_input", s!(mIcedChatInput)),
         flag("ui_iced", "splash", s!(mIcedSplash)),
+        flag("ui_iced", "editor_triggers", s!(mIcedEditorTriggers)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
