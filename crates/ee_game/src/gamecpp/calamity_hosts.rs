@@ -12,7 +12,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
-use ee_sim::tech::contagion_store::EeContagionUnitList;
 
 use super::persistent::Pf;
 use super::{ptr, P};
@@ -55,7 +54,7 @@ fn near_area(at: Ge3DPoint, radius: f32) -> [i32; 4] {
 
 /// EE_CONTAGION_WORLD_NEAR (GetUnitsInArea): the units in the square of the radius around the unit, unless it is
 /// inside a carrier.
-pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i64 {
+pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, out: &mut Vec<u64>) -> i64 {
     let cx = unit as P;
     let mut at = Ge3DPoint::default();
     crate::gamecpp::gameops_direct::un_position(cx, &[ptr(&mut at)], &[]);
@@ -66,10 +65,7 @@ pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i
     let [bottom, left, right, top] = near_area(at, radius);
     let mut units = Vec::new();
     ee_sim::units::uu_ffi::collect_units((left as i32, top as i32, right as i32, bottom as i32), |_| true, &mut units);
-    for near in units {
-        // SAFETY: the Rust's list
-        unsafe { (*(list as *mut EeContagionUnitList)).push(near) };
-    }
+    out.extend(units);
     0
 }
 

@@ -213,7 +213,7 @@ pub unsafe fn world(
                     // TEST ONLY: SMCU
                     ee_scenario_en_cap_unit_change(
                         1,
-                        core::ptr::with_exposed_provenance(a[0] as usize),
+                        &*core::ptr::with_exposed_provenance::<[i32; 7]>(a[0] as usize),
                         std::ptr::null(),
                         p(a[1] as u64),
                         p(a[2] as u64),
