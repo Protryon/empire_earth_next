@@ -127,7 +127,7 @@ pub fn cost_string(cost: &mut dyn FnMut(i32, f32) -> i32, scale: f32, carbon: bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tech::nodes::{EeTechNodeDataFields, EE_TECH_HOST_EPOCH_NODES};
+    use crate::tech::nodes::EeTechNodeDataFields;
 
     #[test]
     fn cost_text() {
@@ -147,6 +147,9 @@ mod tests {
     }
 
     impl TechHost for Host {
+        fn epoch_nodes(&mut self, _epoch: EeTechNodeRef) -> Vec<EeTechNodeRef> {
+            self.nodes.clone()
+        }
         fn call(&mut self, op: i32, io: &mut EeTechHostIo) -> i32 {
             match op {
                 EE_TECH_HOST_EFFECT_COUNT => return self.effects.len() as i32,
@@ -155,13 +158,6 @@ mod tests {
                     io.v[..3].copy_from_slice(&e);
                 }
                 EE_TECH_HOST_MEDIA => self.log.push([io.v[0], io.v[1], io.v[2]]),
-                EE_TECH_HOST_EPOCH_NODES => {
-                    for (i, n) in self.nodes.iter().enumerate().take(io.count as usize) {
-                        // SAFETY: the walk's buffer of `count`
-                        unsafe { *io.nodes.add(i) = *n };
-                    }
-                    return self.nodes.len() as i32;
-                }
                 _ => {}
             }
             0
