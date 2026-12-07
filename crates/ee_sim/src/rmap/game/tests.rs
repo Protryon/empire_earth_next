@@ -89,6 +89,7 @@ impl Fixture {
                 random_seed: 11,
                 random_integers_seed: 13,
                 resource_terrain_texture: [10, 11, 12, 13, -1, -1, 16],
+                aoi: 0,
             },
         }
     }
@@ -397,6 +398,41 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
 }
 
 #[test]
+fn aoi_options_read_layout_and_the_other_keys() {
+    // the games' script directory: the file is built there and read by aoi_options
+    let dir = std::env::temp_dir().join(format!("ee_aoi_opts_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("AgeOfAI Options.txt");
+    let read = || Game::aoi_options(&format!("{}/", dir.display()).into_bytes());
+    std::fs::write(&file, "layout 2\nrotation 3\nland 0\nclimate 2\nrivers 0\n# a comment\n").unwrap();
+    assert_eq!(read(), [2, 3, 0, 2, 0], "options were not read");
+    // tabs, '=' and comments also work
+    std::fs::write(&file, "layout\t4\nrotation = 1\n; rivers 0\n").unwrap();
+    let opts = read();
+    assert_eq!((opts[0], opts[1]), (4, 1), "tab/equals separators");
+    // an absent file keeps the defaults
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(read(), [0, -1, 1, 1, 1]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
+    let mut f = Fixture::new(32);
+    let mut h = Fake::new(32);
+    let tex: Vec<Vec<i32>> = (10..19).map(|t| vec![t, t + 100]).collect();
+    f.run(&mut h, |g, h| g.aoi_biomes(h, &tex, [0, -1, 1, 1, 1]));
+    assert!(!h.painted.is_empty(), "no terrain painted");
+    assert!(
+        h.painted.iter().all(|&(_, _, t)| (10..19).contains(&t) || (110..119).contains(&t)),
+        "a texture outside the biome set"
+    );
+    // the plain texture and its variants both appear, so a biome is not one flat colour
+    assert!(h.painted.iter().any(|&(_, _, t)| (10..19).contains(&t)), "no plain biome texture");
+    assert!(h.painted.iter().any(|&(_, _, t)| (110..119).contains(&t)), "no biome texture variant");
+}
+
+#[test]
 fn players_must_stand_on_dry_land_and_apart() {
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
@@ -517,6 +553,32 @@ fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
         n.generate_int(0, 1);
     }
     assert_eq!((f.state.random_seed, f.state.random_integers_seed), (r.seed, n.seed));
+}
+
+#[test]
+fn age_of_ai_maps_skip_ambient_units_and_space_map_walls() {
+    let mut f = Fixture::new(8);
+    let mut h = Fake::new(8);
+    one_terrain(&mut f);
+    h.ambient = Some(EeRmapGameTerrainInfo { unit_count: 2, ambient_chance: 100 });
+    h.classes = vec![None, class(1), class(1)];
+    f.state.aoi = 1;
+    f.run(&mut h, |g, h| g.paint_tiles(h));
+    // the terrain is still painted, but no Gaia ambient unit (a building in some data sets) is created
+    assert_eq!(h.painted.len(), 64);
+    assert!(h.at_tile.is_empty());
+    assert!(f.claimed.data.iter().all(|&cell| cell == 0));
+    // a wall from the borrowed script is placed on a normal map, but not on a space map (it can be a space wall)
+    f.players = vec![EeRmapGamePlayer { position: Point::new(4.0, 4.0), index: 2, is_neutral: 0 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: 2, size: 1 }];
+    f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 0 }];
+    h.classes[2] = Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 });
+    f.run(&mut h, |g, h| g.place_features(h));
+    assert_eq!(h.walls.len(), 1, "a normal map places the script's wall");
+    h.walls.clear();
+    f.state.is_space_map = 1;
+    f.run(&mut h, |g, h| g.place_features(h));
+    assert!(h.walls.is_empty(), "a space map skips a possible space wall");
 }
 
 #[test]

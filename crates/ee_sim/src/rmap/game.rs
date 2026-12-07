@@ -9,6 +9,7 @@
 //! Simulation input: every float operation is the C++'s, in its order (RUST_PLAN 2.1); unsigned arithmetic wraps as
 //! the C++'s `unsigned long` did.
 
+use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
@@ -159,6 +160,8 @@ pub struct EeRmapGameState {
     pub random_seed: u32,
     pub random_integers_seed: u32,
     pub resource_terrain_texture: [i32; 7],
+    /// Port: the "Age of AI" map type: no ambient units and no inherited script walls from the generator it borrows.
+    pub aoi: u8,
 }
 
 /// Borrowed slices for one game pass.
@@ -256,6 +259,8 @@ pub struct Game<'a> {
     pub forests: &'a [EeRmapGameForest],
     pub forest_tree_types: &'a [u32],
     pub available_animals: &'a [u32],
+    /// The borrowed generator's ambient units and walls are off for "Age of AI": they can be buildings (space walls).
+    pub aoi: bool,
     /// `mRandom`.
     pub random: URandom,
     /// `mRandomIntegers`.
@@ -287,6 +292,7 @@ impl<'a> Game<'a> {
             forests: lists.forests,
             forest_tree_types: lists.forest_tree_types,
             available_animals: lists.available_animals,
+            aoi: s.aoi != 0,
             random: URandom { seed: s.random_seed },
             random_integers: URandom { seed: s.random_integers_seed },
         }
@@ -713,6 +719,11 @@ impl<'a> Game<'a> {
         texture: i32,
         info: EeRmapGameTerrainInfo,
     ) {
+        // "Age of AI" shapes its own terrain and places its own resources. The borrowed generator's ambient list can
+        // hold buildings (space walls), which scattered the map with them.
+        if self.aoi {
+            return;
+        }
         if !(info.unit_count > 0)
             || self.claimed_tiles.get(x, y) != 0
             || !(self.random.generate() <= info.ambient_chance as f32 * HEIGHT_EPSILON)
@@ -805,7 +816,117 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Creates a feature's unit (`PlaceFeatures`) and paints its resource terrain under it.
+    /// Stage 7 slice: read "Age of AI" map options from a text file, and use them to shape the generator.
+    /// The file is `Data/Random Map Scripts/AgeOfAI Options.txt` with one `key value` per line; absent file = defaults.
+    /// Returns [layout, rotation, land, climate, rivers]; defaults [0, -1, 1, 1, 1].
+    pub(crate) fn aoi_options(script_directory: &[u8]) -> [i32; 5] {
+        let mut opts = [0i32, -1, 1, 1, 1];
+        let mut path = script_directory.to_vec();
+        if !path.ends_with(b"\\") && !path.ends_with(b"/") {
+            path.push(b'\\');
+        }
+        path.extend_from_slice(b"AgeOfAI Options.txt\0");
+        let Some(text) = crate::rmap::object::read_text(&path) else { return opts };
+        for line in text.split(|&c| c == b'\n') {
+            // a comment starts at ; or #, a key and value are split on spaces, tabs and =
+            let line = line.iter().copied().take_while(|&c| c != b'\r' && c != b';' && c != b'#').collect::<Vec<u8>>();
+            let mut it = line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|s| !s.is_empty());
+            let Some(key) = it.next() else { continue };
+            let Some(val) = it.next() else { continue };
+            let value = std::str::from_utf8(val).ok().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
+            match key {
+                b"layout" => opts[0] = value.clamp(0, 4),
+                b"rotation" => opts[1] = value.clamp(-1, 3),
+                b"land" => opts[2] = value.clamp(0, 2),
+                b"climate" => opts[3] = value.clamp(0, 2),
+                b"rivers" => opts[4] = value.clamp(0, 2),
+                _ => {}
+            }
+        }
+        opts
+    }
+
+    /// "Age of AI": the biomes, a 9-biome map (3 temperature bands x 3 moisture bands) painted over the land. The
+    /// latitude runs from cold in the north to hot in the south, the noise breaks the bands up and the climate
+    /// option biases the temperature. It runs after `PaintTiles` (its fractal terrain) and before the resources
+    /// paint their own ground.
+    pub fn aoi_biomes(&self, host: &mut impl GameHost, biome_tex: &[Vec<i32>], opts: [i32; 5]) {
+        let extent = self.s.maximum_y;
+        if extent < 16 {
+            return;
+        }
+        let e = extent as f32;
+        let seed = self.s.seed;
+        // two smooth noises, one value per 8 cells: the temperature and the moisture
+        let dim = (((extent / 8) | 1).next_power_of_two()).max(4);
+        let mut temperature = EeUtilFractal::new(dim);
+        temperature.compute(0.5, 1.0, seed ^ 0xA01F_0002);
+        let mut moisture = EeUtilFractal::new(dim);
+        moisture.compute(0.5, 1.0, seed ^ 0xA01F_0003);
+        let noise_scale = dim as f32 / e;
+        let climate = match opts[3].clamp(0, 2) {
+            0 => -0.18,
+            2 => 0.18,
+            _ => 0.0,
+        };
+        for x in 0..=extent {
+            for y in 0..=extent {
+                let Some(tile) = host.tile(x, y) else { continue };
+                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
+                    continue;
+                }
+                let t = (1.0 - y as f32 / e
+                    + (aoi_noise(&temperature, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.5
+                    + climate)
+                    .clamp(0.0, 1.0);
+                let m = (aoi_noise(&moisture, dim, x as f32 * noise_scale, y as f32 * noise_scale) * 1.3 - 0.15)
+                    .clamp(0.0, 1.0);
+                let temp_band = if t < 0.34 {
+                    0
+                } else if t < 0.68 {
+                    1
+                } else {
+                    2
+                };
+                let moist_band = if m < 0.34 {
+                    0
+                } else if m < 0.68 {
+                    1
+                } else {
+                    2
+                };
+                // ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics
+                if let Some(texs) = biome_tex.get(temp_band * 3 + moist_band) {
+                    if texs.is_empty() {
+                        continue;
+                    }
+                    // the plain texture half the time, else one of the biome's other ground textures
+                    let tex = if texs.len() == 1 {
+                        texs[0]
+                    } else {
+                        let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77) ^ seed;
+                        h ^= h >> 16;
+                        h = h.wrapping_mul(0x7FEB_352D);
+                        h ^= h >> 15;
+                        h = h.wrapping_mul(0x846C_A68B);
+                        h ^= h >> 16;
+                        let f = (h >> 8) as f32 / 16_777_216.0;
+                        if f < 0.5 {
+                            texs[0]
+                        } else {
+                            // f in [0.5, 1) maps to the 1..len-1 other textures
+                            let k = 1 + ((f * 2.0 - 1.0) * (texs.len() - 1) as f32) as usize;
+                            texs[k.min(texs.len() - 1)]
+                        }
+                    };
+                    if tex >= 0 {
+                        host.paint_terrain(x as i32, y as i32, tex);
+                    }
+                }
+            }
+        }
+    }
+
     fn create_feature_unit(&self, host: &mut impl GameHost, owner: u32, class: u32, x: f32, y: f32, angle: f32) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle);
         if let Some(texture) = self.resource_texture(resource) {
@@ -888,20 +1009,24 @@ impl<'a> Game<'a> {
                 let owner = if f.is_world_unit != 0 { 0 } else { player };
                 self.create_feature_unit(host, owner, class_index, x, y, f.angle);
             }
-            for w in self.walls {
-                let Some(entry) = self.unit_name(w.unit_type) else { continue };
-                if entry.unit_class as u32 >= class_count {
-                    continue;
+            // the borrowed script's start walls are placed on a normal "Age of AI" map; on a space map they can
+            // be space walls (buildings), so they are skipped there
+            if !self.aoi || !self.is_space_map() {
+                for w in self.walls {
+                    let Some(entry) = self.unit_name(w.unit_type) else { continue };
+                    if entry.unit_class as u32 >= class_count {
+                        continue;
+                    }
+                    let class_index = entry.unit_class as u32;
+                    if !host.unit_class(class_index).is_some_and(|c| c.is_wall != 0) {
+                        continue;
+                    }
+                    let (fx, fy) = (floor(px), floor(py));
+                    let start =
+                        Point::new(fx.wrapping_add(w.start_x) as f32 + 0.5, fy.wrapping_add(w.start_y) as f32 + 0.5);
+                    let end = Point::new(fx.wrapping_add(w.end_x) as f32 + 0.5, fy.wrapping_add(w.end_y) as f32 + 0.5);
+                    host.place_wall(class_index, start, end, player);
                 }
-                let class_index = entry.unit_class as u32;
-                if !host.unit_class(class_index).is_some_and(|c| c.is_wall != 0) {
-                    continue;
-                }
-                let (fx, fy) = (floor(px), floor(py));
-                let start =
-                    Point::new(fx.wrapping_add(w.start_x) as f32 + 0.5, fy.wrapping_add(w.start_y) as f32 + 0.5);
-                let end = Point::new(fx.wrapping_add(w.end_x) as f32 + 0.5, fy.wrapping_add(w.end_y) as f32 + 0.5);
-                host.place_wall(class_index, start, end, player);
             }
         }
         for f in self.features {

@@ -962,9 +962,14 @@ pub fn gv_speed_low() -> f32 {
     world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue
 }
 
-/// `gWorldTable.GetFloatValue2(kWorldGameSpeedRange)`.
+/// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
+/// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2
+    let speeds = &ee_data::ffi::game_rules().game_options.speeds;
+    speeds.last().map_or_else(
+        || world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2,
+        |s| s.factor.as_float(),
+    )
 }
 
 /// `gWorld.mGameOptions`' plain members.
@@ -1623,7 +1628,9 @@ pub fn gt_player(index: u32) -> usize {
     if index == crate::screens::game_view::EE_SCREENS_VIEW_CURRENT {
         current_player()
     } else if index < 17 {
-        crate::gamecpp::state::player(index as usize) as usize
+        // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
+        // world's players (whose names, civilizations and colours the view wants) are installed
+        records::world_player(records::g_world(), index as usize)
     } else {
         0
     }
@@ -1643,8 +1650,8 @@ pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32) -> bool {
-    let p = crate::gamecpp::state::player(index as usize) as u64;
-    ee_sim::units::player_kind::kind_of(p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+    let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), index as usize) as u64;
+    p != 0 && ee_sim::units::player_kind::kind_of(p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.

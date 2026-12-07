@@ -1065,6 +1065,19 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
+        // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
+        {
+            // SAFETY: a live player's name record; its text is NULL when the record was never made
+            let names = crate::units::player_objects::names_of(other.handle());
+            let text = unsafe { ee_base::ustring::ee_uwstring_text((*names).mName.rec) };
+            let name = if text.is_null() { c"" } else { unsafe { CStr::from_ptr(text) } };
+            set_str(l, c"name", name);
+        }
+        // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
+        let color = other.color();
+        set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as i32);
+        set_int(l, c"color_g", (color[1] * 255.0 + 0.5) as i32);
+        set_int(l, c"color_b", (color[2] * 255.0 + 0.5) as i32);
         n += 1;
         l.raw_seti(-2, n);
     }
@@ -3012,7 +3025,7 @@ fn lua_shore(l: LuaCtx<'_>) -> i32 {
 
 type Binding = fn(LuaCtx<'_>) -> i32;
 
-const UNITS_FUNCTION_COUNT: usize = 89;
+const UNITS_FUNCTION_COUNT: usize = 96;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", lua_me),
@@ -3104,6 +3117,13 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"place", more::lua_place),
     (c"site_blocked", more::lua_site_blocked),
     (c"build_unsafe", more::lua_build_unsafe),
+    (c"request_help", more::lua_request_help),
+    (c"llm", more::lua_llm),
+    (c"say", more::lua_say),
+    (c"chat", more::lua_chat),
+    (c"name", more::lua_name),
+    (c"color", more::lua_color),
+    (c"civ", more::lua_civ),
 ];
 
 unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int {
@@ -3129,20 +3149,12 @@ macro_rules! dispatch_table {
 
 static UNITS_UNTRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
     untraced;
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-    80, 81, 82, 83, 84, 85, 86, 87, 88
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
 );
 
 static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
     traced;
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
-    40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
-    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
-    80, 81, 82, 83, 84, 85, 86, 87, 88
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95
 );
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the

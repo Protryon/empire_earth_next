@@ -79,6 +79,15 @@ pub const EE_AI_UNITS_HOST_PLACE: i32 = 76;
 pub const EE_AI_UNITS_HOST_FILLS_GARRISON: i32 = 77;
 /// The seat's tuning beyond its record (`EeAiUnitsTuning` into `out`).
 pub const EE_AI_UNITS_HOST_TUNING: i32 = 78;
+/// `ai.say`'s line: `a` is the UTF-8 text; the game log, the AI's chat inbox and the UI (0 in the headless
+/// simulation).
+pub const EE_AI_UNITS_HOST_SAY: i32 = 79;
+/// `a` is the player's new name (the UI's and the chat's).
+pub const EE_AI_UNITS_HOST_NAME: i32 = 161;
+/// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
+pub const EE_AI_UNITS_HOST_COLOR: i32 = 162;
+/// `a` is the civilization name the game shows for the player (UTF-8).
+pub const EE_AI_UNITS_HOST_CIV: i32 = 163;
 
 /// `EE_AI_UNITS_HOST_IMPROVE_COST`'s answer.
 #[derive(Clone, Copy, Debug, Default)]
@@ -927,6 +936,154 @@ fn tuning_behavior(l: LuaCtx<'_>, g: &Game<'_>, cp: &crate::cp::fields::EeCpFiel
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The AI's voice and identity (the Age of AI port): its chat lines and inbox, the language model transport, and the
+// player's name, colour and civilization name
+
+/// `ai.say(text)` -> whether the line went out: a chat line as this computer player (the game's log, the AI's inbox
+/// and the chat log); false in the headless simulation
+pub(super) fn lua_say(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = l.type_of(1) == LUA_TSTRING
+        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_SAY, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
+    l.push_boolean(ok);
+    1
+}
+
+/// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
+pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    match crate::ai::chat::poll() {
+        Some((player, text)) => {
+            l.push_bytes(&text);
+            l.push_integer(player as i64);
+            2
+        }
+        None => {
+            l.push_nil();
+            1
+        }
+    }
+}
+
+/// `ai.name(text)` -> whether the player's name was set (the UI's and the chat's)
+pub(super) fn lua_name(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = l.type_of(1) == LUA_TSTRING
+        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_NAME, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
+    l.push_boolean(ok);
+    1
+}
+
+/// `ai.color(r, g, b)` -> whether the player's colour was set (0..1, or 0..255 when any is above 1)
+pub(super) fn lua_color(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    let (mut r, mut g, mut b) = (l.to_number(1) as f32, l.to_number(2) as f32, l.to_number(3) as f32);
+    if r > 1.0 || g > 1.0 || b > 1.0 {
+        r /= 255.0;
+        g /= 255.0;
+        b /= 255.0;
+    }
+    let ok =
+        host(EE_AI_UNITS_HOST_COLOR, me_ptr, i64::from(r.to_bits()), i64::from(g.to_bits()), i64::from(b.to_bits()))
+            != 0;
+    l.push_boolean(ok);
+    1
+}
+
+/// `ai.civ(text)` -> whether the civilization name the game shows was set
+pub(super) fn lua_civ(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = l.type_of(1) == LUA_TSTRING
+        && l.to_cstr(1).is_some_and(|text| host(EE_AI_UNITS_HOST_CIV, me_ptr, text.as_ptr() as i64, 0, 0) != 0);
+    l.push_boolean(ok);
+    1
+}
+
+/// A table field's text (`""` when absent or not a string), pushed and popped.
+fn table_text(l: LuaCtx<'_>, table: i32, key: &CStr) -> String {
+    l.get_field(table, key);
+    let text = l.to_cstr(-1).map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    l.pop(1);
+    text
+}
+
+/// Lua's type of a missing argument (`lua.h`'s `LUA_TNONE`).
+const LUA_TNONE: i32 = -1;
+
+/// `ai.llm()` / `ai.llm(seq)` -> this player's answer to that request or a later one (nil while none) and its
+/// sequence; `ai.llm{url, api_key, model, timeout, enabled, think}` configures; `ai.llm(prompt[, system])` starts one
+/// request and returns the sequence to poll with (nil when disabled or busy)
+pub(super) fn lua_llm(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_CALL);
+    let t = read_token();
+    let player = Game::new(&t, me_ptr).map_or(0, |g| g.me.id() as i32);
+    let kind = l.type_of(1);
+    if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
+        let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
+        match crate::ai::llm::poll(player, since) {
+            Some((answer, seq)) => {
+                l.push_bytes(&answer);
+                l.push_integer(seq as i64);
+            }
+            None => {
+                l.push_nil();
+                l.push_integer(crate::ai::llm::seq(player) as i64);
+            }
+        }
+        return 2;
+    }
+    if kind == LUA_TTABLE {
+        l.get_field(1, c"enabled");
+        let enabled = l.to_boolean(-1);
+        l.pop(1);
+        let url = table_text(l, 1, c"url");
+        let key = table_text(l, 1, c"api_key");
+        let model = table_text(l, 1, c"model");
+        l.get_field(1, c"timeout");
+        let timeout = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 20 };
+        l.pop(1);
+        l.get_field(1, c"think");
+        let think = l.to_boolean(-1);
+        l.pop(1);
+        l.get_field(1, c"max_tokens");
+        let max_tokens = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 300 };
+        l.pop(1);
+        l.get_field(1, c"temperature");
+        let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
+        l.pop(1);
+        let extra = table_text(l, 1, c"extra");
+        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think, max_tokens, temperature, &extra);
+        l.push_boolean(true);
+        return 1;
+    }
+    if kind == LUA_TSTRING {
+        let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
+        let system = l.to_cstr(2).map(|s| s.to_bytes());
+        let seq = crate::ai::llm::request(player, system, prompt);
+        if seq == 0 {
+            l.push_nil();
+        } else {
+            l.push_integer(seq as i64);
+        }
+        return 1;
+    }
+    l.push_nil();
+    1
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The commands over the player's own state
 
 /// `ai.improve(unit, n)`: one level of improvement n for the unit's class
@@ -1035,6 +1192,28 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>) -> i32 {
         }
     }
     trace_cmd(&g, s.get(), "tribute", OK, 1, other, total);
+    result(l, OK, 1, 0)
+}
+
+/// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
+pub(super) fn lua_request_help(l: LuaCtx<'_>) -> i32 {
+    let me_ptr = me_of(l);
+    let s = StateRef::of(me_ptr);
+    charge(l, s, COST_COMMAND);
+    let t = read_token();
+    let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    if other <= 0 || other as u64 >= g.world.num_players() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
+    let sender = g.me.id() as i32;
+    let Some(receiver) = g.world.player(other as usize) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let cp = receiver.computer_player_handle();
+    if cp == 0 || !crate::cp::objects::with_objects(cp, |o| !o.mNextState.is_null()) {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    crate::ai::next_game::next_event_add(CpHandle(cp), crate::ai::names::EVENT_HELP_REQUEST as i32, sender, n as i32);
     result(l, OK, 1, 0)
 }
 

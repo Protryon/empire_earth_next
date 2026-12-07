@@ -97,6 +97,11 @@ pub fn ug_restart_units() {
     crate::gamecpp::world::ee_gamecpp_world_sight_all(world(), true);
 }
 
+/// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
+pub fn ug_apply_engines() {
+    crate::gamecpp::world::apply_engines(world() as usize);
+}
+
 /// `gGameState.Clear()`.
 pub fn ug_state_clear() {
     crate::gamecpp::state::ee_gamecpp_state_clear(crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast());

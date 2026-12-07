@@ -28,8 +28,8 @@ event 1 production_lost production_lost
 event 2 advance_lost advance_lost
 event 3 no_site no_site
 event 4 group_wants group_wants
-event 5 ? unknown
-event 6 ? unknown
+event 5 tribute tribute
+event 6 help_request help_request
 name -3 64626f626a656374735f2d33 646274656368747265655f2d33
 name -2 64626f626a656374735f2d32 646274656368747265655f2d32
 name -1 64626f626a656374735f2d31 646274656368747265655f2d31

@@ -224,6 +224,9 @@ pub const EE_APP_SETTINGS_MAP_TYPE: u32 = 4;
 /// `UString`s (narrow)
 pub const EE_APP_SETTINGS_LAST_GAME_FILE: u32 = 5;
 pub const EE_APP_SETTINGS_LAST_SCENARIO_FILE: u32 = 6;
+/// port: the AI id (`Data/ai/ais.json`) a scenario's or the scenario editor's computer player plays when the
+/// scenario names none; empty: the classic
+pub const EE_APP_SETTINGS_SCENARIO_AI: u32 = 7;
 
 /// config.yaml (`PlatConfig*`): the block's path and the key; `None` / false for a missing value or a failed write.
 pub trait Config {
@@ -396,6 +399,7 @@ fn setting_rows() -> Vec<Row> {
         flag("screenshots", "end_game", s!(mTakeEndGameScreenshots)),
         row("debug", "game_log", LongFlag, s!(mGameLog), 0, 0, false), // Logs/game-*.log (ee/EEGameLog.h)
         flag("debug", "oos_handling", s!(mDebugOOSHandling)),
+        text("ai", "scenario_engine", EE_APP_SETTINGS_SCENARIO_AI), // a scenario's AI id (ee/EECPEngine.h)
         text("recent", "game_file", EE_APP_SETTINGS_LAST_GAME_FILE),
         text("recent", "scenario_file", EE_APP_SETTINGS_LAST_SCENARIO_FILE),
         text("recent", "quick_save", EE_APP_SETTINGS_LAST_QUICK_SAVE),

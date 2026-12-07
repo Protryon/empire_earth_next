@@ -535,10 +535,17 @@
          1
         ]
        }
+      },
+      {
+       "mID": "fastest",
+       "mNameID": "IDS_VERY_FAST",
+       "mFactor": {
+        "const": 4.0
+       }
       }
      ],
      "dump": "speeds",
-     "doc": "the four speeds: dbworld's game_speed_slow_normal F / F2, game_speed_fast_fastest F / F2 (EEGameState::Create)"
+     "doc": "the five speeds: dbworld's game_speed_slow_normal F / F2, game_speed_fast_fastest F / F2, and the added 4.0x fastest (EEGameState::Create)"
     },
     {
      "cpp": "mSpeedDefault",

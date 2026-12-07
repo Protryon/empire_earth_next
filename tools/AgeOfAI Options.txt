@@ -1,0 +1,5 @@
+layout 0
+rotation -1
+land 1
+climate 1
+rivers 1

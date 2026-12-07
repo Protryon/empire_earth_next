@@ -108,6 +108,7 @@ fn name_tables() {
     }
     check("reason", &got);
     got.clear();
+    // kinds 5 and 6 are this branch's tribute and help_request events (the C++ named both "?").
     for e in -1..=6 {
         got.push(format!(
             "event {e} {} {}",

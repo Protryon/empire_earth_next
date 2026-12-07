@@ -194,6 +194,10 @@ fn change_speed<H: MainGameHost + ?Sized>(h: &mut H, faster: bool) {
         delta = -step;
     }
     h.call(EE_SCREENS_GAME_MG_SEND_SPEED, (speed + delta).to_bits(), 0);
+    if delta != 0.0 {
+        let text = format!("Game speed: {:.1}x", speed + delta);
+        crate::gamecpp::wstr::add_chat_text(text.as_bytes());
+    }
 }
 
 /// `EEUIEMGUnitBehavior`: the behaviour sent, the menu closed, the chosen behaviour's bitmaps on the selected unit's

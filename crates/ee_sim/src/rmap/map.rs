@@ -260,6 +260,9 @@ pub struct Map {
     pub resource_slots: Vec<ResourceSlot>,
     pub spacing_rules: Vec<SpacingRule>,
     pub player_order: Vec<i32>,
+    /// Port: "Age of AI": the map type, and its options ([layout, rotation, land, climate, rivers]).
+    pub aoi: bool,
+    pub aoi_opts: [i32; 5],
 }
 
 /// A `URandom` with a `Default` (the seed comes from `Settings`).

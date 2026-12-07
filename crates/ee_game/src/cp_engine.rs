@@ -317,6 +317,11 @@ pub fn by_id(id: &[u8]) -> Option<usize> {
     ais().entries.iter().position(|a| a.id == id)
 }
 
+/// `EECPEngineChoiceText`'s AI branch: the manifest entry a choice names, its lobby text (the id when it has none).
+pub fn choice_name(choice: u64) -> Option<Vec<u8>> {
+    by_choice(choice).and_then(|k| ais().entries.get(k)).map(|e| e.name.clone())
+}
+
 /// `EECPChoiceByName`: classic and random need no manifest (it is read at its first use).
 pub fn choice_by_name(name: &[u8]) -> i64 {
     let choice = seat::choice_by_name(name, &[]);
