@@ -109,7 +109,7 @@ pub(crate) fn main_form_update_help() {
 /// `group->Reset()` (the main group's `mReset`: the record at the object's address).
 pub(crate) fn main_group_reset(group: P) {
     // SAFETY: a live EEUIFMGMainGroup, whose record is its base at its address
-    unsafe { (*(group as *mut crate::screens::main_form_fields::EeScreensMainGroupFields)).mReset = true };
+    super::records::at_head_mut::<crate::screens::main_form_fields::EeScreensMainGroupFields>(group, 0).mReset = true;
 }
 
 /// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).
@@ -246,7 +246,7 @@ pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
 pub(crate) fn voting_propose(edict: u16) {
     let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
     // SAFETY: the world's live vote (its record at the member's address)
-    unsafe { ee_sim::app::voting::propose(&mut *(voting as *mut ee_sim::app::voting::EeAppVoting), edict, 15) };
+    ee_sim::app::voting::propose(super::records::at_head_mut(voting, 0), edict, 15);
 }
 
 /// `gWorld.mScenarioManager->mLastChatText = text` (a live UWideString).
@@ -285,11 +285,9 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     } else {
         0
     };
-    // SAFETY: the live player's statistics series
-    unsafe {
-        let stats = &mut *(*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
-        ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
-    }
+    let st = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64));
+    let stats = super::records::ref_mut(st.mStats.as_ptr());
+    ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
 }
 
 /// `pl->AddTribute(direction, resource, amount)`: the tribute statistics (direction 0 paid, 1 received).

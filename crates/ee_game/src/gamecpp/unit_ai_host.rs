@@ -136,22 +136,19 @@ pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
 }
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
-unsafe fn wonder_started_chat(unit: usize, target: usize) {
+fn wonder_started_chat(unit: usize, target: usize) {
+    use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let mut fmt = EeUWideStringObj::new();
     let mut name = EeUWideStringObj::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
     let pl = rec::unit_player(unit);
-    let pl_name = (*ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().string();
-    let fmt_ptr = fmt.string();
-    let name_ptr = name.string();
-    let mut out = vec![0u8; 512];
-    libc::snprintf(out.as_mut_ptr().cast(), out.len(), fmt_ptr, pl_name, name_ptr);
-    let len = out.iter().position(|&b| b == 0).unwrap_or(out.len());
-    wstr::add_chat_text(&out[..len]);
-    fmt.free();
-    name.free();
+    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.as_obj().bytes().to_vec();
+    let out = c_format(fmt.bytes(), &[Arg::Text(&pl_name), Arg::Text(name.bytes())]);
+    wstr::add_chat_text(&out);
+    wstr::free_wide(&mut fmt);
+    wstr::free_wide(&mut name);
 }
 
 /// `GoalOp`: world host for unit goals (was `EEUnitAI.cpp`).
@@ -318,128 +315,111 @@ pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: O
         EE_UNITS_UU_SOUND_CAMERA, EE_UNITS_UU_SOUND_CAMERA_POINT, EE_UNITS_UU_SOUND_SEEN, EE_UNITS_UU_SOUND_Y_CLIP,
         EE_UNITS_UU_SOUND_ZOOM,
     };
-    unsafe {
-        match which {
-            EE_UNITS_UU_SOUND_SEEN => {
-                let loc = *location.unwrap_or(&[0.0; 3]);
-                let x = loc[0].floor() as i32 as u32;
-                let y = loc[1].floor() as i32 as u32;
-                let map = rec::g_rts().mMap as P;
-                let tile = if map == 0 {
+    match which {
+        EE_UNITS_UU_SOUND_SEEN => {
+            let loc = *location.unwrap_or(&[0.0; 3]);
+            let x = loc[0].floor() as i32 as u32;
+            let y = loc[1].floor() as i32 as u32;
+            let map = rec::g_rts().mMap as P;
+            let tile = if map == 0 {
+                0
+            } else {
+                let sz = rec::ref_of(crate::gamecpp::map::map_rts(map)).mSize as u32;
+                if x < sz && y < sz {
+                    crate::gamecpp::map::map_rts_tile(map, (y * sz + x) as i64)
+                } else {
                     0
-                } else {
-                    let sz = (*crate::gamecpp::map::map_rts(map)).mSize as u32;
-                    if x < sz && y < sz {
-                        crate::gamecpp::map::map_rts_tile(map, (y * sz + x) as i64)
-                    } else {
-                        0
-                    }
-                };
-                if tile == 0 {
-                    return 0.0;
                 }
-                let pl = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
-                let pl_id = (*rec::pl_rts(pl)).mPlayerID;
-                let sees_all = (*rec::pl_rts(pl)).mSeesAll;
-                let vis = if sees_all { 2 } else { (*(tile as *const ee_sim::world::Tile)).visibility(pl_id as usize) };
-                if vis > 1 {
-                    1.0
-                } else {
-                    0.0
-                }
+            };
+            if tile == 0 {
+                return 0.0;
             }
-            EE_UNITS_UU_SOUND_CAMERA_POINT => {
-                if let (Some(loc), Some(out)) = (location, out_values) {
-                    let mut pt = ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
-                    let mut dist = 0.0f32;
-                    crate::gamecpp::utilities::ee_gamecpp_camera_point(
-                        loc.as_ptr().cast(),
-                        core::ptr::from_mut(&mut pt).cast(),
-                        &mut dist,
-                    );
-                    out[0] = pt.x;
-                    out[1] = pt.y;
-                    out[2] = pt.z;
-                    out[3] = dist;
-                }
+            let pl = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
+            let pl_rts = rec::ref_of(rec::pl_rts(pl));
+            let pl_id = pl_rts.mPlayerID;
+            let sees_all = pl_rts.mSeesAll;
+            let vis =
+                if sees_all { 2 } else { rec::at_head_mut::<ee_sim::world::Tile>(tile, 0).visibility(pl_id as usize) };
+            if vis > 1 {
+                1.0
+            } else {
                 0.0
             }
-            EE_UNITS_UU_SOUND_CAMERA => {
-                let t = rec::g_rts().mTransformation;
-                if let Some(out) = out_values {
-                    out[0] = t.m[0][3];
-                    out[1] = t.m[1][3];
-                    out[2] = t.m[2][3];
-                }
-                0.0
-            }
-            EE_UNITS_UU_SOUND_Y_CLIP => (*crate::gamecpp::rast::game_viewport()).y_clipping_plane,
-            EE_UNITS_UU_SOUND_ZOOM => (*crate::gamecpp::camera_io::fields()).mZoom,
-            _ => 0.0,
         }
+        EE_UNITS_UU_SOUND_CAMERA_POINT => {
+            if let (Some(loc), Some(out)) = (location, out_values) {
+                let mut pt = ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
+                let mut dist = 0.0f32;
+                crate::gamecpp::utilities::ee_gamecpp_camera_point(
+                    loc.as_ptr().cast(),
+                    core::ptr::from_mut(&mut pt).cast(),
+                    &mut dist,
+                );
+                out[0] = pt.x;
+                out[1] = pt.y;
+                out[2] = pt.z;
+                out[3] = dist;
+            }
+            0.0
+        }
+        EE_UNITS_UU_SOUND_CAMERA => {
+            let t = rec::g_rts().mTransformation;
+            if let Some(out) = out_values {
+                out[0] = t.m[0][3];
+                out[1] = t.m[1][3];
+                out[2] = t.m[2][3];
+            }
+            0.0
+        }
+        EE_UNITS_UU_SOUND_Y_CLIP => rec::ref_of(crate::gamecpp::rast::game_viewport()).y_clipping_plane,
+        EE_UNITS_UU_SOUND_ZOOM => rec::ref_of(crate::gamecpp::camera_io::fields()).mZoom,
+        _ => 0.0,
     }
 }
 
 /// `ee_units_uu_host_world` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
 pub fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: f32) -> u64 {
-    unsafe {
-        match which {
-            25 => {
-                if a != 0 {
-                    (*(core::ptr::with_exposed_provenance_mut::<ee_sim::world::Tile>(a as usize))).add_unit(b);
-                }
-                0
+    match which {
+        25 => {
+            if a != 0 {
+                rec::at_head_mut::<ee_sim::world::Tile>(a as usize, 0).add_unit(b);
             }
-            35 => {
-                #[cfg(not(test))]
-                {
-                    let ed = crate::gamecpp::server_direct::form_by_id(35)
-                        as *const crate::screens::editor_form_ffi::EeScreensSeForm;
-                    let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-                        ed,
-                        crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
-                            + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                    );
-                    let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
-                    crate::screens::editor_unit_ffi::ee_screens_seun_get(tab.cast(), 2) as i32 as i64 as u64
-                }
-                #[cfg(test)]
-                0
-            }
-            _ => 0,
+            0
         }
+        35 => {
+            #[cfg(not(test))]
+            // SAFETY: live editor form and unit tab handles
+            unsafe {
+                let ed = crate::gamecpp::server_direct::form_by_id(35)
+                    as *const crate::screens::editor_form_ffi::EeScreensSeForm;
+                let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
+                    ed,
+                    crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
+                        + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+                );
+                let tab = crate::screens::editor_groups_ffi::ee_screens_segr_tab(group as *const _);
+                crate::screens::editor_unit_ffi::ee_screens_seun_get(tab.cast(), 2) as i32 as i64 as u64
+            }
+            #[cfg(test)]
+            0
+        }
+        _ => 0,
     }
 }
 
 /// `ee_units_uu_host_units_len` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
 pub fn uu_host_units_len(units: u64) -> u32 {
-    let ptrs = core::ptr::with_exposed_provenance::<*const usize>(units as usize);
-    // SAFETY: live unit vector handle
-    unsafe {
-        let (begin, end) = (*ptrs, *ptrs.add(1));
-        if begin.is_null() || end <= begin {
-            0
-        } else {
-            end.offset_from(begin) as u32
-        }
-    }
+    super::records::at_head_mut::<super::PtrVec<usize>>(units as usize, 0).as_slice().len() as u32
 }
 
 /// `ee_units_uu_host_units_get` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
 pub fn uu_host_units_get(units: u64, out: &mut [u64]) {
-    let ptrs = core::ptr::with_exposed_provenance::<*const usize>(units as usize);
-    // SAFETY: live unit vector handle
-    unsafe {
-        let (begin, end) = (*ptrs, *ptrs.add(1));
-        if !begin.is_null() && end > begin {
-            let len = (end.offset_from(begin) as usize).min(out.len());
-            for (dst, i) in out.iter_mut().zip(0..len) {
-                *dst = *begin.add(i) as u64;
-            }
-        }
+    let slice = super::records::at_head_mut::<super::PtrVec<usize>>(units as usize, 0).as_slice();
+    for (dst, &src) in out.iter_mut().zip(slice.iter()) {
+        *dst = src as u64;
     }
 }
 

@@ -136,7 +136,7 @@ mod game {
 /// the player's load and save with their units, and the share bonus. A C++ callee is one gamecpp op.
 #[cfg(not(test))]
 pub(crate) mod hosts {
-    use crate::gamecpp::{h, pa, records, O, P};
+    use crate::gamecpp::{pa, records, P};
     use ee_base::math::types::GeTransformation;
     use ee_sim::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
     use ee_sim::cp::player_game::{
@@ -497,7 +497,11 @@ pub(crate) mod hosts {
                     crate::gamecpp::mem_file_rewind(ua);
                 }
                 EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
-                    h(O::PlUnloadClassMedia, p, &[b]);
+                    crate::gamecpp::player_class_media(
+                        p,
+                        b as i32,
+                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                    );
                 }
                 EE_UNITS_PLAYER_BODY_CLASS_NAME => {
                     let cls = records::uc_at(b as usize);
@@ -545,14 +549,10 @@ pub(crate) mod hosts {
         let (p, v) = (ctx.player as P, io.v);
         match op {
             EE_CP_PLAYER_CIV_APPLY => {
-                // SAFETY: the file's NUL-terminated name; the player's live name record
-                unsafe {
-                    let file =
-                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes();
-                    let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
-                    player_mut(p).names.mCivilizationFile.as_obj().assign_bytes(file);
-                    return r;
-                }
+                let file = crate::gamecpp::cstr_bytes(core::ptr::with_exposed_provenance::<c_char>(a as usize));
+                let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
+                player_mut(p).names.mCivilizationFile.as_obj().assign_bytes(file);
+                return r;
             }
             EE_CP_PLAYER_SPACE_MAP => return space_map() as i64,
             EE_CP_PLAYER_DEFER_RESTORE => return crate::gamecpp::globals::get!(gDeferComputerPlayerRestore) as i64,
@@ -579,14 +579,11 @@ pub(crate) mod hosts {
             // (EEAnimal derives from its record alone, at offset 0)
             EE_CP_ANIMAL_FIELDS => v,
             EE_CP_ANIMAL_MEDIA | EE_CP_ANIMAL_CLASS => {
-                // SAFETY: a live animal type (gamecpp db_media.rs's allocation)
-                unsafe {
-                    if op == EE_CP_ANIMAL_MEDIA {
-                        (*(a as *const crate::gamecpp::db_media::EeGameAnimal)).members.mMedia as u64
-                    } else {
-                        let kind = (*(a as *const ee_data::tables::EeDataAnimalFields)).mUnitType;
-                        records::uc_at(kind as usize) as u64
-                    }
+                if op == EE_CP_ANIMAL_MEDIA {
+                    records::at_head_mut::<crate::gamecpp::db_media::EeGameAnimal>(a, 0).members.mMedia as u64
+                } else {
+                    let kind = records::at_head_mut::<ee_data::tables::EeDataAnimalFields>(a, 0).mUnitType;
+                    records::uc_at(kind as usize) as u64
                 }
             }
             EE_CP_ANIMAL_FIND => ee_data::ffi::ee_data_animal_find(v as i32) as u64,

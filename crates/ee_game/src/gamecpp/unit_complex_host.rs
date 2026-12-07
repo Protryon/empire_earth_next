@@ -42,9 +42,7 @@ mod sys {
 fn dump_write(file: *mut c_void, text: &str) {
     #[cfg(not(test))]
     // SAFETY: `file` is the dump's open `FILE*`
-    unsafe {
-        sys::fwrite(text.as_ptr().cast(), 1, text.len(), file);
-    }
+    super::fwrite_bytes(file as usize, text.as_bytes());
     #[cfg(test)]
     let _ = (file, text);
 }

@@ -9,14 +9,14 @@
 
 #![allow(clippy::unnecessary_cast, non_snake_case)]
 
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_void, CStr, CString};
 
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::CppFile;
 use ee_base::ustring::{ee_ustring_startup_path, nested_tokenize, tokenize, EeUStringObj};
 
 use super::global_objects as gobj;
-use super::{h, wstr, Owned, O, P};
+use super::{wstr, P};
 
 /// `kErrorOK` / `keseOK`.
 const ENTRY_OK: i64 = 0;
@@ -87,7 +87,7 @@ pub unsafe fn ee_gamecpp_entry_file_checksum(
     use_file_times: i32,
 ) -> u32 {
     let mut checksum: u32 = 0;
-    let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
+    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     let pat = CStr::from_ptr((*(pattern as *const EeUStringObj)).string());
     let vol = &*(ee_ustring_startup_path(false) as *const EeFsString);
     let dir = &*(ee_ustring_startup_path(true) as *const EeFsString);
@@ -150,7 +150,7 @@ mod file_sys {
 #[cfg(not(test))]
 use file_sys::*;
 #[cfg(test)]
-unsafe fn PlatFileOpen(_: *const c_char, _: u32) -> *mut std::ffi::c_void {
+unsafe fn PlatFileOpen(_: *const std::ffi::c_char, _: u32) -> *mut std::ffi::c_void {
     panic!("no platform in the tests")
 }
 #[cfg(test)]
@@ -240,8 +240,8 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
 /// computer players' AIs and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed.
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
-    let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
-    let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
+    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     set_network_folder(directory.0, NET_EXE);
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
@@ -250,7 +250,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     ee_sim::netmsg::ne_records::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
     let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
-    h(O::FileSpecSetVolumeStartup, file.0, &[]);
+    super::set_volume_startup(file.0);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -268,16 +268,13 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
     checksum = checksum.wrapping_add(crate::cp_engine::ee_cp_engine_folder_hash());
     let mut timestamp: i32 = 0;
-    // SAFETY: live `gDataPath` (`FSPath*`)
-    unsafe {
-        let path = &*ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(
-            super::globals::get!(gDataPath) as usize
-        );
-        for i in 0..path.archive_count() {
-            if let Some(value) = path.archive(i).and_then(|arch| arch.get_tag(b"Timestamp")) {
-                timestamp = entry_scan_long(value, timestamp);
-                checksum = checksum.wrapping_add(timestamp as u32);
-            }
+    let path = super::records::ref_of(super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(super::globals::get!(
+        gDataPath
+    ) as usize));
+    for i in 0..path.archive_count() {
+        if let Some(value) = path.archive(i).and_then(|arch| arch.get_tag(b"Timestamp")) {
+            timestamp = entry_scan_long(value, timestamp);
+            checksum = checksum.wrapping_add(timestamp as u32);
         }
     }
     ee_base::time::ee_time_get();
@@ -370,17 +367,17 @@ fn push_main_menu() {
 
 /// A new client as the communications, its threads started (the command line's client).
 fn start_client(tries: Option<i32>) {
-    h(O::EntryNewClient, 0, &[]);
+    super::entry_new_client();
     if let Some(tries) = tries {
         ee_net::net::ffi_client::ee_net_cl_set_max_num_connection_trys(super::net::global().client, tries as u32);
     }
-    h(O::EntryClientStartThreads, 0, &[]);
+    super::entry_client_start_threads();
 }
 
 /// "hostgame" / "joinbyip": a client, the player's name, the main menu and its multiplayer screen, then the join or
 /// host action posted.
 fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
-    h(O::EntryDeleteCommunicationsKeep, 0, &[]);
+    super::comm_delete(false);
     crate::gamecpp::globals::set!(gCommunications, core::ptr::null_mut());
     start_client(tries);
     let player_c = cstr(player);
@@ -400,7 +397,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
             main_menu,
             core::ptr::null_mut(),
         );
-        h(O::EntryDereferenceEvent, event, &[]);
+        super::release_counted(event);
         #[cfg(not(test))]
         {
             let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
@@ -421,35 +418,35 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
 fn load_game(name: &[u8]) {
-    h(O::EntryDeleteCommunicationsKeep, 0, &[]);
+    super::comm_delete(false);
     crate::gamecpp::globals::set!(gCommunications, core::ptr::null_mut());
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
     let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
-    // SAFETY: live `gDataPath`, local `EeFsString`, and found `EeFsSpec`
-    let (opened, file_bytes) = unsafe {
+    let (opened, file_bytes) = {
         let mut fs_name = EeFsString::from_bytes(&full);
-        let path =
-            ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(super::globals::get!(gDataPath) as usize);
+        let path = super::records::ref_mut(super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(
+            super::globals::get!(gDataPath) as usize,
+        ));
         let mut dir = TempSpec::startup();
-        let r = (*path).find_file(&fs_name, &mut file_ptr, &mut dir.0) as i64;
-        fs_name.free();
-        let bytes = if r == ENTRY_OK { (*file_ptr).file.bytes().to_vec() } else { Vec::new() };
+        let r = path.find_file(&fs_name, &mut file_ptr, &mut dir.0) as i64;
+        super::wstr::free_fs_str(&mut fs_name);
+        let bytes = if r == ENTRY_OK { super::records::ref_of(file_ptr).file.bytes().to_vec() } else { Vec::new() };
         (r, bytes)
     };
     let file = file_ptr as P;
     if opened == ENTRY_OK {
-        h(O::EntryOptionsWriteLock, 0, &[]);
+        super::entry_options_write_lock(true);
         super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
         super::records::lobby_options().mLoadType = 2;
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        h(O::EntryOptionsWriteUnlock, 0, &[]);
-        h(O::FxFileSpecDelete, file, &[]);
+        super::entry_options_write_lock(false);
+        super::file_spec_delete(file);
         super::records::g_state_options().mIsMultiplayer = false;
-        h(O::EntryNewServer, 0, &[]);
+        super::entry_new_server();
         ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
@@ -468,11 +465,7 @@ fn load_game(name: &[u8]) {
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
 /// the game should quit (update_saved_games).
-///
-/// # Safety
-/// `line` is a terminated C string.
-pub unsafe fn ee_gamecpp_entry_parse_command_line(line: *const c_char) -> bool {
-    let line = if line.is_null() { &[][..] } else { CStr::from_ptr(line).to_bytes() };
+pub fn ee_gamecpp_entry_parse_command_line(line: &[u8]) -> bool {
     let commands = entry_commands(line);
     let mut result = true;
     for command in &commands {
@@ -490,7 +483,7 @@ pub unsafe fn ee_gamecpp_entry_parse_command_line(line: *const c_char) -> bool {
         }
     }
     if commands.is_empty() {
-        h(O::EntryDeleteCommunicationsKeep, 0, &[]);
+        super::comm_delete(false);
         start_client(None);
         push_main_menu();
     }
@@ -695,7 +688,7 @@ pub fn run(command_line: &str) -> i32 {
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }
-                if ee_gamecpp_entry_parse_command_line(command_line) {
+                if ee_gamecpp_entry_parse_command_line(super::cstr_bytes(command_line)) {
                     #[cfg(not(test))]
                     {
                         initialized =

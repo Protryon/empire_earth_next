@@ -307,20 +307,27 @@ impl Rast {
         // SAFETY: the live rasterizer and a live map's mesh
         unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
     }
+    fn draw_mesh_pass(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool, pass: u8) {
+        // SAFETY: the live rasterizer and a live map's mesh
+        unsafe {
+            match pass {
+                0 => ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+                1 => ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+                _ => ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
+            };
+        }
+    }
     /// `Draw(mesh, orthographic)`: the visible terrain.
     pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 0);
     }
     /// `DrawWater(mesh, orthographic)`.
     pub(crate) fn draw_water(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 1);
     }
     /// `DrawTerrainGrid(mesh, orthographic)`.
     pub(crate) fn draw_terrain_grid(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic) };
+        self.draw_mesh_pass(mesh, terrain, orthographic, 2);
     }
     /// `DrawTerrainHighlight(mesh, rectangle, orthographic, colour, opacity)`: `rectangle` is a `U2DRectangle<long>`'s
     /// members (bottom, left, right, top).
@@ -504,8 +511,7 @@ pub(crate) fn tex_mip_bias(texture: usize, bias: f32) {
 
 /// `texture->Reference()`.
 pub(crate) fn tex_reference(texture: usize) {
-    // SAFETY: a live GETexture
-    unsafe { cppobj::reference(texture) }
+    super::reference_counted(texture);
 }
 
 // ---- the terrain mesh (GETerrainMesh's inline members over its Rust object)
@@ -538,7 +544,7 @@ pub(crate) fn world_terrain() -> &'static TerrainField {
     terrain_of(super::map::world_map())
 }
 
-fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
+pub(crate) fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
     // SAFETY: a live map's mesh
     unsafe { ee_ge_tm_get(mesh, val) as usize }
 }

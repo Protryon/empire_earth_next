@@ -24,7 +24,7 @@ use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_store::{EeContagionHelper, EeContagionManager};
 use ee_sim::tech::contagion_store_ffi::CppWorld;
 
-use super::{h, hp, O, P};
+use super::P;
 
 /// A record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
@@ -319,23 +319,22 @@ fn file_bytes(r: &mut Record, file: P) {
     ee_base::fs::CppFile(file as *mut _).position(&mut length);
     r.u32(length as u32);
     if length > 0 {
-        let data = hp(O::FxMemoryData, file, &[]) as *const u8;
-        // SAFETY: the memory file's buffer holds at least its position's bytes
-        r.0.extend_from_slice(unsafe { std::slice::from_raw_parts(data, length as usize) });
+        let data = super::mem_file_data(file);
+        r.0.extend_from_slice(super::slice_from_raw(data, length as usize));
     }
 }
 
 /// A calamity's numeric state as its Load leaves it (no pointers).
 fn loaded_state(r: &mut Record, k: P) {
-    // SAFETY: the calamity's GERectangle and GE3DPoint members, its record
-    let (rect, at, shake, f) = unsafe {
-        (
-            super::records::cal_links(k).mRectangle,
-            super::records::cal_links(k).mTargetLocation,
-            super::records::cal_links(k).mShakeLocation,
-            *crate::gamecpp::records::cal_fields(k),
-        )
-    };
+    let (rect, at, shake, f) = (
+        super::records::cal_links(k).mRectangle,
+        super::records::cal_links(k).mTargetLocation,
+        super::records::cal_links(k).mShakeLocation,
+        *super::records::at_head_mut::<ee_sim::records::EeCalamityFields>(
+            crate::gamecpp::records::cal_fields(k) as P,
+            0,
+        ),
+    );
     for v in [rect.left, rect.top, rect.right, rect.bottom, at.x, at.y, at.z, shake.x, shake.y, shake.z] {
         r.f32(v);
     }
@@ -387,21 +386,21 @@ pub fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: u32) {
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
-    let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
     // SAFETY: the live calamity and memory file
-    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(k as *mut c_void, file as *mut c_void, false) } as i32);
+    r.i32(super::calamity_io_call(k, file, false));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
     let copy = super::calamity_objects::calamity_new(0, 0, false);
     // SAFETY: as above
-    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(copy as *mut c_void, file as *mut c_void, true) } as i32);
+    r.i32(super::calamity_io_call(copy, file, true));
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(copy);
     r.commit(b"CALK");
-    h(O::MemFileDelete, file, &[]);
+    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK kind 1: the contagion manager's checksums, its save and a copy loaded from it (EECalamityCaptureContagionSave).
@@ -418,7 +417,7 @@ pub fn ee_gamecpp_capture_contagion_save() {
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut CppWorld) as u32);
     }
-    let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
     r.i32(m.save(&mut CppWorld, file as u64, true) as i32);
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
@@ -440,7 +439,7 @@ pub fn ee_gamecpp_capture_contagion_save() {
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers_mut().next() {
-        let helper_file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
+        let helper_file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
         r.i32(first.save(&mut CppWorld, helper_file as u64) as i32);
         super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
@@ -449,11 +448,11 @@ pub fn ee_gamecpp_capture_contagion_save() {
         r.f32(old.fields.mTimeSinceLastSpread);
         r.f32(old.fields.mTimeSinceLastUpdate);
         r.u32(old.unit_ids.len() as u32);
-        h(O::MemFileDelete, helper_file, &[]);
+        super::persistent::MemFile::free_handle(helper_file);
     }
     copy.delete_helpers(&mut CppWorld);
     r.commit(b"CALK");
-    h(O::MemFileDelete, file, &[]);
+    super::persistent::MemFile::free_handle(file);
 }
 
 /// CALK of every active calamity, then the contagion manager's (EECalamityCaptureSaves).
@@ -537,16 +536,16 @@ fn unit_id(u: P) -> u32 {
 
 /// The calamity's numeric state (no pointers: whether the units are set, and their ids).
 fn calamity_state(r: &mut Record, k: P) {
-    // SAFETY: the calamity's members
-    let (f, at, shake, tile, handle) = unsafe {
-        (
-            *crate::gamecpp::records::cal_fields(k),
-            super::records::cal_links(k).mTargetLocation,
-            super::records::cal_links(k).mShakeLocation,
-            super::records::cal_tile(k),
-            super::records::cal_links(k).mEffectHandle.mValue,
-        )
-    };
+    let (f, at, shake, tile, handle) = (
+        *super::records::at_head_mut::<ee_sim::records::EeCalamityFields>(
+            crate::gamecpp::records::cal_fields(k) as P,
+            0,
+        ),
+        super::records::cal_links(k).mTargetLocation,
+        super::records::cal_links(k).mShakeLocation,
+        super::records::cal_tile(k),
+        super::records::cal_links(k).mEffectHandle.mValue,
+    );
     let (target, caster) =
         (super::records::cal_links(k).mTargetUnit as P, (super::records::cal_links(k).mCasterUnit as P));
     r.f32(f.mTimeAlive);
@@ -652,11 +651,11 @@ fn can_cast_record(kind: i32, kl: P, cx: P, at: Ge3DPoint, x: u32, y: u32, check
 /// # Safety
 /// `at` is three floats.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_gamecpp_capture_can_cast_record(
+pub fn ee_gamecpp_capture_can_cast_record(
     outermost: bool,
     kl: *mut c_void,
     cx: *mut c_void,
-    at: *const [f32; 3],
+    at: &[f32; 3],
     x: u32,
     y: u32,
     check: bool,

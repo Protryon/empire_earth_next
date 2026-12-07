@@ -178,10 +178,8 @@ fn new_array<T: Clone>(count: usize, value: T) -> *mut T {
 ///
 /// # Safety
 /// `array` is NULL or a [`new_array`] (or boxed slice) of `count` elements no one uses again.
-unsafe fn free_array<T>(array: *mut T, count: usize) {
-    if !array.is_null() {
-        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(array, count)));
-    }
+fn free_array<T>(array: *mut T, count: usize) {
+    super::free_boxed_slice(array, count);
 }
 
 // ---- the record files and the use count
@@ -267,21 +265,34 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 
 // ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
 
+fn tex_op(texture: P, val: Option<EeGeTexVal>, set_frame_zero: bool) -> isize {
+    let t = tex(texture);
+    // SAFETY: a live texture of the manager
+    unsafe {
+        if let Some(v) = val {
+            ee_ge_tex_get(t, v)
+        } else if set_frame_zero {
+            ee_ge_tex_set_frame(t, 0);
+            0
+        } else {
+            ee_render::ge::texobj_tex::ee_ge_tex_dereference(t);
+            0
+        }
+    }
+}
+
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
-    // SAFETY: a live texture of the manager
-    unsafe { ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(texture as usize)) };
+    tex_op(texture, None, false);
 }
 
 /// A texture's Rust object.
 fn tex(texture: P) -> *mut EeGeTexture {
-    // SAFETY: a live GETexture (its Rust object after the reference count)
-    unsafe { counted::<EeGeTexture>(texture) }
+    super::cppobj_counted::<EeGeTexture>(texture)
 }
 
 pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
-    // SAFETY: a live texture
-    unsafe { ee_ge_tex_get(tex(texture), val) }
+    tex_op(texture, Some(val), false)
 }
 
 fn surface_size(surface: P, height: bool) -> u32 {
@@ -321,19 +332,17 @@ pub(crate) struct TextureFacts {
 }
 
 pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
-    // SAFETY: a live texture of the live manager
-    unsafe {
-        let t = tex(texture);
-        TextureFacts {
-            drop: ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
-            mip_maps: ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
-            no_alpha: full && ee_ge_tex_get(t, EeGeTexVal::NoAlpha) != 0,
-            name: if full {
-                (*texture_manager()).name_of(texture).map(|n| String::from_utf8_lossy(n).into_owned())
-            } else {
-                None
-            },
-        }
+    TextureFacts {
+        drop: tex_get(texture, EeGeTexVal::NumMipLevelsToDrop) as u32,
+        mip_maps: tex_get(texture, EeGeTexVal::CreateMipMaps) != 0,
+        no_alpha: full && tex_get(texture, EeGeTexVal::NoAlpha) != 0,
+        name: if full {
+            super::records::at_head_mut::<EeGeTextureManager>(texture_manager() as P, 0)
+                .name_of(texture)
+                .map(|n| String::from_utf8_lossy(n).into_owned())
+        } else {
+            None
+        },
     }
 }
 
@@ -458,14 +467,11 @@ fn terrain_delete(t: P) {
     if t == 0 {
         return;
     }
-    // SAFETY: a terrain_new allocation no one uses again, and its own handles and array
-    unsafe {
-        let mut t = Box::from_raw(t as *mut EeGameTerrain);
-        let m = &mut t.members;
-        m.mName.free();
-        m.mTextureName.free();
-        free_array(m.mUnitClasses, m.mUnitClassCount as usize);
-    }
+    let mut t = super::take_boxed::<EeGameTerrain>(t);
+    let m = &mut t.members;
+    super::wstr::free_narrow(&mut m.mName);
+    super::wstr::free_narrow(&mut m.mTextureName);
+    free_array(m.mUnitClasses, m.mUnitClassCount as usize);
 }
 
 /// The terrain's texture array (`mTextures`).
@@ -522,8 +528,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
                 }
             }
             if !classes.is_empty() {
-                // SAFETY: the terrain's own array (each terrain's record is copied once)
-                unsafe { free_array(m.mUnitClasses, m.mUnitClassCount as usize) };
+                free_array(m.mUnitClasses, m.mUnitClassCount as usize);
                 m.mUnitClassCount = classes.len() as u32;
                 m.mUnitClasses = Box::into_raw(classes.into_boxed_slice()) as *mut i32;
             }
@@ -641,13 +646,8 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load:
                 tex_dereference(texture_at(array, i as i32));
             }
             let m = &mut terrain_obj(t).members;
-            // SAFETY: the terrain's own array of the grid's size
-            unsafe {
-                for i in 0..count {
-                    *array.add(i) = 0;
-                }
-                free_array(std::mem::replace(&mut m.mTextures, std::ptr::null_mut()), count);
-            }
+            super::slice_from_raw_mut(array, count).fill(0);
+            free_array(std::mem::replace(&mut m.mTextures, std::ptr::null_mut()), count);
             1
         };
         media::release(usage, &lock, &step(&mut unload));
@@ -684,8 +684,7 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *const c_char) 
     };
     let texture = load_texture_named(name, &description);
     tex_reference(texture);
-    // SAFETY: the live texture
-    unsafe { ee_ge_tex_set_frame(tex(texture), 0) };
+    tex_op(texture, None, true);
     tex_stage(texture, TexStage::AlphaMode, DB_STAGE_MODULATE);
     tex_stage(texture, TexStage::ColorMode, DB_STAGE_MODULATE);
     tex_stage(texture, TexStage::MinFilterMode, 1);
@@ -794,11 +793,8 @@ pub fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
 /// `delete cliff` (NULL: nothing).
 fn cliff_delete(c: P) {
     if c != 0 {
-        // SAFETY: a cliff allocation of this module no one uses again, and its own handle
-        unsafe {
-            let mut c = Box::from_raw(c as *mut EeGameCliff);
-            c.members.mName.free();
-        }
+        let mut c = super::take_boxed::<EeGameCliff>(c);
+        super::wstr::free_narrow(&mut c.members.mName);
     }
 }
 
@@ -836,14 +832,11 @@ fn button_delete(b: P) {
     if b == 0 {
         return;
     }
-    // SAFETY: a button allocation of this module no one uses again, and its own handle
-    unsafe {
-        let mut o = Box::from_raw(b as *mut EeGameButton);
-        if !o.members.mTexture.is_null() {
-            tex_dereference(o.members.mTexture as P);
-        }
-        o.members.mName.free();
+    let mut o = super::take_boxed::<EeGameButton>(b);
+    if !o.members.mTexture.is_null() {
+        tex_dereference(o.members.mTexture as P);
     }
+    super::wstr::free_narrow(&mut o.members.mName);
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
@@ -1090,11 +1083,8 @@ fn animal_delete(a: P) {
         return;
     }
     ee_gamecpp_db_animal_free(a as *mut c_void, true);
-    // SAFETY: an animal allocation of this module no one uses again, and its lists
-    unsafe {
-        let o = Box::from_raw(a as *mut EeGameAnimal);
-        drop(Box::from_raw(o.members.mLists as *mut AnimalLists));
-    }
+    let o = super::take_boxed::<EeGameAnimal>(a);
+    drop(super::take_boxed::<AnimalLists>(o.members.mLists as P));
 }
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
@@ -1220,28 +1210,26 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
     if file != 0 {
         super::db_text::file_delete(file);
     }
-    h(O::FxSurfaceLock, surface, &[]);
+    super::gfxops_direct::surface_lock(surface, true);
     let pixels = super::surface_memory(surface) as *const u32;
     let row_length = super::surface_bytes_per_row(surface) / 4;
     if result == DB_OK {
-        // SAFETY: the live locked 16-wide surface
-        unsafe {
-            let count = surface_logical_size(surface, false).wrapping_mul(surface_logical_size(surface, true));
-            terrain_colors().resize(count as usize);
-            for i in 0..count {
-                let pixel = *pixels.add(((i / 16) * row_length + (i % 16)) as usize);
-                let color = Box::new(EeGameTerrainColor {
-                    mColor: GeColor {
-                        red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
-                        green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
-                        blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
-                    },
-                });
-                terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
-            }
+        let count = surface_size(surface, false).wrapping_mul(surface_size(surface, true));
+        terrain_colors().resize(count as usize);
+        for i in 0..count {
+            let idx = ((i / 16) * row_length + (i % 16)) as usize;
+            let pixel = *super::records::at_head_mut::<u32>(pixels as P, idx * core::mem::size_of::<u32>());
+            let color = Box::new(EeGameTerrainColor {
+                mColor: GeColor {
+                    red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
+                    green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                    blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                },
+            });
+            terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
         }
     }
-    h(O::FxSurfaceUnlock, surface, &[]);
+    super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
     result as i32
 }

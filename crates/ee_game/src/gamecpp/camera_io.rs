@@ -33,8 +33,8 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 ///
 /// # Safety
 /// `camera` is the EECameraControl being constructed and `rec` its record.
-pub unsafe fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
-    *rec = EeAppCameraFields::default();
+pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
+    *super::records::ref_mut(rec) = EeAppCameraFields::default();
     CAMERA.store(camera as usize, Ordering::Relaxed);
     FIELDS.store(rec as usize, Ordering::Relaxed);
     set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
@@ -215,7 +215,7 @@ pub fn scroll(dx: f32, dy: f32) {
 
 /// `Update`.
 pub fn update(elapsed: f32) {
-    unsafe { super::camera_host::ee_gamecpp_camera_update(cam(), elapsed) }
+    super::camera_host::ee_gamecpp_camera_update(cam(), elapsed)
 }
 
 /// `GetLocation(mFraction, out)`.

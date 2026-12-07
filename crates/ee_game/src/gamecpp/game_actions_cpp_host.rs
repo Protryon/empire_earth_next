@@ -121,8 +121,8 @@ fn cstr_bytes(p: *const c_char) -> &'static [u8] {
     crate::gamecpp::cstr_bytes(p)
 }
 
-unsafe fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
-    (*spec).file.assign_bytes(bytes);
+fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
+    crate::gamecpp::records::ref_mut(spec).file.assign_bytes(bytes);
 }
 
 /// cbindgen:ignore

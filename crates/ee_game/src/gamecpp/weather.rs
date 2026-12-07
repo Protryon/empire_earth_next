@@ -23,7 +23,7 @@ use ee_sim::astar::storage::AStarRect;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 
 use super::persistent::Pf;
-use super::{h, ptr, O, P};
+use super::P;
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
@@ -302,19 +302,12 @@ fn storm_begin(s: P) {
         0
     };
     let mut eff_handle: u32 = 0;
-    // SAFETY: live effect manager and visited tile slice
-    unsafe {
-        let eff_mgr =
-            *(super::records::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
-        let tile_ptr = if visited.is_empty() { core::ptr::null() } else { visited.as_ptr() as *const i32 };
-        super::fx_world::ee_gamecpp_fw_weather(
-            eff_mgr,
-            tile_ptr,
-            visited.len(),
-            graphic as *mut c_void,
-            &mut eff_handle,
-        );
-    }
+    let eff_mgr = *super::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(
+        super::records::g_fields().mEffectManager as P,
+        0,
+    );
+    let tile_ptr = if visited.is_empty() { core::ptr::null() } else { visited.as_ptr() as *const i32 };
+    super::fx_world::ee_gamecpp_fw_weather(eff_mgr, tile_ptr, visited.len(), graphic as *mut c_void, &mut eff_handle);
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[eff_handle as i64], &[]) as usize;
     effect_reference(*effect(s));
     effect_bounds(s);
@@ -405,8 +398,9 @@ fn storm_load(s: P, f: Pf) -> i32 {
     point_io(&mut sm(s).start, f, false);
     point_io(&mut sm(s).goal, f, false);
     rect_io(area(s), f, false);
-    let mut handle: u32 = 0;
-    r = h(O::FwReadU32, f.0, &[ptr(&mut handle)]);
+    let mut buf = [0u8; 4];
+    r = super::cpp_file_read_bytes(f.0, &mut buf) as i64;
+    let handle = u32::from_ne_bytes(buf);
     *effect(s) = handle as P;
     let k = fields(s);
     if r == 0
@@ -512,15 +506,12 @@ impl StormHost for Host {
     }
     fn move_to(&mut self, goal: bool) {
         let t = target(self.0, goal);
-        // SAFETY: the storm's live effect and its area
-        unsafe {
-            super::ro_views::ee_gamecpp_fx_storm_move(
-                *effect(self.0) as *mut c_void,
-                t[0],
-                t[1],
-                area(self.0) as *mut EeGamecppStormRect as *mut _,
-            )
-        };
+        super::ro_views::ee_gamecpp_fx_storm_move(
+            *effect(self.0) as *mut c_void,
+            t[0],
+            t[1],
+            super::records::at_head_mut(area(self.0) as *mut _ as P, 0),
+        );
     }
     fn tile_count(&mut self) -> u32 {
         effect_tile_count(*effect(self.0))
@@ -568,7 +559,7 @@ fn end_effect(s: P) {
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     // SAFETY: the effect's record and the storm's rectangle (a U2DRectangle<long>, the bounds' layout)
-    unsafe { super::ro_views::ee_gamecpp_fx_storm_bounds(record, area(s) as *mut EeGamecppStormRect as *mut _) };
+    super::ro_views::ee_gamecpp_fx_storm_bounds(record, super::records::at_head_mut(area(s) as *mut _ as P, 0));
 }
 
 /// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).

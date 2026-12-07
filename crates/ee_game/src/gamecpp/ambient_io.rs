@@ -104,7 +104,7 @@ fn sample_id(object: P) -> u32 {
 /// The world's terrain mesh's value `what`.
 fn mesh_get(what: ee_render::ge::tmobj::EeGeTmVal) -> u32 {
     // SAFETY: the world's live mesh
-    unsafe { ee_render::ge::tmobj::ee_ge_tm_get(super::rast::world_mesh(), what) }
+    super::rast::mesh_get(super::rast::world_mesh(), what) as u32
 }
 
 fn mesh_get_f(what: ee_render::ge::tmobj::EeGeTmVal) -> f32 {
@@ -162,7 +162,7 @@ impl AmbientHost for AmbientIoHost {
     }
     fn random(&mut self) -> f32 {
         // SAFETY: the manager's generator
-        unsafe { ee_base::random::ee_urandom_generate(random(self.0)) }
+        super::urandom_generate(super::records::ref_mut(random(self.0)))
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = sound_at(self.0, slot as u32);

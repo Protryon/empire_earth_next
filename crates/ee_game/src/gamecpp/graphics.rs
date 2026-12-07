@@ -13,7 +13,7 @@ use std::ffi::{c_void, CString};
 use crate::rts::graphics::EeRtsGraphicsFields;
 
 use super::rast::rast;
-use super::{h, Owned, O, P};
+use super::P;
 
 /// `kErrorAlreadyExists`.
 const GFX_ALREADY_EXISTS: i64 = 2;
@@ -196,10 +196,9 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
 /// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
 pub fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
-    let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
-    let mut now = [0 as u32; 6];
-    // SAFETY: a TMTime is six unsigned longs
-    unsafe { ee_base::time::ee_time_of_day(now.as_mut_ptr().cast()) };
+    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let t = super::time_of_day();
+    let now = [t.mMonth, t.mDay, t.mYear, t.mHour, t.mMinute, t.mSecond];
     let post_game = super::render_to::capture_of(capture).post_game;
     let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };
@@ -214,7 +213,7 @@ pub fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void) {
         let name = CString::new(name).unwrap_or_default();
         super::spec_set_file(file.0, name.as_ptr());
         index += 1;
-        if h(O::FileSpecCreate, file.0, &[]) != GFX_ALREADY_EXISTS {
+        if super::cpp_file_create(file.0) != GFX_ALREADY_EXISTS {
             break;
         }
     }
