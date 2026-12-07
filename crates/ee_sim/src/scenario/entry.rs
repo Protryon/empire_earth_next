@@ -439,8 +439,8 @@ pub mod game {
         let ctx: *mut c_void = ctx_h.as_ptr();
         use crate::scenario::world_route::{route, EeScenarioWorldRoute as R};
         let a: &[i64] = args;
-        // SAFETY: the host table's contract: `ctx` is the live context, six arguments
-        unsafe {
+        {
+            use crate::world::unit_arrays::{mut_at, ref_at};
             let tech = &mut || world(ctx_h, crate::scenario::world_compose::EE_SCENARIO_WX_EFFECT_TECH, &[0i64; 6]);
             if let Some(v) = crate::scenario::tech_native::world(op, a, tech) {
                 return v;
@@ -453,7 +453,8 @@ pub mod game {
                 match op {
                     EE_SCENARIO_WY_MSG_NEW => return Box::into_raw(Box::new(EESMDialogMessage::new())) as usize as i64,
                     EE_SCENARIO_WY_MSG_ADD => {
-                        messages_of(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0)).push_copy(&*message);
+                        messages_of(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0))
+                            .push_copy(ref_at::<EESMDialogMessage>(message as usize));
                         return 0;
                     }
                     EE_SCENARIO_WY_MSG_FREE => {
@@ -483,7 +484,7 @@ pub mod game {
                     EE_SCENARIO_RX_EFFECT_COPY => {
                         with_two_elements::<EESMEffect>(
                             effect.cast(),
-                            (*ctx.cast::<EeScenarioHostContext>()).effect,
+                            ref_at::<EeScenarioHostContext>(ctx as usize).effect,
                             |to, from| to.copy_from(from),
                         );
                         return 0;
@@ -556,7 +557,7 @@ pub mod game {
             }
             match route(op) {
                 R::ChangeUnit => {
-                    let unit = (*ctx.cast::<EeScenarioHostContext>()).unit as usize as u64;
+                    let unit = ref_at::<EeScenarioHostContext>(ctx as usize).unit as usize as u64;
                     (crate::host::game().ee_scenariocpp_world_cu)(unit, op, args)
                 }
                 R::Class => (crate::host::game().ee_scenariocpp_world_class)(op, args),
@@ -564,17 +565,17 @@ pub mod game {
                 R::Text => {
                     use crate::scenario::effect_text::*;
                     let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
-                        EeScenarioYCtx::Unit((*ctx.cast::<EeScenarioHostContext>()).unit as usize as u64)
+                        EeScenarioYCtx::Unit(ref_at::<EeScenarioHostContext>(ctx as usize).unit as usize as u64)
                     } else if matches!(
                         op,
                         EE_SCENARIO_WY_FLARE | EE_SCENARIO_WY_CHAT_BOX | EE_SCENARIO_WY_CU_UNITS_CLEAR
                     ) {
                         EeScenarioYCtx::None
                     } else {
-                        EeScenarioYCtx::Run(&mut *ctx.cast())
+                        EeScenarioYCtx::Run(mut_at(ctx as usize))
                     };
                     let msg = if matches!(op, EE_SCENARIO_WY_MSG_TEXT | EE_SCENARIO_WY_MSG_SOUND) {
-                        Some(&mut *core::ptr::with_exposed_provenance_mut::<EESMDialogMessage>(args[0] as usize))
+                        Some(mut_at::<EESMDialogMessage>(args[0] as usize))
                     } else {
                         None
                     };
@@ -582,16 +583,16 @@ pub mod game {
                 }
                 R::Object => {
                     let cond = if op == crate::scenario::object_reads::EE_SCENARIO_WZ_CHAT_TEXT {
-                        let p = (*ctx.cast::<EeScenarioHostContext>()).condition;
-                        (!p.is_null()).then(|| &*p.cast::<EESMCondition>())
+                        let p = ref_at::<EeScenarioHostContext>(ctx as usize).condition;
+                        (!p.is_null()).then(|| ref_at::<EESMCondition>(p as usize))
                     } else {
                         None
                     };
                     (crate::host::game().ee_scenariocpp_world_object)(cond, op, args)
                 }
-                R::Create => (crate::host::game().ee_scenariocpp_world_create)(&mut *ctx.cast(), op, args),
-                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(&mut *ctx.cast(), op, args),
-                R::Run => (crate::host::game().ee_scenariocpp_host_world)(&mut *ctx.cast(), op, args),
+                R::Create => (crate::host::game().ee_scenariocpp_world_create)(mut_at(ctx as usize), op, args),
+                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(mut_at(ctx as usize), op, args),
+                R::Run => (crate::host::game().ee_scenariocpp_host_world)(mut_at(ctx as usize), op, args),
             }
         }
     }

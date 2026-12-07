@@ -272,25 +272,23 @@ impl Cp {
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
 pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    // SAFETY: `player` is a live computer `Player` on the simulation thread; `mPlacement` is `EeCpPlacementObj`.
-    unsafe {
-        let p = &mut *ptr_mut::<crate::world::player::Player>(player);
-        let player_id = p.raw_id();
-        let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
-        let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
-        let (town, rust) = if placement.is_null() {
-            (std::ptr::null_mut(), std::ptr::null_mut())
-        } else {
-            (std::ptr::addr_of_mut!((*placement).town).cast::<i32>(), std::ptr::from_mut(&mut *(*placement).rust))
-        };
-        EeCpPlaceCtx {
-            player,
-            player_id,
-            fields: std::ptr::from_mut(&mut cp_state.fields),
-            town,
-            placement: rust,
-            capture: u8::from(capture_record::active()),
-        }
+    let p = crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize);
+    let player_id = p.raw_id();
+    let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
+    let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
+    let (town, rust) = if placement.is_null() {
+        (std::ptr::null_mut(), std::ptr::null_mut())
+    } else {
+        let obj = crate::world::unit_arrays::mut_at::<super::placement::EeCpPlacementObj>(placement as usize);
+        (obj.town.as_mut_ptr(), std::ptr::from_mut(&mut *obj.rust))
+    };
+    EeCpPlaceCtx {
+        player,
+        player_id,
+        fields: std::ptr::from_mut(&mut cp_state.fields),
+        town,
+        placement: rust,
+        capture: u8::from(capture_record::active()),
     }
 }
 

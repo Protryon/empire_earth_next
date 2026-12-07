@@ -326,12 +326,10 @@ pub mod game {
             }
         }
         fn fields(&mut self) -> &mut crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-            // SAFETY: the live object's record; the borrow ends before any host call
-            unsafe { &mut *self.0.fields }
+            crate::world::unit_arrays::mut_at(self.0.fields as usize)
         }
         fn slots_mut(&mut self) -> &mut [*mut c_void; 8] {
-            // SAFETY: the live object's eight media slots
-            unsafe { &mut *self.0.slots.cast::<[*mut c_void; 8]>() }
+            crate::world::unit_arrays::mut_at(self.0.slots as usize)
         }
     }
 

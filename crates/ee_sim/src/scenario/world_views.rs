@@ -115,8 +115,7 @@ fn rec<T, R>(record: Record<'_, T>, f: impl FnOnce(&T) -> R) -> R {
 
 /// Write a view's `Record` in place on the simulation thread, returning the written value.
 fn put_rec<T, V: Copy>(record: Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V {
-    // SAFETY: a view's record is a live object's (the views' contract); written on the simulation thread
-    f(unsafe { &mut *record.ptr().cast_mut() })
+    f(crate::world::unit_arrays::mut_at(record.ptr() as usize))
 }
 
 /// Begins a read token for the simulation thread's world views.
@@ -301,8 +300,8 @@ fn change_unit_value(u: Option<UnitView>, field: i64) -> i64 {
 pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 6], look: &dyn Lookups) -> Option<i64> {
     let ctx: *mut c_void = ctx_h.as_ptr();
     with_read(|t| {
-        // SAFETY: the handles are the operation's live objects and a unit by id is the world's (the caller's contract)
-        unsafe {
+        {
+            use crate::world::unit_arrays::{mut_at, ref_at};
             let by = |handle: u64| UnitView::of(t, handle);
             let unit = |id: i64| by(look.unit(id));
             let complex = |id: i64| unit(id).and_then(|u| u.complex_unit());
@@ -311,9 +310,12 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let player_of = |handle: i64| PlayerView::of(t, handle as u64);
             let class_at = |i: i64| if i < 0 { None } else { ClassView::by_index(t, i as usize) };
             let h = |v: Option<u64>| v.unwrap_or(0) as i64;
-            let effect = || look.effect((*ctx.cast::<EeScenarioHostContext>()).effect).as_ref();
+            let effect = || {
+                let p = look.effect(ref_at::<EeScenarioHostContext>(ctx as usize).effect);
+                (!p.is_null()).then(|| ref_at::<EeScenarioEffectFields>(p as usize))
+            };
             // the context's unit (an `EESMHostContext`'s `mUnit`) and its complex unit
-            let context = || &mut *ctx.cast::<EeScenarioHostContext>();
+            let context = || mut_at::<EeScenarioHostContext>(ctx as usize);
             let b = |v: bool| Some(v as i64);
             if op == EE_SCENARIO_WORLD_CU_VALUE {
                 // EEChangeUnit's reads of the context's unit (always answered here: the C++ host has only the writes)
@@ -348,10 +350,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             if crate::scenario::run_state::is_op(op) {
                 // the effect run's own values (run_state.rs), its record right after the host context (EESMEffect.cpp
                 // asserts it)
-                let state = &mut *ctx
-                    .cast::<u8>()
-                    .add(std::mem::size_of::<EeScenarioHostContext>())
-                    .cast::<crate::scenario::run_state::EeScenarioRunState>();
+                let state = mut_at::<crate::scenario::run_state::EeScenarioRunState>(
+                    ctx as usize + std::mem::size_of::<EeScenarioHostContext>(),
+                );
                 let mut location = |o: u32, id: i64| {
                     let u = if o == EE_SCENARIO_WC_T_FROM { by(id as u64) } else { unit(id) };
                     Some(ee_base::math::types::GeTransformation { m: u?.complex_unit()?.transform() })
@@ -370,9 +371,7 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                 }
                 // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
                 EE_SCENARIO_WX_GFX_KIND => {
-                    let p =
-                        core::ptr::with_exposed_provenance::<ee_data::tables::EeDataGraphicEffectFields>(a[0] as usize);
-                    return Some((*p).mKind as i64);
+                    return Some(ref_at::<ee_data::tables::EeDataGraphicEffectFields>(a[0] as usize).mKind as i64);
                 }
                 _ => {}
             }
@@ -383,19 +382,38 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
             let record = |op: u32, element: i64| -> *const c_void {
                 look.fields(op, core::ptr::with_exposed_provenance_mut(element as usize))
             };
-            let trigger = |e: i64| record(EE_SCENARIO_EN_TRIGGER_FIELDS, e).cast::<EeScenarioTriggerFields>().as_ref();
-            let condition =
-                |e: i64| record(EE_SCENARIO_EN_CONDITION_FIELDS, e).cast::<EeScenarioConditionFields>().as_ref();
-            let object = |e: i64| record(EE_SCENARIO_EN_OBJECT_FIELDS, e).cast::<EeScenarioObjectFields>().as_ref();
+            let trigger = |e: i64| {
+                let p = record(EE_SCENARIO_EN_TRIGGER_FIELDS, e);
+                (!p.is_null()).then(|| ref_at::<EeScenarioTriggerFields>(p as usize))
+            };
+            let condition = |e: i64| {
+                let p = record(EE_SCENARIO_EN_CONDITION_FIELDS, e);
+                (!p.is_null()).then(|| ref_at::<EeScenarioConditionFields>(p as usize))
+            };
+            let object = |e: i64| {
+                let p = record(EE_SCENARIO_EN_OBJECT_FIELDS, e);
+                (!p.is_null()).then(|| ref_at::<EeScenarioObjectFields>(p as usize))
+            };
             let context_complex = || by(context().unit as u64).and_then(|u| u.complex_unit());
             let player = |i: i64| if i < 0 { None } else { w.player(i as usize) };
             let tile = |x: i64, y: i64| w.map().and_then(|m| m.tile(x as i32 as i64, y as i32 as i64));
             // the effect's scenario object's record, an area's
-            let effect_object = || look.object(effect()?.mObject as i64).cast_mut().as_mut();
-            let area = |i: i64| look.area(i).as_ref();
-            let message =
-                |m: i64| record(EE_SCENARIO_EN_MESSAGE_FIELDS, m).cast::<EeScenarioMessageFields>().cast_mut().as_mut();
-            let trigger_at = |i: i64| look.trigger(i).cast_mut().as_mut();
+            let effect_object = || {
+                let p = look.object(effect()?.mObject as i64);
+                (!p.is_null()).then(|| mut_at::<EeScenarioObjectFields>(p as usize))
+            };
+            let area = |i: i64| {
+                let p = look.area(i);
+                (!p.is_null()).then(|| ref_at::<EeScenarioAreaFields>(p as usize))
+            };
+            let message = |m: i64| {
+                let p = record(EE_SCENARIO_EN_MESSAGE_FIELDS, m);
+                (!p.is_null()).then(|| mut_at::<EeScenarioMessageFields>(p as usize))
+            };
+            let trigger_at = |i: i64| {
+                let p = look.trigger(i);
+                (!p.is_null()).then(|| mut_at::<EeScenarioTriggerFields>(p as usize))
+            };
             // the effect's technology's node in player slot `i`'s tree
             let effect_node = |i: i64| player(i)?.tech_tree()?.node(effect()?.mTechnology as i64);
             match op {
@@ -684,10 +702,9 @@ pub fn answer(ctx_h: crate::scenario::host::ScenarioHostCtx, op: u32, a: &[i64; 
                     Some(o.mNearCheck as i64)
                 }
                 EE_SCENARIO_WX_AREA_EXISTS => b(area(a[0]).is_some()),
-                // SAFETY (the three): an area's live record
-                EE_SCENARIO_WX_AREA_UNSET => b((*area(a[0])?).is_unset()),
-                EE_SCENARIO_WX_AREA_OFF_MAP => b((*area(a[0])?).is_off_map()),
-                EE_SCENARIO_WX_TASK_AREA_OFF_MAP => b((*area(effect()?.mTaskArea as i64)?).is_off_map()),
+                EE_SCENARIO_WX_AREA_UNSET => b(area(a[0])?.is_unset()),
+                EE_SCENARIO_WX_AREA_OFF_MAP => b(area(a[0])?.is_off_map()),
+                EE_SCENARIO_WX_TASK_AREA_OFF_MAP => b(area(effect()?.mTaskArea as i64)?.is_off_map()),
                 EE_SCENARIO_WX_CLASS_COUNT => Some(ClassView::count(t) as i64),
                 EE_SCENARIO_WX_CLASS_EXISTS => b(class_at(a[0]).is_some()),
                 EE_SCENARIO_WX_CLASS_AIR => b(class_at(a[0]).is_some_and(|k| domains(k, kMovementAir as u8))),

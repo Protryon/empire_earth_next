@@ -313,21 +313,16 @@ pub struct EeAreaEffectManagerFields {
 /// Runs `f` on a live `EEAreaEffect` handle's fields and its template's `mMaxLevel`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn with_effect_mut<R>(effect: u64, f: impl FnOnce(&mut EeAreaEffectFields, i32) -> R) -> R {
-    let fields_ptr = std::ptr::with_exposed_provenance_mut::<EeAreaEffectFields>(
+    let fields = crate::world::unit_arrays::mut_at::<EeAreaEffectFields>(
         effect as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields),
     );
-    // SAFETY: `effect` is a live `EEAreaEffect` on the simulation thread.
-    unsafe {
-        let fields = &mut *fields_ptr;
-        let max_level = if fields.mTemplate.is_null() {
-            0
-        } else {
-            let tf =
-                fields.mTemplate as usize + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
-            (*std::ptr::with_exposed_provenance::<EeAreaEffectTemplateFields>(tf)).mMaxLevel
-        };
-        f(fields, max_level)
-    }
+    let max_level = if fields.mTemplate.is_null() {
+        0
+    } else {
+        let tf = fields.mTemplate as usize + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
+        crate::world::unit_arrays::ref_at::<EeAreaEffectTemplateFields>(tf).mMaxLevel
+    };
+    f(fields, max_level)
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, ticked, cloaked unit), "owner" the

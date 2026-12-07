@@ -15,8 +15,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 
 /// The record at `object + offset`.
 fn rec<'a, T>(object: usize, offset: u64) -> &'a mut T {
-    // SAFETY: a live object's record (the C++ statement dereferenced the object; the handles are its pointers)
-    unsafe { &mut *std::ptr::with_exposed_provenance_mut::<T>(object + offset as usize) }
+    crate::world::unit_arrays::mut_at(object + offset as usize)
 }
 
 /// A unit class's record (`c` a `UnitClass` handle).

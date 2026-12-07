@@ -176,8 +176,7 @@ impl UnitClass {
 
     fn assign_ustring(slot: *mut EeUString, raw: &[u8]) -> String {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        // SAFETY: `slot` is owned by `self` and lives until `Drop`.
-        unsafe { (*slot).assign_bytes(&raw[..len]) };
+        crate::world::unit_arrays::mut_at::<EeUString>(slot as usize).assign_bytes(&raw[..len]);
         String::from_utf8_lossy(&raw[..len]).into_owned()
     }
 

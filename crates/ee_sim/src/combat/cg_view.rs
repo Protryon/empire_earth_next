@@ -28,8 +28,7 @@ fn ptr_mut<T>(h: u64) -> *mut T {
 
 /// `ee_units_cg_host`'s statement `op` (`unit` the goal's unit, `a` an object, `b`, `c` values, `f` floats out).
 pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    // SAFETY: the goal's step runs inside the C++ call that handed over its live objects (the world held)
-    unsafe {
+    {
         let t = WorldRead::begin();
         let u = || unit_view(&t, unit);
         let o = || unit_view(&t, a);
@@ -173,7 +172,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_LOCATION => {
                 let rows = u()?.transform();
-                std::ptr::write(ptr_mut::<[[f32; 4]; 4]>(b as u64), rows);
+                *crate::world::unit_arrays::mut_at::<[[f32; 4]; 4]>(b as usize) = rows;
                 0
             }
             // the goals' accessors and the unit's timers, each inline over a Rust entry point or a record member
@@ -186,7 +185,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             EE_UNITS_CG_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(a) as i64,
             EE_UNITS_CG_GROUND_TARGET => {
                 let point = crate::combat::goal_objects::ee_combat_ground_target_point(a);
-                std::ptr::write(ptr_mut::<ee_base::math::types::Ge3DPoint>(b as u64), point);
+                *crate::world::unit_arrays::mut_at::<ee_base::math::types::Ge3DPoint>(b as usize) = point;
                 0
             }
             EE_UNITS_CG_PATH_ATTEMPTS => {
@@ -346,8 +345,7 @@ pub(crate) fn world_context(
 ) -> Option<u64> {
     let class_h = ctx.borrow().class;
     let class = p(class_h);
-    // SAFETY: (every access and call below) the live handles in the call's context
-    unsafe {
+    {
         Some(match code {
             EE_COMBAT_W_UE_CLEAR => {
                 ctx.borrow_mut().effect = 0;
@@ -388,7 +386,10 @@ pub(crate) fn world_context(
             }
             crate::combat::damage::EE_COMBAT_W_TAKE_HIT => {
                 let owner = crate::units::cu_fwd_view::owner(other);
-                let id = (*crate::world::player_fields::rts_of(owner)).mPlayerID as u32;
+                let id = crate::world::unit_arrays::ref_at::<crate::world::player_fields::EeUnitsRtsPlayerFields>(
+                    crate::world::player_fields::rts_of(owner) as usize,
+                )
+                .mPlayerID as u32;
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as i32 as i64, id, 1);
                 0
             }
@@ -432,9 +433,9 @@ pub(crate) fn world_context(
                 crate::units::uu_line::game::ee_units_lf_line_blocked(
                     object,
                     other,
-                    &mut *ptr_mut(a[0] as u64),
-                    &mut *ptr_mut(a[1] as u64),
-                    &mut *ptr_mut(a[2] as u64),
+                    crate::world::unit_arrays::mut_at(a[0] as usize),
+                    crate::world::unit_arrays::mut_at(a[1] as usize),
+                    crate::world::unit_arrays::mut_at(a[2] as usize),
                 ) != 0,
             ),
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {

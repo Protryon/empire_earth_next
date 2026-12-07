@@ -248,8 +248,7 @@ impl Rec {
         *crate::world::view::Record::<EeUnitsPlayerSaved>::at_offset(self.0 as usize, 0).get()
     }
     fn put(self, v: &EeUnitsPlayerSaved) {
-        // SAFETY: as get
-        unsafe { *self.0 = *v }
+        *crate::world::unit_arrays::mut_at::<EeUnitsPlayerSaved>(self.0 as usize) = *v;
     }
     /// One primitive read into a field of the record (the host call reads the file only).
     fn read<H: PlayerSaveHost + ?Sized>(
