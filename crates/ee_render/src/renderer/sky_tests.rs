@@ -76,10 +76,10 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
     assert_eq!((half.width, half.height), (2, 1));
     // texel (0, 0): the mean of source texels (0,0), (1,0), (0,1), (1,1), channel 0: (0 + 32 + 128 + 160) / 4
     assert_eq!(half.rgba[0], 80);
-    let chain = levels(image.clone(), TextureLoad { drop_levels: 0, mip_maps: true });
+    let chain = levels(image.clone(), TextureLoad { drop_levels: 0, mip_maps: true, opaque: false });
     assert_eq!(chain.iter().map(|l| (l.width, l.height)).collect::<Vec<_>>(), [(4, 2), (2, 1), (1, 1)]);
-    assert_eq!(levels(image.clone(), TextureLoad { drop_levels: 1, mip_maps: false }), [half]);
-    assert_eq!(levels(image, TextureLoad { drop_levels: 9, mip_maps: false })[0].width, 1);
+    assert_eq!(levels(image.clone(), TextureLoad { drop_levels: 1, mip_maps: false, opaque: false }), [half]);
+    assert_eq!(levels(image, TextureLoad { drop_levels: 9, mip_maps: false, opaque: false })[0].width, 1);
 
     let png = ee_base::png::PngTexture {
         width: 1,
@@ -106,7 +106,7 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
 }
 
 /// A pixel of a BGRA read-back.
-fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+pub(super) fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * width + x) * 4) as usize;
     pixels[i..i + 4].try_into().unwrap()
 }
@@ -134,7 +134,7 @@ fn identity_sky(meshes: Vec<SkyMesh>, viewport: [u32; 4]) -> SkyDraw {
 }
 
 /// Clears a depth texture to `depth`.
-fn clear_depth(gpu: &test_gpu::TestGpu, view: &wgpu::TextureView, depth: f32) {
+pub(super) fn clear_depth(gpu: &test_gpu::TestGpu, view: &wgpu::TextureView, depth: f32) {
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
