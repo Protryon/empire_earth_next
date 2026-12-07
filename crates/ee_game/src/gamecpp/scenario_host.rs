@@ -1562,16 +1562,9 @@ pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMConditi
                         .get(a[0] as u32 as usize)
                         .copied()
                         .unwrap_or(0) as *mut c_void;
-                    let tiles_vec =
-                        crate::gamecpp::Owned::new(crate::gamecpp::O::MpTileVecNew, crate::gamecpp::O::MpTileVecDelete);
-                    sys::ee_scenario_en_area_tiles(area, tiles_vec.0 as *mut c_void);
-                    let ptrs = tiles_vec.0 as *const *const [i32; 2];
-                    let (begin, end) = (*ptrs, *ptrs.add(1));
-                    let slice = if begin.is_null() || end <= begin {
-                        &[][..]
-                    } else {
-                        core::slice::from_raw_parts(begin, end.offset_from(begin) as usize)
-                    };
+                    let mut tiles_vec = crate::gamecpp::PtrVec::<[i32; 2]>::new();
+                    sys::ee_scenario_en_area_tiles(area, core::ptr::from_mut(&mut tiles_vec).cast());
+                    let slice = tiles_vec.as_slice();
                     WZ_TILES.with(|t| {
                         let mut v = t.borrow_mut();
                         v.clear();

@@ -32,10 +32,9 @@ use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::sight_capture::{ee_app_sight_enter, ee_app_sight_leave, EE_APP_SIGHT_CIRCLE};
 
 use super::map::{
-    ee_gamecpp_map_create_map, ee_gamecpp_map_edit, ee_gamecpp_map_initialize, ee_gamecpp_map_pick_default,
-    ee_gamecpp_map_save_finish, ee_gamecpp_map_save_set_default, ee_gamecpp_map_save_terrain_type,
-    ee_gamecpp_map_save_tile, ee_gamecpp_map_screen_line, ee_gamecpp_map_set_terrain_type, ee_gamecpp_map_sight,
-    ee_gamecpp_map_sight_record,
+    ee_gamecpp_map_edit, ee_gamecpp_map_pick_default, ee_gamecpp_map_save_terrain_type, ee_gamecpp_map_screen_line,
+    ee_gamecpp_map_sight, ee_gamecpp_map_sight_record, map_create_map, map_initialize, map_save_finish,
+    map_save_set_default, map_save_tile, map_set_terrain_type,
 };
 use super::{ptr, P};
 
@@ -101,7 +100,7 @@ pub fn ee_gamecpp_mx_update_water(map: *mut c_void, x: i32, y: i32) {
 pub fn ee_gamecpp_mx_create_map(map: *mut c_void, width: i32, height: i32, players: u32) {
     let m = map as P;
     scoped(m, MX_MAPC_CREATE_MAP, [width, height, players as i32, 0, 0, 0], [1, 0, 0, 0], || {
-        ee_gamecpp_map_create_map(map, width, height, players)
+        map_create_map(map as P, width, height, players)
     });
 }
 
@@ -172,13 +171,13 @@ pub fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: i32) {
 /// EEMap::EEMap(): an empty map on the default terrain.
 pub fn ee_gamecpp_mx_construct_empty(map: *mut c_void) {
     fields(map as P).mU195650 = super::db_media::default_terrain() as i32 as u32;
-    ee_gamecpp_map_initialize(map);
+    map_initialize(map as P);
 }
 
 /// EEMap::EEMap(width, height, players, terrain): a new map filled with the terrain, on the first cliff terrain.
 pub fn ee_gamecpp_mx_construct(map: *mut c_void, width: i32, height: i32, players: u32, terrain: i32) {
     let m = map as P;
-    ee_gamecpp_map_initialize(map);
+    map_initialize(map as P);
     fields(m).mU195650 = terrain as u32;
     ee_gamecpp_mx_create_map(map, width, height, players);
     fields(m).mU19565C = super::db_media::first_cliff_terrain() as u32;
@@ -242,7 +241,7 @@ pub unsafe fn map_delete(map: *mut c_void) {
     if map.is_null() {
         return;
     }
-    super::map::ee_gamecpp_map_destroy(map);
+    super::map::map_destroy(map as P);
     #[cfg(not(test))]
     crate::rts::map::ee_rts_map_destruct(map);
     let mesh = crate::rts::map::map_ref(map as usize).terrain_mesh_handle() as *mut c_void;
@@ -528,7 +527,7 @@ pub fn ee_gamecpp_mx_save_op(
         }
         EE_UNITS_MAP_SAVE_LOAD_TILE => {
             let idx = if io.b != 0 {
-                let tile = super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as usize as u64;
+                let tile = super::map::map_load_tile(e as P, c.major, c.minor, file as P, x, y) as u64;
                 // SAFETY: live `Map`
                 unsafe { crate::rts::map::map_ref(map).array_index_of_handle(tile) }
             } else {
@@ -541,7 +540,7 @@ pub fn ee_gamecpp_mx_save_op(
         // SAFETY (both): the map's mesh and the open file
         EE_UNITS_MAP_SAVE_MESH_LOAD => unsafe { ee_ge_tm_load(mesh_of(map) as *mut _, c.file as *mut c_void) as i32 },
         EE_UNITS_MAP_SAVE_MESH_SAVE => unsafe { ee_ge_tm_save(mesh_of(map), c.file as *mut c_void) as i32 },
-        EE_UNITS_MAP_SAVE_TILE_SAVE => ee_gamecpp_map_save_tile(e, file, x, y),
+        EE_UNITS_MAP_SAVE_TILE_SAVE => map_save_tile(e as P, file as P, x, y),
         EE_UNITS_MAP_SAVE_PICK_DEFAULT => ee_gamecpp_map_pick_default(e, &mut c.default, io.b),
         EE_UNITS_MAP_SAVE_VALID => {
             // SAFETY: the map's mesh
@@ -554,14 +553,14 @@ pub fn ee_gamecpp_mx_save_op(
             io.i = unsafe { ee_ge_tm_is_space_tile(mesh_of(ee), x as u32, y as u32) } as i64;
             0
         }
-        EE_UNITS_MAP_SAVE_SET_TYPE => ee_gamecpp_map_set_terrain_type(e, x, y, (io.i >> 32) as i32),
+        EE_UNITS_MAP_SAVE_SET_TYPE => map_set_terrain_type(e as P, x, y, (io.i >> 32) as i32),
         EE_UNITS_MAP_SAVE_TERRAIN_LOAD => {
             // SAFETY: the live `Map`
             let mesh = unsafe { crate::rts::map::map_ref(ee).terrain_mesh_handle() as *mut c_void };
             super::db_media::ee_gamecpp_db_terrain_mesh(c.terrain as *mut c_void, mesh, true);
             0
         }
-        EE_UNITS_MAP_SAVE_SET_DEFAULT => ee_gamecpp_map_save_set_default(e, c.default, x, y),
+        EE_UNITS_MAP_SAVE_SET_DEFAULT => map_save_set_default(e as P, c.default, x, y),
         EE_UNITS_MAP_SAVE_CLIFF_VALID => {
             io.b = cliff_valid(io.i as u32) as u8;
             0
@@ -570,7 +569,7 @@ pub fn ee_gamecpp_mx_save_op(
             io.i = super::db_media::first_cliff_terrain() as i64;
             0
         }
-        EE_UNITS_MAP_SAVE_FINISH => ee_gamecpp_map_save_finish(e),
+        EE_UNITS_MAP_SAVE_FINISH => map_save_finish(e as P),
         // SAFETY: the save's open file and its value
         #[cfg(not(test))]
         _ => sys::ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io),

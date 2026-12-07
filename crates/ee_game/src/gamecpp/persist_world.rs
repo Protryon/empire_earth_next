@@ -31,7 +31,7 @@ use ee_sim::units::world_save::*;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::view::{ClassView, MapView};
 
-use super::persistent::{after_load, Pf, PF_BEYOND_END, PF_OK};
+use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
 use super::{h, hp, O, P};
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
@@ -79,7 +79,7 @@ fn chain_head() -> P {
 
 fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
     // SAFETY: a live unit's RTSUnit record, used before the next C++ call that changes it
-    unsafe { &mut *crate::gamecpp::records::un_rts(u) }
+    crate::gamecpp::records::un_rts_mut(u)
 }
 
 fn unf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
@@ -454,7 +454,7 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
         EE_UNITS_WORLD_PART_TOWNS if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
-                super::persistent::after_load(towns_clear, 0);
+                crate::physics::after_load_rust(Box::new(ee_sim::units::town_save::ee_units_towns_clear));
             }
             r as i64
         }
@@ -467,17 +467,6 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
             .or_else(|| area_effects_part(file.0 as *mut c_void, load, which))
             .unwrap_or(0),
     }
-}
-
-/// The loaded game's own towns from here on (`EELoadTowns`' after-load).
-#[cfg(not(test))]
-extern "C" fn towns_clear(_: usize) {
-    ee_sim::units::town_save::ee_units_towns_clear();
-}
-
-extern "C" fn restore_at_first_tick(pending: usize) {
-    // SAFETY: the record world_save.rs handed over; the host takes no context at the first tick
-    unsafe { ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host) };
 }
 
 /// The host of world_save.rs (was EEPWorldHost): the file's primitives, the version's predicates, the other systems'
@@ -509,7 +498,11 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         EE_UNITS_WORLD_PART_LOAD => part(unsafe { &*ctx }, true, io.a, io.b != 0),
         EE_UNITS_WORLD_PART_SAVE => part(unsafe { &*ctx }, false, io.a, false),
         EE_UNITS_WORLD_AFTER_LOAD => {
-            after_load(restore_at_first_tick, io.a as usize);
+            let pending = io.a as usize;
+            crate::physics::after_load_rust(Box::new(move || {
+                // SAFETY: the record world_save.rs handed over; the host takes no context at the first tick
+                unsafe { ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host) };
+            }));
             0
         }
         EE_UNITS_WORLD_DEBUG => {
@@ -900,9 +893,7 @@ fn save_tech_allowed(file: Pf) -> i64 {
     r
 }
 
-extern "C" fn apply_tech_allowed(data: usize) {
-    // SAFETY: the box load_tech_allowed handed over, run once
-    let lists = unsafe { Box::from_raw(data as *mut Vec<Vec<i32>>) };
+fn apply_tech_allowed(lists: &[Vec<i32>]) {
     let players = num_players() as usize;
     for (p, off) in lists.iter().enumerate().take(players) {
         let (tree, ids) = tree_ids(player(p as u64));
@@ -941,7 +932,7 @@ fn load_tech_allowed(file: Pf) -> i64 {
     if r != PF_OK {
         return r;
     }
-    after_load(apply_tech_allowed, Box::into_raw(Box::new(lists)) as usize);
+    crate::physics::after_load_rust(Box::new(move || apply_tech_allowed(&lists)));
     PF_OK
 }
 
@@ -997,12 +988,6 @@ fn save_tile_types(file: Pf) -> i64 {
     r
 }
 
-extern "C" fn apply_tile_types_at_first_tick(data: usize) {
-    // SAFETY: the box load_tile_types handed over, run once
-    let types = unsafe { Box::from_raw(data as *mut Vec<i32>) };
-    apply_tile_types(&types);
-}
-
 fn load_tile_types(file: Pf) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
@@ -1032,7 +1017,7 @@ fn load_tile_types(file: Pf) -> i64 {
         return r;
     }
     apply_tile_types(&types);
-    after_load(apply_tile_types_at_first_tick, Box::into_raw(Box::new(types)) as usize);
+    crate::physics::after_load_rust(Box::new(move || apply_tile_types(&types)));
     PF_OK
 }
 

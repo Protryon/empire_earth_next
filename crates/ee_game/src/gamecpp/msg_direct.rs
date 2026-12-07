@@ -299,7 +299,7 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
 /// `pl->AddTribute(direction, resource, amount)`: the tribute statistics (direction 0 paid, 1 received).
 pub(crate) fn add_tribute(pl: P, direction: i32, resource: i32, amount: i32) {
     // SAFETY: the live player's saved record
-    let saved = unsafe { &mut *records::pl_saved(pl) };
+    let saved = records::saved(pl);
     let at = (direction * 5 + resource - 2) as usize;
     saved.mTributes[at] = saved.mTributes[at].wrapping_add(amount as u32);
     statistics_record(pl, 1, (direction != 0) as i32 + 0x11, amount);

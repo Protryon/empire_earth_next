@@ -27,6 +27,12 @@ fn at_head<T>(object: P, offset: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(object + offset)
 }
 
+/// Mutable reference to the record at `offset` in live handle `object`.
+fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
+    // SAFETY: the caller holds a live object handle for the record's layout offset.
+    unsafe { &mut *at_head(object, offset) }
+}
+
 /// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
 pub(crate) fn world_read() -> ee_sim::world::WorldRead {
     // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
@@ -42,8 +48,72 @@ pub fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields 
 
 /// A calamity's last members (`EeCalamityTail`: the effect generations, the tile; game core round 25).
 pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTail {
-    // SAFETY: the caller's live calamity's record, used before the next C++ call
-    unsafe { &mut *at_head(c, core::mem::offset_of!(CalamityHead, tail)) }
+    at_head_mut(c, core::mem::offset_of!(CalamityHead, tail))
+}
+
+/// A calamity's plain members (`EeCalamityFields`).
+pub fn cal_mut<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityFields {
+    at_head_mut(c, core::mem::offset_of!(CalamityHead, fields))
+}
+
+/// A calamity class's record (`EeCalamityClassFields`).
+pub fn kl_mut<'a>(kl: P) -> &'a mut ee_sim::tech::calamity_class::EeCalamityClassFields {
+    at_head_mut(kl, 0)
+}
+
+/// The environment manager's numbers (`EeEnvironmentFields`).
+pub fn env_mut<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
+    at_head_mut(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
+}
+
+/// The game state's plain members (`EeGameStateFields`).
+pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
+    at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
+}
+
+/// An `EEServer`'s plain tail (`EeServerFields`).
+pub fn server_mut<'a>(server: P) -> &'a mut ee_sim::records::EeServerFields {
+    at_head_mut(server, core::mem::offset_of!(ServerHead, fields))
+}
+
+/// An `EEClient`'s plain tail (`EeClientFields`).
+pub fn client_mut<'a>(client: P) -> &'a mut ee_sim::records::EeClientFields {
+    at_head_mut(client, core::mem::offset_of!(ClientHead, fields))
+}
+
+/// Game options' plain members (`EeAppOptionsFields`).
+pub fn opt_mut<'a>(opt: P) -> &'a mut EeAppOptionsFields {
+    at_head_mut(opt, core::mem::offset_of!(GameOptionsHead, fields))
+}
+
+/// A game options slot's plain members (`EeAppOptionsPlayerFields`).
+pub fn opt_player_mut<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
+    at_head_mut(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
+}
+
+/// The world's game options' plain members.
+pub fn world_options_mut<'a>(w: P) -> &'a mut EeAppOptionsFields {
+    opt_mut(world_options_ptr(w))
+}
+
+/// A unit's `RTSUnit` record.
+pub fn un_rts_mut<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
+    at_head_mut(u, core::mem::offset_of!(Unit, rts))
+}
+
+/// A unit class's record (mutable).
+pub fn uc_mut<'a>(uc: P) -> &'a mut EeUnitsUnitClassFields {
+    at_head_mut(uc, core::mem::offset_of!(ee_sim::world::UnitClass, fields))
+}
+
+/// A player's `RTSPlayer` record.
+pub fn pl_rts_mut<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
+    at_head_mut(pl, core::mem::offset_of!(Player, rts))
+}
+
+/// A player's other plain members.
+pub fn pl_fields_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
+    at_head_mut(pl, core::mem::offset_of!(Player, fields))
 }
 
 /// A calamity's remembered tile (x, y).
@@ -105,8 +175,7 @@ pub fn state_options_ptr(st: P) -> P {
 
 /// A game state's options' plain members.
 pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
-    // SAFETY: the caller's live game state's options
-    unsafe { &mut *opt_fields(state_options_ptr(st)) }
+    opt_mut(state_options_ptr(st))
 }
 
 /// `gGameState.mGameOptions`' plain members.
@@ -415,8 +484,7 @@ pub fn player_is_human(p: P) -> bool {
 
 /// An `EEUnit`'s record ([`un_fields`]).
 pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
-    // SAFETY: the caller's live unit
-    unsafe { &mut *un_fields(u) }
+    at_head_mut(u, core::mem::offset_of!(Unit, unit))
 }
 
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
@@ -436,26 +504,22 @@ pub fn gate_is_side_part(gate: P) -> bool {
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
 pub fn cx<'a>(c: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: the caller's live complex unit
-    unsafe { &mut *cx_fields(c) }
+    at_head_mut(c, core::mem::offset_of!(Unit, complex))
 }
 
 /// A unit class's record ([`uc_fields`]).
 pub fn uc<'a>(c: P) -> &'a EeUnitsUnitClassFields {
-    // SAFETY: the caller's live class
-    unsafe { &*uc_fields(c) }
+    uc_mut(c)
 }
 
 /// A unit class's pointer members (`EeUnitsUnitClassLinks`).
 pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
-    // SAFETY: the caller's live class
-    unsafe { &(*(c as *const ee_sim::world::UnitClass)).links }
+    &at_head_mut::<ee_sim::world::UnitClass>(c, 0).links
 }
 
 /// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the caller's live upgrade
-    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).fields }
+    &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).fields
 }
 
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
@@ -465,32 +529,27 @@ pub fn player_upgrade(player: P, unit_type: u32) -> P {
 
 /// An `EEUnitClassUpgrade`'s pointer members.
 pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
-    // SAFETY: the caller's live upgrade
-    unsafe { &(*(s as *const ee_sim::world::UnitClassUpgrade)).links }
+    &at_head_mut::<ee_sim::world::UnitClassUpgrade>(s, 0).links
 }
 
 /// A player's saved numbers ([`pl_saved`]).
 pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
-    // SAFETY: the caller's live player
-    unsafe { &mut *pl_saved(pl) }
+    at_head_mut(pl, core::mem::offset_of!(Player, saved))
 }
 
 /// An `EEGhostUnit`'s record (its first base, at offset 0: [`ghost_fields`]).
 pub fn ghost<'a>(g: P) -> &'a EeUnitsGhostFields {
-    // SAFETY: the caller's live ghost
-    unsafe { &*ghost_fields(g) }
+    at_head_mut(g, 0)
 }
 
 /// An `EETown`'s record (`EeTownFields`).
 pub fn town<'a>(t: P) -> &'a EeTownFields {
-    // SAFETY: the caller's live town (`EeCpTownObj`)
-    unsafe { &(*at_head::<ee_sim::cp::town::EeCpTownObj>(t, 0)).town }
+    &at_head_mut::<ee_sim::cp::town::EeCpTownObj>(t, 0).town
 }
 
 /// A live `EePhysicsObject` by address.
 pub fn physics_obj<'a>(physics: P) -> &'a mut crate::physics::EePhysicsObject {
-    // SAFETY: the caller's live physics (`EePhysicsObject`)
-    unsafe { &mut *at_head::<crate::physics::EePhysicsObject>(physics, 0) }
+    at_head_mut(physics, 0)
 }
 
 /// The physics' saved block (`static_cast<EeUnitsPhysicsSaved*>(physics)`).

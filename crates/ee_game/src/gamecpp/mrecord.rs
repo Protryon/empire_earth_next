@@ -274,9 +274,7 @@ pub fn execute(m: P, framing: u8) {
     let (list, len) = list_bytes(m);
     // SAFETY: a live game record: its selection id, record and list
     unsafe {
-        let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| {
-            super::msg_host::ee_gamecpp_netmsg_host(op, (call as *mut ee_sim::netmsg::bodies::EeNetMsgCall).cast())
-        };
+        let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| super::msg_host::netmsg_host(op, call);
         let rec = &mut *record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>();
         let list_slice = if len == 0 { &[] } else { core::slice::from_raw_parts(list, len) };
         ee_sim::netmsg::bodies::ee_netmsg_execute(

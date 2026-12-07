@@ -342,6 +342,21 @@ pub(super) fn terrain_get(i: i32) -> P {
     }
 }
 
+pub(super) fn terrain_texture_set_id(t: P) -> i32 {
+    terrain_obj(t).members.mTextureSetID
+}
+
+pub(super) fn terrain_set_texture_set_id(t: P, id: i32) {
+    terrain_obj(t).members.mTextureSetID = id;
+}
+
+pub(super) fn terrain_color_at(i: u32) -> [f32; 3] {
+    let entry = terrain_colors().at(i as usize) as *const EeGameTerrainColor;
+    // SAFETY: live terrain color entry in the table
+    let c = unsafe { (*entry).mColor };
+    [c.red, c.green, c.blue]
+}
+
 /// `EETerrainTable::Get(i)->mColor`.
 #[cfg_attr(test, allow(dead_code))]
 pub(super) fn terrain_color(i: i32) -> GeColor {
