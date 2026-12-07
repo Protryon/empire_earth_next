@@ -67,6 +67,50 @@ impl Rgba {
         out
     }
 
+    /// Mirrors the picture left-to-right.
+    pub fn flip_h(&self) -> Rgba {
+        let mut pixels = vec![0u8; self.pixels.len()];
+        let w = self.width as usize;
+        let h = self.height as usize;
+        for y in 0..h {
+            for x in 0..w {
+                let src = (y * w + x) * 4;
+                let dst = (y * w + (w - 1 - x)) * 4;
+                pixels[dst..dst + 4].copy_from_slice(&self.pixels[src..src + 4]);
+            }
+        }
+        Rgba { width: self.width, height: self.height, pixels }
+    }
+
+    /// Mirrors the picture top-to-bottom.
+    pub fn flip_v(&self) -> Rgba {
+        let mut pixels = vec![0u8; self.pixels.len()];
+        let stride = (self.width * 4) as usize;
+        let h = self.height as usize;
+        for y in 0..h {
+            let src = y * stride;
+            let dst = (h - 1 - y) * stride;
+            pixels[dst..dst + stride].copy_from_slice(&self.pixels[src..src + stride]);
+        }
+        Rgba { width: self.width, height: self.height, pixels }
+    }
+
+    /// Rotates the picture 90 degrees clockwise.
+    pub fn rotate_cw(&self) -> Rgba {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut pixels = vec![0u8; self.pixels.len()];
+        for y in 0..h {
+            for x in 0..w {
+                let src = (y * w + x) * 4;
+                let nx = h - 1 - y;
+                let ny = x;
+                let dst = (ny * h + nx) * 4;
+                pixels[dst..dst + 4].copy_from_slice(&self.pixels[src..src + 4]);
+            }
+        }
+        Rgba { width: self.height, height: self.width, pixels }
+    }
+
     /// The picture as an iced image.
     pub fn handle(&self) -> image::Handle {
         image::Handle::from_rgba(self.width, self.height, self.pixels.clone())
@@ -342,5 +386,23 @@ mod tests {
     fn rgb_gets_an_opaque_alpha() {
         let p = Rgba::from_rgb(1, 2, &[1, 2, 3, 4, 5, 6]);
         assert_eq!(p.pixels, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn flip_and_rotate_preserve_dimensions_and_pixels() {
+        let p = picture(2, 3);
+        let fh = p.flip_h();
+        assert_eq!((fh.width, fh.height), (2, 3));
+        assert_eq!(&fh.pixels[0..4], &p.pixels[4..8]);
+        assert_eq!(&fh.pixels[4..8], &p.pixels[0..4]);
+        let fv = p.flip_v();
+        assert_eq!((fv.width, fv.height), (2, 3));
+        assert_eq!(&fv.pixels[0..8], &p.pixels[16..24]);
+        let r = p.rotate_cw();
+        assert_eq!((r.width, r.height), (3, 2));
+        // (x=0, y=2) moves to (nx=0, ny=0)
+        assert_eq!(&r.pixels[0..4], &p.pixels[16..20]);
+        // 4 rotations return to original
+        assert_eq!(r.rotate_cw().rotate_cw().rotate_cw(), p);
     }
 }

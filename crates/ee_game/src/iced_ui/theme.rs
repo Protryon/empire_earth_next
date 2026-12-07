@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use ee_iced::{ButtonSkin, Element, Rgba, UiRenderer};
+use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
 use iced_core::{Color, Font, Length, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
 
@@ -16,6 +16,10 @@ pub const DESIGN: Size = Size::new(1024.0, 768.0);
 
 /// The gold menu button texture (`dbuicontrols.csv`: `textures\eegenericbutton_gold.sst`).
 pub const GOLD_BUTTON_TEXTURE: &str = "eegenericbutton_gold";
+/// The generic silver-framed panel texture (`dbuiback.csv`: `textures\EEGenericBack.sst`).
+pub const GENERIC_BACK_TEXTURE: &str = "eegenericback";
+/// The shared UI controls sprite sheet (`textures\uicontrols.png`, 128 x 128, 20 x 20 cells).
+pub const UI_CONTROLS_TEXTURE: &str = "uicontrols";
 /// The stretched middle columns (`mNormalLeft`..`mNormalRight`) and frame rows (`mNormalTop`..`mNormalBottom`,
 /// `mPressedTop`..`mPressedBottom`) of [`GOLD_BUTTON_TEXTURE`].
 pub const GOLD_BUTTON_MIDDLE: Range<u32> = 84..147;
@@ -77,6 +81,91 @@ pub fn gold_button_skin(button: &Rgba) -> ButtonSkin {
 pub fn load_gold_button_skin() -> Result<ButtonSkin, String> {
     let button = texture(GOLD_BUTTON_TEXTURE)?;
     Ok(gold_button_skin(&button))
+}
+
+/// Loads [`GENERIC_BACK_TEXTURE`] and cuts it into a [`PanelSkin`].
+pub fn load_panel_skin() -> Result<PanelSkin, String> {
+    let tex = texture(GENERIC_BACK_TEXTURE)?;
+    Ok(PanelSkin::cut(&tex))
+}
+
+/// Shared control skins cut from `uicontrols.png` (20 x 20 grid).
+#[derive(Clone, Debug)]
+pub struct ControlSkins {
+    pub checkbox: ToggleSkin,
+    pub radio: ToggleSkin,
+    pub slider: SliderSkin,
+    pub combo: ComboSkin,
+}
+
+/// Border colour of toolkit framed controls (buttons, sliders, combo boxes).
+pub const CONTROL_BORDER_COLOR: Color = Color::from_rgb8(170, 185, 190);
+
+/// Builds [`ControlSkins`] from a loaded `uicontrols.png` (128 x 128).
+pub fn control_skins(sheet: &Rgba) -> ControlSkins {
+    let font = sans(iced_core::font::Weight::Normal);
+    ControlSkins {
+        checkbox: ToggleSkin {
+            checked: sheet.cut(0..20, 0..20).handle(),
+            checked_pressed: sheet.cut(20..40, 0..20).handle(),
+            unchecked: sheet.cut(40..60, 0..20).handle(),
+            unchecked_pressed: sheet.cut(60..80, 0..20).handle(),
+            font,
+            text_size: 14.0,
+            text_color: Color::WHITE,
+            focus_color: BUTTON_FOCUS_COLOR,
+            icon_size: 18.0,
+            gap: 4.0,
+        },
+        radio: ToggleSkin {
+            checked: sheet.cut(80..100, 0..20).handle(),
+            checked_pressed: sheet.cut(100..120, 0..20).handle(),
+            unchecked: sheet.cut(0..20, 20..40).handle(),
+            unchecked_pressed: sheet.cut(20..40, 20..40).handle(),
+            font,
+            text_size: 14.0,
+            text_color: Color::WHITE,
+            focus_color: BUTTON_FOCUS_COLOR,
+            icon_size: 18.0,
+            gap: 4.0,
+        },
+        slider: SliderSkin {
+            thumb: sheet.cut(80..100, 40..60).handle(),
+            track_background: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
+            border_color: CONTROL_BORDER_COLOR,
+        },
+        combo: ComboSkin {
+            arrow: sheet.cut(80..100, 20..40).handle(),
+            arrow_pressed: sheet.cut(100..120, 20..40).handle(),
+            background: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
+            menu_background: Color::from_rgba(0.05, 0.05, 0.05, 0.94),
+            hover_background: Color::from_rgba(0.22, 0.28, 0.34, 0.92),
+            border_color: CONTROL_BORDER_COLOR,
+            font,
+            text_size: 14.0,
+            text_color: Color::WHITE,
+            focus_color: BUTTON_FOCUS_COLOR,
+        },
+    }
+}
+
+/// Loads [`UI_CONTROLS_TEXTURE`] and cuts it into [`ControlSkins`].
+pub fn load_control_skins() -> Result<ControlSkins, String> {
+    let sheet = texture(UI_CONTROLS_TEXTURE)?;
+    Ok(control_skins(&sheet))
+}
+
+/// Builds a [`FlatButtonSkin`] for dark translucent framed buttons (`OK`, `Reset Defaults`, `Cancel`, etc.).
+pub fn flat_button_skin(opacity: f32, text_size: f32) -> FlatButtonSkin {
+    FlatButtonSkin {
+        background: Color::from_rgba(0.0, 0.0, 0.0, opacity),
+        pressed_background: Color::from_rgba(0.15, 0.15, 0.15, (opacity + 0.1).min(1.0)),
+        border_color: CONTROL_BORDER_COLOR,
+        font: sans(iced_core::font::Weight::Normal),
+        text_size,
+        text_color: Color::WHITE,
+        focus_color: BUTTON_FOCUS_COLOR,
+    }
 }
 
 /// Scales a `[x0, y0, x1, y1]` design rectangle (at 1024 x 768) to `size` (matching the toolkit's fraction offsets).
@@ -142,4 +231,48 @@ pub(crate) fn synthetic_gold_button_skin() -> ButtonSkin {
         }
     }
     gold_button_skin(&Rgba { width: 256, height: 170, pixels })
+}
+
+/// Synthetic `EEGenericBack` panel skin (64 x 64) for unit tests.
+#[cfg(test)]
+pub(crate) fn synthetic_panel_skin() -> PanelSkin {
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let color = if x >= 57 {
+                [170, 195, 200, 255]
+            } else if (49..56).contains(&x) && y < 7 {
+                [210, 230, 235, 255]
+            } else if x < 28 && y < 38 {
+                [200, 205, 195, 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            pixels.extend_from_slice(&color);
+        }
+    }
+    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
+}
+
+/// Synthetic `uicontrols` sheet (128 x 128) for unit tests.
+#[cfg(test)]
+pub(crate) fn synthetic_control_skins() -> ControlSkins {
+    let mut pixels = Vec::with_capacity(128 * 128 * 4);
+    for y in 0..128u32 {
+        for x in 0..128u32 {
+            let cell_x = x / 20;
+            let cell_y = y / 20;
+            let color = match (cell_y, cell_x) {
+                (0, 0 | 1) => [40, 210, 60, 255],
+                (0, 2 | 3) => [40, 40, 40, 255],
+                (0, 4 | 5) => [80, 220, 120, 255],
+                (1, 0 | 1) => [160, 170, 175, 255],
+                (1, 4 | 5) => [180, 185, 190, 255],
+                (2, 4) => [200, 210, 220, 255],
+                _ => [0, 0, 0, 0],
+            };
+            pixels.extend_from_slice(&color);
+        }
+    }
+    control_skins(&Rgba { width: 128, height: 128, pixels })
 }
