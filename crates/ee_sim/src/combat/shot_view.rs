@@ -124,52 +124,49 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
 
 /// A statement of `EEShotOp64` on the shot `unit` (`a` an object, `f` floats out; None for the C++ host's).
 pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
-    // SAFETY: as shot_op
-    unsafe {
-        let t = WorldRead::begin();
-        let o = || unit_view(&t, a);
-        Some(match op {
-            EE_COMBAT_SHOT_X_UNIT_TYPE_OF => o()?.class()?.unit_type() as i64,
-            EE_COMBAT_SHOT_X_TILE_X_OF => o()?.tile_xy().0,
-            EE_COMBAT_SHOT_X_TILE_Y_OF => o()?.tile_xy().1,
-            EE_COMBAT_SHOT_X_COMPLEX_OF => o()?.complex_unit_handle() as i64,
-            EE_COMBAT_SHOT_X_CONTAINER_OF => o()?.container_handle() as i64,
-            EE_COMBAT_SHOT_X_TILE_HEIGHT => {
-                f[0] = TileView::of(&t, a)?.height();
-                0
-            }
-            EE_COMBAT_SHOT_X_GOAL_STATE => unit_view(&t, unit)?.goal_handle() as i64,
-            EE_COMBAT_SHOT_X_DEATH_SOUND => {
-                let s = unit_view(&t, unit)?.stats()?;
-                s.links().mDeathSound.raw() as i64
-            }
-            // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
-            EE_COMBAT_SHOT_X_SET_TRANSFORMATION => {
-                let m = &*core::ptr::with_exposed_provenance::<[[f32; 4]; 4]>(a as usize);
-                let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
-                let u = core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
-                let tm = core::ptr::with_exposed_provenance::<c_void>(a as usize);
-                crate::units::u12a_small::game::ee_units_cu_tiny(w, u, tm, 1, 0, m[0][3], m[1][3], 0.0);
-                0
-            }
-            // `*a = the unit's mPhysicalModel.GetLocation()`
-            EE_COMBAT_SHOT_X_LOCATION_MATRIX => {
-                let m = unit_view(&t, unit)?.transform();
-                *core::ptr::with_exposed_provenance_mut::<ee_base::math::types::GeTransformation>(a as usize) =
-                    ee_base::math::types::GeTransformation { m };
-                0
-            }
-            // the world map's ground point of f (EEPhysics.cpp)
-            EE_COMBAT_SHOT_X_GROUND_POINT => {
-                let out = (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2]);
-                f[..3].copy_from_slice(&out);
-                0
-            }
-            EE_COMBAT_SHOT_X_LOCATION => {
-                f[..3].copy_from_slice(&unit_view(&t, unit)?.location());
-                0
-            }
-            _ => return None,
-        })
-    }
+    let t = WorldRead::begin();
+    let o = || unit_view(&t, a);
+    Some(match op {
+        EE_COMBAT_SHOT_X_UNIT_TYPE_OF => o()?.class()?.unit_type() as i64,
+        EE_COMBAT_SHOT_X_TILE_X_OF => o()?.tile_xy().0,
+        EE_COMBAT_SHOT_X_TILE_Y_OF => o()?.tile_xy().1,
+        EE_COMBAT_SHOT_X_COMPLEX_OF => o()?.complex_unit_handle() as i64,
+        EE_COMBAT_SHOT_X_CONTAINER_OF => o()?.container_handle() as i64,
+        EE_COMBAT_SHOT_X_TILE_HEIGHT => {
+            f[0] = TileView::of(&t, a)?.height();
+            0
+        }
+        EE_COMBAT_SHOT_X_GOAL_STATE => unit_view(&t, unit)?.goal_handle() as i64,
+        EE_COMBAT_SHOT_X_DEATH_SOUND => {
+            let s = unit_view(&t, unit)?.stats()?;
+            s.links().mDeathSound.raw() as i64
+        }
+        // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
+        EE_COMBAT_SHOT_X_SET_TRANSFORMATION => {
+            let m = crate::world::unit_arrays::ref_at::<[[f32; 4]; 4]>(a as usize);
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+            let u = core::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
+            let tm = core::ptr::with_exposed_provenance::<c_void>(a as usize);
+            crate::units::u12a_small::game::ee_units_cu_tiny(w, u, tm, 1, 0, m[0][3], m[1][3], 0.0);
+            0
+        }
+        // `*a = the unit's mPhysicalModel.GetLocation()`
+        EE_COMBAT_SHOT_X_LOCATION_MATRIX => {
+            let m = unit_view(&t, unit)?.transform();
+            *crate::world::unit_arrays::mut_at::<ee_base::math::types::GeTransformation>(a as usize) =
+                ee_base::math::types::GeTransformation { m };
+            0
+        }
+        // the world map's ground point of f (EEPhysics.cpp)
+        EE_COMBAT_SHOT_X_GROUND_POINT => {
+            let out = (crate::host::game().ee_units_pm_host_ground_point)(f[0], f[1], f[2]);
+            f[..3].copy_from_slice(&out);
+            0
+        }
+        EE_COMBAT_SHOT_X_LOCATION => {
+            f[..3].copy_from_slice(&unit_view(&t, unit)?.location());
+            0
+        }
+        _ => return None,
+    })
 }

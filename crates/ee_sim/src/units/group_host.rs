@@ -125,41 +125,44 @@ impl GameGroups {
         if let Some(v) = crate::units::grp_fwd_view::group_fwd(op, a) {
             return v;
         }
-        // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe {
-            match op {
-                EE_UNITS_GROUP_OP_POST_SELECTION => {
-                    (crate::host::game().ee_screens_ui_post_icon_bar_once)();
-                    return 0;
-                }
-                EE_UNITS_GROUP_OP_PLAYER_UNIT => {
-                    return (crate::host::game().ee_rts_player_unit)(a as usize as *mut c_void, c as i32 as u32) as usize
-                        as i64;
-                }
-                EE_UNITS_GROUP_OP_PLAY_SOUND => {
-                    let stats = crate::ids::StatsHandle::opt_raw((*crate::units::rec::unit(b)).mStats);
-                    let slots = std::ptr::addr_of!(
-                        (*(stats as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
-                    ) as *const *mut c_void;
-                    let sound = *slots.add(crate::units::upgrade_media::sound_slot(c == 0, -1));
-                    (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound);
-                    return 0;
-                }
-                EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
-                    let civ = crate::units::player_objects::civilization_of(a);
-                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(
-                        civ.cast(),
-                        (*civ).mPurchasedUpgrades.as_slice().as_ptr().cast(),
-                        (*civ).mPurchasedUpgrades.mCount,
-                        crate::units::host_fwd::player_id_of(a) as i32,
-                        false,
-                    );
-                    return 0;
-                }
-                _ => {}
+        match op {
+            EE_UNITS_GROUP_OP_POST_SELECTION => {
+                (crate::host::game().ee_screens_ui_post_icon_bar_once)();
+                return 0;
             }
-            (crate::host::game().ee_units_group_host)(op, a, b, c, d, Some(io))
+            EE_UNITS_GROUP_OP_PLAYER_UNIT => {
+                return (crate::host::game().ee_rts_player_unit)(a as usize as *mut c_void, c as i32 as u32) as usize
+                    as i64;
+            }
+            EE_UNITS_GROUP_OP_PLAY_SOUND => {
+                let stats =
+                    crate::units::rec::with_unit(b, |u| crate::ids::StatsHandle::opt_raw(u.unit.mStats)).unwrap_or(0);
+                let links = crate::world::unit_arrays::ref_at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    stats,
+                );
+                let slots =
+                    crate::world::unit_arrays::slice_at::<*mut c_void>(std::ptr::from_ref(&links.mButton) as usize, 8);
+                let sound = slots[crate::units::upgrade_media::sound_slot(c == 0, -1)];
+                (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound);
+                return 0;
+            }
+            EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
+                let civ = crate::units::player_objects::civilization_of(a);
+                let purchased =
+                    &crate::world::unit_arrays::ref_at::<crate::units::player_civ::EeGameCivFields>(civ as usize)
+                        .mPurchasedUpgrades;
+                (crate::host::game().ee_gamecpp_civ_add_upgrades)(
+                    civ.cast(),
+                    purchased.as_slice().as_ptr().cast(),
+                    purchased.mCount,
+                    crate::units::host_fwd::player_id_of(a) as i32,
+                    false,
+                );
+                return 0;
+            }
+            _ => {}
         }
+        (crate::host::game().ee_units_group_host)(op, a, b, c, d, Some(io))
     }
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         let mut io = EeUnitsGroupIo::default();
@@ -222,8 +225,12 @@ fn unit_of(v: &UnitView) -> GroupUnit {
 
 /// Runs `f` on a live player's group lists (`mGroupLists`).
 pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
-    // SAFETY: live player on the simulation thread; borrow ends before any host call
-    f(unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists.as_ptr() })
+    let lists = crate::world::unit_arrays::ref_at::<crate::units::player_objects::EeUnitsPlayerObjects>(
+        crate::world::player_fields::objects_of(player) as usize,
+    )
+    .mGroupLists
+    .as_ptr();
+    f(crate::world::unit_arrays::mut_at(lists as usize))
 }
 
 /// Runs `f` on a live `PlayerView` for `player`.

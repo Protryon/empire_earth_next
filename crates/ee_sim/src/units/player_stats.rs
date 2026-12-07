@@ -330,8 +330,7 @@ pub fn ee_units_stats_record(s: &EeUnitsPlayerStatistics, op: u32, series: i32, 
     };
     let stats_ptr = s.mStats.as_ptr();
     if !stats_ptr.is_null() {
-        // SAFETY: `mStats` is a live `EeUnitsPlayerStats` allocation owned by `s`.
-        let stats = unsafe { &mut *stats_ptr };
+        let stats = crate::world::unit_arrays::mut_at::<EeUnitsPlayerStats>(stats_ptr as usize);
         ee_units_stats_set(stats, op, series, value, time as i32 as u32, flags);
     }
 }

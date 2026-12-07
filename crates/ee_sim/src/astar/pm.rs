@@ -1906,8 +1906,8 @@ pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathH
     if p.is_null() {
         return None;
     }
-    // SAFETY: the leaked box `install` made, never freed; the calls nest on the simulation thread
-    let (m, f, bounded) = unsafe { (&mut (*p).m, (*p).f, &(*p).bounded) };
+    let installed = crate::world::unit_arrays::mut_at::<EePathManager>(p as usize);
+    let (m, f, bounded) = (&mut installed.m, installed.f, &installed.bounded);
     let mut host = FnHost { f, bounded };
     Some(body(m, &mut host))
 }

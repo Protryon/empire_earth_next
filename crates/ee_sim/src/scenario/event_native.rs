@@ -378,8 +378,7 @@ fn with_stats_mut(
     let t = crate::world::view::WorldRead::begin();
     let Some(s) = crate::world::view::StatsView::of(&t, upgrade) else { return };
     let Some(class) = s.class() else { return };
-    // SAFETY: a live upgrade (the C++ statement's) and its class
-    f(&t, unsafe { &mut *s.fields().ptr().cast_mut() }, class);
+    f(&t, crate::world::unit_arrays::mut_at(s.fields().ptr() as usize), class);
 }
 
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,

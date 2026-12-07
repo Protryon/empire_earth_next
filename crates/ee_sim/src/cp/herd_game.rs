@@ -153,8 +153,7 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
 fn with_herd<R>(h: u64, body: impl FnOnce(&mut Herd<'_, Game>) -> R) -> R {
     let f = fields_ptr(h);
     let mut game = Game { herd: h };
-    // SAFETY: `h` is a live herd handle owned by `AreaTable`
-    let mut herd = Herd::new(&mut game, unsafe { &mut *f });
+    let mut herd = Herd::new(&mut game, crate::world::unit_arrays::mut_at(f as usize));
     body(&mut herd)
 }
 

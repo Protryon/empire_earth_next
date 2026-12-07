@@ -706,10 +706,10 @@ impl PmHost for Game {
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
         let plane = |i: i32| {
-            // SAFETY: the mesh's live plane member: six floats
-            let f = unsafe {
-                std::ptr::read_unaligned((crate::host::game().ee_units_pm_host_edge_plane)(i) as *const [f32; 6])
-            };
+            let f = crate::world::unit_arrays::slice_at::<f32>(
+                (crate::host::game().ee_units_pm_host_edge_plane)(i) as usize,
+                6,
+            );
             Ge3DPlane {
                 point: point([f[0], f[1], f[2]]),
                 normal: ee_base::math::types::GeVector { x: f[3], y: f[4], z: f[5] },

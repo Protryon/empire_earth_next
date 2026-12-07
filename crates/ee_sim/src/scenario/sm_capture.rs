@@ -648,10 +648,8 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     }
     let cargo = r.rd(EE_SCENARIO_CAP_CARGO, c, 0);
     r.u32(cargo as u32);
-    let m = core::ptr::with_exposed_provenance::<[f32; 16]>(r.ptr(EE_SCENARIO_CAP_LOCATION, c, 0) as usize);
-    // SAFETY: the live unit's location matrix (16 floats)
-    let matrix = unsafe { std::ptr::read_unaligned(m) };
-    for v in matrix {
+    let m = r.ptr(EE_SCENARIO_CAP_LOCATION, c, 0) as usize;
+    for &v in crate::world::unit_arrays::slice_at::<f32>(m, 16) {
         r.f32(v);
     }
 }

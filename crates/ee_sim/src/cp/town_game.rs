@@ -135,8 +135,7 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
 
 fn with_town<R>(town: u64, area: u64, f: *mut EeTownFields, body: impl FnOnce(&mut Town<'_, Game>) -> R) -> R {
     let mut game = Game { town, area };
-    // SAFETY: `town` is the live `EETown*` whose area is `area` and record `f`
-    let mut t = Town::new(&mut game, unsafe { &mut *f });
+    let mut t = Town::new(&mut game, crate::world::unit_arrays::mut_at(f as usize));
     body(&mut t)
 }
 

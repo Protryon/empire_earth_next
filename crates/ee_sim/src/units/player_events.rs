@@ -646,8 +646,7 @@ fn with_events_ptr<R>(ptr: *mut EeUnitsPlayerEvents, f: impl FnOnce(&mut EeUnits
     if ptr.is_null() {
         return None;
     }
-    // SAFETY: `mList` is a separate heap allocation owned by `EeUnitsPlayerEventList` (never aliased by `FnHost`).
-    Some(f(unsafe { &mut *ptr }))
+    Some(f(crate::world::unit_arrays::mut_at(ptr as usize)))
 }
 
 #[allow(clippy::too_many_arguments)]
