@@ -14,9 +14,14 @@ pub const MODE_ASYNC: i32 = 1;
 /// cbindgen:ignore
 pub const MODE_BLOCK: i32 = 2;
 
-/// WON's millisecond tick (`WONTickCount`): the platform clock cut to 32 bits.
+/// Monotonic real-time epoch for WON's millisecond tick.
+static REAL_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// WON's millisecond tick (`WONTickCount`): real-time monotonic milliseconds (wrapping at 32 bits),
+/// never scaled by the harness time factor.
 pub fn tick() -> u32 {
-    ee_base::plat_core::time::PlatTimeMilliseconds64() as u32
+    let epoch = *REAL_EPOCH.get_or_init(std::time::Instant::now);
+    epoch.elapsed().as_millis() as u32
 }
 
 /// An op's run timing (`AsyncOp`'s `mRunMode`, `mStartTime`, `mTimeout`).

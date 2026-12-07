@@ -53,13 +53,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 // ---- nonport.c
 
-/// `current_time()`: the system's millisecond clock (`GetTickCount`, wrapping at 32 bits).
+/// `current_time()`: real-time monotonic millisecond clock (`GetTickCount`, wrapping at 32 bits),
+/// never scaled by the harness time factor.
 pub fn current_time() -> u32 {
     #[cfg(test)]
     if let Some(t) = tests::clock() {
         return t;
     }
-    ee_base::plat_core::time::PlatTimeMilliseconds64() as u32
+    crate::ops::tick()
 }
 
 /// `msleep(msec)`.

@@ -221,4 +221,7 @@ next merge.
 
 ## Status
 
-- 2026-12-07: written. Nothing started.
+- 2026-12-07: written.
+- 2026-12-07: **C2.0 landed** (`docs/progress/c2-timer-classification.md`, transport timeouts in `ee_net`,
+  `ee_net_tcp`, and `ee_won_net` moved to real time `std::time::Instant` while game pacing stays on the scaled
+  sim clock; covered by `ee_net/tests/clock_split.rs` and `ee_won_net/tests/clock_split.rs`).
