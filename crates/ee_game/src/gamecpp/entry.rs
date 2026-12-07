@@ -527,118 +527,114 @@ fn panic_line(line: &str) {
     }
 }
 
-/// EERun: the game's run from its entry point (WinMain, main): the Rust library's start, the fixture's switches, the
-/// single instance, the window system, the engine's initialisation, the splash screen around the start-up, the menus,
-/// the threads, the command line and the user interface's run, then the shutdown. 1 when the window system cannot
-/// start, else 0.
+/// EERun: the game's run from its entry point (`ee-aoc` / `ee-sim`): the Rust library's start, the fixture's switches,
+/// the single instance, the window system, the engine's initialisation, the splash screen around the start-up, the
+/// menus, the threads, the command line and the user interface's run, then the shutdown. 1 when the window system
+/// cannot start, else 0.
 ///
-/// # Safety
-/// `command_line` is a terminated C string; `instance` the module's.
-pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
-    crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
-    #[cfg(not(test))]
-    {
-        // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
-        // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *gobj::gViewport.as_mut_ptr().cast() });
-        crate::won_glue::init_won_glue();
-        unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
-            0
-        }
-        crate::fixture::ffi::ee_fixture_configure(noop_fixture_cb);
-    }
-    let mut splash = super::start_screen::StartScreen::new(instance as usize);
-    let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
-    // the simulation: any number of copies at once
-    if sim || EECreateInstanceMutex() {
-        // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by the
-        // UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
-        PlatWindowSetAppName(c"Empire Earth Expansion".as_ptr(), 0x66);
-        if PlatWindowSystemStart() == 0 {
-            PlatMessageShow(c"Empire Earth".as_ptr(), PlatWindowLastError(), ENTRY_MESSAGE_ERROR);
-            return 1;
-        }
-        super::window_pump::install();
-        let com = com_initialize();
-        crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-        ee_base::util::fp::ee_util_fp_set_precision(
-            ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32,
-        );
-        // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
-        // (the original's first command-line pass here only chose whether to play the intro movies)
-        super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
-        ee_base::error::ee_error_initialize();
-        // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was started
-        // from: its Data, Users and config.yaml are found relative to it (the original used the current directory)
-        PlatPathEnterDataRoot();
-        h(O::RunFsInitialize, 0, &[]);
-        let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
-        crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
-        super::preferences::ee_gamecpp_prefs_init_defaults();
-        let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
-        crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
-        if sim {
-            sim_preferences();
-        }
-        super::startup::ee_gamecpp_startup_network_settings();
-        super::startup::ee_gamecpp_startup_data_paths();
-        // the original tests the constant 1 here
-        if !sim {
-            splash.start(); // the simulation shows no splash window
-        }
-        let mut initialized = super::startup::ee_gamecpp_startup_part1();
-        if !sim {
-            splash.stop();
-        }
-        if initialized {
-            super::startup::ee_gamecpp_startup_menu_screen();
-            super::startup::ee_gamecpp_startup_part2();
-            crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
-            if sim {
-                crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
-            }
-            if ee_gamecpp_entry_parse_command_line(command_line) {
-                initialized = h(O::RunUserInterface, 0, &[pa(command_line as P)]) == ENTRY_OK;
-                super::startup::ee_gamecpp_startup_clear_game();
-                ee_base::util::system::ee_util_shutdown(initialized, false);
-                h(O::DataPathDereference, 0, &[]);
-                h(O::CivPathDereference, 0, &[]);
-            }
-        } else {
-            ee_base::util::system::ee_util_shutdown(initialized, false);
-            h(O::DataPathDereference, 0, &[]);
-            h(O::CivPathDereference, 0, &[]);
-        }
-        com_uninitialize();
-        PlatWindowSystemStop();
-    }
-    drop(splash);
-    0
-}
-
-/// WinMain (was Empire Earth.cpp's): the Windows entry point, EE-AOC.exe's (the C library's WinMainCRTStartup calls
-/// it) and EE-SIM.exe's run of the game ([`crate::sim_driver::ffi::ee_sim_exe_main`]); the previous instance and
-/// show command arguments are unused. TEST ONLY: the test profile's build (the `test_profile` feature,
-/// tools/build.py --test-profile) first loads the harness's presentation bridge when it is staged (the DLL builds'
-/// plug-in scan loaded every DLL of the folder); the default exe has no such load.
-///
-/// # Safety
-/// `command_line` is a terminated C string; `instance` the module's.
-#[cfg(windows)]
-#[no_mangle]
-pub unsafe extern "system" fn WinMain(
-    instance: *mut std::ffi::c_void,
-    _previous: *mut std::ffi::c_void,
-    command_line: *const c_char,
-    _show: i32,
-) -> i32 {
-    #[cfg(feature = "test_profile")]
+/// TEST ONLY: on Windows, the test profile's build (`test_profile` feature, `tools/build_game.py --test-profile`)
+/// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
+/// such load.
+pub fn run(command_line: &str) -> i32 {
+    #[cfg(all(windows, feature = "test_profile"))]
     // SAFETY: a terminated name; a missing DLL is no error
     unsafe {
         windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
     }
-    // SAFETY: the caller's contract
-    unsafe { ee_gamecpp_entry_run(instance, command_line) }
+    #[cfg(windows)]
+    // SAFETY: GetModuleHandleW(null) returns the current exe's HINSTANCE.
+    let instance: *mut std::ffi::c_void =
+        unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(core::ptr::null()) };
+    #[cfg(not(windows))]
+    let instance: *mut std::ffi::c_void = std::ptr::null_mut();
+    let command_line = CString::new(command_line).unwrap_or_default();
+    let command_line = command_line.as_ptr();
+
+    crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
+
+    // SAFETY: `command_line` is a NUL-terminated C string that stays alive for the duration of `run`; `instance` is
+    // the current module handle on Windows or null on POSIX.
+    unsafe {
+        #[cfg(not(test))]
+        {
+            // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
+            // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
+            ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
+            crate::won_glue::init_won_glue();
+            unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
+                0
+            }
+            crate::fixture::ffi::ee_fixture_configure(noop_fixture_cb);
+        }
+        let mut splash = super::start_screen::StartScreen::new(instance as usize);
+        let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        // the simulation: any number of copies at once
+        if sim || EECreateInstanceMutex() {
+            // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
+            // the UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
+            PlatWindowSetAppName(c"Empire Earth Expansion".as_ptr(), 0x66);
+            if PlatWindowSystemStart() == 0 {
+                PlatMessageShow(c"Empire Earth".as_ptr(), PlatWindowLastError(), ENTRY_MESSAGE_ERROR);
+                return 1;
+            }
+            super::window_pump::install();
+            let com = com_initialize();
+            crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
+            ee_base::util::fp::ee_util_fp_set_precision(
+                ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32,
+            );
+            // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
+            // (the original's first command-line pass here only chose whether to play the intro movies)
+            super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
+            ee_base::error::ee_error_initialize();
+            // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
+            // started from: its Data, Users and config.yaml are found relative to it (the original used the current
+            // directory)
+            PlatPathEnterDataRoot();
+            h(O::RunFsInitialize, 0, &[]);
+            let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
+            crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
+            super::preferences::ee_gamecpp_prefs_init_defaults();
+            let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
+            crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
+            if sim {
+                sim_preferences();
+            }
+            super::startup::ee_gamecpp_startup_network_settings();
+            super::startup::ee_gamecpp_startup_data_paths();
+            // the original tests the constant 1 here
+            if !sim {
+                splash.start(); // the simulation shows no splash window
+            }
+            let mut initialized = super::startup::ee_gamecpp_startup_part1();
+            if !sim {
+                splash.stop();
+            }
+            if initialized {
+                super::startup::ee_gamecpp_startup_menu_screen();
+                super::startup::ee_gamecpp_startup_part2();
+                crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
+                if sim {
+                    crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
+                }
+                if ee_gamecpp_entry_parse_command_line(command_line) {
+                    initialized = h(O::RunUserInterface, 0, &[pa(command_line as P)]) == ENTRY_OK;
+                    super::startup::ee_gamecpp_startup_clear_game();
+                    ee_base::util::system::ee_util_shutdown(initialized, false);
+                    h(O::DataPathDereference, 0, &[]);
+                    h(O::CivPathDereference, 0, &[]);
+                }
+            } else {
+                ee_base::util::system::ee_util_shutdown(initialized, false);
+                h(O::DataPathDereference, 0, &[]);
+                h(O::CivPathDereference, 0, &[]);
+            }
+            com_uninitialize();
+            PlatWindowSystemStop();
+        }
+        drop(splash);
+    }
+    0
 }
 
 /// The single-instance mutex's handle (was Empire Earth.cpp's sInstanceMutex).
