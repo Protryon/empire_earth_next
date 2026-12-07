@@ -109,7 +109,7 @@ pub fn pump() -> bool {
 #[cfg(all(windows, not(test)))]
 unsafe fn native_hook(window: *mut c_void, message: u32, _: u64, _: i64) -> c_int {
     // the WON front end's pointer (gamecpp globals.rs)
-    let won = super::globals::get!(gWonNet) as P;
+    let won = super::globals::get!(gWonNet) as super::P;
     match message {
         0x433 => {
             windows_sys::Win32::UI::WindowsAndMessaging::PostMessageA(window, 0x434, 0, 0);
