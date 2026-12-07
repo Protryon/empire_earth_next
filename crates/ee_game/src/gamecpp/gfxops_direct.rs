@@ -598,7 +598,7 @@ mod imp {
                 // gSoundManager (the Rust manager itself): a sound object played for a referenced node, a node stopped
                 O::FxPlayNodeNamed => {
                     let sample = crate::preload_media::sound_sample_id(p);
-                    let s = &*crate::preload_media::sound_fields(p);
+                    let s = &crate::preload_media::sound_obj(p).fields;
                     let manager = sound_manager();
                     ee_audio::sound::managerobj::ee_sound_manager_play_node(
                         manager, sample, s.mVolume, 0.0, 1.0, s.mLooping,
@@ -611,9 +611,7 @@ mod imp {
                 }
                 // an effect's graphic object (EEMedia first in it), `gAEManager.HasEffect(kind, x, y, player, false,
                 // &cx->mAreaEffects)`
-                O::FwGeffMedia => {
-                    crate::preload_media::ee_preload_effect_media(core::ptr::with_exposed_provenance_mut(p)) as i64
-                }
+                O::FwGeffMedia => crate::preload_media::effect_media_of(p) as i64,
                 O::FwAreaEffect => {
                     let manager = gobj::gAEManager.as_mut_ptr().cast::<c_void>();
                     let list = std::ptr::addr_of_mut!(rec::cx(p).mAreaEffects) as *mut c_void;
@@ -1385,11 +1383,11 @@ mod imp {
                 O::FxGoalAttackTarget => ee_sim::combat::goal_attack::ee_combat_attack_of(p as u64).target as i64,
                 // the graphic effects' media
                 O::FwGeffLoad => {
-                    crate::preload_media::ee_preload_effect_load(core::ptr::with_exposed_provenance_mut(p), a[0] != 0);
+                    crate::preload_media::effect_load(p, a[0] != 0);
                     0
                 }
                 O::FwGeffUnload => {
-                    crate::preload_media::ee_preload_effect_unload(core::ptr::with_exposed_provenance_mut(p));
+                    crate::preload_media::effect_unload(p);
                     0
                 }
                 // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)

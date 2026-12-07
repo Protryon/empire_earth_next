@@ -167,10 +167,6 @@ pub(crate) mod hosts {
         pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 
         pub(crate) use ee_sim::units::unit_file::ee_units_unit_file;
-        extern "C" {
-            // EEUnitClass.cpp: the upgrade's C++ (3 Load, 4 Save, 5 new, 6 delete, 7 ChangeLevel), the complex units'
-            // the Rust exports of ee_sim's private modules
-        }
     }
     use sys::*;
 

@@ -217,17 +217,17 @@ pub(super) fn read_records(
     result
 }
 
-extern "C" fn lock_enter(lock: *mut c_void) {
+fn lock_enter(lock: *mut c_void) {
     // SAFETY: the tables' live lock (the Rust section)
     unsafe { ee_base::ts::ee_ts_section_enter(lock as *const ee_base::ts::EeTsSection) }
 }
 
-extern "C" fn lock_leave(lock: *mut c_void) {
+fn lock_leave(lock: *mut c_void) {
     // SAFETY: as lock_enter
     unsafe { ee_base::ts::ee_ts_section_leave(lock as *const ee_base::ts::EeTsSection) }
 }
 
-extern "C" fn lock_sleep() {
+fn lock_sleep() {
     ee_base::plat_core::time::PlatSleep(1);
 }
 
@@ -242,7 +242,7 @@ fn media_lock() -> EeDataMediaLock {
     EeDataMediaLock { lock: tables_lock(), enter: lock_enter, leave: lock_leave, sleep: lock_sleep }
 }
 
-extern "C" fn run_step<F: FnMut() -> i32>(context: *mut c_void) -> i32 {
+fn run_step<F: FnMut() -> i32>(context: *mut c_void) -> i32 {
     // SAFETY: the context is the closure `step` was given, alive for the pattern's call
     unsafe { (*(context as *mut F))() }
 }

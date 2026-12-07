@@ -89,7 +89,7 @@ pub unsafe fn path_dereference(path: *mut c_void) {
 /// `new FSPath` made in Rust: reference-counted object (`UReferenceCounter`'s kind word and count, then its Rust
 /// path); one reference. Its last `Dereference` frees it by its kind.
 pub fn path_object_new() -> *mut c_void {
-    unsafe extern "C" fn delete(object: *mut c_void) {
+    unsafe fn delete(object: *mut c_void) {
         // SAFETY: a Rust-made path object whose last reference went
         unsafe {
             let o = Box::from_raw(object.cast::<PathObj>());
@@ -97,7 +97,7 @@ pub fn path_object_new() -> *mut c_void {
         }
     }
     // SAFETY: the deletion frees exactly this kind's objects
-    let kind = unsafe { crate::util::refcount::ee_ref_kind(crate::util::refcount::EeRefKind::FsPathRust, delete) };
+    let kind = unsafe { crate::util::refcount::ee_ref_kind_rust(crate::util::refcount::EeRefKind::FsPathRust, delete) };
     let rust = Box::into_raw(Box::<EeFsPath>::default());
     Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })).cast()
 }

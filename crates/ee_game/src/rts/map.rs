@@ -135,8 +135,7 @@ pub fn create<C: MapCpp>(
 /// `map` is a live `Map`.
 #[cfg(not(test))]
 pub unsafe fn create_map(map: usize, width: i32, height: i32, players: u32, create_tiles: bool) {
-    // SAFETY: the live `Map`
-    let m = unsafe { map_mut(map) };
+    let m = map_mut(map);
     create(&mut ee_base::shim::ShimFfi, map, m, width, height, players, create_tiles)
 }
 
@@ -150,7 +149,7 @@ mod ffi {
     /// `map` is the `Map` under construction.
     pub unsafe fn ee_rts_map_construct(map: *mut c_void, scale: f32) {
         let lock = ee_base::ts::ee_ts_section_new() as usize;
-        construct(unsafe { map_mut(map as usize) }, scale, lock);
+        construct(map_mut(map as usize), scale, lock);
     }
 
     /// `RTSMap::~RTSMap`: the tiles, rectangles, runs, and lock.
@@ -158,13 +157,13 @@ mod ffi {
     /// # Safety
     /// `map` is the `Map` being destroyed.
     pub unsafe fn ee_rts_map_destruct(map: *mut c_void) {
-        let m = unsafe { map_mut(map as usize) };
+        let m = map_mut(map as usize);
         m.clear_tiles();
         m.colored_rectangles.clear();
         m.tile_runs.clear();
         let lock = m.colored_rectangles_lock_handle();
         if lock != 0 {
-            unsafe { ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection) };
+            ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection);
             m.set_colored_rectangles_lock_handle(0);
         }
     }

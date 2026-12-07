@@ -46,8 +46,7 @@ impl SoundM {
 impl Drop for SoundM {
     fn drop(&mut self) {
         if self.mSound != 0 {
-            // SAFETY: the sound's live sound object
-            unsafe { crate::preload_media::ee_preload_sound_unload_media(self.mSound as *mut c_void) };
+            crate::preload_media::sound_unload_media(self.mSound);
         }
     }
 }
@@ -198,8 +197,8 @@ impl AmbientHost for AmbientIoHost {
             snd(s).mSound = crate::preload_media::sound_get(index);
             if snd(s).mSound != 0 {
                 loaded = true;
-                unsafe { crate::preload_media::ee_preload_sound_load_media(snd(s).mSound as *mut c_void) };
-                looping = Some(unsafe { (*crate::preload_media::sound_fields(snd(s).mSound)).mLooping });
+                crate::preload_media::sound_load_media(snd(s).mSound);
+                looping = Some(crate::preload_media::sound_obj(snd(s).mSound).fields.mLooping);
             }
         }
         (loaded, looping)
@@ -207,7 +206,7 @@ impl AmbientHost for AmbientIoHost {
     fn unload_sound(&mut self, slot: usize) {
         let s = sound_at(self.0, slot as u32);
         if snd(s).mSound != 0 {
-            unsafe { crate::preload_media::ee_preload_sound_unload_media(snd(s).mSound as *mut c_void) };
+            crate::preload_media::sound_unload_media(snd(s).mSound);
         }
         snd(s).mSound = 0;
     }

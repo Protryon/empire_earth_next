@@ -9,7 +9,7 @@ use ee_base::fs::CppFile;
 use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
 use ee_base::ustring::ee_ustring_startup_path;
 
-use super::{h, pa, Owned, O, P};
+use super::{h, Owned, O, P};
 
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
 pub fn saved_games_log_start(t: &EeTimeOfDay) -> String {
@@ -95,7 +95,13 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
             if saved_games_wanted(name.to_bytes()) {
                 names.push(name.to_owned());
             }
-            if h(O::EntrySpecNextFile, search, &[pa(file)]) != 0 {
+            // SAFETY: live `EeFsSpec` search and output
+            if unsafe {
+                ee_base::fs::CppFile(search as *mut std::ffi::c_void)
+                    .as_file_mut()
+                    .next_file(&mut *(file as *mut EeFsSpec))
+            } != 0
+            {
                 break;
             }
         }
@@ -125,7 +131,7 @@ pub fn ee_gamecpp_update_saved_games() {
     super::startup::create_plane_models();
     h(O::EntryDeleteCommunicationsKeep, 0, &[]);
     h(O::EntryNewServer, 0, &[]);
-    h(O::EntryServerStartThreads, 0, &[]);
+    ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
     let mut time = EeTimeOfDay { mMonth: 0, mDay: 0, mYear: 0, mHour: 0, mMinute: 0, mSecond: 0 };
     // SAFETY: a local the call fills
     unsafe { ee_time_of_day(&mut time) };

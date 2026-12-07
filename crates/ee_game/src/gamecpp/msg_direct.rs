@@ -396,7 +396,7 @@ pub(crate) fn trade_price(pl: P, resource: i32, buy: u8) -> i64 {
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
 pub(crate) fn sound_play(sound: P) {
     // SAFETY: a live sound object
-    unsafe { crate::preload_media::ee_preload_play_sound(sound as *mut c_void, 1.0, 0.0, 1.0) };
+    crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
 }
 
 /// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).

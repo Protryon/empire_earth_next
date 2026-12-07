@@ -291,7 +291,7 @@ pub(crate) mod ffi {
     /// # Safety
     /// `map` is the C++ object's record under construction, `screen` a live screen.
     pub unsafe fn ee_rts_minimap_construct(map: *mut EeRtsMiniMapFields, player: *mut c_void, screen: *mut c_void) {
-        construct(&mut Ge, unsafe { &mut *map }, player as usize, screen as usize)
+        construct(&mut Ge, &mut *map, player as usize, screen as usize)
     }
 
     /// `RTSMiniMap::~RTSMiniMap`.
@@ -299,7 +299,7 @@ pub(crate) mod ffi {
     /// # Safety
     /// `map` is the C++ object's record being destroyed.
     pub unsafe fn ee_rts_minimap_destruct(map: *mut EeRtsMiniMapFields) {
-        destruct(&mut Ge, unsafe { &mut *map })
+        destruct(&mut Ge, &mut *map)
     }
 
     /// `RTSMiniMap::Ping`.
@@ -307,7 +307,7 @@ pub(crate) mod ffi {
     /// # Safety
     /// `map` is the live object's record.
     pub unsafe fn ee_rts_minimap_ping(map: *mut EeRtsMiniMapFields, point: *const Ge2DPoint) {
-        let (m, pt) = unsafe { (&mut *map, *point) };
+        let (m, pt) = (&mut *map, *point);
         ping(m, pt)
     }
 }
