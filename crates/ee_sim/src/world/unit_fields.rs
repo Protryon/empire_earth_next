@@ -17,7 +17,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
-use crate::ids::{ClassId, GoalId, GroupId, PatrolGroupId, PlayerId, TilePos, UnitId};
+use crate::ids::{BehaviorId, ClassId, GoalId, GroupId, PatrolGroupId, PlayerId, TilePos, UnitId};
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
 /// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
@@ -214,11 +214,10 @@ pub struct EeUnitsComplexUnitFields {
     pub mRoll: f32,
     /// port: a human shift-queued a build or repair (EEMBuildUnit, EEMRepairUnit)
     pub mHasShiftQueuedBuild: bool,
-    /// +0x1b8 (+0x1b8..+0x20c: zeroed by 0x1fac37; mAreaEffectTemplate0 copies of the model's orbitals:
-    /// Virtual64/Virtual30)
-    pub mOrbitals: *mut *mut EeCxxOrbital,
-    /// +0x1bc (mAreaEffectTemplate1 copies of the model's wheels: Virtual64/Virtual30)
-    pub mWheels: *mut *mut EeCxxWheel,
+    /// +0x1b8 owned copies of the model's orbitals (was `EEOrbital**`)
+    pub mOrbitals: Vec<EeUnitsOrbital>,
+    /// +0x1bc owned copies of the model's wheels (was `EEWheel**`)
+    pub mWheels: Vec<EeUnitsWheel>,
     /// +0x1c0 provisional name (drop object: the dropped class)
     pub mLauncherClass: Option<ClassId>,
     /// +0x1c8 provisional name (0x5e407 and the teleport calamity call into it; the unit store reads it)
@@ -257,9 +256,8 @@ pub struct EeUnitsComplexUnitFields {
     pub mHerd: *mut EeCxxHerd,
     /// +0x204 (ResizeTurretAngles: owned Vec<f32> of turret angles)
     pub mTurretAngles: Vec<f32>,
-    /// +0x208 the unit's behaviour (EEUnitAI 0x22d9b5 reads its mB09; EEUIFMGMainGroup compares it with
-    /// EEUnitBehavior::sTable[i])
-    pub mBehavior: *mut EeCxxUnitBehavior,
+    /// +0x208 the unit's behaviour index into `EEUnitBehavior::sTable`
+    pub mBehavior: Option<BehaviorId>,
     /// +0x20c
     pub mBlockingUnit: Option<UnitId>,
     /// +0x25c
@@ -309,6 +307,59 @@ pub struct EeUnitsComplexUnitFields {
     pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
     /// the effects acting on the unit (likewise)
     pub mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList,
+}
+
+/// An owned copy of a model's orbital (`EEOrbital`: model handle, speed, angle).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EeUnitsOrbital {
+    pub model: usize,
+    pub speed: f32,
+    pub angle: f32,
+}
+
+/// An owned copy of a model's wheel (`EEWheel`: model handle, radius, angle).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EeUnitsWheel {
+    pub model: usize,
+    pub radius: f32,
+    pub angle: f32,
+}
+
+/// Resolves an `Option<BehaviorId>` to its `EeDataUnitBehaviorFields` pointer (null if `None` or out of range).
+pub fn behavior_ptr(id: Option<BehaviorId>) -> *const ee_data::tables::EeDataUnitBehaviorFields {
+    match id {
+        Some(b) => ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b.index()).cast(),
+        None => std::ptr::null(),
+    }
+}
+
+/// Resolves an `Option<BehaviorId>` to its legacy `u64` pointer handle (0 if `None` or out of range).
+pub fn behavior_handle(id: Option<BehaviorId>) -> u64 {
+    behavior_ptr(id) as usize as u64
+}
+
+/// Resolves a table index into `Option<BehaviorId>`, returning `None` if `UnitBehaviors` has no entry at `index`.
+pub fn behavior_id_from_index(index: usize) -> Option<BehaviorId> {
+    if !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index).is_null() {
+        BehaviorId::from_index(index)
+    } else {
+        None
+    }
+}
+
+/// Resolves a legacy `EEUnitBehavior*` pointer handle back to `Option<BehaviorId>`.
+pub fn behavior_id_from_handle(handle: u64) -> Option<BehaviorId> {
+    if handle == 0 {
+        return None;
+    }
+    let target = handle as usize;
+    let count = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors);
+    for i in 0..count {
+        if ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i) as usize == target {
+            return BehaviorId::from_index(i);
+        }
+    }
+    None
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -479,8 +530,8 @@ impl Default for EeUnitsComplexUnitFields {
             mU35E: 0,
             mRoll: 0.0,
             mHasShiftQueuedBuild: false,
-            mOrbitals: std::ptr::null_mut(),
-            mWheels: std::ptr::null_mut(),
+            mOrbitals: Vec::new(),
+            mWheels: Vec::new(),
             mLauncherClass: None,
             mActiveGroup: None,
             mPreviousPart: None,
@@ -498,7 +549,7 @@ impl Default for EeUnitsComplexUnitFields {
             mMine: None,
             mHerd: std::ptr::null_mut(),
             mTurretAngles: Vec::new(),
-            mBehavior: std::ptr::null_mut(),
+            mBehavior: None,
             mBlockingUnit: None,
             mSound: std::ptr::null_mut(),
             mCollisionTile: EeUnitsTilePoint::default(),

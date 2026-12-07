@@ -17,7 +17,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::capture;
-use ee_render::gfx::effect_reads::{orbital_at, Gobj};
+use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
@@ -80,14 +80,6 @@ fn scaffolding_model(class: P, player: usize) -> P {
 fn list_unit<'a>(out: *mut EeGfxFillUnit) -> &'a mut EeGfxListUnit {
     // SAFETY: the head of a pooled render unit (the record's first member)
     unsafe { &mut *(out as *mut EeGfxListUnit) }
-}
-
-/// `EEWheel`'s members (ee/EEWheel.h: no vtable; the model, its radius, the angle).
-#[repr(C)]
-struct Wheel {
-    model: usize,
-    radius: f32,
-    angle: f32,
 }
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
@@ -879,21 +871,17 @@ impl FillHost for GameFill {
             ru.turret_angles[i] = cx.mTurretAngles[i];
             ru.turret_models[i] = object.turret_model(i);
         }
-        let orbitals = cx.mNumOrbitals as usize;
+        let orbitals = cx.mOrbitals.len();
         ru.orbital_angles.resize(orbitals, 0.0);
         ru.orbital_models.resize(orbitals, 0);
-        for i in 0..orbitals {
-            // SAFETY: the complex unit's live orbitals
-            let o = unsafe { orbital_at(*cx.mOrbitals.add(i) as usize) };
+        for (i, o) in cx.mOrbitals.iter().enumerate() {
             ru.orbital_angles[i] = o.angle;
-            ru.orbital_models[i] = o.model as usize;
+            ru.orbital_models[i] = o.model;
         }
-        let wheels = cx.mNumWheels as usize;
+        let wheels = cx.mWheels.len();
         ru.wheel_angles.resize(wheels, 0.0);
         ru.wheel_models.resize(wheels, 0);
-        for i in 0..wheels {
-            // SAFETY: the complex unit's live wheels
-            let w = unsafe { &*(*cx.mWheels.add(i) as *const Wheel) };
+        for (i, w) in cx.mWheels.iter().enumerate() {
             ru.wheel_angles[i] = w.angle;
             ru.wheel_models[i] = w.model;
         }

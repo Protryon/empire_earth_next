@@ -173,17 +173,11 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
             crate::gamecpp::net::global().local_input(msg as *mut c_void, 0xff);
             0
         }
-        EE_UNITS_CU_NEW_ORBITALS => {
-            let n = rec::cx(u).mNumOrbitals as usize;
-            let ptr = libc::calloc(n.max(1), core::mem::size_of::<*mut c_void>()) as *mut *mut c_void;
-            rec::cx(u).mOrbitals = ptr.cast();
-            0
-        }
         EE_UNITS_CU_NEW_ORBITAL => {
             let begin = (*gobj_of(a)).mOrbitals.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
-            let copy = Box::into_raw(Box::new(src));
-            *(rec::cx(u).mOrbitals as *mut *mut EeSubPart).add(b as usize) = copy;
+            rec::cx(u).mOrbitals[b as usize] =
+                ee_sim::world::unit_fields::EeUnitsOrbital { model: src.model as usize, speed: src.a, angle: src.b };
             0
         }
         EE_UNITS_CU_MODEL_WHEEL_COUNT | EE_UNITS_CU_GRAPHIC_WHEEL_COUNT => {
@@ -194,17 +188,11 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
                 end.offset_from(begin) as i64
             }
         }
-        EE_UNITS_CU_NEW_WHEELS => {
-            let n = rec::cx(u).mNumWheels as usize;
-            let ptr = libc::calloc(n.max(1), core::mem::size_of::<*mut c_void>()) as *mut *mut c_void;
-            rec::cx(u).mWheels = ptr.cast();
-            0
-        }
         EE_UNITS_CU_NEW_WHEEL => {
             let begin = (*gobj_of(a)).mWheels.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
-            let copy = Box::into_raw(Box::new(src));
-            *(rec::cx(u).mWheels as *mut *mut EeSubPart).add(b as usize) = copy;
+            rec::cx(u).mWheels[b as usize] =
+                ee_sim::world::unit_fields::EeUnitsWheel { model: src.model as usize, radius: src.a, angle: src.b };
             0
         }
         EE_UNITS_CU_DUMP_PART => {
@@ -308,51 +296,22 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
             *(a as usize as *mut *mut c_void) = geff;
             0
         }
-        EE_UNITS_CU_DELETE_ORBITAL => {
-            let ptr = *(rec::cx(u).mOrbitals as *const *mut EeSubPart).add(b as usize);
-            if !ptr.is_null() {
-                drop(Box::from_raw(ptr));
-            }
-            0
-        }
-        EE_UNITS_CU_DELETE_ORBITALS => {
-            let ptr = rec::cx(u).mOrbitals;
-            if !ptr.is_null() {
-                libc::free(ptr.cast());
-            }
-            0
-        }
-        EE_UNITS_CU_DELETE_WHEEL => {
-            let ptr = *(rec::cx(u).mWheels as *const *mut EeSubPart).add(b as usize);
-            if !ptr.is_null() {
-                drop(Box::from_raw(ptr));
-            }
-            0
-        }
-        EE_UNITS_CU_DELETE_WHEELS => {
-            let ptr = rec::cx(u).mWheels;
-            if !ptr.is_null() {
-                libc::free(ptr.cast());
-            }
-            0
-        }
-        EE_UNITS_CU_SCRATCH_ORBITALS_NEW | EE_UNITS_CU_SCRATCH_WHEELS_NEW => {
-            if b != 0 {
-                libc::calloc(b as usize, core::mem::size_of::<*mut c_void>()) as usize as i64
-            } else {
-                0
-            }
-        }
         EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
             let begin = (*gobj_of(a)).mOrbitals.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
-            *(c as usize as *mut *mut EeSubPart).add(b as usize) = Box::into_raw(Box::new(src));
+            ee_sim::units::set_scratch_orbital(
+                b as usize,
+                ee_sim::world::unit_fields::EeUnitsOrbital { model: src.model as usize, speed: src.a, angle: src.b },
+            );
             0
         }
         EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
             let begin = (*gobj_of(a)).mWheels.first.cast::<*const EeSubPart>();
             let src = *(*begin.add(b as usize));
-            *(c as usize as *mut *mut EeSubPart).add(b as usize) = Box::into_raw(Box::new(src));
+            ee_sim::units::set_scratch_wheel(
+                b as usize,
+                ee_sim::world::unit_fields::EeUnitsWheel { model: src.model as usize, radius: src.a, angle: src.b },
+            );
             0
         }
         EE_UNITS_CU_SCRATCH_TILES_SHUFFLE => {

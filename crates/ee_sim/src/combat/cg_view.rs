@@ -232,8 +232,7 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
                     let class = o()?.class()?;
                     ClassView::of(t, class.projectile_class_handle()).map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
                 } else {
-                    let behavior =
-                        read_unit(object, |u| u.complex.mBehavior)?.cast::<ee_data::tables::EeDataUnitBehaviorFields>();
+                    let behavior = crate::world::unit_fields::behavior_ptr(read_unit(object, |u| u.complex.mBehavior)?);
                     crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32
                 }
             }

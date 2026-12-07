@@ -2873,8 +2873,8 @@ pub(crate) fn mg_box_pair(group: usize, index: u32) {
 
 pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
     let cx = r::complex_of(unit);
-    let cur = r::cx(cx).mBehavior.cast();
-    cur == ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, behavior as usize)
+    let cur = ee_sim::world::unit_fields::behavior_ptr(r::cx(cx).mBehavior).cast::<c_void>();
+    cur == ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, behavior as usize).cast_const()
 }
 
 pub(crate) fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) {

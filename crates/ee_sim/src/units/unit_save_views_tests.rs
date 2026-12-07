@@ -93,8 +93,11 @@ fn ids_from_pointer_members() {
         0xffff_ffffu32 as i32 as i64
     );
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_HEAL_EFFECT).0, 3);
-    // no behaviour table registered: no entry matches a set pointer
-    world.units_mut().get_mut(u_id).unwrap().complex.mBehavior = std::ptr::with_exposed_provenance_mut(0x1234);
+    // no behaviour set or out-of-range index returns 8; valid index 0..8 round-trips directly
+    assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_BEHAVIOR).0, 8);
+    world.units_mut().get_mut(u_id).unwrap().complex.mBehavior = Some(crate::ids::BehaviorId::new(3));
+    assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_BEHAVIOR).0, 3);
+    world.units_mut().get_mut(u_id).unwrap().complex.mBehavior = Some(crate::ids::BehaviorId::new(8));
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_BEHAVIOR).0, 8);
 }
 
