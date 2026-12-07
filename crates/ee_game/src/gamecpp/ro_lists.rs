@@ -160,9 +160,10 @@ pub fn set_object_count(n: u32) {
     with_pools(|p| p.object_count = n);
 }
 
-/// The render unit `i` of the pool (its address, the fill's `out`).
-pub fn unit_at(i: usize) -> *mut EeGfxListUnit {
-    with_pools(|p| &raw mut p.units[i])
+/// The render unit `i` of the pool: its head's address, the fill's `out` (`render_object.rs`'s `list_unit` finds the
+/// unit from it; the draws' pool indices divide by the unit's size, so a head inside its unit gives its index).
+pub fn unit_at(i: usize) -> *mut ee_render::gfx::fill::EeGfxFillUnit {
+    with_pools(|p| &raw mut p.units[i].head)
 }
 
 /// The render object `i` of the pool.

@@ -1540,7 +1540,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
     for i in 0..unit_count() {
-        let head = unit_at(i as usize) as *mut EeGfxFillUnit;
+        let head = unit_at(i as usize);
         // SAFETY: the render unit's head
         let (class_index, id) = unsafe { ((*head).unit_class_index, (*head).unit_id) };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
