@@ -28,6 +28,7 @@ pub mod pause_menu;
 pub mod post_game;
 pub mod random_map;
 pub mod save_game;
+pub mod scenario_editor;
 pub mod scenario_intro;
 pub mod settings;
 pub mod single_player;
@@ -84,6 +85,8 @@ pub const FORM_GAME_TOOLS: u32 = 9;
 pub const FORM_SCENARIO_INTRO: u32 = scenario_intro::FORM_SCENARIO_INTRO;
 /// The in-game diplomacy & tribute dialog (`dbuiforms.csv`, `diplomacy_screen`).
 pub const FORM_DIPLOMACY: u32 = diplomacy::FORM_DIPLOMACY;
+/// The scenario editor main shell (`EEUIFScenarioEditor`, `ui_make.rs`).
+pub const FORM_SCENARIO_EDITOR: u32 = scenario_editor::FORM_SCENARIO_EDITOR;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,10 +110,11 @@ pub enum ScreenId {
     GameTools,
     ScenarioIntro,
     Diplomacy,
+    ScenarioEditor,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 19] = [
+const ALL_SCREENS: [ScreenId; 20] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -130,6 +134,7 @@ const ALL_SCREENS: [ScreenId; 19] = [
     ScreenId::GameTools,
     ScreenId::ScenarioIntro,
     ScreenId::Diplomacy,
+    ScreenId::ScenarioEditor,
 ];
 
 impl ScreenId {
@@ -154,6 +159,7 @@ impl ScreenId {
             ScreenId::GameTools => FORM_GAME_TOOLS,
             ScreenId::ScenarioIntro => FORM_SCENARIO_INTRO,
             ScreenId::Diplomacy => FORM_DIPLOMACY,
+            ScreenId::ScenarioEditor => FORM_SCENARIO_EDITOR,
         }
     }
 
@@ -178,6 +184,7 @@ impl ScreenId {
             FORM_GAME_TOOLS => Some(ScreenId::GameTools),
             FORM_SCENARIO_INTRO => Some(ScreenId::ScenarioIntro),
             FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
+            FORM_SCENARIO_EDITOR => Some(ScreenId::ScenarioEditor),
             _ => None,
         }
     }
@@ -205,6 +212,7 @@ impl ScreenId {
             ScreenId::GameTools => &FAILED_GAME_TOOLS,
             ScreenId::ScenarioIntro => &FAILED_SCENARIO_INTRO,
             ScreenId::Diplomacy => &FAILED_DIPLOMACY,
+            ScreenId::ScenarioEditor => &FAILED_SCENARIO_EDITOR,
         }
     }
 
@@ -232,6 +240,7 @@ impl ScreenId {
             ScreenId::GameTools => s.mIcedGameTools,
             ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
             ScreenId::Diplomacy => s.mIcedDiplomacy,
+            ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -257,6 +266,7 @@ impl ScreenId {
             ScreenId::GameTools => "game tools menu",
             ScreenId::ScenarioIntro => "scenario intro dialog",
             ScreenId::Diplomacy => "diplomacy dialog",
+            ScreenId::ScenarioEditor => "scenario editor",
         }
     }
 }
@@ -280,6 +290,7 @@ static FAILED_SAVE_GAME: AtomicBool = AtomicBool::new(false);
 static FAILED_GAME_TOOLS: AtomicBool = AtomicBool::new(false);
 static FAILED_SCENARIO_INTRO: AtomicBool = AtomicBool::new(false);
 static FAILED_DIPLOMACY: AtomicBool = AtomicBool::new(false);
+static FAILED_SCENARIO_EDITOR: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -299,6 +310,7 @@ enum OpenedTexts {
     GameTools(game_tools::Texts),
     ScenarioIntro(scenario_intro::Snapshot),
     Diplomacy(Box<diplomacy::Snapshot>),
+    ScenarioEditor(Box<scenario_editor::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -319,6 +331,7 @@ enum ScreenMessage {
     GameTools(game_tools::Message),
     ScenarioIntro(scenario_intro::Message),
     Diplomacy(diplomacy::Message),
+    ScenarioEditor(scenario_editor::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -340,6 +353,7 @@ enum ScreenAction {
     Hud(hud::Action),
     ScenarioIntroEvent(u32),
     Diplomacy(diplomacy::Action),
+    ScenarioEditor(scenario_editor::Action),
 }
 
 /// What the threads hand each other.
@@ -383,6 +397,11 @@ struct Mailbox {
     /// last diplomacy snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_diplomacy: Option<diplomacy::Snapshot>,
+    /// to the scenario editor screen: live refreshes
+    updated_scenario_editor: Option<Box<scenario_editor::Snapshot>>,
+    /// last scenario editor snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_scenario_editor: Option<scenario_editor::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -413,6 +432,7 @@ enum Screen {
     GameTools(game_tools::GameTools),
     ScenarioIntro(Box<scenario_intro::ScenarioIntroDialog>),
     Diplomacy(Box<diplomacy::DiplomacyDialog>),
+    ScenarioEditor(Box<scenario_editor::ScenarioEditorScreen>),
 }
 
 impl Screen {
@@ -436,6 +456,7 @@ impl Screen {
             Screen::GameTools(_) => ScreenId::GameTools,
             Screen::ScenarioIntro(_) => ScreenId::ScenarioIntro,
             Screen::Diplomacy(_) => ScreenId::Diplomacy,
+            Screen::ScenarioEditor(_) => ScreenId::ScenarioEditor,
         }
     }
 
@@ -456,6 +477,7 @@ impl Screen {
             Screen::GameTools(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::GameTools),
             Screen::ScenarioIntro(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::ScenarioIntro),
             Screen::Diplomacy(d) => d.view::<ee_iced::Renderer>(size).map(ScreenMessage::Diplomacy),
+            Screen::ScenarioEditor(se) => se.view::<ee_iced::Renderer>(size).map(ScreenMessage::ScenarioEditor),
         }
     }
 
@@ -534,6 +556,9 @@ impl Screen {
             (Screen::Diplomacy(d), ScreenMessage::Diplomacy(msg)) => {
                 d.update(msg).map(ScreenAction::Diplomacy).into_iter().collect()
             }
+            (Screen::ScenarioEditor(se), ScreenMessage::ScenarioEditor(msg)) => {
+                se.update(msg).into_iter().map(ScreenAction::ScenarioEditor).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -558,6 +583,7 @@ struct Runtime {
     game_tools_assets: Option<game_tools::Assets>,
     scenario_intro_assets: Option<scenario_intro::Assets>,
     diplomacy_assets: Option<diplomacy::Assets>,
+    scenario_editor_assets: Option<scenario_editor::Assets>,
     active: Option<Screen>,
 }
 
@@ -581,6 +607,7 @@ impl Runtime {
             game_tools_assets: None,
             scenario_intro_assets: None,
             diplomacy_assets: None,
+            scenario_editor_assets: None,
             active: None,
         }
     }
@@ -843,6 +870,23 @@ impl Runtime {
                 self.active = Some(Screen::Diplomacy(Box::new(diplomacy::DiplomacyDialog::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::ScenarioEditor(snap) => {
+                if let Some(Screen::ScenarioEditor(se)) = self.active.as_mut() {
+                    se.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.scenario_editor_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = scenario_editor::Assets::load().map_err(|e| (ScreenId::ScenarioEditor, e))?;
+                        self.scenario_editor_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active =
+                    Some(Screen::ScenarioEditor(Box::new(scenario_editor::ScenarioEditorScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -889,6 +933,7 @@ pub fn pump_begin() {
         let mut last_hud = None;
         let mut last_save = None;
         let mut last_dip = None;
+        let mut last_se = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -937,6 +982,11 @@ pub fn pump_begin() {
                 last_dip = Some(snap.clone());
                 OpenedTexts::Diplomacy(Box::new(snap))
             }
+            ScreenId::ScenarioEditor => {
+                let snap = read_scenario_editor_snapshot(form);
+                last_se = Some(snap.clone());
+                OpenedTexts::ScenarioEditor(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -956,6 +1006,8 @@ pub fn pump_begin() {
             m.last_save_game = last_save;
             m.updated_diplomacy = None;
             m.last_diplomacy = last_dip;
+            m.updated_scenario_editor = None;
+            m.last_scenario_editor = last_se;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1012,6 +1064,14 @@ pub fn pump_begin() {
             if m.last_diplomacy.as_ref() != Some(&snap) {
                 m.last_diplomacy = Some(snap.clone());
                 m.updated_diplomacy = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::ScenarioEditor {
+        let snap = read_scenario_editor_snapshot(form);
+        mailbox(|m| {
+            if m.last_scenario_editor.as_ref() != Some(&snap) {
+                m.last_scenario_editor = Some(snap.clone());
+                m.updated_scenario_editor = Some(Box::new(snap));
             }
         });
     }
@@ -1107,6 +1167,7 @@ pub fn pump_begin() {
                     crate::screens::diplomacy_ffi::dispatch(&mut host, event);
                 }
             },
+            ScreenAction::ScenarioEditor(act) => dispatch_scenario_editor_action(form, act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -1358,6 +1419,88 @@ fn dispatch_hud_action(form: Cpp, action: hud::Action) {
     }
 }
 
+#[cfg(not(test))]
+struct LiveScenarioEditorHost(Cpp);
+
+#[cfg(not(test))]
+impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
+    fn string(&mut self, id: u32) -> String {
+        crate::screens::hud_direct::resource_string(id as i64)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .unwrap_or_default()
+    }
+
+    fn label_text(&mut self, control: u32) -> String {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+    }
+
+    fn list_lines(&mut self, control: u32) -> Vec<String> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return Vec::new();
+        }
+        let mut lines = Vec::new();
+        let mut i = 0isize;
+        while let Some(line) = direct::list_line(ctl, i) {
+            lines.push(String::from_utf8_lossy(&line).into_owned());
+            i += 1;
+        }
+        lines
+    }
+
+    fn active_tab_index(&mut self) -> usize {
+        for idx in 0..7usize {
+            let ctl = direct::control(self.0, scenario_editor::CTL_TAB_BASE + idx as u32);
+            if !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
+                return idx;
+            }
+        }
+        0
+    }
+
+    fn ui_hidden(&mut self) -> bool {
+        false
+    }
+}
+
+#[cfg(not(test))]
+fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snapshot {
+    scenario_editor::Snapshot::read(&mut LiveScenarioEditorHost(form))
+}
+
+#[cfg(not(test))]
+fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
+    match action {
+        scenario_editor::Action::ScenarioEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
+        }
+        scenario_editor::Action::TriggerControl(control) => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                let mut f = [0.0f32; 4];
+                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            }
+        }
+        scenario_editor::Action::SelectListLine { control, line } => {
+            let ctl = direct::control(form, control);
+            if !ctl.is_null() {
+                direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
+            }
+        }
+        scenario_editor::Action::SelectPlayer(idx) => {
+            let ctl = direct::control(form, scenario_editor::CTL_PLAYER_COMBO);
+            if !ctl.is_null() {
+                direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, idx as isize, 0);
+            }
+        }
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -1365,7 +1508,7 @@ pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
         return false;
     }
     let Some(event) = ee_iced::events::mouse_event(event_type, button, wheel) else { return false };
-    if active == FORM_MAIN_GAME {
+    if active == FORM_MAIN_GAME || active == FORM_SCENARIO_EDITOR {
         let pointer = crate::gamecpp::msg_direct::mouse_position();
         let point = Point::new(pointer.x, pointer.y);
         return mailbox(|m| {
@@ -1413,7 +1556,7 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap, updated_fp, updated_civ, updated_hud, updated_save, updated_dip) =
+    let (events, opened, updated_rmap, updated_fp, updated_civ, updated_hud, updated_save, updated_dip, updated_se) =
         mailbox(|m| {
             (
                 std::mem::take(&mut m.events),
@@ -1424,6 +1567,7 @@ pub fn draw_frame() {
                 m.updated_hud.take(),
                 m.updated_save_game.take(),
                 m.updated_diplomacy.take(),
+                m.updated_scenario_editor.take(),
             )
         });
     RUNTIME.with_borrow_mut(|slot| {
@@ -1468,6 +1612,11 @@ pub fn draw_frame() {
                 d.set_snapshot(*snap);
             }
         }
+        if let Some(snap) = updated_se {
+            if let Some(Screen::ScenarioEditor(se)) = rt.active.as_mut() {
+                se.refresh_snapshot(*snap);
+            }
+        }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
         for (event, at) in events {
             match at {
@@ -1494,6 +1643,7 @@ pub fn draw_frame() {
         let probed = rt.overlay.probed().to_vec();
         let hud_hit_rects = match screen {
             Screen::Hud(h) => h.hit_rects(logical_size),
+            Screen::ScenarioEditor(se) => se.hit_rects(logical_size),
             _ => Vec::new(),
         };
         mailbox(|m| {
@@ -1558,6 +1708,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
         assert_eq!(ScreenId::from_form(FORM_SCENARIO_INTRO), Some(ScreenId::ScenarioIntro));
         assert_eq!(ScreenId::from_form(FORM_DIPLOMACY), Some(ScreenId::Diplomacy));
+        assert_eq!(ScreenId::from_form(FORM_SCENARIO_EDITOR), Some(ScreenId::ScenarioEditor));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -1579,5 +1730,6 @@ mod tests {
         assert_eq!(ScreenId::GameTools.form_id(), FORM_GAME_TOOLS);
         assert_eq!(ScreenId::ScenarioIntro.form_id(), FORM_SCENARIO_INTRO);
         assert_eq!(ScreenId::Diplomacy.form_id(), FORM_DIPLOMACY);
+        assert_eq!(ScreenId::ScenarioEditor.form_id(), FORM_SCENARIO_EDITOR);
     }
 }
