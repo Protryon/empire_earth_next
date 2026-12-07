@@ -783,6 +783,14 @@ pub unsafe fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_v
     ee_base::ts::ee_ts_event_wait(done.cast(), ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
 }
 
+/// The physics' shutdown: its thread quits first (it drains its queue, which reads `gPhysics`), then `gPhysics` is
+/// set NULL, then the object is freed.
+fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), delete: impl FnOnce()) {
+    quit_thread();
+    clear_global();
+    delete();
+}
+
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading, graphics and mouse pointer threads shut down and deleted, the music manager and the user
 /// interface deleted.
@@ -798,15 +806,15 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    // the physics: its thread quit, then the object freed (gPhysics NULL first)
     let physics = crate::gamecpp::globals::get!(gPhysics);
     let rts = crate::gamecpp::records::physics_rts(physics as P);
-    crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
-    // SAFETY: live physics thread/event, then gPhysics no longer reachable
-    unsafe {
-        ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast());
-        crate::physics::ee_physics_delete(physics);
-    }
+    shut_down_physics(
+        // SAFETY: the live physics' thread and event
+        || unsafe { ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast()) },
+        || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
+        // SAFETY: gPhysics' object, no longer reachable
+        || unsafe { crate::physics::ee_physics_delete(physics) },
+    );
     super::preload_shutdown();
     h(O::PreloadDelete, 0, &[]);
     #[cfg(not(test))]
@@ -1616,6 +1624,18 @@ pub unsafe fn ee_gamecpp_startup_load_sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_physics_thread_quits_before_gphysics_goes() {
+        // wave 4 (b1b1c4d04) set gPhysics NULL before the thread quit; the thread's last queued messages read it
+        let order = std::cell::RefCell::new(Vec::new());
+        shut_down_physics(
+            || order.borrow_mut().push("quit"),
+            || order.borrow_mut().push("null"),
+            || order.borrow_mut().push("delete"),
+        );
+        assert_eq!(order.into_inner(), ["quit", "null", "delete"]);
+    }
 
     #[test]
     fn strtoul_is_the_c_librarys() {
