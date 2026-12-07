@@ -125,9 +125,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             0
         }
         Op::Clock => {
-            let (mut num, mut den) = (1u32, 1u32);
-            // SAFETY: two out values
-            unsafe { PlatSimGetTimeFactor(&mut num, &mut den) };
+            let (num, den) = PlatSimGetTimeFactor();
             c.i[0] = num as i64;
             c.i[1] = den as i64;
             c.i[2] = PlatTimeMilliseconds() as i64;
