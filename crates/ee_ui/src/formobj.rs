@@ -757,6 +757,14 @@ impl EeUiForm {
     }
 
     pub fn draw_polygons(&self) -> isize {
+        if crate::iced_forms::drawn_by_iced(self.with(|s| s.form_id)) {
+            // iced draws this form (docs/progress/iced-migration-plan.md): its copies go unused
+            let lock = self.with(|s| s.lock);
+            self.op(Op::FormLockEnter, lock, 0);
+            self.with(|s| s.copies.clear());
+            self.op(Op::FormLockLeave, lock, 0);
+            return 0;
+        }
         let mut result = 0;
         let lock = self.with(|s| s.lock);
         self.op(Op::FormLockEnter, lock, 0);
@@ -802,6 +810,17 @@ impl EeUiForm {
     }
 
     pub fn draw_text(&self) -> isize {
+        if crate::iced_forms::drawn_by_iced(self.with(|s| s.form_id)) {
+            // iced draws this form: what the frame copied is spent as if drawn
+            self.with(|s| {
+                s.draws.iter_mut().for_each(|d| *d = 0);
+                if s.copied_popup != 0 {
+                    s.popup_draw_count = s.popup_draw_count.wrapping_sub(1);
+                    s.copied_popup = 0;
+                }
+            });
+            return 0;
+        }
         let mut result = 0;
         let count = self.with(|s| s.control_count);
         let draw_all = |result: &mut isize| {

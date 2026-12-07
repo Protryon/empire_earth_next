@@ -559,6 +559,9 @@ pub unsafe fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: boo
     let surface = c.surface(graphics);
     c.surf_text_unlock(surface);
     if result == OK {
+        // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
+        #[cfg(not(test))]
+        crate::iced_ui::draw_frame();
         let mouse = c.mouse(graphics);
         if draw_mouse {
             c.mouse_begin_frame(mouse);

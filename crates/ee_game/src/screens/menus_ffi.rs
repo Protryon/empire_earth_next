@@ -10,7 +10,7 @@ use crate::screens::menus::*;
 use crate::screens::single_player::EeScreensSinglePlayerSlot;
 
 /// The menus' state (the UI thread's; locked only around its own reads and writes).
-static MENUS: Mutex<Menus> = Mutex::new(Menus {
+pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
     descriptions: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
     first_scenarios: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
 });

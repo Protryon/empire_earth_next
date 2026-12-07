@@ -236,6 +236,29 @@ def trigger(g, form, control, then_form, what):
     return st
 
 
+def menu_trigger(g, control, then_form, what):
+    """A main menu button: the iced screen's (iclick, when the menu is drawn by iced: config ui_iced.main_menu) or the
+    toolkit form's (click). The iced buttons are listed in the form's control order (iced_ui/main_menu.rs)."""
+    st = g.wait(lambda s: s['form'] == MAIN, 'main menu', 60)
+    end = time.monotonic() + 3   # an iced screen lists its widgets after its first frame
+    while not st['iced'] and time.monotonic() < end:
+        time.sleep(0.25)
+        st = g.state()
+    if not st['iced']:
+        return trigger(g, MAIN, control, then_form, what)
+    key = st['iced'][control]['key']
+    seq = g.command(f'iclick {MAIN} {control}')
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, 60)
+    end = time.monotonic() + 5
+    while g.verdict(seq) is None and time.monotonic() < end:
+        time.sleep(0.1)
+    verdict = g.verdict(seq)
+    if verdict != 'iced-clicked':
+        raise RuntimeError(f'{what}: the fixture says {verdict!r} for iclick {MAIN} {control} ({key})')
+    g.note(f'UI {what}: iced main menu {key} -> form {then_form}')
+    return st
+
+
 def input_check(g):
     """F3 (the game form's pause hot key) twice, posted to the game window as WM_KEYDOWN/UP (Windows) or via XTest
     (Linux/Xvfb): paused, then running again, read from the fixture's telemetry -> evidence; raises on failure
@@ -376,7 +399,7 @@ def chat_check(g):
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
-        trigger(g, MAIN, 3, SETTINGS, 'game settings')
+        menu_trigger(g, 3, SETTINGS, 'game settings')
         milestone(g, results, 'settings-video', SETTINGS)
         trigger(g, SETTINGS, 2, SETTINGS, 'audio tab')
         milestone(g, results, 'settings-audio', SETTINGS)
@@ -384,7 +407,7 @@ def tour(g, a, summary):
         milestone(g, results, 'settings-interface', SETTINGS)
         trigger(g, SETTINGS, 19, MAIN, 'settings closed')
         milestone(g, results, 'settings-closed', MAIN)
-    trigger(g, MAIN, 0, SINGLE, 'single player')
+    menu_trigger(g, 0, SINGLE, 'single player')
     milestone(g, results, 'single-player', SINGLE)
     trigger(g, SINGLE, 1, LOBBY, 'random map setup')
     milestone(g, results, 'random-map-setup', LOBBY)
