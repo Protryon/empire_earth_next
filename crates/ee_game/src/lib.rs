@@ -576,6 +576,7 @@ pub mod sim_driver;
 pub mod fixture;
 // the game log (ee/EEGameLog.h): Logs/game-<time>.log's lines
 pub mod game_log;
+pub mod iced_ui;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
 // the capture's tile sight record, TSGT (TEST ONLY; ee/EESightCapture.h)
