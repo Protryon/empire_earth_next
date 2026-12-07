@@ -1546,7 +1546,10 @@ mod tests {
         assert_eq!(field(Op::PlayerSetIsReady, 7, &out), Some(0));
         assert_eq!(field(Op::PlayerType, 0, &out), Some(0));
         // SAFETY: the test's own record, no other reference live
-        let r = unsafe { &*pl.get() };
+        let r = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsPlayerFields>(
+            pl.get() as usize,
+            0,
+        );
         assert_eq!((r.mColor, r.mIsReady), (5, true));
     }
 

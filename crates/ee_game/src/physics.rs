@@ -1384,9 +1384,9 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
         0x502 => set!(r, mTimeOfDayRuns, !get!(r, mTimeOfDayRuns)),
         0x503 => {
             set!(r, mTimeOfDayRuns, false);
-            gc::h(gc::O::WorldWriteLock, 0, &[]);
+            gc::world_write_lock(true);
             crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
-            gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+            gc::world_write_lock(false);
         }
         0x508 => {
             if h0(O::ScenarioCanShowDialog) != 0 {
@@ -1413,10 +1413,10 @@ fn idle(p: P) {
     if !crate::gamecpp::globals::get!(gFreeCamera) {
         return;
     }
-    gc::h(gc::O::WorldWriteLock, 0, &[]);
+    gc::world_write_lock(true);
     drain_input(p);
     flush_world(p);
-    gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+    gc::world_write_lock(false);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
@@ -1464,16 +1464,16 @@ fn scenario<'a>() -> &'a mut ee_sim::scenario::manager::EeScenarioManagerFields 
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
     let m = crate::gamecpp::records::g_fields().mScenarioManager as u64;
     // SAFETY: the world's live scenario manager's record, used before the next C++ call
-    unsafe { &mut *(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut _) }
+    crate::gamecpp::records::at_head_mut(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize, 0)
 }
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
     // SAFETY: the world's live effect manager
-    unsafe {
-        *(crate::gamecpp::records::g_fields().mEffectManager
-            as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
-    }
+    *crate::gamecpp::records::at_head_mut::<*mut ee_render::gfx::ffi_manager::EeGfxEffectManager>(
+        crate::gamecpp::records::g_fields().mEffectManager as usize,
+        0,
+    )
 }
 
 fn tick(p: P) {

@@ -10,9 +10,8 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 
 use ee_base::ts::{
-    ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait, ee_ts_thread_free,
-    ee_ts_thread_post, ee_ts_thread_receive, ee_ts_thread_set_name, ee_ts_thread_set_priority, EeTsThread, PlatHost,
-    SCHEDULER,
+    ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_wait, ee_ts_thread_free, ee_ts_thread_post,
+    ee_ts_thread_receive, ee_ts_thread_set_name, ee_ts_thread_set_priority, EeTsThread, PlatHost, SCHEDULER,
 };
 use ee_base::util::fp;
 
@@ -32,7 +31,7 @@ pub struct EePreloadFields {
 /// The pre-loader's members.
 fn fields<'a>(p: P) -> &'a mut EePreloadFields {
     // SAFETY: `p` is the live `EEDataPreLoading` (its record at its address)
-    unsafe { &mut *(p as *mut EePreloadFields) }
+    crate::gamecpp::records::at_head_mut::<EePreloadFields>(p, 0)
 }
 
 /// The pre-loader's thread.
@@ -53,7 +52,7 @@ fn event<'a>(p: P, which: i64) -> &'a mut *mut EeCxxTsEvent {
 /// `TSEvent::Set` of the event `which`.
 fn event_set(p: P, which: i64) {
     // SAFETY: the pre-loader's live event (made by its constructor)
-    unsafe { ee_ts_event_set((*event(p, which)).cast()) };
+    crate::gamecpp::ts_event(*event(p, which) as usize).set(&ee_base::ts::PlatHost);
 }
 
 /// `kTSWaitInfinite` (`PLAT_WAIT_INFINITE`)
@@ -247,7 +246,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
             0xfe
         };
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let id = crate::gamecpp::h(crate::gamecpp::O::RoPlayerId, player, &[]);
+        let id = crate::gamecpp::player_id(player);
         let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,

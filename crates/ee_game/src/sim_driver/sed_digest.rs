@@ -903,7 +903,7 @@ pub fn players_digest(out: &mut Vec<String>) {
             continue;
         }
         // SAFETY: the player's tree's record
-        let t = unsafe { &*crate::tech_tree::objects::tree_fields(crate::tech_tree::objects::player_tree(q)) };
+        let t = crate::tech_tree::objects::tf(crate::tech_tree::objects::player_tree(q));
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
         let mut line = format!(
@@ -1096,7 +1096,7 @@ pub fn form_state(out: &mut Vec<String>) {
         if u == 0 {
             units += "null";
         } else {
-            units += &(gc::h(gc::O::RoUnitId, u, &[]) as u32).to_string();
+            units += &(gc::unit_id(u) as u32).to_string();
             // SAFETY: the editor's selected unit's record
             units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
         }

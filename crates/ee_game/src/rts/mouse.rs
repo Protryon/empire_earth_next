@@ -190,11 +190,11 @@ fn texture_pack_log() -> bool {
 
 fn mf<'a, C: MouseCpp>(c: &mut C, mouse: usize) -> &'a mut EeRtsMouseFields {
     // SAFETY: the live mouse object's record
-    unsafe { &mut *c.fields(mouse) }
+    crate::gamecpp::records::at_head_mut(c.fields(mouse) as usize, 0)
 }
 fn slot_mut<'a>(slot: *mut *mut c_void) -> &'a mut *mut c_void {
     // SAFETY: a live mouse object's pointer slot
-    unsafe { &mut *slot }
+    crate::gamecpp::records::at_head_mut(slot as usize, 0)
 }
 
 /// `RTSMouse::RTSMouse` (after its frame): the locks, the desktop's size, the defaults.
@@ -486,7 +486,7 @@ pub(crate) fn update_direct(mouse: usize) {
 #[cfg(not(test))]
 fn section_ref(s: *mut c_void) -> &'static ee_base::ts::EeTsSection {
     // SAFETY: live mouse render lock
-    unsafe { &*(s as *const ee_base::ts::EeTsSection) }
+    crate::gamecpp::ts_section(s as usize)
 }
 
 #[cfg(not(test))]

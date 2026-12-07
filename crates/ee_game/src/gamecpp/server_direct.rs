@@ -240,8 +240,7 @@ pub(crate) fn error_display(
 ) {
     let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(text);
     error_display_at(manager, kind, core::ptr::from_ref(&w).cast::<c_void>(), data, first, second, flag);
-    // SAFETY: this call's own string (the box copied it)
-    unsafe { w.free() };
+    super::wstr::free_wide(&mut w);
 }
 
 /// As [`error_display`], over a `UWideString*`.
@@ -344,12 +343,9 @@ impl WonInfo {
 
 impl Drop for WonInfo {
     fn drop(&mut self) {
-        // SAFETY: the strings this made, not used again
-        unsafe {
-            self.name.free();
-            self.address.free();
-            self.password.free();
-        }
+        super::wstr::free_wide(&mut self.name);
+        super::wstr::free_wide(&mut self.address);
+        super::wstr::free_wide(&mut self.password);
     }
 }
 

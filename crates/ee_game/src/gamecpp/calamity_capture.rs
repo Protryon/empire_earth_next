@@ -391,7 +391,7 @@ pub fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: u32) {
     // SAFETY: the live calamity and memory file
     r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(k as *mut c_void, file as *mut c_void, false) } as i32);
     file_bytes(&mut r, file);
-    h(O::MemFileRewind, file, &[]);
+    super::mem_file_rewind(file);
     let copy = super::calamity_objects::calamity_new(0, 0, false);
     // SAFETY: as above
     r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(copy as *mut c_void, file as *mut c_void, true) } as i32);
@@ -421,7 +421,7 @@ pub fn ee_gamecpp_capture_contagion_save() {
     let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
     r.i32(m.save(&mut CppWorld, file as u64, true) as i32);
     file_bytes(&mut r, file);
-    h(O::MemFileRewind, file, &[]);
+    super::mem_file_rewind(file);
     let mut copy = EeContagionManager::default();
     r.i32(copy.load(&mut CppWorld, file as u64, 0, minor, true) as i32);
     r.i32(copy.next_id as i32);
@@ -442,7 +442,7 @@ pub fn ee_gamecpp_capture_contagion_save() {
     if let Some(first) = m.helpers_mut().next() {
         let helper_file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
         r.i32(first.save(&mut CppWorld, helper_file as u64) as i32);
-        h(O::MemFileRewind, helper_file, &[]);
+        super::mem_file_rewind(helper_file);
         let mut old = EeContagionHelper::default();
         r.i32(old.load(&mut CppWorld, helper_file as u64, 0, 0xe6) as i32);
         r.i32(old.fields.mHelperID as i32);
@@ -802,8 +802,11 @@ fn start_state(r: &mut Record, k: P) {
     let effects = !super::records::g_fields().mEffectManager.is_null();
     // the effect manager's only member, its Rust manager
     // SAFETY: the live effect manager's first word
-    let fx = || unsafe {
-        *(super::records::g_fields().mEffectManager as *const *const ee_render::gfx::ffi_manager::EeGfxEffectManager)
+    let fx = || {
+        *super::records::at_head_mut::<*const ee_render::gfx::ffi_manager::EeGfxEffectManager>(
+            super::records::g_fields().mEffectManager as P,
+            0,
+        )
     };
     r.u32(if effects { ee_render::gfx::ffi_manager::ee_gfx_manager_count(fx(), false) } else { 0 });
     r.u32(if effects { ee_render::gfx::ffi_manager::ee_gfx_manager_count(fx(), true) } else { 0 });
@@ -916,7 +919,7 @@ pub fn ee_gamecpp_capture_contagion_event(op: i32, a: i32, b: i32, c: f32, d: f3
 /// record.
 pub fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32) {
     // SAFETY: the world's manager's live helper, by address (calamity.rs `HelperUpdate`)
-    let hl = unsafe { &mut *(helper as *mut EeContagionHelper) };
+    let hl = super::records::at_head_mut::<EeContagionHelper>(helper as usize, 0);
     if !active() || events(&CONTAGION_EVENTS).collecting != 0 {
         helper_update(hl, elapsed);
         return;

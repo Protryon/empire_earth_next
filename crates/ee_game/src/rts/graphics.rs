@@ -343,7 +343,7 @@ fn surface_chain<C: GraphicsCpp>(c: &mut C, graphics: usize, first: usize) {
 
 fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: usize) -> &'a mut EeRtsGraphicsFields {
     // SAFETY: the live graphics object's record
-    unsafe { &mut *c.fields(graphics) }
+    crate::gamecpp::records::at_head_mut(c.fields(graphics) as usize, 0)
 }
 fn vol_read<T: Copy>(r: &T) -> T {
     // SAFETY: live volatile graphics record field
@@ -744,11 +744,11 @@ pub struct Plat;
 impl Plat {
     fn event(event: *mut c_void) -> &'static ee_base::ts::EeTsEvent {
         // SAFETY: live event created by `event_new`
-        unsafe { &*(event as *const ee_base::ts::EeTsEvent) }
+        crate::gamecpp::records::at_head_mut(event as usize, 0)
     }
     fn thread(thread: *mut c_void) -> &'static ee_base::ts::EeTsThread {
         // SAFETY: live thread created by `thread_new`
-        unsafe { &*(thread as *const ee_base::ts::EeTsThread) }
+        crate::gamecpp::records::at_head_mut(thread as usize, 0)
     }
 }
 
@@ -762,7 +762,7 @@ impl GraphicsPlat for Plat {
     }
     fn event_free(&mut self, event: *mut c_void) {
         // SAFETY: an event the constructor made
-        unsafe { ee_base::ts::ee_ts_event_free(event.cast()) }
+        crate::gamecpp::ts_event_free(event as usize)
     }
     fn event_set(&mut self, event: *mut c_void) {
         Self::event(event).set(&ee_base::ts::PlatHost);
@@ -772,7 +772,7 @@ impl GraphicsPlat for Plat {
     }
     fn thread_new(&mut self, slot: &mut *mut super::EeCxxTsThread, parameter: usize) -> i32 {
         // SAFETY: `slot` is `&mut f.mThread`, written before the OS thread starts
-        let out = unsafe { &mut *(core::ptr::from_mut(slot) as *mut *mut ee_base::ts::EeTsThread) };
+        let out = crate::gamecpp::records::at_head_mut(core::ptr::from_mut(slot) as usize, 0);
         ee_base::ts::SCHEDULER.create_rust_thread_into(
             &ee_base::ts::PlatHost,
             out,

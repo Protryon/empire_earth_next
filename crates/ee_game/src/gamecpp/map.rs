@@ -39,7 +39,7 @@ mod sys {
 }
 
 use super::db_media;
-use super::{fwrite_bytes, h, hd, position, ptr, PtrVec, O, P};
+use super::{fwrite_bytes, position, ptr, PtrVec, P};
 
 /// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
 const MP_TYPE_CAMERA_OBJECT: u32 = 0x167;
@@ -50,7 +50,7 @@ const MP_QUARTER_TURN: f32 = 1.570_796_4;
 
 fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     // SAFETY: a live `Map` owned by `World`
-    unsafe { crate::rts::map::map_mut(m) }
+    crate::rts::map::map_mut(m)
 }
 
 pub(crate) fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
@@ -435,17 +435,17 @@ pub fn map_create_map(m: P, width: i32, height: i32, players: u32) {
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
 fn screen_line(at: Ge2DPoint) -> Ge3DLine {
-    let scale = 1.0 / hd(O::MpViewHalfWidth, 0, &[], &[]);
-    let xc = hd(O::MpViewXCenter, 0, &[], &[]);
-    let yc = hd(O::MpViewYCenter, 0, &[], &[]);
+    let scale = 1.0 / super::rast::game_viewport_ref().half_width;
+    let xc = super::rast::game_viewport_ref().x_center;
+    let yc = super::rast::game_viewport_ref().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
     let ortho = super::global_objects::with_pref(|p| p.mB5D6);
     // SAFETY: live game viewport
     let vp = super::rast::game_viewport_ref();
     let (near, far) = if !ortho {
-        let front = hd(O::MpViewFrontClip, 0, &[], &[]);
-        let rear = hd(O::MpViewRearClip, 0, &[], &[]);
+        let front = super::rast::game_viewport_ref().front_clipping_distance;
+        let rear = super::rast::game_viewport_ref().rear_clipping_distance;
         (vp.denormalize_perspective_point(point, front), vp.denormalize_perspective_point(far_point, rear))
     } else {
         (vp.denormalize_orthographic_point(point), vp.denormalize_orthographic_point(far_point))
@@ -456,7 +456,8 @@ fn screen_line(at: Ge2DPoint) -> Ge3DLine {
 /// EEMap::GetScreenLine.
 pub fn ee_gamecpp_map_screen_line(at: *const Ge2DPoint, out: *mut Ge3DLine) {
     // SAFETY: the caller's point and line
-    unsafe { *out = screen_line(*at) };
+    *super::records::at_head_mut(out as usize, 0) =
+        screen_line(*super::records::at_head_mut::<Ge2DPoint>(at as usize, 0));
 }
 
 /// EEMap::GetTileAt: the tile under a screen point and its coordinates (in orthographic view, where the ray meets z 0).
@@ -487,7 +488,7 @@ pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut 
     let py = y as f32 + 0.5;
     let z = super::rast::terrain_of(m).mesh_z(px, py);
     // SAFETY: the caller's point
-    unsafe { *out = Ge3DPoint::new(px, py, z) };
+    *super::records::at_head_mut(out as usize, 0) = Ge3DPoint::new(px, py, z);
     true
 }
 
@@ -510,14 +511,14 @@ fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32
 /// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
 pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
-    let t = unsafe { &*t };
+    let t = super::records::at_head_mut(t as usize, 0);
     slope(map as P, t, GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0), 0)
 }
 
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
 pub fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
-    let t = unsafe { &*t };
+    let t = super::records::at_head_mut(t as usize, 0);
     slope(map as P, t, GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0), 1)
 }
 
@@ -715,7 +716,7 @@ pub fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved:
         }
     };
     // SAFETY: the save context's member
-    unsafe { *default = d };
+    *super::records::at_head_mut(default as usize, 0) = d;
     0
 }
 
@@ -816,7 +817,7 @@ impl MapHost for MapIoHost {
         super::map::map_tile(self.map, x as i64, y as i64) != 0
     }
     fn terrain_type(&mut self, x: i32, y: i32) -> i32 {
-        h(O::FxTileTerrainType, super::map::map_tile(self.map, x as i64, y as i64), &[]) as i32
+        super::map::tile_terrain_type(super::map::map_tile(self.map, x as i64, y as i64)) as i32
     }
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: i32) {
         map_set_terrain_type(self.map, x, y, terrain_type);

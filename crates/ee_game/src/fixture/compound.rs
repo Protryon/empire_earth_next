@@ -85,11 +85,6 @@ fn sed_go(op: E, h: u64, i: &[i64]) -> i64 {
     sed::h(op, h as usize, i)
 }
 
-/// The game's operation `op` on handle `h` (gamecpp).
-fn gc_go(op: gc::O, h: u64, i: &[i64]) -> i64 {
-    gc::h(op, h as usize, i)
-}
-
 /// The controls' trigger event (UIControl::GetTriggerEvent / FireTriggerEvent's id; was EETestFixture.cpp's kTriggerEvent).
 const TRIGGER_EVENT: i64 = 0x3f0;
 
@@ -133,7 +128,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                 0
             }
             Op::UiLock => {
-                gc_go(if i[0] != 0 { gc::O::UiLockForCopy } else { gc::O::UiUnlockForCopy }, 0, &[]);
+                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, (i[0] == 0) as isize);
                 0
             }
             Op::TopForm => {
@@ -341,7 +336,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             }
             Op::StatusButton => {
                 let mut found = 0;
-                gc_go(gc::O::UiLockForCopy, 0, &[]);
+                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
                 let form = go(Op::FxCurrentForm, 0, &[]) as u64;
                 let count = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
                 for k in 0..count {
@@ -354,7 +349,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     found = 1;
                     break;
                 }
-                gc_go(gc::O::UiUnlockForCopy, 0, &[]);
+                gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
                 found
             }
             Op::WorldLock => {
@@ -427,7 +422,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             Op::Pick => {
                 let unit = Call::new(Op::FxPickUnit).i(&[i[0]]).f(&[c.f[0], c.f[1]]).go() as u64;
                 if unit != 0 {
-                    gc_go(gc::O::RoUnitId, unit, &[])
+                    gc::unit_id(unit as usize)
                 } else {
                     -1
                 }
@@ -468,7 +463,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     -1
                 } else {
                     c.h2 = go(Op::FxUnitPatrolGroup, point, &[]) as u64;
-                    gc_go(gc::O::RoUnitId, point, &[])
+                    gc::unit_id(point as usize)
                 }
             }
             Op::Goal => goal(c),
@@ -638,7 +633,7 @@ fn goal(c: &mut EeFixtureCall) -> i64 {
         }
         _ => {}
     }
-    c.i[1] = if target != 0 { gc_go(gc::O::RoUnitId, target, &[]) } else { -1 };
+    c.i[1] = if target != 0 { gc::unit_id(target as usize) } else { -1 };
     c.h2 = target;
     kind
 }

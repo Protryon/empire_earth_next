@@ -189,11 +189,8 @@ pub fn trim_auto_saves_now() {
     let max = super::records::settings().mNumberOfAutoSaves as u32;
     let (mut p, mut d) = (EeUStringObj::from_bytes(&pattern), EeUStringObj::from_str_bytes("data\\Saved Games\\"));
     ee_gamecpp_ps_trim_auto_saves(core::ptr::from_ref(&p).cast(), core::ptr::from_ref(&d).cast(), max);
-    // SAFETY: two live UStrings made above, freed after the call
-    unsafe {
-        p.free();
-        d.free();
-    }
+    super::wstr::free_narrow(&mut p);
+    super::wstr::free_narrow(&mut d);
 }
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
@@ -476,9 +473,9 @@ fn mute(loading: bool, quiet: bool) -> i64 {
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
         return 0;
     }
-    h(O::UiLockForCopy, 0, &[]);
+    super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
     super::msg_direct::ui_swap_to_splash();
-    h(O::UiUnlockForCopy, 0, &[]);
+    super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
     0
 }
 
@@ -499,13 +496,8 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        // SAFETY: the live graphics' event
-        unsafe {
-            ee_base::ts::ee_ts_event_wait(
-                super::records::g_graphics_rts().mRenderNow as *const ee_base::ts::EeTsEvent,
-                ee_base::ts::EE_TS_WAIT_INFINITE,
-            )
-        };
+        super::ts_event(super::records::g_graphics_rts().mRenderNow as P)
+            .wait(&ee_base::ts::PlatHost, ee_base::ts::EE_TS_WAIT_INFINITE);
     }
     0
 }
@@ -571,8 +563,8 @@ fn reload_saved_game(file: P) -> i64 {
     super::state::ee_gamecpp_state_clear(st as *mut c_void);
     let r = load_game_state(st, file);
     if tail(st).mIsLoadedGame && r == PF_OK {
-        if h(O::SnEditorPresent, 0, &[]) != 0 {
-            h(O::UiEditorClearSelection, 0, &[]);
+        if !super::records::ui_manager().mScenarioEditorForm.is_null() {
+            super::ui_editor_clear_selection();
         }
         crate::preload::ee_preload_wait_for_queue(super::globals::get!(gDataPreLoading));
         super::world::clear_g_world();
@@ -885,14 +877,14 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
         match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                // SAFETY: the state's and the chunk's live sets
-                unsafe {
-                    let dst = *((st + super::global_objects::STATE_CHECKSUM)
-                        as *const *mut ee_base::error::checksum::EeErrorChecksum);
-                    let src = super::persistent::checksum_rust(c);
-                    if !std::ptr::eq(dst, src) {
-                        (*dst).clone_from(&*src);
-                    }
+                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(
+                    st,
+                    super::global_objects::STATE_CHECKSUM,
+                );
+                let src = super::persistent::checksum_rust(c);
+                if !std::ptr::eq(dst, src) {
+                    super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(dst as P, 0)
+                        .clone_from(super::records::at_head_mut(src as P, 0));
                 }
             }
             PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,

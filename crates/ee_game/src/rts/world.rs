@@ -100,7 +100,7 @@ const PLAYERS: usize = 17;
 /// The world's record (`RTSWorld`'s first base).
 fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
     // SAFETY: the C++ object's record, used before the next C++ call
-    unsafe { &mut *c.fields(world) }
+    crate::gamecpp::records::at_head_mut(c.fields(world) as usize, 0)
 }
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
     f(c, world).mPlayers[i] as usize
@@ -112,7 +112,7 @@ fn set_player_slot<C: WorldCpp>(c: &mut C, world: usize, i: usize, p: usize) {
         let _old = crate::sim_world::with_world_mut(|w| {
             if p != 0 {
                 // SAFETY: `p` was allocated as `Box<Player>` by `player_alloc::new` and ownership transfers to `World`
-                let boxed = unsafe { Box::from_raw(p as *mut ee_sim::world::player::Player) };
+                let boxed = crate::gamecpp::take_boxed::<ee_sim::world::player::Player>(p);
                 w.set_player(id, boxed)
             } else {
                 w.take_player(id)

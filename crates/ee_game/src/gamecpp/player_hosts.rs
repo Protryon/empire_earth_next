@@ -494,7 +494,7 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_SHARE_REMOVE => share_bonus(true),
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => {
-                    h(O::MemFileRewind, ua, &[]);
+                    crate::gamecpp::mem_file_rewind(ua);
                 }
                 EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA => {
                     h(O::PlUnloadClassMedia, p, &[b]);

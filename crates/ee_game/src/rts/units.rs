@@ -18,7 +18,7 @@ use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 #[cfg(not(test))]
 fn link_delete(link: usize) {
     // SAFETY: the shim's contract above
-    unsafe { crate::gamecpp::unit_ai_host::rtsucpp_link_delete(link) }
+    crate::gamecpp::unit_ai_host::rtsucpp_link_delete(link)
 }
 
 ee_base::cpp_shims! {
@@ -132,13 +132,13 @@ fn list_clear<C: PlayerRecords>(c: &mut C, player: usize, list: u32) {
 #[cfg(not(test))]
 fn rts_fields_mut<'a>(player: usize) -> &'a mut EeUnitsRtsPlayerFields {
     // SAFETY: the live player's record
-    unsafe { &mut *ee_sim::world::player_fields::rts_of(player as u64) }
+    crate::gamecpp::records::pl_rts_mut(player)
 }
 
 #[cfg(not(test))]
 fn player_objects_mut<'a>(player: usize) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
     // SAFETY: the live player's objects record
-    unsafe { &mut *ee_sim::world::player_fields::objects_of(player as u64) }
+    crate::gamecpp::pobj(player)
 }
 
 #[cfg(not(test))]
@@ -212,7 +212,7 @@ fn set_link<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, which: LinkSlot
 }
 fn head_first_slot_mut<'a, C: UnitsCpp>(c: &mut C, head: usize) -> &'a mut usize {
     // SAFETY: the head's member
-    unsafe { &mut *c.head_first_slot(head) }
+    crate::gamecpp::records::at_head_mut(c.head_first_slot(head) as usize, 0)
 }
 fn head_first<C: UnitsCpp>(c: &mut C, head: usize) -> usize {
     *head_first_slot_mut(c, head)
@@ -759,7 +759,10 @@ pub(crate) mod ffi {
         /// `ESChecksum`'s record (lle/LowLevelEngine.h: one pointer to it).
         fn checksum_mut<'a>(checksum: usize) -> &'a mut ee_base::error::checksum::EeErrorChecksum {
             // SAFETY: a live ESChecksum's one member
-            unsafe { &mut **(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum) }
+            crate::gamecpp::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(
+                *crate::gamecpp::records::at_head_mut::<usize>(checksum as usize, 0),
+                0,
+            )
         }
 
         /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
@@ -789,9 +792,8 @@ pub(crate) mod ffi {
 
         /// `ee_rts_eeplayer_release_pending_units(player, mGroupLists)`.
         pub fn release_pending(player: usize) {
-            let o = ee_sim::world::player_fields::objects_of(player as u64);
-            // SAFETY: the live player's group lists
-            let groups = unsafe { &mut *(*o).mGroupLists.as_ptr() };
+            let groups =
+                crate::gamecpp::records::at_head_mut(crate::gamecpp::pobj(player).mGroupLists.as_ptr() as usize, 0);
             super::ee_rts_eeplayer_release_pending_units(pv(player), groups);
         }
 

@@ -336,7 +336,7 @@ fn cx_fields(c: usize) -> *const ee_sim::world::unit_fields::EeUnitsComplexUnitF
 pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSaved {
     let physics = crate::gamecpp::globals::get!(gPhysics) as usize;
     // SAFETY: the live physics' record, copied now
-    unsafe { *crate::physics::rec(physics) }
+    *crate::gamecpp::records::at_head_mut(crate::physics::rec(physics) as usize, 0)
 }
 
 /// The complex unit's class category (`mUnitClass->mCategory`).
@@ -419,7 +419,7 @@ pub fn volcano_boulders() -> Vec<u32> {
         let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
-                out.push(gc::h(gc::O::RoUnitId, u, &[]) as u32);
+                out.push(gc::unit_id(u) as u32);
             }
             u = crate::gamecpp::records::unit_next(u);
         }
@@ -445,7 +445,10 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
         use crate::rts::world::WorldCpp;
         let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr() as usize;
         // SAFETY: the game's world object's record (RTSWorld.cpp's cast)
-        let r = unsafe { &*ee_base::shim::ShimFfi.fields(world) };
+        let r = crate::gamecpp::records::at_head_mut::<ee_sim::records::EeRtsWorldFields>(
+            ee_base::shim::ShimFfi.fields(world) as usize,
+            0,
+        );
         (r.mMap as usize, r.mLock as *const ee_base::ts::EeTsLock)
     }
     #[cfg(test)]
@@ -707,7 +710,7 @@ fn missile_sweep() {
                     &[
                         (crate::gamecpp::records::rts(a).mTileX as i64),
                         (crate::gamecpp::records::rts(a).mTileY as i64),
-                        gc::h(gc::O::RoPlayerId, owner, &[]),
+                        gc::player_id(owner),
                         a as i64,
                     ],
                 ) as usize;

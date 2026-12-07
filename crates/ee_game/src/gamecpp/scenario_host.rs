@@ -861,14 +861,14 @@ pub(crate) fn host_write(op: u32, player: i32, b: i64, c: i64, d: i64) {
 use ee_sim::scenario::run_state::EeScenarioRun;
 
 /// `&stats->mName` of an `EEUnitClassUpgrade`.
-unsafe fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
+fn stats_name_obj(stats: usize) -> *mut EeUWideStringObj {
     (stats + ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET) as *mut EeUWideStringObj
 }
 
 /// The campaign's sound folder ("" outside a campaign).
-unsafe fn sme_sound_path() -> Vec<u8> {
+fn sme_sound_path() -> Vec<u8> {
     let opts = crate::gamecpp::records::world_options_ptr(g_world());
-    let fields = &*(opts as *const ee_sim::app::options_fields::EeAppOptionsFields);
+    let fields = crate::gamecpp::records::world_options_mut(g_world());
     if !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0 {
         wstr::narrow::bytes(addr_of!(gobj::gU52A280) as usize)
     } else {

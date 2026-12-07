@@ -34,7 +34,7 @@ use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 use ee_sim::units::{player_body as pb, player_rest as pr};
 
-use super::{h, hd, hp, pa, O, P};
+use super::{h, hp, pa, O, P};
 
 /// The per-player media the world loads and unloads, in the C++'s order: the foundations 1x1, 2x2, 3x3, 6x6 and
 /// the airport's, the citizen and the female citizen.
@@ -418,8 +418,8 @@ fn world_clear(w: P) {
         crate::gamecpp::sim_calls::picker_reset();
         h(O::PickerUnlock, 0, &[]);
     }
-    if crate::gamecpp::globals::have!(gUIManager) && hp(O::UiEditorForm, 0, &[]) != 0 {
-        h(O::UiEditorClearSelection, 0, &[]);
+    if crate::gamecpp::globals::have!(gUIManager) && super::editor_form() != 0 {
+        super::ui_editor_clear_selection();
     }
     if super::wstr::len(
         w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
@@ -525,7 +525,7 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     super::player_hosts::player_save(old, major as u32, minor as u32, file);
-    h(O::MemFileRewind, file, &[]);
+    super::mem_file_rewind(file);
     super::player_hosts::player_load(new, major as u32, minor as u32, file);
     kill_units(old);
     drop_queued();
@@ -834,7 +834,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
     set_ui_seed(sf(st).mRandomSeed);
     h(O::WSetMap, w, &[pa(sf(st).mMap as P)]);
-    h(O::GraphicsReleaseScene, 0, &[]);
+    super::graphics_release_scene();
     h(O::WSetEffectManager, w, &[pa(sf(st).mEffectManager as P)]);
     if sf(st).mInScenarioEditor == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
@@ -1015,7 +1015,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::music_io::request_start(super::globals::get!(gMusicManager));
     super::ambient_io::game_set_enabled_by_preference();
     super::ambient_io::game_restart();
-    h(O::GraphicsReleaseScene, 0, &[]);
+    super::graphics_release_scene();
     #[cfg(not(test))]
     super::scenario_host::graphics_post(0x503, 0);
     h(O::PickerLock, 0, &[]);
@@ -1044,7 +1044,11 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     physics.mAutoSaveClock = 0;
     if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
-            h(O::WOptionsPlayerColorFix, w, &[i as i64]);
+            let pl = super::records::g_player(i as usize);
+            let color = super::pobj(pl).mColor;
+            let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
+            let slot = super::global_objects::opt_slot(super::records::world_options_ptr(w), (i - 1) as u32);
+            super::records::at_head_mut::<crate::app::game_options::EeAppOptionsPlayerFields>(slot, 0).mColor = idx;
         }
     }
     if super::wstr::len(
@@ -1059,7 +1063,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     let civ_name = hp(O::StrNew, 0, &[]);
     let lobby = super::records::lobby_options_ptr() as *mut std::ffi::c_void;
     if super::options::ee_gamecpp_options_campaign_map_name(lobby, civ_name as *mut std::ffi::c_void) {
-        h(O::PlCivSetName, super::records::world_current_player(w), &[pa(civ_name)]);
+        super::pl_civ_set_name(super::records::world_current_player(w), civ_name);
     }
     let load_type = state_options(st).mLoadType;
     if load_type == 0 || load_type == 3 {
@@ -1485,10 +1489,12 @@ fn world_mark_out(w: P, id: u32) {
     prts(player(w, id)).mObserverMode = true;
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     if id > 0 {
-        h(O::WOptionsPlayerGet, world, &[id as i64 - 1, pa(entry)]);
+        let src = super::global_objects::opt_slot(super::records::world_options_ptr(world), id - 1);
+        super::opt_player_assign(entry, src);
     }
     super::records::opt_player_mut(entry).mType = 2;
-    h(O::WOptionsPlayerSet, world, &[(id as i32).wrapping_sub(1) as i64, pa(entry)]);
+    let dst = super::global_objects::opt_slot(super::records::world_options_ptr(world), id.wrapping_sub(1));
+    super::opt_player_assign(dst, entry);
     h(O::OptionsPlayerDelete, entry, &[]);
 }
 
@@ -1556,7 +1562,7 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize == 0 {
             continue;
         }
-        if hp(O::FxUnitTile, u, &[]) != 0 {
+        if super::records::unit_tile(u) != 0 {
             crate::gamecpp::sim_calls::class_dispatch(
                 ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_REGION,
                 unit_class(u),
@@ -1620,17 +1626,17 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
     let pl = player(world, index);
     let own_slot = prts(pl).mSlot;
     if crate::gamecpp::records::player_is_human(pl) {
-        h(O::HumanGetName, pl, &[pa(old_name)]);
+        super::human_get_name(pl, old_name);
     }
     prts(pl).mSlot = new_slot;
     if crate::gamecpp::records::player_is_human(pl) {
-        h(O::HumanSetName, pl, &[name as i64]);
+        super::human_set_name(pl, name as P);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
         let mut u = pobj(player(world, index)).mFirstUnit.raw();
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
-            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && crate::gamecpp::records::cx(cx).mContainer.is_some()) {
+            if super::records::unit_tile(u) != 0 || (cx != 0 && crate::gamecpp::records::cx(cx).mContainer.is_some()) {
                 selected = u;
             }
             u = next_unit(u);
@@ -1657,7 +1663,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         super::session_objs::with_client_tail(comms, |t| t.mFastSelectionID = t.mFastSelection[id]);
     }
     if crate::gamecpp::records::player_is_human(old) {
-        h(O::HumanSetName, old, &[pa(old_name)]);
+        super::human_set_name(old, old_name);
     }
     h(O::StrFree, old_name, &[]);
 }
@@ -1690,12 +1696,13 @@ pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void 
 /// # Safety
 /// `point` is two floats, `out` three.
 pub unsafe fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
-    let scale = 1.0f32 / hd(O::MpViewHalfWidth, 0, &[], &[]);
+    let vp = super::rast::game_viewport_ref();
+    let scale = 1.0f32 / vp.half_width;
     let ortho = (*super::rast::game_viewport()).orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
     let (px, py) = ((*point)[0], (*point)[1]);
-    let x = (px - hd(O::MpViewXCenter, 0, &[], &[])) * scale;
-    let y = (py - hd(O::MpViewYCenter, 0, &[], &[])) * scale;
+    let x = (px - vp.x_center) * scale;
+    let y = (py - vp.y_center) * scale;
     *out = [x * size, 0.0, -(y * size)];
 }
 
@@ -1742,7 +1749,7 @@ fn delete_environment(w: P) {
     if !env.is_null() {
         super::weather::ee_gamecpp_env_delete_storms(env.cast());
         // SAFETY: `mEnvironmentManager` was heap-allocated as `Box<EeEnvironmentFields>`
-        unsafe { drop(Box::from_raw(env as *mut ee_sim::records::EeEnvironmentFields)) };
+        drop(super::take_boxed::<ee_sim::records::EeEnvironmentFields>(env as P));
     }
 }
 
