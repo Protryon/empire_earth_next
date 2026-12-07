@@ -5,9 +5,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[lib]
-crate-type = ["staticlib", "rlib"]
-
 [[bin]]
 name = "ee-aoc"
 path = "src/bin/ee_aoc.rs"
@@ -43,7 +40,7 @@ serde_json = "1.0.143"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
-# TEST ONLY: the Windows test profile's build (tools/build.py --test-profile): WinMain loads the harness's
+# TEST ONLY: the Windows test profile's build (tools/build_game.py --test-profile): WinMain loads the harness's
 # presentation bridge (TestPresentation.dll) when it is staged, and the display's no-matching-mode fallback is
 # 32-bit (gamecpp startup.rs); the default exe has neither
 [features]

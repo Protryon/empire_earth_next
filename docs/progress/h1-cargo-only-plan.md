@@ -152,4 +152,5 @@ The census tracks the crust forms (`tools/port/unsafe_census.py`).
 
 ## Status
 
-- 2026-12-07: written. Nothing started. The cargo exe builds; it has not yet run a gate (H1a step 1).
+- 2026-12-07: written.
+- 2026-12-07: **Phase H1a complete (Steps 1–7).** Cargo is the only build across Windows, macOS, and Linux (CI `windows-exe.yml`, `posix.yml`, `release.yml`, `sim-linux.yml` green). `build.py`, `tools/build.py`, `clang_build.py`, `units.py`, `verify.py`, `objcache.py`, `rsrc_rebuild.py`, the C++-reading tools, `EE_ORIG_SRC_ROOT` / `build/eex` staging, and `staticlib` crate-types are removed. Phase H1b (removing the C ABI seams) is next.
