@@ -110,9 +110,9 @@ fn chunks_go_up_when_first_seen_and_again_only_when_they_change() {
 #[test]
 fn an_underwater_point_moves_with_the_wave_and_the_window_reads_its_visibility() {
     let ripple = Ripple { time_rate: 1.0, water_height: 0.2, terrain_height: 0.5 };
-    assert_eq!(terrain_ripple(3, 4, -0.5, 1.0, ripple), None, "-0.5 is not under water");
+    assert_eq!(terrain_ripple((3, 4), -0.5, 1.0, ripple), None, "-0.5 is not under water");
     let wave = (12.0f32 + 1.0).sin();
-    assert_eq!(terrain_ripple(3, 4, -2.0, 1.0, ripple), Some(-2.0 - wave * 0.5));
+    assert_eq!(terrain_ripple((3, 4), -2.0, 1.0, ripple), Some(-2.0 - wave * 0.5));
     assert_eq!(window_texel(0.5, None), [0.5, 0.0, 0.0, 0.0]);
     assert_eq!(window_texel(1.0, Some(-3.0)), [1.0, -3.0, 1.0, 0.0]);
     let window = WindowUpload {

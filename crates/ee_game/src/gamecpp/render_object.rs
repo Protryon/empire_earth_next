@@ -541,8 +541,8 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         }
         if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
             apply_lighting(EeGfxLighting::Terrain);
-            rast().light_terrain(world_mesh(), world_terrain());
-            super::ro_views::te_terrain_lights();
+            let lights = rast().light_terrain(world_mesh(), world_terrain());
+            super::ro_views::te_terrain_lights(lights);
         }
     }
     let hidden = h(O::RoHiddenUnitsMode, 0, &[]) as i32;
@@ -588,12 +588,12 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             );
         }
         apply_lighting(EeGfxLighting::Terrain);
-        rast().light_terrain(world_mesh(), world_terrain());
-        super::ro_views::te_terrain_lights();
+        let lights = rast().light_terrain(world_mesh(), world_terrain());
+        super::ro_views::te_terrain_lights(lights);
     }
     if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
         let following = super::globals::get!(gCameraFollowing);
-        rast().transform_to_camera(
+        let ripple = rast().transform_to_camera(
             world_mesh(),
             world_terrain(),
             viewport,
@@ -601,6 +601,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             following,
             orthographic(),
         );
+        super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
     super::globals::set!(gCameraFollowing, true);

@@ -560,10 +560,15 @@ pub fn terrain_lights(h: &mut impl TerrainHost, ambient: [f32; 3]) -> crate::ren
 }
 
 /// `Light`: ambient plus each active directional light, normalised, times the vertex colour, for the visible terrain
-/// and water vertices (the arithmetic is the new renderer's too: `renderer::terrain::TerrainLights`).
-pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: [f32; 3]) {
+/// and water vertices (the arithmetic is the new renderer's too: `renderer::terrain::TerrainLights`); the lights
+/// gathered (None with no visible tile row: nothing was gathered).
+pub fn light_terrain(
+    h: &mut impl TerrainHost,
+    mesh: &TerrainMeshView,
+    ambient: [f32; 3],
+) -> Option<crate::renderer::terrain::TerrainLights> {
     if mesh.visible_tile_rows == 0 {
-        return;
+        return None;
     }
     let lights = terrain_lights(h, ambient);
     let water_light = lights.water_light();
@@ -598,6 +603,7 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
         }
         y += 1;
     }
+    Some(lights)
 }
 
 /// The ripple tunables (`mWaterRipple0..2`).

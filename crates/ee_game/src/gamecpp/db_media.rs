@@ -310,25 +310,30 @@ fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription)
     unsafe { ee_ge_texman_load(texture_manager(), name, description) as P }
 }
 
-/// The name a texture of the texture manager was loaded by (None for one it does not hold).
-#[cfg(not(test))]
-pub(crate) fn texture_name(texture: P) -> Option<String> {
-    // SAFETY: the live manager
-    let manager = unsafe { &*texture_manager() };
-    manager.name_of(texture as usize).map(|n| String::from_utf8_lossy(n).into_owned())
+/// What a texture of the manager was loaded as: its MIP levels to drop, whether it has a MIP chain, and with
+/// `full` whether its surface has no alpha and the name the manager holds it by (else false and None).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) struct TextureFacts {
+    pub(crate) drop: u32,
+    pub(crate) mip_maps: bool,
+    pub(crate) no_alpha: bool,
+    pub(crate) name: Option<String>,
 }
 
-/// A texture's MIP levels to drop, whether it has a MIP chain and whether its surface has no alpha (as loaded).
-#[cfg(not(test))]
-pub(crate) fn texture_load(texture: P) -> (u32, bool, bool) {
-    // SAFETY: a live texture of the manager
+pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
+    // SAFETY: a live texture of the live manager
     unsafe {
         let t = tex(texture);
-        (
-            ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
-            ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
-            ee_render::ge::texobj_tex::ee_ge_tex_no_alpha(t),
-        )
+        TextureFacts {
+            drop: ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
+            mip_maps: ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
+            no_alpha: full && ee_ge_tex_get(t, EeGeTexVal::NoAlpha) != 0,
+            name: if full {
+                (*texture_manager()).name_of(texture).map(|n| String::from_utf8_lossy(n).into_owned())
+            } else {
+                None
+            },
+        }
     }
 }
 
@@ -932,8 +937,7 @@ fn button_texture(texture: P, surface_height: bool) -> EeDataButtonTexture {
     EeDataButtonTexture {
         width: tex_size(texture, false),
         height: tex_size(texture, true),
-        // SAFETY: the live texture
-        drop: unsafe { ee_ge_tex_get(tex(texture), EeGeTexVal::NumMipLevelsToDrop) } as u32,
+        drop: texture_facts(texture, false).drop,
         surface_height: if surface_height { tex_size(texture, true) } else { 0 },
     }
 }

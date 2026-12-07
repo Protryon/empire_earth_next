@@ -267,23 +267,27 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     // SAFETY: gU4E9220, current player record, world mesh, and map tile_runs are live under the frame lock
-    let runs = unsafe {
+    let (runs, mesh) = unsafe {
         *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog;
         super::render_object::set_cloud_offset(out.cloud_offset);
         super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
         let all_seen = (*crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
-        (*world_mesh().cast_mut()).update_fog_of_war(world_terrain(), all_seen);
-        crate::rts::map::map_ref(super::map::world_map())
+        let mesh = &mut *world_mesh().cast_mut();
+        mesh.update_fog_of_war(world_terrain(), all_seen);
+        let runs = crate::rts::map::map_ref(super::map::world_map())
             .tile_runs
             .as_slice()
             .iter()
             .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
-            .collect()
+            .collect();
+        (runs, &*mesh)
     };
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
     #[cfg(not(test))]
-    te_terrain_frame(&frame);
+    te_terrain_frame(&frame, mesh);
+    #[cfg(test)]
+    let _ = mesh;
 }
 
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
@@ -325,29 +329,25 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
 /// window that are new or changed, the window's fog of war and ripple, the visible plan's polygons material by
 /// material with their textures.
 #[cfg(not(test))]
-fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
+fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
     use ee_render::ge::tmobj::MeshPoints;
     use ee_render::renderer::terrain::{
         corners_by_material, highlight_corners, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints,
         TerrainSampler,
     };
     use ee_render::renderer::{textures::TextureLoad, Pass};
-    let mesh = world_mesh();
-    if mesh.is_null() || ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
+    if ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
         return;
     }
-    // SAFETY: the world's map's live mesh (the graphics thread's frame)
-    let mesh = unsafe { &*mesh };
     let terrain = world_terrain();
-    let (ripple, time) = rast().water_ripple();
     // the materials' textures by name, with their loads (read outside the renderer)
     let map: Vec<(Option<(String, TextureLoad)>, u32)> = mesh
         .material_map_in_order()
         .into_iter()
         .map(|(texture, index)| {
-            let named = super::db_media::texture_name(texture as P).map(|name| {
-                let (drop_levels, mip_maps, opaque) = super::db_media::texture_load(texture as P);
-                (name, TextureLoad { drop_levels, mip_maps, opaque })
+            let named = (texture != 0).then(|| super::db_media::texture_facts(texture, true)).and_then(|f| {
+                let load = TextureLoad { drop_levels: f.drop, mip_maps: f.mip_maps, opaque: f.no_alpha };
+                f.name.map(|name| (name, load))
             });
             (named, index)
         })
@@ -364,6 +364,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
         super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
     );
     ee_render::gx::ffi::with_renderer(|r| {
+        let (ripple, time) = r.terrain_ripple();
         let points = MeshPoints::new(mesh, terrain);
         let size = points.size();
         let plan = mesh.plan();
@@ -405,13 +406,24 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
     });
 }
 
-/// The classic `Light`'s lights, now, to the new renderer's terrain (its points are lit with them until the next).
-pub(crate) fn te_terrain_lights() {
+/// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
+/// next; None: none gathered, the last stay).
+pub(crate) fn te_terrain_lights(lights: Option<ee_render::renderer::terrain::TerrainLights>) {
     #[cfg(not(test))]
-    {
-        let lights = rast().terrain_lights(world_terrain());
+    if let Some(lights) = lights {
         ee_render::gx::ffi::with_renderer(|r| r.set_terrain_lights(lights));
     }
+    #[cfg(test)]
+    let _ = lights;
+}
+
+/// The water's ripple and clock as `TransformToCamera` left them, to the new renderer's terrain (the underwater
+/// points' heights).
+pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f32)) {
+    #[cfg(not(test))]
+    ee_render::gx::ffi::with_renderer(|r| r.set_terrain_ripple(ripple));
+    #[cfg(test)]
+    let _ = ripple;
 }
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.

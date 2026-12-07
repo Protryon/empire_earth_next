@@ -244,7 +244,7 @@ pub struct Ripple {
 
 /// The height `TransformToCamera` gives the point (x, y) of height `z` at the water clock `time`: an underwater
 /// point (below -0.5) moves with the wave (Some), the rest stay (None).
-pub fn terrain_ripple(x: u32, y: u32, z: f32, time: f32, ripple: Ripple) -> Option<f32> {
+pub fn terrain_ripple((x, y): (u32, u32), z: f32, time: f32, ripple: Ripple) -> Option<f32> {
     if z >= -0.5 {
         return None;
     }

@@ -61,6 +61,8 @@ pub struct Renderer {
     points: terrain::PointCache,
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
+    /// the water's ripple and clock as `TransformToCamera` last left them
+    terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
     textures: textures::Textures,
@@ -149,6 +151,16 @@ impl Renderer {
     /// The terrain's lights (the classic `Light` gathered them now).
     pub fn set_terrain_lights(&mut self, lights: terrain::TerrainLights) {
         self.terrain_lights = lights;
+    }
+
+    /// The water's ripple and clock (`TransformToCamera` moved the terrain now).
+    pub fn set_terrain_ripple(&mut self, ripple: (terrain::Ripple, f32)) {
+        self.terrain_ripple = ripple;
+    }
+
+    /// The water's ripple and clock as last set.
+    pub fn terrain_ripple(&self) -> (terrain::Ripple, f32) {
+        self.terrain_ripple
     }
 
     /// The terrain's lights as last set.

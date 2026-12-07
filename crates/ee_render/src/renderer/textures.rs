@@ -38,9 +38,11 @@ impl Image {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let mut out = vec![0u32; (width * height) as usize];
         let rect = |w: u32, h: u32| Rect { left: 0.0, top: 0.0, right: w as f32, bottom: h as f32 };
-        let source: Vec<u32> = self.rgba.as_chunks::<4>().0.iter().map(|&p| u32::from_le_bytes(p)).collect();
+        // the texels as A8R8G8B8 words, the classic surfaces' format (GE's pixel format 0)
+        let source: Vec<u32> =
+            self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &RgbaBytes,
+            &crate::dx7::surfobj::FormatOps(crate::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -48,29 +50,8 @@ impl Image {
             |i| source[i as usize],
             |i, v| out[i as usize] = v,
         );
-        Image { width, height, rgba: out.iter().flat_map(|v| v.to_le_bytes()).collect() }
-    }
-}
-
-/// An RGBA texel as a little-endian word (red the low byte) for the filtered copy.
-struct RgbaBytes;
-
-impl crate::dx7::filter::PixelOps for RgbaBytes {
-    fn unpack_red(&self, pixel: u32) -> u8 {
-        pixel as u8
-    }
-    fn unpack_green(&self, pixel: u32) -> u8 {
-        (pixel >> 8) as u8
-    }
-    fn unpack_blue(&self, pixel: u32) -> u8 {
-        (pixel >> 16) as u8
-    }
-    fn unpack_alpha(&self, pixel: u32) -> u8 {
-        (pixel >> 24) as u8
-    }
-    fn pack(&self, red: i32, green: i32, blue: i32, alpha: i32) -> u32 {
-        let c = |v: i32| v.clamp(0, 255) as u32;
-        c(red) | (c(green) << 8) | (c(blue) << 16) | (c(alpha) << 24)
+        let rgba = out.iter().map(|v| v.to_le_bytes()).flat_map(|[b, g, r, a]| [r, g, b, a]).collect();
+        Image { width, height, rgba }
     }
 }
 

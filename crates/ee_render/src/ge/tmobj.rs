@@ -969,7 +969,7 @@ impl EeGeTerrainMesh {
         for y in rect.y..rect.y + rect.h {
             for x in rect.x..rect.x + rect.w {
                 let texel = match self.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)) {
-                    Some(v) => window_texel(v, terrain_ripple(x, y, terrain.z(x, y), time, ripple)),
+                    Some(v) => window_texel(v, terrain_ripple((x, y), terrain.z(x, y), time, ripple)),
                     None => window_texel(0.0, None),
                 };
                 texels.push(texel);
