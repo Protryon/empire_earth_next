@@ -960,3 +960,183 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
     let clip = TextRect { left: floor(left), top: floor(top), right: floor(right), bottom: floor(bottom) };
     ee_dx7r_draw_text(text, &clip, surface)
 }
+
+// ---- the new renderer's reads of the models (render.engine wgpu, docs/progress/renderer-simplification-plan.md R3.4)
+
+/// The GE models as the new renderer's model walk reads them: the facts the classic `DrawModelHierarchy` reads, through
+/// the same accessors (visibility and size on the screen from the rasterizer's viewport).
+pub struct GeModels {
+    host: Host,
+    orthographic: bool,
+}
+
+impl GeModels {
+    /// The reads of screen `screen`'s models.
+    ///
+    /// # Safety
+    /// `rast` is live; `screen` is one of its screens; the models walked are live.
+    pub unsafe fn new(rast: *mut EeDx7Rasterizer, screen: u32, orthographic: bool) -> GeModels {
+        GeModels { host: Host::new(rast, screen), orthographic }
+    }
+}
+
+impl crate::renderer::models::ModelSource for GeModels {
+    type Model = Handle;
+    type Texture = Handle;
+    fn facts(&mut self, model: Handle) -> crate::renderer::models::ModelFacts {
+        let i = self.host.model_info(model);
+        // SAFETY: a live model
+        let frame_count = unsafe { ee_ge_mod_get(model_obj(model), EeGeModVal::FrameCount) as u32 };
+        crate::renderer::models::ModelFacts {
+            material_count: i.material_count,
+            lod_count: i.lod_count,
+            sub_model_count: i.sub_model_count,
+            current_frame: i.current_frame,
+            next_frame: i.next_frame,
+            frame_count,
+            scale: i.scale,
+            opacity: i.opacity,
+            fraction: i.fraction,
+            transform: i.transform,
+        }
+    }
+    fn visible(&mut self, model: Handle, scale: f32, transform: &[[f32; 4]; 4]) -> bool {
+        self.host.model_visible(model, scale, transform, self.orthographic).0
+    }
+    fn pixel_size(&mut self, model: Handle, transform: &[[f32; 4]; 4], scale: f32) -> f32 {
+        self.host.pixel_size(model, transform, scale, self.orthographic)
+    }
+    fn view_width(&mut self) -> f32 {
+        self.host.view_width()
+    }
+    fn material(&mut self, model: Handle, index: u32, lod: u32) -> crate::renderer::models::MaterialFacts<Handle> {
+        let m = self.host.material_info(model, index, lod);
+        crate::renderer::models::MaterialFacts {
+            texture: m.texture,
+            polygon_start: m.polygon_start,
+            polygon_length: m.polygon_length,
+            vertex_start: m.vertex_start,
+            opacity: m.opacity,
+            color: m.color,
+        }
+    }
+    fn sub_model(&mut self, model: Handle, index: u32) -> Handle {
+        self.host.sub_model(model, index)
+    }
+}
+
+/// A GE model's mesh key: its name, its sub-model indices from the root, its vertex, frame and polygon counts.
+///
+/// # Safety
+/// `model` is a live model.
+pub unsafe fn ge_mesh_key(model: Handle, path: &[u32]) -> crate::renderer::models::MeshKey {
+    let p = model_obj(model);
+    let name = ee_ge_mod_ptr(p, EeGeModPtr::Name) as usize;
+    crate::renderer::models::MeshKey {
+        name: if name == 0 { Vec::new() } else { cppobj::ustr(name).text_bytes().to_vec() },
+        path: path.to_vec(),
+        vertices: ee_ge_mod_get(p, EeGeModVal::VertexCount) as u32,
+        frames: ee_ge_mod_get(p, EeGeModVal::FrameCount) as u32,
+        polygons: ee_ge_mod_get(p, EeGeModVal::PolygonCount) as u32,
+    }
+}
+
+/// A GE model's mesh: every frame's vertex array (standard ones white, as the classic's copy), every level of
+/// detail's polygon array.
+///
+/// # Safety
+/// `model` is a live model.
+pub unsafe fn ge_mesh_data(model: Handle) -> crate::renderer::models::MeshData {
+    use crate::geval::vertarr::{EeGePolygonArray, EeGeVertexArray};
+    use crate::renderer::models::{MeshData, ModelVertex};
+    let p = model_obj(model);
+    let vertex_count = ee_ge_mod_get(p, EeGeModVal::VertexCount) as u32;
+    let frame_count = ee_ge_mod_get(p, EeGeModVal::FrameCount) as u32;
+    let lod_count = ee_ge_mod_get(p, EeGeModVal::LodCount) as u32;
+    let mut data = MeshData { vertex_count, frame_count, ..MeshData::default() };
+    for frame in 0..frame_count {
+        let array = model_array(p, EeGeModPtr::VertexArrays, frame);
+        let rust = if array == 0 {
+            None
+        } else {
+            (*(array as *const cppobj::CppArray)).rust.cast::<EeGeVertexArray>().as_ref()
+        };
+        let mut vertices: Vec<ModelVertex> = match rust {
+            Some(EeGeVertexArray::Standard(a)) => a
+                .vertices()
+                .iter()
+                .map(|v| ModelVertex {
+                    position: [v.x, v.y, v.z],
+                    normal: [v.nx, v.ny, v.nz],
+                    color: 0xffff_ffff,
+                    uv: [v.tu, v.tv],
+                })
+                .collect(),
+            Some(EeGeVertexArray::Color(a)) => a
+                .vertices()
+                .iter()
+                .map(|v| ModelVertex {
+                    position: [v.x, v.y, v.z],
+                    normal: [v.nx, v.ny, v.nz],
+                    color: v.color,
+                    uv: [v.tu, v.tv],
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        vertices.resize(vertex_count as usize, ModelVertex::default());
+        data.vertices.extend(vertices);
+    }
+    for lod in 0..lod_count {
+        let array = model_array(p, EeGeModPtr::PolygonArrays, lod);
+        let start = data.indices.len() as u32;
+        if array != 0 {
+            if let Some(a) = (*(array as *const cppobj::CppArray)).rust.cast::<EeGePolygonArray>().as_ref() {
+                data.indices.extend_from_slice(a.0.indices());
+            }
+        }
+        data.lods.push(start..data.indices.len() as u32);
+    }
+    data
+}
+
+/// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
+/// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and lights in use, the culling and the
+/// viewport's depth range.
+///
+/// # Safety
+/// `rast` is live; `screen` is one of its screens.
+pub unsafe fn ge_model_state(rast: *mut EeDx7Rasterizer, screen: u32) -> crate::renderer::models::ModelState {
+    use crate::renderer::models::{Blend, Compare, Depth, Lighting, ModelState};
+    let r = &*rast;
+    let s = &*r.ge_record(screen);
+    let lighting = (s.lighting != 0).then(|| {
+        let c = *crate::ge::rastobj::ee_ge_rast_color(r.base(), true);
+        let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
+        let mut h = Host::new(rast, screen);
+        let lights = draw_terrain::terrain_lights(&mut h, [0.0; 3]).lights;
+        Lighting { ambient: [byte(c.red), byte(c.green), byte(c.blue)], lights }
+    });
+    let fog = (s.fog_state == 1).then(|| crate::renderer::terrain::Fog {
+        start: s.fog.start,
+        end: s.fog.end,
+        color: [s.fog.color.red, s.fog.color.green, s.fog.color.blue].map(|c| (c * 255.0) as i32 as u8),
+    });
+    let blend = match (s.blend_source, s.blend_destination) {
+        (4, 5) => Blend::Alpha,
+        (1, 1) => Blend::Add,
+        (a, b) => Blend::Other(a, b),
+    };
+    let v = s.viewport;
+    ModelState {
+        lighting,
+        vertex_color: s.shading_color_source != 0,
+        fog,
+        blend,
+        depth: Depth::from_ge(s.z_buffer, s.z_compare, (v.near_depth, v.far_depth)),
+        alpha_test: (s.alpha_testing != 0).then(|| {
+            (Compare::from_ge(s.alpha_testing_compare_state), (s.alpha_testing_ref_value * 255.0) as i32 as f32)
+        }),
+        culling: ee_ge_rast_get(r.base(), EeGeRastVal::Culling) as u32,
+    }
+}

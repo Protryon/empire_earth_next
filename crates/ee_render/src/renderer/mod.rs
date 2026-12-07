@@ -21,6 +21,8 @@ pub mod capture;
 pub mod engine;
 pub mod frame;
 pub mod ids;
+pub mod model_pass;
+pub mod models;
 pub mod plan;
 pub mod quad;
 pub mod sky;
@@ -31,6 +33,8 @@ pub mod terrain_pass;
 pub mod textures;
 pub mod water;
 
+#[cfg(test)]
+mod model_tests;
 #[cfg(test)]
 mod sky_tests;
 #[cfg(test)]
@@ -70,6 +74,11 @@ pub struct Renderer {
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
     textures: textures::Textures,
+    /// the models' meshes (uploaded once) and their pass
+    meshes: models::MeshTable,
+    models: model_pass::ModelPass,
+    /// the units' scene is recording its models for the new renderer (between its begin and flush)
+    recording_models: bool,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
     last_size: (u32, u32),
 }
@@ -140,6 +149,9 @@ impl Renderer {
 
     /// One ported pass drawn; its draw calls. R3 adds each pass's arm.
     fn draw_pass(&mut self, pass: Pass, targets: &FrameTargets<'_>) -> u64 {
+        if pass == Pass::Models {
+            return self.draw_models(targets);
+        }
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
             Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures, targets)),
@@ -153,6 +165,33 @@ impl Renderer {
             }
             _ => 0,
         }
+    }
+
+    /// The models recorded since the last flush drawn, and forgotten (the camera kept for the next).
+    fn draw_models(&mut self, targets: &FrameTargets<'_>) -> u64 {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        let draws = std::mem::take(&mut frame.models);
+        let sampler = frame.model_sampler;
+        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets);
+        if let Some(frame) = self.frame.as_mut() {
+            frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
+        }
+        calls
+    }
+
+    /// The units' scene records its models from now (true) or stops (false; then `Pass::Models` draws them).
+    pub fn set_recording_models(&mut self, on: bool) {
+        self.recording_models = on && !self.plan.classic(Pass::Models) && self.frame.is_some();
+    }
+
+    /// Whether the units' scene's model draws are recorded for the new renderer (else drawn the classic way).
+    pub fn recording_models(&self) -> bool {
+        self.recording_models
+    }
+
+    /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
+    pub fn models_parts(&mut self) -> (&mut models::MeshTable, &mut textures::Textures, Option<&mut FrameDesc>) {
+        (&mut self.meshes, &mut self.textures, self.frame.as_mut())
     }
 
     /// The terrain's lights (the classic `Light` gathered them now).
@@ -209,6 +248,7 @@ impl Renderer {
             }
         }
         self.frame = None;
+        self.recording_models = false;
         self.total.add(&self.current);
         self.current = FrameStats::default();
         (self.stats_every > 0 && self.total.frames >= self.stats_every).then(|| {

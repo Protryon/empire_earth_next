@@ -1,0 +1,384 @@
+//! The models pass: its description with no device (the hierarchy walk, the level of detail, the mesh table, the
+//! pieces, the state and piece words, the instanced runs) and its pixels on the fallback adapter.
+
+use super::capture;
+use super::model_pass::{blend_factors, cull_face, ModelPass};
+use super::models::*;
+use super::sky_tests::{clear_depth, pixel};
+use super::targets::FrameTargets;
+use super::terrain::{DirectionalLight, Fog, TerrainSampler};
+use super::test_gpu;
+use super::textures::Textures;
+
+const IDENTITY: [[f32; 4]; 4] =
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+
+fn translate(x: f32) -> [[f32; 4]; 4] {
+    let mut t = IDENTITY;
+    t[0][3] = x;
+    t
+}
+
+/// A fake hierarchy: model i's facts, its materials (per LOD the same), its sub-models, whether it is visible.
+struct Fake {
+    models: Vec<(ModelFacts, Vec<MaterialFacts<u32>>, Vec<usize>, bool)>,
+    pixel_size: f32,
+}
+
+impl ModelSource for Fake {
+    type Model = usize;
+    type Texture = u32;
+    fn facts(&mut self, model: usize) -> ModelFacts {
+        self.models[model].0
+    }
+    fn visible(&mut self, model: usize, _: f32, _: &[[f32; 4]; 4]) -> bool {
+        self.models[model].3
+    }
+    fn pixel_size(&mut self, _: usize, _: &[[f32; 4]; 4], _: f32) -> f32 {
+        self.pixel_size
+    }
+    fn view_width(&mut self) -> f32 {
+        800.0
+    }
+    fn material(&mut self, model: usize, index: u32, _: u32) -> MaterialFacts<u32> {
+        self.models[model].1[index as usize]
+    }
+    fn sub_model(&mut self, model: usize, index: u32) -> usize {
+        self.models[model].2[index as usize]
+    }
+}
+
+fn facts(materials: u32, subs: u32, transform: [[f32; 4]; 4]) -> ModelFacts {
+    ModelFacts {
+        material_count: materials,
+        lod_count: 3,
+        sub_model_count: subs,
+        frame_count: 4,
+        scale: 1.0,
+        opacity: 1.0,
+        transform,
+        ..ModelFacts::default()
+    }
+}
+
+fn material(texture: u32, polygons: u32) -> MaterialFacts<u32> {
+    MaterialFacts { texture, polygon_length: polygons, opacity: 1.0, color: [1.0; 3], ..MaterialFacts::default() }
+}
+
+#[test]
+fn the_level_of_detail_follows_the_size_on_the_screen() {
+    // the size's share (times 800 over the view's width, over the detail): 1 or more the finest, 0 the coarsest
+    assert_eq!(level_of_detail(1.0, 800.0, 1.0, 3), 0);
+    assert_eq!(level_of_detail(40.0, 800.0, 1.0, 3), 0, "past 1: the finest");
+    assert_eq!(level_of_detail(0.0, 800.0, 1.0, 3), 2, "3 is past the last");
+    assert_eq!(level_of_detail(0.5, 800.0, 1.0, 3), 2, "(1 - 0.5) x 3 = 1.5: ties to even, 2");
+    assert_eq!(level_of_detail(0.75, 800.0, 1.0, 3), 1, "0.75 rounds to 1");
+    assert_eq!(level_of_detail(0.5, 800.0, 0.5, 3), 0, "the detail halves the size needed");
+    assert_eq!(level_of_detail(0.5, 1600.0, 1.0, 2), 1, "the view's width: 800 pixels the reference");
+}
+
+#[test]
+fn the_walk_composes_transforms_and_skips_the_invisible_and_the_empty() {
+    let mut fake = Fake {
+        models: vec![
+            // the root: two materials (one empty), two sub-models
+            (facts(2, 2, translate(10.0)), vec![material(7, 4), material(8, 0)], vec![1, 2], true),
+            // an invisible sub-model whose own sub-model is visible
+            (facts(1, 1, translate(1.0)), vec![material(9, 2)], vec![3], false),
+            (facts(1, 0, translate(2.0)), vec![material(10, 1)], vec![], true),
+            (facts(1, 0, translate(3.0)), vec![material(11, 5)], vec![], true),
+        ],
+        pixel_size: 800.0,
+    };
+    let walked = model_pieces(&mut fake, 0, 1.0);
+    let found: Vec<_> =
+        walked.iter().map(|(path, w)| (path.clone(), w.model, w.material.texture, w.world[0][3])).collect();
+    assert_eq!(
+        found,
+        vec![(vec![], 0, 7, 10.0), (vec![0, 0], 3, 11, 14.0), (vec![1], 2, 10, 12.0)],
+        "the root's material, then depth first: the invisible sub-model's own sub-model at 10 + 1 + 3"
+    );
+    assert_eq!(walked[0].1.lod, 0, "the root's level from its size");
+    assert_eq!(walked[1].1.lod, 0, "sub-models draw their first level");
+}
+
+#[test]
+fn a_mesh_is_read_once_and_found_again_by_its_key() {
+    let mut table = MeshTable::default();
+    let key = MeshKey { name: b"tree".to_vec(), path: vec![], vertices: 3, frames: 1, polygons: 1 };
+    let loads = std::cell::Cell::new(0);
+    let load = || {
+        loads.set(loads.get() + 1);
+        MeshData { vertex_count: 3, frame_count: 1, indices: vec![0, 1, 2], lods: vec![0..3], ..MeshData::default() }
+    };
+    let a = table.id(key.clone(), load);
+    let b = table.id(key.clone(), load);
+    assert_eq!((a, loads.get()), (b, 1));
+    let other = table.id(MeshKey { path: vec![0], ..key }, load);
+    assert_ne!(a, other, "a sub-model is its own mesh");
+    assert_eq!(loads.get(), 2);
+    assert!(table.take_data(a).is_some());
+    assert!(table.take_data(a).is_none(), "taken once, by the upload");
+    assert_eq!(table.get(a).map(|e| e.lods.clone()), Some(vec![0..3]), "the ranges stay");
+}
+
+#[test]
+fn a_piece_is_the_material_s_range_in_its_level_with_its_frames_and_colours() {
+    let mut table = MeshTable::default();
+    let mesh = table.id(MeshKey::default(), || MeshData {
+        vertex_count: 4,
+        frame_count: 3,
+        indices: vec![0; 30],
+        lods: vec![0..18, 18..30],
+        ..MeshData::default()
+    });
+    let entry = table.get(mesh).unwrap();
+    let walked = WalkedPiece {
+        model: 0usize,
+        depth: 0,
+        lod: 1,
+        material: MaterialFacts {
+            texture: 0u32,
+            polygon_start: 1,
+            polygon_length: 2,
+            vertex_start: 2,
+            opacity: 0.5,
+            color: [1.0, 0.5, 0.25],
+        },
+        facts: ModelFacts { current_frame: 1, next_frame: 2, fraction: 0.25, opacity: 0.5, ..ModelFacts::default() },
+        world: translate(5.0),
+    };
+    let p = piece(&walked, mesh, entry, None, 3).expect("a piece");
+    assert_eq!(p.indices, 21..27, "LOD 1 from 18, polygon 1 of it, two polygons");
+    assert_eq!((p.vertex_start, p.frame, p.next_frame, p.fraction), (2, 1, 2, 0.25));
+    assert_eq!(p.diffuse, [1.0, 0.5, 0.25, 0.25], "the material's opacity times the model's");
+    assert_eq!((p.ambient, p.state), ([1.0, 0.5, 0.25], 3));
+    let still = WalkedPiece { facts: ModelFacts { fraction: 0.0, ..walked.facts }, ..walked };
+    let p = piece(&still, mesh, entry, None, 0).unwrap();
+    assert_eq!((p.next_frame, p.fraction), (1, 0.0), "no fraction: the frame alone");
+    let past = WalkedPiece { material: MaterialFacts { polygon_length: 9, ..walked.material }, ..walked };
+    assert_eq!(piece(&past, mesh, entry, None, 0), None, "past the level's indices");
+}
+
+#[test]
+fn states_and_pieces_cross_to_the_gpu_as_words() {
+    let state = ModelState {
+        lighting: Some(Lighting {
+            ambient: [0.25, 0.5, 0.75],
+            lights: vec![DirectionalLight { diffuse: [1.0, 0.5, 0.0], to_light: [0.0, 0.0, 1.0] }],
+        }),
+        vertex_color: true,
+        fog: Some(Fog { start: 10.0, end: 20.0, color: [255, 0, 51] }),
+        alpha_test: Some((Compare::Greater, 12.0)),
+        ..ModelState::default()
+    };
+    let w = state_words(&state);
+    let f = f32::from_bits;
+    assert_eq!([f(w[0]), f(w[1]), f(w[2]), f(w[3])], [0.25, 0.5, 0.75, 1.0], "the ambient, lit");
+    assert_eq!([f(w[4]), f(w[5]), f(w[6])], [10.0, 20.0, 1.0]);
+    assert_eq!([f(w[8]), f(w[9]), f(w[10])], [1.0, 0.0, 0.2]);
+    assert_eq!((w[12], w[13], w[14], f(w[15])), (1, 1, 5, 12.0));
+    assert_eq!([f(w[16]), f(w[17]), f(w[18]), f(w[20]), f(w[21]), f(w[22])], [1.0, 0.5, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(state_words(&ModelState::default())[3], 0, "unlit");
+    let p = ModelPiece {
+        mesh: MeshTable::default().id(MeshKey::default(), MeshData::default),
+        indices: 0..3,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 1,
+        fraction: 0.5,
+        world: translate(7.0),
+        texture: None,
+        diffuse: [1.0, 0.0, 0.0, 0.5],
+        ambient: [0.0, 1.0, 0.0],
+        state: 4,
+    };
+    let w = piece_words(&p);
+    assert_eq!(f(w[12]), 7.0, "the translation column");
+    assert_eq!((f(w[19]), f(w[21]), f(w[24]), w[25]), (0.5, 1.0, 0.5, 4));
+}
+
+#[test]
+fn like_pieces_in_a_row_are_one_instanced_draw() {
+    let mut table = MeshTable::default();
+    let a = table.id(MeshKey { name: b"a".to_vec(), ..MeshKey::default() }, MeshData::default);
+    let b = table.id(MeshKey { name: b"b".to_vec(), ..MeshKey::default() }, MeshData::default);
+    let mut d = ModelDraws::default();
+    let opaque = d.state(ModelState::default());
+    let added = d.state(ModelState { blend: Blend::Add, ..ModelState::default() });
+    assert_eq!((opaque, added), (0, 1));
+    assert_eq!(d.state(ModelState { blend: Blend::Add, ..ModelState::default() }), 1, "the same state again");
+    let base = ModelPiece {
+        mesh: a,
+        indices: 0..3,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 0,
+        fraction: 0.0,
+        world: IDENTITY,
+        texture: None,
+        diffuse: [1.0; 4],
+        ambient: [1.0; 3],
+        state: opaque,
+    };
+    d.pieces = vec![
+        base.clone(),
+        ModelPiece { world: translate(1.0), fraction: 0.5, ..base.clone() },
+        ModelPiece { mesh: b, ..base.clone() },
+        ModelPiece { mesh: b, frame: 1, ..base.clone() },
+        ModelPiece { mesh: b, frame: 1, state: added, ..base.clone() },
+        base.clone(),
+    ];
+    assert_eq!(instance_runs(&d), vec![0..2, 2..3, 3..4, 4..5, 5..6], "the order is kept: a returns as its own run");
+}
+
+#[test]
+fn the_depth_and_the_blending_are_the_classic_s() {
+    let d = Depth::from_ge(3, 2, (0.0, 1.0));
+    assert_eq!((d.test, d.write), (Some(Compare::LessEqual), true), "test and write");
+    let d = Depth::from_ge(2, 1, (0.0, 0.0));
+    assert_eq!((d.test, d.write, d.range), (Some(Compare::Less), false, (0.0, 0.0)), "the rings: test only, in front");
+    assert_eq!(Depth::from_ge(0, 2, (0.0, 1.0)).test, None, "off");
+    assert_eq!(Compare::from_ge(6), Compare::Greater);
+    assert_eq!(blend_factors(Blend::Add), (wgpu::BlendFactor::One, wgpu::BlendFactor::One));
+    assert_eq!(blend_factors(Blend::Other(4, 5)), blend_factors(Blend::Alpha));
+    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "GE's clockwise culling: GX's back faces");
+    assert_eq!(cull_face(0), None);
+}
+
+/// A unit square's two triangles in two frames: the second one 0.5 to the right.
+fn square() -> MeshData {
+    let corner = |x: f32, y: f32, dx: f32| ModelVertex {
+        position: [x + dx, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        color: 0xffff_ffff,
+        uv: [x, y],
+    };
+    let frame = |dx| vec![corner(0.0, 0.0, dx), corner(1.0, 0.0, dx), corner(0.0, 1.0, dx), corner(1.0, 1.0, dx)];
+    MeshData {
+        vertex_count: 4,
+        frame_count: 2,
+        vertices: [frame(0.0), frame(0.5)].concat(),
+        indices: vec![0, 1, 2, 1, 3, 2],
+        lods: vec![0..6],
+    }
+}
+
+#[test]
+fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 8;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let mut meshes = MeshTable::default();
+    let mesh = meshes.id(MeshKey::default(), square);
+    let mut textures = Textures::default();
+    let mut pass = ModelPass::default();
+    // the camera: world x, y over the target's -1..1 as 0..1, depth 0.5
+    let mut d = ModelDraws {
+        camera_inverse: IDENTITY,
+        camera_to_clip: [[2.0, 0.0, 0.0, -1.0], [0.0, 2.0, 0.0, -1.0], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]],
+        viewport: [0, 0, size, size],
+        ..ModelDraws::default()
+    };
+    // lit: a quarter ambient plus a half light straight on, a red-orange material
+    let lit = d.state(ModelState {
+        lighting: Some(Lighting {
+            ambient: [0.25; 3],
+            lights: vec![DirectionalLight { diffuse: [0.5; 3], to_light: [0.0, 0.0, 1.0] }],
+        }),
+        ..ModelState::default()
+    });
+    let piece = ModelPiece {
+        mesh,
+        indices: 0..6,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 0,
+        fraction: 0.0,
+        world: IDENTITY,
+        texture: None,
+        diffuse: [1.0, 0.5, 0.0, 1.0],
+        ambient: [1.0, 0.5, 0.0],
+        state: lit,
+    };
+    d.pieces = vec![piece.clone()];
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]); // blue (BGRA)
+    clear_depth(&gpu, &depth_view, 1.0);
+    let sampler = TerrainSampler::default();
+    assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1);
+    assert!(pass.holds(mesh) && meshes.take_data(mesh).is_none(), "uploaded once");
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    // (0.25 + 0.5) x (1, 0.5, 0) = (0.75, 0.375, 0): (191, 96, 0)
+    let p = pixel(&pixels, size, 2, 4);
+    let near = |a: u8, b: i32| (i32::from(a) - b).abs() <= 1;
+    assert!(near(p[2], 191) && near(p[1], 96) && p[0] == 0, "{p:?}");
+
+    // half way to frame 1 (0.25 right): the left quarter shows the blue below; the depth written hides a later piece
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![ModelPiece { next_frame: 1, fraction: 0.5, ..piece.clone() }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 0, 4), [255, 0, 0, 255], "blended to the right: the left column uncovered");
+    assert!(near(pixel(&pixels, size, 7, 4)[2], 191), "covered");
+
+    // unlit and added: the vertex colour (white) alone, added over what is there; no depth write
+    let added = d.state(ModelState {
+        blend: Blend::Add,
+        depth: Depth { test: Some(Compare::LessEqual), write: false, range: (0.0, 1.0) },
+        ..ModelState::default()
+    });
+    test_gpu::fill(&gpu, &color, [0, 0, 64, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![ModelPiece { state: added, diffuse: [0.0; 4], ..piece.clone() }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 4, 4), [255, 255, 255, 255], "white added: saturated; the material ignored");
+
+    // the alpha test: alpha 0.25 (64) against greater than 128 discards
+    let tested = d.state(ModelState {
+        lighting: Some(Lighting::default()),
+        alpha_test: Some((Compare::Greater, 128.0)),
+        ..ModelState::default()
+    });
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![ModelPiece { state: tested, diffuse: [1.0, 1.0, 1.0, 0.25], ..piece.clone() }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 4, 4), [255, 0, 0, 255], "discarded");
+
+    // the depth range 0..0 (the rings' and bars'): in front of a nearer depth, drawn without writing
+    let front = d.state(ModelState {
+        depth: Depth { test: Some(Compare::Less), write: false, range: (0.0, 0.0) },
+        ..ModelState::default()
+    });
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 0.1);
+    d.pieces = vec![ModelPiece { state: front, ..piece.clone() }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 4, 4), [255, 255, 255, 255], "drawn in front");
+
+    // two like pieces: one instanced draw
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    let half = |x: f32| ModelPiece {
+        world: [[0.5, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], IDENTITY[2], IDENTITY[3]],
+        ..piece.clone()
+    };
+    d.pieces = vec![half(0.0), half(0.5)];
+    assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1, "one draw call");
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert!(near(pixel(&pixels, size, 1, 4)[2], 191) && near(pixel(&pixels, size, 6, 4)[2], 191));
+}

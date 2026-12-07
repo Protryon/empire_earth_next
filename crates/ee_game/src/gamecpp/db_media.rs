@@ -320,6 +320,28 @@ pub(crate) struct TextureFacts {
     pub(crate) name: Option<String>,
 }
 
+/// The name a texture is found by: its cached name, or for a frame of a cached texture (a unit's frame textures)
+/// `<name>@<frame>` (the frame's own file, `<name>@<frame>.png`; frame 0 is `<name>`).
+fn cached_name(texture: P) -> Option<String> {
+    // SAFETY: the live texture manager and its live textures
+    unsafe {
+        let manager = &*texture_manager();
+        if let Some(n) = manager.name_of(texture) {
+            return Some(String::from_utf8_lossy(n).into_owned());
+        }
+        if texture == 0 {
+            return None;
+        }
+        manager.entries().find_map(|(name, t)| {
+            let count = ee_ge_tex_get(tex(t), EeGeTexVal::FrameCount) as u32;
+            let frame = (0..count)
+                .find(|&i| ee_render::ge::texobj_tex::ee_ge_tex_frame_texture(&*tex(t), i) as P == texture)?;
+            let name = String::from_utf8_lossy(name);
+            Some(if frame == 0 { name.into_owned() } else { format!("{name}@{frame}") })
+        })
+    }
+}
+
 pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
     // SAFETY: a live texture of the live manager
     unsafe {
@@ -328,11 +350,7 @@ pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
             drop: ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
             mip_maps: ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
             no_alpha: full && ee_ge_tex_get(t, EeGeTexVal::NoAlpha) != 0,
-            name: if full {
-                (*texture_manager()).name_of(texture).map(|n| String::from_utf8_lossy(n).into_owned())
-            } else {
-                None
-            },
+            name: if full { cached_name(texture) } else { None },
         }
     }
 }

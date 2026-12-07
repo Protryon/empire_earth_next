@@ -334,7 +334,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
 /// file; the sky's loads take no texture pack).
 #[cfg(not(test))]
-fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let bytes = std::fs::read(format!("Data/Textures/{stem}.png")).ok()?;
     ee_base::png::png_to_texture(&[&bytes]).ok()
@@ -441,7 +441,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
 /// A terrain or water texture's name and load as the new renderer loads it (None: no texture, or one without a
 /// name).
 #[cfg(not(test))]
-fn te_texture_named(texture: usize) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
+pub(crate) fn te_texture_named(texture: usize) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
     let facts = (texture != 0).then(|| super::db_media::texture_facts(texture, true))?;
     let load = ee_render::renderer::textures::TextureLoad {
         drop_levels: facts.drop,

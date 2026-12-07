@@ -1,6 +1,7 @@
 //! The frame description: what the frame draws, built on the CPU each frame and tested without a device. Each pass
 //! reads its own typed list; there are no render states here, only what to draw.
 
+use super::models::ModelDraws;
 use super::plan::FramePlan;
 use super::sky::SkyDraw;
 use super::terrain::TerrainDraw;
@@ -83,11 +84,22 @@ pub struct FrameDesc {
     /// the terrain (its chunks, window, polygons from the terrain's frame start; its camera and fog from the
     /// scene's); None: no terrain
     pub terrain: Option<TerrainDraw>,
+    /// the models recorded since the last models' flush (the units' scene), and how their textures are sampled
+    pub models: ModelDraws,
+    pub model_sampler: super::terrain::TerrainSampler,
 }
 
 impl FrameDesc {
     pub fn new(size: (u32, u32), plan: FramePlan) -> FrameDesc {
-        FrameDesc { size, plan, quads: Vec::new(), sky: None, terrain: None }
+        FrameDesc {
+            size,
+            plan,
+            quads: Vec::new(),
+            sky: None,
+            terrain: None,
+            models: ModelDraws::default(),
+            model_sampler: super::terrain::TerrainSampler { lod_bias: 0.0, ..Default::default() },
+        }
     }
 
     /// A quad added when any of it is on the frame (cut to the frame).
