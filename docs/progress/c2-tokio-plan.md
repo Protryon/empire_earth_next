@@ -245,3 +245,11 @@ next merge.
   address resolution with the real-time monotonic clock, eliminating all `PlatSocket*` calls from GameSpy; covered
   by `ee_won_net/tests/gamespy_loopback.rs` verifying heartbeat out, `\basic\\info\\secure\` query answered,
   `\statechanged\` heartbeat, and clean shutdown on loopback).
+- 2026-12-07: **C2.6 landed** (`reqwest` 0.12 with `default-features = false`, `features = ["rustls-tls", "http2"]`
+  using `rustls` + `ring` added to workspace and `ee_net`; HTTP/HTTPS LLM transport moved out of `ee_sim` into
+  `ee_net::llm` (`#![forbid(unsafe_code)]`, 0 `unsafe`, running on `NetHandle` with real-time `tokio::time::timeout`
+  and no dedicated `"ee-ai-llm"` OS thread); `native-tls` and all socket/HTTP code removed from `ee_sim/Cargo.toml`
+  and `ee_sim/src/ai/llm.rs`, leaving pure-Rust prompt formatting, per-player slots, and deterministic
+  `drain_responses()` queue wired to `ee_net::llm` via `ee_sim::ai::llm::register_transport` in `ee_game`;
+  `ee_sim` has zero `tokio`/`reqwest`/`native-tls`/`openssl` dependencies; covered by `ee_net::llm::tests` local
+  `tokio::net::TcpListener` tests and `ee_sim::ai::llm::tests`).

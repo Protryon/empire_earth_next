@@ -372,6 +372,25 @@ pub fn ee_rust_init(log: fn(line: &str)) {
         file: tech_tree::objects::player_tree_file,
         save_version: tech_tree::objects::save_version,
     });
+    // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
+    #[cfg(not(test))]
+    ee_sim::ai::llm::register_transport(std::sync::Arc::new(dispatch_llm_request));
+}
+
+/// Bridges `ee_sim::ai::llm` requests onto `ee_net::llm` (`reqwest` + `rustls`/`ring` on the `ee_net` Tokio runtime).
+#[cfg(not(test))]
+fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::ai::llm::CompleteFn) -> bool {
+    let player = req.player;
+    let seq = req.seq;
+    let post = ee_net::llm::LlmPostRequest {
+        url: req.url,
+        api_key: req.api_key,
+        body: req.body,
+        timeout: std::time::Duration::from_secs(req.timeout_s),
+    };
+    ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
+        on_complete(ee_sim::ai::llm::LlmResponse { player, seq, answer: answer.into_bytes() });
+    })
 }
 
 /// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
