@@ -23,6 +23,9 @@ TIME_FACTOR = '4'
 FROZEN_MS = 4_000_000_000
 # where the pointer is held during captures (window fractions: over the panel at the bottom left)
 PARK = (0.04, 0.965)
+# frames taken past the first two of a shot when they differ (a frame begun before the camera moved, on a busy
+# machine): the shot is the first of two in a row that agree; still differing after these, it is flagged unsteady
+SETTLE_FRAMES = 4
 
 # zoom levels: 100 the original's farthest, the camera.maximum_zoom_out default 200
 NEAR, MID, FAR, FARTHEST = 40, 70, 100, 200
