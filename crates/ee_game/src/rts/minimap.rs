@@ -88,12 +88,6 @@ pub trait MiniMapGe {
     fn section_free(&mut self, section: *mut c_void);
 }
 
-// `inSurface->Dereference()` (EEGraphics.cpp)
-ee_base::cpp_shims! {
-    trait MiniMapCpp;
-    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-}
-
 const OK: i32 = 0;
 /// `kSurfaceTexture`, `kSurfaceSystemMemory`.
 const SURFACE_TEXTURE: u32 = 5;
@@ -276,7 +270,7 @@ pub(crate) mod ffi {
             }
         }
         fn surf_dereference(&mut self, surface: usize) {
-            ee_base::shim::ShimFfi.surf_dereference(surface)
+            crate::screens::obj_direct::ref_release(surface)
         }
         fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
             if !ok {

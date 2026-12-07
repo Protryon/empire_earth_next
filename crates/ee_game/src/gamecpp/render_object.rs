@@ -1570,9 +1570,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
     for i in 0..unit_count() {
-        // SAFETY: the render unit's head (ro_lists::unit_at hands out the head, as fill_unit's `out` expects)
+        // SAFETY: the render unit's head
         let (head, class_index, id) = unsafe {
-            let head = unit_at(i as usize);
+            let head = &raw mut (*unit_at(i as usize)).head;
             (head, (*head).unit_class_index, (*head).unit_id)
         };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
@@ -1756,6 +1756,16 @@ mod tests {
         assert_eq!(t.m[3], [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(t.m[0][0], 1.0);
         assert_eq!(t.m[1][1], 1.0);
+    }
+
+    #[test]
+    fn a_pooled_render_unit_and_its_head_lead_back_to_each_other() {
+        // the fills take the pool's render unit (`unit_at`), write its head and file the unit itself in the maps
+        // (units_lists.rs indexes them by the unit's stride); list_unit goes back from the head
+        let (first, unit) = (unit_at(0), unit_at(3));
+        assert_eq!(unit as usize - first as usize, 3 * size_of::<EeGfxListUnit>());
+        let head = unit.wrapping_byte_add(offset_of!(EeGfxListUnit, head)).cast::<EeGfxFillUnit>();
+        assert!(core::ptr::eq(list_unit(head), unit));
     }
 
     #[test]

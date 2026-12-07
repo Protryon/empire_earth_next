@@ -49,7 +49,7 @@ const ENTRY_EXCLUDED: &[u8] = b"B7B226DDB7B226DDBCD9344624C93DE6C4A90DD4B7B20375
 
 /// `spec->SetDirectory(gStartupDirectory + folder)`.
 fn set_network_folder(spec: P, folder: &CStr) {
-    h(O::UsgSetDirectory, spec, &[pa(folder.as_ptr() as P)]);
+    super::spec_set_startup_dir(spec, folder.to_bytes());
 }
 
 /// `UEDecryptUString(gU530BE0, name)`: the skipped file's name (the text up to its first NUL, as the UString sink

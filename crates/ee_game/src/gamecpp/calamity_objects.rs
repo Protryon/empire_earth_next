@@ -110,7 +110,7 @@ fn player_id(pl: P) -> u32 {
 
 fn enemy(pl: P, other: u32) -> u32 {
     // SAFETY: as player_id
-    unsafe { (*crate::gamecpp::records::pl_saved(pl)).mEnemies[other as usize] }
+    crate::gamecpp::records::saved(pl).mEnemies[other as usize]
 }
 
 fn complex(u: P) -> P {
@@ -802,7 +802,7 @@ pub fn calamity_update_all(m: P, elapsed: f32) {
     for i in 1..n {
         let pl = crate::gamecpp::records::world_player(world, i as usize);
         // SAFETY: the live player's record
-        unsafe { (*crate::gamecpp::records::pl_fields(pl)).mEarthquakeShaken = false };
+        crate::gamecpp::records::pl_fields_mut(pl).mEarthquakeShaken = false;
     }
     let mut i = 0;
     while i < active(m) {

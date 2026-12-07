@@ -304,26 +304,22 @@ pub fn scenario_object(p: P) -> P {
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
 pub fn seed_value(p: P) -> u32 {
-    // SAFETY: a live seed chunk (the caller matched its tag)
-    unsafe { (*(p as *const SeedChunk)).value }
+    super::records::at_head_mut::<SeedChunk>(p, 0).value
 }
 
 /// A camera chunk's point (`EEPTRestorable<GE3DPoint>::mValue`).
 pub fn camera_value(p: P) -> Ge3DPoint {
-    // SAFETY: a live camera chunk (the caller matched its tag)
-    unsafe { (*(p as *const CameraChunk)).value }
+    super::records::at_head_mut::<CameraChunk>(p, 0).value
 }
 
 /// A template chunk's object (`EEPTPRestorable<T>::mObject`).
 pub fn chunk_object(p: P) -> P {
-    // SAFETY: a live object chunk (the caller matched its tag)
-    unsafe { object(p as *mut c_void) as P }
+    super::records::at_head_mut::<ObjectChunk>(p, 0).object as P
 }
 
 /// A template chunk lets its object go (`mOwned = false`: its delete keeps the object).
 pub fn chunk_unown(p: P) {
-    // SAFETY: a live object chunk (the caller matched its tag)
-    unsafe { (*(p as *mut ObjectChunk)).owned = false }
+    super::records::at_head_mut::<ObjectChunk>(p, 0).owned = false;
 }
 
 /// `CreateDefault` by kind (FSPersistentList's prototypes; kFSCppCalls, lle/FSMemoryFile.h): a new default object

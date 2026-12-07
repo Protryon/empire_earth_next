@@ -103,12 +103,15 @@ fn list_mut<'a>(m: P) -> &'a mut Vec<u8> {
 
 /// The list's bytes and their count (NULL and 0 when empty: `mList.empty() ? NULL : &mList[0]`).
 pub fn list_bytes(m: P) -> (*mut u8, usize) {
-    // SAFETY: a live record's list
-    let list = unsafe { *list_slot(m) };
-    // SAFETY: a list this module made
-    match unsafe { list.as_mut() } {
-        Some(l) if !l.is_empty() => (l.as_mut_ptr(), l.len()),
-        _ => (std::ptr::null_mut(), 0),
+    let list = *super::records::at_head_mut::<*mut Vec<u8>>(m, LIST_AT);
+    if list.is_null() {
+        return (std::ptr::null_mut(), 0);
+    }
+    let l = super::records::at_head_mut::<Vec<u8>>(list as P, 0);
+    if !l.is_empty() {
+        (l.as_mut_ptr(), l.len())
+    } else {
+        (std::ptr::null_mut(), 0)
     }
 }
 
@@ -220,8 +223,7 @@ pub unsafe fn free_record(m: P) {
 
 /// A `UWideString`'s Rust state (its one member).
 pub(crate) fn wide_state(s: P) -> *mut ee_base::ustring::EeUWideString {
-    // SAFETY: a live UWideString's member
-    unsafe { *(s as *const *mut ee_base::ustring::EeUWideString) }
+    *super::records::at_head_mut::<*mut ee_base::ustring::EeUWideString>(s, 0)
 }
 
 /// The C text's pointer and length.
@@ -237,8 +239,7 @@ fn c_text(text: P) -> (*mut u8, u32) {
 /// text, the list's records, the blob's bytes, the record's members).
 pub(crate) fn fill_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32, usize) {
     let class = ee_netmsg_record_class(message_type(m));
-    // SAFETY: the message's header bytes; room for the four slots
-    let header = unsafe { &mut *((m + crate::lle::nemsg::TYPE_AT) as *mut [u8; 4]) };
+    let header = super::records::at_head_mut::<[u8; 4]>(m, crate::lle::nemsg::TYPE_AT);
     let head_slots: &mut [EeNetMsgSlot; 4] = (&mut slots[..4]).try_into().unwrap();
     ee_sim::netmsg::ne_records::ee_netmsg_header_slots(header, head_slots);
     slots[4] = EeNetMsgSlot { data: fast_id(m), size: 1, count: 0, offset: 0 };

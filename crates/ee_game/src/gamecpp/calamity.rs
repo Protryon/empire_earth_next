@@ -140,7 +140,7 @@ fn player_id(pl: P) -> u32 {
 
 fn enemy(pl: P, other: u32) -> u32 {
     // SAFETY: as player_id
-    unsafe { (*crate::gamecpp::records::pl_saved(pl)).mEnemies[other as usize] }
+    crate::gamecpp::records::saved(pl).mEnemies[other as usize]
 }
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
@@ -1376,7 +1376,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             // the earthquake's ShakeCamera: the local player's camera (once per player and manager update)
             let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             // SAFETY: the live player's record
-            let shaken = unsafe { &mut (*crate::gamecpp::records::pl_fields(player)).mEarthquakeShaken };
+            let shaken = &mut crate::gamecpp::records::pl_fields_mut(player).mEarthquakeShaken;
             if !*shaken {
                 *shaken = true;
                 let (angle, amplitude) = (call.x, call.y);
