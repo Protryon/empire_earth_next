@@ -513,9 +513,7 @@ fn probe_lists_controls_in_toolkit_order() {
 // ---- Level 3: CPU renderer pixel snapshots
 
 fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) {
-    let path = format!("{}/snapshots/{name}", env!("CARGO_MANIFEST_DIR"));
-    let snap = ui.snapshot(&Theme::Dark).expect("cpu snapshot");
-    assert!(snap.matches_hash(&path).expect("hash"), "{name} snapshot changed");
+    crate::iced_ui::golden::check(ui, name);
 }
 
 #[test]

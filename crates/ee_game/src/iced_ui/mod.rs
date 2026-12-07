@@ -29,6 +29,8 @@ pub mod editor_subscreens;
 pub mod editor_triggers;
 pub mod file_picker;
 pub mod game_tools;
+#[cfg(test)]
+mod golden;
 pub mod hud;
 pub mod lan_lobby;
 pub mod main_menu;
