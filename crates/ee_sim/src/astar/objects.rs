@@ -32,11 +32,12 @@ pub enum AreaKind {
     Town,
 }
 
-/// `EEAIArea`: the record, then `mTiles`' handle (`U2DSparseArrayPointContainer`).
+/// `EEAIArea`: the record, then `mTiles` (`U2DSparseArrayPointContainer`).
 #[repr(C)]
+#[derive(Default)]
 pub struct EeAStarAreaObj {
     pub area: EeAStarAreaRecord,
-    pub tiles: *mut EeSparseArray,
+    pub tiles: EeSparseArray,
 }
 
 /// `EEAIContinent`.
@@ -87,11 +88,11 @@ pub struct EeAStarSectorObj {
     pub rec: EeAStarSectorRecord,
 }
 
-/// `EEAIPathSubSector`: the record, then `mTiles`' handle.
+/// `EEAIPathSubSector`: the record, then `mTiles`.
 #[repr(C)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
-    pub tiles: *mut EeSparseArray,
+    pub tiles: EeSparseArray,
 }
 
 /// Where each record is in its object (`cm_io.rs` reads the objects through it).
@@ -108,11 +109,6 @@ pub const LAYOUT: EeAStarCmLayout = EeAStarCmLayout {
     sub_sector: offset_of!(EeAStarSubSectorObj, rec),
     sub_tiles: offset_of!(EeAStarSubSectorObj, tiles),
 };
-
-/// An `EEAIArea` as its constructor made it (also a herd/town base in `cp/`).
-pub(crate) fn area_base() -> EeAStarAreaObj {
-    EeAStarAreaObj { area: EeAStarAreaRecord::default(), tiles: ee_base::sparse::ee_sparse_new() }
-}
 
 fn boxed<T>(v: T) -> usize {
     Box::into_raw(Box::new(v)) as usize
@@ -133,89 +129,134 @@ fn take_box<T>(ptr: usize) -> Box<T> {
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(ptr)) }
 }
 
+enum AreaPayload {
+    Continent(Box<EeAStarContinentObj>),
+    PathArea(Box<EeAStarPathAreaObj>),
+    Forest(Box<EeAStarForestObj>),
+    Hill(Box<EeAStarHillObj>),
+    Choke(Box<EeAStarChokeObj>),
+    Rect(Box<EeAStarRectObj>),
+    Sector(Box<EeAStarSectorObj>),
+    SubSector(Box<EeAStarSubSectorObj>),
+}
+
+impl AreaPayload {
+    fn kind(&self) -> EeAStarCmTable {
+        match self {
+            Self::Continent(_) => EeAStarCmTable::Continents,
+            Self::PathArea(_) => EeAStarCmTable::PathAreas,
+            Self::Forest(_) => EeAStarCmTable::Forests,
+            Self::Hill(_) => EeAStarCmTable::Hills,
+            Self::Choke(_) => EeAStarCmTable::ChokePoints,
+            Self::Rect(_) => EeAStarCmTable::RectangleAreas,
+            Self::Sector(_) => EeAStarCmTable::PathSectors,
+            Self::SubSector(_) => EeAStarCmTable::PathSubSectors,
+        }
+    }
+
+    fn expose_mut_addr(&mut self) -> usize {
+        match self {
+            Self::Continent(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::PathArea(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::Forest(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::Hill(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::Choke(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::Rect(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::Sector(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+            Self::SubSector(b) => std::ptr::from_mut(b.as_mut()).expose_provenance(),
+        }
+    }
+
+    fn area_base_mut(&mut self) -> Option<&mut EeAStarAreaObj> {
+        match self {
+            Self::Continent(b) => Some(&mut b.base),
+            Self::PathArea(b) => Some(&mut b.base),
+            Self::Forest(b) => Some(&mut b.base),
+            Self::Hill(b) => Some(&mut b.base),
+            Self::Choke(b) => Some(&mut b.base),
+            Self::Rect(b) => Some(&mut b.base),
+            Self::Sector(_) | Self::SubSector(_) => None,
+        }
+    }
+
+    fn tiles_ptr(&mut self) -> Option<*mut EeSparseArray> {
+        match self {
+            Self::Sector(_) => None,
+            Self::SubSector(b) => Some(std::ptr::from_mut(&mut b.tiles)),
+            _ => self.area_base_mut().map(|base| std::ptr::from_mut(&mut base.tiles)),
+        }
+    }
+}
+
 /// An owned continent-manager area, sector, or sub-sector stored in [`AreaTable`].
-#[derive(Debug)]
 pub struct Area {
-    kind: EeAStarCmTable,
-    ptr: usize,
+    payload: AreaPayload,
+    handle: u64,
+}
+
+impl std::fmt::Debug for Area {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Area").field("kind", &self.kind()).field("handle", &self.handle).finish()
+    }
 }
 
 impl Area {
     /// Allocates a new area object of table `table`'s kind.
     pub fn new(table: EeAStarCmTable) -> Self {
         use EeAStarCmTable as T;
-        let ptr = match table {
-            T::Continents => boxed(EeAStarContinentObj { base: area_base(), rec: EeAStarContinentRecord::new() }),
-            T::PathAreas => boxed(EeAStarPathAreaObj { base: area_base(), rec: EeAStarPathAreaRecord::new() }),
-            T::Forests => boxed(EeAStarForestObj { base: area_base(), rec: EeAStarForestRecord::default() }),
-            T::Hills => boxed(EeAStarHillObj { base: area_base(), rec: EeAStarHillRecord::default() }),
-            T::ChokePoints => boxed(EeAStarChokeObj { base: area_base(), rec: EeAStarChokeRecord::new() }),
-            T::RectangleAreas => boxed(EeAStarRectObj { base: area_base(), rec: EeAStarRectRecord::default() }),
-            T::PathSectors => boxed(EeAStarSectorObj { rec: EeAStarSectorRecord::new() }),
-            T::PathSubSectors => boxed(EeAStarSubSectorObj {
+        let mut payload = match table {
+            T::Continents => AreaPayload::Continent(Box::new(EeAStarContinentObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarContinentRecord::new(),
+            })),
+            T::PathAreas => AreaPayload::PathArea(Box::new(EeAStarPathAreaObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarPathAreaRecord::new(),
+            })),
+            T::Forests => AreaPayload::Forest(Box::new(EeAStarForestObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarForestRecord::default(),
+            })),
+            T::Hills => AreaPayload::Hill(Box::new(EeAStarHillObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarHillRecord::default(),
+            })),
+            T::ChokePoints => AreaPayload::Choke(Box::new(EeAStarChokeObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarChokeRecord::new(),
+            })),
+            T::RectangleAreas => AreaPayload::Rect(Box::new(EeAStarRectObj {
+                base: EeAStarAreaObj::default(),
+                rec: EeAStarRectRecord::default(),
+            })),
+            T::PathSectors => AreaPayload::Sector(Box::new(EeAStarSectorObj { rec: EeAStarSectorRecord::new() })),
+            T::PathSubSectors => AreaPayload::SubSector(Box::new(EeAStarSubSectorObj {
                 rec: EeAStarSubSectorRecord::new(),
-                tiles: ee_base::sparse::ee_sparse_new(),
-            }),
+                tiles: EeSparseArray::default(),
+            })),
         };
-        Self { kind: table, ptr }
+        let handle = payload.expose_mut_addr() as u64;
+        Self { payload, handle }
     }
 
     /// Table kind of this area.
     #[inline]
     pub fn kind(&self) -> EeAStarCmTable {
-        self.kind
+        self.payload.kind()
     }
 
     /// Stable heap address of this area's boxed payload (for transitional `u64` handle callers).
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        self.ptr as u64
+        self.handle
     }
 
     /// If this is a `PathSectors` entry, drains and returns its owned sub-sector handles.
     fn take_sub_sector_handles(&mut self) -> Vec<u64> {
-        if self.kind != EeAStarCmTable::PathSectors || self.ptr == 0 {
+        let AreaPayload::Sector(o) = &mut self.payload else {
             return Vec::new();
-        }
-        let o = raw_mut::<EeAStarSectorObj>(self.ptr);
+        };
         std::mem::take(&mut o.rec.lists.sub_sectors).into_iter().map(|s| s.sub).collect()
-    }
-}
-
-impl Drop for Area {
-    fn drop(&mut self) {
-        use EeAStarCmTable as T;
-        let ptr = std::mem::replace(&mut self.ptr, 0);
-        if ptr == 0 {
-            return;
-        }
-        match self.kind {
-            T::Continents => {
-                let mut o = take_box::<EeAStarContinentObj>(ptr);
-                o.rec.free();
-                free_area(&mut o.base);
-            }
-            T::PathAreas => {
-                let mut o = take_box::<EeAStarPathAreaObj>(ptr);
-                o.rec.free();
-                free_area(&mut o.base);
-            }
-            T::Forests => free_area(&mut take_box::<EeAStarForestObj>(ptr).base),
-            T::Hills => free_area(&mut take_box::<EeAStarHillObj>(ptr).base),
-            T::ChokePoints => {
-                let mut o = take_box::<EeAStarChokeObj>(ptr);
-                o.rec.free();
-                free_area(&mut o.base);
-            }
-            T::RectangleAreas => free_area(&mut take_box::<EeAStarRectObj>(ptr).base),
-            T::PathSectors => take_box::<EeAStarSectorObj>(ptr).rec.free(),
-            T::PathSubSectors => {
-                let mut o = take_box::<EeAStarSubSectorObj>(ptr);
-                o.rec.free();
-                // SAFETY: `o.tiles` was created by `ee_sparse_new` and is freed once here.
-                unsafe { ee_base::sparse::ee_sparse_free(o.tiles) };
-            }
-        }
     }
 }
 
@@ -243,7 +284,7 @@ impl AreaTable {
     /// Allocates a new area of table `table`'s kind, returning its generational [`AreaId`] and handle.
     pub fn alloc(&mut self, table: EeAStarCmTable) -> (AreaId, u64) {
         let area = Area::new(table);
-        let handle = area.ptr as u64;
+        let handle = area.as_handle();
         let id = self.arena.insert(area);
         self.by_handle.insert(handle, id);
         (id, handle)
@@ -254,7 +295,7 @@ impl AreaTable {
         let Some(mut area) = self.arena.remove(id) else {
             return false;
         };
-        self.by_handle.remove(&(area.ptr as u64));
+        self.by_handle.remove(&area.as_handle());
         let subs = area.take_sub_sector_handles();
         drop(area);
         for sub in subs {
@@ -292,7 +333,7 @@ impl AreaTable {
     /// Looks up the transitional `u64` handle for `id`.
     #[inline]
     pub fn handle_of(&self, id: AreaId) -> Option<u64> {
-        self.arena.get(id).map(|a| a.ptr as u64)
+        self.arena.get(id).map(Area::as_handle)
     }
 
     /// Looks up an area by [`AreaId`].
@@ -321,7 +362,7 @@ impl AreaTable {
 
     /// Allocates a new CP herd in this table, returning its [`AreaId`] and transitional handle.
     pub fn alloc_herd(&mut self, area_type: i32) -> (AreaId, u64) {
-        let mut area = area_base();
+        let mut area = EeAStarAreaObj::default();
         area.area.area_type = area_type;
         let herd = EeHerdFields { mLists: crate::cp::herd::new_lists(), ..EeHerdFields::default() };
         let ptr = boxed(EeCpHerdObj { area, herd });
@@ -342,7 +383,7 @@ impl AreaTable {
     pub fn alloc_town(&mut self, player: u64) -> (AreaId, u64) {
         let town =
             EeTownFields { mPlayer: std::ptr::with_exposed_provenance_mut(player as usize), ..EeTownFields::default() };
-        let ptr = boxed(EeCpTownObj { area: area_base(), town });
+        let ptr = boxed(EeCpTownObj { area: EeAStarAreaObj::default(), town });
         let handle = ptr as u64;
         let id = self.towns.insert(ptr);
         self.town_by_handle.insert(handle, id);
@@ -385,24 +426,29 @@ impl AreaTable {
     }
 
     /// Returns the `mTiles` sparse-array pointer for any CM area, herd, or town in this table.
-    pub fn area_tiles_ptr(&self, handle: u64) -> Option<*mut EeSparseArray> {
+    pub fn area_tiles_ptr(&mut self, handle: u64) -> Option<*mut EeSparseArray> {
         if let Some(&id) = self.by_handle.get(&handle) {
-            let area = self.arena.get(id)?;
-            return match area.kind {
-                EeAStarCmTable::PathSectors => None,
-                EeAStarCmTable::PathSubSectors => Some(raw_ref::<EeAStarSubSectorObj>(area.ptr).tiles),
-                _ => Some(raw_ref::<EeAStarAreaObj>(area.ptr).tiles),
-            };
+            return self.arena.get_mut(id)?.payload.tiles_ptr();
         }
         if let Some(&id) = self.herd_by_handle.get(&handle) {
-            return Some(raw_ref::<EeCpHerdObj>(*self.herds.get(id)?).area.tiles);
+            let ptr = *self.herds.get(id)?;
+            return Some(std::ptr::from_mut(&mut raw_mut::<EeCpHerdObj>(ptr).area.tiles));
         }
         if let Some(&id) = self.town_by_handle.get(&handle) {
-            return Some(raw_ref::<EeCpTownObj>(*self.towns.get(id)?).area.tiles);
+            let ptr = *self.towns.get(id)?;
+            return Some(std::ptr::from_mut(&mut raw_mut::<EeCpTownObj>(ptr).area.tiles));
         }
         None
     }
 }
+
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<AreaTable>();
+    assert_send::<Area>();
+    assert_send::<EeAStarAreaObj>();
+    assert_send::<EeAStarSubSectorObj>();
+};
 
 /// Process-wide transitional area store used by legacy `astar` callers that do not yet carry `&mut World`.
 static AREA_STORE: LazyLock<Mutex<AreaTable>> = LazyLock::new(|| Mutex::new(AreaTable::new()));
@@ -425,14 +471,6 @@ pub fn area_handle(id: AreaId) -> Option<u64> {
     AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).handle_of(id)
 }
 
-/// An `EEAIArea`'s destructor: its hull and its tile set.
-pub(crate) fn free_area(b: &mut EeAStarAreaObj) {
-    b.area.free();
-    // SAFETY: `b.tiles` was created by `ee_sparse_new` and is freed once here.
-    unsafe { ee_base::sparse::ee_sparse_free(b.tiles) };
-    b.tiles = std::ptr::null_mut();
-}
-
 /// Frees object `h` (0: nothing).
 pub fn free_object(h: u64) {
     if h == 0 {
@@ -446,17 +484,14 @@ pub fn delete_object(_t: EeAStarCmTable, h: u64) {
     free_object(h);
 }
 
-fn with_cm<T, R>(handle: u64, expected: EeAStarCmTable, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
     if handle == 0 {
         return None;
     }
     let mut store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
     let id = *store.by_handle.get(&handle)?;
     let area = store.arena.get_mut(id)?;
-    if area.kind != expected {
-        return None;
-    }
-    Some(f(raw_mut::<T>(area.ptr)))
+    f(&mut area.payload)
 }
 
 /// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle.
@@ -464,14 +499,13 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
     if handle == 0 {
         return None;
     }
-    let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
-    let ptr = if let Some(&id) = store.by_handle.get(&handle) {
-        let area = store.arena.get(id)?;
-        if matches!(area.kind, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
-            return None;
-        }
-        area.ptr
-    } else if let Some(&id) = store.herd_by_handle.get(&handle) {
+    let mut store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&id) = store.by_handle.get(&handle) {
+        let area = store.arena.get_mut(id)?;
+        let base = area.payload.area_base_mut()?;
+        return Some(f(&mut base.area, &mut base.tiles));
+    }
+    let ptr = if let Some(&id) = store.herd_by_handle.get(&handle) {
         *store.herds.get(id)?
     } else if let Some(&id) = store.town_by_handle.get(&handle) {
         *store.towns.get(id)?
@@ -479,45 +513,65 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
         return None;
     };
     let obj = raw_mut::<EeAStarAreaObj>(ptr);
-    let tiles = raw_mut::<EeSparseArray>(obj.tiles as usize);
-    Some(f(&mut obj.area, tiles))
+    Some(f(&mut obj.area, &mut obj.tiles))
 }
 
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarContinentObj, _>(handle, EeAStarCmTable::Continents, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Continent(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_path_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarPathAreaRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarPathAreaObj, _>(handle, EeAStarCmTable::PathAreas, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::PathArea(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_forest<R>(handle: u64, f: impl FnOnce(&mut EeAStarForestRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarForestObj, _>(handle, EeAStarCmTable::Forests, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Forest(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_hill<R>(handle: u64, f: impl FnOnce(&mut EeAStarHillRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarHillObj, _>(handle, EeAStarCmTable::Hills, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Hill(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_choke<R>(handle: u64, f: impl FnOnce(&mut EeAStarChokeRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarChokeObj, _>(handle, EeAStarCmTable::ChokePoints, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Choke(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_rect<R>(handle: u64, f: impl FnOnce(&mut EeAStarRectRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarRectObj, _>(handle, EeAStarCmTable::RectangleAreas, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Rect(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_sector<R>(handle: u64, f: impl FnOnce(&mut EeAStarSectorRecord) -> R) -> Option<R> {
-    with_cm::<EeAStarSectorObj, _>(handle, EeAStarCmTable::PathSectors, |o| f(&mut o.rec))
+    with_payload(handle, |p| match p {
+        AreaPayload::Sector(o) => Some(f(&mut o.rec)),
+        _ => None,
+    })
 }
 
 pub(crate) fn with_sub<R>(
     handle: u64,
     f: impl FnOnce(&mut EeAStarSubSectorRecord, &mut EeSparseArray) -> R,
 ) -> Option<R> {
-    with_cm::<EeAStarSubSectorObj, _>(handle, EeAStarCmTable::PathSubSectors, |o| {
-        let tiles = raw_mut::<EeSparseArray>(o.tiles as usize);
-        f(&mut o.rec, tiles)
+    with_payload(handle, |p| match p {
+        AreaPayload::SubSector(o) => Some(f(&mut o.rec, &mut o.tiles)),
+        _ => None,
     })
 }
 
@@ -534,10 +588,7 @@ pub fn delete_herd_storage(h: u64) {
     if h == 0 {
         return;
     }
-    let removed = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_herd(h);
-    if let Some(mut b) = removed {
-        free_area(&mut b.area);
-    }
+    drop(AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_herd(h));
 }
 
 /// Allocates a new CP town in `AREA_STORE`; returns its transitional handle.
@@ -553,10 +604,7 @@ pub fn delete_town_storage(h: u64) {
     if h == 0 {
         return;
     }
-    let removed = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_town(h);
-    if let Some(mut b) = removed {
-        free_area(&mut b.area);
-    }
+    drop(AREA_STORE.lock().unwrap_or_else(|e| e.into_inner()).remove_town(h));
 }
 
 /// Resolves a transitional area handle's [`AreaKind`] across CM areas, herds, and towns.
@@ -613,9 +661,9 @@ pub unsafe fn area_tiles_ptr(handle: u64) -> *mut EeSparseArray {
         return ptr;
     }
     // Fallback for test-constructed stack `EeAStarAreaObj`s not registered in `AREA_STORE`.
-    let o = std::ptr::with_exposed_provenance::<EeAStarAreaObj>(handle as usize);
+    let o = std::ptr::with_exposed_provenance_mut::<EeAStarAreaObj>(handle as usize);
     // SAFETY: caller's contract for unregistered test objects.
-    (*o).tiles
+    std::ptr::addr_of_mut!((*o).tiles)
 }
 
 #[cfg(test)]
@@ -701,14 +749,13 @@ mod tests {
         assert!(table.area_tiles_ptr(h_herd).is_some_and(|p| !p.is_null()));
         assert!(table.area_tiles_ptr(h_town).is_some_and(|p| !p.is_null()));
 
-        let mut herd = table.remove_herd(h_herd).expect("herd removed");
+        let herd = table.remove_herd(h_herd).expect("herd removed");
         assert_eq!(table.area_kind_of(h_herd), None);
         // SAFETY: herd just removed from table.
         unsafe { crate::cp::herd::free_lists(herd.herd.mLists) };
-        free_area(&mut herd.area);
 
-        let mut town = table.remove_town(h_town).expect("town removed");
+        let town = table.remove_town(h_town).expect("town removed");
         assert_eq!(table.area_kind_of(h_town), None);
-        free_area(&mut town.area);
+        drop(town);
     }
 }

@@ -56,10 +56,7 @@ fn ids_from_pointer_members() {
     world.unit_classes_mut().insert(tclass_id, tclass);
     world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass = Some(tclass_id);
     let mut herd = Box::new(crate::cp::herd::EeCpHerdObj {
-        area: crate::astar::objects::EeAStarAreaObj {
-            area: crate::astar::area::EeAStarAreaRecord::default(),
-            tiles: std::ptr::null_mut(),
-        },
+        area: crate::astar::objects::EeAStarAreaObj::default(),
         herd: crate::cp::herd::EeHerdFields::default(),
     });
     herd.herd.mID = 321;

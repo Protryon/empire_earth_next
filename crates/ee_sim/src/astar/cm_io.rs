@@ -23,13 +23,17 @@ use crate::astar::area_geom::EeHullRect;
 #[cfg(not(test))]
 use crate::astar::area_kinds::{EeAStarForestRecord, EeAStarPathAreaRecord};
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
-use crate::astar::continent::{EeAStarContinentList, EeAStarContinentRecord, EE_ASTAR_CONTINENT_LISTS};
+#[cfg(not(test))]
+use crate::astar::continent::EeAStarContinentRecord;
+use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects::{EeAStarAreaObj, EeAStarContinentObj};
+use crate::astar::objects::EeAStarAreaObj;
 #[cfg(not(test))]
-use crate::astar::objects::{EeAStarForestObj, EeAStarPathAreaObj, EeAStarSectorObj, EeAStarSubSectorObj};
+use crate::astar::objects::{
+    EeAStarContinentObj, EeAStarForestObj, EeAStarPathAreaObj, EeAStarSectorObj, EeAStarSubSectorObj,
+};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
 #[cfg(not(test))]
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
@@ -40,7 +44,7 @@ use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 pub struct EeAStarCmLayout {
     /// `EeAStarAreaRecord` in `EEAIArea`
     pub area_record: usize,
-    /// the `EeSparseArray*` of `EEAIArea::mTiles`
+    /// `EEAIArea::mTiles`
     pub area_tiles: usize,
     pub continent: usize,
     pub path_area: usize,
@@ -52,7 +56,7 @@ pub struct EeAStarCmLayout {
     pub sector: usize,
     /// `EeAStarSubSectorRecord` in `EEAIPathSubSector`
     pub sub_sector: usize,
-    /// the `EeSparseArray*` of `EEAIPathSubSector::mTiles`
+    /// `EEAIPathSubSector::mTiles`
     pub sub_tiles: usize,
 }
 
@@ -128,9 +132,10 @@ pub(crate) unsafe fn area<'a>(h: u64) -> &'a mut EeAStarAreaRecord {
 }
 
 pub(crate) unsafe fn area_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
-    &mut *obj::<EeAStarAreaObj>(h).tiles
+    &mut obj::<EeAStarAreaObj>(h).tiles
 }
 
+#[cfg(not(test))]
 pub(crate) unsafe fn continent<'a>(h: u64) -> &'a mut EeAStarContinentRecord {
     &mut obj::<EeAStarContinentObj>(h).rec
 }
@@ -1548,8 +1553,7 @@ mod tests {
     use super::*;
 
     fn set() -> EeSparseArray {
-        // SAFETY: a fresh handle from the C interface
-        unsafe { *Box::from_raw(ee_base::sparse::ee_sparse_new()) }
+        EeSparseArray::default()
     }
 
     #[test]
