@@ -70,7 +70,8 @@ What else matters:
   - textures uploaded once, mipmapped (H11's compressed formats fit here later);
   - effects as instanced quads from a per-frame instance buffer.
 - **The look is kept**: the same lighting model (directional light, ambient, the original's material), the same
-  fog curve, the same blending per pass, so the frames compare. Improvements (MSAA, HiDPI, H12) come after.
+  fog curve, the same blending per pass, so the frames compare. Improvements (MSAA, HiDPI, H12) come after, or
+  inside R3 only with the owner's direct approval of each one.
 - **Text** through the glyph renderer iced already ships (`iced_wgpu`'s, cosmic-text) or `glyphon` on the same
   device, not CPU rasterizing into surfaces.
 - **The pointer** as a sprite drawn last (and later winit's hardware cursor, MODERNIZATION_PLAN E2); no save-under,
@@ -103,7 +104,7 @@ What else matters:
 
 ### R2. The skeleton beside the old renderer
 
-- `crates/ee_render/src/renderer/` (or a new crate if the owner prefers): `Renderer`, the frame targets, the
+- `crates/ee_render/src/renderer/` (the same crate, owner's decision): `Renderer`, the frame targets, the
   capture hook, stats, the overlay for iced. A switch `render.engine: classic | wgpu` in `config.yaml`
   (default classic), one flag as `ui_iced` does.
 - With `wgpu` selected, the new renderer owns the frame; features not yet ported are drawn by the old path into the
@@ -177,14 +178,14 @@ original's look. Each is a small change on the new renderer.
   get typed ids into the renderer's own tables.
 - Don't touch `ee_ui`, `ee_won_gui` or the screens' 2D beyond what R3.7 moves out.
 
-## Open questions for the owner
+## Owner decisions (2026-12-07)
 
-1. The look: keep the original's lighting and fog exactly (so the references compare), or allow improvements
-   inside R3? The plan assumes "keep, then improve in R5".
-2. One switch (`render.engine`) and a feature-by-feature move, or a separate renderer developed until it draws
-   everything, then switched at once? The plan assumes the first (always playable, each merge small).
-3. The new renderer inside `ee_render` or as a new crate (`ee_gpu`), with `ee_render` deleted at R4? A
-   crate-layout decision.
+1. **The look:** the original's lighting, fog and blending are kept by default. An improvement inside R3 is
+   allowed only when the owner approves that specific change directly (ask before merging it; a lane does not
+   decide it). Everything else waits for R5.
+2. **Feature by feature** behind the one switch (`render.engine`), always playable, one pass per merge.
+3. **The same crate:** the new renderer is a module of `ee_render` (`ee_render/src/renderer/`); R4 deletes the
+   old modules around it.
 
 ## Done when
 
@@ -197,3 +198,5 @@ original's look. Each is a small change on the new renderer.
 ## Status
 
 - 2026-12-07: written. Nothing started.
+- 2026-12-07: the owner decided the open questions (same crate, feature by feature, R3 improvements only with
+  direct approval).
