@@ -109,7 +109,6 @@ fn unit_id_or_none(unit: P) -> u32 {
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
 /// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
 fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
-    use ee_sim::world::unit_arrays::RawArray;
     if loading {
         let mut size: u32 = 0;
         let mut result = f.read_ulong(&mut size) as i32;
@@ -120,7 +119,7 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
         }
         return result;
     }
-    let values = super::records::cal_tail(c).mEffectGeneration.as_slice().to_vec();
+    let values = super::records::cal_tail(c).mEffectGeneration.clone();
     let mut result = f.write_ulong(values.len() as u32) as i32;
     for v in values {
         if result != ERROR_OK {

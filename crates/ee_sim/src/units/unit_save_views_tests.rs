@@ -139,25 +139,15 @@ fn queries_and_fallbacks() {
 fn sections_write_with_the_original_overloads() {
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
-    let (_, a_h) = insert_unit(&mut world, 21, 2);
-    let (_, b_h) = insert_unit(&mut world, 22, 2);
-    let held = Box::new([a_h as usize, b_h as usize]);
-    let queue: Box<[crate::world::unit_fields::EeUnitsProductionEntry; 2]> = Box::new([
-        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 7, mFlag: 1 },
-        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 8, mFlag: 0 },
-    ]);
+    let (a_id, a_h) = insert_unit(&mut world, 21, 2);
+    let (b_id, b_h) = insert_unit(&mut world, 22, 2);
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.complex.mHeldUnits = crate::world::unit_fields::EeUnitsComplexUnitArray {
-            mData: std::ptr::with_exposed_provenance_mut(addr(&held[0])),
-            mCount: 2,
-            mCapacity: 0,
-        };
-        u.complex.mBuildQueue = crate::world::unit_fields::EeUnitsProductionArray {
-            mData: std::ptr::with_exposed_provenance_mut(addr(&queue[0])),
-            mCount: 2,
-            mCapacity: 0,
-        };
+        u.complex.mHeldUnits = vec![Some(a_id), Some(b_id)];
+        u.complex.mBuildQueue = vec![
+            crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 7, mFlag: 1 },
+            crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 8, mFlag: 0 },
+        ];
         u.add_contact_head(b_h);
         u.add_contact_head(a_h);
     }
@@ -190,12 +180,7 @@ fn a_failed_write_stops_the_loop() {
     }
     let mut world = crate::World::new();
     let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
-    let vars: Box<[i32; 3]> = Box::new([1, 2, 3]);
-    world.units_mut().get_mut(u_id).unwrap().complex.mUnitVariables = crate::world::unit_fields::EeUnitsLongArray {
-        mData: std::ptr::with_exposed_provenance_mut(addr(&vars[0])),
-        mCount: 3,
-        mCapacity: 0,
-    };
+    world.units_mut().get_mut(u_id).unwrap().complex.mUnitVariables = vec![1, 2, 3];
     let mut f = Fail(Vec::new());
     let r = ViewSaveHost { inner: &mut f, unit: u_handle }.run_op(
         Some(&world),

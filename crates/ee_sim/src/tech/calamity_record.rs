@@ -76,11 +76,11 @@ pub struct EeCalamityTile {
 
 /// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
 /// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
-/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
-/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
+/// `FSLoadVector` did) and the remembered tile. The calamity itself is Rust-made (ee_game gamecpp calamity_objects.rs
+/// `calamity_new`, `calamity_delete`).
 #[derive(Debug)]
 pub struct EeCalamityTail {
-    pub mEffectGeneration: crate::world::unit_fields::EeUnitsLongArray,
+    pub mEffectGeneration: Vec<i32>,
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
@@ -89,30 +89,12 @@ pub struct EeCxxCalamity {
     _opaque: [u8; 0],
 }
 
-/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
-/// `std::vector`), as ee_sim world/unit_arrays.rs's.
-#[derive(Clone, Copy, Debug)]
-pub struct EeCalamityArray {
-    pub mData: *mut *mut EeCxxCalamity,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
-#[derive(Clone, Copy, Debug)]
-pub struct EeCalamityClassArray {
-    pub mData: *mut *mut EeCxxCalamityClass,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
 /// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
-/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
-/// calamity_objects.rs).
-#[derive(Clone, Copy, Debug)]
+/// by enum.
+#[derive(Clone, Debug, Default)]
 pub struct EeCalamityManagerFields {
-    pub mCalamities: EeCalamityArray,
-    pub mCalamityClasses: EeCalamityClassArray,
+    pub mCalamities: Vec<*mut EeCxxCalamity>,
+    pub mCalamityClasses: Vec<*mut EeCxxCalamityClass>,
 }
 
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect

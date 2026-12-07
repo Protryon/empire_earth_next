@@ -186,8 +186,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => !rts(p).mTileNode.is_null() as isize,
             SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => rts(p).mPlayer as isize,
             EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (rts(p).mPlayer as usize == q) as isize,
-            CARGO_COUNT => cx(p).mCargo.mCount as u32 as isize,
-            CARGO => *cx(p).mCargo.mData.add(q as u32 as usize) as isize,
+            CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
+            CARGO => crate::gamecpp::records::unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
             KILL_CARGO => {
                 sys::ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, pv, 0, 0, 0);
                 0

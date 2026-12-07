@@ -191,9 +191,7 @@ fn puts(file: P, text: &str) {
 pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
     use core::ptr::null_mut as null;
     use ee_sim::tech::calamity_record::{EeCalamityLinks, EeCalamityTail, EeCalamityTile};
-    use ee_sim::world::unit_arrays::RawArray;
-    use ee_sim::world::unit_fields::EeUnitsLongArray;
-    let mut head = Box::new(ee_sim::world::heads::CalamityHead {
+    let head = Box::new(ee_sim::world::heads::CalamityHead {
         fields: EeCalamityFields::default(),
         links: EeCalamityLinks {
             mTargetUnit: null(),
@@ -206,25 +204,19 @@ pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
             mTargetLocation: Default::default(),
             mShakeLocation: Default::default(),
         },
-        tail: EeCalamityTail {
-            mEffectGeneration: EeUnitsLongArray { mData: core::ptr::null_mut(), mCount: 0, mCapacity: 0 },
-            mTilePlaceHolder1: EeCalamityTile::default(),
-        },
+        tail: EeCalamityTail { mEffectGeneration: vec![0; 6], mTilePlaceHolder1: EeCalamityTile::default() },
     });
-    head.tail.mEffectGeneration.assign(&[0; 6]);
     let c = Box::into_raw(head) as P;
     ee_gamecpp_calamity_construct(c as *mut c_void, kl as *mut c_void, caster_unit as *mut c_void, with_class);
     c
 }
 
-/// `delete calamity`: the destructor's body, the effect generations freed, the object freed.
+/// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
 pub fn ee_gamecpp_calamity_delete(c: *mut c_void) {
-    use ee_sim::world::unit_arrays::RawArray;
     if c.is_null() {
         return;
     }
     ee_gamecpp_calamity_destruct(c);
-    super::records::cal_tail(c as P).mEffectGeneration.free();
     // SAFETY: made by `calamity_new` (the head is the whole object), deleted once
     drop(unsafe { Box::from_raw(c as *mut ee_sim::world::heads::CalamityHead) });
 }
@@ -293,11 +285,8 @@ pub fn ee_gamecpp_calamity_reset(c: *mut c_void) {
         super::app_direct::unit_dereference(caster(c));
         super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
-    {
-        use ee_sim::world::unit_arrays::RawArray;
-        for g in super::records::cal_tail(c).mEffectGeneration.as_mut_slice().iter_mut().take(6) {
-            *g = 0;
-        }
+    for g in super::records::cal_tail(c).mEffectGeneration.iter_mut().take(6) {
+        *g = 0;
     }
     ee_gamecpp_calamity_release_sound(c as *mut c_void, false);
     ee_gamecpp_calamity_release_sound(c as *mut c_void, true);
@@ -442,8 +431,7 @@ pub fn calamity_manager_get_or_init() -> P {
     if cur != 0 {
         return cur;
     }
-    // SAFETY: EeCalamityManagerFields is a plain repr(C) struct of zero-initialized arrays.
-    let boxed = Box::new(unsafe { core::mem::zeroed::<ee_sim::tech::calamity_record::EeCalamityManagerFields>() });
+    let boxed = Box::new(ee_sim::tech::calamity_record::EeCalamityManagerFields::default());
     let ptr = Box::into_raw(boxed) as P;
     MANAGER.store(ptr, std::sync::atomic::Ordering::Relaxed);
     ptr
@@ -474,25 +462,22 @@ pub fn mgr<'a>(m: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityManager
 }
 
 fn classes(m: P) -> u32 {
-    mgr(m).mCalamityClasses.mCount as u32
+    mgr(m).mCalamityClasses.len() as u32
 }
 
 fn class_at(m: P, i: usize) -> P {
-    use ee_sim::world::unit_arrays::RawArray;
-    mgr(m).mCalamityClasses.as_slice()[i] as P
+    mgr(m).mCalamityClasses[i] as P
 }
 
 fn active(m: P) -> usize {
-    mgr(m).mCalamities.mCount
+    mgr(m).mCalamities.len()
 }
 
 fn active_at(m: P, i: usize) -> P {
-    use ee_sim::world::unit_arrays::RawArray;
-    mgr(m).mCalamities.as_slice()[i] as P
+    mgr(m).mCalamities[i] as P
 }
 
 fn active_push(m: P, c: P) {
-    use ee_sim::world::unit_arrays::RawArray;
     mgr(m).mCalamities.push(c as *mut _);
 }
 
@@ -561,10 +546,7 @@ pub fn ee_gamecpp_calamity_destroy_all(m: *mut c_void) {
     for &c in &list {
         ee_gamecpp_calamity_delete(c as *mut c_void);
     }
-    {
-        use ee_sim::world::unit_arrays::RawArray;
-        mgr(m).mCalamities.free();
-    }
+    mgr(m).mCalamities = Vec::new();
     crate::gamecpp::gameops_direct::verify(0, &[(list.len() == n) as i64, 77], &[]);
 }
 
@@ -577,10 +559,7 @@ pub fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_void) -> i3
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut result = crate::gamecpp::gameops_direct::file_read_u_long(file, &[ptr(&mut count)], &[]) as i32;
     if result == 0 {
-        {
-            use ee_sim::world::unit_arrays::RawArray;
-            mgr(m).mCalamityClasses.with(|v| v.resize(count as usize, std::ptr::null_mut()));
-        }
+        mgr(m).mCalamityClasses.resize(count as usize, std::ptr::null_mut());
         for i in 0..count {
             let mut read: u32 = 0;
             // SAFETY: an all-zero record is a valid EeCalamityData (numbers and bools)
@@ -597,10 +576,7 @@ pub fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_void) -> i3
             if kl != 0 {
                 unsafe { ee_gamecpp_calamity_class_initialize(kl as *mut c_void, &data) };
             }
-            {
-                use ee_sim::world::unit_arrays::RawArray;
-                mgr(m).mCalamityClasses.as_mut_slice()[i as usize] = kl as *mut _;
-            }
+            mgr(m).mCalamityClasses[i as usize] = kl as *mut _;
         }
     }
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
@@ -854,10 +830,7 @@ pub fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
     for &kl in &list {
         class_delete(kl);
     }
-    {
-        use ee_sim::world::unit_arrays::RawArray;
-        mgr(m).mCalamityClasses.free();
-    }
+    mgr(m).mCalamityClasses = Vec::new();
     crate::gamecpp::gameops_direct::verify(0, &[(list.len() as u32 == n) as i64, 690], &[]);
 }
 
@@ -896,10 +869,7 @@ pub fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
             let c = active_at(m, i);
             cap::ee_gamecpp_capture_calamity_start(class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
             ee_gamecpp_calamity_delete(c as *mut c_void);
-            {
-                use ee_sim::world::unit_arrays::RawArray;
-                mgr(m).mCalamities.remove(i);
-            }
+            mgr(m).mCalamities.remove(i);
         } else {
             i += 1;
         }

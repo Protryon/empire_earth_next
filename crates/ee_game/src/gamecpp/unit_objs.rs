@@ -28,7 +28,7 @@ mod runtime {
     use ee_sim::units::unit_calls::game::ee_units_unit_call;
     use ee_sim::units::us_fill::game::ee_units_store_remove_object;
     use ee_sim::world::heads::ee_world_record_bases_check;
-    use ee_sim::world::unit_arrays::ee_units_cu_arrays_free;
+    use ee_sim::world::unit_arrays::free as ee_units_cu_arrays_free;
 
     use ee_sim::units::eu_more::{
         EE_UNITS_EUM_DO_CONSTRUCT, EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, EE_UNITS_EUM_DO_DESTROY, EE_UNITS_EUM_DO_INIT_AT,
@@ -68,7 +68,7 @@ mod runtime {
         ee_units_unit_call(EE_UNITS_VC_FREE_NODE, u.cast(), 0, 0, 0, 0);
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAffectingAreaEffects).cast());
         ee_screens_ael_clear(addr_of_mut!((*u).complex.mAreaEffects).cast());
-        ee_units_cu_arrays_free(u.cast());
+        ee_units_cu_arrays_free(&mut (*u).complex);
         (*u).waypoints = None;
         // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
         ee_ge_pm_set_model(addr_of_mut!((*u).physical_model.model).cast(), null_mut());

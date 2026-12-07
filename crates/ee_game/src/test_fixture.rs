@@ -114,7 +114,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             Op::CalamityCount => {
                 let m = gc::calamity_objects::calamity_manager();
                 if m != 0 {
-                    gc::calamity_objects::mgr(m).mCalamityClasses.mCount as u32 as i64
+                    gc::calamity_objects::mgr(m).mCalamityClasses.len() as u32 as i64
                 } else {
                     0
                 }
@@ -230,7 +230,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             Op::FxCalamityCount => {
                 let m = gc::calamity_objects::calamity_manager();
                 if m != 0 {
-                    gc::calamity_objects::mgr(m).mCalamities.mCount as i64
+                    gc::calamity_objects::mgr(m).mCalamities.len() as i64
                 } else {
                     0
                 }
@@ -240,12 +240,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if m == 0 || i[0] < 0 {
                     return Some(0);
                 }
-                let cals = &gc::calamity_objects::mgr(m).mCalamities;
-                if (i[0] as usize) >= cals.mCount as usize || cals.mData.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: bounds checked above
-                let cal = { *cals.mData.add(i[0] as usize) } as usize;
+                let cal = gc::calamity_objects::mgr(m).mCalamities.get(i[0] as usize).map_or(0, |&p| p as usize);
                 if cal == 0 {
                     return Some(0);
                 }
@@ -261,12 +256,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if m == 0 || i[0] < 0 {
                     return Some(0);
                 }
-                let cals = &gc::calamity_objects::mgr(m).mCalamities;
-                if (i[0] as usize) >= cals.mCount as usize || cals.mData.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: bounds checked above
-                let cal = { *cals.mData.add(i[0] as usize) } as usize;
+                let cal = gc::calamity_objects::mgr(m).mCalamities.get(i[0] as usize).map_or(0, |&p| p as usize);
                 if cal == 0 {
                     return Some(0);
                 }
@@ -684,19 +674,19 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if c.h == 0 {
                     0
                 } else {
-                    rec::cx(c.h as usize).mCitizenBuildQueue.mCount as i64
+                    rec::cx(c.h as usize).mCitizenBuildQueue.len() as i64
                 }
             }
             Op::FxBuildQueueAt => {
                 if c.h == 0 || i[0] < 0 {
                     return Some(0);
                 }
-                let q = &rec::cx(c.h as usize).mCitizenBuildQueue;
-                if (i[0] as usize) >= q.mCount || q.mData.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: bounds checked above
-                *q.mData.add(i[0] as usize) as usize as i64
+                rec::cx(c.h as usize)
+                    .mCitizenBuildQueue
+                    .get(i[0] as usize)
+                    .copied()
+                    .flatten()
+                    .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
             }
             Op::FxCalamityClassEnum => {
                 if c.h == 0 {

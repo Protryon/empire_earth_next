@@ -454,10 +454,7 @@ fn dump_calamities(o: &mut Out) {
     if manager == 0 {
         return;
     }
-    let list = {
-        use ee_sim::world::unit_arrays::RawArray;
-        gc::calamity_objects::mgr(manager).mCalamities.as_slice().to_vec()
-    };
+    let list = gc::calamity_objects::mgr(manager).mCalamities.clone();
     for (i, k) in list.into_iter().enumerate() {
         let k = k as usize;
         if k == 0 {

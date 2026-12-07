@@ -264,7 +264,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (the tiles at `text`)
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR => {
                 let t = io.text as *const [i32; 2];
-                let cargo = *(*rec::complex(a)).mCargo.mData as usize as u64;
+                let cargo = rec::unit_handle((&(*rec::complex(a)).mCargo)[0]);
                 let ok =
                     crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t, t.add(1), t.add(2));
                 i64::from(ok)

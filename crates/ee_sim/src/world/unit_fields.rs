@@ -290,22 +290,21 @@ pub struct EeUnitsComplexUnitFields {
     pub mColor: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
     pub mPatrolGroup: Option<PatrolGroupId>,
-    // ---- units round 18: the containers, Rust-owned arrays (were `std::vector`s and `std::deque`s; unit_arrays.rs
-    // grows, erases and frees them; the constructor zeroes them, the destructor frees them)
+    // ---- units round 18 / Phase 3 Step E3: owned Vec containers (were std::vector / std::deque)
     /// +0x06c the cargo
-    pub mCargo: EeUnitsComplexUnitArray,
+    pub mCargo: Vec<Option<UnitId>>,
     /// +0x048 the production queue
-    pub mBuildQueue: EeUnitsProductionArray,
+    pub mBuildQueue: Vec<EeUnitsProductionEntry>,
     /// +0x0b4
-    pub mHeldUnits: EeUnitsComplexUnitArray,
+    pub mHeldUnits: Vec<Option<UnitId>>,
     /// +0x0cc the script's unit variables (3 when made)
-    pub mUnitVariables: EeUnitsLongArray,
+    pub mUnitVariables: Vec<i32>,
     /// +0x194 the tiles the path is bounded to
-    pub mBoundedPathTiles: EeUnitsTileArray,
+    pub mBoundedPathTiles: Vec<EeUnitsTilePoint>,
     /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
-    pub mCitizenBuildQueue: EeUnitsUnitArray,
+    pub mCitizenBuildQueue: Vec<Option<UnitId>>,
     /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
-    pub mIgnoredTargets: EeUnitsIgnoredArray,
+    pub mIgnoredTargets: Vec<EeUnitsIgnoredTarget>,
     // ---- player/tech round 8: the area-effect lists (were `EEUnitAreaEffectList` members at +0x0e4, +0x0f8)
     /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
     pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
@@ -351,81 +350,6 @@ pub struct EeUnitsIgnoredTarget {
     /// the game time the entry runs out (the tick's time plus 30000)
     pub mTime: u32,
 }
-
-/// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
-/// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsComplexUnitArray {
-    pub mData: *mut *mut EeCxxComplexUnit,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
-/// [`EeUnitsComplexUnitArray`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsProductionArray {
-    pub mData: *mut EeUnitsProductionEntry,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
-/// [`EeUnitsComplexUnitArray`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsLongArray {
-    pub mData: *mut i32,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
-/// [`EeUnitsComplexUnitArray`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsTileArray {
-    pub mData: *mut EeUnitsTilePoint,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
-/// [`EeUnitsComplexUnitArray`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsUnitArray {
-    pub mData: *mut *mut EeCxxUnit,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-/// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
-/// [`EeUnitsComplexUnitArray`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeUnitsIgnoredArray {
-    pub mData: *mut EeUnitsIgnoredTarget,
-    pub mCount: usize,
-    pub mCapacity: usize,
-}
-
-macro_rules! default_raw_array {
-    ($($t:ty),+ $(,)?) => {
-        $(
-            impl Default for $t {
-                fn default() -> Self {
-                    Self { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 }
-                }
-            }
-        )+
-    };
-}
-
-default_raw_array!(
-    EeUnitsComplexUnitArray,
-    EeUnitsProductionArray,
-    EeUnitsLongArray,
-    EeUnitsTileArray,
-    EeUnitsUnitArray,
-    EeUnitsIgnoredArray,
-);
 
 /// A `bool` member's byte, read without making a Rust `bool` of it (any non-zero byte is true, as C++ tests it).
 ///
@@ -590,13 +514,13 @@ impl Default for EeUnitsComplexUnitFields {
             mOrientation: GeOrientation::default(),
             mColor: GeColor::default(),
             mPatrolGroup: None,
-            mCargo: EeUnitsComplexUnitArray::default(),
-            mBuildQueue: EeUnitsProductionArray::default(),
-            mHeldUnits: EeUnitsComplexUnitArray::default(),
-            mUnitVariables: EeUnitsLongArray::default(),
-            mBoundedPathTiles: EeUnitsTileArray::default(),
-            mCitizenBuildQueue: EeUnitsUnitArray::default(),
-            mIgnoredTargets: EeUnitsIgnoredArray::default(),
+            mCargo: Vec::new(),
+            mBuildQueue: Vec::new(),
+            mHeldUnits: Vec::new(),
+            mUnitVariables: Vec::new(),
+            mBoundedPathTiles: Vec::new(),
+            mCitizenBuildQueue: Vec::new(),
+            mIgnoredTargets: Vec::new(),
             mAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
             mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList::default(),
         }

@@ -76,8 +76,6 @@ pub(crate) struct Fixture {
     pub(crate) cargo_id: crate::ids::UnitId,
     pub(crate) tree_addr: usize,
     pub(crate) soldier_addr: usize,
-    pub(crate) cargo_addr: usize,
-    pub(crate) cargo_list: Box<[usize; 2]>,
     pub(crate) class: Box<FakeClass>,
     pub(crate) stats: Box<FakeStats>,
     pub(crate) goal: u64,
@@ -100,7 +98,7 @@ impl Drop for Fixture {
 pub(crate) fn fixture() -> Fixture {
     let goal = crate::units::goal_obj::goal_new(11, false);
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
-    let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
+    let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
         let (sid, sh) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let (cid, ch) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -114,8 +112,6 @@ pub(crate) fn fixture() -> Fixture {
         cargo_id,
         tree_addr: tree_h as usize,
         soldier_addr: soldier_h as usize,
-        cargo_addr: cargo_h as usize,
-        cargo_list: Box::new([0; 2]),
         class: UnitClass::new(),
         stats: UnitClassUpgrade::new(std::ptr::null_mut()),
         goal,
@@ -159,14 +155,6 @@ pub(crate) fn fixture() -> Fixture {
     let action_addr = addr(&*f.action);
     let player = addr(&*f.player);
     let tree_addr = f.tree_addr;
-    let cargo_addr = f.cargo_addr;
-    f.cargo_list[0] = cargo_addr;
-    let cargo_data = f.cargo_list.as_ptr().cast_mut().cast();
-    let queue: &'static [crate::world::unit_fields::EeUnitsProductionEntry; 2] = Box::leak(Box::new([
-        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 40, mFlag: 1 },
-        crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 41, mFlag: 0 },
-    ]));
-    let qb = queue.as_ptr() as usize;
     crate::world::game_hooks::with_world_mut(|w| {
         let tree = w.units_mut().get_mut(tree_id).unwrap();
         tree.rts.mObjectKind.mValue = 1;
@@ -204,12 +192,13 @@ pub(crate) fn fixture() -> Fixture {
         soldier.complex.mCommand = fake(action_addr);
         soldier.complex.mGoalState = crate::ids::GoalId::from_raw(f.goal);
         soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
-        soldier.complex.mBuildQueue =
-            crate::world::unit_fields::EeUnitsProductionArray { mData: fake(qb), mCount: 2, mCapacity: 0 };
+        soldier.complex.mBuildQueue = vec![
+            crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 40, mFlag: 1 },
+            crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: 41, mFlag: 0 },
+        ];
         soldier.complex.mNextPart = Some(crate::ids::UnitId::from_parts(2, 1));
         soldier.complex.mCurrentResearch = 40;
-        soldier.complex.mCargo =
-            crate::world::unit_fields::EeUnitsComplexUnitArray { mData: cargo_data, mCount: 2, mCapacity: 0 };
+        soldier.complex.mCargo = vec![Some(cargo_id), None];
         // a bool byte that is neither 0 nor 1 (a hand-edited save's)
         // SAFETY: the member is a byte of the boxed unit
         unsafe { std::ptr::write(std::ptr::addr_of_mut!(soldier.complex.mIsBuilt).cast::<u8>(), 2) };

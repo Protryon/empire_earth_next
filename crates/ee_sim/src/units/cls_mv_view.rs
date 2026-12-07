@@ -38,7 +38,6 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
             | EE_UNITS_CLS_MV_GOAL_KIND
     ) {
         return crate::world::game_hooks::with_world_mut(|w| {
-            use crate::world::unit_arrays::RawArray;
             let id = w.units().id_of_handle(a);
             Some(match op {
                 EE_UNITS_CLS_MV_CONTACT_DIFFERS => {

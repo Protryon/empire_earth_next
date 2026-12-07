@@ -216,10 +216,7 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
     Some(match code {
         EE_COMBAT_Q_SCALE => o()?.model_scale().to_bits(),
         // units round 18: a Rust-owned array of the unit's record
-        EE_COMBAT_Q_IGNORED_COUNT => {
-            use crate::world::unit_arrays::RawArray;
-            read_unit(object, |u| u.complex.mIgnoredTargets.len() as u32)?
-        }
+        EE_COMBAT_Q_IGNORED_COUNT => read_unit(object, |u| u.complex.mIgnoredTargets.len() as u32)?,
         EE_COMBAT_Q_LINE_OF_SIGHT => {
             let o = o()?;
             let sight: f32 = o.stats()?.upgrade().fields.mLineOfSight;
@@ -564,17 +561,16 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
             | EE_COMBAT_W_IGN_FROM_Y
             | EE_COMBAT_W_IGN_UNIT_ID
             | EE_COMBAT_W_IGN_TIME => {
-                use crate::world::unit_arrays::RawArray;
                 let i = args[0] as usize;
                 read_unit(object, |u| {
                     let ign = &u.complex.mIgnoredTargets;
                     match code {
-                        EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
-                        EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
-                        EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
-                        EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
-                        EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
-                        _ => u64::from(ign.as_slice()[i].mTime),
+                        EE_COMBAT_W_IGN_TILE_X => long(ign[i].mTileX),
+                        EE_COMBAT_W_IGN_TILE_Y => long(ign[i].mTileY),
+                        EE_COMBAT_W_IGN_FROM_X => long(ign[i].mFromX),
+                        EE_COMBAT_W_IGN_FROM_Y => long(ign[i].mFromY),
+                        EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign[i].mUnitID),
+                        _ => u64::from(ign[i].mTime),
                     }
                 })?
             }
@@ -588,17 +584,16 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
             | EE_COMBAT_W_IGN_SET_UNIT_ID
             | EE_COMBAT_W_IGN_SET_TIME
             | EE_COMBAT_W_IGNORED_TIME => {
-                use crate::world::unit_arrays::RawArray;
                 let i = args[0] as usize;
                 write_unit(object, |u| {
                     let ign = &mut u.complex.mIgnoredTargets;
                     match code {
                         EE_COMBAT_W_IGN_ERASE_TO_END => {
-                            ign.with(|v| v.truncate(i));
+                            ign.truncate(i);
                             0
                         }
                         EE_COMBAT_W_IGN_ERASE_RANGE => {
-                            ign.with(|v| drop(v.drain(i..args[1] as usize)));
+                            drop(ign.drain(i..args[1] as usize));
                             0
                         }
                         EE_COMBAT_W_IGN_PUSH_FRONT => {
@@ -606,11 +601,11 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                             0
                         }
                         EE_COMBAT_W_IGNORED_TIME => {
-                            ign.as_mut_slice()[i].mTime = args[1] as u32;
+                            ign[i].mTime = args[1] as u32;
                             0
                         }
                         _ => {
-                            let front = &mut ign.as_mut_slice()[0];
+                            let front = &mut ign[0];
                             match code {
                                 EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as i32,
                                 EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as i32,

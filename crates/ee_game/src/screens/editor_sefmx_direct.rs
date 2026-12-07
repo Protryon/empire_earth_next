@@ -550,7 +550,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                     if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
                         c.complex.mCargoRoom as i64
                     } else {
-                        c.complex.mCargo.mCount as i64
+                        c.complex.mCargo.len() as i64
                     }
                 });
                 return Some((n > 0) as i32);

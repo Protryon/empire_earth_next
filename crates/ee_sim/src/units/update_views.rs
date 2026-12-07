@@ -111,7 +111,7 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_WORLD_CLEARING => b(world()?.clearing()),
         EE_UNITS_ACT_R_IS_HUMAN => b(crate::units::player_kind::kind_of(u.player()?.handle())
             == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
-        EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(c.mCitizenBuildQueue.mCount == 0),
+        EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(c.mCitizenBuildQueue.is_empty()),
         // EEGetAttackFrameSet (cu_wheel.rs), as an unsigned long
         EE_UNITS_ACT_R_ATTACK_FRAME_SET => i64::from(crate::units::cu_wheel::attack_frame_set(
             c.mIsSpecialAttack,
