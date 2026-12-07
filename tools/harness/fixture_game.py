@@ -222,10 +222,10 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
     return pixels
 
 
-def trigger(g, form, control, then_form, what):
+def trigger(g, form, control, then_form, what, timeout=60):
     """A click the fixture must execute ('triggered'), then the form expected on top."""
     seq = g.command(f'click {form} {control}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, 60)
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, timeout)
     end = time.monotonic() + 5
     while g.verdict(seq) is None and time.monotonic() < end:
         time.sleep(0.1)
@@ -236,7 +236,7 @@ def trigger(g, form, control, then_form, what):
     return st
 
 
-def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None):
+def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None, timeout=60):
     """A menu button: the iced screen's (iclick, when the form is drawn by iced: config ui_iced.*) or the
     toolkit form's (click). When iced_key is given, looks up the probed widget by key; otherwise uses control."""
     st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
@@ -245,7 +245,7 @@ def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None):
         time.sleep(0.25)
         st = g.state()
     if not st['iced']:
-        return trigger(g, form, control, then_form, what)
+        return trigger(g, form, control, then_form, what, timeout=timeout)
     if iced_key is not None:
         match = [idx for idx, w in st['iced'].items() if w['key'] == iced_key]
         if not match:
@@ -256,7 +256,7 @@ def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None):
         iced_idx = control
         key = st['iced'][control]['key']
     seq = g.command(f'iclick {form} {iced_idx}')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, 60)
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, timeout)
     end = time.monotonic() + 5
     while g.verdict(seq) is None and time.monotonic() < end:
         time.sleep(0.1)
@@ -422,9 +422,8 @@ def tour(g, a, summary):
     time.sleep(5)   # local-server readiness and queued lobby updates
     if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)
         summary['lobby'] = fixture_driver.setup_lobby(g, a)
-    seq = g.command(f'click {LOBBY} 10')
+    menu_trigger(g, 10, GAME, 'the game form', form=LOBBY, iced_key='start_game', timeout=150)
     g.note('UI ACTION Start Game queued')
-    g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form', 150)
     tel = fixture_driver.wait_running(g, timeout=60)
     if tel['world_players'] < 2:
         raise RuntimeError(f'only {tel["world_players"]} world players')

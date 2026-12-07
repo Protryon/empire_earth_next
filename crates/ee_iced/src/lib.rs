@@ -23,7 +23,7 @@ pub use controls::{
     SliderSkin, ToggleSkin,
 };
 pub use overlay::{Overlay, Target};
-pub use probe::Probed;
+pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 
 /// The renderer the game draws with (the tests draw the same widgets with `iced_tiny_skia`'s).

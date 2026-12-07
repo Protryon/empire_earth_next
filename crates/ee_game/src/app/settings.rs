@@ -123,6 +123,8 @@ pub struct EeAppSettingsFields {
     pub mIcedSinglePlayer: bool,
     /// port: the game settings screen drawn by iced (config.yaml `ui_iced: settings`)
     pub mIcedSettings: bool,
+    /// port: the random map setup screen drawn by iced (config.yaml `ui_iced: random_map`)
+    pub mIcedRandomMap: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -219,6 +221,7 @@ impl Default for EeAppSettingsFields {
             mIcedMainMenu: false,
             mIcedSinglePlayer: false,
             mIcedSettings: false,
+            mIcedRandomMap: false,
         }
     }
 }
@@ -390,6 +393,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "main_menu", s!(mIcedMainMenu)),
         flag("ui_iced", "single_player", s!(mIcedSinglePlayer)),
         flag("ui_iced", "settings", s!(mIcedSettings)),
+        flag("ui_iced", "random_map", s!(mIcedRandomMap)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

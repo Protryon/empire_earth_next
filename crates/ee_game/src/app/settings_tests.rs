@@ -107,6 +107,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert_eq!(f.get("ui_iced", "main_menu").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "single_player").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "settings").unwrap(), "false");
+    assert_eq!(f.get("ui_iced", "random_map").unwrap(), "false");
     assert_eq!(f.get("game_options", "unit_limit").unwrap(), "500");
     assert_eq!(f.get("game_options.epochs", "end").unwrap(), "14");
 }
