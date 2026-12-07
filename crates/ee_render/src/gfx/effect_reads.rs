@@ -854,7 +854,7 @@ impl Ask<'_> {
             }
             tags::scale(&mut to, target_scale);
         } else {
-            let graphic = self.view(self.unit, |u| u.stats().expect("the shooter's stats").links().mModel as usize);
+            let graphic = self.view(self.unit, |u| u.stats().expect("the shooter's stats").links().mModel.raw());
             let default_point = Gobj::of(graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
         }

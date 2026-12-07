@@ -12,9 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uc_view::{
-    air_traffic, effect_detailed, long, obj, physics_generate, physics_saved, ulong, Ctx, Kind,
-};
+use crate::units::uc_view::{air_traffic, effect_detailed, long, physics_generate, physics_saved, ulong, Ctx, Kind};
 use crate::world::view::UnitView;
 
 use crate::units::uc_anim::*;
@@ -93,7 +91,7 @@ fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
     if op == EE_UNITS_UCK_TRAIL_DUE {
         let trail = links.mTrailEffect;
         let velocity: f32 = u.complex_fields().mVelocity;
-        return Some(hp > 0 && !trail.is_null() && velocity != 0.0 && effect_detailed(trail as u64));
+        return Some(hp > 0 && !trail.is_null() && velocity != 0.0 && effect_detailed(trail.raw() as u64));
     }
     let ripple = links.mRippleEffect;
     let due = match op {
@@ -106,7 +104,7 @@ fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
         EE_UNITS_UCK_RIPPLES_DUE_5 => !ripple.is_null() && hp > 0,
         _ => !ripple.is_null() && hp != 0,
     };
-    Some(due && effect_detailed(ripple as u64))
+    Some(due && effect_detailed(ripple.raw() as u64))
 }
 
 fn computer_player(x: &Ctx<'_>) -> Option<i64> {
@@ -434,7 +432,7 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UCP_STATS_CREATION_SOUND => {
             let s = crate::units::rec::stats_view(x.t, x.a)?;
-            obj(s.links().mCreationSound)
+            s.links().mCreationSound.raw() as i64
         }
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
         EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
@@ -487,8 +485,8 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         // units round 14: the shots' host's other plain statements
-        EE_UNITS_UCS_TRAIL_DETAILED => i64::from(effect_detailed(x.cls()?.links().mTrailEffect as u64)),
-        EE_UNITS_UCS_RIPPLE_DETAILED => i64::from(effect_detailed(x.cls()?.links().mRippleEffect as u64)),
+        EE_UNITS_UCS_TRAIL_DETAILED => i64::from(effect_detailed(x.cls()?.links().mTrailEffect.raw() as u64)),
+        EE_UNITS_UCS_RIPPLE_DETAILED => i64::from(effect_detailed(x.cls()?.links().mRippleEffect.raw() as u64)),
         EE_UNITS_UCS_IS_BOMB => i64::from(x.cls()?.category() == SHOTS_CATEGORY_BOMB),
         EE_UNITS_UCS_LOCATION => {
             let at = u()?.location();

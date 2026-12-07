@@ -101,7 +101,7 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
         })?;
         return Some(ub_body(w, [player, class], [0, 0, 0]) as u64);
     }
-    Some(u.stats()?.links().mModel as u64)
+    Some(u.stats()?.links().mModel.raw() as u64)
 }
 
 /// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults

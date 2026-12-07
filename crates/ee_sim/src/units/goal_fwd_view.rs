@@ -26,7 +26,7 @@ use crate::units::uai_fwd_view::class_of;
 
 /// `class->FindAction(key)`
 pub(crate) fn find_action(class: u64, key: i64) -> u64 {
-    let script = crate::units::host_fwd::with_class(class, |c| c.links.mAIScript as u64).unwrap_or(0);
+    let script = crate::units::host_fwd::with_class(class, |c| c.links.mAIScript.raw() as u64).unwrap_or(0);
     crate::units::script::ee_units_script_find(script, key as i32 as i32)
 }
 

@@ -1503,7 +1503,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             EE_UNITS_CU_PROJECTILE_CLASS => {
                 crate::world::unit_class::class_id_to_handle((*u.links()).mProjectileClass) as i64
             }
-            EE_UNITS_CU_CLASS_BEHAVIOR => h((*u.links()).mBehavior),
+            EE_UNITS_CU_CLASS_BEHAVIOR => crate::world::unit_fields::behavior_handle((*u.links()).mBehavior) as i64,
             EE_UNITS_CU_IS_PROJECTILE => i64::from(flag!(u.class(), mIsProjectile)),
             EE_UNITS_CU_GARRISON_CAPACITY => long((*u.class()).mGarrisonCapacity),
             EE_UNITS_CU_TILE_SIZE | EE_UNITS_CUM_TILE_SIZE => long((*u.class()).mTileSize),
@@ -1846,7 +1846,7 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
             EE_UNITS_EU_HAS_SPARKS => i64::from(!(*u.links()).mImpactSparksEffect.is_null()),
             EE_UNITS_EU_HAS_BLOOD => i64::from(!(*u.links()).mImpactBloodEffect.is_null()),
             EE_UNITS_EU_HAS_DEATH_EFFECT => i64::from(!(*u.links()).mDeathEffect.is_null()),
-            EE_UNITS_EU_DAMAGE_EFFECT => h((*u.links()).mDamageEffect),
+            EE_UNITS_EU_DAMAGE_EFFECT => (*u.links()).mDamageEffect.raw() as i64,
             EE_UNITS_EU_ON_MAP => i64::from(o.tile_node() != 0),
             EE_UNITS_EU_HAS_TILE_NODE => i64::from(u.tile_node() != 0),
             EE_UNITS_EU_SHOWS_DAMAGE => i64::from(u.tile_node() == 0 || flag!(u.complex().cx(), mIsBuilt)),
@@ -2118,7 +2118,7 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
             EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UH_HAS_TILE_NODE => i64::from(o.tile_node() != 0),
             EE_UNITS_UH_STATS_CREATION_SOUND => {
-                h((*at::<crate::world::UnitClassUpgrade>((*o.uf()).mStats as u64, 0)).links.mCreationSound)
+                (*at::<crate::world::UnitClassUpgrade>((*o.uf()).mStats as u64, 0)).links.mCreationSound.raw() as i64
             }
             EE_UNITS_UH_CAN_GARRISON => i64::from(flag!(id().class(), mCanGarrison)),
             // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
@@ -2539,7 +2539,7 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
                 0
             }
             EE_UNITS_UPD_X_DEATH_SOUND => {
-                h((*at::<crate::world::UnitClassUpgrade>((*u.uf()).mStats as u64, 0)).links.mDeathSound)
+                (*at::<crate::world::UnitClassUpgrade>((*u.uf()).mStats as u64, 0)).links.mDeathSound.raw() as i64
             }
             _ => return None,
         })
@@ -3226,7 +3226,7 @@ pub(crate) fn dop_view(
             EE_UNITS_DOP_HIT_POINTS => long((*u.uf()).mHitPoints),
             EE_UNITS_DOP_IS_BUILT => i64::from(flag!(u.cx(), mIsBuilt)),
             EE_UNITS_DOP_BEHAVIOR => crate::world::unit_fields::behavior_handle((*u.cx()).mBehavior) as i64,
-            EE_UNITS_DOP_CLASS_BEHAVIOR => h((*u.links()).mBehavior),
+            EE_UNITS_DOP_CLASS_BEHAVIOR => crate::world::unit_fields::behavior_handle((*u.links()).mBehavior) as i64,
             EE_UNITS_DOP_HAS_PLAYER => i64::from(u.player() != 0),
             EE_UNITS_DOP_SET_WEAPON_TAG_POINT => {
                 (*u.cx()).mWeaponTagPoint = b as i32 as u32;

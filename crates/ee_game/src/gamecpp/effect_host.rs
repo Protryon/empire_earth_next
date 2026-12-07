@@ -988,7 +988,7 @@ pub fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
     if !super::global_objects::with_pref(|p| p.mDisplayBattlefieldAmbients) {
         return;
     }
-    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect as usize;
+    let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect.raw();
     if geff != 0 {
         // SAFETY: the caller's point
         unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };
@@ -1003,7 +1003,7 @@ pub fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
         return;
     }
     let cls = unit_class(cx);
-    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect as usize;
+    let geff = crate::gamecpp::records::uc_links(cls).mBloodStainEffect.raw();
     if geff == 0 {
         return;
     }

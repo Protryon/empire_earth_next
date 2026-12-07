@@ -865,8 +865,11 @@ fn dsu_model_sound(second: bool, index: usize) {
     let class = crate::gamecpp::records::unit_complex_class(unit);
     // SAFETY: live class links, graphic object model, and debug sound scratch slot
     unsafe {
-        let model = (*(class as *const ee_sim::world::UnitClass)).links.mModel
-            as *const crate::preload_media::EeGameGraphicObject;
+        let model = (*(class as *const ee_sim::world::UnitClass))
+            .links
+            .mModel
+            .as_ptr()
+            .cast::<crate::preload_media::EeGameGraphicObject>();
         let sound = if second { (*model).mSounds2[index] } else { (*model).mSounds1[index] } as usize;
         *plain::<usize>(S::kScratchDebugSound) = sound;
     }
@@ -1793,7 +1796,7 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
         let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels().as_ptr();
         let gain = ee_sim::units::improve::ee_units_improve_gain_records(
             r::uc(uc),
-            r::uc_links(uc).mImprovements,
+            r::uc_links(uc).mImprovements.as_ptr(),
             r::stats(stats),
             levels,
             b as i32,
@@ -2278,7 +2281,7 @@ pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
     let rect = direct::with_fields(portrait as Cpp, |f| f.mRectangle).unwrap_or_default();
     let scr = crate::screens::obj_direct::sh_screen_index(portrait);
     crate::gamecpp::db_media::ee_gamecpp_db_button_bitmap(
-        button.cast(),
+        button.as_ptr().cast(),
         true,
         ptr::<c_void>(bitmap as usize),
         core::ptr::from_ref(&rect).cast(),

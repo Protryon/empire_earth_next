@@ -1318,7 +1318,7 @@ pub unsafe fn player(
             EE_UNITS_PLAYER_X_CLASS_WEIGHT => class()?.unit_class().fields.mWeight as i64,
             EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => class()?.unit_class().fields.mFlightTime as i64,
             // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
-            EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements as usize as i64,
+            EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements.raw() as i64,
             EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
                 let class = std::ptr::from_ref(&stats()?.class()?.unit_class().fields);
                 i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32 as i32))

@@ -1390,7 +1390,7 @@ pub fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: *mut c_void
             // the unit class's leprosy or plague effect; the plague keeps the unit from being deleted
             let links = crate::gamecpp::records::uc_links(unit_class(u));
             let e =
-                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect } as P;
+                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect }.raw();
             if e != 0 {
                 crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }
@@ -1425,7 +1425,7 @@ pub fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: *mut c_void
                 }
             }
             let links = crate::gamecpp::records::uc_links(unit_class(u));
-            let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect } as P;
+            let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect }.raw();
             if e != 0 {
                 crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }

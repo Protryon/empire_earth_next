@@ -707,7 +707,7 @@ pub fn ee_gamecpp_db_terrain_previews(load: bool) {
         // SAFETY: the terrain's array has an element
         let class = crate::tech_tree::objects::class_at(unsafe { *m.mUnitClasses } as i64);
         if class != 0 {
-            let button = super::records::uc_links(class).mButton as usize;
+            let button = super::records::uc_links(class).mButton.raw();
             if load {
                 button_acquire(button);
             } else {

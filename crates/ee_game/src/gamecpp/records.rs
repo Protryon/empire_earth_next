@@ -566,7 +566,7 @@ pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
 /// A unit class's upgrade table (`mImprovements`: its Rust record).
 pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
     // SAFETY: the caller's live class's table
-    unsafe { &*uc_links(c).mImprovements }
+    unsafe { &*uc_links(c).mImprovements.as_ptr() }
 }
 
 /// `gUIManager`'s record (the manager is live: the C++ read it through the global).
@@ -772,7 +772,7 @@ pub mod dop {
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
     pub fn model(d: P) -> P {
-        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel as P, |c| c.mModel as P)
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel.raw(), |c| c.mModel as P)
     }
 
     /// `GetScale()`: a complex one's, else the unit class's

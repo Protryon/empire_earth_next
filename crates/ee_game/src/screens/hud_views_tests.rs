@@ -56,7 +56,7 @@ fn hud_reads_over_the_views() {
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
     let mut stats = FakeStats::new(Some(base_cid));
-    stats.links.mButton = 0xb00 as *mut _;
+    stats.links.mButton = ee_sim::world::unit_class_fields::ButtonHandle::from_raw(0xb00);
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mAttack = 3.25;
     stats.fields.mPower = 11;

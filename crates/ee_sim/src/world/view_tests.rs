@@ -553,7 +553,7 @@ fn group_and_stats_links() {
     let class = UnitClass::new();
     let _classes_guard = crate::world::unit_class::with_test_class_handles(&[addr(&*class)]);
     let mut s = UnitClassUpgrade::new(Some(crate::ids::ClassId::new(0)));
-    s.links.mButton = fake(0x7700);
+    s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);
     let group = player.selected_group().unwrap();

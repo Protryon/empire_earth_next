@@ -126,9 +126,10 @@ fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
 
 /// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
 fn find_action(unit: u64, key: i32) -> u64 {
-    let script = crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript as u64))
-        .flatten()
-        .unwrap_or(0);
+    let script =
+        crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.links.mAIScript.raw() as u64))
+            .flatten()
+            .unwrap_or(0);
     crate::units::script::ee_units_script_find(script, key)
 }
 
@@ -345,15 +346,15 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             EE_UNITS_EUM_CLEARING => world_clearing(),
             // the effects on the unit (world effects.rs; the class's from its links record)
             EE_UNITS_EU_SPARKS => {
-                unit_effect(unit, (*links(unit)).mImpactSparksEffect as u64, false);
+                unit_effect(unit, (*links(unit)).mImpactSparksEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_EU_BLOOD => {
-                unit_effect(unit, (*links(unit)).mImpactBloodEffect as u64, false);
+                unit_effect(unit, (*links(unit)).mImpactBloodEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_EU_DEATH_EFFECT => {
-                unit_effect(unit, (*links(unit)).mDeathEffect as u64, false);
+                unit_effect(unit, (*links(unit)).mDeathEffect.raw() as u64, false);
                 0
             }
             EE_UNITS_EU_EFFECT_ON_SELF => {
@@ -538,7 +539,7 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 crate::units::uck_dispatch::game::ee_units_uck_sound(
                     p(class(unit)),
                     p(unit),
-                    (*links).mDeathSound.cast(),
+                    (*links).mDeathSound.as_ptr().cast(),
                     f,
                     f.add(1),
                     f.add(2),

@@ -301,12 +301,12 @@ unsafe fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, a: &mut EeCom
 
 /// `object->GetClass()->mAIScript`
 fn class_script(object: u64) -> u64 {
-    unit(object, |u| Some(u.class()?.links().mAIScript as u64)).unwrap_or(0)
+    unit(object, |u| Some(u.class()?.links().mAIScript.raw() as u64)).unwrap_or(0)
 }
 
 /// `class->mShotEffect`
 fn shot_effect(class: u64) -> u64 {
-    crate::combat::world_views::read_class(class, |k| k.links.mShotEffect as u64).unwrap_or(0)
+    crate::combat::world_views::read_class(class, |k| k.links.mShotEffect.raw() as u64).unwrap_or(0)
 }
 
 /// the class's `mWeapon`

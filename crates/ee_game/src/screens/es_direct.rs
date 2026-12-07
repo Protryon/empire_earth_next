@@ -2184,20 +2184,20 @@ fn set_debug_sound(sound: *mut c_void) {
 }
 
 pub fn sc_dsu_sound1() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[0].cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[0].as_ptr().cast())
 }
 pub fn sc_dsu_sound2() {
-    set_debug_sound(dsu_class().mAcknowledgeSounds[1].cast())
+    set_debug_sound(dsu_class().mAcknowledgeSounds[1].as_ptr().cast())
 }
 pub fn sc_dsu_sound3() {
-    set_debug_sound(dsu_class().mCreationSound.cast())
+    set_debug_sound(dsu_class().mCreationSound.as_ptr().cast())
 }
 pub fn sc_dsu_sound4() {
-    set_debug_sound(dsu_class().mDeathSound.cast())
+    set_debug_sound(dsu_class().mDeathSound.as_ptr().cast())
 }
 pub fn sc_dsu_sound5() {
-    set_debug_sound(dsu_class().mSelectionSounds[0].cast())
+    set_debug_sound(dsu_class().mSelectionSounds[0].as_ptr().cast())
 }
 pub fn sc_dsu_sound6() {
-    set_debug_sound(dsu_class().mSelectionSounds[1].cast())
+    set_debug_sound(dsu_class().mSelectionSounds[1].as_ptr().cast())
 }

@@ -289,7 +289,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::ShellSlots => offset_of!(RustShellControl, slots) as isize,
         Rec::SelectUnits => offset_of!(RustSelectUnits, objects) as isize,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
-        Rec::UpgradeName => offset_of!(ee_sim::world::UnitClassUpgrade, name) as isize,
+        Rec::UpgradeName => ee_sim::world::UnitClassUpgrade::NAME_REC_OFFSET as isize,
     }
 }
 

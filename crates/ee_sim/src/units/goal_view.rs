@@ -107,7 +107,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
                 let w = WorldView::global(&t)?;
                 w.player(w.current_player_index() as usize).map_or(0, |q| q.handle() as i64)
             }
-            EE_UNITS_GOAL_HOST_X_CREATION_SOUND => u()?.stats()?.links().mCreationSound as usize as i64,
+            EE_UNITS_GOAL_HOST_X_CREATION_SOUND => u()?.stats()?.links().mCreationSound.raw() as i64,
             EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
             EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
             EE_UNITS_GOAL_HOST_X_GATHER_TIME => *u()?.stats()?.upgrade().fields.mGatherTimes.get(i0 as usize)? as i64,

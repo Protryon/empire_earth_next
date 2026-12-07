@@ -79,7 +79,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             EE_UNITS_SWEEP_OP_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
             EE_UNITS_SWEEP_OP_MODEL_KIND => {
                 // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
-                let model = (*(a as usize as *const crate::world::UnitClass)).links.mPhysicsModel as usize;
+                let model = (*(a as usize as *const crate::world::UnitClass)).links.mPhysicsModel.raw();
                 if model != 0 {
                     *(model as *const i32) as i64
                 } else {

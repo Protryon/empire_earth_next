@@ -185,7 +185,7 @@ fn world(kind: i32) -> World {
     graphic.textures[1] = 0x7100;
     graphic.models[2] = 0x7200;
     graphic.model = 0x7300;
-    stats.links.mModel = ptr(addr(&*graphic));
+    stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(addr(&*graphic));
     let turrets = vec![
         Box::new(FTurret { model: 0x8100, ..Default::default() }),
         Box::new(FTurret { model: 0x8200, ..Default::default() }),

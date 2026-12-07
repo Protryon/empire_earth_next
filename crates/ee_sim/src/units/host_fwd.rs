@@ -57,7 +57,9 @@ thread_local! {
 /// `unit->mStats->mModel` (`EEModel*`).
 pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
     with_world_read(|t| {
-        crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(null_mut(), |s| s.links().mModel.cast())
+        crate::units::rec::unit_view(t, unit)
+            .and_then(|u| u.stats())
+            .map_or(null_mut(), |s| s.links().mModel.as_ptr().cast())
     })
 }
 
@@ -420,7 +422,8 @@ pub(crate) fn unit_model(unit: u64) -> u64 {
                 stats,
                 std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
             ))
-            .mModel as u64
+            .mModel
+            .raw() as u64
         }
     }
 }
@@ -1622,7 +1625,8 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     cls,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 let target = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
                 create_unit_effect(target, fx, 0, false);
                 0
@@ -1633,7 +1637,8 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     cls,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 let gate = last_linked(class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_GATE), complex);
                 let target = crate::units::rec::with_units(|units| {
                     units.get_by_handle(gate).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
@@ -1655,7 +1660,14 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 ))
                 .mDeathSound;
                 let fp = pc::<f32>(a);
-                (crate::host::game().ee_units_snd_play_sample)(snd.cast(), *fp, *fp.add(1), *fp.add(2), false, true);
+                (crate::host::game().ee_units_snd_play_sample)(
+                    snd.as_ptr().cast(),
+                    *fp,
+                    *fp.add(1),
+                    *fp.add(2),
+                    false,
+                    true,
+                );
                 0
             }
             EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
@@ -1801,7 +1813,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     crate::units::rec::unit_class_handle(other),
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 );
-                let effect = links.mShotEffect as u64;
+                let effect = links.mShotEffect.raw() as u64;
                 i64::from(
                     effect != 0
                         && (*graphic_effect_fields_of(effect)).mKind as i64
@@ -2288,7 +2300,8 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                     upg,
                     std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
                 ))
-                .mCreationSound as usize as i64
+                .mCreationSound
+                .raw() as i64
             }
             EE_UNITS_UH_PLAY_SOUND => {
                 (crate::host::game().ee_units_snd_play_sample)(p(b), 0.0, 0.0, 1.0, true, false);
@@ -2502,7 +2515,8 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                     a,
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 let fields = &*graphic_effect_fields_of(fx);
                 i64::from(fields.mParam2.to_bits())
             }
@@ -2511,7 +2525,8 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                     crate::units::rec::unit_class_handle(a),
                     std::mem::offset_of!(crate::world::UnitClass, links),
                 ))
-                .mDamageEffect as u64;
+                .mDamageEffect
+                .raw() as u64;
                 create_unit_effect(a, fx, 0, false);
                 0
             }
@@ -2693,13 +2708,12 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 );
                 0
             }
-            EE_UNITS_UB_TABLE_MODEL => {
-                (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
-                    class_at(c as usize),
-                    std::mem::offset_of!(crate::world::UnitClass, links),
-                ))
-                .mModel as usize as i64
-            }
+            EE_UNITS_UB_TABLE_MODEL => (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                class_at(c as usize),
+                std::mem::offset_of!(crate::world::UnitClass, links),
+            ))
+            .mModel
+            .raw() as i64,
             EE_UNITS_UB_FIND_DROP_LOCATION => {
                 crate::combat::cg_query::ee_units_cgq_find_drop_location(a, b, pm::<[f32; 3]>(c as u64)) as i64
             }

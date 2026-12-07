@@ -735,7 +735,7 @@ mod imp {
                 )
             } as P;
         }
-        rec::stats_links(rec::un(u).mStats as P).mModel as P
+        rec::stats_links(rec::un(u).mStats as P).mModel.raw()
     }
 
     /// `gWorld.mEffectManager->mRust`.
@@ -1759,7 +1759,7 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                let effect = rec::uc_links(p).mCreationEffect as P;
+                let effect = rec::uc_links(p).mCreationEffect.raw();
                 if effect != 0 {
                     super::super::fx_world::ee_gamecpp_fw_unit_effect(
                         effects(),
