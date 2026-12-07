@@ -740,12 +740,8 @@ pub unsafe fn ee_units_events_file(
 }
 
 /// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).
-///
-/// # Safety
-/// `events` is live.
-pub unsafe fn ee_units_events_digest(events: *const EeUnitsPlayerEvents) -> u64 {
-    // SAFETY: the caller's contract
-    unsafe { (*events).digest() }
+pub fn ee_units_events_digest(events: &EeUnitsPlayerEvents) -> u64 {
+    events.digest()
 }
 
 #[cfg(test)]

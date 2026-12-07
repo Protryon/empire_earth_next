@@ -405,31 +405,19 @@ pub fn ee_units_improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improv
 }
 
 /// `SetRange` ([`set_range`]).
-///
-/// # Safety
-/// `upgrade` and `own` point to live records, `projectile` to one or null; no other reference to them is held.
-pub unsafe fn ee_units_upgrade_set_range(
-    upgrade: *mut EeUnitsUnitClassUpgradeFields,
-    own: *const EeUnitsUnitClassFields,
-    projectile: *const EeUnitsUnitClassFields,
+pub fn ee_units_upgrade_set_range(
+    upgrade: &mut EeUnitsUnitClassUpgradeFields,
+    own: &EeUnitsUnitClassFields,
+    projectile: Option<&EeUnitsUnitClassFields>,
     value: f32,
 ) {
-    // SAFETY: the caller's contract
-    unsafe { set_range(&mut *upgrade, &*own, projectile.as_ref(), value) }
+    set_range(upgrade, own, projectile, value);
 }
 
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
-/// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
-/// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
-///
-/// # Safety
-/// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
-pub unsafe fn ee_units_improvement_name(
-    class: *const EeUnitsUnitClassFields,
-    improvement: i32,
-    assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char),
-    name: *mut std::ffi::c_void,
-) {
+/// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time; an empty
+/// NUL-terminated buffer for unknown kinds; `None` if the resource string is missing).
+pub fn ee_units_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
     use ee_base::string_ids::*;
     const NAMES: [u32; 16] = [
         IDS_AREA_EFFECT,
@@ -449,22 +437,19 @@ pub unsafe fn ee_units_improvement_name(
         IDS_IMPROVEMENT_SPEED,
         IDS_TRANSPORT,
     ];
-    // SAFETY: the caller's contract
-    unsafe {
-        let id = if improvement == 8 {
-            if (*class).mFlightTime > 0 {
-                IDS_IMPROVEMENT_FLIGHT_TIME
-            } else {
-                IDS_IMPROVEMENT_POWER
-            }
+    let id = if improvement == 8 {
+        if class.mFlightTime > 0 {
+            IDS_IMPROVEMENT_FLIGHT_TIME
         } else {
-            NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
-        };
-        if id == 0 {
-            assign(name, c"".as_ptr());
-        } else {
-            ee_base::util::strings::ee_util_resource_string_get(id as u16, assign, name);
+            IDS_IMPROVEMENT_POWER
         }
+    } else {
+        NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
+    };
+    if id == 0 {
+        Some(vec![0])
+    } else {
+        ee_base::util::strings::resource_string_for_get(id as u16)
     }
 }
 

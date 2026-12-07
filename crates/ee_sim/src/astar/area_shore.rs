@@ -4,8 +4,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::c_void;
-
 use crate::app::capture_record::{
     capture_geom_points, ee_sim_capture_geom_begin as begin, ee_sim_capture_geom_commit as commit,
     ee_sim_capture_geom_enter, ee_sim_capture_geom_leave, ee_sim_capture_geom_value as value,
@@ -51,43 +49,23 @@ impl ShoreHost for Manager {
     }
 }
 
-/// `GetShoreNextTo(id, out)`: `push(ctx, x, y)` for the shore tiles (from the last) next to area `id` (every one for 0).
-///
-/// # Safety
-/// `h` a live continent of the registered manager; `push` accepts `ctx`.
-pub unsafe fn ee_astar_continent_shore_next_to(
-    h: u64,
-    id: u16,
-    ctx: *mut c_void,
-    push: extern "C" fn(*mut c_void, i32, i32),
-) {
+/// `GetShoreNextTo(id, out)`: the shore tiles (from the last) next to area `id` (every one for 0).
+pub fn ee_astar_continent_shore_next_to(h: u64, id: u16) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
     for t in shore(h).iter().rev() {
         if id == 0 || cm_queries::is_next_to_area(record(), t.x, t.y, id) {
-            push(ctx, t.x, t.y);
+            out.push((t.x, t.y));
         }
     }
+    out
 }
 
-/// `GetShoreInRegions(ids, out, kind)`: `push(ctx, x, y)` for each shore tile found (the caller clears its list).
-///
-/// # Safety
-/// `h` a live continent of the registered manager; `ids` holds `n` ids; `push` accepts `ctx`.
-pub unsafe fn ee_astar_continent_shore_in_regions(
-    h: u64,
-    ids: *const u16,
-    n: usize,
-    kind: i32,
-    ctx: *mut c_void,
-    push: extern "C" fn(*mut c_void, i32, i32),
-) {
+/// `GetShoreInRegions(ids, out, kind)`: each shore tile found.
+pub fn ee_astar_continent_shore_in_regions(h: u64, ids: &[u16], kind: i32) -> Vec<(i32, i32)> {
     let outer = ee_sim_capture_geom_enter();
-    let ids: &[u16] = if n == 0 || ids.is_null() { &[] } else { std::slice::from_raw_parts(ids, n) };
     let own = shore(h);
     let mut tiles = Vec::new();
     area_geom::shore_in_regions(&own, ids, kind == PATH_SPACE_REGION, &mut Manager, &mut tiles);
-    for t in &tiles {
-        push(ctx, t.x, t.y);
-    }
     if outer {
         begin(AREA, 6);
         capture_geom_points(own.iter().map(|q| (q.x as i64 as i32, q.y as i64 as i32)), false);
@@ -100,4 +78,5 @@ pub unsafe fn ee_astar_continent_shore_in_regions(
         commit();
     }
     ee_sim_capture_geom_leave();
+    tiles.into_iter().map(|t| (t.x, t.y)).collect()
 }

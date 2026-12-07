@@ -325,8 +325,7 @@ pub(crate) fn aeh_minimap_hide(t: usize) {
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
-    // SAFETY: the area effects' live players
-    unsafe { ee_sim::world::player_fields::allied_with(player as u64, other as u64) }
+    ee_sim::world::player_fields::allied_with(player as u64, other as u64)
 }
 
 pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {

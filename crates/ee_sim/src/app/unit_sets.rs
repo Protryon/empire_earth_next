@@ -160,13 +160,12 @@ fn write() -> std::sync::RwLockWriteGuard<'static, Table> {
     TABLE.write().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`), through the world views.
+/// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
 fn family_of(t: u32) -> Option<u32> {
-    use crate::world::view::{ClassView, WorldRead};
-    // SAFETY: the unit classes are the database's, live while the sets are asked
-    let token = unsafe { WorldRead::begin() };
-    ClassView::by_index(&token, t as usize).map(|c| c.family() as u32)
+    crate::world::game_hooks::with_world(|w| {
+        u16::try_from(t).ok().and_then(|i| w.class(crate::ids::ClassId::new(i))).map(|c| c.fields.mFamily as u32)
+    })
 }
 
 #[cfg(test)]
@@ -241,12 +240,9 @@ pub fn ee_unit_sets_get(index: usize) -> *const EeUnitSet {
 }
 
 /// `EEUnitSet::Contains(type)`.
-///
-/// # Safety
-/// `set` is one of [`ee_unit_sets_get`]'s, the table not cleared since.
-pub unsafe fn ee_unit_set_contains(set: *const EeUnitSet, unit_type: u32) -> bool {
+pub fn ee_unit_set_contains(set: &EeUnitSet, unit_type: u32) -> bool {
     let t = read();
-    contains(&t.sets, (*set).index, unit_type, &family_of)
+    contains(&t.sets, set.index, unit_type, &family_of)
 }
 
 /// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
@@ -264,11 +260,8 @@ fn next_type(index: usize, after: u32) -> u32 {
 }
 
 /// `ForEach`'s walk: the first unit type above `after` the set holds, 0 when none.
-///
-/// # Safety
-/// As [`ee_unit_set_contains`].
-pub unsafe fn ee_unit_set_next(set: *const EeUnitSet, after: u32) -> u32 {
-    next_type((*set).index, after)
+pub fn ee_unit_set_next(set: &EeUnitSet, after: u32) -> u32 {
+    next_type(set.index, after)
 }
 
 /// `EEUnitSetManager::ForEach(index, functor)`'s walk (units round 12; was the C++ loop): set `index`'s unit types
@@ -342,11 +335,12 @@ mod tests {
         let s = ee_unit_sets_get(0);
         // SAFETY: a set of the table
         unsafe {
+            let s = &*s;
             assert!(ee_unit_set_contains(s, 12) && !ee_unit_set_contains(s, 13));
             assert_eq!(ee_unit_set_next(s, 0), 12);
             assert_eq!(ee_unit_set_next(s, 12), 14);
             assert_eq!(ee_unit_set_next(s, 14), 0);
-            assert_eq!((*s).name, b"set\0");
+            assert_eq!(s.name, b"set\0");
         }
         // the walks: every type in order; an unused slot or no set has none
         assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);

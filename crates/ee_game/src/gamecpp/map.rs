@@ -433,21 +433,18 @@ pub fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
         let at = position(&t);
         // `EEComplexUnit::PlaceOnGround` at the point (ee_units cu_more.rs)
         #[cfg(not(test))]
-        // SAFETY: the live complex unit, on the simulation thread
-        unsafe {
-            sys::ee_units_cu_more(
-                EE_UNITS_CUM_DO_PLACE_ON_GROUND,
-                unit,
-                0,
-                0,
-                0,
-                at.x,
-                at.y,
-                at.z,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
+        sys::ee_units_cu_more(
+            EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+            unit as usize as u64,
+            0,
+            0,
+            0,
+            at.x,
+            at.y,
+            at.z,
+            None,
+            None,
+        );
         #[cfg(test)]
         let _ = at;
     }
@@ -920,8 +917,7 @@ impl MapHost for MapIoHost {
         let local = super::map::local_player();
         local == self.player
             || (shared
-                // SAFETY: the live local player and player
-                && unsafe { ee_sim::world::player_fields::allied_with(local as u64, self.player as u64) }
+                && ee_sim::world::player_fields::allied_with(local as u64, self.player as u64)
                 && (super::map::shared_los(local) as i64) != 0
                 && (super::map::shared_los(self.player) as i64) != 0)
     }

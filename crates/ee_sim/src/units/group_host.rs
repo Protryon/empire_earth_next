@@ -11,7 +11,7 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::{formation_fields, formation_place};
+use crate::formations::units::{formation_place, with_formation_fields};
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -233,8 +233,7 @@ fn with_player<R>(player: u64, f: impl FnOnce(crate::world::PlayerView<'_>) -> R
 
 /// Runs `f` on a live formation's fields record.
 fn with_formation<R>(formation: u64, f: impl FnOnce(&mut crate::formations::units::EeFormationFields) -> R) -> R {
-    // SAFETY: live formation on the simulation thread
-    f(unsafe { formation_fields(formation) })
+    with_formation_fields(formation, f)
 }
 
 /// Runs `f` on a live path request.
@@ -290,12 +289,10 @@ impl GroupHost for GameGroups {
         crate::formations::units::formation_new(kind as i32)
     }
     fn formation_reference(&mut self, formation: u64) {
-        // SAFETY: a live formation
-        unsafe { crate::formations::units::formation_reference(formation) };
+        crate::formations::units::formation_reference(formation);
     }
     fn formation_dereference(&mut self, formation: u64) {
-        // SAFETY: a live formation
-        unsafe { crate::formations::units::formation_dereference(formation) };
+        crate::formations::units::formation_dereference(formation);
     }
     // the formation's members: its Rust record (formations/units.rs; units round 14)
     fn formation_kind(&mut self, formation: u64) -> i64 {

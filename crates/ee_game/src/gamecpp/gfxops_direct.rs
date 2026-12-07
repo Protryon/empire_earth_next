@@ -1374,7 +1374,13 @@ mod imp {
                 O::FxGoalForcedMove => ee_units_location_goal_of(p as u64).forced_move as i64,
                 O::FxGoalAutoWaypoint => ee_units_location_goal_of(goal_cast(p, 1) as u64).auto_waypoint as i64,
                 O::FxGoalLocation => {
-                    ee_units_goal_point(EE_UNITS_GOAL_LOCATION, p as *const _, 0, a[0] as usize as *mut [f32; 3], true);
+                    ee_units_goal_point(
+                        EE_UNITS_GOAL_LOCATION,
+                        p as *const _,
+                        0,
+                        &mut *(a[0] as usize as *mut [f32; 3]),
+                        true,
+                    );
                     0
                 }
                 O::FxGoalLoadContainer => {

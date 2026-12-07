@@ -559,7 +559,7 @@ fn group_and_stats_links() {
     assert_eq!(group.unit_handle(1), 0x2000);
     assert_eq!(group.unit_handle(2), 0);
     assert!(group.contains(0x2000) && !group.contains(0x3000));
-    let group = unsafe { GroupView::of(&t, empty as u64) }.unwrap();
+    let group = GroupView::of(&t, empty as u64).unwrap();
     assert!(group.is_empty());
     assert_eq!(group.first_unit_handle(), 0);
     let stats = unsafe { super::view::StatsView::of(&t, addr(&*s) as u64) }.unwrap();

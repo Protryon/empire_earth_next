@@ -209,16 +209,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 crate::rts::units::ffi::ee_rts_player_kill_unit(pv, qv, false);
                 0
             }
-            EE_SCREENS_SEAX_PLANT_CAN_PLACE => sys::ee_units_uu_can_place_unit_on_tile(
-                g_player(0) as u64,
-                0,
-                i(0),
-                i(1),
-                i(2),
-                0,
-                0,
-                core::ptr::null_mut(),
-            ) as isize,
+            EE_SCREENS_SEAX_PLANT_CAN_PLACE => {
+                sys::ee_units_uu_can_place_unit_on_tile(g_player(0) as u64, 0, i(0), i(1), i(2), 0, 0, None) as isize
+            }
             EE_SCREENS_SEAX_PLANT_CREATE => {
                 let player = (*ee_sim::world::player_fields::rts_of(g_player(0) as u64)).mPlayerID as i64;
                 let xy = i(1) as u32 as i64 | ((i(2) as u32 as u64) << 32) as i64;
@@ -249,7 +242,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
                 let lists = (*ee_sim::world::player_fields::objects_of(p as u64)).mLists;
-                sys::ee_units_lists_len(lists.as_ptr(), EE_UNITS_LISTS_PENDING) as u32 as isize
+                sys::ee_units_lists_len(&*lists.as_ptr(), EE_UNITS_LISTS_PENDING) as u32 as isize
             }
             EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32) as isize,
             EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
@@ -533,12 +526,10 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let xy1 = ((i(3) as i32 as u32) as i64) | (((i(4) as i32 as u32) as u64 as i64) << 32);
                 sys::ee_units_ucb_gate(
                     ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
-                    n,
-                    n,
-                    i(2) as i32 as u64,
-                    xy0,
-                    xy1,
+                    (0, 0),
+                    (i(2) as i32 as u64, xy0, xy1),
                     0.0,
+                    None,
                 );
                 0
             }

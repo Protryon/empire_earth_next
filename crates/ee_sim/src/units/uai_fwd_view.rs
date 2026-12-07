@@ -304,7 +304,7 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             EE_UNITS_UAI_NEW_BUILD_REPAIR => {
                 let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_BUILD;
                 let owner = crate::units::cu_fwd_view::owner(a);
-                crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, null_mut()) as usize as i64
+                crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, None) as usize as i64
             }
             EE_UNITS_UAI_ATTACK_GOAL => {
                 let goal =
@@ -477,8 +477,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             // `GetLastLinked(unit)->SetOpenFraction(a's float)`
             EE_UNITS_UPD_X_LINKED_OPEN_FRACTION => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-                let linked =
-                    crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), null_mut(), unit, 0, 0, null_mut());
+                let linked = crate::units::uc_rest::game::call(w, (class, 0), (unit, 0, 0));
                 if linked == 0 {
                     return None;
                 }
@@ -497,8 +496,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             }
             EE_UNITS_ACT_MOVE_TO_TILE_CENTRE => {
                 let w = crate::units::uc_create::EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE;
-                let (f, m) = (std::ptr::null(), std::ptr::null());
-                crate::units::uc_create::game::ee_units_uc_call(w, p(class), p(unit), 0, 0, 0, f, m);
+                crate::units::uc_create::game::call(w, [class, unit, 0], [0, 0], None, None);
                 0
             }
             EE_UNITS_ACT_FLEE => {
@@ -533,8 +531,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             EE_UNITS_UPD_TURRETS => {
                 if crate::units::pm_host::model_parts(unit) != 0 {
                     let w = crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS;
-                    let (f, m) = (std::ptr::null(), std::ptr::null());
-                    crate::units::uc_create::game::ee_units_uc_call(w, p(class_of(unit)), p(unit), 0, 0, 0, f, m);
+                    crate::units::uc_create::game::call(w, [class_of(unit), unit, 0], [0, 0], None, None);
                 }
                 0
             }
@@ -573,8 +570,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             // `GetLastLinkedCarrier(unit)->SetOpenFraction(a's float)`
             EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-                let linked =
-                    crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), null_mut(), unit, 0, 0, null_mut());
+                let linked = crate::units::uc_rest::game::call(w, (class, 0), (unit, 0, 0));
                 let v = f32::from_bits(a as u32);
                 let found = if linked == 0 {
                     false
@@ -603,17 +599,16 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             }
             // `class->FindTargetNear(unit, mStats->GetLineOfSight(), &healee)`
             EE_UNITS_UPD_X_FIND_HEALEE => {
-                let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIND_TARGET_NEAR;
                 let sight = (*crate::units::rec::stats(unit)).mLineOfSight.to_bits() as i64;
-                let healee = std::ptr::addr_of_mut!((*x).mHealee) as usize as i64;
-                let r =
-                    crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), p(unit), 0, sight, healee, null_mut());
-                i64::from(r != 0)
+                let mut healee = (*x).mHealee as usize as u64;
+                let r = crate::units::uc_rest::game::find_target_near((class, unit), sight, &mut healee);
+                (*x).mHealee = std::ptr::with_exposed_provenance_mut(healee as usize);
+                i64::from(r)
             }
             EE_UNITS_UPD_X_SET_HEAL_GOAL => {
                 let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL;
                 let healee = (*x).mHealee as usize as u64;
-                let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, null_mut());
+                let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, None);
                 crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, a != 0, 0);
                 0
             }
@@ -630,7 +625,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             // `NewGather(NULL, a, false)`
             EE_UNITS_UPD_X_GATHER_AT => {
                 let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_GATHER;
-                let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, a as u64, null_mut());
+                let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, a as u64, None);
                 crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
                 0
             }

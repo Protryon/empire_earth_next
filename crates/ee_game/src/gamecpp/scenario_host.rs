@@ -744,7 +744,7 @@ pub(crate) fn world_read(op: u32, a: &[i64; 6]) -> i64 {
         EE_SCENARIO_RX_UNIT_SET => ee_sim::app::unit_sets::ee_unit_sets_get(a[0] as u32 as usize) as usize as i64,
         EE_SCENARIO_RX_SET_CONTAINS => unsafe {
             ee_sim::app::unit_sets::ee_unit_set_contains(
-                core::ptr::with_exposed_provenance(a[0] as usize),
+                &*core::ptr::with_exposed_provenance::<ee_sim::app::unit_sets::EeUnitSet>(a[0] as usize),
                 a[1] as u32 as u32,
             ) as i64
         },
@@ -818,7 +818,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
                 ) as usize;
                 let pt = ee_sim::astar::hull::EeHullPoint { x: c as i32, y: d as i32 };
                 ee_sim::astar::area_ops::ee_astar_area_hull_contains(
-                    area as *const ee_sim::astar::area::EeAStarAreaRecord,
+                    &*(area as *const ee_sim::astar::area::EeAStarAreaRecord),
                     pt,
                 ) as i64
             }
@@ -1282,7 +1282,7 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
                     let animal = (*(found as *const ee_data::tables::EeDataAnimalFields)).mAnimalID;
                     let lists = (*ee_sim::units::player_objects::objects_of(pl as u64)).mLists.as_ptr();
                     let n = ee_sim::units::player_lists::ee_units_lists_len(
-                        lists,
+                        &*lists,
                         ee_sim::units::player_lists::EE_UNITS_LISTS_HERDS,
                     );
                     WK_HERDS.with(|h| {

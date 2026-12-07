@@ -122,7 +122,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 c as i32 as i32,
                 0,
                 1,
-                std::ptr::null_mut(),
+                None,
             ) != 0,
         ),
         EE_AI_UNITS_HOST_LAND_BUILDING | EE_AI_UNITS_HOST_FLIES_OVER => {
@@ -168,7 +168,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
             0.0,
         ) as u32 as i64,
         EE_AI_UNITS_HOST_WONDER_COUNT => crate::units::player_lists::ee_units_lists_len(
-            (*objects_of(a as u64)).mLists.as_ptr(),
+            &*(*objects_of(a as u64)).mLists.as_ptr(),
             crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
         ) as u32 as i64,
         // ScaleCost: the computer player's (EEComputerPlayer::ScaleCost)
@@ -233,7 +233,7 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
                 std::ptr::with_exposed_provenance(a as usize),
                 0,
-                out.cast::<[f32; 3]>(),
+                &mut *out.cast::<[f32; 3]>(),
                 true,
             );
             0

@@ -54,8 +54,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             // `theClass->CreateRemainsUnit(theUnit)` (its inline body's one call)
             EE_COMBAT_SHOT_CREATE_REMAINS => {
                 let w = crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT;
-                let (none, nm) = (std::ptr::null(), std::ptr::null());
-                crate::units::uc_create::game::ee_units_uc_call(w, p(class), p(unit), 0, 0, 0, none, nm);
+                crate::units::uc_create::game::call(w, [class, unit, 0], [0, 0], None, None);
                 0
             }
             EE_COMBAT_SHOT_SET_ANIMATION => {
@@ -107,8 +106,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             }
             EE_COMBAT_SHOT_ORBITALS => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_UPDATE_ORBITALS;
-                let n = std::ptr::null_mut();
-                crate::units::uc_rest::game::ee_units_uc_rest(w, n, p(unit), 0, 0, 0, std::ptr::null_mut());
+                crate::units::uc_rest::game::call(w, (0, unit), (0, 0, 0));
                 0
             }
             EE_COMBAT_SHOT_EFFECTS => {
@@ -117,10 +115,9 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 0
             }
             EE_COMBAT_SHOT_SET_OPACITY => {
-                let mut value = f32::from_bits(arg as u32);
+                let mut f = [f32::from_bits(arg as u32), 0.0, 0.0];
                 let w = crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN;
-                let n = std::ptr::null_mut();
-                crate::units::uca_air::game::ee_units_uca_call(w, n, p(unit), 0, 0, 0, &mut value);
+                crate::units::uca_air::game::run_uca(w, (0, unit), &mut f);
                 0
             }
             _ => return None,

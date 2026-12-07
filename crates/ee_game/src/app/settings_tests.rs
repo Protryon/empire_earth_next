@@ -164,7 +164,7 @@ fn writes_take_whole_percents_and_flags() {
     // the clamp applies to writes too
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("recent", "game_file").unwrap(), "x.ees");
-    assert_eq!(f.writes.len(), 62);
+    assert_eq!(f.writes.len(), 63);
 }
 
 #[test]

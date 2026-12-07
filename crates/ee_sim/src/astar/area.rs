@@ -120,28 +120,9 @@ impl EeAStarAreaRecord {
 
 // ---- the C interface (EEAIArea's hull points, called by ee_game) ----
 
-/// The hull's points and their count (NULL and 0 without points); valid until the hull next changes.
-///
-/// # Safety
-/// `r` a live record, `count` valid.
-pub unsafe fn ee_astar_area_hull_points(r: *const EeAStarAreaRecord, count: *mut usize) -> *const EeHullPoint {
-    // SAFETY: the caller's contract
-    let points = (*r).hull_points();
-    *count = points.len();
-    if points.is_empty() {
-        std::ptr::null()
-    } else {
-        points.as_ptr()
-    }
-}
-
-/// `U2DConvexHull<long>::Clear` on the hull.
-///
-/// # Safety
-/// `r` a live record.
-pub unsafe fn ee_astar_area_clear_hull(r: *mut EeAStarAreaRecord) {
-    // SAFETY: the caller's contract
-    (*r).clear_hull();
+/// The hull's points (empty without points).
+pub fn ee_astar_area_hull_points(r: &EeAStarAreaRecord) -> &[EeHullPoint] {
+    r.hull_points()
 }
 
 #[cfg(test)]

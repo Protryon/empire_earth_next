@@ -182,8 +182,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
         for (j, &pj) in list.iter().enumerate() {
             // SAFETY: the player's record
             if j != i
-                // SAFETY: the helper's live players
-                && unsafe { ee_sim::world::player_fields::allied_with(pj as u64, pi as u64) }
+                && ee_sim::world::player_fields::allied_with(pj as u64, pi as u64)
                 && unsafe { (*crate::gamecpp::records::pl_saved(pj)).mSharedLOS }
             {
                 player_op(pj as u64, EE_UNITS_LISTS_ALLIES, ListOp::Add(pi as u64));

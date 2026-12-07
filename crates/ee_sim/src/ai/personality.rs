@@ -7,7 +7,7 @@
 //! The rules are the game's (`EEGetRules()`'s Rust owner, bound by the civilization manager: `tech::civ::rules`).
 //! Every accessor reads the environment first, as each C++ accessor called EECPTraceInit.
 
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_data::generated::rules_gen::{AIPersonalityRule, AIPersonalityRules};
@@ -128,14 +128,6 @@ pub fn rule(id: u64) -> AIPersonalityRule {
 pub fn experiment(id: u64, name: &str) -> bool {
     init();
     switches::experiment_of(id, name)
-}
-
-/// `EECPExperiment(player, name)` for the C++.
-///
-/// # Safety
-/// `name` is a NUL-terminated string.
-pub unsafe fn ee_ai_experiment(id: u64, name: *const c_char) -> bool {
-    experiment(id, CStr::from_ptr(name).to_str().unwrap_or(""))
 }
 
 /// `EECPExperimentNames`: ",a,b," or "-".

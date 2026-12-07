@@ -175,9 +175,18 @@ pub struct EeAStarModifier {
 /// A counted reference to a modifier (`Reference()` a clone, `Dereference()` a drop).
 pub type Modifier = Rc<EeAStarModifier>;
 
+thread_local! {
+    static MODIFIERS: RefCell<std::collections::HashMap<u64, std::rc::Weak<EeAStarModifier>>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
 impl Drop for EeAStarModifier {
     /// The last reference gone: the attackable modifier drops its units.
     fn drop(&mut self) {
+        let key = std::ptr::from_ref(self) as u64;
+        let _ = MODIFIERS.try_with(|map| {
+            map.borrow_mut().remove(&key);
+        });
         if let Kind::Attackable { unit, target, .. } = self.kind {
             mod_host_unit_reference(unit, false);
             mod_host_unit_reference(target, false);
@@ -202,7 +211,11 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(kind: Kind) -> Modifier {
-    Rc::new(EeAStarModifier { goal: RefCell::new(None), bounded_goal: RefCell::new(None), kind })
+    let m = Rc::new(EeAStarModifier { goal: RefCell::new(None), bounded_goal: RefCell::new(None), kind });
+    let key = Rc::as_ptr(&m) as u64;
+    let weak = Rc::downgrade(&m);
+    MODIFIERS.with(|map| map.borrow_mut().insert(key, weak));
+    m
 }
 
 /// The modifier's handle (its address): what a goal record and the path manager's calls hold.
@@ -216,26 +229,18 @@ pub fn handle_of(m: Option<&Modifier>) -> u64 {
 }
 
 /// Clones a counted [`Modifier`] from its handle (null for none).
-///
-/// # Safety
-/// `m` null or the handle of a live modifier.
-pub(crate) unsafe fn clone_from_handle(m: *const c_void) -> Option<Modifier> {
+pub(crate) fn clone_from_handle(m: *const c_void) -> Option<Modifier> {
     if m.is_null() {
         return None;
     }
-    let p = m.cast::<EeAStarModifier>();
-    // SAFETY: a live modifier's handle is an `Rc`'s pointer; increment before `from_raw` to keep caller's ref
-    Rc::increment_strong_count(p);
-    Some(Rc::from_raw(p))
+    let key = m as u64;
+    MODIFIERS.with(|map| map.borrow().get(&key).and_then(std::rc::Weak::upgrade))
 }
 
-/// The modifier at handle `m` (null for none).
-///
-/// # Safety
-/// `m` null or the handle of a live modifier, which outlives `'a`.
-pub(crate) unsafe fn from_handle<'a>(m: *const c_void) -> Option<&'a EeAStarModifier> {
-    // SAFETY: the caller's contract
-    m.cast::<EeAStarModifier>().as_ref()
+/// Runs `f` on the live modifier at handle `m` (null or stale for `None`).
+pub(crate) fn with_handle<R>(m: *const c_void, f: impl FnOnce(&EeAStarModifier) -> R) -> Option<R> {
+    let m = clone_from_handle(m)?;
+    Some(f(&m))
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)

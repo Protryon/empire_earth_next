@@ -145,7 +145,7 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
     use crate::units::cu_world::*;
     use crate::units::u12a_small::game::ee_units_cu_tiny;
     use crate::units::u12a_small::*;
-    use crate::units::uca_air::game::ee_units_uca_call;
+    use crate::units::uca_air::game::run_uca;
     use crate::units::uca_air::*;
     use crate::units::uck_kinds::game::ee_units_uck_call;
     use crate::units::uck_kinds::*;
@@ -202,8 +202,8 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
             EE_UNITS_CLS_ST_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 0, d != 0),
             EE_UNITS_CLS_ST_CLOAKED_CHAIN => crate::units::player_rest::game::ee_units_cloak_chain(a, 1, d != 0),
             EE_UNITS_CLS_ST_OPACITY_CHAIN => {
-                let mut value = io.f;
-                ee_units_uca_call(EE_UNITS_UCA_DO_OPACITY_CHAIN, std::ptr::null_mut(), u, 0, 0, 0, &mut value);
+                let mut f = [io.f, 0.0, 0.0];
+                run_uca(EE_UNITS_UCA_DO_OPACITY_CHAIN, (0, a), &mut f);
             }
             EE_UNITS_CLS_ST_CLOAK_DETECTION => ee_units_st_cloak_detection(b, a),
             EE_UNITS_CLS_ST_HAS_AREA_CLOAK => {

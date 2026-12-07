@@ -850,8 +850,7 @@ pub fn formation_set_b5c(formation: usize) {
 
 /// `formation->Dereference()`.
 pub fn formation_dereference(formation: usize) {
-    // SAFETY: the formation the caller made
-    unsafe { ee_sim::formations::units::formation_dereference(formation as u64) };
+    ee_sim::formations::units::formation_dereference(formation as u64);
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.

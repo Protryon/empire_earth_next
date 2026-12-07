@@ -476,8 +476,8 @@ pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: 
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(0);
     let faces = crate::units::uc_rest::game::call(
         crate::units::uc_rest::EE_UNITS_UC_DO_R_FACES_TARGET,
-        [class, unit, target],
-        [i64::from(tolerance), 0],
+        (class, unit),
+        (target, i64::from(tolerance), 0),
     ) != 0;
     if outer {
         crate::combat::cg_query::ee_combat_capture_read_of(
@@ -554,7 +554,7 @@ pub fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
 
 fn rest(what: i32, class: u64, a: u64) -> u64 {
-    crate::units::uc_rest::game::call(what, [class, 0, a], [0, 0]) as u64
+    crate::units::uc_rest::game::call(what, (class, 0), (a, 0, 0)) as u64
 }
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its

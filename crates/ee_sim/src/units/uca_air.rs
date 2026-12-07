@@ -873,7 +873,6 @@ pub fn run<H: UcHost + UcaRust + ?Sized>(h: &mut H, what: i32, class: u64, unit:
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     use crate::units::uc_body::game::uc_host;
 
@@ -936,34 +935,9 @@ pub(crate) mod game {
         run(&mut GameA, action, objs.0, objs.1, 0, f)
     }
 
-    pub unsafe fn ee_units_uca_call(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        b: i64,
-        c: i64,
-        p: *mut f32,
-    ) -> i64 {
-        // SAFETY: the caller's floats / airport slot / output float
-        unsafe {
-            let mut f = [0.0f32; 3];
-            if !p.is_null() {
-                // the opacity chain hands one float, the others a point
-                let n = if what == EE_UNITS_UCA_DO_OPACITY_CHAIN { 1 } else { 3 };
-                f[..n].copy_from_slice(std::slice::from_raw_parts(p, n));
-            }
-            let (class, unit) = (class as usize as u64, unit as usize as u64);
-            if what == EE_UNITS_UCA_DO_LANDABLE_OP {
-                let slot = &mut *(a as usize as *mut u64);
-                return landable_op(&mut GameA, b as i32, class, unit, c, slot);
-            }
-            let r = run(&mut GameA, what, class, unit, b, &mut f);
-            if what == EE_UNITS_UCA_DO_GROUND_HEIGHT {
-                *(a as usize as *mut f32) = f[0];
-            }
-            r
-        }
+    /// Safe internal entry for `EELandableActionOperation`.
+    pub(crate) fn landable_op_call(objs: (u64, u64), mode: i32, c: i64, slot: &mut u64) -> i64 {
+        landable_op(&mut GameA, mode, objs.0, objs.1, c, slot)
     }
 }
 

@@ -506,9 +506,7 @@ mod facing {
 // Rust entry points of other modules called by their C names (their modules are private).
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub(crate) mod rust_calls {
-    pub use crate::units::uc_rest::game::ee_units_uc_rest;
-}
+pub(crate) mod rust_calls {}
 
 /// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
 /// of `object`'s footprint nearest to the context's unit, `mUnit->GetNearestFootprintTile(object, &x, &y)`.
@@ -717,12 +715,10 @@ pub fn cgq_attack_position(firing: bool, attacker: u64, target: u64, point: &mut
 }
 
 /// `EECombatFindDropLocation(unit, target, outLocation)`
-/// # Safety
-/// Every handle a live object of its kind or 0; `point` writable.
 #[cfg(not(test))]
-pub unsafe fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64 {
+pub fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: &mut [f32; 3]) -> u64 {
     let q = &mut game::Game;
-    q.find_drop_location(unit, target, &mut *point)
+    q.find_drop_location(unit, target, point)
 }
 
 /// `EECombatHitDistanceSquared(unit, target, x, y)`

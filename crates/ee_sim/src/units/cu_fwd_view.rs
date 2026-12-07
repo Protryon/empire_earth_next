@@ -445,15 +445,7 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             EE_UNITS_EU_SIGHT_ON_HERE => sight_here(unit, true),
             // eu_more.rs's
             EE_UNITS_EUM_UNIT_REMOVED => {
-                crate::units::uc_rest::game::ee_units_uc_rest(
-                    EE_UNITS_UC_DO_R_UNIT_REMOVED,
-                    p(class(unit)),
-                    null_mut(),
-                    0,
-                    0,
-                    0,
-                    null_mut(),
-                );
+                crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UNIT_REMOVED, (class(unit), 0), (0, 0, 0));
                 0
             }
             // RTSUnit::CopyFrom is empty
@@ -662,8 +654,8 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {
-                crate::units::player_lists::ee_units_off_map_info((*objects(owner(a))).mLists.as_ptr(), a) as usize
-                    as i64
+                crate::units::player_lists::ee_units_off_map_info(&mut *(*objects(owner(a))).mLists.as_ptr(), a)
+                    as usize as i64
             }
             EE_UNITS_CU_SET_OFF_MAP_REASON => {
                 (*(a as usize as *mut crate::units::player_lists::EeUnitsOffMapInfo)).mReason = b as i32;
@@ -695,7 +687,7 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
                 0
             }
             EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::ee_units_lists_len(
-                (*objects(owner(unit))).mLists.as_ptr(),
+                &*(*objects(owner(unit))).mLists.as_ptr(),
                 crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
             ) as u32 as i64,
             EE_UNITS_CU_TOWN_AT => crate::units::player_lists::ee_units_lists_at(
@@ -720,16 +712,18 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
             EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as u32 as usize) as usize as i64,
-            EE_UNITS_CU_SET_HAS_TYPE => {
-                i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(unit) as u32))
-            }
+            EE_UNITS_CU_SET_HAS_TYPE => i64::from(crate::app::unit_sets::ee_unit_set_contains(
+                &*(a as usize as *const crate::app::unit_sets::EeUnitSet),
+                unit_type(unit) as u32,
+            )),
             EE_UNITS_CU_SET99_HAS_TYPE => {
                 let set = crate::app::unit_sets::ee_unit_sets_get(99);
-                i64::from(crate::app::unit_sets::ee_unit_set_contains(set, unit_type(unit) as u32))
+                i64::from(crate::app::unit_sets::ee_unit_set_contains(&*set, unit_type(unit) as u32))
             }
-            EE_UNITS_CU_SET_CONTAINS_UNIT => {
-                i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(b as u64) as u32))
-            }
+            EE_UNITS_CU_SET_CONTAINS_UNIT => i64::from(crate::app::unit_sets::ee_unit_set_contains(
+                &*(a as usize as *const crate::app::unit_sets::EeUnitSet),
+                unit_type(b as u64) as u32,
+            )),
             EE_UNITS_CU_INSURANCE_COVERS => {
                 let set = b as i32 as u32 as usize;
                 i64::from(crate::app::unit_sets::ee_unit_sets_contains(set, unit_type(unit) as u32))

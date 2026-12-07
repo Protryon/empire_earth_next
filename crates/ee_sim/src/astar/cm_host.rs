@@ -70,16 +70,8 @@ pub fn update_hull(h: u64) {
 }
 
 /// `EEAIArea::AreaCreate(tiles)` for the C++ (`EEAIArea::Create` of every kind but a herd).
-///
-/// # Safety
-/// `h` a live area (an `EEAIArea*`); `points` holds `n` points.
-pub unsafe fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usize) {
-    let points: Vec<EePoint> = if n == 0 || points.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: the caller's contract
-        std::slice::from_raw_parts(points, n).iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect()
-    };
+pub fn ee_astar_area_create_of(h: u64, points: &[EeHullPoint]) {
+    let points: Vec<EePoint> = points.iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect();
     area_create_safe(h, &points);
 }
 
@@ -151,12 +143,11 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
             }
             cm_io::EE_ASTAR_CM_SET_AI_VALUE => {
                 // `Tile::ai_value` of the map's tile (none off the map or without a map)
-                let t = token();
-                if let Some(tl) = tile(&t, x as i64, y as i64) {
-                    if let Some(tile) = crate::world::map::tile_mut(tl.handle()) {
+                crate::world::game_hooks::with_world_mut(|w| {
+                    if let Some(tile) = w.map_mut().and_then(|m| m.tile_mut(x as i64, y as i64)) {
                         tile.set_ai_value(io.i[2] as i8);
                     }
-                }
+                });
                 0
             }
             cm_io::EE_ASTAR_CM_AI_VALUE => {
@@ -176,7 +167,7 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
                 tile(&t, x as i64, y as i64).map_or(-1, |tl| tl.terrain_type())
             }
             crate::astar::cm_repair::EE_ASTAR_CM_AREA_CREATE => {
-                if cm_io::area(io.h[0]).area_type == AREA_HERD {
+                if crate::astar::objects::with_area(io.h[0], |ar, _| ar.area_type) == Some(AREA_HERD) {
                     // the herd's own (ee_sim::cp town_game.rs; was EEAIContinentSave.cpp's case)
                     #[cfg(not(test))]
                     {

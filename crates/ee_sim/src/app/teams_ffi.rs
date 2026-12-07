@@ -78,18 +78,15 @@ pub fn set_team(team: usize, players: &[u32]) {
     });
 }
 
-/// The team count (`team` = -1 as usize) or team `team`'s players into `out` (at most `cap`) -> the length.
-///
-/// # Safety
-/// `out` holds `cap` ids (NULL with 0).
-pub unsafe fn ee_app_teams_get(team: usize, out: *mut u32, cap: usize) -> usize {
+/// The team count (`team` = -1 as usize) or team `team`'s players into `out` -> the length.
+pub fn ee_app_teams_get(team: usize, out: &mut [u32]) -> usize {
     with_teams(|t| {
         if team == usize::MAX {
             return t.len();
         }
         let Some(players) = t.get(team) else { return 0 };
-        for (k, p) in players.iter().take(cap).enumerate() {
-            *out.add(k) = *p;
+        for (dst, &p) in out.iter_mut().zip(players.iter()) {
+            *dst = p;
         }
         players.len()
     })

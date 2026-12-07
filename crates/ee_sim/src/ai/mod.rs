@@ -70,9 +70,7 @@ pub(crate) fn ai_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
 /// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    // SAFETY: simulation-thread read token; never nested with conflicting borrows.
-    let t = unsafe { crate::world::WorldRead::begin() };
-    f(&t)
+    crate::units::rec::with_read(f)
 }
 
 /// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
@@ -120,15 +118,13 @@ pub(crate) fn player_view<'t>(
     t: &'t crate::world::WorldRead,
     player: impl Into<CpHandle>,
 ) -> Option<crate::world::PlayerView<'t>> {
-    // SAFETY: `player` is null or a live player on the simulation thread.
-    unsafe { crate::world::PlayerView::of(t, player.into().0) }
+    crate::units::rec::player_view(t, player.into().0)
 }
 
 /// Shared-read helper for a live upgrade/stats handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::StatsView<'t>> {
-    // SAFETY: `handle` is 0 or a live stats object on the simulation thread.
-    unsafe { crate::world::StatsView::of(t, handle) }
+    crate::units::rec::stats_view(t, handle)
 }
 
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.

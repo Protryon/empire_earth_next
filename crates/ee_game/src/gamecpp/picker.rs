@@ -22,8 +22,7 @@ use super::{h, hd, hf, hp, pa, ptr, Owned, O, P};
 /// keeps the C++ `return`'s conversion. A handle is a live `EEUnit*` (with a class; with stats for the scale).
 mod rec {
     use super::P;
-    use ee_sim::units::rec::{class, flag, stats, unit};
-    use std::ptr::addr_of;
+    use ee_sim::units::rec::{class, stats, unit};
 
     // (every read below: the walks' units are live, with their class; with stats for a unit drawn without a complex
     // unit)
@@ -41,11 +40,11 @@ mod rec {
     }
     pub(super) fn wall(u: P) -> bool {
         // SAFETY: as above
-        unsafe { flag(addr_of!((*class(u as u64)).mIsWall)) != 0 }
+        unsafe { (*class(u as u64)).mIsWall }
     }
     pub(super) fn projectile(u: P) -> bool {
         // SAFETY: as above
-        unsafe { flag(addr_of!((*class(u as u64)).mIsProjectile)) != 0 }
+        unsafe { (*class(u as u64)).mIsProjectile }
     }
     pub(super) fn resource_type(u: P) -> u32 {
         // SAFETY: as above

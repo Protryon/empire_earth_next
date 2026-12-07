@@ -9,7 +9,6 @@ use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::{addr_of_mut, null_mut};
 
-use ee_base::record_head::EeRecordBase;
 use ee_sim::world::unit::Unit;
 
 /// cbindgen:ignore
@@ -205,14 +204,13 @@ mod runtime {
 
     /// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill` record-base check.
     pub(crate) fn world_record_bases_check() {
-        let bases = [EeRecordBase {
-            class: c"EEServer".as_ptr(),
-            record: c"EeServerFields".as_ptr(),
-            offset: offset_of!(ee_sim::world::heads::ServerHead, fields) as u64,
+        let bases = [ee_base::record_head::RecordBase {
+            class: "EEServer",
+            record: "EeServerFields",
+            offset: offset_of!(ee_sim::world::heads::ServerHead, fields),
         }];
         assert!(
-            // SAFETY: `bases` is a valid slice of `EeRecordBase` descriptors.
-            unsafe { ee_world_record_bases_check(bases.as_ptr(), bases.len()) },
+            ee_world_record_bases_check(&bases),
             "EE-WORLD-LAYOUT: a record base is not where its Rust head puts it"
         );
     }

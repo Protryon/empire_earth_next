@@ -540,21 +540,10 @@ pub mod game {
     }
 
     /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.
-    ///
-    /// # Safety
-    /// `unit` and `other` are live `EEUnit`s, the outs writable.
-    pub unsafe fn ee_units_eu_nearest_footprint_tile(
-        unit: *mut c_void,
-        other: *mut c_void,
-        out_x: *mut i32,
-        out_y: *mut i32,
-    ) -> f32 {
-        let (d, x, y) = nearest_footprint_tile(&mut Game, unit as usize as u64, other as usize as u64);
-        // SAFETY: the caller's outs
-        unsafe {
-            *out_x = x as i32;
-            *out_y = y as i32;
-        }
+    pub fn ee_units_eu_nearest_footprint_tile(unit: u64, other: u64, out_x: &mut i32, out_y: &mut i32) -> f32 {
+        let (d, x, y) = nearest_footprint_tile(&mut Game, unit, other);
+        *out_x = x as i32;
+        *out_y = y as i32;
         d
     }
 }

@@ -238,12 +238,9 @@ fn c_text(text: P) -> (*mut u8, u32) {
 pub(crate) fn fill_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32, usize) {
     let class = ee_netmsg_record_class(message_type(m));
     // SAFETY: the message's header bytes; room for the four slots
-    unsafe {
-        ee_sim::netmsg::ne_records::ee_netmsg_header_slots(
-            (m + crate::lle::nemsg::TYPE_AT) as *mut u8,
-            slots.as_mut_ptr(),
-        )
-    };
+    let header = unsafe { &mut *((m + crate::lle::nemsg::TYPE_AT) as *mut [u8; 4]) };
+    let head_slots: &mut [EeNetMsgSlot; 4] = (&mut slots[..4]).try_into().unwrap();
+    ee_sim::netmsg::ne_records::ee_netmsg_header_slots(header, head_slots);
     slots[4] = EeNetMsgSlot { data: fast_id(m), size: 1, count: 0, offset: 0 };
     let rec = record(m);
     let mut n = 5;

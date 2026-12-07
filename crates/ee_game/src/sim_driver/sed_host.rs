@@ -659,8 +659,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::GhostCount => ee_sim::app::ghosts::ee_app_ghost_count() as u32 as i64,
         O::GhostAt => ee_sim::app::ghosts::ee_app_ghost_at(a[0] as usize) as i64,
         O::GhostFillSquare => {
-            // SAFETY: a live ghost (EEGhostUnit's fill, its Rust body)
-            unsafe { sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, cpp, null, std::ptr::null_mut()) };
+            sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, (cpp as usize as u64, 0), None);
             0
         }
         #[cfg(not(test))]

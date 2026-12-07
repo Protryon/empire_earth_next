@@ -69,7 +69,7 @@ fn current_research(u: u64) -> Option<i64> {
 /// `player->mTechnologies`.
 fn tree(player: usize) -> usize {
     // SAFETY: a live player
-    unsafe { to::player_tree(player) }
+    to::player_tree(player)
 }
 
 /// `tree->Get(id)`.

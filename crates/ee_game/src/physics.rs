@@ -373,15 +373,11 @@ mod answers {
             O::PlayerUnitsSwapped => {
                 let swaps = &lists(a[0] as P).swaps;
                 let list = EePhysicsSwapList { data: swaps.as_ptr(), len: swaps.len() };
-                // SAFETY: a live player; the swaps live for the call
-                unsafe {
-                    ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
-                        p as *mut c_void,
-                        list.data.cast(),
-                        list.len,
-                        &list as *const EePhysicsSwapList as *mut c_void,
-                    )
-                };
+                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
+                    p as *mut c_void,
+                    swaps,
+                    &list as *const EePhysicsSwapList as *mut c_void,
+                );
                 0
             }
             // player->mCivilization.GetAvailablePoints()
@@ -1213,10 +1209,11 @@ fn dump_out_of_synch(p: P, flags: u32) {
             }
         }
         put(file, "\n");
-        // SAFETY: the live player's group lists
-        let running = unsafe {
-            ee_sim::units::group_obj::ee_units_player_groups_len(objects(player).mGroupLists.as_ptr(), RUNNING_GROUPS)
-        } as u32;
+        let running = ee_sim::units::group_obj::ee_units_player_groups_len(
+            // SAFETY: the live player's group lists
+            unsafe { &*objects(player).mGroupLists.as_ptr() },
+            RUNNING_GROUPS,
+        );
         put(
             file,
             &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),

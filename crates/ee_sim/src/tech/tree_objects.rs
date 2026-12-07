@@ -129,14 +129,11 @@ pub unsafe fn tree_get(t: *mut EeTechTreeFields, id: i32) -> *mut EeTechNodeFiel
 }
 
 /// The player's tree (`mTechnologies`; 0 for no player or no tree).
-///
-/// # Safety
-/// `player` is 0 or a live `EEPlayer`.
-pub unsafe fn player_tree(player: usize) -> usize {
+pub fn player_tree(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    (*crate::world::player_fields::objects_of(player as u64)).mTechnologies.raw()
+    crate::units::rec::with_player_ref(player as u64, |p| p.objects.mTechnologies.raw()).unwrap_or(0)
 }
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).

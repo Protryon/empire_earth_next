@@ -18,25 +18,13 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
-use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::EeHullRect;
-#[cfg(not(test))]
-use crate::astar::area_kinds::{EeAStarForestRecord, EeAStarPathAreaRecord};
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
-#[cfg(not(test))]
-use crate::astar::continent::EeAStarContinentRecord;
 use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
 use crate::astar::continent_grid::EePoint;
 use crate::astar::ffi::EeSparseArray;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects::EeAStarAreaObj;
-#[cfg(not(test))]
-use crate::astar::objects::{
-    EeAStarContinentObj, EeAStarForestObj, EeAStarPathAreaObj, EeAStarSectorObj, EeAStarSubSectorObj,
-};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
-#[cfg(not(test))]
-use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 
 /// Each record's offset in its object (bytes from the object's address; the area kinds' from the derived class's,
 /// which is also its `EEAIArea*`): the Rust objects' (`objects::LAYOUT`).
@@ -121,35 +109,7 @@ fn host1(op: i32, h: u64, i: [i64; 4]) -> (i64, EeAStarCmIo) {
     (r, io)
 }
 
-// ---- the records of an object (caller guarantees `h` is a live object of that class)
-
-unsafe fn obj<'a, T>(h: u64) -> &'a mut T {
-    &mut *core::ptr::with_exposed_provenance_mut::<T>(h as usize)
-}
-
-pub(crate) unsafe fn area<'a>(h: u64) -> &'a mut EeAStarAreaRecord {
-    &mut obj::<EeAStarAreaObj>(h).area
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn area_tiles<'a>(h: u64) -> &'a mut EeSparseArray {
-    &mut obj::<EeAStarAreaObj>(h).tiles
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn continent<'a>(h: u64) -> &'a mut EeAStarContinentRecord {
-    &mut obj::<EeAStarContinentObj>(h).rec
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn path_area<'a>(h: u64) -> &'a mut EeAStarPathAreaRecord {
-    &mut obj::<EeAStarPathAreaObj>(h).rec
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn forest<'a>(h: u64) -> &'a mut EeAStarForestRecord {
-    &mut obj::<EeAStarForestObj>(h).rec
-}
+// ---- the tile helpers over the safe `astar::objects` table
 
 /// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
 pub fn forest_resource_kind(h: u64) -> i32 {
@@ -183,16 +143,6 @@ pub fn area_tile_points(h: u64) -> Vec<EePoint> {
 /// `gContinentManager.GetForests()`: the forests table.
 pub fn forests() -> Vec<u64> {
     crate::astar::world_view::cm().map_or(Vec::new(), |r| r.table(EeAStarCmTable::Forests).to_vec())
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn sector<'a>(h: u64) -> &'a mut EeAStarSectorRecord {
-    &mut obj::<EeAStarSectorObj>(h).rec
-}
-
-#[cfg(not(test))]
-pub(crate) unsafe fn sub<'a>(h: u64) -> &'a mut EeAStarSubSectorRecord {
-    &mut obj::<EeAStarSubSectorObj>(h).rec
 }
 
 /// `EEAIArea::Contains` (the C++'s: its hull test is captured).

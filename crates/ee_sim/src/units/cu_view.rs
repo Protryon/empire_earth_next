@@ -502,9 +502,9 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
                     a,
                     unit,
-                    pm::<u64>(b as u64),
-                    out.byte_add(std::mem::size_of::<usize>()),
-                    out.byte_add(std::mem::size_of::<usize>()).add(1),
+                    &mut *pm::<u64>(b as u64),
+                    &mut *out.byte_add(std::mem::size_of::<usize>()),
+                    &mut *out.byte_add(std::mem::size_of::<usize>()).add(1),
                 );
                 i64::from(blocked != 0)
             }
@@ -540,7 +540,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 }
                 f[0] = b as i32 as f32;
                 f[1] = c as i32 as f32;
-                f[2] = crate::world::map::tile_mut(tile as u64).map_or(0.0, |t| t.height());
+                f[2] = rec::with_tile_mut(tile as u64, |t| t.height()).unwrap_or(0.0);
                 0
             }
             EE_UNITS_CU_APPROACH_ATTACH => {
@@ -727,21 +727,25 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             // units round 16: a tech node's and its data's members, a model's (graphic object's) frames by state
-            EE_UNITS_CU_NODE_MAKES_UNIT => rec::flag(addr_of!((*rec::node_data(a)).mMakesUnit)),
+            EE_UNITS_CU_NODE_MAKES_UNIT => {
+                i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::node_data(a)).mMakesUnit)))
+            }
             EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => long((*rec::node_data(a)).mUnitClass),
             EE_UNITS_CU_NODE_KIND => long((*rec::node_data(a)).mKind),
-            EE_UNITS_CU_NODE_ALLOWED => rec::flag(addr_of!((*rec::node(a)).mIsAllowed)),
+            EE_UNITS_CU_NODE_ALLOWED => {
+                i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::node(a)).mIsAllowed)))
+            }
             EE_UNITS_CU_SET_NODE_ALLOWED => {
                 (*rec::node(a)).mIsAllowed = b != 0;
                 0
             }
-            EE_UNITS_CU_MODEL_START_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mStartFrames), b) as i32),
-            EE_UNITS_CU_MODEL_LAST_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mLastFrames), b) as i32),
-            EE_UNITS_CU_MODEL_SOUND1_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mSound1Frames), b) as i32),
-            EE_UNITS_CU_MODEL_SOUND2_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mSound2Frames), b) as i32),
-            EE_UNITS_CU_GRAPHIC_START_FRAME => ulong(rec::item(addr_of!((*rec::graphic(a)).mStartFrames), b)),
-            EE_UNITS_CU_GRAPHIC_FRAME_COUNT => ulong(rec::item(addr_of!((*rec::graphic(a)).mFrameCounts), b)),
-            EE_UNITS_CU_GRAPHIC_LAST_FRAME => ulong(rec::item(addr_of!((*rec::graphic(a)).mLastFrames), b)),
+            EE_UNITS_CU_MODEL_START_FRAME => long((*rec::graphic(a)).mStartFrames[b as usize] as i32),
+            EE_UNITS_CU_MODEL_LAST_FRAME => long((*rec::graphic(a)).mLastFrames[b as usize] as i32),
+            EE_UNITS_CU_MODEL_SOUND1_FRAME => long((*rec::graphic(a)).mSound1Frames[b as usize] as i32),
+            EE_UNITS_CU_MODEL_SOUND2_FRAME => long((*rec::graphic(a)).mSound2Frames[b as usize] as i32),
+            EE_UNITS_CU_GRAPHIC_START_FRAME => ulong((*rec::graphic(a)).mStartFrames[b as usize]),
+            EE_UNITS_CU_GRAPHIC_FRAME_COUNT => ulong((*rec::graphic(a)).mFrameCounts[b as usize]),
+            EE_UNITS_CU_GRAPHIC_LAST_FRAME => ulong((*rec::graphic(a)).mLastFrames[b as usize]),
             // units round 15 (fork D): the cases that were one call of a Rust body
             EE_UNITS_CU_S_SET_HOLDER_OF => body(EE_UNITS_CU_DO_SET_HOLDER, a, unit as i64, 0, 0),
             EE_UNITS_CU_CONTAINER_RELEASE => {
@@ -1444,10 +1448,10 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             }
             // the map's tiles (the units on one: snapshot cursor over `Tile::units`)
             EE_UNITS_CU_MAP_TILE => map_tile(b, c),
-            EE_UNITS_CU_TILE_TERRAIN => crate::world::map::tile_mut(a).map_or(0, |t| i64::from(t.terrain_type())),
-            EE_UNITS_CU_TILE_LEVEL => crate::world::map::tile_mut(a).map_or(0, |t| i64::from(t.ai_value())),
+            EE_UNITS_CU_TILE_TERRAIN => rec::with_tile_mut(a, |t| i64::from(t.terrain_type())).unwrap_or(0),
+            EE_UNITS_CU_TILE_LEVEL => rec::with_tile_mut(a, |t| i64::from(t.ai_value())).unwrap_or(0),
             EE_UNITS_CU_TILE_FIRST_NODE => {
-                crate::world::map::tile_mut(a).map_or(0, |t| crate::world::map::tile_cursor::first(t) as i64)
+                rec::with_tile_mut(a, |t| crate::world::map::tile_cursor::first(t) as i64).unwrap_or(0)
             }
             EE_UNITS_CU_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
             EE_UNITS_CU_NODE_COMPLEX => U(crate::world::map::tile_cursor::unit(a)).complex().0 as i64,
@@ -1792,7 +1796,7 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
                 0
             }
             EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, c) != 0),
-            EE_UNITS_EU_TERRAIN_OF => crate::world::map::tile_mut(o.tile()).map_or(0, |t| i64::from(t.terrain_type())),
+            EE_UNITS_EU_TERRAIN_OF => rec::with_tile_mut(o.tile(), |t| i64::from(t.terrain_type())).unwrap_or(0),
             // units round 14: EEComplexUnit::ApplyMorale (the formula's CBMO record as the C++ made it)
             EE_UNITS_EU_APPLY_MORALE => {
                 let cx = u.complex().cx();
@@ -2091,11 +2095,11 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
         match op {
             EE_UNITS_UH_MAP_TILE => map_tile(_c, _d),
             EE_UNITS_UH_TILE_UNITS => {
-                crate::world::map::tile_mut(b).map_or(0, |t| crate::world::map::tile_cursor::first(t) as i64)
+                rec::with_tile_mut(b, |t| crate::world::map::tile_cursor::first(t) as i64).unwrap_or(0)
             }
             EE_UNITS_UH_NODE_NEXT => crate::world::map::tile_cursor::next(b) as i64,
             EE_UNITS_UH_TILE_HEIGHT => {
-                f[0] = crate::world::map::tile_mut(b).map_or(0.0, |t| t.height());
+                f[0] = rec::with_tile_mut(b, |t| t.height()).unwrap_or(0.0);
                 0
             }
             EE_UNITS_UH_TILE_X => long((*id().rts()).mTileX),
@@ -2243,7 +2247,7 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Opti
             }
             EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
                 0 => -1,
-                tile => crate::world::map::tile_mut(tile as u64).map_or(-1, |t| i64::from(t.terrain_type())),
+                tile => rec::with_tile_mut(tile as u64, |t| i64::from(t.terrain_type())).unwrap_or(-1),
             },
             EE_UNITS_CK_IS_EDGE => {
                 let t = WorldRead::begin();
@@ -2308,7 +2312,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
                     0
                 }
             }
-            EE_UNITS_US_ORDER_COUNT => crate::app::active_ffi::ee_app_active_list(0, std::ptr::null_mut(), 0) as i64,
+            EE_UNITS_US_ORDER_COUNT => crate::app::active_ffi::ee_app_active_list(0, &mut []) as i64,
             EE_UNITS_US_ORDER_ID => i64::from(crate::app::active_ffi::ee_app_active_at(0, b as usize)),
             EE_UNITS_US_TICK => {
                 let t = WorldRead::begin();
@@ -2484,15 +2488,11 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
                 0
             }
             EE_UNITS_UPD_OPACITY_CHAIN | EE_UNITS_ACT_OPAQUE_CHAIN => {
-                let mut value = if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0f32 } else { float(a) };
-                crate::units::uca_air::game::ee_units_uca_call(
+                let mut f = [if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0f32 } else { float(a) }, 0.0, 0.0];
+                crate::units::uca_air::game::run_uca(
                     crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
-                    std::ptr::null_mut(),
-                    unit as usize as _,
-                    0,
-                    0,
-                    0,
-                    &mut value,
+                    (0, unit),
+                    &mut f,
                 );
                 0
             }
@@ -2596,14 +2596,10 @@ pub(crate) fn cond_host_view(
             EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
             // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
             EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
-                crate::units::uc_rest::game::ee_units_uc_rest(
+                crate::units::uc_rest::game::call(
                     crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO,
-                    b as usize as *mut _,
-                    a as usize as *mut _,
-                    0,
-                    0,
-                    0,
-                    std::ptr::null_mut(),
+                    (b, a),
+                    (0, 0, 0),
                 ) != 0,
             ),
             EE_UNITS_UAI_HAS_SUNK => i64::from(
@@ -2803,7 +2799,7 @@ pub(crate) fn dop_view(
             ) as i64,
             EE_UNITS_DOP_ADD_STRANDED => {
                 crate::units::player_lists::ee_units_lists_add(
-                    crate::units::player_lists::player_lists(u.player()),
+                    &mut *crate::units::player_lists::player_lists(u.player()),
                     crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
                     unit,
                 );

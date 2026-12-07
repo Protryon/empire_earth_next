@@ -736,7 +736,7 @@ pub(crate) unsafe fn cursor(
     let (player, group, first, target) = unsafe { ((*read).player, (*read).group, (*read).first, (*read).target) };
     let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);
     let selected = || {
-        let g = unsafe { GroupView::of(&t, group as u64) }?;
+        let g = GroupView::of(&t, group as u64)?;
         unit(g.unit_handle(a as usize) as *mut c_void)
     };
     let cargo = || selected()?.complex_unit()?.cargo(b as usize);
@@ -790,7 +790,7 @@ pub(crate) unsafe fn cursor(
             target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32
         }
         EE_SCREENS_CURSOR_OP_T_COMPLEX => target().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT => unsafe { GroupView::of(&t, group as u64) }.map_or(0, |g| g.len() as i32),
+        EE_SCREENS_CURSOR_OP_SEL_COUNT => GroupView::of(&t, group as u64).map_or(0, |g| g.len() as i32),
         EE_SCREENS_CURSOR_OP_SEL_KIND => kind_flags(selected()),
         EE_SCREENS_CURSOR_OP_SEL_ATTACK => attack(selected()),
         EE_SCREENS_CURSOR_OP_SEL_BUILT => {

@@ -2012,7 +2012,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_PATROL,
                 a[0] as u64,
                 p as u64,
-                core::ptr::null_mut(),
+                None,
             ) as usize as i64,
             O::TechApplySaved => {
                 ee_sim::tech::nodes::ee_tech_walk_tree(
@@ -2852,7 +2852,7 @@ pub fn ee_units_game_over_host(op: i32, a: i64, b: i64) -> i64 {
                 } else if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
                     i64::from(
                         sys::ee_units_player_virtual(
-                            core::ptr::from_ref(&refs).cast(),
+                            &refs,
                             ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD,
                             citizen,
                             ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i64,

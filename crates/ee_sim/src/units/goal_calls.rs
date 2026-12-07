@@ -6,7 +6,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_new, EeUnitsGoalBase};
+use crate::units::goal_obj::{ee_units_goal_new, EeUnitsGoalBase};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};
 use ee_base::math::types::Ge3DPoint;
@@ -35,20 +35,17 @@ fn io3(i0: i64, i1: i64, i2: i64) -> EeUnitsGoalIo {
 }
 
 /// `EEUnitGoal::New(kind, arg, operation, a, b, ioArgs)`: `Make(kind, arg)`, then the operation.
-///
-/// # Safety
-/// `io` null or a writable block; `a`, `b` the operation's live handles (or 0).
-pub unsafe fn ee_units_goal_new_io(
+pub fn ee_units_goal_new_io(
     kind: u8,
     arg: bool,
     op: i32,
     a: u64,
     b: u64,
-    io: *mut EeUnitsGoalIo,
+    io: Option<&mut EeUnitsGoalIo>,
 ) -> *mut EeUnitsGoalBase {
     let goal = ee_units_goal_new(kind, arg);
-    // SAFETY: the new goal; the caller's contract
-    ee_units_goal_call(op, goal, a, b, io);
+    let mut local = EeUnitsGoalIo::default();
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (a, b), io.unwrap_or(&mut local));
     goal
 }
 
@@ -248,19 +245,13 @@ pub fn ee_units_goal_new_location(
 
 /// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
 /// with zeros): the operation, then the point from `f[0..3]`.
-///
-/// # Safety
-/// `goal` a live goal, `point` three writable floats, `a` a live handle or 0.
-pub unsafe fn ee_units_goal_point(op: i32, goal: *const EeUnitsGoalBase, a: u64, point: *mut [f32; 3], seed: bool) {
+pub fn ee_units_goal_point(op: i32, goal: *const EeUnitsGoalBase, a: u64, point: &mut [f32; 3], seed: bool) {
     let mut io = EeUnitsGoalIo::default();
-    // SAFETY: the caller's contract
-    unsafe {
-        if seed {
-            io.f[..3].copy_from_slice(&*point);
-        }
-        ee_units_goal_call(op, goal, a, 0, &mut io);
-        (*point).copy_from_slice(&io.f[..3]);
+    if seed {
+        io.f[..3].copy_from_slice(point);
     }
+    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (a, 0), &mut io);
+    point.copy_from_slice(&io.f[..3]);
 }
 
 /// `GetExploreTileCenter(outLocation)`: the explored tile's centre into x and y (z kept).

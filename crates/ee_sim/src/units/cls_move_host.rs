@@ -436,9 +436,8 @@ pub fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) 
 }
 
 /// `EEUnitClass::PathToward(unit, from, to, snap)` (the points' x, y, z).
-#[no_mangle]
 #[allow(clippy::too_many_arguments)] // the two points' coordinates
-pub extern "C" fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32, snap: u8) {
+pub fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32, snap: u8) {
     let (from, to) = (Ge3DPoint { x: fx, y: fy, z: fz }, Ge3DPoint { x: tx, y: ty, z: tz });
     mv::path_toward(&mut game(), unit, from, to, snap != 0);
 }

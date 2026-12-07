@@ -43,16 +43,11 @@ fn record<I, O>(name: &[u8; 4], input: &I, output: &O) {
 }
 
 /// `EECombatCapture(tag, input, output)`: one record of two plain values, when the capture is on.
-///
-/// # Safety
-/// `input` points to `input_size` bytes and `output` to `output_size` bytes.
-pub unsafe fn ee_combat_capture(tag: u32, input: *const u8, input_size: usize, output: *const u8, output_size: usize) {
+pub fn ee_combat_capture(tag: u32, input: &[u8], output: &[u8]) {
     if !capture::ee_app_capture_active() {
         return;
     }
-    // SAFETY: the caller's contract
-    let (i, o) = (bytes(input, input_size), bytes(output, output_size));
-    capture::commit(tag, &payload(i, &[], o));
+    capture::commit(tag, &payload(input, &[], output));
 }
 
 /// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain` floats between the two.
@@ -214,10 +209,7 @@ mod tests {
     fn without_a_capture_file_nothing_is_written() {
         // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
         let v = [1.0f32, 2.0];
-        // SAFETY: valid pointers and sizes
-        unsafe {
-            ee_combat_capture(1, v.as_ptr().cast(), 8, v.as_ptr().cast(), 4);
-        }
+        ee_combat_capture(1, &[0u8; 8], &[0u8; 4]);
         chain_capture(1, &[0u8; 8], &v, &[0u8; 4]);
         assert!(!capture::ee_app_capture_active());
     }

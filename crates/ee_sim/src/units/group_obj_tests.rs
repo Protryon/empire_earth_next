@@ -857,15 +857,15 @@ fn the_player_group_lists_keep_the_vectors_order() {
     // the C ABI over a box
     let p = crate::units::group_obj::ee_units_player_groups_new();
     unsafe {
-        crate::units::group_obj::ee_units_player_groups_push(p, 2, 0x40 as *mut _);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(p, 2), 1);
+        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 2, 0x40 as *mut _);
+        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 2), 1);
         assert_eq!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 0) as usize, 0x40);
         assert!(crate::units::group_obj::ee_units_player_groups_at(&*p, 2, 1).is_null());
-        crate::units::group_obj::ee_units_player_groups_push(p, 1, 0x50 as *mut _);
+        crate::units::group_obj::ee_units_player_groups_push(&mut *p, 1, 0x50 as *mut _);
         crate::units::group_obj::ee_units_player_groups_do(&mut *p, 0);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(p, 0), 1);
+        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 0), 1);
         crate::units::group_obj::ee_units_player_groups_do(&mut *p, 1);
-        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(p, 1), 0);
+        assert_eq!(crate::units::group_obj::ee_units_player_groups_len(&*p, 1), 0);
         crate::units::group_obj::ee_units_player_groups_free(p);
     }
 }

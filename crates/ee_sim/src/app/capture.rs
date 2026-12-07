@@ -79,16 +79,9 @@ pub fn ee_app_capture_active() -> bool {
     stream().is_some()
 }
 
-/// `Only(tags, count)`: this thread's records of other tags are dropped (count 0 clears it; at most four).
-///
-/// # Safety
-/// `tags` points to `count` tags (or `count` is 0).
-pub unsafe fn ee_app_capture_only(tags: *const u32, count: u32) {
-    let tags = if count == 0 || tags.is_null() {
-        Vec::new()
-    } else {
-        only_tags(std::slice::from_raw_parts(tags, count as usize))
-    };
+/// `Only(tags)`: this thread's records of other tags are dropped (empty slice clears it; at most four).
+pub fn ee_app_capture_only(tags: &[u32]) {
+    let tags = if tags.is_empty() { Vec::new() } else { only_tags(tags) };
     ONLY.with(|o| *o.borrow_mut() = tags);
 }
 

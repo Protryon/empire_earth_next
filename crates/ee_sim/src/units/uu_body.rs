@@ -1488,9 +1488,9 @@ pub mod game {
                         let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
                             a,
                             b,
-                            c as usize as *mut u64,
-                            out(d),
-                            out(e),
+                            &mut *(c as usize as *mut u64),
+                            &mut *out(d),
+                            &mut *out(e),
                         );
                         i64::from(blocked != 0)
                     }

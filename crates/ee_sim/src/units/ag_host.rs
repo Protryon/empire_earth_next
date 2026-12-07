@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use crate::formations::units::{formation_arrange, formation_fields};
+use crate::formations::units::{formation_arrange, with_formation_fields};
 use crate::units::ag::{self, AgHost, EeUnitsAgGroup, EeUnitsAgUnit, LocationFields, NewLocation, Rect, Slot};
 use crate::units::group_host::GameGroups;
 use crate::units::group_obj as go;
@@ -112,15 +112,15 @@ impl AgHost for AgGame {
     }
     fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
         let formation = go::formation_of(g);
-        // SAFETY: the group's live formation
-        let f = unsafe { formation_fields(formation) };
-        f.mCenter = center;
-        if let Some(yaw) = yaw {
-            f.mHeading = yaw;
-            let mut t = GeTransformation { m: f.mOrientation };
-            t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-            f.mOrientation = t.m;
-        }
+        with_formation_fields(formation, |f| {
+            f.mCenter = center;
+            if let Some(yaw) = yaw {
+                f.mHeading = yaw;
+                let mut t = GeTransformation { m: f.mOrientation };
+                t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+                f.mOrientation = t.m;
+            }
+        });
         let slots = formation_arrange(formation, g);
         slots.into_iter().map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading }).collect()
     }
@@ -448,7 +448,7 @@ impl AgHost for AgGame {
         let a = crate::combat::goal_attack::attack_of(goal);
         let cleared = crate::combat::goal_attack::EeCombatAttackGoal { attacker: 0, ..a };
         // SAFETY: a live attack goal's record
-        unsafe { crate::combat::goal_attack::ee_combat_attack_set(goal, &cleared) }
+        crate::combat::goal_attack::ee_combat_attack_set(goal, &cleared);
     }
     fn heal_target(&mut self, goal: u64) -> u64 {
         crate::combat::goal_heal::heal_of(goal).target

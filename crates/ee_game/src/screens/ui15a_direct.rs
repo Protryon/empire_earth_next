@@ -1567,8 +1567,9 @@ pub(crate) fn sh_tr_from_unit(unit: usize) {
 pub(crate) fn sh_tr_to_unit(unit: usize) {
     let cx = r::complex_ptr(unit);
     let tr = plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation);
-    // SAFETY: live complex unit and transformation
-    unsafe { ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx, tr.cast(), true) };
+    // SAFETY: live transformation scratch
+    let m = unsafe { (*tr).m };
+    ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as usize as u64, &m, true);
 }
 
 const SH_KEYS: [u32; 3] = [
@@ -1742,11 +1743,6 @@ struct UpgradeCallHead {
     reason: crate::screens::hud_direct::CppWide,
 }
 
-unsafe extern "C" fn assign_wide_rec(target: *mut c_void, text: *const c_char) {
-    // SAFETY: live `EeUWideString` handle and NUL-terminated C string
-    unsafe { ee_base::ustring::ee_uwstring_assign_text(target as *mut ee_base::ustring::EeUWideString, text) };
-}
-
 fn editor_first_selected_unit() -> usize {
     // SAFETY: live scenario editor form
     unsafe {
@@ -1777,7 +1773,9 @@ pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
     let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live class fields and upgrade call string handle
     unsafe {
-        ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr, assign_wide_rec, (*c).text.rec.cast());
+        if let Some(name) = ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr) {
+            ee_base::ustring::ee_uwstring_assign_text((*c).text.rec, name.as_ptr().cast());
+        }
     }
 }
 
@@ -1909,12 +1907,9 @@ pub(crate) fn pt_name_improvement(p: usize) {
         let queued = &mut (*r::pl_fields(player)).mQueued;
         let unit_type = r::uc(uc).mUnitType as u32;
         let kind = ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as i32;
-        ee_sim::units::improve::ee_units_improvement_name(
-            r::uc(stats_uc),
-            kind,
-            assign_wide_rec,
-            str_direct::scratch(S::kScratchPTName).cast(),
-        );
+        if let Some(name) = ee_sim::units::improve::ee_units_improvement_name(r::uc(stats_uc), kind) {
+            ee_base::ustring::ee_uwstring_assign_text(str_direct::scratch(S::kScratchPTName), name.as_ptr().cast());
+        }
     }
 }
 
@@ -2207,14 +2202,12 @@ pub(crate) fn mf_start_command(call: usize) {
 pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
     let p = Ge2DPoint { x, y };
     // SAFETY: live out direction
-    unsafe {
-        sys::ee_units_ghost_body(
-            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
-            core::ptr::null_mut(),
-            core::ptr::from_ref(&p).cast(),
-            direction.0,
-        );
-    }
+    let out = unsafe { &mut *direction.0 };
+    sys::ee_units_ghost_body(
+        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
+        (0, core::ptr::from_ref(&p) as usize as u64),
+        Some(out),
+    );
 }
 
 pub(crate) fn mf_wall_update(call: usize) {
@@ -2258,15 +2251,13 @@ pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
 
 pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
     let pos = r::g_mouse_rts().mPosition;
-    // SAFETY: live mouse position and out direction
-    unsafe {
-        sys::ee_units_ghost_body(
-            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
-            core::ptr::null_mut(),
-            core::ptr::from_ref(&pos).cast(),
-            direction.0,
-        );
-    }
+    // SAFETY: live out direction
+    let out = unsafe { &mut *direction.0 };
+    sys::ee_units_ghost_body(
+        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
+        (0, core::ptr::from_ref(&pos) as usize as u64),
+        Some(out),
+    );
 }
 
 pub(crate) fn mf_info_set_face(call: usize, bitmap: usize, portrait: usize) {
@@ -2411,47 +2402,37 @@ pub(crate) fn mf_log_line(call: usize, index: i64) {
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
     let tile = plain::<[i32; 2]>(S::kScratchMFTile);
     // SAFETY: live scratch tile coordinate and out direction
-    unsafe {
-        let packed = ((*tile)[0] as u32 as i64) | (((*tile)[1] as u32 as u64) << 32) as i64;
-        sys::ee_units_ucb_gate(
-            ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_FIND_GATE_WALL,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            direction.0 as usize as u64,
-            packed,
-            0,
-            0.0,
-        ) != 0
-    }
+    let (packed, out) =
+        unsafe { (((*tile)[0] as u32 as i64) | (((*tile)[1] as u32 as u64) << 32) as i64, &mut *direction.0) };
+    sys::ee_units_ucb_gate(
+        ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_FIND_GATE_WALL,
+        (0, 0),
+        (0, packed, 0),
+        0.0,
+        Some(out),
+    ) != 0
 }
 
 pub(crate) fn mf_preview_placement_mouse() {
     let pos = r::g_mouse_rts().mPosition;
-    // SAFETY: live mouse position
-    unsafe {
-        sys::ee_units_ghost_body(
-            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
-            core::ptr::null_mut(),
-            core::ptr::from_ref(&pos).cast(),
-            core::ptr::null_mut(),
-        );
-    }
+    sys::ee_units_ghost_body(
+        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
+        (0, core::ptr::from_ref(&pos) as usize as u64),
+        None,
+    );
 }
 
 pub(crate) fn mf_population_limit() -> i64 {
     let pl = es_direct::current_player() as *const c_void;
     let refs = ee_sim::units::player::ee_units_player_refs(pl);
-    // SAFETY: live current player
-    unsafe {
-        sys::ee_units_player_virtual(
-            core::ptr::from_ref(&refs).cast(),
-            ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-            core::ptr::null_mut(),
-            0,
-            0,
-            false,
-        ) as i32 as i64
-    }
+    sys::ee_units_player_virtual(
+        &refs,
+        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+        core::ptr::null_mut(),
+        0,
+        0,
+        false,
+    ) as i32 as i64
 }
 
 pub(crate) fn mf_label_player_color(call: usize, control: i64, player: i64) {
@@ -2659,15 +2640,11 @@ pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
 pub(crate) fn md_preview(call: usize) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(fc(call).o.mForm as usize);
     let p = Ge2DPoint { x, y };
-    // SAFETY: live mouse point
-    unsafe {
-        sys::ee_units_ghost_body(
-            ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
-            core::ptr::null_mut(),
-            core::ptr::from_ref(&p).cast(),
-            core::ptr::null_mut(),
-        );
-    }
+    sys::ee_units_ghost_body(
+        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
+        (0, core::ptr::from_ref(&p) as usize as u64),
+        None,
+    );
 }
 
 pub(crate) fn mfb_destroy_error_section(form: usize) {

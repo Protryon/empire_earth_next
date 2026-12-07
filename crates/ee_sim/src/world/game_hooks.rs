@@ -264,10 +264,9 @@ pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<
 /// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
 pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
     let unit = world_unit(id);
-    // SAFETY: a live world unit's RTSUnit record
     if unit != 0
-        && crate::units::kinds::object_kinds_of(unsafe { (*crate::units::rec::rts(unit)).mObjectKind.mValue }) & bit
-            != 0
+        && crate::units::rec::with_unit(unit, |u| crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue))
+            .is_some_and(|k| k & bit != 0)
     {
         unit
     } else {

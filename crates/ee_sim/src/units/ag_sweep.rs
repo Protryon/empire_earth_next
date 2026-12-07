@@ -85,8 +85,7 @@ impl Sweep<'_> {
         let f = crate::formations::units::formation_new(formation as i32);
         if f != 0 {
             self.h.op(op::EE_UNITS_SWEEP_OP_SET_FORMATION, g, f, 0, 0);
-            // SAFETY: the formation just made (the group holds its own reference)
-            unsafe { crate::formations::units::formation_dereference(f) };
+            crate::formations::units::formation_dereference(f);
         }
         g
     }
@@ -461,12 +460,12 @@ pub fn ee_units_ag_sweep() {
     }
     let tag = TAG;
     // SAFETY: one tag
-    unsafe { crate::app::capture::ee_app_capture_only(&tag, 1) };
+    crate::app::capture::ee_app_capture_only(&[tag]);
     crate::app::capture::ee_app_capture_exclusive(true);
     sweep(&mut Game);
     crate::app::capture::ee_app_capture_exclusive(false);
     // SAFETY: no tag
-    unsafe { crate::app::capture::ee_app_capture_only(std::ptr::null(), 0) };
+    crate::app::capture::ee_app_capture_only(&[]);
 }
 
 #[cfg(test)]

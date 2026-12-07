@@ -81,7 +81,7 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             // `gate class a->GetLastLinked(b)`
             EE_UNITS_UB_LAST_LINKED => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
-                crate::units::uc_rest::game::ee_units_uc_rest(w, p(a), null_mut(), b, 0, 0, null_mut())
+                crate::units::uc_rest::game::call(w, (a, 0), (b, 0, 0))
             }
             // `a->SetTransformation(*b, true)`
             EE_UNITS_UB_SET_TRANSFORMATION => {

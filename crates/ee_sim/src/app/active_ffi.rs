@@ -23,14 +23,11 @@ pub fn active_list(list: u32) -> Vec<u32> {
     Lists::world().list(list)
 }
 
-/// The list `which` (0 stepped, 1 activation, 2 deactivation) into `out` (at most `cap`) -> its length.
-///
-/// # Safety
-/// `out` holds `cap` ids (NULL with 0).
-pub unsafe fn ee_app_active_list(which: u32, out: *mut u32, cap: usize) -> usize {
+/// The list `which` (0 stepped, 1 activation, 2 deactivation) into `out` -> its length.
+pub fn ee_app_active_list(which: u32, out: &mut [u32]) -> usize {
     let ids = Lists::world().list(which);
-    for (k, id) in ids.iter().take(cap).enumerate() {
-        *out.add(k) = *id;
+    for (dst, &id) in out.iter_mut().zip(ids.iter()) {
+        *dst = id;
     }
     ids.len()
 }

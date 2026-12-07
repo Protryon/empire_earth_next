@@ -331,7 +331,7 @@ fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_v
         let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
         let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
         // SAFETY: a live town of the player
-        if unsafe { ee_sim::astar::area_ops::ee_astar_area_hull_contains(area, point) } {
+        if ee_sim::astar::area_ops::ee_astar_area_hull_contains(unsafe { &*area }, point) {
             c.mNumAirRaiders += 1;
             break;
         }

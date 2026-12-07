@@ -87,12 +87,8 @@ pub fn hull_contains(r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
 }
 
 /// `HullContains(point)`: the hull's bounds, then the outline (HULL 6).
-///
-/// # Safety
-/// `r` a live record.
-pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
-    // SAFETY: the caller's contract
-    hull_contains(&*r, p)
+pub fn ee_astar_area_hull_contains(r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
+    hull_contains(r, p)
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).

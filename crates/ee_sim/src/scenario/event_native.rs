@@ -326,7 +326,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_PATHFINDING => {
                 // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
-                let set = core::ptr::with_exposed_provenance::<crate::app::unit_sets::EeUnitSet>(a[0] as usize);
+                let set = &*core::ptr::with_exposed_provenance::<crate::app::unit_sets::EeUnitSet>(a[0] as usize);
                 let mut unit_type = crate::app::unit_sets::ee_unit_set_next(set, 0);
                 while unit_type != 0
                     && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as i32, a[3] != 0, unit_type as i32)
@@ -398,12 +398,15 @@ pub fn set_range(upgrade: u64, value: f32) {
     unsafe {
         let t = crate::world::view::WorldRead::begin();
         let Some(s) = StatsView::of(&t, upgrade) else { return };
-        let class = s.class();
-        let own = class.map_or(std::ptr::null(), |k| k.fields().ptr());
-        let projectile = class
-            .and_then(|k| ClassView::of(&t, k.projectile_class_handle()))
-            .map_or(std::ptr::null(), |k| k.fields().ptr());
-        crate::units::improve::ee_units_upgrade_set_range(s.fields().ptr().cast_mut(), own, projectile, value);
+        let Some(class) = s.class() else { return };
+        let own = class.fields().get();
+        let projectile = ClassView::of(&t, class.projectile_class_handle());
+        crate::units::improve::ee_units_upgrade_set_range(
+            &mut *s.fields().ptr().cast_mut(),
+            own,
+            projectile.map(|k| k.fields().get()),
+            value,
+        );
     }
 }
 
@@ -414,7 +417,11 @@ pub fn set_max_velocity(upgrade: u64, value: f32) {
     unsafe {
         let t = crate::world::view::WorldRead::begin();
         let Some(s) = StatsView::of(&t, upgrade) else { return };
-        let own = s.class().map_or(std::ptr::null(), |k| k.fields().ptr());
-        crate::units::stats::ee_units_upgrade_set_max_velocity(s.fields().ptr().cast_mut(), own, value);
+        let Some(class) = s.class() else { return };
+        crate::units::stats::ee_units_upgrade_set_max_velocity(
+            &mut *s.fields().ptr().cast_mut(),
+            class.fields().get(),
+            value,
+        );
     }
 }

@@ -1918,8 +1918,7 @@ pub mod game {
             match media_file(&name, none, kind, campaign.as_deref(), &mut find) {
                 Ok(Some(file)) => {
                     let mut bytes = std::ffi::CString::new(file).unwrap_or_default().into_bytes_with_nul();
-                    // SAFETY: a NUL-terminated buffer
-                    unsafe { ee_base::plat_core::string::PlatMbsLwr(bytes.as_mut_ptr()) };
+                    bytes.make_ascii_lowercase();
                     en_call(EE_SCENARIO_EN_STRINGS_PUSH_TEXT, files, 0, EeScenarioEntryIo::Bytes(&bytes));
                 }
                 Ok(None) => {}

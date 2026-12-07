@@ -439,7 +439,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
-                crate::astar::cm_io::continent(a).category
+                crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                     == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
             ),
             EE_UNITS_UC_AREA_EFFECT_AT => {
@@ -801,7 +801,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 h(ee_units_goal_new_location(b != 0, f[0], f[1], f[2], true, false, 0.0, false, 0)) as i64
             }
             EE_UNITS_UC_NEW_GATHER => {
-                h(ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, null_mut())) as i64
+                h(ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, None)) as i64
             }
             EE_UNITS_UC_NEW_ATTACK_GROUND => h(new_ground(f, false)) as i64,
             EE_UNITS_UC_NEW_ATTACK_UNIT => h(ee_units_goal_new_call(
@@ -1148,10 +1148,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 c as u64,
             )),
             EE_UNITS_UCB_TILE_FREE => {
-                use crate::units::uc_rest::{game::ee_units_uc_rest, EE_UNITS_UC_DO_R_TILE_FREE};
+                use crate::units::uc_rest::{game::call as uc_rest_call, EE_UNITS_UC_DO_R_TILE_FREE};
                 let x = b as u32 as i64;
                 let y = c as u32 as i64;
-                i64::from(ee_units_uc_rest(EE_UNITS_UC_DO_R_TILE_FREE, null_mut(), p(other), 0, x, y, null_mut()) != 0)
+                i64::from(uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, other), (0, x, y)) != 0)
             }
             EE_UNITS_UCB_FACING_QUARTER => {
                 crate::units::ucn_noted::ee_units_ucn_facing(2, (*rts(unit)).mTileX as i32, (*rts(unit)).mTileY as i32)
@@ -1240,9 +1240,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UCS_ON_TARGET_TILES => {
                 use crate::units::ucs_shots::{game::ee_units_ucs_call, EE_UNITS_UCS_DO_ON_TARGET_TILES};
                 let target = attack_of(state()).target;
-                i64::from(
-                    ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, null_mut(), p(unit), target, null_mut()) != 0,
-                )
+                i64::from(ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, (0, unit), target, None) != 0)
             }
             EE_UNITS_UCS_FIND_DROP | EE_UNITS_UCA_FIND_DROP => {
                 let mut at = [f[0], f[1], f[2]];
@@ -1279,9 +1277,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     let projectile = crate::world::unit_class::class_id_to_handle(own_links.mProjectileClass);
                     let range = (*class_fields_mut(own)).mRange;
                     crate::units::improve::ee_units_upgrade_set_range(
-                        stats_fields_mut(a),
-                        class_fields_mut(own),
-                        if projectile == 0 { std::ptr::null() } else { class_fields_mut(projectile) },
+                        &mut *stats_fields_mut(a),
+                        &*class_fields_mut(own),
+                        if projectile == 0 { None } else { Some(&*class_fields_mut(projectile)) },
                         range,
                     );
                 }
@@ -1602,15 +1600,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UCB_UPDATE_TURRETS => {
                 let m = crate::units::host_fwd::unit_model(unit);
                 if (crate::host::game().ee_units_gobj_vec_len)(p(m), 0) != 0 {
-                    crate::units::uc_create::game::ee_units_uc_call(
+                    crate::units::uc_create::game::call(
                         crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS,
-                        ptr_mut(crate::units::rec::unit_class_handle(unit)),
-                        p(unit),
-                        0,
-                        0,
-                        0,
-                        std::ptr::null(),
-                        std::ptr::null(),
+                        [crate::units::rec::unit_class_handle(unit), unit, 0],
+                        [0, 0],
+                        None,
+                        None,
                     );
                 }
                 0
@@ -1795,23 +1790,22 @@ pub(crate) fn cls(
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_R_HULL_CENTER => {
-                let hc = crate::astar::cm_io::area(b).hull_center;
+                let hc = crate::astar::objects::with_area(b, |ar, _| ar.hull_center).unwrap_or_default();
                 (hc.x as u32 as i64) | ((hc.y as u32 as i64) << 32)
             }
             crate::units::cls_host::EE_UNITS_CLS_SHORE_IN_REGION => {
                 let id = b as u16;
-                crate::astar::area_shore::ee_astar_continent_shore_in_regions(
-                    a,
-                    &id,
-                    1,
-                    c as i32,
-                    io.list,
-                    push_cls_tile,
-                );
+                let list = &mut *io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>();
+                for (x, y) in crate::astar::area_shore::ee_astar_continent_shore_in_regions(a, &[id], c as i32) {
+                    crate::units::cls_host::ee_units_cls_push(list, x, y);
+                }
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_SHORE_NEXT_TO => {
-                crate::astar::area_shore::ee_astar_continent_shore_next_to(a, b as u16, io.list, push_cls_tile);
+                let list = &mut *io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>();
+                for (x, y) in crate::astar::area_shore::ee_astar_continent_shore_next_to(a, b as u16) {
+                    crate::units::cls_host::ee_units_cls_push(list, x, y);
+                }
                 0
             }
             crate::units::cls_host::EE_UNITS_CLS_ADJACENT_IDS => {
@@ -1833,15 +1827,6 @@ pub(crate) fn cls(
 
 /// The answer of the shot host's statement `op` (`ee_units_shot_op`'s: `unit` the shot, `class` its class, `arg`,
 /// `arg1` values; None: the C++ host answers it).
-///
-/// # Safety
-/// As the host's: the live shot and class.
-extern "C" fn push_cls_tile(ctx: *mut c_void, x: i32, y: i32) {
-    // SAFETY: valid EeUnitsClsListHandle from io.list
-    let list = unsafe { &mut *ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>() };
-    crate::units::cls_host::ee_units_cls_push(list, x, y);
-}
-
 pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
     use crate::combat::shots::*;
     // SAFETY: the host's contract
@@ -1954,7 +1939,7 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
             }
             EE_COMBAT_SHOT_X_ATTACK_GOAL => (*cx(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64,
             EE_COMBAT_SHOT_X_SET_CONTAINS => {
-                i64::from(crate::app::unit_sets::ee_unit_set_contains(ptr_ref(a), b as u32 as u32))
+                i64::from(crate::app::unit_sets::ee_unit_set_contains(&*ptr_ref(a), b as u32 as u32))
             }
             // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
             EE_COMBAT_SHOT_X_COMPLEX_CAST => {
@@ -1980,7 +1965,7 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 0
             }
             EE_COMBAT_SHOT_X_GOAL_LOCATION => {
-                ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(a), 0, f.cast::<[f32; 3]>(), true);
+                ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(a), 0, &mut *f.cast::<[f32; 3]>(), true);
                 0
             }
             EE_COMBAT_SHOT_X_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(a)),

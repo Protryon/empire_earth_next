@@ -146,22 +146,22 @@ pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
     0
 }
 
-/// `EEPlayer::UnitsSwapped`: `n` (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
-pub fn own_units_swapped(p: u64, swaps: *const c_void, n: usize, vector: u64) {
+/// `EEPlayer::UnitsSwapped`: (old, new) pairs, the data of `vector` (a `std::vector<EEPUnitSwap>`).
+pub fn own_units_swapped(p: u64, swaps: &[[usize; 2]], vector: u64) {
     #[cfg(not(test))]
     {
-        let slice = if n == 0 || swaps.is_null() {
-            &[]
-        } else {
-            // SAFETY: the caller's pairs
-            unsafe { std::slice::from_raw_parts(swaps as *const [*mut c_void; 2], n) }
-        };
+        let pairs: Vec<[*mut c_void; 2]> = swaps
+            .iter()
+            .map(|&[old, new]| [std::ptr::with_exposed_provenance_mut(old), std::ptr::with_exposed_provenance_mut(new)])
+            .collect();
         crate::units::player_body::game::ee_units_player_units_swapped(
             p as usize as *mut c_void,
-            slice,
+            &pairs,
             vector as usize as *mut c_void,
         );
     }
+    #[cfg(test)]
+    let _ = (p, swaps, vector);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -334,24 +334,17 @@ pub fn ee_units_player_unit_stranded(player: *mut c_void, unit: *mut c_void) {
     }
 }
 
-/// `UnitsSwapped(swaps)`: `n` (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`]; `swaps` holds `n` pairs.
+/// `UnitsSwapped(swaps)`: (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
 #[cfg(not(test))]
-pub unsafe fn ee_units_player_units_swapped_kind(
-    player: *mut c_void,
-    swaps: *const c_void,
-    n: usize,
-    vector: *mut c_void,
-) {
+pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]], vector: *mut c_void) {
     let p = player as u64;
     match kind_of(p) {
-        // SAFETY: the caller's contract
-        EeUnitsPlayerKindTag::Computer => unsafe {
-            cp::ee_cp_pl_units_swapped(p, swaps as *const cp::EeCpUnitSwap, n, vector as u64)
-        },
-        _ => own_units_swapped(p, swaps, n, vector as u64),
+        EeUnitsPlayerKindTag::Computer => {
+            let pairs: Vec<cp::EeCpUnitSwap> =
+                swaps.iter().map(|&[old, new]| cp::EeCpUnitSwap { old: old as u64, new: new as u64 }).collect();
+            cp::ee_cp_pl_units_swapped(p, &pairs, vector as u64)
+        }
+        _ => own_units_swapped(p, swaps, vector as u64),
     }
 }
 
