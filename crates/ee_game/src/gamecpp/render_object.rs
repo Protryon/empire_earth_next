@@ -76,8 +76,8 @@ fn scaffolding_model(class: P, player: usize) -> P {
 
 /// A render unit of the pool by its head (the fill's `out`).
 fn list_unit<'a>(out: *mut EeGfxFillUnit) -> &'a mut EeGfxListUnit {
-    // SAFETY: the head of a pooled render unit (the record's first member)
-    unsafe { &mut *(out as *mut EeGfxListUnit) }
+    // SAFETY: `out` points to the `head` field of a pooled `EeGfxListUnit`.
+    unsafe { &mut *(out.byte_sub(core::mem::offset_of!(EeGfxListUnit, head)) as *mut EeGfxListUnit) }
 }
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
