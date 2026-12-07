@@ -10,7 +10,7 @@
 use std::ffi::{c_char, c_void};
 use std::sync::{LazyLock, Mutex};
 
-use ee_render::gfx::fill::EeGfxFillObject;
+use ee_render::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_render::gfx::rfil::{
     EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, EeGfxRfilSpan,
 };
@@ -160,9 +160,10 @@ pub fn set_object_count(n: u32) {
     with_pools(|p| p.object_count = n);
 }
 
-/// The render unit `i` of the pool (its address, the fill's `out`).
-pub fn unit_at(i: usize) -> *mut EeGfxListUnit {
-    with_pools(|p| &raw mut p.units[i])
+/// The head of render unit `i` of the pool (the fill's `out`; `render_object::list_unit` goes back from it to the
+/// render unit). Not the render unit's own address: its fields are in Rust's order, the head need not be first.
+pub fn unit_at(i: usize) -> *mut EeGfxFillUnit {
+    with_pools(|p| &raw mut p.units[i].head)
 }
 
 /// The render object `i` of the pool.
