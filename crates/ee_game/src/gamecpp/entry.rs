@@ -416,7 +416,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
         }
     };
     h(O::EntryPostAction, action, &[]);
-    h(O::EntryDereferenceAction, action, &[]);
+    super::release_counted(action);
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.

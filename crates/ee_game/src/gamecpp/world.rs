@@ -136,11 +136,8 @@ fn player(w: P, i: u32) -> P {
 
 /// `SetPlayer(index, player)` (RTSWorld's, rts world.rs; its FFI is absent from a test binary).
 fn set_player(w: P, index: i32, player: P) {
-    // SAFETY: the live world and player
     #[cfg(not(test))]
-    unsafe {
-        crate::rts::world::ffi::ee_rts_world_set_player(w as *mut c_void, index, player as *mut c_void)
-    };
+    crate::rts::world::ffi::set_player_direct(w, index as usize, player);
     let _ = (w, index, player);
 }
 
@@ -159,8 +156,8 @@ fn map(w: P) -> P {
 /// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
 pub(super) fn set_ui_seed(seed: i32) {
     if let Some(ui) = crate::screens::ui_objects::ui() {
-        // SAFETY: the live interface's record
-        unsafe { (*ui).mRandomSeed = seed as u32 };
+        super::records::at_head_mut::<crate::screens::ui_objects::EeScreensUserInterfaceFields>(ui as P, 0)
+            .mRandomSeed = seed as u32;
     }
 }
 
@@ -226,20 +223,17 @@ mod rts {
 
     /// `RTSWorld::Clear`: the players and the map deleted.
     pub fn clear(w: P) {
-        // SAFETY: the live world
-        unsafe { world::ee_rts_world_clear(w as *mut c_void) };
+        world::clear_direct(w);
     }
 
     /// `RTSWorld::Reset`.
     pub fn reset(w: P) {
-        // SAFETY: the live world
-        unsafe { world::ee_rts_world_reset(w as *mut c_void) };
+        world::reset_direct(w);
     }
 
     /// `RTSWorld::SetNumPlayers`.
     pub fn set_num_players(w: P, n: u32) {
-        // SAFETY: the live world
-        unsafe { world::ee_rts_world_set_num_players(w as *mut c_void, n) };
+        world::set_num_players_direct(w, n);
     }
 
     /// `RTSPlayer::KillUnit(unit, false)`.
@@ -293,7 +287,7 @@ pub(crate) use rts::{flush_queued as rts_flush_queued, remove_killed as rts_remo
 /// EEWorld::RemovePlayerFromTeams.
 fn remove_from_teams(w: P, id: u32) {
     // SAFETY: the live world
-    unsafe { super::teams::ee_gamecpp_world_teams_remove(w as *mut c_void, id as u32) };
+    super::teams::ee_gamecpp_world_teams_remove(w as *mut c_void, id as u32);
 }
 
 fn progress(step: usize) {
@@ -343,7 +337,7 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
         crate::gamecpp::sim_calls::unit_call(
             ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA,
             u,
-            i64::from(h(O::UnIsFoundation, u, &[]) != 0),
+            i64::from(super::is_foundation(u)),
         );
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 && cf(complex(u)).mIsBuilt == true
@@ -640,15 +634,12 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
     let ot = player(w, other as u32);
     let was_allied = psaved(pl).mEnemies[other as usize] == 0;
     super::app_direct::set_stance(pl, ot, stance as i64 as i32 as u32, map(w) != 0);
-    // SAFETY: live world and player ids
-    unsafe {
-        if stance == 0 {
-            if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-                super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
-            }
-        } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
-            super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
+    if stance == 0 {
+        if !was_allied && psaved(ot).mEnemies[id as usize] == 0 {
+            super::teams::ee_gamecpp_world_teams_ally(w as *mut c_void, id as u32, other as u32);
         }
+    } else if was_allied && psaved(ot).mEnemies[id as usize] == 0 {
+        super::teams::ee_gamecpp_world_teams_break(w as *mut c_void, id as u32, other as u32);
     }
 }
 
@@ -735,7 +726,10 @@ fn world_add_computers(w: P, _st: P) {
     let mut i: u32 = 0;
     while (i as usize) < super::state::players_len() {
         for c in 0..=16usize {
-            if h(O::PlColorIsPlayerColor, player(w, i), &[c as i64]) != 0 {
+            let mut col = [0.0f32; 3];
+            ee_data::tables::ee_data_player_color(c as usize, 0, &mut col);
+            let pl_c = super::pobj(player(w, i)).mColor;
+            if col[0] == pl_c.red && col[1] == pl_c.green && col[2] == pl_c.blue {
                 used[c] = true;
                 break;
             }
@@ -748,13 +742,13 @@ fn world_add_computers(w: P, _st: P) {
             i += 1;
             continue;
         }
-        h(O::StrComputerName, name, &[]);
+        super::wstr::resource(name, ee_base::string_ids::IDS_COMPUTER as i64);
         let pl = super::player_alloc::new(super::player_alloc::NewKind::Computer, name, i as u32);
         for c in 0..=16usize {
             if used[c] {
                 continue;
             }
-            h(O::PlSetPlayerColor, pl, &[c as i64]);
+            super::set_player_color(pl, c as usize);
             used[c] = true;
             break;
         }
@@ -814,7 +808,7 @@ fn start_teams(w: P) {
             i += 1;
         }
     } else {
-        unsafe { super::teams::ee_gamecpp_world_teams_rebuild(w as *mut c_void, num_players(w) as u32) };
+        super::teams::ee_gamecpp_world_teams_rebuild(w as *mut c_void, num_players(w) as u32);
     }
 }
 
@@ -831,7 +825,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
-    unsafe { ee_base::ts::ee_ts_lock_read(sf(st).mLock as *const ee_base::ts::EeTsLock) };
+    super::ts_lock(sf(st).mLock as P).read_lock(&ee_base::ts::PlatHost);
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     super::options::ee_gamecpp_options_assign(
         super::records::world_options_ptr(w) as *mut c_void,
@@ -1010,16 +1004,12 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     set_calamity_helper(w, sf(st).mCalamityHelper as P);
     if let Some(list) = super::persist_parts::pch(wf(w).mCalamityHelper as P).calamities() {
-        // SAFETY: the live state's versions
-        let (major, minor) = unsafe {
-            let v = &*super::records::state_fields(st);
-            (v.mMajorVersion as u32, v.mMinorVersion as u32)
-        };
+        let v = super::records::state_mut(st);
+        let (major, minor) = (v.mMajorVersion as u32, v.mMinorVersion as u32);
         super::calamity_objects::calamity_restore(major, minor, list);
     }
     progress(26);
-    // SAFETY: as above
-    unsafe { ee_base::ts::ee_ts_lock_read_unlock(sf(st).mLock as *const ee_base::ts::EeTsLock) };
+    super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
     h(O::MusicSetIntensity, 0, &[1]);
     #[cfg(not(test))]
     super::music_io::request_start(super::globals::get!(gMusicManager));
@@ -1027,10 +1017,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::ambient_io::game_restart();
     h(O::GraphicsReleaseScene, 0, &[]);
     #[cfg(not(test))]
-    // SAFETY: live gGraphics
-    unsafe {
-        super::scenario_host::graphics_post(0x503, 0);
-    }
+    super::scenario_host::graphics_post(0x503, 0);
     h(O::PickerLock, 0, &[]);
     crate::gamecpp::sim_calls::picker_reset();
     h(O::PickerUnlock, 0, &[]);
@@ -1226,7 +1213,7 @@ fn world_load_media(w: P) {
         return;
     }
     for e in LOAD_EFFECTS {
-        h(O::GfxEffectLoad, 0, &[e, 0]);
+        super::gfx_effect_load(e as u32, false);
     }
     for s in BUTTON_SOUNDS {
         h(O::SoundObjectLoad, 0, &[s]);
@@ -1246,7 +1233,7 @@ fn world_unload_media(w: P) {
         }
     }
     for e in UNLOAD_EFFECTS {
-        h(O::GfxEffectUnload, 0, &[e]);
+        super::gfx_effect_unload(e as u32);
     }
     for s in BUTTON_SOUNDS {
         h(O::SoundObjectUnload, 0, &[s]);
@@ -1500,8 +1487,7 @@ fn world_mark_out(w: P, id: u32) {
     if id > 0 {
         h(O::WOptionsPlayerGet, world, &[id as i64 - 1, pa(entry)]);
     }
-    // SAFETY: the new entry (`EEGameOptionsPlayer`: its record at its address)
-    unsafe { (*(entry as *mut crate::app::game_options::EeAppOptionsPlayerFields)).mType = 2 };
+    super::records::opt_player_mut(entry).mType = 2;
     h(O::WOptionsPlayerSet, world, &[(id as i32).wrapping_sub(1) as i64, pa(entry)]);
     h(O::OptionsPlayerDelete, entry, &[]);
 }

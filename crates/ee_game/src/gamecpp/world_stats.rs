@@ -128,7 +128,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
         }
     });
     let default_name = Owned::new(O::StrNew, O::StrFree);
-    h(O::StrComputerName, default_name.0, &[]);
+    super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let count = super::records::world_rts(w).mNumPlayers as usize;
     let mut players: Vec<EeAppStatsPlayer> = (0..count)
         .map(|_| EeAppStatsPlayer {

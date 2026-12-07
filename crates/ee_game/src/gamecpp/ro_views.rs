@@ -71,8 +71,8 @@ pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
-        && ((hp(O::GuSelectedGroup, player, &[]) != 0
-            && hp(O::GuGroupFirstUnit, hp(O::GuSelectedGroup, player, &[]), &[]) != 0)
+        && ((super::pobj(player).mSelectedGroup.raw() != 0
+            && hp(O::GuGroupFirstUnit, super::pobj(player).mSelectedGroup.raw(), &[]) != 0)
             || hp(O::GuCurrentViewedUnit, 0, &[]) != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
@@ -81,7 +81,9 @@ pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
 pub fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
-    if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
+    if crate::gamecpp::globals::get!(gFreeCamera)
+        || super::records::main_form().map_or(0, |m| m.mUIState as i64) == GU_STATE_NO_PANELS
+    {
         return;
     }
     let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
@@ -123,7 +125,10 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     };
     let viewport = ui_viewport();
     // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(unsafe { &mut *viewport }, &rectangle);
+    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(
+        super::records::at_head_mut(viewport as P, 0),
+        &rectangle,
+    );
     r.set_viewport(viewport);
     let _ = ro;
     ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
@@ -137,7 +142,7 @@ fn ui_viewport() -> *mut GeViewport {
     *VIEWPORT.get_or_init(|| {
         let v = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
         // SAFETY: room for a viewport, made as GEViewport's default constructor makes it
-        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *v });
+        ee_render::geval::viewport_ffi::ee_ge_viewport_default(super::records::at_head_mut(v as P, 0));
         v as usize
     }) as *mut GeViewport
 }
@@ -199,7 +204,7 @@ pub fn ee_gamecpp_gs_render_scene() {
         let frame = lists_view();
         for pair in pairs(&frame.maps[5]) {
             // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
-            let s = unsafe { &*(pair.value as *const EeGfxFillObject) };
+            let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
             shadows.push(EeGfxShadow {
                 texture: pair.key as *mut c_void,
                 location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
@@ -209,7 +214,7 @@ pub fn ee_gamecpp_gs_render_scene() {
         }
         for pair in pairs(&frame.maps[2]) {
             // SAFETY: a render unit of the pool
-            let u = unsafe { &(*(pair.value as *const EeGfxListUnit)).head };
+            let u = &super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0).head;
             if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
                 continue;
             }
@@ -597,7 +602,7 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
             result = load_pointer(&mut ShimFfi, name, screen as usize, &mut *slot);
         }
         if result == 0 {
-            result = crate::rts::mouse::ffi::ee_rts_mouse_load(mouse, screen);
+            result = crate::rts::mouse::ffi::load_direct(mouse as usize, screen as usize);
         }
     }
     result

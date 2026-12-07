@@ -214,13 +214,12 @@ pub fn ping(m: &mut EeRtsMiniMapFields, point: Ge2DPoint) {
 pub(crate) mod ffi {
     use super::*;
     use ee_render::ge::cppobj::{self, CppScreen};
-    use ee_render::ge::texobj_tex::{ee_ge_tex_dereference, ee_ge_tex_set_stage, EeGeTexStageField, EeGeTexture};
+    use ee_render::ge::texobj_tex::EeGeTexStageField;
 
     struct Ge;
     impl Ge {
         fn stage(texture: usize, which: EeGeTexStageField, mode: u32) {
-            // SAFETY: a live texture over its Rust texture
-            unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(texture), which, mode) }
+            crate::gamecpp::rast::tex_stage(texture, which, mode as i64);
         }
     }
     impl MiniMapGe for Ge {
@@ -241,12 +240,10 @@ pub(crate) mod ffi {
             }
         }
         fn texture_reference(&mut self, texture: usize) {
-            // SAFETY: a live texture
-            unsafe { cppobj::reference(texture) }
+            crate::gamecpp::rast::tex_reference(texture);
         }
         fn texture_dereference(&mut self, texture: usize) {
-            // SAFETY: a live texture over its Rust texture
-            unsafe { ee_ge_tex_dereference(cppobj::counted::<EeGeTexture>(texture)) }
+            crate::gamecpp::db_media::tex_dereference(texture);
         }
         fn texture_min_filter(&mut self, texture: usize, mode: u32) {
             Self::stage(texture, EeGeTexStageField::MinFilterMode, mode)

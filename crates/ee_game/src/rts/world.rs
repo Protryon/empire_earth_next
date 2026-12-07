@@ -317,10 +317,7 @@ pub(crate) mod ffi {
     use ee_base::shim::ShimFfi as Ffi;
 
     /// `RTSWorld::RTSWorld`.
-    ///
-    /// # Safety
-    /// `world` is the C++ object under construction.
-    pub unsafe fn ee_rts_world_construct(world: *mut c_void) {
+    pub fn construct_direct(world: usize) {
         let mut lock = || ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost).map(|l| Box::into_raw(l).cast());
         let mut verify = |ok: bool| {
             if !ok {
@@ -331,31 +328,22 @@ pub(crate) mod ffi {
                 );
             }
         };
-        construct(&mut Ffi, world as usize, &mut lock, &mut verify)
+        construct(&mut Ffi, world, &mut lock, &mut verify)
     }
 
     /// `RTSWorld::Clear`.
-    ///
-    /// # Safety
-    /// `world` is the live object.
-    pub unsafe fn ee_rts_world_clear(world: *mut c_void) {
-        clear(&mut Ffi, world as usize)
+    pub fn clear_direct(world: usize) {
+        clear(&mut Ffi, world)
     }
 
     /// `RTSWorld::Reset`.
-    ///
-    /// # Safety
-    /// `world` is the live object.
-    pub unsafe fn ee_rts_world_reset(world: *mut c_void) {
-        reset(&mut Ffi, world as usize)
+    pub fn reset_direct(world: usize) {
+        reset(&mut Ffi, world)
     }
 
     /// `RTSWorld::GetChecksum`.
-    ///
-    /// # Safety
-    /// `world` is the live object, `checksum` an `ESChecksum*`.
-    pub unsafe fn ee_rts_world_checksum(world: *mut c_void, checksum: *mut c_void) {
-        super::checksum(&mut Ffi, world as usize, checksum as usize)
+    pub fn checksum_direct(world: usize, checksum: usize) {
+        super::checksum(&mut Ffi, world, checksum)
     }
 
     /// `RTSWorld::FlushQueuedPlacements`.
@@ -369,19 +357,13 @@ pub(crate) mod ffi {
     }
 
     /// `RTSWorld::SetPlayer`.
-    ///
-    /// # Safety
-    /// `world` is the live object; `index` < 17.
-    pub unsafe fn ee_rts_world_set_player(world: *mut c_void, index: i32, player: *mut c_void) {
-        set_player(&mut Ffi, world as usize, index as usize, player as usize)
+    pub fn set_player_direct(world: usize, index: usize, player: usize) {
+        set_player(&mut Ffi, world, index, player)
     }
 
     /// `RTSWorld::SetNumPlayers`.
-    ///
-    /// # Safety
-    /// `world` is the live object.
-    pub unsafe fn ee_rts_world_set_num_players(world: *mut c_void, n: u32) {
-        set_num_players(&mut Ffi, world as usize, n)
+    pub fn set_num_players_direct(world: usize, n: u32) {
+        set_num_players(&mut Ffi, world, n)
     }
 }
 

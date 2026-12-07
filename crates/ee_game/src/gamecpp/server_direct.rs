@@ -415,14 +415,14 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
 // ---- the files (FSFileSpec: its Rust record EeFsSpec at the object's address)
 
 fn spec<'a>(file: P) -> &'a mut EeFsSpec {
-    // SAFETY: a live FSFileSpec (its record)
-    unsafe { &mut *(file as *mut EeFsSpec) }
+    super::records::at_head_mut(file, 0)
 }
 
 /// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
 pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
-    // SAFETY: live name record
-    let mut sub = unsafe { (*wstr::state(name)).indexed_substring((length - 4) as u32, length as u32) };
+    let mut sub = wstr::obj_mut(name).as_record_mut().map_or_else(ee_base::ustring::EeUWideString::default, |r| {
+        r.indexed_substring((length - 4) as u32, length as u32)
+    });
     let bytes = sub.as_bytes().to_vec();
     sub.free_buffer();
     bytes
@@ -430,8 +430,7 @@ pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
 
 /// A UString global's text (its storage holds the C++ object: the record's pointer).
 fn ustring_global(storage: *const c_void) -> Vec<u8> {
-    // SAFETY: a constructed UString global
-    unsafe { (*(storage as *const EeUStringObj)).bytes().to_vec() }
+    wstr::narrow::bytes(storage as P)
 }
 
 /// The data folder of a transfer's file by its extension (gSavedGameExtension, gScenarioExtension,
@@ -456,8 +455,7 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 }
 
 fn startup_path(directory: bool) -> &'static ee_base::fs::spec::EeFsString {
-    // SAFETY: startup path globals are live for the program
-    unsafe { &*ee_ustring_startup_path(directory) }
+    super::records::at_head_mut(ee_ustring_startup_path(directory) as P, 0)
 }
 
 /// `file->SetVolume(gStartupVolume)`.

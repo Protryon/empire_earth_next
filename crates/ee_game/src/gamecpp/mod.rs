@@ -214,24 +214,11 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
-    // ---- the units (p: an EEUnit*, or an EEComplexUnit* for the Cx ops)
-    UnGetComplex = 1,
-    CxU0DC,
-    // the C++ chains' end markers (EEPlayer.cpp, EEContagionManager.cpp ESVERIFY_AT: no operation reaches them; UnGetComplex
-    // the first variant)
-    CxEffectHeight,
-    // ---- the unit classes (p: an EEUnitClass*)
-    // ---- the players (p: an EEPlayer*)
-    // ---- the world, the map, the physics
-    // ---- the effects (p: an EEGraphicEffect* where one is passed) and the sounds
-    // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
     // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
     // players, the units, the managers and globals they call
-    CampaignProgressDelete,
+    CampaignProgressDelete = 1,
     CampaignProgressNew,
     CampaignRestoreCivilization,
-    GfxEffectLoad,
-    GfxEffectUnload,
     GraphicsReleaseScene,
     HumanGetName,
     HumanSetName,
@@ -246,9 +233,7 @@ pub enum EeGameCpp {
     PickerUnlock,
     PlAddPendingUnits,
     PlCivSetName,
-    PlColorIsPlayerColor,
     PlLoadButtons,
-    PlSetPlayerColor,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
     PlUpgradeLoadMedia,
@@ -257,13 +242,11 @@ pub enum EeGameCpp {
     SoundObjectLoad,
     SoundObjectUnload,
     StPlayerIsLocalName,
-    StrComputerName,
     StrFree,
     StrNew,
     TechApplySaved,
     UiEditorClearSelection,
     UiEditorForm,
-    UnIsFoundation,
     WCreateInfluenceTable,
     WCreateMiniMap,
     WDeleteInfluence,
@@ -288,7 +271,6 @@ pub enum EeGameCpp {
     StNewEnvironmentManager,
     OptPlayer,
     OptPlayerAssign,
-    ResString,
     ArchiveNew,
     ArchiveDelete,
     ArchiveSet,
@@ -313,15 +295,11 @@ pub enum EeGameCpp {
     RastActivateScreen,
     UStrFromW,
     FontCreate,
-    RegisterShutdownPersistents,
-    NewFsPath,
     FileSpecSetArchiveName,
     DataArchivePresent,
     FsPathAddArchive,
     FsPathAddDirectory,
     FileSpecSetCivilizationDir,
-    SetCivPath,
-    SetDataPath,
     RectRoundToNearest,
     ViewportSetViewRectangle,
     NewMusicManager,
@@ -329,26 +307,17 @@ pub enum EeGameCpp {
     NewDataPreLoading,
     ScreenModeCount,
     ScreenCurrentMode,
-    DebugVideoModeActive,
     ScreenMode,
     ScreenSetMode,
     WindowClientOrigin,
     WindowHeight,
-    RastPrimaryPresent,
     RastPrimaryClear,
-    RastSecondaryPresent,
     RastSecondaryClear,
     DebugVideoModeChanged,
     MusicStop,
-    SoundStopOneShots,
     CommDeleteDetached,
     WindowRaise,
-    IsMouseResume,
-    IsKeyboardResume,
-    IsMouseSuspend,
-    IsKeyboardSuspend,
     ScreenReleaseWindow,
-    FontDereference,
     DeleteGameWindow,
     DeleteTextureManager,
     DeleteModelManager,
@@ -359,11 +328,9 @@ pub enum EeGameCpp {
     GfxDelete,
     MusicManagerDelete,
     UserInterfaceDelete,
-    MouseRelease,
     ScreenCapture,
     GfxSetSecondarySurface,
     MouseSetWindowBounds,
-    MouseLoad,
     MousePointerPostSurface,
     GeInitialize,
     RasterizerIsPreferred,
@@ -372,63 +339,25 @@ pub enum EeGameCpp {
     Screen32BitTexture,
     GameSizeFromPreferences,
     ScreenDesktopRect,
-    PrefFullScreen,
     DisplayLogicalSize,
     CreateGameWindow,
     WindowSetFixedSize,
     WindowTextInputStart,
     ScreenCurrentModeIndex,
-    SeInitialize,
     StrFormatMusicFolder,
-    NewSoundManager,
-    SoundMaxChannels,
-    SoundSetMaxChannels,
-    SoundSetMasterVolumePref,
-    SoundSetCategoryPriority,
-    SoundSetCategoryPercentage,
-    SoundSetLatency,
-    SoundManagerDestroy,
-    SoundPoolDump,
-    DbLoadStartingResources,
-    DbLoadUnitBehavior,
-    DbLoadWorld,
-    DbLoadFamily,
-    DbLoadTechTree,
-    DbLoadColorTable,
-    DbLoadAIUnitTargeting,
-    DbLoadTerrainType,
-    DbLoadWeaponToHit,
-    DbLoadCalamity,
-    DbLoadUnitSet,
-    DbLoadAreaEffect,
-    DbLoadUpgrade,
-    DbLoadCPBehavior,
-    DbLoadGameVariant,
-    DbLoadPremadeCivs,
     FileSpecIsDirectory,
     FileSpecCreateDirectory,
     FileSpecSetUserCivilizationsDir,
     GfxEffectsSortMedia,
-    DoppelgangerSetPool,
-    DoppelgangerSetComplexPool,
     NewMouse,
     MouseSetPositionXY,
     MouseSetSensitivityPref,
     NewUIManager,
-    UiSetLeftHandedPref,
     UiSetBorderColors,
-    NewArtificialIntelligence,
-    NewCheatCodes,
     DeleteCheatCodes,
     DeleteArtificialIntelligence,
     DeleteUIManager,
     DeleteMouse,
-    NodePoolDumpStats,
-    UStrHasSoundExtension,
-    SoundLoad,
-    SoundPlaySample,
-    SoundRegisterOneShot,
-    UStrWithExtension,
     // ---- the graphics thread object (graphics.rs)
     UiCurrentFormPresent,
     UiRedrawAll,
@@ -468,10 +397,6 @@ pub enum EeGameCpp {
     GobjLoadMedia,
     GobjUnloadMedia,
     RoAmbientColor,
-    RoBitmapDereference,
-    RoClassF170,
-    RoClassShadowScale,
-    RoClassUnitType,
     RoCollisionSphereMode,
     RoComplexIsFoundation,
     RoComplexLocation,
@@ -484,14 +409,12 @@ pub enum EeGameCpp {
     RoGeLineNew,
     RoGeLineOpacity,
     RoGeLineStart,
-    RoGhostClass,
     RoGhostLock,
     RoGhostUnlock,
     RoGobjFrameCount,
     RoGobjModel,
     RoGobjShadowTexture,
     RoGobjTexture,
-    RoHiddenUnitsMode,
     RoHideAllBackgrounds,
     RoLightAttenuation0,
     RoLightAttenuation1,
@@ -502,10 +425,7 @@ pub enum EeGameCpp {
     RoLightStyle,
     RoLoadTexture,
     RoMainGameDrawText,
-    RoMeshWaterTile,
     RoNewBitmap,
-    RoNodeNext,
-    RoNodeUnit,
     RoNodeUnitIsTree,
     RoOrthographic,
     RoSelectionRectangle,
@@ -514,8 +434,6 @@ pub enum EeGameCpp {
     RoSceneFade,
     RoSelectionIsDrawn,
     RoShowAllBackgrounds,
-    RoSpaceStationHeight,
-    RoSpaceTurretHeight,
     RoSunDirection,
     RoTextDelete,
     RoTextNew,
@@ -524,28 +442,22 @@ pub enum EeGameCpp {
     RoTextSetLocation,
     RoTextSetText,
     RoTextSetTransparent,
-    RoUnitAreaEffectCount,
     RoUnitComplexIsFoundation,
     RoUnitHitPoints,
-    RoUnitHitPointsIsOne,
     RoUnitId,
     RoUnitIsObstacle,
     RoUnitIsTree,
-    RoUnitLighting,
     RoStatsName,
     RoUnitNextPart,
     RoUnitPhysicalFrame,
     RoUnitPhysicalScale,
     RoUnitTileSize,
     RoUnitTint,
-    RoWorldUnit,
-    RoZoomLock,
     //
     //
     //
     // ---- round 9, lane B (EECore9OpB's cases)
     FxTileTerrainType,
-    FxLandRipple,
     FxWorldPlacedEffect,
     FxTerrainColor,
     FxVertexNormal,
@@ -555,17 +467,12 @@ pub enum EeGameCpp {
     FxSoundStop,
     FxSoundObjectUnload,
     FxSoundObjectLoad,
-    FxCxGetClass,
     FxGatePart,
     FxDynComplex,
     FxIsFoundation,
-    FxCxTileX,
-    FxCxTileY,
     FxUnitTile,
     FxDoppelgangerGet,
     FxHasDoppelganger,
-    FxGeffObject,
-    FxGeffLinked2,
     FxGeffLinked1TagKind,
     FxQueueGoalCount,
     FxQueueGoalAt,
@@ -578,10 +485,7 @@ pub enum EeGameCpp {
     FxGoalLocation,
     FxGoalLoadContainer,
     FxGoalAttackTarget,
-    FxCxGetAnimation,
     FxCxIsCloaked,
-    FxCxGetPlayer,
-    FxUnGetHitPoints,
     FxUnMaxHitPoints,
     FxTileVisibleTo,
     FxTileSeenBy,
@@ -601,7 +505,6 @@ pub enum EeGameCpp {
     FxSurfaceMemory,
     FxSurfaceBytesPerRow,
     FxSurfaceUnlock,
-    FxSurfaceDereference,
     FxCreateVolcanoModel,
     FxModelReference,
     FxMaterialPolygonStart,
@@ -617,13 +520,11 @@ pub enum EeGameCpp {
     FxModelSetTexture,
     FxMemoryLength,
     FxMemoryData,
-    FxPolygonSetIndices,
     MpViewHalfWidth,
     MpViewXCenter,
     MpViewYCenter,
     MpViewFrontClip,
     MpViewRearClip,
-    FxGeffParam2,
     //
     //
     //
@@ -645,7 +546,6 @@ pub enum EeGameCpp {
     EntryDeleteCommunicationsKeep,
     EntryDereferenceEvent,
     EntryPostAction,
-    EntryDereferenceAction,
     EntryOptionsWriteLock,
     EntryOptionsWriteUnlock,
     EntryNewServer,
@@ -656,8 +556,6 @@ pub enum EeGameCpp {
     GsShadowTexture,
     GuCurrentViewedUnit,
     GuGroupFirstUnit,
-    GuMainUiState,
-    GuSelectedGroup,
     GuTargetHeight,
     GuTargetWidth,
     RtCreateSurface,
@@ -668,7 +566,6 @@ pub enum EeGameCpp {
     RtTargetPixelFormat,
     RtViewportOrthoRectangle,
     RtViewportViewRectangle,
-    RtViewportYClipping,
     RuBarDelete,
     RuBarNew,
     RuBarPresent,
@@ -721,13 +618,10 @@ pub enum EeGameCpp {
     FwGeffLoad,
     FwGeffUnload,
     FwGeffMedia,
-    FwGeffGet,
-    FwGeffCount,
     FwModelDeref,
     FwMediaLoad,
     FwMediaUnload,
     FwViewport,
-    FwScreen,
     FwDoppelgangerAny,
     FwTileBlocked,
     FwAreaEffect,
@@ -740,24 +634,17 @@ pub enum EeGameCpp {
     FwReadI32,
     FwWriteU32,
     FwWriteI32,
-    FwTickSeconds,
-    FwTickTime,
-    FwGameClock,
-    FwMeshGetZ,
     PzViewport,
     PzOrthographic,
     PzShowHidden,
-    PzWindowWidth,
     PzEntries,
     PzPlanesNew,
     PzPlanesDelete,
     PzPlanesData,
     PzFrustumPlanes,
     PzCreateLock,
-    PzDestroyLock,
     PzSetCapacity,
     PzNewEntries,
-    PzDeleteEntries,
     PzSetOrthographic,
     PzSetShowHidden,
     RrModelDraw,
@@ -783,7 +670,6 @@ pub enum EeGameCpp {
     // EEAppCaptureWorld.cpp (stats_capture.rs)
     //
     // ---- round 11, lane C (EECore11OpC's cases)
-    C11ScenarioExtension,
     //
     // ---- round 11, lane E (EECore11OpE's cases)
     //
@@ -805,7 +691,6 @@ pub enum EeGameCpp {
     // ---- round 13, fork D (EECore11OpC2's cases)
     //
     // ---- round 14, fork B (EEStartupOp's cases)
-    SoundSetPath,
     // ---- round 14, fork C (EERoViewsOp's cases)
 }
 
@@ -857,6 +742,42 @@ pub(crate) fn unit_reference(u: P) {
 pub(crate) fn unit_dereference(u: P) {
     // SAFETY: as `unit_reference`
     ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
+}
+
+/// Releases a `UReferenceCounter`-backed object (`Dereference()`).
+pub(crate) fn release_counted(p: P) {
+    // SAFETY: live counted object owned by caller
+    unsafe { ee_render::ge::cppobj::release(p) }
+}
+
+/// Whether unit `u` is a complex unit currently marked as a foundation.
+pub(crate) fn is_foundation(u: P) -> bool {
+    let cx = records::complex_of(u);
+    cx != 0 && records::cx(cx).mIsFoundation
+}
+
+/// Sets player `pl`'s color and shade color from the player color table at `color_index`.
+pub(crate) fn set_player_color(pl: P, color_index: usize) {
+    let mut c = [0.0f32; 3];
+    ee_data::tables::ee_data_player_color(color_index, 0, &mut c);
+    let po = pobj(pl);
+    ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+}
+
+/// Loads graphic effect table entry `index` (`EEGraphicEffect::Load`).
+pub(crate) fn gfx_effect_load(index: u32, on_demand: bool) {
+    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
+    if eff != 0 {
+        crate::preload_media::effect_load(eff, on_demand);
+    }
+}
+
+/// Unloads graphic effect table entry `index` (`EEGraphicEffect::Unload`).
+pub(crate) fn gfx_effect_unload(index: u32) {
+    let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize;
+    if eff != 0 {
+        crate::preload_media::effect_unload(eff);
+    }
 }
 
 /// Writes `bytes` to a C `FILE*` stream (`fwrite`).
@@ -1040,13 +961,24 @@ impl Drop for Owned {
     }
 }
 
+/// Returns a shared reference to a live `EeTsLock` handle.
+pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::EeTsLock {
+    records::at_head_mut::<ee_base::ts::EeTsLock>(lock, 0)
+}
+
+/// Reads a NUL-terminated C string as bytes (empty slice for null).
+pub(crate) fn cstr_bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
+    if p.is_null() {
+        b""
+    } else {
+        // SAFETY: caller passes a live NUL-terminated C string
+        unsafe { std::ffi::CStr::from_ptr(p).to_bytes() }
+    }
+}
+
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
 pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
-    // SAFETY: a live file spec; a C string
-    unsafe {
-        let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
-        (*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.assign_bytes(bytes);
-    }
+    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(cstr_bytes(name));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.

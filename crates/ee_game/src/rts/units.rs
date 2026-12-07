@@ -776,7 +776,7 @@ pub(crate) mod ffi {
         /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
         pub fn checksum_add(checksum: usize, name: *const core::ffi::c_char, value: u32) {
             // SAFETY: a C string
-            let desc = unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes();
+            let desc = crate::gamecpp::cstr_bytes(name);
             checksum_mut(checksum).add(desc, value);
         }
 
@@ -1165,7 +1165,7 @@ mod tests {
             self.note("name_checksum".into());
         }
         fn checksum_add(&mut self, _c: usize, name: *const c_char, value: u32) {
-            self.note(format!("{}={value}", unsafe { core::ffi::CStr::from_ptr(name) }.to_string_lossy()));
+            self.note(format!("{}={value}", String::from_utf8_lossy(crate::gamecpp::cstr_bytes(name))));
         }
         fn write_ulong(&mut self, _f: usize, value: u32) -> i32 {
             if value != 0 {

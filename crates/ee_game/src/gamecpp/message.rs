@@ -1053,7 +1053,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             #[cfg(test)]
             let action = 0usize;
             h(O::EntryPostAction, action, &[]);
-            h(O::EntryDereferenceAction, action, &[]);
+            super::release_counted(action);
         }
         EE_NETMSG_WACT_TIMER_EXPIRED => {
             let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);

@@ -113,8 +113,7 @@ pub(crate) fn fields() -> *mut EeAppCameraFields {
 }
 
 fn fields_mut<'a>() -> &'a mut EeAppCameraFields {
-    // SAFETY: the world's live camera record
-    unsafe { &mut *fields() }
+    super::records::at_head_mut(fields() as P, 0)
 }
 
 fn cam() -> *mut c_void {
@@ -176,7 +175,7 @@ pub fn set_offset_turn(t: &GeTransformation, immediate: bool) {
 pub fn unit_turn(id: u32, out: *mut GeTransformation) {
     let t = with_camera(|c, h| camera::unit_turn(c, h, id));
     // SAFETY: caller's output transformation
-    unsafe { *out = t };
+    *super::records::at_head_mut(out as P, 0) = t;
 }
 
 /// `SetChanged`.
@@ -228,7 +227,7 @@ pub fn location() -> Ge3DPoint {
 /// `SetLocation`.
 pub fn set_location(location: *const Ge3DPoint, immediate: bool, follow_terrain: bool) {
     // SAFETY: caller's point
-    let pt = unsafe { *location };
+    let pt = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
     with_camera(|c, h| camera::set_location(c, h, pt, immediate, follow_terrain));
 }
 
@@ -464,25 +463,20 @@ impl CameraHost for CameraIoHost {
     fn viewport(&mut self) -> (f32, f32, f32) {
         let x = hd(O::MpViewXCenter, 0, &[], &[]);
         let y = hd(O::MpViewYCenter, 0, &[], &[]);
-        // SAFETY: the game's viewport (Rust's storage, for the program's life)
-        let z = unsafe { (*super::rast::game_viewport()).half_height };
+        let z = super::rast::game_viewport_ref().half_height;
         (x, y, z)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        // SAFETY: as above (the camera's translation: GETransformation's GetX, GetY, GetZ)
-        let camera = unsafe { (*super::rast::game_viewport()).camera.m };
+        let camera = super::rast::game_viewport_ref().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
         hd(O::MpViewFrontClip, 0, &[], &[])
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::rast::game_viewport();
-        // SAFETY: the game's viewport (Rust's storage, for the program's life)
-        unsafe {
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(&mut *viewport, front);
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(&mut *viewport, rear);
-        }
+        let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);
+        ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, front);
+        ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, rear);
     }
 }
 
@@ -494,8 +488,7 @@ pub fn ee_gamecpp_camera_add_key(camera: *mut c_void, key: *const c_void) -> i32
     if locked {
         return 5;
     }
-    // SAFETY: the caller's live key (an EECameraKey: this record's layout)
-    keys().push(unsafe { *(key as *const crate::app::camera::EeAppCameraKey) });
+    keys().push(*super::records::at_head_mut::<crate::app::camera::EeAppCameraKey>(key as P, 0));
     0
 }
 

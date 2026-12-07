@@ -496,7 +496,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
 /// An action posted to the UI thread, then the poster's reference dropped (EESessionPost).
 fn post(action: P) {
     h(O::EntryPostAction, action, &[]);
-    h(O::EntryDereferenceAction, action, &[]);
+    super::release_counted(action);
 }
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).

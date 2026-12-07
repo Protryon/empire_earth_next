@@ -806,8 +806,7 @@ pub fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) -> bool {
 fn load_game(st: P, header_file: P, file: P) -> bool {
     let header = super::persist_parts::Header::new();
     let mut result = false;
-    // SAFETY: the state's lock, made by its constructor
-    unsafe { ee_base::ts::ee_ts_lock_write(tail(st).mLock as *const ee_base::ts::EeTsLock) };
+    super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0 {
         tail(st).mInScenarioEditor = true;
@@ -847,9 +846,13 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
         );
     }
     tail(st).mIsLoadedGame = result;
-    // SAFETY: as above
-    unsafe { ee_base::ts::ee_ts_lock_write_unlock(tail(st).mLock as *const ee_base::ts::EeTsLock) };
+    super::ts_lock(tail(st).mLock as P).write_unlock(&ee_base::ts::PlatHost);
     result
+}
+
+fn chunk_load_persistent(chunk: &Chunk, out: *mut *mut c_void) -> i64 {
+    // SAFETY: the chunk's live state, a writable out value
+    unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(&chunk.0, out) as i64 }
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
@@ -858,9 +861,7 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        // SAFETY: the chunk's live state, a writable out value
-        r = unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(&chunk.0, out as *mut P as *mut *mut c_void) }
-            as i64;
+        r = chunk_load_persistent(&chunk, out as *mut P as *mut *mut c_void);
     }
     r
 }
@@ -992,11 +993,8 @@ fn restore_players(st: P, helper: P) -> i64 {
                         );
                     }
                     let options = crate::gamecpp::records::state_options_ptr(st);
-                    // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)
-                    unsafe {
-                        (*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i as i64 - 1])))
-                            .mType = 4
-                    };
+                    crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32 - 1))
+                        .mType = 4;
                 } else {
                     super::state::player_set(i, pl);
                 }
@@ -1049,10 +1047,7 @@ pub fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: i32, out: *mut *m
                 if t == tag {
                     r = chunk.load_from_file(memory.0);
                     if r == PF_OK {
-                        // SAFETY: as read_persistent's
-                        r = unsafe {
-                            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(&chunk.0, out as *mut *mut c_void)
-                        } as i64;
+                        r = chunk_load_persistent(&chunk, out);
                     }
                     break;
                 }

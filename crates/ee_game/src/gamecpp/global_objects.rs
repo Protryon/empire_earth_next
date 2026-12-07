@@ -505,7 +505,7 @@ pub(crate) unsafe fn init_globals() {
     init_game_options(addr_of_mut!((*w).mLobbyOptions));
     let cam = addr_of_mut!((*w).mCameraControl);
     crate::gamecpp::camera_io::ee_gamecpp_camera_new(cam.cast(), cam);
-    crate::rts::world::ffi::ee_rts_world_construct(w.cast());
+    crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
     let pm = gPathManager.as_mut_ptr().cast::<PathManagerM>();
