@@ -79,10 +79,16 @@ fn classic(_: ee_render::renderer::Pass) -> bool {
 pub fn pass(kind: u8, which: u32) {
     use ee_render::renderer::Pass;
     let ro = core::ptr::null_mut();
+    let mut classic_sky = true;
     if which == 2 {
         let classic = match kind {
-            // the sky and the terrain are one classic draw until R3 splits them
-            TERRAIN => classic(Pass::Sky) | classic(Pass::Terrain),
+            // the sky first (the new renderer's, once the scene's camera and lights are on it), then the terrain
+            TERRAIN => {
+                #[cfg(not(test))]
+                ro_views::te_place_sky();
+                classic_sky = classic(Pass::Sky);
+                classic(Pass::Terrain) || classic_sky
+            }
             GROUND_SHADOWS => classic(Pass::Shadows),
             UNITS => classic(Pass::Models),
             WATER => classic(Pass::Water),
@@ -97,7 +103,7 @@ pub fn pass(kind: u8, which: u32) {
         (EFFECTS, 0) => render_object::ee_gamecpp_ro_queue_effects(ro),
         (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
         (TERRAIN, 0) => ro_views::ee_gamecpp_te_frame_starting(ro),
-        (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro),
+        (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro, classic_sky),
         (GROUND_SHADOWS, 0) => {
             render_object::ee_gamecpp_ro_fn10c036(ro);
             render_object::ee_gamecpp_ro_fill_render_lists(ro);

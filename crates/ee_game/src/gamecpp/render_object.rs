@@ -682,15 +682,27 @@ pub fn ee_gamecpp_ro_lighting(kind: u32) {
     apply_lighting(kind);
 }
 
-fn apply_lighting(kind: EeGfxLighting) {
+/// The lighting's reads: the fog colour (gU4E9220), the sun's direction (gU4E9210) and the fade's light level.
+fn light_reads() -> ([f32; 3], GeVector, f32) {
     // SAFETY: the fade's light level, gU4E9220, gU4E9210 (read before any call)
-    let (fog, sun, fade) = unsafe {
+    unsafe {
         (
             *(hp(O::RoFogColor, 0, &[]) as *const [f32; 3]),
             *(hp(O::RoSunDirection, 0, &[]) as *const GeVector),
             (*(hp(O::RoSceneFade, 0, &[]) as *const EeGfxSceneFade)).light_fade,
         )
-    };
+    }
+}
+
+/// The sky's lights (the new renderer's sky, render.engine wgpu): the light fade and the clouds' colour.
+#[cfg(not(test))]
+pub(crate) fn sky_lights() -> (f32, EeGfxColor) {
+    let fade = light_reads().2;
+    (fade, with_env(|e| color(e.color54)))
+}
+
+fn apply_lighting(kind: EeGfxLighting) {
+    let (fog, sun, fade) = light_reads();
     let input = with_env(|e| EeGfxLightingInputs {
         light_fade: fade,
         fog_color: color(fog),
@@ -1500,7 +1512,8 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             let idx = unit_count();
                             let out = unit_at(idx as usize) as P;
                             // SAFETY: the render unit's head (`ro_lists::unit_at`)
-                            let translucent = unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
+                            let translucent =
+                                unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
                             fill_unit(unit, out, translucent as i64, &mut info);
                             set_unit_count(idx + 1);
                         } else {
