@@ -38,6 +38,7 @@ pub struct World {
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     /// Every live map, in install order (the game's `EEMap*`s: a world's and a game state's can live at once, e.g.
     /// the scenario editor's and its Test game's); the last is the active one.
+    #[allow(clippy::vec_box)] // a map's address is its handle: it must not move when the list grows
     maps: Vec<Box<Map>>,
     areas: AreaTable,
 
