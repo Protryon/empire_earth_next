@@ -6,6 +6,33 @@ use std::ptr::null_mut;
 
 use super::unit_fields::EeUnitsComplexUnitFields;
 
+/// Borrows `count` initialized elements starting at `addr` (empty if `addr == 0` or `count == 0`).
+pub(crate) fn slice_at<'a, T>(addr: usize, count: usize) -> &'a [T] {
+    if addr == 0 || count == 0 {
+        return &[];
+    }
+    // SAFETY: caller guarantees `count` initialized `T`s at `addr` for `'a`.
+    unsafe { std::slice::from_raw_parts(std::ptr::with_exposed_provenance(addr), count) }
+}
+
+/// Mutably borrows `count` initialized elements starting at `addr` (empty if `addr == 0` or `count == 0`).
+pub(crate) fn slice_at_mut<'a, T>(addr: usize, count: usize) -> &'a mut [T] {
+    if addr == 0 || count == 0 {
+        return &mut [];
+    }
+    // SAFETY: caller guarantees `count` exclusively-borrowed `T`s at `addr` for `'a`.
+    unsafe { std::slice::from_raw_parts_mut(std::ptr::with_exposed_provenance_mut(addr), count) }
+}
+
+/// Copies the bytes of a NUL-terminated C string at `addr` (empty if `addr == 0`).
+pub(crate) fn cstr_bytes_at(addr: usize) -> Vec<u8> {
+    if addr == 0 {
+        return Vec::new();
+    }
+    // SAFETY: caller guarantees a live NUL-terminated C string at `addr`.
+    unsafe { std::ffi::CStr::from_ptr(std::ptr::with_exposed_provenance(addr)) }.to_bytes().to_vec()
+}
+
 /// An array member's parts.
 pub trait RawArray {
     type T;
@@ -15,20 +42,12 @@ pub trait RawArray {
     /// The elements.
     fn as_slice(&self) -> &[Self::T] {
         let (data, count) = self.data();
-        if data.is_null() || count == 0 {
-            return &[];
-        }
-        // SAFETY: `count` initialized elements at `data`, owned by the array
-        unsafe { std::slice::from_raw_parts(data, count) }
+        slice_at(data as usize, count)
     }
     /// The elements, writable.
     fn as_mut_slice(&mut self) -> &mut [Self::T] {
         let (data, count) = self.data();
-        if data.is_null() || count == 0 {
-            return &mut [];
-        }
-        // SAFETY: as above
-        unsafe { std::slice::from_raw_parts_mut(data, count) }
+        slice_at_mut(data as usize, count)
     }
     fn len(&self) -> usize {
         self.data().1

@@ -727,9 +727,11 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             // units round 16: a tech node's and its data's members, a model's (graphic object's) frames by state
-            EE_UNITS_CU_NODE_MAKES_UNIT => i64::from((*rec::node_data(a)).mMakesUnit),
-            EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => long((*rec::node_data(a)).mUnitClass),
-            EE_UNITS_CU_NODE_KIND => long((*rec::node_data(a)).mKind),
+            EE_UNITS_CU_NODE_MAKES_UNIT => i64::from(rec::with_node_data(a, |d| d.mMakesUnit).unwrap_or(false)),
+            EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => {
+                long(rec::with_node_data(a, |d| d.mUnitClass).unwrap_or(0))
+            }
+            EE_UNITS_CU_NODE_KIND => long(rec::with_node_data(a, |d| d.mKind).unwrap_or(0)),
             EE_UNITS_CU_NODE_ALLOWED => i64::from((*rec::node(a)).mIsAllowed),
             EE_UNITS_CU_SET_NODE_ALLOWED => {
                 (*rec::node(a)).mIsAllowed = b != 0;
@@ -1748,13 +1750,10 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
             // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
             // (player/tech round 8; was EECPNextUnits.cpp's)
             EE_UNITS_EU_ON_DEALT => {
-                let cp =
-                    (*crate::world::player_fields::objects_of(world_player(b as u64))).mComputerPlayer.raw() as u64;
-                if cp != 0 {
-                    let state = (*crate::cp::objects::objects_of(cp)).mUnitsState.as_ptr();
-                    if !state.is_null() && unit != 0 {
-                        crate::ai::units_bind::ee_ai_units_on_dealt(state, cp as usize as _, c as i32, unit);
-                    }
+                let cp = crate::units::rec::with_player_ref(world_player(b as u64), |p| p.objects.mComputerPlayer.raw())
+                    .unwrap_or(0) as u64;
+                if cp != 0 && unit != 0 {
+                    crate::ai::units_bind::ee_ai_units_on_dealt(cp, c as i32, unit);
                 }
                 0
             }
@@ -2157,34 +2156,35 @@ fn current_player() -> Option<u64> {
 pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::ai::*;
     let u = U(unit);
-    // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
-    let v = unsafe {
-        match op {
-            // units round 15 (fork D): the statements that were one Rust call
-            EE_UNITS_AI_H_DROP_FINISHED_GOALS => {
-                goals::ee_units_unit_drop_finished_goals(unit, false);
-                0
-            }
-            EE_UNITS_AI_H_UPDATE_CAMOUFLAGE => body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, unit, b as i32 as i64, 0, 0),
-            EE_UNITS_AI_H_COMMAND_TYPE => u.command_type(),
-            EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong((*u.cx()).mNextTriggerTime),
-            EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
-            EE_UNITS_AI_H_COMMAND => crate::ids::ActionHandle::opt_raw((*u.cx()).mCommand) as i64,
-            EE_UNITS_AI_H_HAS_GOAL => i64::from((*u.cx()).mGoalState.is_some()),
-            EE_UNITS_AI_H_ACTION_TYPE => i64::from((*pc::<crate::units::script::Action>(a)).kind),
-            EE_UNITS_AI_H_SET_COMMAND => {
-                (*u.cx()).mCommand = crate::ids::ActionHandle::from_u64(a);
-                0
-            }
-            EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
-                (*u.cx()).mNextTriggerTime = b as u32;
-                0
-            }
-            EE_UNITS_AI_H_UNIT_ID => ulong((*u.rts()).mUnitID),
-            EE_UNITS_AI_H_IS_CITIZEN => i64::from(flag!(u.cx(), mIsCitizen)),
-            EE_UNITS_AI_H_GAME_TIME => game_time(),
-            _ => return None,
+    let v = match op {
+        // units round 15 (fork D): the statements that were one Rust call
+        EE_UNITS_AI_H_DROP_FINISHED_GOALS => {
+            goals::ee_units_unit_drop_finished_goals(unit, false);
+            0
         }
+        EE_UNITS_AI_H_UPDATE_CAMOUFLAGE => body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, unit, b as i32 as i64, 0, 0),
+        EE_UNITS_AI_H_COMMAND_TYPE => u.command_type(),
+        EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong(with_unit(unit, |x| x.complex.mNextTriggerTime).unwrap_or(0)),
+        EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
+        EE_UNITS_AI_H_COMMAND => {
+            with_unit(unit, |x| crate::ids::ActionHandle::opt_raw(x.complex.mCommand) as i64).unwrap_or(0)
+        }
+        EE_UNITS_AI_H_HAS_GOAL => i64::from(with_unit(unit, |x| x.complex.mGoalState.is_some()).unwrap_or(false)),
+        EE_UNITS_AI_H_ACTION_TYPE => {
+            i64::from(crate::world::view::Record::<crate::units::script::Action>::at_offset(a as usize, 0).get().kind)
+        }
+        EE_UNITS_AI_H_SET_COMMAND => {
+            with_unit_mut(unit, |x| x.complex.mCommand = crate::ids::ActionHandle::from_u64(a));
+            0
+        }
+        EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
+            with_unit_mut(unit, |x| x.complex.mNextTriggerTime = b as u32);
+            0
+        }
+        EE_UNITS_AI_H_UNIT_ID => ulong(with_unit(unit, |x| x.rts.mUnitID).unwrap_or(0)),
+        EE_UNITS_AI_H_IS_CITIZEN => i64::from(with_unit(unit, |x| x.complex.mIsCitizen).unwrap_or(false)),
+        EE_UNITS_AI_H_GAME_TIME => game_time(),
+        _ => return None,
     };
     Some(v)
 }
@@ -2561,139 +2561,138 @@ pub(crate) fn cond_host_view(
     use crate::units::uai_cond::*;
     let u = U(a);
     let o = U(b);
-    // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
-    unsafe {
-        // units round 15: the behaviour's flags (an EEUnitBehavior: its record is its only base)
-        let behavior = || crate::world::unit_fields::behavior_ptr((*u.cx()).mBehavior);
-        // units round 16 (fork C): the unit's player's air traffic for its class's kind (CondTraffic)
-        let traffic = || player_atc(u.player(), long((*u.class()).mAirTrafficType));
-        Some(match op {
-            // units round 16 (fork C): the one-call statements
-            EE_UNITS_COND_CONDITION_TARGET => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_CONDITION_TARGET, p(a), 0, 0, 0)
-            }
-            EE_UNITS_UAI_POP_BUILD_TARGET => {
-                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_POP_BUILD_TARGET, p(a), 0, 0, 0)
-            }
-            EE_UNITS_UAI_SELECT_TO_RELEASE => i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(b, a)),
-            EE_UNITS_UAI_ENEMIES_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, false)),
-            EE_UNITS_UAI_PASSER_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, true)),
-            EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::host_queue_length(traffic(), p(a)) as i64,
-            EE_UNITS_UAI_REMOVE_PLANE => {
-                atc::host_remove_plane(traffic(), p(a), p(b));
+    let behavior = || {
+        let id = with_unit(a, |x| x.complex.mBehavior).flatten();
+        crate::world::unit_fields::behavior_fields(id)
+    };
+    let traffic = || {
+        let kind = rec::with_unit_class(a, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
+        player_atc(u.player(), kind)
+    };
+    Some(match op {
+        // units round 16 (fork C): the one-call statements
+        EE_UNITS_COND_CONDITION_TARGET => {
+            crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_CONDITION_TARGET, p(a), 0, 0, 0)
+        }
+        EE_UNITS_UAI_POP_BUILD_TARGET => {
+            crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_POP_BUILD_TARGET, p(a), 0, 0, 0)
+        }
+        EE_UNITS_UAI_SELECT_TO_RELEASE => i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(b, a)),
+        EE_UNITS_UAI_ENEMIES_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, false)),
+        EE_UNITS_UAI_PASSER_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, true)),
+        EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::host_queue_length(traffic(), p(a)) as i64,
+        EE_UNITS_UAI_REMOVE_PLANE => {
+            atc::host_remove_plane(traffic(), p(a), p(b));
+            0
+        }
+        EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(behavior().is_some_and(|bh| bh.mReturnsToInitialContactLocation)),
+        // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
+        EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
+            crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (b, a), (0, 0, 0))
+                != 0,
+        ),
+        EE_UNITS_UAI_HAS_SUNK => i64::from(
+            crate::units::uck_dispatch::game::run_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,
+                (b, a),
+                (0, 0, 0),
+                None,
+            ) != 0,
+        ),
+        EE_UNITS_UAI_CAN_TARGET_ENEMIES => i64::from(behavior().is_some_and(|bh| bh.mCanTargetEnemies)),
+        EE_UNITS_UAI_CAN_FLEE => i64::from(behavior().is_some_and(|bh| bh.mCanFlee)),
+        EE_UNITS_UAI_CAN_PURSUE => i64::from(behavior().is_some_and(|bh| bh.mCanPursuePastInitialContactLOS)),
+        EE_UNITS_COND_IN_REACH => {
+            let r = crate::units::u12a_small::game::ee_units_cu_tiny(
+                EE_UNITS_CU_T_DO_IS_IN_REACH,
+                a as usize as _,
+                b as usize as _,
+                0,
+                0,
+                0.0,
+                0.0,
+                0.0,
+            );
+            i64::from(r != 0)
+        }
+        EE_UNITS_COND_CAN_REACH => {
+            let r = crate::units::cu_small::game::ee_units_cu_small(
+                EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
+                a as usize as _,
+                b as usize as _,
+                0,
+            );
+            i64::from(r != 0)
+        }
+        EE_UNITS_UAI_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
+        EE_UNITS_UAI_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(b)),
+        EE_UNITS_UAI_SEARCH_TIMER => long(with_unit(a, |x| x.complex.mTargetSearchTimer).unwrap_or(0)),
+        EE_UNITS_UAI_CONTACT_HEADING => {
+            io.f = with_unit(a, |x| x.complex.mInitialContactHeading).unwrap_or(0.0);
+            0
+        }
+        EE_UNITS_UAI_CONTACT_LOCATION => {
+            let loc = with_unit(a, |x| x.complex.mInitialContactLocation).unwrap_or_default();
+            io.p = [loc.x, loc.y, loc.z];
+            0
+        }
+        EE_UNITS_UAI_GOAL_STATE => with_unit(a, |x| x.complex.mGoalState.map_or(0, GoalId::to_raw) as i64).unwrap_or(0),
+        EE_UNITS_UAI_ACTIVE_GOAL => {
+            with_unit(a, |x| x.complex.mActiveGoal.map_or(0, GoalId::to_raw) as i64).unwrap_or(0)
+        }
+        EE_UNITS_UAI_ATTACK_OF => {
+            io.f = rec::with_unit_stats(b, |s| s.mAttack).unwrap_or(0.0);
+            0
+        }
+        EE_UNITS_UAI_CATEGORY => ulong(rec::with_unit_class(a, |_, cls| cls.fields.mCategory).unwrap_or(0)),
+        EE_UNITS_UAI_AS_COMPLEX => {
+            if b != 0 && o.object_kind() == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                b as i64
+            } else {
                 0
             }
-            EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
-            // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
-            EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
-                crate::units::uc_rest::game::call(
-                    crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO,
-                    (b, a),
-                    (0, 0, 0),
-                ) != 0,
-            ),
-            EE_UNITS_UAI_HAS_SUNK => i64::from(
-                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,
-                    b as usize as *mut _,
-                    a as usize as *mut _,
-                    0,
-                    0,
-                    0,
-                    std::ptr::null_mut(),
-                ) != 0,
-            ),
-            EE_UNITS_UAI_CAN_TARGET_ENEMIES => i64::from(flag!(behavior(), mCanTargetEnemies)),
-            EE_UNITS_UAI_CAN_FLEE => i64::from(flag!(behavior(), mCanFlee)),
-            EE_UNITS_UAI_CAN_PURSUE => i64::from(flag!(behavior(), mCanPursuePastInitialContactLOS)),
-            EE_UNITS_COND_IN_REACH => {
-                let r = crate::units::u12a_small::game::ee_units_cu_tiny(
-                    EE_UNITS_CU_T_DO_IS_IN_REACH,
-                    a as usize as _,
-                    b as usize as _,
-                    0,
-                    0,
-                    0.0,
-                    0.0,
-                    0.0,
-                );
-                i64::from(r != 0)
-            }
-            EE_UNITS_COND_CAN_REACH => {
-                let r = crate::units::cu_small::game::ee_units_cu_small(
-                    EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                    a as usize as _,
-                    b as usize as _,
-                    0,
-                );
-                i64::from(r != 0)
-            }
-            EE_UNITS_UAI_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
-            EE_UNITS_UAI_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(b)),
-            EE_UNITS_UAI_SEARCH_TIMER => long((*u.cx()).mTargetSearchTimer),
-            EE_UNITS_UAI_CONTACT_HEADING => {
-                io.f = (*u.cx()).mInitialContactHeading;
-                0
-            }
-            EE_UNITS_UAI_CONTACT_LOCATION => {
-                io.p = *addr_of!((*crate::units::rec::complex(a)).mInitialContactLocation).cast::<[f32; 3]>();
-                0
-            }
-            EE_UNITS_UAI_GOAL_STATE => (*u.cx()).mGoalState.map_or(0, GoalId::to_raw) as i64,
-            EE_UNITS_UAI_ACTIVE_GOAL => (*u.cx()).mActiveGoal.map_or(0, GoalId::to_raw) as i64,
-            EE_UNITS_UAI_ATTACK_OF => {
-                io.f = (*o.stats()).mAttack;
-                0
-            }
-            EE_UNITS_UAI_CATEGORY => ulong((*u.class()).mCategory),
-            EE_UNITS_UAI_AS_COMPLEX => {
-                if b != 0 && o.object_kind() == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    b as i64
-                } else {
-                    0
-                }
-            }
-            EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
-            EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
-            EE_UNITS_UAI_HAS_BLOCKING => i64::from((*u.cx()).mBlockingUnit.is_some()),
-            EE_UNITS_UAI_IS_MELEE => i64::from(flag!(u.class(), mIsMelee)),
-            EE_UNITS_UAI_VELOCITY => {
-                io.f = (*u.cx()).mVelocity;
-                0
-            }
-            EE_UNITS_UAI_COLLISION_COUNT => {
-                io.f = (*u.cx()).mCollisionResolutionCount;
-                0
-            }
-            EE_UNITS_UAI_CLEAR_COLLISION_COUNT => {
-                (*u.cx()).mCollisionResolutionCount = 0.0;
-                0
-            }
-            EE_UNITS_UAI_HERD => crate::ids::HerdHandle::opt_raw((*u.cx()).mHerd) as i64,
-            EE_UNITS_UAI_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, a, c as i32 as i64, 0, 0),
-            EE_UNITS_UAI_ON_MAP => i64::from(o.tile_node() != 0),
-            EE_UNITS_UAI_DISABLED => i64::from(flag!(o.complex().cx(), mIsDisabled)),
-            EE_UNITS_UAI_PROTECTED => {
-                let cx = o.complex().cx();
-                let reason = (*cx).mDisabledReason;
-                i64::from(flag!(cx, mIsDisabled) && (reason == 0x1a || reason == 0x1c))
-            }
-            EE_UNITS_UAI_SAME_PLAYER => i64::from(o.player() == u.player()),
-            EE_UNITS_UAI_STANCE => ulong(P(u.player()).enemy_of(P(o.player()))),
-            EE_UNITS_UAI_EXITING_ID => long((*u.cx()).mExitingUnitID),
-            EE_UNITS_UAI_CLEARANCE => i64::from(flag!(o.cx(), mIsClearanceGranted)),
-            EE_UNITS_UAI_SET_EXITING => {
-                (*u.cx()).mExitingUnitID = c as i32;
-                0
-            }
-            EE_UNITS_UAI_RESTART_SEARCH => {
-                (*u.cx()).mTargetSearchTimer = (*u.class()).mTargetSearchInterval;
-                0
-            }
-            EE_UNITS_UAI_COMPLEX_OF => o.complex().0 as i64,
-            _ => return None,
-        })
-    }
+        }
+        EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
+        EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
+        EE_UNITS_UAI_HAS_BLOCKING => i64::from(with_unit(a, |x| x.complex.mBlockingUnit.is_some()).unwrap_or(false)),
+        EE_UNITS_UAI_IS_MELEE => i64::from(rec::with_unit_class(a, |_, cls| cls.fields.mIsMelee).unwrap_or(false)),
+        EE_UNITS_UAI_VELOCITY => {
+            io.f = with_unit(a, |x| x.complex.mVelocity).unwrap_or(0.0);
+            0
+        }
+        EE_UNITS_UAI_COLLISION_COUNT => {
+            io.f = with_unit(a, |x| x.complex.mCollisionResolutionCount).unwrap_or(0.0);
+            0
+        }
+        EE_UNITS_UAI_CLEAR_COLLISION_COUNT => {
+            with_unit_mut(a, |x| x.complex.mCollisionResolutionCount = 0.0);
+            0
+        }
+        EE_UNITS_UAI_HERD => with_unit(a, |x| crate::ids::HerdHandle::opt_raw(x.complex.mHerd) as i64).unwrap_or(0),
+        EE_UNITS_UAI_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, a, c as i32 as i64, 0, 0),
+        EE_UNITS_UAI_ON_MAP => i64::from(o.tile_node() != 0),
+        EE_UNITS_UAI_DISABLED => i64::from(with_unit(o.complex().0, |x| x.complex.mIsDisabled).unwrap_or(false)),
+        EE_UNITS_UAI_PROTECTED => {
+            let (dis, reason) =
+                with_unit(o.complex().0, |x| (x.complex.mIsDisabled, x.complex.mDisabledReason)).unwrap_or((false, 0));
+            i64::from(dis && (reason == 0x1a || reason == 0x1c))
+        }
+        EE_UNITS_UAI_SAME_PLAYER => i64::from(o.player() == u.player()),
+        EE_UNITS_UAI_STANCE => ulong(P(u.player()).enemy_of(P(o.player()))),
+        EE_UNITS_UAI_EXITING_ID => long(with_unit(a, |x| x.complex.mExitingUnitID).unwrap_or(0)),
+        EE_UNITS_UAI_CLEARANCE => i64::from(with_unit(b, |x| x.complex.mIsClearanceGranted).unwrap_or(false)),
+        EE_UNITS_UAI_SET_EXITING => {
+            with_unit_mut(a, |x| x.complex.mExitingUnitID = c as i32);
+            0
+        }
+        EE_UNITS_UAI_RESTART_SEARCH => {
+            let interval = rec::with_unit_class(a, |_, cls| cls.fields.mTargetSearchInterval).unwrap_or(0);
+            with_unit_mut(a, |x| x.complex.mTargetSearchTimer = interval);
+            0
+        }
+        EE_UNITS_UAI_COMPLEX_OF => o.complex().0 as i64,
+        _ => return None,
+    })
 }
 
 /// `kUnitCategoryResource`
@@ -2756,7 +2755,7 @@ pub(crate) fn dop_view(
                 (*rec::node(a)).mIsAllowed = false;
                 0
             }
-            EE_UNITS_DOP_NODE_KIND => long((*rec::node_data(a)).mKind),
+            EE_UNITS_DOP_NODE_KIND => long(rec::with_node_data(a, |d| d.mKind).unwrap_or(0)),
             // the complex unit's
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_none()),
             EE_UNITS_DOP_HAS_CLASS => i64::from((*u.uf()).mUnitClass.is_some()),

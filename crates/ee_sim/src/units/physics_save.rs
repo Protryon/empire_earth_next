@@ -72,8 +72,7 @@ struct Rec(*mut EeUnitsPhysicsSaved);
 
 macro_rules! get {
     ($r:expr, $f:ident) => {
-        // SAFETY: the record is live for the call (the caller's contract)
-        unsafe { std::ptr::addr_of!((*$r.0).$f).read() }
+        crate::world::view::Record::<EeUnitsPhysicsSaved>::at_offset($r.0 as usize, 0).get().$f
     };
 }
 macro_rules! set {

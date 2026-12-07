@@ -895,8 +895,10 @@ pub mod game {
 
     fn host_object(index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         let p = (crate::host::game().ee_scenariocpp_host_object)(index);
-        // SAFETY: a non-null answer points to the live object's numbers, copied at once
-        unsafe { p.as_ref().copied() }
+        (!p.is_null()).then(|| {
+            *crate::world::view::Record::<crate::scenario::fields::EeScenarioObjectFields>::at_offset(p as usize, 0)
+                .get()
+        })
     }
 
     /// The host table over the context `ctx` (it must outlive the calls).

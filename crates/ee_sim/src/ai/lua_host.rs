@@ -566,12 +566,8 @@ fn sort_order(a: &SortEntry, b: &SortEntry) -> std::cmp::Ordering {
     if a.is_string == 0 {
         return a.int.cmp(&b.int);
     }
-    // Safety: the keys table keeps the strings alive and in place
-    let (x, y) = unsafe {
-        let x = if a.length == 0 || a.string.is_null() { &[] } else { std::slice::from_raw_parts(a.string, a.length) };
-        let y = if b.length == 0 || b.string.is_null() { &[] } else { std::slice::from_raw_parts(b.string, b.length) };
-        (x, y)
-    };
+    let x = crate::world::unit_arrays::slice_at::<u8>(a.string as usize, a.length);
+    let y = crate::world::unit_arrays::slice_at::<u8>(b.string as usize, b.length);
     x.cmp(y)
 }
 
@@ -953,8 +949,7 @@ fn setup(l: LuaCtx<'_>) {
 
 fn run_job(ctx: LuaCtx<'_>) -> i32 {
     let j = ctx.to_userdata(1).cast::<Job<'_>>();
-    // SAFETY: `LuaHost::call` passes a valid stack-allocated `&mut Job` as slot 1 lightuserdata.
-    let job = unsafe { *j };
+    let job = *crate::world::view::Record::<Job<'_>>::at_offset(j as usize, 0).get();
     ctx.set_top(0);
     match job.kind {
         JobKind::Setup => {
@@ -1097,8 +1092,7 @@ impl LuaHost {
     /// Shared access to the inner `Host` while no Lua call is active.
     #[inline(always)]
     fn host(&self) -> &Host {
-        // SAFETY: `self.raw` is owned by `self` and no Lua call is active while `&self` is borrowed.
-        unsafe { &*self.raw }
+        crate::world::view::Record::<Host>::at_offset(self.raw as usize, 0).get()
     }
 
     /// Exclusive access to the inner `Host` while no Lua call is active (never held across a Lua API call).

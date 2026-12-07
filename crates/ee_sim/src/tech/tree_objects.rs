@@ -70,8 +70,7 @@ pub fn with_node_data<R>(n: usize, f: impl FnOnce(&EeTechNodeDataFields) -> R) -
     if d.is_null() {
         return None;
     }
-    // SAFETY: `d` is the node's live `EeTechNodeDataFields`
-    Some(f(unsafe { &*d }))
+    Some(f(crate::world::view::Record::<EeTechNodeDataFields>::at_offset(d as usize, 0).get()))
 }
 
 /// Whether the object is an epoch (`EETechTreeEpoch`).
@@ -128,14 +127,16 @@ impl EeTechTreeFields {
         let Some(e) = self.epoch(tech_ids::epoch_of(id as i32) as i64) else {
             return std::ptr::null_mut();
         };
-        // SAFETY: the tree's epochs are live epochs node_new made, with their data (the tree owns them until its
-        // destructor takes them)
-        let found = unsafe {
-            if (*(*node(e)).mData).mID == id {
-                e
-            } else {
-                lists(e).nodes.get(&id).copied().unwrap_or(0)
-            }
+        let found = if with_node_data(e, |d| d.mID == id).unwrap_or(false) {
+            e
+        } else {
+            let m_lists = with_node(e, |nf| nf.mLists);
+            crate::world::view::Record::<EeTechEpochLists>::at_offset(m_lists, 0)
+                .get()
+                .nodes
+                .get(&id)
+                .copied()
+                .unwrap_or(0)
         };
         node(found)
     }

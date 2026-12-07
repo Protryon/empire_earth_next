@@ -335,12 +335,9 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         scale: f32,
     ) -> i32 {
         let me = ctx.map_or(0, |c| c.borrow().unit);
-        // SAFETY: `me` and `candidate` are live unit handles in the active combat query
-        unsafe {
-            let a = &*std::ptr::with_exposed_provenance::<crate::world::unit::Unit>(me as usize);
-            let b = &*std::ptr::with_exposed_provenance::<crate::world::unit::Unit>(candidate as usize);
-            (crate::host::game().ee_units_cgq_intersects)(a, b, line, lod, scale)
-        }
+        let a = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0).get();
+        let b = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0).get();
+        (crate::host::game().ee_units_cgq_intersects)(a, b, line, lod, scale)
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),

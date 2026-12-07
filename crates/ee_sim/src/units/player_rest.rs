@@ -953,8 +953,7 @@ pub mod game {
             if text == 0 {
                 return Vec::new();
             }
-            // SAFETY: the class's live name (a NUL-terminated string)
-            unsafe { std::ffi::CStr::from_ptr(text as usize as *const std::ffi::c_char) }.to_bytes().to_vec()
+            crate::world::unit_arrays::cstr_bytes_at(text as usize)
         }
         fn refresh_upgrades(&mut self, p: u64) {
             crate::units::group_host::selection_call(p, 10, (0, 0), &[], (false, false));

@@ -22,10 +22,6 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_of<T>(h: u64) -> *const T {
-    core::ptr::with_exposed_provenance(h as usize)
-}
-
 fn ptr_mut<T>(h: u64) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -47,8 +43,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
                 } else {
                     EE_UNITS_BODY_CHECK_WATER_IMPACT
                 };
-                let none = std::ptr::null_mut();
-                let r = crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(a), p(unit), 0, 0, 0, none);
+                let r = crate::units::uck_dispatch::game::run_dispatch(row, (a, unit), (0, 0, 0), None);
                 i64::from(r != 0)
             }
             EE_UNITS_CG_ATTACK_IMPACT => {
@@ -92,7 +87,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_SOUND_FRAME => {
                 let model = crate::units::host_fwd::unit_model(unit);
-                (*crate::units::rec::graphic(model)).mSound1Frames[b as usize] as i32 as i64
+                crate::units::rec::with_graphic(model, |g| g.mSound1Frames[b as usize] as i32 as i64).unwrap_or(0)
             }
             EE_UNITS_CG_FACES_POINT => {
                 let class = u()?.class()?.handle();
@@ -111,7 +106,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_SET_TRANSFORMATION => {
                 // SetTransformation(t, true): the transformation's x and y (its last column)
-                let m = &*ptr_of::<[[f32; 4]; 4]>(b as u64);
+                let m = crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(b as usize, 0).get();
                 let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
                 crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0);
                 0

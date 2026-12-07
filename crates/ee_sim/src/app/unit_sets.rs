@@ -353,16 +353,12 @@ mod tests {
         ee_unit_sets_link();
         assert_eq!(ee_unit_sets_count(), 3);
         assert!(ee_unit_sets_get(1).is_null() && ee_unit_sets_get(7).is_null());
-        let s = ee_unit_sets_get(0);
-        // SAFETY: a set of the table
-        unsafe {
-            let s = &*s;
-            assert!(ee_unit_set_contains(s, 12) && !ee_unit_set_contains(s, 13));
-            assert_eq!(ee_unit_set_next(s, 0), 12);
-            assert_eq!(ee_unit_set_next(s, 12), 14);
-            assert_eq!(ee_unit_set_next(s, 14), 0);
-            assert_eq!(s.name, b"set\0");
-        }
+        let s = crate::world::view::Record::from_ptr(ee_unit_sets_get(0)).get();
+        assert!(ee_unit_set_contains(s, 12) && !ee_unit_set_contains(s, 13));
+        assert_eq!(ee_unit_set_next(s, 0), 12);
+        assert_eq!(ee_unit_set_next(s, 12), 14);
+        assert_eq!(ee_unit_set_next(s, 14), 0);
+        assert_eq!(s.name, b"set\0");
         // the walks: every type in order; an unused slot or no set has none
         assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);
         assert_eq!(unit_types(0).take(1).collect::<Vec<_>>(), [12]);

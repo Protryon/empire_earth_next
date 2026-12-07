@@ -743,11 +743,20 @@ mod tests {
         member(g, q as i64, EE_SCENARIO_TRM_COPY, 0, p as i64, 0, 0);
         let c = of_handle::<EESMTrigger>(q);
         assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-        // SAFETY: trigger condition and effect wrapper pointers are owned by `t` and `c`
-        unsafe {
-            assert_eq!(*t.mConditions.as_slice()[0], EeScenarioTConditionWrapper::default());
-            assert_eq!((*c.mEffects.as_slice()[0]).mOperator, 1);
-        }
+        assert_eq!(
+            *crate::world::view::Record::<EeScenarioTConditionWrapper>::at_offset(
+                t.mConditions.as_slice()[0] as usize,
+                0
+            )
+            .get(),
+            EeScenarioTConditionWrapper::default()
+        );
+        assert_eq!(
+            crate::world::view::Record::<EeScenarioTEffectWrapper>::at_offset(c.mEffects.as_slice()[0] as usize, 0)
+                .get()
+                .mOperator,
+            1
+        );
         free(EE_SCENARIO_LIST_TRIGGERS, p);
         free(EE_SCENARIO_LIST_TRIGGERS, q);
     }

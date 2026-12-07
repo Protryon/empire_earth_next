@@ -44,9 +44,8 @@ thread_local! {
 /// The ghost's player's `mPlayerID` (`%ld`).
 fn player_id(ghost: u64) -> i32 {
     // the record is the ghost's first base, at offset 0 (units round 19: no vtable)
-    let fields = ghost as usize as *const EeUnitsGhostFields;
-    // SAFETY: the live ghost's record
-    let player = unsafe { (*fields).mPlayer as usize as u64 };
+    let player =
+        crate::world::view::Record::<EeUnitsGhostFields>::at_offset(ghost as usize, 0).get().mPlayer as usize as u64;
     crate::units::host_fwd::player_id_of(player) as i32
 }
 

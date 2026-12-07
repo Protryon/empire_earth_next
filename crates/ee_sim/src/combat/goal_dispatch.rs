@@ -6,7 +6,7 @@
 //! (goal_objects.rs, goal_attack.rs, goal_heal.rs) and the texts are formatted (the debug line and text, the
 //! out-of-synch dump, appended through the host).
 
-use std::ffi::{c_void, CStr};
+use std::ffi::c_void;
 
 use crate::combat::goal_attack::{self as attack, attack_of};
 use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
@@ -121,8 +121,7 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
         if p == 0 {
             return String::new();
         }
-        // SAFETY: the host answers the class's name, a C string that lives as long as the class
-        unsafe { CStr::from_ptr(core::ptr::with_exposed_provenance(p)) }.to_string_lossy().into_owned()
+        String::from_utf8_lossy(&crate::world::unit_arrays::cstr_bytes_at(p)).into_owned()
     }
     fn tile(&mut self, unit: u64) -> (i32, i32) {
         let mut a = [0i64; 8];

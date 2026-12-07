@@ -238,8 +238,7 @@ fn with_formation<R>(formation: u64, f: impl FnOnce(&mut crate::formations::unit
 
 /// Runs `f` on a live path request.
 fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
-    // SAFETY: live path request on the simulation thread
-    f(unsafe { request::get(path) })
+    request::with_request(path, |q| f(q)).expect("live path request")
 }
 
 /// Runs `f` on a live [`crate::world::Player`] mutably.
@@ -342,8 +341,9 @@ impl GroupHost for GameGroups {
         // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
         let sub = cm().sub_sector_at(x as i32, y as i32);
         let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
-        // SAFETY: as above
-        let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };
+        let l = crate::world::view::Record::<crate::astar::sector_rec::EeAStarSubSectorRecord>::at_offset(at, 0)
+            .get()
+            .location;
         (l.x as i64, l.y as i64)
     }
     fn path_area_at(&mut self, x: i64, y: i64) -> u16 {

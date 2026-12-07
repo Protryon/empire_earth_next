@@ -115,8 +115,7 @@ fn boxed<T>(v: T) -> usize {
 }
 
 fn raw_ref<'a, T>(ptr: usize) -> &'a T {
-    // SAFETY: `ptr` is a live `Box<T>` owned by `AreaTable` for the borrow's duration.
-    unsafe { &*core::ptr::with_exposed_provenance::<T>(ptr) }
+    crate::world::view::Record::<T>::at_offset(ptr, 0).get()
 }
 
 fn raw_mut<'a, T>(ptr: usize) -> &'a mut T {

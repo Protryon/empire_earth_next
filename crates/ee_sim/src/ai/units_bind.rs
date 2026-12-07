@@ -799,18 +799,22 @@ pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u
 /// `EECPUnitsOnDealt`: a hit one of the player's units dealt to `victim`.
 ///
 /// # Safety
-/// `s` is a live state, `me` its live player, `victim` a live unit.
-pub unsafe fn ee_ai_units_on_dealt(s: *mut c_void, me: *mut c_void, amount: i32, victim: u64) {
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = Game::new(t, CpHandle::from_ptr(me)) else { return };
-        let Some(v) = g.unit(victim) else { return };
-        let Some(p) = v.player() else { return };
+/// `EECPUnitsOnDealt(me, amount, victim)`: records damage dealt by `me` to an enemy `victim`.
+pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
+    let cp = CpHandle(me);
+    let hit = crate::ai::ai_world_read(|t| {
+        let g = Game::new(t, cp)?;
+        let v = g.unit(victim)?;
+        let p = v.player()?;
         if p.handle() == g.me.handle() || p.handle() == g.gaia() || g.is_ally(&p) {
-            return;
+            return None;
         }
         let (x, y) = v.tile_xy();
-        (*s.cast::<UnitsState>()).trade(Game::on_map(&v), x as i32, y as i32, 0, amount, now());
+        Some((Game::on_map(&v), x as i32, y as i32))
     });
+    if let Some((on_map, x, y)) = hit {
+        with_units_state_mut(cp, |s| s.trade(on_map, x, y, 0, amount, now()));
+    }
 }
 
 /// `EECPUnitsOnPlaced` (`created`), `EECPUnitsOnCompleted` (`built`, a building only) and `EECPUnitsOnGoalDone`

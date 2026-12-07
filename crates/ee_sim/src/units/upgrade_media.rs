@@ -429,8 +429,7 @@ pub mod game {
         arg: i32,
         value: *mut c_void,
     ) -> u64 {
-        // SAFETY: the caller's contract
-        let mut h = Game(unsafe { &*media });
+        let mut h = Game(crate::world::view::Record::<EeUnitsUpgradeMedia>::at_offset(media as usize, 0).get());
         match op {
             EE_UNITS_UPGRADE_MEDIA_SET => set(&mut h, arg as usize, value as u64),
             EE_UNITS_UPGRADE_MEDIA_LOAD => load_media(&mut h, arg),

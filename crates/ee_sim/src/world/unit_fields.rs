@@ -314,8 +314,10 @@ pub fn behavior_ptr(id: Option<BehaviorId>) -> *const ee_data::tables::EeDataUni
 
 /// Resolves an `Option<BehaviorId>` to a shared reference to its `EeDataUnitBehaviorFields`.
 pub fn behavior_fields(id: Option<BehaviorId>) -> Option<&'static ee_data::tables::EeDataUnitBehaviorFields> {
-    // SAFETY: `UnitBehaviors` entries are loaded once in `ee_data` and live for the program.
-    unsafe { behavior_ptr(id).as_ref() }
+    let p = behavior_ptr(id);
+    (!p.is_null()).then(|| {
+        crate::world::view::Record::<ee_data::tables::EeDataUnitBehaviorFields>::at_offset(p as usize, 0).get()
+    })
 }
 
 /// Resolves an `Option<BehaviorId>` to its legacy `u64` pointer handle (0 if `None` or out of range).
