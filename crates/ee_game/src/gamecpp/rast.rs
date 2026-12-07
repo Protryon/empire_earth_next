@@ -284,12 +284,13 @@ impl Rast {
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
+        // the device's order: left, top, right, bottom (dx7 raster::clear_rect)
+        let r = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom];
         self.dx7_mut().clear_z(r, z, self.screen);
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
+        let r = [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom];
         self.dx7_mut().clear(r, [0.0, 0.0, 0.0], self.screen);
     }
     /// `GetDirtyRectangleSupport`.
