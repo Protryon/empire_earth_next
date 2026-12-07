@@ -200,3 +200,9 @@ original's look. Each is a small change on the new renderer.
 - 2026-12-07: written. Nothing started.
 - 2026-12-07: the owner decided the open questions (same crate, feature by feature, R3 improvements only with
   direct approval).
+- 2026-12-07: R0 (branch `r0-sim-data`): the terrain is `ee_sim::terrain::TerrainField`, owned by the map
+  (`ge/terrain.rs`, `ge/terrain_mesh.rs`, `ge/map_raise.rs` moved; `tmobj.rs` keeps the frame and reads the field);
+  oracle seeds 2-7 identical, the mesh golden's digests unchanged. Not moved: `ge/physical*.rs` (the combat's
+  unit-to-unit line tests walk the renderer's model triangles: model collision geometry has to become sim data
+  first), the camera (a viewer's state; the sim does not read it). The renderer still reads the map's terrain in
+  place (the snapshot holds the map, not a copy).

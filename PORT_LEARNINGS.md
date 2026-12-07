@@ -46395,3 +46395,25 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 
 ### Phase 3 Round-1 Follow-ups (2026-12-05)
 - **`unsafe_census.py` test helper gotchas**: splitting one `unsafe { ... }` block into two bumps `unsafe_blocks`, and even `#[cfg(test)]` helper functions with >=3 integer parameters (`i32`/`u32`/`usize`) bump `crust_untyped_fns` (narrowing a small parameter to `u8` avoids it).
+
+## Renderer R0: the terrain moves to ee_sim (2026-12-07)
+
+- **The split**: `GETerrainMesh` was one Rust object (`ee_render::ge::tmobj`) holding both the map's height field and
+  the renderer's frame. The height field, tiles, planes, colour sets, colour fractal and water colours are now
+  `ee_sim::terrain::TerrainField`, owned by `ee_sim::world::Map` (`map.terrain`); the queries (`view.rs`, was
+  `ge/terrain.rs`), edits/fog counts/codec (`mesh.rs`, was `ge/terrain_mesh.rs`) and the raise/smooth/line picks
+  (`raise.rs`, was `ge/map_raise.rs`) moved with their goldens. `tmobj.rs` keeps the frame (texture sets, colour
+  table, water animation, visible plan, render vertices) and takes `&TerrainField` where a frame reads the terrain.
+- **Keeping the C++ golden digests through a split**: the mesh golden (`tmobj_golden.rs`) traced the fractal's and
+  the clock's host operations in order. The field takes its fractal as a `ColourFractal` trait object, so the test
+  gives it a traced fake (its `Drop` traces the delete); the original destructor's order (texture sets deleted, the
+  fractal freed, the textures released) is kept by `EeGeTerrainMesh::delete_texture_sets`, dropping the field, then
+  `destroy`. All twelve sequence digests stayed equal: the move is proven at the method level before the oracle.
+- **Quantized normals as `&'static`**: `GeTmPoint::normal` was a raw pointer into the quantized table (so `Map` could
+  not hold the rows and stay `Send`); it is `Option<&'static GeVector>` (None where the C++ stored NULL). The golden
+  hashed the pointer's table index: `ee_base::math::ffi::quantized_table_index` gives it without a cast.
+- **The levelling's "mesh handle"**: the sim passed the `GETerrainMesh*` through `ee_units_map_mesh_handle` only to
+  hand it back to `ee_units_mesh_handle_z`; it is now the map's own handle (the terrain is the map's).
+- **The census and a move**: moving code between crates moves its crust counts too (`crust_untyped_fns` +11 in
+  ee_sim, -17 in ee_render for the same functions); `&'static mut` matches the `static mut` pattern, so the accessors
+  use a lifetime parameter as `map_mut` does.
