@@ -1095,7 +1095,7 @@ fn create_parts(e: EffectPtr, lift: f32) -> EeGfx2DPlace {
                 position.z = z + lift;
             }
         }
-        match list.filter(|l| l.len != 0) {
+        match list.filter(|l| !l.is_empty()) {
             Some(list) => {
                 let (mut t, scale, frame) = match physical {
                     Some(p) => (p.location, p.scale, p.frame),
@@ -1109,7 +1109,7 @@ fn create_parts(e: EffectPtr, lift: f32) -> EeGfx2DPlace {
                 };
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
-                for i in 0..list.len {
+                for i in 0..list.len() {
                     let object = ee_gfx_effect_graphic_object(e);
                     (w.media_load)(object);
                     let point = effect_reads::tag_point(list, i, frame, &t, None);
@@ -1870,21 +1870,18 @@ pub unsafe fn ee_gfx_effect_queues_draw(pass: u32) {
     };
     let entries: Vec<(u64, Vec<usize>)> =
         QUEUES.lock()[index].iter().map(|(&t, d)| (t, d.iter().copied().collect())).collect();
-    let raster = world().raster;
+    // SAFETY: the registered raster table
+    let raster = unsafe { &*world().raster };
     for (texture, effects) in entries {
         if pass != 3 {
-            // SAFETY: the registered raster table
-            unsafe { crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void) };
+            crate::gfx::ffi::ee_gfx_effect_batches_begin(raster, texture as *mut c_void);
         }
         for e in effects {
             crate::gfx::effect_obj::ee_gfx_effect_call_arg(e as EffectPtr, op, std::ptr::null_mut());
         }
         if pass != 3 {
-            // SAFETY: as above
-            unsafe {
-                crate::gfx::ffi::ee_gfx_effect_batches_flush(raster);
-                crate::gfx::ffi::ee_gfx_effect_batches_end(raster);
-            }
+            crate::gfx::ffi::ee_gfx_effect_batches_flush(raster);
+            crate::gfx::ffi::ee_gfx_effect_batches_end(raster);
         }
     }
 }

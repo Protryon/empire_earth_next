@@ -50,7 +50,7 @@ pub struct EeGfxFillObject {
 
 /// `EERenderUnit`'s head (ee/EERenderLists.h): every member but the vectors and the name, which follow it (the C++
 /// static_asserts every offset).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillUnit {
     pub transformation: GeTransformation,
     pub player_color: [f32; 3],

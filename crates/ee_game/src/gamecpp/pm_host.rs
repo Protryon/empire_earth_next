@@ -157,7 +157,7 @@ pub fn ee_units_pm_host_carrier(
     match which {
         0 => carrier_tags(of) as u64,
         // SAFETY: a live tag list
-        1 => unsafe { (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len as u64 },
+        1 => unsafe { (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len() as u64 },
         2 => {
             let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
             if let Some(m) = m {
@@ -175,7 +175,7 @@ pub fn ee_units_pm_host_carrier(
             // subscript), the caller's transformation and point
             unsafe {
                 let frame = (*(of as *const ee_sim::world::unit::Unit)).physical_model.frame;
-                let point: *const EeGfxTagPoint = *(*tags).points.add(index as usize);
+                let point: *const EeGfxTagPoint = (*tags).point(index as usize);
                 ee_gfx_tag_point(point, frame, m_ptr, std::ptr::null(), out_ptr);
             }
             0

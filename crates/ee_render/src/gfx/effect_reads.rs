@@ -422,7 +422,7 @@ pub(crate) fn tag_point(
 }
 
 fn count(list: Option<&EeGfxTagList>) -> usize {
-    list.map_or(0, |l| l.len)
+    list.map_or(0, |l| l.len())
 }
 
 // ---- the effect
@@ -723,7 +723,7 @@ impl Ask<'_> {
         let t = self.view(c, |c| {
             let p = physical(&c);
             let mut location = p.location;
-            match graphic.tag_points(animation(&c), 0x12).filter(|l| l.len != 0) {
+            match graphic.tag_points(animation(&c), 0x12).filter(|l| !l.is_empty()) {
                 Some(list) => {
                     tags::scale(&mut location, p.scale);
                     let point = tag_point(list, 0, p.frame, &location, None);
@@ -775,7 +775,7 @@ impl Ask<'_> {
     /// than vents
     pub fn vent_count(&self) -> u32 {
         match self.vent_lists() {
-            (Some(from), Some(to)) if to.len >= from.len => from.len as u32,
+            (Some(from), Some(to)) if to.len() >= from.len() => from.len() as u32,
             _ => 0,
         }
     }
@@ -835,7 +835,7 @@ impl Ask<'_> {
         let mut start = Ge3DPoint::default();
         let tag_list = graphic.weapon_tags(a);
         if int1 == 1 {
-            if let Some(other) = self.graphic_of(unit_h).tag_points(a, 6).filter(|l| l.len != 0) {
+            if let Some(other) = self.graphic_of(unit_h).tag_points(a, 6).filter(|l| !l.is_empty()) {
                 tags::scale(&mut from, scale);
                 start = tag_point(other, 0, frame, &from, None);
             }
@@ -955,9 +955,9 @@ impl Ask<'_> {
         let graphic = self.graphic_of(c);
         let (p, a) = self.view(c, |c| (physical(&c), animation(&c)));
         let mut t = p.location;
-        match graphic.tag_points(a, kind as i32).filter(|l| l.len != 0) {
+        match graphic.tag_points(a, kind as i32).filter(|l| !l.is_empty()) {
             Some(list) => {
-                let n = list.len;
+                let n = list.len();
                 let mut i = ee_base::math::um::lrintf(crate::gfx::effect_state::random() * n as f32) as i64;
                 if i == n as i64 {
                     i = n as i64 - 1;

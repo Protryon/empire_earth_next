@@ -53,7 +53,6 @@ pub struct EeGfxRfilPairs {
 /// fill's head, the extra bars' fractions, the turning parts (yaw angles for the turrets' models, roll for the
 /// orbitals', pitch for the wheels') and the name (its bytes, then a NUL).
 /// cbindgen:ignore
-#[repr(C)]
 #[derive(Clone, Debug)]
 pub struct EeGfxListUnit {
     pub head: EeGfxFillUnit,
@@ -70,11 +69,12 @@ pub struct EeGfxListUnit {
 impl Default for EeGfxListUnit {
     /// The C++ constructor's: the identity transformation, white player and tint colours, no name.
     fn default() -> Self {
-        // SAFETY: the head is numbers and flags, all valid as zero
-        let mut head: EeGfxFillUnit = unsafe { std::mem::zeroed() };
-        head.transformation = GeTransformation::IDENTITY;
-        head.player_color = [1.0; 3];
-        head.tint_color = [1.0; 3];
+        let head = EeGfxFillUnit {
+            transformation: GeTransformation::IDENTITY,
+            player_color: [1.0; 3],
+            tint_color: [1.0; 3],
+            ..EeGfxFillUnit::default()
+        };
         EeGfxListUnit {
             head,
             health_bars: Vec::new(),

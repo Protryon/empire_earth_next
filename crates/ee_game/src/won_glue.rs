@@ -1448,7 +1448,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                     let xy = a as *const f32;
                     (*at).x = *xy;
                     (*at).y = *xy.add(1);
-                    ee_render::gfx::ffi::ee_gfx_mouse_clamp(at, ShimFfi.bounds(m));
+                    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut *at, &*ShimFfi.bounds(m));
                 }
                 0
             }

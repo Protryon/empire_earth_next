@@ -45,12 +45,12 @@ pub struct TerrainPolygon {
 
 /// The parts of one `GETerrainMesh` the draws read directly (plain data, valid during the forwarded call).
 #[derive(Clone, Copy)]
-pub struct TerrainMeshView {
+pub struct TerrainMeshView<'a> {
     pub mesh: Handle,
     pub terrain_vertices: *mut RenderVertex,
     pub water_vertices: *mut RenderVertex,
-    pub terrain_visible: *const bool,
-    pub water_visible: *const bool,
+    pub terrain_visible: &'a [bool],
+    pub water_visible: &'a [bool],
     pub visible_tile_rows: u32,
     pub start_x: u32,
     pub start_y: u32,
@@ -58,12 +58,10 @@ pub struct TerrainMeshView {
     pub height: u32,
     pub water_percentage: f32,
     pub is_space: bool,
-    pub edge_world: *const [f32; 3],
-    pub edge_vertices: *const *mut RenderVertex,
-    pub edge_count: u32,
-    pub cliff_world: *const [f32; 3],
-    pub cliff_vertices: *const *mut RenderVertex,
-    pub cliff_count: u32,
+    pub edge_world: &'a [[f32; 3]],
+    pub edge_vertices: &'a [*mut RenderVertex],
+    pub cliff_world: &'a [[f32; 3]],
+    pub cliff_vertices: &'a [*mut RenderVertex],
 }
 
 /// One `(texture, material index)` of the terrain material map, in map order.
@@ -119,8 +117,8 @@ unsafe fn list_count(list: *mut *mut TerrainPolygon, length: u32) -> u32 {
 }
 
 #[inline]
-unsafe fn visible_at(array: *const bool, column: usize, row: usize) -> bool {
-    unsafe { *array.add(column * VISIBLE_POINTS + row) }
+fn visible_at(array: &[bool], column: usize, row: usize) -> bool {
+    array[column * VISIBLE_POINTS + row]
 }
 
 #[inline]
@@ -392,8 +390,7 @@ pub fn draw_grid_lines(
         }
         let (c1, r1) = ((x1 - mesh.start_x) as usize, (y1 - mesh.start_y) as usize);
         let (c2, r2) = ((x2 - mesh.start_x) as usize, (y2 - mesh.start_y) as usize);
-        if !unsafe { visible_at(mesh.terrain_visible, c1, r1) } || !unsafe { visible_at(mesh.terrain_visible, c2, r2) }
-        {
+        if !visible_at(mesh.terrain_visible, c1, r1) || !visible_at(mesh.terrain_visible, c2, r2) {
             continue;
         }
         let z1 = h.mesh_z(mesh.mesh, x1, y1);
@@ -439,7 +436,7 @@ pub fn draw_terrain_grid(
     for y in mesh.start_y..end_y {
         for x in mesh.start_x..end_x {
             let (c, r) = ((x - mesh.start_x) as usize, (y - mesh.start_y) as usize);
-            if unsafe { visible_at(vis, c, r) && visible_at(vis, c + 1, r) && visible_at(vis, c, r + 1) } {
+            if visible_at(vis, c, r) && visible_at(vis, c + 1, r) && visible_at(vis, c, r + 1) {
                 let locked = h.lock_vb(4);
                 let mut buffer = unsafe { locked.add(h.vb_position() as usize) };
                 for (dx, dy) in [(0, 0), (0, 1), (0, 0), (1, 0)] {
@@ -511,12 +508,10 @@ pub fn draw_terrain_highlight(
                 && x <= end_x
                 && y >= mesh.start_y
                 && y <= end_y
-                && unsafe {
-                    visible_at(vis, column, row)
-                        && visible_at(vis, column + 1, row)
-                        && visible_at(vis, column, row + 1)
-                        && visible_at(vis, column + 1, row + 1)
-                }
+                && visible_at(vis, column, row)
+                && visible_at(vis, column + 1, row)
+                && visible_at(vis, column, row + 1)
+                && visible_at(vis, column + 1, row + 1)
             {
                 for (dx, dy) in [(0usize, 0usize), (0, 1), (1, 0), (0, 1), (1, 1), (1, 0)] {
                     let p = unsafe { (*vertex_at(verts, column + dx, row + dy)).point };
@@ -596,7 +591,7 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
         let mut x = mesh.start_x;
         while x < end_x {
             let column = (x - mesh.start_x) as usize;
-            if !unsafe { visible_at(mesh.terrain_visible, column, row) } {
+            if !visible_at(mesh.terrain_visible, column, row) {
                 x += 1;
                 continue;
             }
@@ -617,7 +612,7 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
                 (*vertex_at(mesh.terrain_vertices, column, row)).color =
                     [color[0] * terrain_light[0], color[1] * terrain_light[1], color[2] * terrain_light[2]];
             }
-            if unsafe { visible_at(mesh.water_visible, column, row) } {
+            if visible_at(mesh.water_visible, column, row) {
                 let water = h.mesh_water_color(mesh.mesh, x, y);
                 unsafe {
                     (*vertex_at(mesh.water_vertices, column, row)).color =
@@ -777,12 +772,12 @@ pub fn transform_to_camera(
         while x < end_x {
             let (column, row) = ((x - mesh.start_x) as usize, (y - mesh.start_y) as usize);
             let (fx, fy) = (x as f32, y as f32);
-            if !unsafe { visible_at(mesh.terrain_visible, column, row) } {
+            if !visible_at(mesh.terrain_visible, column, row) {
                 x += 1;
                 continue;
             }
             let z = h.mesh_z(mesh.mesh, x, y);
-            let water_visible = unsafe { visible_at(mesh.water_visible, column, row) };
+            let water_visible = visible_at(mesh.water_visible, column, row);
             let wave = (fx * fy + time).sin();
             let terrain_vertex = unsafe { vertex_at(mesh.terrain_vertices, column, row) };
             if water_only {
@@ -820,13 +815,11 @@ pub fn transform_to_camera(
         y += 1;
     }
     if !water_only {
-        for i in 0..mesh.edge_count as usize {
-            let world = unsafe { *mesh.edge_world.add(i) };
-            unsafe { (**mesh.edge_vertices.add(i)).point = apply_point(inverse, world) };
+        for (&world, &vertex) in mesh.edge_world.iter().zip(mesh.edge_vertices) {
+            unsafe { (*vertex).point = apply_point(inverse, world) };
         }
-        for i in 0..mesh.cliff_count as usize {
-            let world = unsafe { *mesh.cliff_world.add(i) };
-            unsafe { (**mesh.cliff_vertices.add(i)).point = apply_point(inverse, world) };
+        for (&world, &vertex) in mesh.cliff_world.iter().zip(mesh.cliff_vertices) {
+            unsafe { (*vertex).point = apply_point(inverse, world) };
         }
     }
     for material in terrain_materials.iter().chain(water_materials) {

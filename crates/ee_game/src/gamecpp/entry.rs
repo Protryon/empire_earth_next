@@ -546,7 +546,7 @@ pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line
     {
         // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
         // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-        unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_default(gobj::gViewport.as_mut_ptr().cast()) };
+        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *gobj::gViewport.as_mut_ptr().cast() });
         crate::won_glue::init_won_glue();
         unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
             0

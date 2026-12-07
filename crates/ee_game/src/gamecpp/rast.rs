@@ -453,7 +453,7 @@ pub(crate) fn frame_viewport() -> *mut GeViewport {
     let addr = *FRAME_VIEWPORT.get_or_init(|| {
         let ptr = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
         // SAFETY: one-time initialization before any caller reads FRAME_VIEWPORT.
-        unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_default(ptr) };
+        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *ptr });
         ptr as usize
     });
     std::ptr::with_exposed_provenance_mut(addr)

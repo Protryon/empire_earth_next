@@ -20,7 +20,6 @@
 
 use core::ffi::c_void;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
@@ -69,16 +68,16 @@ pub type EeGeDraw2DExecFn = Option<unsafe fn(rasterizer: *mut c_void, screen: u3
 pub type EeGeDraw2DVertexHost =
     Option<unsafe fn(owner: *mut c_void, op: EeGeBmpOp, obj: *mut c_void, a: isize, b: isize) -> isize>;
 
-static EXEC: AtomicUsize = AtomicUsize::new(0);
-static VERTEX_HOST: AtomicUsize = AtomicUsize::new(0);
+static EXEC: Mutex<EeGeDraw2DExecFn> = Mutex::new(None);
+static VERTEX_HOST: Mutex<Option<EeGeBmpHostFn>> = Mutex::new(None);
 /// `GERasterizer*` -> its `EeDx7Rasterizer*` (the DX7 rasterizers alive).
 static DIRECT: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 /// The game's executor and the primitives' vertex host (`GEVertexHost`), set once by the C++ (`GERasterizer`'s
 /// constructor).
 pub fn ee_ge_draw2d_init(exec: EeGeDraw2DExecFn, vertex_host: EeGeDraw2DVertexHost) {
-    EXEC.store(exec.map_or(0, |f| f as usize), Ordering::Release);
-    VERTEX_HOST.store(vertex_host.map_or(0, |f| f as usize), Ordering::Release);
+    *EXEC.lock().unwrap_or_else(|e| e.into_inner()) = exec;
+    *VERTEX_HOST.lock().unwrap_or_else(|e| e.into_inner()) = vertex_host;
 }
 
 /// `rasterizer` (a `GERasterizer*`) draws through `dx7` (its `EeDx7Rasterizer*`); null `dx7` forgets it (the
@@ -94,19 +93,15 @@ pub unsafe fn ee_ge_draw2d_direct(rasterizer: *mut c_void, dx7: *mut c_void) {
 
 /// Whether the game's executor is set (never in a cargo test: the replays keep their hosts' draw ops).
 pub fn ready() -> bool {
-    EXEC.load(Ordering::Acquire) != 0
+    EXEC.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
 fn exec() -> EeGeDraw2DExecFn {
-    let f = EXEC.load(Ordering::Acquire);
-    // SAFETY: stored from an `EeGeDraw2DExecFn` in `ee_ge_draw2d_init`
-    (f != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe fn(*mut c_void, u32, *const EeGeDraw2D) -> i32>(f) })
+    *EXEC.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn vertex_host() -> Option<EeGeBmpHostFn> {
-    let f = VERTEX_HOST.load(Ordering::Acquire);
-    // SAFETY: stored from an `EeGeBmpHostFn` in `ee_ge_draw2d_init`
-    (f != 0).then(|| unsafe { core::mem::transmute::<usize, EeGeBmpHostFn>(f) })
+    *VERTEX_HOST.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn direct_of(rasterizer: usize) -> usize {

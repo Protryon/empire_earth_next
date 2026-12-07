@@ -124,7 +124,7 @@ pub fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     };
     let viewport = ui_viewport();
     // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
-    unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(viewport, &rectangle) };
+    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(unsafe { &mut *viewport }, &rectangle);
     r.set_viewport(viewport);
     let _ = ro;
     ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
@@ -138,7 +138,7 @@ fn ui_viewport() -> *mut GeViewport {
     *VIEWPORT.get_or_init(|| {
         let v = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
         // SAFETY: room for a viewport, made as GEViewport's default constructor makes it
-        unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_default(v) };
+        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *v });
         v as usize
     }) as *mut GeViewport
 }

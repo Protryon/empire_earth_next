@@ -14,9 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::ge::terrain::{floor, GeTerrainView, GeTmRow};
+use crate::ge::terrain::{floor, GeTerrainView};
 use crate::ge::terrain_mesh::GeTmTile;
-use crate::ge::terrain_volume::tile_rows_in_volume_raw;
+use crate::ge::terrain_volume::tile_rows_in_volume_rows;
 use crate::ge::texture::texture_set_slot;
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
@@ -24,8 +24,8 @@ use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 /// A registered texture set as the plan reads it: its textures as handles (`GETexture*` values, 0 for none) in
 /// column-major order (`mTextures[x][y]` at `x * height + y`), its grid and its tile coverage.
 #[derive(Clone, Copy, Debug)]
-pub struct GeTextureSetView {
-    pub textures: *const usize,
+pub struct GeTextureSetView<'a> {
+    pub textures: &'a [usize],
     pub width: u32,
     pub height: u32,
     pub coverage: u32,
@@ -33,20 +33,17 @@ pub struct GeTextureSetView {
 
 /// What `UpdateVisibleTerrain` reads of a `GETerrainMesh`.
 #[derive(Clone, Copy, Debug)]
-pub struct GeVisibleInput {
-    pub view: GeTerrainView,
-    pub point_row_count: u32,
+pub struct GeVisibleInput<'a> {
+    pub view: GeTerrainView<'a>,
     pub left_edge: i32,
     pub top_edge: i32,
     pub right_edge: i32,
     pub bottom_edge: i32,
     pub space_tile_count: u32,
-    pub texture_sets: *const GeTextureSetView,
-    pub texture_set_count: usize,
-    pub space_cliff_textures: *const usize,
-    pub space_cliff_texture_count: usize,
+    pub texture_sets: &'a [GeTextureSetView<'a>],
+    pub space_cliff_textures: &'a [usize],
     /// `mWaterTextureIndices[33][33]`, row-major.
-    pub water_texture_indices: *const u32,
+    pub water_texture_indices: &'a [u32],
     /// `GETM_VISIBLE_POINTS`: the side of the visible point arrays.
     pub side: u32,
 }
@@ -195,47 +192,41 @@ struct EdgeTrack {
 
 /// The mesh as the plan reads it.
 struct Mesh<'a> {
-    input: &'a GeVisibleInput,
-    sets: &'a [GeTextureSetView],
+    input: &'a GeVisibleInput<'a>,
+    sets: &'a [GeTextureSetView<'a>],
     water_indices: &'a [u32],
 }
 
 impl Mesh<'_> {
     /// `GetIsValidTile(long, long)`: the coordinates as `unsigned long`.
     fn is_valid_tile(&self, x: i32, y: i32) -> bool {
-        // SAFETY: `Mesh` is constructed over a live terrain mesh view
-        unsafe { self.input.view.is_valid_tile(x as u32, y as u32) }
+        self.input.view.is_valid_tile(x as u32, y as u32)
     }
 
     /// `GetIsValidPoint(long, long)`.
     fn is_valid_point(&self, x: i32, y: i32) -> bool {
         let (x, y) = (x as u32, y as u32);
-        if y >= self.input.point_row_count {
+        let Some(row) = self.input.view.point_rows.get(y as usize) else {
             return false;
-        }
-        // SAFETY: `y < point_row_count` and `point_rows` is valid for `point_row_count`
-        let row: GeTmRow = unsafe { *self.input.view.point_rows.add(y as usize) };
+        };
         x.wrapping_sub(row.start) < row.count
     }
 
     /// `GetZ` (bounds-checked against `is_valid_point`).
     fn z(&self, x: i32, y: i32) -> f32 {
         debug_assert!(self.is_valid_point(x, y));
-        // SAFETY: `Mesh` is over a live mesh and `(x, y)` is a valid point
-        unsafe { self.input.view.point(x as u32, y as u32).z }
+        self.input.view.point(x as u32, y as u32).z
     }
 
     /// `GetTile` (bounds-checked against `is_valid_tile`).
     fn tile(&self, x: i32, y: i32) -> GeTmTile {
         debug_assert!(self.is_valid_tile(x, y));
-        // SAFETY: `Mesh` is over a live mesh and `(x, y)` is a valid tile
-        unsafe { *self.input.view.tile(x as u32, y as u32) }
+        *self.input.view.tile(x as u32, y as u32)
     }
 
     /// `GetIsSpaceTile`: false off the map.
     fn is_space_tile(&self, x: i32, y: i32) -> bool {
-        // SAFETY: `Mesh` is over a live mesh
-        unsafe { self.input.view.is_space_tile(x as u32, y as u32) }
+        self.input.view.is_space_tile(x as u32, y as u32)
     }
 
     fn is_right_edge_tile(&self, x: i32, y: i32) -> bool {
@@ -260,23 +251,17 @@ impl Mesh<'_> {
         let Some(set) = self.sets.get(id as usize) else {
             return 0;
         };
-        if set.textures.is_null() || set.width == 0 || set.height == 0 || set.coverage == 0 {
+        if set.textures.is_empty() || set.width == 0 || set.height == 0 || set.coverage == 0 {
             return 0;
         }
         let (tx, ty) = texture_set_slot(x as u32, y as u32, set.coverage, set.width, set.height);
         let index = (tx as usize) * (set.height as usize) + ty as usize;
-        if set.textures.is_null() || index >= (set.width as usize) * (set.height as usize) {
-            return 0;
-        }
-        // SAFETY: the set's textures are width * height handles
-        unsafe { *set.textures.add(index) }
+        set.textures.get(index).copied().unwrap_or(0)
     }
 
     /// The plane `index` (front 0, back 1, left 2, right 3).
     fn plane(&self, index: usize) -> Ge3DPlane {
-        debug_assert!(index < 4);
-        // SAFETY: the view's planes are four
-        unsafe { *self.input.view.planes.add(index) }
+        self.input.view.planes[index]
     }
 }
 
@@ -714,16 +699,11 @@ fn track_space_edges(t: &mut EdgeTrack, m: &Mesh, x: i32, y: i32) {
 ///
 /// # Safety
 /// `input` describes a live mesh (its rows, planes, texture sets and cliff textures).
-pub unsafe fn update_visible_terrain(input: &GeVisibleInput, viewport: &GeViewport, orthographic: bool) -> VisiblePlan {
+pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport, orthographic: bool) -> VisiblePlan {
     let side = input.side as usize;
-    // SAFETY: the caller's contract
-    let (sets, cliffs, water_indices) = unsafe {
-        (
-            slice_or_empty(input.texture_sets, input.texture_set_count),
-            slice_or_empty(input.space_cliff_textures, input.space_cliff_texture_count),
-            slice_or_empty(input.water_texture_indices, (WATER_GRID * WATER_GRID) as usize),
-        )
-    };
+    let sets = input.texture_sets;
+    let cliffs = input.space_cliff_textures;
+    let water_indices = input.water_texture_indices;
     let mesh = Mesh { input, sets, water_indices };
     let mut plan = VisiblePlan {
         terrain_visible: vec![0; side * side],
@@ -731,9 +711,7 @@ pub unsafe fn update_visible_terrain(input: &GeVisibleInput, viewport: &GeViewpo
         ..VisiblePlan::default()
     };
     let frustum = viewport.frustum_world_points(&viewport.view_rectangle, orthographic);
-    // SAFETY: the caller's contract
-    let (mut rows, min, mut max) =
-        unsafe { tile_rows_in_volume_raw(&frustum, input.view.tile_rows, input.view.tile_row_count) };
+    let (mut rows, min, mut max) = tile_rows_in_volume_rows(&frustum, input.view.tile_rows);
     // port: the visible tiles stay inside the point arrays (a tile uses its far corner's point too)
     let span = (side as i32) - 3;
     // (the empty bounds are 0x7fffffff and 0x80000000: the differences wrap as the C++'s do)
@@ -942,19 +920,6 @@ pub unsafe fn update_visible_terrain(input: &GeVisibleInput, viewport: &GeViewpo
     b.plan
 }
 
-/// A slice over `count` elements at `data`, empty for a null pointer.
-///
-/// # Safety
-/// `data` is null or valid for `count` elements.
-unsafe fn slice_or_empty<'a, T>(data: *const T, count: usize) -> &'a [T] {
-    if data.is_null() || count == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(data, count) }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -989,24 +954,17 @@ mod tests {
 
     #[test]
     fn edge_tracking_grows_each_strip_from_its_tiles() {
+        let planes = [Ge3DPlane::default(); 4];
         let input = GeVisibleInput {
-            view: GeTerrainView {
-                point_rows: std::ptr::null(),
-                tile_rows: std::ptr::null(),
-                tile_row_count: 0,
-                planes: std::ptr::null(),
-            },
-            point_row_count: 0,
+            view: GeTerrainView { point_rows: &[], tile_rows: &[], planes: &planes },
             left_edge: 1,
             top_edge: 2,
             right_edge: 7,
             bottom_edge: 2,
             space_tile_count: 0,
-            texture_sets: std::ptr::null(),
-            texture_set_count: 0,
-            space_cliff_textures: std::ptr::null(),
-            space_cliff_texture_count: 0,
-            water_texture_indices: std::ptr::null(),
+            texture_sets: &[],
+            space_cliff_textures: &[],
+            water_texture_indices: &[],
             side: 257,
         };
         let m = Mesh { input: &input, sets: &[], water_indices: &[] };
@@ -1029,31 +987,24 @@ mod tests {
 
     #[test]
     fn an_unregistered_texture_set_slot_gives_no_texture() {
+        let planes = [Ge3DPlane::default(); 4];
         let input = GeVisibleInput {
-            view: GeTerrainView {
-                point_rows: std::ptr::null(),
-                tile_rows: std::ptr::null(),
-                tile_row_count: 0,
-                planes: std::ptr::null(),
-            },
-            point_row_count: 0,
+            view: GeTerrainView { point_rows: &[], tile_rows: &[], planes: &planes },
             left_edge: 0,
             top_edge: 0,
             right_edge: 0,
             bottom_edge: 0,
             space_tile_count: 0,
-            texture_sets: std::ptr::null(),
-            texture_set_count: 0,
-            space_cliff_textures: std::ptr::null(),
-            space_cliff_texture_count: 0,
-            water_texture_indices: std::ptr::null(),
+            texture_sets: &[],
+            space_cliff_textures: &[],
+            water_texture_indices: &[],
             side: 257,
         };
         let textures: [usize; 6] = [11, 12, 13, 21, 22, 23];
         // slot 0 is NULL in the C++ vector (an empty view), slot 1 a 2 x 3 set covering 4 tiles a texture
         let sets = [
-            GeTextureSetView { textures: std::ptr::null(), width: 0, height: 0, coverage: 0 },
-            GeTextureSetView { textures: textures.as_ptr(), width: 2, height: 3, coverage: 4 },
+            GeTextureSetView { textures: &[], width: 0, height: 0, coverage: 0 },
+            GeTextureSetView { textures: &textures, width: 2, height: 3, coverage: 4 },
         ];
         let m = Mesh { input: &input, sets: &sets, water_indices: &[] };
         assert_eq!(m.set_texture(0, 5, 13), 0);
