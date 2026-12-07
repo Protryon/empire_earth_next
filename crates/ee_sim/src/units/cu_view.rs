@@ -24,7 +24,7 @@ use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUni
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{
-    EeCxxOrbital, EeCxxWheel, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields,
+    EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsWheel,
 };
 use crate::world::WorldRead;
 use std::ptr::{addr_of, addr_of_mut};
@@ -116,17 +116,25 @@ pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
     })
 }
 
-/// An `EEOrbital`'s or `EEWheel`'s `mAngle` (ee/EEGraphicObject.h, ee/EEWheel.h: both a model pointer and two
-/// floats, the angle last; no vtable).
-fn part_angle<T>(part: *mut T) -> *mut f32 {
-    (part as usize + std::mem::size_of::<usize>() + std::mem::size_of::<f32>()) as *mut f32
-}
-
 thread_local! {
     /// RepairPointers' new turret angles (the C++'s `sRepairTurrets`)
     static REPAIR_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
     /// `SetGraphic`'s scratch turret angles while resizing `mTurretAngles`
     static SCRATCH_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// `SwapGraphic`'s scratch orbitals while replacing `mOrbitals`
+    static SCRATCH_ORBITALS: std::cell::RefCell<Vec<EeUnitsOrbital>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// `SwapGraphic`'s scratch wheels while replacing `mWheels`
+    static SCRATCH_WHEELS: std::cell::RefCell<Vec<EeUnitsWheel>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Writes one scratch orbital during `SwapGraphic` (called by `ee_game::gamecpp::unit_complex_host`).
+pub fn set_scratch_orbital(index: usize, part: EeUnitsOrbital) {
+    SCRATCH_ORBITALS.with_borrow_mut(|v| v[index] = part);
+}
+
+/// Writes one scratch wheel during `SwapGraphic` (called by `ee_game::gamecpp::unit_complex_host`).
+pub fn set_scratch_wheel(index: usize, part: EeUnitsWheel) {
+    SCRATCH_WHEELS.with_borrow_mut(|v| v[index] = part);
 }
 
 use crate::ids::{GoalId, PatrolGroupId};
@@ -781,11 +789,11 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_ORBITALS_ASSIGN => {
-                (*u.cx()).mOrbitals = pm(a);
+                (*u.cx()).mOrbitals = SCRATCH_ORBITALS.with_borrow_mut(std::mem::take);
                 0
             }
             EE_UNITS_CU_WHEELS_ASSIGN => {
-                (*u.cx()).mWheels = pm(a);
+                (*u.cx()).mWheels = SCRATCH_WHEELS.with_borrow_mut(std::mem::take);
                 0
             }
             EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
@@ -838,8 +846,21 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_NUM_ORBITALS => ulong((*u.cx()).mNumOrbitals),
-            EE_UNITS_CU_CLEAR_ORBITALS => {
-                (*u.cx()).mOrbitals = std::ptr::null_mut();
+            EE_UNITS_CU_CLEAR_ORBITALS | EE_UNITS_CU_DELETE_ORBITALS => {
+                (*u.cx()).mOrbitals.clear();
+                0
+            }
+            EE_UNITS_CU_DELETE_ORBITAL | EE_UNITS_CU_DELETE_WHEEL => 0,
+            EE_UNITS_CU_NEW_ORBITALS => {
+                let n = (*u.cx()).mNumOrbitals as usize;
+                (*u.cx()).mOrbitals = vec![EeUnitsOrbital::default(); n];
+                0
+            }
+            EE_UNITS_CU_SCRATCH_ORBITALS_NEW => {
+                SCRATCH_ORBITALS.with_borrow_mut(|v| {
+                    v.clear();
+                    v.resize(b as usize, EeUnitsOrbital::default());
+                });
                 0
             }
             EE_UNITS_CU_SET_WHEEL_COUNT | EE_UNITS_CU_SET_NUM_WHEELS => {
@@ -851,8 +872,20 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_NUM_WHEELS => ulong((*u.cx()).mNumWheels),
-            EE_UNITS_CU_CLEAR_WHEELS => {
-                (*u.cx()).mWheels = std::ptr::null_mut();
+            EE_UNITS_CU_CLEAR_WHEELS | EE_UNITS_CU_DELETE_WHEELS => {
+                (*u.cx()).mWheels.clear();
+                0
+            }
+            EE_UNITS_CU_NEW_WHEELS => {
+                let n = (*u.cx()).mNumWheels as usize;
+                (*u.cx()).mWheels = vec![EeUnitsWheel::default(); n];
+                0
+            }
+            EE_UNITS_CU_SCRATCH_WHEELS_NEW => {
+                SCRATCH_WHEELS.with_borrow_mut(|v| {
+                    v.clear();
+                    v.resize(b as usize, EeUnitsWheel::default());
+                });
                 0
             }
             EE_UNITS_CU_DISABLED => i64::from(flag!(u.cx(), mIsDisabled)),
@@ -977,9 +1010,9 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 (*u.cx()).mHomeBase = rec::unit_id(a);
                 0
             }
-            EE_UNITS_CU_BEHAVIOR => h((*u.cx()).mBehavior),
+            EE_UNITS_CU_BEHAVIOR => crate::world::unit_fields::behavior_handle((*u.cx()).mBehavior) as i64,
             EE_UNITS_CU_SET_BEHAVIOR => {
-                (*u.cx()).mBehavior = a as usize as _;
+                (*u.cx()).mBehavior = crate::world::unit_fields::behavior_id_from_handle(a);
                 0
             }
             EE_UNITS_CU_CLEAR_FIELD => {
@@ -998,8 +1031,8 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                     EE_UNITS_CU_FIELD_BLOCKING_UNIT => (*cx).mBlockingUnit = None,
                     EE_UNITS_CU_FIELD_PATROL_GROUP => (*cx).mPatrolGroup = None,
                     EE_UNITS_CU_FIELD_TURRET_ANGLES => (*cx).mTurretAngles.clear(),
-                    EE_UNITS_CU_FIELD_ORBITALS => (*cx).mOrbitals = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_WHEELS => (*cx).mWheels = std::ptr::null_mut(),
+                    EE_UNITS_CU_FIELD_ORBITALS => (*cx).mOrbitals.clear(),
+                    EE_UNITS_CU_FIELD_WHEELS => (*cx).mWheels.clear(),
                     EE_UNITS_CU_FIELD_GATHERED_RESOURCE => (*cx).mGatheredResource = None,
                     EE_UNITS_CU_FIELD_LAST_RESOURCE => (*cx).mLastResource = None,
                     EE_UNITS_CU_FIELD_COMMAND => (*cx).mCommand = std::ptr::null_mut(),
@@ -1588,25 +1621,25 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             }
             // units round 22 (were the C++ host's): the orbitals' and wheels' angles, the swap pairs' units
             EE_UNITS_CU_WHEEL_ANGLE_ZERO => {
-                *part_angle(*(*u.cx()).mWheels.add(b as usize)) = 0.0;
+                (&mut (*u.cx()).mWheels)[b as usize].angle = 0.0;
                 0
             }
             EE_UNITS_CU_COPY_ORBITAL_ANGLE => {
-                *part_angle(*(*u.cx()).mOrbitals.add(b as usize)) = *part_angle(*(*o.cx()).mOrbitals.add(b as usize));
+                (&mut (*u.cx()).mOrbitals)[b as usize].angle = (&(*o.cx()).mOrbitals)[b as usize].angle;
                 0
             }
             EE_UNITS_CU_COPY_WHEEL_ANGLE => {
-                *part_angle(*(*u.cx()).mWheels.add(b as usize)) = *part_angle(*(*o.cx()).mWheels.add(b as usize));
+                (&mut (*u.cx()).mWheels)[b as usize].angle = (&(*o.cx()).mWheels)[b as usize].angle;
                 0
             }
             EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE => {
-                let new = *pc::<*mut EeCxxOrbital>(a).add(b as usize);
-                *part_angle(new) = *part_angle(*(*u.cx()).mOrbitals.add(b as usize));
+                let angle = (&(*u.cx()).mOrbitals)[b as usize].angle;
+                SCRATCH_ORBITALS.with_borrow_mut(|v| v[b as usize].angle = angle);
                 0
             }
             EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE => {
-                let new = *pc::<*mut EeCxxWheel>(a).add(b as usize);
-                *part_angle(new) = *part_angle(*(*u.cx()).mWheels.add(b as usize));
+                let angle = (&(*u.cx()).mWheels)[b as usize].angle;
+                SCRATCH_WHEELS.with_borrow_mut(|v| v[b as usize].angle = angle);
                 0
             }
             // the physics' swaps (ee_game physics.rs EePhysicsSwapList, game core round 27: the (old, new) pairs'
@@ -2530,7 +2563,7 @@ pub(crate) fn cond_host_view(
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
         // units round 15: the behaviour's flags (an EEUnitBehavior: its record is its only base)
-        let behavior = || (*u.cx()).mBehavior as usize as *const ee_data::tables::EeDataUnitBehaviorFields;
+        let behavior = || crate::world::unit_fields::behavior_ptr((*u.cx()).mBehavior);
         // units round 16 (fork C): the unit's player's air traffic for its class's kind (CondTraffic)
         let traffic = || player_atc(u.player(), long((*u.class()).mAirTrafficType));
         Some(match op {
@@ -3078,7 +3111,7 @@ pub(crate) fn dop_view(
                 0
             }
             EE_UNITS_DOP_SET_BEHAVIOR => {
-                (*u.cx()).mBehavior = a as usize as _;
+                (*u.cx()).mBehavior = crate::world::unit_fields::behavior_id_from_handle(a);
                 0
             }
             EE_UNITS_DOP_SET_HERD => {
@@ -3133,7 +3166,7 @@ pub(crate) fn dop_view(
             EE_UNITS_DOP_LAST_ATTACKER_ID => i64::from(pending_ref(unit, |p| p.last_attacker)),
             EE_UNITS_DOP_OWNER_ID => i64::from(pending_ref(unit, |p| p.owner)),
             EE_UNITS_DOP_HOLDER_ID => i64::from(pending_ref(unit, |p| p.holder)),
-            EE_UNITS_DOP_BEHAVIOR_ID => saved_id((*u.cx()).mBehavior),
+            EE_UNITS_DOP_BEHAVIOR_ID => i64::from(pending_ref(unit, |p| p.behavior)),
             EE_UNITS_DOP_OWNER_IS_UNSET => {
                 let owner = pending_ref(unit, |p| p.owner);
                 i64::from(owner == u32::MAX || owner == 0)
@@ -3190,7 +3223,7 @@ pub(crate) fn dop_view(
             }
             EE_UNITS_DOP_HIT_POINTS => long((*u.uf()).mHitPoints),
             EE_UNITS_DOP_IS_BUILT => i64::from(flag!(u.cx(), mIsBuilt)),
-            EE_UNITS_DOP_BEHAVIOR => h((*u.cx()).mBehavior),
+            EE_UNITS_DOP_BEHAVIOR => crate::world::unit_fields::behavior_handle((*u.cx()).mBehavior) as i64,
             EE_UNITS_DOP_CLASS_BEHAVIOR => h((*u.links()).mBehavior),
             EE_UNITS_DOP_HAS_PLAYER => i64::from(u.player() != 0),
             EE_UNITS_DOP_SET_WEAPON_TAG_POINT => {

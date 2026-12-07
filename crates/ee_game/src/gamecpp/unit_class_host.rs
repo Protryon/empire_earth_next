@@ -369,8 +369,7 @@ pub unsafe fn uc_host(
             0
         }
         EE_UNITS_UC_GATHER_BEHAVIOR => {
-            let beh = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, 5);
-            rec::cx(a as usize).mBehavior = beh.cast();
+            rec::cx(a as usize).mBehavior = ee_sim::world::unit_fields::behavior_id_from_index(5);
             0
         }
         EE_UNITS_UC_IN_VIEW => {

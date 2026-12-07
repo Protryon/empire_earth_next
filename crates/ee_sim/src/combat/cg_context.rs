@@ -58,7 +58,10 @@ pub(crate) fn side_part(object: u64) -> Option<bool> {
 
 /// Its behaviour's `CanMoveFreely(object)` (EEUnitBehavior.h; None: no unit or class).
 pub(crate) fn moves_freely(object: u64) -> Option<bool> {
-    let behavior = read_unit(object, |u| u.complex.mBehavior)?.cast::<ee_data::tables::EeDataUnitBehaviorFields>();
+    let behavior = crate::world::unit_fields::behavior_ptr(read_unit(object, |u| u.complex.mBehavior)?);
+    if behavior.is_null() {
+        return None;
+    }
     let melee: bool = unit(object, |u| Some(u.class()?.unit_class().fields.mIsMelee))?;
     // SAFETY: a live complex unit's behaviour (its record is its only base)
     let b = unsafe { &*behavior };

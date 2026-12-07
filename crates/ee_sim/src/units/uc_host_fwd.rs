@@ -932,7 +932,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_SET_BEHAVIOR => {
-                (*cx(unit)).mBehavior = class_members(class)?.2.cast();
+                (*cx(unit)).mBehavior =
+                    crate::world::unit_fields::behavior_id_from_handle(class_members(class)?.2 as usize as u64);
                 0
             }
             // the effects (world effects.rs: the game's registered ones)
@@ -1419,43 +1420,31 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_ORBITAL_UPDATE => {
-                #[repr(C)]
-                struct EeOrbital {
-                    _model: *mut c_void,
-                    speed: f32,
-                    angle: f32,
-                }
-                let orb = *(*cx(unit)).mOrbitals.cast::<*mut EeOrbital>().add(b as usize);
+                let orb = &mut (&mut (*cx(unit)).mOrbitals)[b as usize];
                 (crate::host::game().ee_gfx_orbital_update)(
-                    &mut (*orb).angle,
-                    (*orb).speed,
+                    &mut orb.angle,
+                    orb.speed,
                     crate::units::host_fwd::tick_seconds(),
                 );
                 0
             }
             crate::units::ucg_sea::EE_UNITS_UCG_WHEEL_UPDATE => {
-                #[repr(C)]
-                struct EeWheel {
-                    _model: *mut c_void,
-                    radius: f32,
-                    angle: f32,
-                }
-                let wheel = *(*cx(unit)).mWheels.cast::<*mut EeWheel>().add(b as usize);
-                let cxf = &*cx(unit);
+                let cxf = &mut *cx(unit);
                 let stats = &*crate::units::rec::stats(unit);
-                (*wheel).angle =
-                    crate::units::cu_wheel::ee_units_cu_wheel_angle(crate::units::cu_wheel::EeUnitsWheelIn {
-                        angle: (*wheel).angle,
-                        scale: crate::units::host_fwd::unit_scale(unit),
-                        radius: (*wheel).radius,
-                        mode: cxf.mCurrentPhysicsAction as u32,
-                        speed: cxf.mVelocity,
-                        yaw: cxf.mAngularVelocity.yaw,
-                        inverse_max_velocity: stats.mInverseMaxVelocity,
-                        inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
-                        max_velocity: stats.mMaxVelocity,
-                        tick_seconds: crate::units::host_fwd::tick_seconds(),
-                    });
+                let (mode, speed, yaw) = (cxf.mCurrentPhysicsAction, cxf.mVelocity, cxf.mAngularVelocity.yaw);
+                let wheel = &mut cxf.mWheels[b as usize];
+                wheel.angle = crate::units::cu_wheel::ee_units_cu_wheel_angle(crate::units::cu_wheel::EeUnitsWheelIn {
+                    angle: wheel.angle,
+                    scale: crate::units::host_fwd::unit_scale(unit),
+                    radius: wheel.radius,
+                    mode,
+                    speed,
+                    yaw,
+                    inverse_max_velocity: stats.mInverseMaxVelocity,
+                    inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
+                    max_velocity: stats.mMaxVelocity,
+                    tick_seconds: crate::units::host_fwd::tick_seconds(),
+                });
                 0
             }
             crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND => {

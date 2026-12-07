@@ -66,6 +66,7 @@ pub struct PendingComplexUnitRefs {
     pub holder: u32,
     pub last_resource: u32,
     pub patrol_group: u32,
+    pub behavior: u32,
     pub cargo: Vec<u32>,
     pub held_units: Vec<u32>,
     pub citizen_build_queue: Vec<u32>,

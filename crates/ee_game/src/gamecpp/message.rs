@@ -1383,10 +1383,9 @@ pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_v
         }
         EE_NETMSG_ACT_BEHAVIOR => {
             // EEUnitBehavior::sTable[i1]
-            let behavior =
-                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i[1] as usize) as P;
-            if cf(u).mBehavior as P != behavior {
-                cf(u).mBehavior = behavior as *mut _;
+            let behavior = ee_sim::world::unit_fields::behavior_id_from_index(i[1] as usize);
+            if cf(u).mBehavior != behavior {
+                cf(u).mBehavior = behavior;
             }
         }
         EE_NETMSG_ACT_REPLANT => {

@@ -1026,11 +1026,16 @@ pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         }
         EE_SCENARIO_WX_BEHAVIOR_IS => {
             let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
-            i64::from(crate::gamecpp::records::cx(cx_of(a[0])).mBehavior.cast::<c_void>() == b)
+            i64::from(
+                ee_sim::world::unit_fields::behavior_ptr(crate::gamecpp::records::cx(cx_of(a[0])).mBehavior)
+                    .cast::<c_void>()
+                    == b.cast_const(),
+            )
         }
         EE_SCENARIO_WX_SET_BEHAVIOR => {
             let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
-            crate::gamecpp::records::cx(cx_of(a[0])).mBehavior = b.cast();
+            crate::gamecpp::records::cx(cx_of(a[0])).mBehavior =
+                ee_sim::world::unit_fields::behavior_id_from_index(a[1] as usize);
             b as usize as i64
         }
         EE_SCENARIO_WX_SET_GAME_RESULT => {

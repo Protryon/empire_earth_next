@@ -45,6 +45,36 @@ impl ClassId {
     }
 }
 
+/// Unit behavior table index (`EEUnitBehavior::sTable` / `dbunitbehavior.dat`), fixed after load.
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct BehaviorId(u8);
+
+impl BehaviorId {
+    /// Creates a `BehaviorId` from a table index.
+    pub const fn new(index: u8) -> Self {
+        Self(index)
+    }
+
+    /// Creates a `BehaviorId` from a `usize` table index if it fits in `u8`.
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index <= u8::MAX as usize {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    /// Returns the index as `usize` for table lookup.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Returns the raw `u8` index.
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+}
+
 /// Player slot index (`0..17`), matching `RTSWorld::mPlayers`.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct PlayerId(u8);

@@ -74,11 +74,6 @@ fn unit_id_or_none_by_id(world: Option<&crate::World>, id: Option<crate::ids::Un
     }
 }
 
-/// `EEUnitBehavior::sTable[i]`'s handle (the db list's entry; 0: none).
-fn behavior(i: usize) -> u64 {
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i) as usize as u64
-}
-
 /// The answer to a query (`EE_UNITS_UNIT_SAVE_MAX`, `_FLOAT`, `_COLLISION_TILE`, `_ID`) of the unit `unit`; None
 /// for one the C++ host answers.
 pub(crate) fn query(
@@ -150,8 +145,7 @@ pub(crate) fn query(
                 },
                 EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none_by_id(world, u.holder_id()),
                 EE_UNITS_UNIT_SAVE_ID_BEHAVIOR => {
-                    let b = u.behavior_handle();
-                    (0..8).find(|&i| behavior(i) == b).unwrap_or(8) as u32
+                    u.behavior_id().filter(|b| b.raw() < 8).map_or(8, |b| u32::from(b.raw()))
                 }
                 EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => unit_id_or_none_by_id(world, u.last_resource_id()),
                 EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT => {
@@ -358,7 +352,7 @@ fn load_set_unit(
     let v = io.i as u32;
     match index {
         EE_UNITS_UNIT_LOAD_SET_DEFAULT_BEHAVIOR => {
-            u.complex.mBehavior = std::ptr::with_exposed_provenance_mut(behavior(5) as usize);
+            u.complex.mBehavior = crate::world::unit_fields::behavior_id_from_index(5);
         }
         EE_UNITS_UNIT_LOAD_SET_FRAME => {
             u.physical_model.frame = v;
@@ -420,7 +414,8 @@ fn load_set_unit(
             u.pending_load_refs_mut().holder = v;
         }
         EE_UNITS_UNIT_LOAD_SET_BEHAVIOR => {
-            u.complex.mBehavior = as_pointer(v);
+            u.complex.mBehavior = None;
+            u.pending_load_refs_mut().behavior = v;
         }
         EE_UNITS_UNIT_LOAD_SET_LAST_RESOURCE => {
             u.complex.mLastResource = None;

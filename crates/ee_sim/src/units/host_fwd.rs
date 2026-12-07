@@ -1016,7 +1016,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
-            EE_UNITS_CU_BEHAVIOR_IS => i64::from((*cx(unit)).mBehavior as usize == behavior(b)),
+            EE_UNITS_CU_BEHAVIOR_IS => {
+                i64::from(crate::world::unit_fields::behavior_handle((*cx(unit)).mBehavior) as usize == behavior(b))
+            }
             EE_UNITS_CU_BEHAVIOR_TABLE => behavior(b) as i64,
             // gEEAIRegionSize
             crate::units::waypoints::EE_UNITS_WP_REGION_SIZE => *(crate::host::game().g_ai_region_size)() as i64,
