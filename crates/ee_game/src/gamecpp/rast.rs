@@ -286,13 +286,11 @@ impl Rast {
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
-        self.dx7_mut().clear_z(r, z, self.screen);
+        self.dx7_mut().clear_z(device_rect(rectangle), z, self.screen);
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
-        self.dx7_mut().clear(r, [0.0, 0.0, 0.0], self.screen);
+        self.dx7_mut().clear(device_rect(rectangle), [0.0, 0.0, 0.0], self.screen);
     }
     /// `GetDirtyRectangleSupport`.
     pub(crate) fn dirty_rectangle_support(self) -> bool {
@@ -449,6 +447,11 @@ impl Rast {
 // ---- the viewports (GEViewport's inline members over its Rust record)
 
 /// `&gViewport`: the game's viewport (its storage is Rust's: global_objects.rs).
+/// A rectangle as the device's clears take it: left, top, right, bottom.
+fn device_rect(r: &GeRectangle) -> [f32; 4] {
+    [r.left, r.top, r.right, r.bottom]
+}
+
 pub(crate) fn game_viewport() -> *mut GeViewport {
     super::global_objects::gViewport.as_mut_ptr().cast()
 }
@@ -601,9 +604,10 @@ mod tests {
     }
 
     #[test]
-    fn a_rectangle_is_four_floats() {
-        // ee_dx7r_clear reads the GERectangle as float[4]
-        assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
-        assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
+    fn a_clear_s_rectangle_is_left_top_right_bottom() {
+        // the device's clears take left, top, right, bottom; a GERectangle holds bottom, left, right, top (wave 4
+        // passed its members in their own order: the game view's z buffer was never cleared and nothing 3D drew)
+        let r = GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
+        assert_eq!(device_rect(&r), [1.0, 2.0, 3.0, 4.0]);
     }
 }
