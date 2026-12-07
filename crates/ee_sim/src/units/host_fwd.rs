@@ -152,11 +152,6 @@ fn world_address() -> u64 {
     with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.handle()))
 }
 
-/// `EeDataGraphicEffectFields` of a live graphic effect handle.
-fn graphic_effect_fields_of(fx: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    crate::world::game_hooks::graphic_effect_fields(fx)
-}
-
 /// `player->mTechnologies->mCurrentEpoch`.
 ///
 /// # Safety
@@ -1082,9 +1077,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                     (*rts(unit)).mTileY,
                     b as i32,
                     c as i32,
-                    a as usize as *mut u64,
-                    xy,
-                    xy.add(1),
+                    &mut *(a as usize as *mut u64),
+                    &mut *xy,
+                    &mut *xy.add(1),
                 ))
             }
             // the combat world's bodies (combat world.rs) and their CBXR records
@@ -1137,9 +1132,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
                         unit,
                         crate::ids::StatsHandle::opt_u64((*uf(unit)).mStats),
-                        points,
-                        points.add(1),
-                        f.as_mut_ptr(),
+                        *points,
+                        *points.add(1),
+                        &mut f[0],
                     ) != 0,
                 )
             }
@@ -1362,9 +1357,10 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CU_DUMP_GROUP => {
-                let action =
-                    crate::units::group_obj::fields_of((*cx(unit)).mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
-                        .mAction;
+                let action = crate::units::group_obj::active_group_fields(
+                    (*cx(unit)).mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
+                )
+                .mAction;
                 let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
                 crate::units::cu_fwd_view::put(a, &text)
             }
@@ -1794,7 +1790,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
             crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
-                let effect = &*graphic_effect_fields_of(a);
+                let effect = &*crate::world::game_hooks::graphic_effect_fields(a);
                 let input = crate::combat::EeCombatDamageEffectIn {
                     old_hit_points: (*uf(unit)).mHitPoints as i32,
                     hit_points: b as i32,
@@ -1833,7 +1829,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let effect = links.mShotEffect.raw() as u64;
                 i64::from(
                     effect != 0
-                        && (*graphic_effect_fields_of(effect)).mKind as i64
+                        && (*crate::world::game_hooks::graphic_effect_fields(effect)).mKind as i64
                             == crate::game_ids::EEEffectKind::kEffect3DTracers as i64,
                 )
             }
@@ -2534,7 +2530,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 ))
                 .mDamageEffect
                 .raw() as u64;
-                let fields = &*graphic_effect_fields_of(fx);
+                let fields = &*crate::world::game_hooks::graphic_effect_fields(fx);
                 i64::from(fields.mParam2.to_bits())
             }
             EE_UNITS_UB_CREATE_DAMAGE_EFFECT => {

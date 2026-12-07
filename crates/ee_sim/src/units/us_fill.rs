@@ -183,17 +183,10 @@ pub mod game {
     use crate::units::us_check::game::Game;
 
     /// `Fill(unit, owner, player, *record)`: the record of a unit as its object is now.
-    ///
-    /// # Safety
-    /// `record` is writable, `unit` a live `RTSUnit`, `player` the list's player object (or 0).
-    pub unsafe fn ee_units_store_fill(record: *mut EeUnitRecord, unit: u64, owner: u32, player: u64) {
-        // SAFETY: the caller's contract (the C++ memset: padding too)
-        let r = unsafe {
-            std::ptr::write_bytes(record, 0, 1);
-            &mut *record
-        };
-        let [rts, u, c] = fill(&mut Game, r, unit, owner, player);
-        crate::units::ffi::store_set_fields(r, rts, u, c);
+    pub fn ee_units_store_fill(record: &mut EeUnitRecord, unit: u64, owner: u32, player: u64) {
+        *record = EeUnitRecord::default();
+        let [rts, u, c] = fill(&mut Game, record, unit, owner, player);
+        crate::units::ffi::store_set_fields(record, rts, u, c);
     }
 
     /// The game's store (ee_units ffi.rs, players.rs).

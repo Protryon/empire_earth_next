@@ -199,10 +199,9 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
                 0
             }
             EE_UNITS_GHOST_WALL_PIECE_PART => {
-                let part = crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(
-                    b as i32 as i32,
-                    PIECE.with(|c| c.as_ptr()),
-                );
+                let mut flag = PIECE.get();
+                let part = crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(b as i32, &mut flag);
+                PIECE.set(flag);
                 i64::from(part)
             }
             EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {

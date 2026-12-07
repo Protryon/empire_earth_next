@@ -232,7 +232,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 done(ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION as usize, k, n, 0, 0, 0, f.as_mut_ptr()))
             }
             (_, EE_UNITS_UC_NUM_GOAL_QUEUES) => {
-                i64::from(crate::units::cls_answers::ee_units_cls_num_goal_queues(x.cls()?.fields().ptr()))
+                i64::from(crate::units::cls_answers::num_goal_queues(x.cls()?.fields().get()))
             }
             (_, EE_UNITS_UC_UNIT_CREATED) => {
                 done(ee_units_uck_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, k, o, 0, 0, 0, null_mut()))
@@ -452,7 +452,7 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(a, -1),
             (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(a, i64::from(x.u()?.player()?.id())),
             (_, EE_UNITS_UC_R_LANDING_POINT) | (_, EE_UNITS_UCA_LANDING_POINT) => {
-                crate::units::landing::ee_units_find_landing_point(unit, f.as_mut_ptr().cast::<[f32; 3]>());
+                crate::units::landing::ee_units_find_landing_point(unit, &mut *f.as_mut_ptr().cast::<[f32; 3]>());
                 0
             }
             (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {

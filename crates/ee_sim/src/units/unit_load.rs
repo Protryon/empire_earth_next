@@ -775,15 +775,6 @@ pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: i32) {
     unit.mHitPoints = if f != 0.0 && v == 0 { 1 } else { v };
 }
 
-/// `EEComplexUnit::FinishLoad`'s four fractions over the unit's record.
-///
-/// # Safety
-/// `cx` is the unit's live record; `input` readable.
-pub unsafe fn ee_units_unit_finish_fractions(cx: *mut EeUnitsComplexUnitFields, input: *const EeUnitsFinishLoadIn) {
-    // SAFETY: the caller's contract; no host call while the references live
-    unsafe { finish_fractions(&mut *cx, &*input) };
-}
-
 #[cfg(test)]
 #[path = "unit_load_tests.rs"]
 mod tests;

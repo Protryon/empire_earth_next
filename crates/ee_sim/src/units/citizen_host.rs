@@ -106,13 +106,13 @@ impl CzHost for Game {
     }
     // the goals' fields: their Rust records (the C++ accessors' answers)
     fn gather_storage(&mut self, goal: u64) -> u64 {
-        crate::units::gather::fields_of(goal).1
+        crate::units::gather::storage(goal)
     }
     fn gather_resource(&mut self, goal: u64) -> u64 {
-        crate::units::gather::fields_of(goal).0
+        crate::units::gather::resource(goal)
     }
     fn is_gathering(&mut self, goal: u64) -> bool {
-        crate::units::gather::fields_of(goal).2
+        crate::units::gather::is_gathering(goal)
     }
     fn build_target_is_wall(&mut self, goal: u64) -> bool {
         let class = crate::units::build::target_type_and_class(goal).1;

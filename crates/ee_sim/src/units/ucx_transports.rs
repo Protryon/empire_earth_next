@@ -387,7 +387,7 @@ pub(crate) mod game {
     impl UcxRust for GameX {
         fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
             // SAFETY: the target is live for the call; the unit is the body's, live
-            unsafe { crate::units::landing::ee_units_find_landing_point(unit, target) }
+            crate::units::landing::ee_units_find_landing_point(unit, target)
         }
     }
 

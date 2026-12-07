@@ -834,14 +834,11 @@ pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::
 /// player was made).
 pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
     let host = (*PLAYER_HOST.lock().unwrap_or_else(|e| e.into_inner()))?;
-    let stats = with_player(player, |pl| pl.statistics.mStats.as_ptr()).unwrap_or(std::ptr::null_mut());
-    Some(EeUnitsPlayerRefs {
-        player: player as usize as *mut c_void,
-        host,
-        saved: crate::world::player_fields::saved_of(player),
-        fields: crate::world::player_fields::fields_of(player),
-        stats,
+    let (saved, fields, stats) = with_player_mut(player, |pl| {
+        (std::ptr::from_mut(&mut pl.saved), std::ptr::from_mut(&mut pl.fields), pl.statistics.mStats.as_ptr())
     })
+    .unwrap_or((std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()));
+    Some(EeUnitsPlayerRefs { player: player as usize as *mut c_void, host, saved, fields, stats })
 }
 
 /// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
