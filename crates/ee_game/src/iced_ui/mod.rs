@@ -1,43 +1,125 @@
 //! The iced screens (docs/progress/iced-migration-plan.md): which form iced shows, its events and its frame.
 //!
-//! - `config.yaml`'s `ui_iced:` block turns a screen on (`main_menu: true`); the toolkit then stops drawing that
-//!   form (`ee_ui::iced_forms`), and iced draws it while it is the top form. The toolkit's form stays: its open
-//!   event runs as before, and the fixture's `click` still fires its (undrawn) controls.
+//! - `config.yaml`'s `ui_iced:` block turns screens on (`main_menu: true`, `single_player: true`, ...); the toolkit
+//!   then stops drawing those forms (`ee_ui::iced_forms`), and iced draws whichever enabled form is on top. The
+//!   toolkit's form stays: its open event runs as before, and the fixture's `click` still fires its (undrawn) controls.
 //! - The UI thread ([`pump_begin`], [`offer`], from `gamecpp::window_pump`): sets the active form, reads the screen's
 //!   texts when it opens, takes the mouse buttons and the wheel while a screen is up (the pointer's moves still go
 //!   to the game: the pointer is the game's), and runs the screen events the screen sent, under the UI's lock as
 //!   the toolkit runs its own events.
-//! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screen and its iced runtime (the
-//!   renderer is not `Send`), loads the pictures and fonts once, and draws the screen into the frame (GX's
-//!   `draw_overlay`) at the game's pointer.
-//! - The fixture ([`fixture_lines`], [`fixture_click`]): the screen's probed widgets in `ui-state.txt` and a click
-//!   on one of them.
+//! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screens and their iced runtime (the
+//!   renderer is not `Send`), loads each screen's pictures and fonts once, and draws the active screen into the frame
+//!   (GX's `draw_overlay`) at the game's pointer.
+//! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
+//!   click on one of them.
 //!
 //! The threads meet in [`Mailbox`], one lock held only around its own reads and writes (never across a screen event
 //! or a frame).
 
 pub mod main_menu;
+pub mod single_player;
+pub mod theme;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use ee_iced::Probed;
+use ee_iced::{Element, Probed};
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
 #[cfg(not(test))]
 use ee_ui::formobj::EeUiFormCall;
 #[cfg(not(test))]
 use ee_ui::managerobj::EeUiManagerCall;
-use iced_core::{Event, Point};
+use iced_core::{Event, Point, Size};
 
 /// The main menu's form (`dbuiforms.csv`, `main_menu_screen`).
 pub const FORM_MAIN_MENU: u32 = 12;
+/// The single player menu's form (`dbuiforms.csv`, `single_player_menu`).
+pub const FORM_SINGLE_PLAYER: u32 = 6;
+
+/// Screens implemented in iced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenId {
+    MainMenu,
+    SinglePlayer,
+}
+
+#[cfg(not(test))]
+const ALL_SCREENS: [ScreenId; 2] = [ScreenId::MainMenu, ScreenId::SinglePlayer];
+
+impl ScreenId {
+    pub const fn form_id(self) -> u32 {
+        match self {
+            ScreenId::MainMenu => FORM_MAIN_MENU,
+            ScreenId::SinglePlayer => FORM_SINGLE_PLAYER,
+        }
+    }
+
+    pub const fn from_form(id: u32) -> Option<ScreenId> {
+        match id {
+            FORM_MAIN_MENU => Some(ScreenId::MainMenu),
+            FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
+            _ => None,
+        }
+    }
+
+    fn failed_flag(self) -> &'static AtomicBool {
+        match self {
+            ScreenId::MainMenu => &FAILED_MAIN_MENU,
+            ScreenId::SinglePlayer => &FAILED_SINGLE_PLAYER,
+        }
+    }
+
+    fn mark_failed(self) {
+        self.failed_flag().store(true, Ordering::SeqCst);
+    }
+
+    #[cfg(not(test))]
+    fn is_enabled(self) -> bool {
+        let s = crate::gamecpp::records::settings();
+        let flag = match self {
+            ScreenId::MainMenu => s.mIcedMainMenu,
+            ScreenId::SinglePlayer => s.mIcedSinglePlayer,
+        };
+        flag && !self.failed_flag().load(Ordering::SeqCst)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            ScreenId::MainMenu => "main menu",
+            ScreenId::SinglePlayer => "single player menu",
+        }
+    }
+}
 
 /// The form iced shows now (0: none): the UI thread sets it, the graphics thread reads it.
 static ACTIVE: AtomicU32 = AtomicU32::new(0);
-/// The screen's pictures did not load: the toolkit draws the form again.
-static FAILED: AtomicBool = AtomicBool::new(false);
+/// Per-screen asset load failure flags: if a screen's pictures fail to load, the toolkit draws it again.
+static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
+static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
+
+/// Texts read on the UI thread when a screen (re)opens.
+#[cfg_attr(test, allow(dead_code))]
+enum OpenedTexts {
+    MainMenu(main_menu::Texts),
+    SinglePlayer(single_player::Texts),
+}
+
+/// Unified message type for [`ee_iced::Overlay`] across all iced screens.
+#[derive(Clone, Debug)]
+enum ScreenMessage {
+    MainMenu(main_menu::Message),
+    SinglePlayer(single_player::Message),
+}
+
+/// Actions sent from the graphics thread back to the UI thread.
+#[cfg_attr(test, allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+enum ScreenAction {
+    Event(u32),
+    SetEditText { control: u32, text: String },
+}
 
 /// What the threads hand each other.
 #[derive(Default)]
@@ -45,9 +127,9 @@ struct Mailbox {
     /// to the screen: input events, each at the pointer (`None`) or at a point of its own (the fixture's clicks)
     events: Vec<(Event, Option<Point>)>,
     /// to the screen: its texts, when it (re)opened (it starts over)
-    opened: Option<main_menu::Texts>,
-    /// from the screen: screen events for the UI thread
-    outbox: Vec<u32>,
+    opened: Option<OpenedTexts>,
+    /// from the screen: actions for the UI thread
+    outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
     probed: Vec<Probed>,
 }
@@ -59,15 +141,110 @@ fn mailbox<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {
     f(guard.get_or_insert_with(Mailbox::default))
 }
 
-/// The graphics thread's: the screen and its iced runtime.
-struct Screen {
-    overlay: ee_iced::Overlay<main_menu::Message>,
-    texts: main_menu::Texts,
-    menu: Option<main_menu::MainMenu>,
+/// The active iced screen instance on the graphics thread.
+enum Screen {
+    MainMenu(main_menu::MainMenu),
+    SinglePlayer(single_player::SinglePlayer),
+}
+
+impl Screen {
+    fn id(&self) -> ScreenId {
+        match self {
+            Screen::MainMenu(_) => ScreenId::MainMenu,
+            Screen::SinglePlayer(_) => ScreenId::SinglePlayer,
+        }
+    }
+
+    fn view(&self, size: Size) -> Element<'_, ScreenMessage> {
+        match self {
+            Screen::MainMenu(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::MainMenu),
+            Screen::SinglePlayer(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::SinglePlayer),
+        }
+    }
+
+    fn update(&mut self, message: ScreenMessage) -> Option<ScreenAction> {
+        match (self, message) {
+            (Screen::MainMenu(m), ScreenMessage::MainMenu(msg)) => m.update(msg).map(ScreenAction::Event),
+            (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(msg)) => s.update(msg).map(|a| match a {
+                single_player::Action::Event(ev) => ScreenAction::Event(ev),
+                single_player::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Graphics-thread runtime: the iced overlay, cached per-screen assets, and the currently active screen.
+struct Runtime {
+    overlay: ee_iced::Overlay<ScreenMessage>,
+    fonts_loaded: bool,
+    main_menu_assets: Option<main_menu::Assets>,
+    single_player_assets: Option<single_player::Assets>,
+    active: Option<Screen>,
+}
+
+impl Runtime {
+    fn new() -> Self {
+        Runtime {
+            overlay: ee_iced::Overlay::new(iced_core::Font::DEFAULT, 16.0),
+            fonts_loaded: false,
+            main_menu_assets: None,
+            single_player_assets: None,
+            active: None,
+        }
+    }
+
+    fn ensure_fonts(&mut self) {
+        if !self.fonts_loaded {
+            for face in ee_base::plat_ui::font::builtin_sans() {
+                ee_iced::load_font(face);
+            }
+            self.fonts_loaded = true;
+        }
+    }
+
+    fn open(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
+        self.ensure_fonts();
+        self.overlay.reset();
+        match texts {
+            OpenedTexts::MainMenu(t) => {
+                if let Some(Screen::MainMenu(m)) = self.active.as_mut() {
+                    m.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.main_menu_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = main_menu::Assets::load().map_err(|e| (ScreenId::MainMenu, e))?;
+                        self.main_menu_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::MainMenu(main_menu::MainMenu::new(assets, t)));
+                Ok(())
+            }
+            OpenedTexts::SinglePlayer(t) => {
+                if let Some(Screen::SinglePlayer(s)) = self.active.as_mut() {
+                    s.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.single_player_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = single_player::Assets::load().map_err(|e| (ScreenId::SinglePlayer, e))?;
+                        self.single_player_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::SinglePlayer(single_player::SinglePlayer::new(assets, t)));
+                Ok(())
+            }
+        }
+    }
 }
 
 thread_local! {
-    static SCREEN: RefCell<Option<Screen>> = const { RefCell::new(None) };
+    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
 }
 
 #[cfg(not(test))]
@@ -89,19 +266,23 @@ fn top_form() -> (Cpp, u32) {
     (form, direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32)
 }
 
-/// The UI thread, before each window event: the active form, and the screen events the screen sent.
+/// The UI thread, before each window event: the active form, and the screen actions the screen sent.
 #[cfg(not(test))]
 pub fn pump_begin() {
-    let enabled = crate::gamecpp::records::settings().mIcedMainMenu && !FAILED.load(Ordering::SeqCst);
-    ee_ui::iced_forms::set(FORM_MAIN_MENU, enabled);
-    let (form, id) = top_form();
-    let active = if enabled && id == FORM_MAIN_MENU { id } else { 0 };
-    let was = ACTIVE.swap(active, Ordering::SeqCst);
-    if active == 0 {
-        return;
+    for screen in ALL_SCREENS {
+        ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
     }
+    let (form, id) = top_form();
+    let active_screen = ScreenId::from_form(id).filter(|s| s.is_enabled());
+    let active = active_screen.map_or(0, ScreenId::form_id);
+    let was = ACTIVE.swap(active, Ordering::SeqCst);
+    let Some(screen) = active_screen else { return };
     if was != active {
-        let texts = main_menu::Texts::read(&mut crate::screens::menus_ffi::Form(form, std::ptr::null_mut()));
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let texts = match screen {
+            ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
+            ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
+        };
         mailbox(|m| {
             m.events.clear();
             m.outbox.clear();
@@ -109,14 +290,21 @@ pub fn pump_begin() {
             m.opened = Some(texts);
         });
     }
-    let events = mailbox(|m| std::mem::take(&mut m.outbox));
+    let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
-    for event in events {
+    for action in actions {
         // under the UI's lock, as the toolkit runs its own events (`UpdateUI`)
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
-        // the menus' own dispatch (of `ee_screens_event`'s dispatchers, the only one that takes the menus' codes)
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+        match action {
+            ScreenAction::Event(event) => {
+                crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+            }
+            ScreenAction::SetEditText { control, text } => {
+                use crate::screens::menus::MenuHost;
+                host.set_edit_text(control, text.as_bytes());
+            }
+        }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
 }
@@ -136,47 +324,28 @@ fn debug_out(text: &str) {
     ee_base::error::debug_out_str(&format!("!{text}"));
 }
 
-/// The graphics thread, after the game's frame and before its pointer: the screen drawn into the frame.
+/// The graphics thread, after the game's frame and before its pointer: the active screen drawn into the frame.
 pub fn draw_frame() {
-    if ACTIVE.load(Ordering::SeqCst) == 0 {
-        return;
-    }
+    let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let (events, opened) = mailbox(|m| (std::mem::take(&mut m.events), m.opened.take()));
-    SCREEN.with_borrow_mut(|screen| {
-        let s = screen.get_or_insert_with(|| Screen {
-            overlay: ee_iced::Overlay::new(iced_core::Font::DEFAULT, 16.0),
-            texts: main_menu::Texts::default(),
-            menu: None,
-        });
+    RUNTIME.with_borrow_mut(|slot| {
+        let rt = slot.get_or_insert_with(Runtime::new);
         if let Some(texts) = opened {
-            s.overlay.reset();
-            if let Some(menu) = s.menu.as_mut() {
-                menu.set_texts(texts.clone());
-            }
-            s.texts = texts;
-        }
-        if s.menu.is_none() {
-            for face in ee_base::plat_ui::font::builtin_sans() {
-                ee_iced::load_font(face);
-            }
-            match main_menu::Assets::load() {
-                Ok(assets) => s.menu = Some(main_menu::MainMenu::new(assets, s.texts.clone())),
-                Err(problem) => {
-                    debug_out(&format!(
-                        "iced: the main menu's pictures did not load ({problem}); the toolkit draws it\n"
-                    ));
-                    FAILED.store(true, Ordering::SeqCst);
-                    return;
-                }
+            if let Err((id, problem)) = rt.open(texts) {
+                debug_out(&format!(
+                    "iced: the {}'s pictures did not load ({problem}); the toolkit draws it\n",
+                    id.name()
+                ));
+                id.mark_failed();
+                return;
             }
         }
-        let Screen { overlay, menu, .. } = s;
-        let menu = menu.as_mut().expect("loaded above");
+        let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
         for (event, at) in events {
             match at {
-                Some(point) => overlay.push_at([event], point),
-                None => overlay.push(event),
+                Some(point) => rt.overlay.push_at([event], point),
+                None => rt.overlay.push(event),
             }
         }
         let mut messages = Vec::new();
@@ -190,11 +359,10 @@ pub fn draw_frame() {
                 physical: t.physical,
                 logical: t.logical,
             };
-            messages =
-                overlay.frame(&target, Point::new(pointer.x, pointer.y), |size| menu.view::<ee_iced::Renderer>(size));
+            messages = rt.overlay.frame(&target, Point::new(pointer.x, pointer.y), |size| screen.view(size));
         });
-        let sent: Vec<u32> = messages.into_iter().filter_map(|m| menu.update(m)).collect();
-        let probed = overlay.probed().to_vec();
+        let sent: Vec<ScreenAction> = messages.into_iter().filter_map(|m| screen.update(m)).collect();
+        let probed = rt.overlay.probed().to_vec();
         mailbox(|m| {
             m.outbox.extend(sent);
             m.probed = probed;
@@ -229,4 +397,19 @@ pub fn fixture_click(form: u32, n: usize) -> bool {
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_ids_round_trip_with_form_ids() {
+        assert_eq!(ScreenId::from_form(FORM_MAIN_MENU), Some(ScreenId::MainMenu));
+        assert_eq!(ScreenId::from_form(FORM_SINGLE_PLAYER), Some(ScreenId::SinglePlayer));
+        assert_eq!(ScreenId::from_form(0), None);
+        assert_eq!(ScreenId::from_form(999), None);
+        assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
+        assert_eq!(ScreenId::SinglePlayer.form_id(), FORM_SINGLE_PLAYER);
+    }
 }
