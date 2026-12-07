@@ -40,16 +40,15 @@ pub struct Record {
 
 impl Record {
     fn level(self, i: usize) -> i32 {
-        // SAFETY: the record's 16 levels (the C ABI's contract)
-        unsafe { self.levels.add(i).read() }
+        *crate::world::view::Record::<i32>::at_offset(self.levels as usize, (i * std::mem::size_of::<i32>()) as u64)
+            .get()
     }
     fn set_level(self, i: usize, v: i32) {
         // SAFETY: as above
         unsafe { self.levels.add(i).write(v) }
     }
     fn get_total(self) -> i32 {
-        // SAFETY: the record's points
-        unsafe { self.total.read() }
+        *crate::world::view::Record::<i32>::at_offset(self.total as usize, 0).get()
     }
     fn set_total(self, v: i32) {
         // SAFETY: the record's points

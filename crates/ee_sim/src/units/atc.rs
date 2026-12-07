@@ -959,8 +959,7 @@ pub unsafe fn delete(p: *mut EeUnitsAtc) {
         return;
     }
     destroy(AtcRef(p), &mut host());
-    // SAFETY: the box made by ee_units_atc_new
-    drop(unsafe { Box::from_raw(p) });
+    drop(Box::from_raw(p));
 }
 
 // ---- internal methods over the registered host

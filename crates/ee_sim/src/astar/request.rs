@@ -27,8 +27,7 @@ pub(crate) fn read_asg_flags(flags: u64) -> EePathAsgFlags {
     if flags == 0 {
         return EePathAsgFlags::default();
     }
-    // SAFETY: `flags` is a live `EECPASGFlags*` passed by `PathCall::RequestPath` callers.
-    unsafe { *core::ptr::with_exposed_provenance::<EePathAsgFlags>(flags as usize) }
+    *crate::world::view::Record::<EePathAsgFlags>::at_offset(flags as usize, 0).get()
 }
 
 /// A request: its reference count and its fields (the saved record's) and path.
@@ -84,15 +83,6 @@ pub fn new(id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
 pub fn from_record(rr: &RequestRecord) -> u64 {
     insert_request(PathRequest { refs: 1, r: rr.r, path: rr.path.clone() })
-}
-
-/// The request of a handle.
-///
-/// # Safety
-/// `h` a live request.
-pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
-    // SAFETY: the caller's contract
-    &mut *core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize)
 }
 
 /// The request's saved record (`EERequestRecordOf`).

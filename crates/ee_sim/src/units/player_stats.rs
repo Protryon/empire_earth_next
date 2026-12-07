@@ -290,8 +290,7 @@ pub fn ee_units_stats_new() -> *mut EeUnitsPlayerStats {
 /// `s` came from [`ee_units_stats_new`] (or is null) and is not used after.
 pub unsafe fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
     if !s.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(s) });
+        drop(Box::from_raw(s));
     }
 }
 

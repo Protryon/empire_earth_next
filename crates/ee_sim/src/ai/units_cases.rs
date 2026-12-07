@@ -224,10 +224,9 @@ fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImp
     }
     let upgrade = cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, me as usize as i64, ty as i64, 0, null);
     out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as i32;
-    // SAFETY: the class's live improvement table (an EeDataUpgradeFields)
-    out.max = unsafe {
-        (*std::ptr::with_exposed_provenance::<ee_data::tables::EeDataUpgradeFields>(table as usize)).mMaxLevel
-    } as i32;
+    out.max = crate::world::view::Record::<ee_data::tables::EeDataUpgradeFields>::at_offset(table as usize, 0)
+        .get()
+        .mMaxLevel as i32;
     let mut cost_factor = 0.0f32;
     cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, std::ptr::from_mut(&mut cost_factor).cast());
     let factor = cost_factor * out.level as f32;

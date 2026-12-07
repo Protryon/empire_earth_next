@@ -233,12 +233,20 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_LISTS_NEW => {
                 (*o).mLists = PlayerListsHandle::from_ptr(crate::units::player_lists::ee_units_lists_new())
             }
-            EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::ee_units_lists_free((*o).mLists.as_ptr()),
+            EE_UNITS_PLAYER_BODY_LISTS_FREE => {
+                let l = (*o).mLists.as_ptr();
+                if !l.is_null() {
+                    drop(Box::from_raw(l));
+                }
+            }
             EE_UNITS_PLAYER_BODY_GROUP_LISTS_NEW => {
                 (*o).mGroupLists = PlayerGroupsHandle::from_ptr(crate::units::group_obj::ee_units_player_groups_new())
             }
             EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => {
-                crate::units::group_obj::ee_units_player_groups_free((*o).mGroupLists.as_ptr())
+                let g = (*o).mGroupLists.as_ptr();
+                if !g.is_null() {
+                    drop(Box::from_raw(g));
+                }
             }
             EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*player_fields_ptr(p)).mBB44 = false,
             EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*player_fields_ptr(p)).mPopulationLimitBonus = 0,

@@ -174,8 +174,7 @@ pub unsafe fn ee_units_player_diplomacy(
     flag: bool,
 ) {
     let other = other as i64;
-    // SAFETY: the caller's contract
-    let r = unsafe { *refs };
+    let r = *refs;
     with_ref(&r, |p| match what {
         0 => p.set_diplomatic_stance(other, stance, flag),
         1 => p.sight_sharer(other, true),

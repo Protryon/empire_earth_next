@@ -481,7 +481,7 @@ pub fn ee_units_gq_new(unit: u64) -> *mut EeUnitsGoalQueue {
 pub unsafe fn ee_units_gq_copy(other: *const EeUnitsGoalQueue) -> *mut EeUnitsGoalQueue {
     let mut q = EeUnitsGoalQueue::default();
     // SAFETY: `other` is a live queue (caller's contract)
-    q.assign_from(unsafe { &*other }, &mut Goals);
+    q.assign_from(crate::world::view::Record::from_ptr(other).get(), &mut Goals);
     Box::into_raw(Box::new(q))
 }
 
@@ -493,18 +493,15 @@ pub unsafe fn ee_units_gq_free(q: *mut EeUnitsGoalQueue) {
     if q.is_null() {
         return;
     }
-    // SAFETY: the caller's contract; no reference is held across `Goals.delete` in case a goal's destroy reads the queue
-    unsafe {
-        let n = (*q).goals.len();
-        for i in 0..n {
-            let goals = &(*q).goals;
-            let goal = goals.get(i).copied().unwrap_or(0);
-            if goal != 0 {
-                Goals.delete(goal);
-            }
+    let n = (*q).goals.len();
+    for i in 0..n {
+        let goals = &(*q).goals;
+        let goal = goals.get(i).copied().unwrap_or(0);
+        if goal != 0 {
+            Goals.delete(goal);
         }
-        drop(Box::from_raw(q));
     }
+    drop(Box::from_raw(q));
 }
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
