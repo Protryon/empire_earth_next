@@ -236,15 +236,7 @@ pub(crate) mod ffi {
             description: &mut ee_render::ge::texobj::EeGeSurfaceDescription,
             slot: &mut *mut c_void,
         ) -> i32 {
-            // SAFETY: a live C++ GEScreen (cppobj.rs CppScreen) and a surface description
-            unsafe {
-                let dx7 = (*(screen as *const CppScreen)).dx7;
-                ee_render::dx7::scrobj::ee_dx7sc_create_surface(
-                    dx7.cast(),
-                    core::ptr::from_mut(description).cast(),
-                    slot,
-                ) as i32
-            }
+            crate::rts::ge_direct::screen_create_surface(screen, core::ptr::from_mut(description).cast(), slot)
         }
         fn make_texture(&mut self, screen: usize, surface: usize) -> usize {
             use ee_render::ge::texobj::{ee_ge_texman_make, EeGeTextureManager};

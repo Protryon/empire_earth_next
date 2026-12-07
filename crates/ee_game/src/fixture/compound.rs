@@ -119,7 +119,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             } else {
                 super::boxsel::LASSO_ON.store(true, std::sync::atomic::Ordering::SeqCst); // each box selection's ids
                                                                                           // each executed input's view (gEEMessageExecutedTestHook, gamecpp globals.rs)
-                let hook: unsafe extern "C" fn(*mut std::ffi::c_void, i32) = message_hook;
+                let hook: extern "C" fn(*mut std::ffi::c_void, i32) = message_hook;
                 crate::gamecpp::globals::set!(gEEMessageExecutedTestHook, hook as *mut std::ffi::c_void);
             }
             0
@@ -691,7 +691,7 @@ unsafe extern "C" fn debug_to_stderr(text: *const std::ffi::c_char) {
 ///
 /// # Safety
 /// `message` is the executing message.
-unsafe extern "C" fn message_hook(message: *mut std::ffi::c_void, phase: i32) {
+extern "C" fn message_hook(message: *mut std::ffi::c_void, phase: i32) {
     let m = message as u64;
     let kind = go(Op::FxMessageType, m, &[]) as u64;
     let local = go(Op::FxMessageLocal, m, &[]) != 0;
