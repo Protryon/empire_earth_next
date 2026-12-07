@@ -123,7 +123,7 @@ pub(crate) fn with_unit_mut<R>(handle: u64, f: impl FnOnce(&mut Unit) -> R) -> O
 #[inline]
 pub(crate) fn with_unit_class_by<R>(
     handle: u64,
-    class_of: impl FnOnce(&Unit) -> u64,
+    class_of: impl FnOnce(&Unit) -> Option<crate::ids::ClassId>,
     f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R,
 ) -> Option<R> {
     if handle == 0 {
@@ -131,7 +131,7 @@ pub(crate) fn with_unit_class_by<R>(
     }
     crate::world::game_hooks::with_world(|w| {
         let u = unit_in(w, handle)?;
-        let cls = w.unit_classes().by_handle(class_of(u))?;
+        let cls = w.class(class_of(u)?)?;
         Some(f(u, cls))
     })
 }
@@ -140,7 +140,73 @@ pub(crate) fn with_unit_class_by<R>(
 /// Never call any host function or `with_store` inside `f` (lock ordering invariant).
 #[inline]
 pub(crate) fn with_unit_class<R>(handle: u64, f: impl FnOnce(&Unit, &crate::world::UnitClass) -> R) -> Option<R> {
-    with_unit_class_by(handle, |u| u.unit.mUnitClass as u64, f)
+    with_unit_class_by(handle, |u| u.unit.mUnitClass, f)
+}
+
+/// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
+#[inline]
+pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> u64 {
+    id.map_or(0, |pid| w.player_handle(pid))
+}
+
+/// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent).
+#[inline]
+pub(crate) fn player_handle(id: Option<crate::ids::PlayerId>) -> u64 {
+    let Some(pid) = id else {
+        return 0;
+    };
+    crate::world::game_hooks::with_world(|w| w.player_handle(pid))
+}
+
+/// Resolves `handle`'s `mPlayer` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
+#[inline]
+pub(crate) fn unit_player_handle(handle: u64) -> u64 {
+    if handle == 0 {
+        return 0;
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let pid = unit_in(w, handle)?.rts.mPlayer?;
+        Some(w.player_handle(pid))
+    })
+    .unwrap_or(0)
+}
+
+/// Resolves an `Option<ClassId>` to its transitional `u64` handle (`0` when `None` or absent) without locking `World`.
+#[inline]
+pub(crate) fn class_handle(id: Option<crate::ids::ClassId>) -> u64 {
+    id.and_then(|cid| crate::world::unit_class::class_handle_at(cid.index())).unwrap_or(0)
+}
+
+/// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
+#[inline]
+pub(crate) fn unit_class_handle(handle: u64) -> u64 {
+    if handle == 0 {
+        return 0;
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let cid = unit_in(w, handle)?.unit.mUnitClass?;
+        w.class(cid).map(crate::world::UnitClass::as_handle)
+    })
+    .unwrap_or(0)
+}
+
+/// Resolves an `Option<TilePos>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
+#[inline]
+pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>) -> u64 {
+    pos.and_then(|p| w.map()?.tile_at_pos(p)).map_or(0, crate::world::map::Tile::as_handle)
+}
+
+/// Resolves `handle`'s `mTile` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
+#[inline]
+pub(crate) fn unit_tile_handle(handle: u64) -> u64 {
+    if handle == 0 {
+        return 0;
+    }
+    crate::world::game_hooks::with_world(|w| {
+        let pos = unit_in(w, handle)?.rts.mTile?;
+        w.map()?.tile_at_pos(pos).map(crate::world::map::Tile::as_handle)
+    })
+    .unwrap_or(0)
 }
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
@@ -170,8 +236,8 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 /// # Safety
 /// A live `EEUnit` with a class.
 pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
-    let cls =
-        with_unit(u, |unit| unit.unit.mUnitClass as usize).unwrap_or_else(|| unsafe { (*unit(u)).mUnitClass as usize });
+    let cls = unit_class_handle(u) as usize;
+    let cls = if cls != 0 { cls } else { class_handle(unsafe { (*unit(u)).mUnitClass }) as usize };
     at(cls, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 

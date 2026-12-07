@@ -166,7 +166,7 @@ fn unit_player(u: P) -> P {
 }
 
 fn unit_class(u: P) -> P {
-    crate::gamecpp::records::un(u).mUnitClass as P
+    crate::gamecpp::records::unit_class(u)
 }
 
 fn target(c: P) -> P {

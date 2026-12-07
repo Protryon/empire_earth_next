@@ -1,6 +1,5 @@
 //! The HUD's reads over synthetic world/player/unit fixtures.
 
-use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::unit::Unit;
 
 use super::*;
@@ -23,15 +22,22 @@ fn addr<T>(v: &T) -> usize {
 #[test]
 fn hud_reads_over_the_views() {
     let mut world = Box::<FakeWorld>::default();
-    let mut me = Box::<EePlayerHead>::default();
-    let mut enemy = Box::<EePlayerHead>::default();
+    let me_id = ee_sim::ids::PlayerId::new(1).unwrap();
+    let enemy_id = ee_sim::ids::PlayerId::new(2).unwrap();
+    let citizen_cid = ee_sim::ids::ClassId::new(10);
+    let airport_cid = ee_sim::ids::ClassId::new(11);
+
+    let mut me = Box::new(ee_sim::world::Player::new());
+    let mut enemy = Box::new(ee_sim::world::Player::new());
     me.rts.mPlayerID = 1;
     enemy.rts.mPlayerID = 2;
     enemy.saved.mEnemies[1] = 1;
     me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.mGameResult = 3;
-    world.rts.mPlayers[1] = addr(&*me) as *mut _;
-    world.rts.mPlayers[2] = addr(&*enemy) as *mut _;
+    let me_addr = me.as_handle() as usize;
+    let enemy_addr = enemy.as_handle() as usize;
+    world.rts.mPlayers[1] = me_addr as *mut _;
+    world.rts.mPlayers[2] = enemy_addr as *mut _;
     world.fields.mCurrentPlayer = 1;
     world.fields.mInCinematic = true;
     let _world = with_test_world(&world.rts, &world.fields);
@@ -57,6 +63,21 @@ fn hud_reads_over_the_views() {
     airport_class.fields.mUnitType = TYPE_AIRPORT as u32;
     airport_class.fields.mCategory = CATEGORY_GATE as u32;
 
+    let mut map = Box::new(ee_sim::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (tile_idx, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(0, 0, Some(tile_idx));
+
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.set_player(me_id, me);
+        w.set_player(enemy_id, enemy);
+        w.unit_classes_mut().insert(citizen_cid, citizen_class);
+        w.unit_classes_mut().insert(airport_cid, airport_class);
+        w.install_map(map);
+    });
+
     let mut sim_world = ee_sim::World::new();
     let (cargo_id, cargo_h) = ee_sim::world::game_hooks::with_world_mut(|w| {
         w.units_mut().insert(
@@ -73,8 +94,8 @@ fn hud_reads_over_the_views() {
             let mut u = Box::new(Unit::new(true));
             u.rts.mObjectKind.mValue = 2;
             u.rts.mTileNode = std::ptr::dangling_mut();
-            u.rts.mPlayer = addr(&*me) as *mut _;
-            u.unit.mUnitClass = addr(&*citizen_class) as *mut _;
+            u.rts.mPlayer = Some(me_id);
+            u.unit.mUnitClass = Some(citizen_cid);
             u.unit.mStats = addr(&*stats) as *mut _;
             u.rts.mUnitID = 77;
             u.rts.mTileX = 5;
@@ -97,8 +118,8 @@ fn hud_reads_over_the_views() {
         {
             let mut u = Box::new(Unit::new(false));
             u.rts.mObjectKind.mValue = 1;
-            u.rts.mPlayer = addr(&*enemy) as *mut _;
-            u.unit.mUnitClass = addr(&*airport_class) as *mut _;
+            u.rts.mPlayer = Some(enemy_id);
+            u.unit.mUnitClass = Some(airport_cid);
             u.unit.mStats = addr(&*stats) as *mut _;
             u
         },
@@ -113,8 +134,11 @@ fn hud_reads_over_the_views() {
     let selection: Vec<usize> = vec![citizen_h as usize, airport_h as usize];
     let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
     let group = ee_sim::units::group_obj::detached(&units);
-    me.objects.mSelectedGroup = group as usize as *mut _;
-    me.objects.mSelectedViewedUnit = airport_h as usize as *mut _;
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        let me = w.player_mut(me_id).unwrap();
+        me.objects.mSelectedGroup = group as usize as *mut _;
+        me.objects.mSelectedViewedUnit = airport_h as usize as *mut _;
+    });
     let c = citizen_h as i64;
     let p = airport_h as i64;
 
@@ -208,8 +232,8 @@ fn hud_reads_over_the_views() {
         {
             let mut u = Box::new(Unit::new(false));
             u.rts.mObjectKind.mValue = 1;
-            u.rts.mPlayer = addr(&*enemy) as *mut _;
-            u.unit.mUnitClass = addr(&*citizen_class) as *mut _;
+            u.rts.mPlayer = Some(enemy_id);
+            u.unit.mUnitClass = Some(citizen_cid);
             u.unit.mStats = addr(&*stats) as *mut _;
             u
         },
@@ -223,10 +247,13 @@ fn hud_reads_over_the_views() {
     assert!(!airport_selected(Some(2)) && !airport_selected(Some(17)));
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
-    enemy.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
-    enemy.saved.mSendChatMessage[4] = true;
-    enemy.fields.mTributeFee = 0.25;
-    enemy.rts.mSlot = 3;
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        let enemy = w.player_mut(enemy_id).unwrap();
+        enemy.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
+        enemy.saved.mSendChatMessage[4] = true;
+        enemy.fields.mTributeFee = 0.25;
+        enemy.rts.mSlot = 3;
+    });
     let d = diplomacy_player(2, || true).unwrap();
     assert_eq!((d.player_id, d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
@@ -273,7 +300,7 @@ fn hud_reads_over_the_views() {
     {
         let citizen = sim_world.units_mut().get_mut(citizen_id).unwrap();
         citizen.rts.mNext = Some(dead_id);
-        citizen.rts.mTile = 0x40 as *mut _;
+        citizen.rts.mTile = Some(ee_sim::ids::TilePos::new(0, 0));
         citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
         citizen.complex.mCommand = addr(&*action) as *mut _;
         citizen.complex.mContainer = Some(container_id);
@@ -281,7 +308,9 @@ fn hud_reads_over_the_views() {
         citizen.rts.mTileX = -10000;
     }
     stats.fields.mMaxVelocity = 2.5;
-    me.objects.mFirstUnit = citizen_h as usize as *mut _;
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.player_mut(me_id).unwrap().objects.mFirstUnit = citizen_h as usize as *mut _;
+    });
     let mut keep = Vec::new();
     let units = hot_key_units(true, [1.0, 2.0], &mut keep);
     assert_eq!(keep, vec![c as u64, 0]);

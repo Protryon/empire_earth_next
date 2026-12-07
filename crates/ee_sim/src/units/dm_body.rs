@@ -570,7 +570,7 @@ pub mod game {
             }
             // units round 20 (fork C): the unit's class's IsLandBuilding
             if op == EE_UNITS_DM_IS_LAND_BUILDING {
-                let class = crate::units::rec::with_unit(a, |u| u.unit.mUnitClass as u64).unwrap_or(0);
+                let class = crate::units::rec::unit_class_handle(a);
                 return i64::from(crate::units::cu_fwd_view::is_land_building_class(class));
             }
             use crate::units::dm_dop::*;
@@ -629,7 +629,7 @@ pub mod game {
                     }
                     EE_UNITS_DM_INITIALIZE => {
                         // Initialize(unit b, player c, b's tile)
-                        let tile = crate::units::rec::with_unit(b as u64, |u| u.rts.mTile as usize as i64).unwrap_or(0);
+                        let tile = crate::units::rec::unit_tile_handle(b as u64) as i64;
                         let d = a as usize as *mut c_void;
                         crate::units::dop_calls::ee_units_dop_call(
                             crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,

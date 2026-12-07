@@ -92,7 +92,7 @@ fn unit_complex(u: P) -> P {
 }
 
 fn unit_class(u: P) -> P {
-    with_unit(u, |unit| unit.unit.mUnitClass as P)
+    crate::gamecpp::records::unit_class(u)
 }
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
@@ -675,7 +675,8 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
 
 pub fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGoalUnit {
     let cx = goal_unit(unit);
-    let (cls, held) = with_unit(cx, |u| (u.unit.mUnitClass as P, u.complex.mContainer.is_some()));
+    let (cls, held) =
+        with_unit(cx, |u| (crate::gamecpp::records::class_handle(u.unit.mUnitClass), u.complex.mContainer.is_some()));
     let class = class_fields(cls);
     EeGfxGoalUnit {
         category: class.mCategory as u32,
@@ -761,7 +762,7 @@ pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut G
         } else {
             uid
         };
-        let cls = units.get(out_id).expect("live target").unit.mUnitClass as P;
+        let cls = crate::gamecpp::records::class_handle(units.get(out_id).expect("live target").unit.mUnitClass);
         (cur, cls)
     });
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {

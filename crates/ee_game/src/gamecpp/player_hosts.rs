@@ -753,7 +753,7 @@ pub(crate) mod hosts {
                     0
                 }
                 EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
-                    let class = records::un(c.unit).mUnitClass as P;
+                    let class = records::unit_class(c.unit);
                     (*records::uc_fields(class)).mUnitType as i32
                 }
                 EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => records::un(c.unit).mComplexUnit.is_some() as i32,

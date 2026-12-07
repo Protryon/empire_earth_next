@@ -124,7 +124,7 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
             #[cfg(not(test))]
             {
                 let lu = CU_LEAKED.with(|v| v.borrow()[b as usize]);
-                let cls = rec::un(lu).mUnitClass as usize;
+                let cls = rec::unit_class(lu);
                 let cname = CStr::from_ptr(class_name_ptr(cls)).to_string_lossy();
                 let r = rec::rts(lu);
                 let cx = rec::cx(lu);
@@ -216,7 +216,7 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
                     rec::rts(u) as *const _,
                     un as *const _,
                     rec::cx(u) as *const _,
-                    rec::uc(un.mUnitClass as usize) as *const _,
+                    rec::uc(rec::class_handle(un.mUnitClass)) as *const _,
                     rec::stats(un.mStats as usize) as *const _,
                     (core::ptr::with_exposed_provenance::<c_void>(c as usize)).cast(),
                     dump_write,
@@ -377,7 +377,7 @@ pub unsafe fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _c: i64) -> 
             super::unit_objs::unit_delete(unit);
             0
         }
-        EE_UNITS_EUM_CLASS_NAME => class_name_ptr(rec::un(unit as usize).mUnitClass as usize) as usize as i64,
+        EE_UNITS_EUM_CLASS_NAME => class_name_ptr(rec::unit_class(unit as usize)) as usize as i64,
         _ => 0,
     }
 }

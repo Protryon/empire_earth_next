@@ -89,7 +89,7 @@ unsafe fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
             EE_COMBAT_Q_MODEL => Some(u32::from(!crate::units::host_fwd::unit_pm_model(object).is_null())),
             EE_COMBAT_Q_DUMMY_HEAD => Some(u32::from(object == 0 || crate::units::host_fwd::is_dummy_head(object))),
             EE_COMBAT_Q_HIGH_TECH_TOOLS => {
-                let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
+                let player = crate::units::rec::unit_player_handle(object);
                 let epoch = crate::units::host_fwd::player_epoch(player);
                 Some(crate::units::host_fwd::epoch_high_tech_tools(epoch) as u32)
             }
@@ -253,12 +253,12 @@ unsafe fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, a: &mut EeCom
             }
             // units round 22 (were the C++ host's)
             EE_COMBAT_W_CAN_ATTACK_CLASS => {
-                let class = read_unit(other, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
+                let class = crate::units::rec::unit_class_handle(other);
                 u64::from(crate::units::ag_host::can_attack_class(object, class))
             }
             EE_COMBAT_W_DI_ATTACK_FACTOR => {
                 let player = |u: u64| unit(u, |v| v.player().map(|p| p.id())).unwrap_or(0) as u32;
-                let class = read_unit(other, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
+                let class = crate::units::rec::unit_class_handle(other);
                 let factor = crate::combat::captured::ee_combat_attack_factor_of(
                     a[0] as i32,
                     class,
@@ -279,7 +279,7 @@ unsafe fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, a: &mut EeCom
             EE_COMBAT_W_HC_UPGRADE => {
                 let unit_type =
                     (*crate::units::host_fwd::at::<crate::world::UnitClass>(a[0] as u64, 0)).fields.mUnitType as usize;
-                let player = read_unit(object, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
+                let player = crate::units::rec::unit_player_handle(object);
                 crate::units::player_upgrades::at(player, unit_type)
             }
             EE_COMBAT_W_DM_HAS_MODEL => {

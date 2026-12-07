@@ -251,7 +251,9 @@ impl UuHost for Game {
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
         let Some((cls, cx)) = crate::units::rec::with_units(|units| {
-            units.get_by_handle(container).map(|u| (u.unit.mUnitClass as u64, units.handle_of_opt(u.unit.mComplexUnit)))
+            units
+                .get_by_handle(container)
+                .map(|u| (crate::units::rec::class_handle(u.unit.mUnitClass), units.handle_of_opt(u.unit.mComplexUnit)))
         }) else {
             return 0;
         };

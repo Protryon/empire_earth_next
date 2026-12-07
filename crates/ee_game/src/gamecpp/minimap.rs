@@ -85,7 +85,7 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     let unit = crate::gamecpp::records::dop::unit(d);
     let (class, cx) = crate::gamecpp::records::with_units(|units| {
         let u = units.get_by_handle(unit as u64).expect("live unit");
-        (u.unit.mUnitClass as P, units.handle_of_opt(u.unit.mComplexUnit) as P)
+        (crate::gamecpp::records::class_handle(u.unit.mUnitClass), units.handle_of_opt(u.unit.mComplexUnit) as P)
     });
     let c = *class_fields(class);
     let mut item = EeAppMiniMapItem { shown: c.mMiniMapColor != MM_NO_COLOR, ..Default::default() };
@@ -111,7 +111,7 @@ fn unit_item(u: P) -> EeAppMiniMapItem {
     let (cls, resource, cx, tile_x, tile_y) = crate::gamecpp::records::with_units(|units| {
         let unit = units.get_by_handle(u as u64).expect("live unit");
         (
-            unit.unit.mUnitClass as P,
+            crate::gamecpp::records::class_handle(unit.unit.mUnitClass),
             unit.unit.mResourceType as i32,
             units.handle_of_opt(unit.unit.mComplexUnit) as P,
             unit.rts.mTileX,
@@ -188,7 +188,7 @@ impl MiniMapHost for MiniMapIoHost {
                 && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
             {
                 let unit = crate::gamecpp::records::dop::unit(d);
-                let cls = crate::gamecpp::records::with_unit(unit, |u| u.unit.mUnitClass as P);
+                let cls = crate::gamecpp::records::unit_class(unit);
                 let airport = class_fields(cls).mUnitType == MM_TYPE_AIRPORT;
                 out.push(building_item(d, airport));
             }

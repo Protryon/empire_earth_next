@@ -1116,7 +1116,7 @@ pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
         }
         EE_SCENARIO_WX_SELECTED_LOCALLY => {
             let cx = cx_of(a[0]);
-            let pl = rts(cx).mPlayer as usize;
+            let pl = crate::gamecpp::records::unit_player(cx);
             let cur = g_player(g_fields().mCurrentPlayer as usize);
             if pl != cur {
                 0

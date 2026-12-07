@@ -49,11 +49,6 @@ fn ptr(v: i64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-/// Reads a field from arena unit `u` (returning default if absent).
-fn read_unit<R: Default>(u: i64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
-    crate::scenario::world_views::read_unit(u as u64, f).unwrap_or_default()
-}
-
 /// Unit `u`'s `mComplexUnit` (0: none).
 fn complex_of(u: i64) -> i64 {
     crate::scenario::world_views::read_world(|w| {
@@ -280,7 +275,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             EE_SCENARIO_EV_SET_BEHAVIOR => {
                 // SetBehavior(GetClass()->mBehavior): the class host's statement on the unit and its class
                 use crate::units::uc_create::EE_UNITS_UC_SET_BEHAVIOR;
-                let class = read_unit(a[0], |u| u.unit.mUnitClass as usize as i64);
+                let class = crate::units::rec::unit_class_handle(a[0] as u64) as i64;
                 let mut f = [0.0f32; 4];
                 crate::units::uc_body::game::ee_units_uc_host(
                     EE_UNITS_UC_SET_BEHAVIOR,

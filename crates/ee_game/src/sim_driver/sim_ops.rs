@@ -211,14 +211,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the units and their classes (the records; the class bodies' dispatch)
         O::UnitIsBuilding => {
             // EEUnitClass::IsBuilding: the class body table's row by category (ee/EEUnitKind.h EEClassBody)
-            let category = rec::uc(rec::un(p).mUnitClass as usize).mCategory;
+            let category = rec::uc(rec::unit_class(p)).mCategory;
             use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
             i64::from(category < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category as usize] == 1)
         }
-        O::UnitType => rec::uc(rec::un(p).mUnitClass as usize).mUnitType as i32 as i64,
+        O::UnitType => rec::uc(rec::unit_class(p)).mUnitType as i32 as i64,
         O::ComplexOnMap => i64::from(!rec::rts(p).mTileNode.is_null()),
         O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::ee_units_uc_is(
-            rec::un(p).mUnitClass as u64,
+            rec::unit_class(p) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_PRIEST,
         )),
         O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
@@ -290,7 +290,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // SAFETY: a live complex unit (EEComplexUnit::GetChecksum's body)
         O::DmComplexChecksum => i64::from({ sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as i32 as u32),
         O::DmUnitPlayerId => {
-            let pl = rec::rts(p).mPlayer as usize;
+            let pl = rec::unit_player(p);
             if pl == 0 {
                 -1
             } else {

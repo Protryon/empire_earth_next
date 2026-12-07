@@ -76,11 +76,11 @@ fn complex_of(h: u64) -> u64 {
 }
 
 fn player_of(h: u64) -> u64 {
-    read_unit(h, |u| u.rts.mPlayer as usize as u64)
+    crate::units::rec::unit_player_handle(h)
 }
 
 fn class_of(h: u64) -> u64 {
-    read_unit(h, |u| u.unit.mUnitClass as usize as u64)
+    crate::units::rec::unit_class_handle(h)
 }
 
 fn tile_xy_of(h: u64) -> (i64, i64) {
@@ -238,7 +238,10 @@ pub unsafe fn world(
                     let u = unit(a[0]);
                     let (pl, c) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
-                            (unit.rts.mPlayer as usize as u64, w.units().handle_of_opt(unit.unit.mComplexUnit))
+                            (
+                                crate::units::rec::player_handle_in(w, unit.rts.mPlayer),
+                                w.units().handle_of_opt(unit.unit.mComplexUnit),
+                            )
                         })
                     });
                     sys::detach_unit(pl, c);
@@ -255,7 +258,8 @@ pub unsafe fn world(
                     0
                 }
                 EE_SCENARIO_WX_ACTION_CHANGED => {
-                    let (c, cls) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass as usize as u64));
+                    let (c, cls) =
+                        read_complex(unit(a[0]), |c, u| (c, crate::units::rec::class_handle(u.unit.mUnitClass)));
                     sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                     0
                 }
@@ -327,7 +331,9 @@ pub unsafe fn world(
                     0
                 }
                 EE_SCENARIO_WY_CU_ACTION_CHANGED => {
-                    let (c, cls) = read_complex(context().unit as u64, |c, u| (c, u.unit.mUnitClass as usize as u64));
+                    let (c, cls) = read_complex(context().unit as u64, |c, u| {
+                        (c, crate::units::rec::class_handle(u.unit.mUnitClass))
+                    });
                     sys::ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, p(cls), p(c), 0, 0, 0, 0.0);
                     0
                 }
@@ -426,7 +432,7 @@ pub unsafe fn world(
                     run_state().mGroup as i64
                 }
                 EE_SCENARIO_WX_UNIT_GROUP_CREATE => {
-                    let pl = read_complex(unit(a[0]), |_, u| u.rts.mPlayer as usize as u64);
+                    let pl = crate::units::rec::player_handle(read_complex(unit(a[0]), |_, u| u.rts.mPlayer));
                     run_state().mGroup = go::ee_units_group_new(2, p(pl), 0);
                     run_state().mGroup as i64
                 }
@@ -435,7 +441,7 @@ pub unsafe fn world(
                     0
                 }
                 EE_SCENARIO_WX_UNIT_GROUP_PEND => {
-                    let pl = read_complex(unit(a[0]), |_, u| u.rts.mPlayer as usize as u64);
+                    let pl = crate::units::rec::player_handle(read_complex(unit(a[0]), |_, u| u.rts.mPlayer));
                     pend(pl, run_state().mGroup);
                     0
                 }
@@ -577,7 +583,8 @@ pub unsafe fn world(
                 // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
                 EE_SCENARIO_WX_AIRPORT_REMOVE | EE_SCENARIO_WX_AIRPORT_ADD => {
                     let u = unit(a[0]);
-                    let (c, pl) = read_complex(u, |c, cu| (c, cu.rts.mPlayer as usize as u64));
+                    let (c, pid) = read_complex(u, |c, cu| (c, cu.rts.mPlayer));
+                    let pl = crate::units::rec::player_handle(pid);
                     let kind = (*crate::units::rec::class(u)).mAirTrafficType as usize;
                     let atc = (*crate::world::player_fields::objects_of(pl)).mAirTraffic[kind - 1];
                     if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
@@ -589,7 +596,8 @@ pub unsafe fn world(
                 }
                 // the complex unit's off-map record in its player's lists (its reason set to 2)
                 EE_SCENARIO_WX_OFF_MAP_INFO | EE_SCENARIO_WX_OFF_MAP_REASON => {
-                    let (c, pl) = read_complex(unit(a[0]), |c, cu| (c, cu.rts.mPlayer as usize as u64));
+                    let (c, pid) = read_complex(unit(a[0]), |c, cu| (c, cu.rts.mPlayer));
+                    let pl = crate::units::rec::player_handle(pid);
                     let lists = (*crate::world::player_fields::objects_of(pl)).mLists;
                     let info = crate::units::player_lists::ee_units_off_map_info(lists, c);
                     if op == EE_SCENARIO_WX_OFF_MAP_INFO {
@@ -643,7 +651,12 @@ pub unsafe fn world(
                         let Some((_, cid)) = complex_of_id_in(w, uid) else {
                             return;
                         };
-                        let class_h = w.units().get(uid).map_or(0, |unit| unit.unit.mUnitClass as u64);
+                        let class_h = w
+                            .units()
+                            .get(uid)
+                            .and_then(|unit| unit.unit.mUnitClass)
+                            .and_then(|cid| w.class(cid))
+                            .map_or(0, crate::world::UnitClass::as_handle);
                         let Some(cls) = w.unit_classes().by_handle(class_h) else {
                             return;
                         };
@@ -1132,7 +1145,10 @@ pub unsafe fn world(
                     let u = unit(a[0]);
                     let (cls, transport) = read_world(|w| {
                         unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
-                            (unit.unit.mUnitClass as usize as u64, w.units().handle_of_opt(unit.unit.mComplexUnit))
+                            (
+                                crate::units::rec::class_handle(unit.unit.mUnitClass),
+                                w.units().handle_of_opt(unit.unit.mComplexUnit),
+                            )
                         })
                     });
                     let class = class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_TRANSPORT);
@@ -1152,7 +1168,8 @@ pub unsafe fn world(
                 }
                 // the gate's other parts (the class NULL for a class of another kind, as the C++ cast's)
                 EE_SCENARIO_WX_GATE_SECOND | EE_SCENARIO_WX_GATE_FOURTH => {
-                    let (c, cls) = read_complex(unit(a[0]), |c, u| (c, u.unit.mUnitClass as usize as u64));
+                    let (c, cls) =
+                        read_complex(unit(a[0]), |c, u| (c, crate::units::rec::class_handle(u.unit.mUnitClass)));
                     let what = if op == EE_SCENARIO_WX_GATE_SECOND {
                         crate::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART
                     } else {

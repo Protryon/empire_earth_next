@@ -314,7 +314,7 @@ pub unsafe fn uc_host(
         EE_UNITS_UC_POPULATION_LIMIT => {
             #[cfg(not(test))]
             {
-                let pl = rec::rts(unit_p).mPlayer as u64;
+                let pl = rec::unit_player(unit_p) as u64;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
                     sys::ee_units_player_virtual(
                         core::ptr::from_ref(&refs).cast(),
@@ -484,7 +484,7 @@ pub unsafe fn uc_host(
         EE_UNITS_UCP_REMOVAL_EFFECT => {
             #[cfg(not(test))]
             {
-                let pl = rec::rts(unit_p).mPlayer as usize;
+                let pl = rec::unit_player(unit_p);
                 let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
                 let epoch = crate::tech_tree::objects::current_epoch(tech as P) as i32;
                 let rules = ee_data::ffi::game_rules();

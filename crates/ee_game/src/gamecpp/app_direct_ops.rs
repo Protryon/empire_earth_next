@@ -1426,7 +1426,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::LogSkipRemoved => {
                 let id = rec::rts(p).mUnitID;
-                let cls = rec::un(p).mUnitClass as usize;
+                let cls = rec::unit_class(p);
                 let name = rec::class_ptr(cls).as_ref().map_or("", |c| c.name_str());
                 let x = rec::rts(p).mTileX;
                 let y = rec::rts(p).mTileY;

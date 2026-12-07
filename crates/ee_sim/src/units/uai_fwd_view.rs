@@ -52,7 +52,7 @@ fn ptr_mut<T>(h: u64) -> *mut T {
 
 /// `mUnitClass`
 pub(crate) fn class_of(unit: u64) -> u64 {
-    with_unit(unit, |u| u.unit.mUnitClass as u64).unwrap_or(0)
+    crate::units::rec::unit_class_handle(unit)
 }
 
 /// `class->ActionChanged(unit)` (its inline body's one call)
@@ -209,7 +209,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             // units round 22 (were the C++ host's): the computer player's and the default attack response range
             crate::units::uai_cond::EE_UNITS_UAI_CP_RESPONSE_RANGE => {
-                let player = with_unit(a, |u| u.rts.mPlayer as usize as u64).unwrap_or(0);
+                let player = crate::units::rec::unit_player_handle(a);
                 let t = crate::world::WorldRead::begin();
                 let cp = crate::world::view::PlayerView::of(&t, player)?.computer_player_handle();
                 io.as_mut()?.f = (*crate::cp::player_game::ee_cp_pl_fields(cp)).mMaxAttackResponseRange;
@@ -432,13 +432,13 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                 0
             }
             crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
-                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer as u64).unwrap_or(0);
+                let player = crate::units::rec::unit_player_handle(unit);
                 crate::units::player_stats::player_record(player, 1, 7, 1);
                 0
             }
             EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
                 let airport = a as u64;
-                let player = crate::units::rec::with_unit(airport, |u| u.rts.mPlayer as u64).unwrap_or(0);
+                let player = crate::units::rec::unit_player_handle(airport);
                 let idx = (*crate::units::rec::class(airport)).mAirTrafficType as usize - 1;
                 let atc = (*crate::units::player_objects::objects_of(player)).mAirTraffic[idx];
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
@@ -467,8 +467,10 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
-                let player = crate::units::rec::with_unit(unit, |u| u.rts.mPlayer).unwrap_or(std::ptr::null_mut());
-                (crate::host::game().ee_rts_player_kill_unit)(player.cast(), p(a as u64), false);
+                let player = std::ptr::with_exposed_provenance_mut::<c_void>(
+                    crate::units::rec::unit_player_handle(unit) as usize,
+                );
+                (crate::host::game().ee_rts_player_kill_unit)(player, p(a as u64), false);
                 0
             }
             EE_UNITS_UPD_REGENERATE_POWER => {

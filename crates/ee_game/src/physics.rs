@@ -570,7 +570,7 @@ fn unit_step(unit: P) {
         // SAFETY: the live unit
         sys::ee_units_cu_ai_step(unit as *mut c_void);
     }
-    let class = crate::gamecpp::records::un(unit).mUnitClass as *mut c_void;
+    let class = std::ptr::with_exposed_provenance_mut::<c_void>(crate::gamecpp::records::unit_class(unit));
     // SAFETY: the live unit and its class
     sys::ee_units_uck_call(ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_UPDATE, class, unit as *mut c_void, 0, 0, 0, 0.0);
 }

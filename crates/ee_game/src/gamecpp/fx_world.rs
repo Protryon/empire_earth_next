@@ -97,7 +97,10 @@ fn media_unload(o: u64) {
 fn unit_damaged(u: u64) {
     let (cls, cx) = super::records::with_units(|units| {
         let unit = units.get_by_handle(u).expect("live unit");
-        (unit.unit.mUnitClass as u64, units.handle_of_opt(unit.unit.mComplexUnit))
+        (
+            crate::gamecpp::records::class_handle(unit.unit.mUnitClass) as u64,
+            units.handle_of_opt(unit.unit.mComplexUnit),
+        )
     });
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }

@@ -24,7 +24,7 @@ pub fn unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> ContagionUnit
             alive: u.unit.mHitPoints > 0,
             complex: world.units().handle_of_opt(u.unit.mComplexUnit),
             id: u.rts.mUnitID,
-            player: u.rts.mPlayer as usize as u64,
+            player: crate::units::rec::player_handle_in(world, u.rts.mPlayer),
         },
         None => ContagionUnit::default(),
     }

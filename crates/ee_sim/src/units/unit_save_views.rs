@@ -336,18 +336,22 @@ fn as_pointer<T>(v: u32) -> *mut T {
     std::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-/// Resolves the launcher class pointer for `EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS` before borrowing `Units`.
-fn resolve_launcher_class(v: u32) -> usize {
+/// Resolves the launcher class id for `EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS` before borrowing `Units`.
+fn resolve_launcher_class(v: u32) -> Option<crate::ids::ClassId> {
     if v == 0 || v == u32::MAX {
-        0
+        None
     } else {
-        let t = read_token();
-        crate::world::view::ClassView::by_index(&t, v as usize).map_or(0, |c| c.handle() as usize)
+        crate::world::unit_class::class_handle_at(v as usize).map(|_| crate::ids::ClassId::new(v as u16))
     }
 }
 
 /// Applies one plain load store to `u`; false for cases handled by the C++ host.
-fn load_set_unit(u: &mut crate::world::unit::Unit, index: u32, io: &EeUnitsUnitSaveIo, launcher_class: usize) -> bool {
+fn load_set_unit(
+    u: &mut crate::world::unit::Unit,
+    index: u32,
+    io: &EeUnitsUnitSaveIo,
+    launcher_class: Option<crate::ids::ClassId>,
+) -> bool {
     if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
         return false;
     }
@@ -366,7 +370,7 @@ fn load_set_unit(u: &mut crate::world::unit::Unit, index: u32, io: &EeUnitsUnitS
             u.complex.mCollisionTile.mY = io.i as i32;
         }
         EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS => {
-            u.complex.mLauncherClass = std::ptr::with_exposed_provenance_mut(launcher_class);
+            u.complex.mLauncherClass = launcher_class;
         }
         EE_UNITS_UNIT_LOAD_SET_PATROL_GROUP => {
             u.complex.mPatrolGroup = None;
@@ -436,7 +440,7 @@ pub(crate) fn load_set_in(
     io: &EeUnitsUnitSaveIo,
 ) -> bool {
     let launcher_class =
-        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { 0 };
+        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { None };
     world.units_mut().get_mut(id).is_some_and(|u| load_set_unit(u, index, io, launcher_class))
 }
 
@@ -444,7 +448,7 @@ pub(crate) fn load_set_in(
 /// false for one the C++ host does (a method, a reference count, the class's action, the scale's rule).
 fn load_set(unit: u64, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
     let launcher_class =
-        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { 0 };
+        if index == EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS { resolve_launcher_class(io.i as u32) } else { None };
     crate::units::rec::with_unit_mut(unit, |u| load_set_unit(u, index, io, launcher_class)).unwrap_or(false)
 }
 

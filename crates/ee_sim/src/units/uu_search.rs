@@ -678,7 +678,7 @@ pub mod game {
                         ))
                     }
                     EE_UNITS_SR_DISABLED => rec::flag(addr_of!((*rec::complex(a)).mIsDisabled)),
-                    EE_UNITS_SR_LAUNCHER => i64::from(!(*rec::complex(a)).mLauncherClass.is_null()),
+                    EE_UNITS_SR_LAUNCHER => i64::from((*rec::complex(a)).mLauncherClass.is_some()),
                     EE_UNITS_SR_MELEE => rec::flag(addr_of!((*rec::class(unit)).mIsMelee)),
                     EE_UNITS_SR_SHOOTS_HIGH => rec::flag(addr_of!((*rec::class(unit)).mShootsHigh)),
                     EE_UNITS_SR_OVER_WALLS => rec::flag(addr_of!((*rec::stats(unit)).mCanFireOverWalls)),

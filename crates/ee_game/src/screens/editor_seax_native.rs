@@ -177,15 +177,17 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
             HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
-            TURNS => (uc(un(p).mUnitClass as usize).mAngularAcceleration > 0.0) as isize,
+            TURNS => (uc(crate::gamecpp::records::unit_class(p)).mAngularAcceleration > 0.0) as isize,
             SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => {
-                (uc(un(p).mUnitClass as usize).mUnitType == PATH_POINT) as isize
+                (uc(crate::gamecpp::records::unit_class(p)).mUnitType == PATH_POINT) as isize
             }
-            EE_SCREENS_SEAX_UNIT_RESOURCE => (uc(un(p).mUnitClass as usize).mCategory == CATEGORY_RESOURCE) as isize,
+            EE_SCREENS_SEAX_UNIT_RESOURCE => {
+                (uc(crate::gamecpp::records::unit_class(p)).mCategory == CATEGORY_RESOURCE) as isize
+            }
             OFF_MAP => (rts(p).mTileX == -10000 && rts(p).mTileY == -10000) as isize,
             ON_TILE | EE_SCREENS_SEAX_UNIT_ON_TILE => !rts(p).mTileNode.is_null() as isize,
-            SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => rts(p).mPlayer as isize,
-            EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (rts(p).mPlayer as usize == q) as isize,
+            SEU_PLAYER | EE_SCREENS_SEAX_UNIT_PLAYER => crate::gamecpp::records::unit_player(p) as isize,
+            EE_SCREENS_SEAX_COMPLEX_PLAYER_IS => (crate::gamecpp::records::unit_player(p) == q) as isize,
             CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
             CARGO => crate::gamecpp::records::unit_handle_opt(cx(p).mCargo[q as u32 as usize]) as isize,
             KILL_CARGO => {
@@ -197,7 +199,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
-                crate::rts::units::ffi::ee_rts_player_kill_unit(rts(p).mPlayer as *mut c_void, pv, false);
+                crate::rts::units::ffi::ee_rts_player_kill_unit(
+                    std::ptr::with_exposed_provenance_mut(crate::gamecpp::records::unit_player(p)),
+                    pv,
+                    false,
+                );
                 0
             }
             EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX => {
@@ -271,10 +277,12 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 *f = uc(p).mCruiseAltitude;
                 0
             }
-            EE_SCREENS_SEAX_UNIT_TRANSPORTS => (uc(un(p).mUnitClass as usize).mTransportCapacity > 0) as isize,
+            EE_SCREENS_SEAX_UNIT_TRANSPORTS => {
+                (uc(crate::gamecpp::records::unit_class(p)).mTransportCapacity > 0) as isize
+            }
             EE_SCREENS_SEAX_COMPLEX_ROOM_FOR => (cx(p).mCargoRoom >= uc(q).mWeight) as isize,
             EE_SCREENS_SEAX_CLASS_CAN_ENTER => {
-                let other = uc_fields(un(q).mUnitClass as usize);
+                let other = uc_fields(crate::gamecpp::records::unit_class(q));
                 (ee_sim::units::cls_answers::ee_units_cls_can_enter(uc_fields(p), other) != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT_WORLD => {
@@ -318,16 +326,18 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 );
                 0
             }
-            EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => un(p).mUnitClass as isize,
+            EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => {
+                crate::gamecpp::records::unit_class(p) as isize
+            }
             EE_SCREENS_SEAX_LEVEL_GROUND => {
                 let mesh = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-                sys::ee_units_lv_level_ground(un(p).mUnitClass as u64, mesh, x, y, f);
+                sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, f);
                 0
             }
             EE_SCREENS_SEAX_ATC_REMOVE => {
-                let player = rts(p).mPlayer as u64;
-                let kind = uc(un(p).mUnitClass as usize).mAirTrafficType as usize;
+                let player = crate::gamecpp::records::unit_player(p) as u64;
+                let kind = uc(crate::gamecpp::records::unit_class(p)).mAirTrafficType as usize;
                 let atc = (*ee_sim::world::player_fields::objects_of(player)).mAirTraffic[kind - 1];
                 sys::ee_units_atc_remove_airport(atc.cast(), pv);
                 0
@@ -420,10 +430,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
             EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
             EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
-                (land(un(p).mUnitClass as usize) && cx(crate::gamecpp::records::complex_of(p)).mIsBuilt) as isize
+                (land(crate::gamecpp::records::unit_class(p)) && cx(crate::gamecpp::records::complex_of(p)).mIsBuilt)
+                    as isize
             }
             EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
-                let class = un(p).mUnitClass as usize;
+                let class = crate::gamecpp::records::unit_class(p);
                 (land(class) && uc(class).mAirTrafficType != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT => {
@@ -483,7 +494,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             SEP_LEVEL => {
                 let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
-                let cls = un(crate::gamecpp::records::complex_of(u)).mUnitClass as u64;
+                let cls = crate::gamecpp::records::unit_class(crate::gamecpp::records::complex_of(u)) as u64;
                 let m = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, f);
                 0

@@ -229,10 +229,16 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                             u.map_or(0, |u| *u.complex.mAreaEffects.mItems.add(v[0] as usize) as usize as i64),
                         ),
                         EE_CP_PLAYER_UNIT_IS_BUILDING | EE_CP_PLAYER_IS_TRANSPORT | EE_CP_PLAYER_ACTION_CHANGED => {
-                            UnitRead::Class(u.map_or(0, |u| u.unit.mUnitClass as usize as u64))
+                            UnitRead::Class(
+                                u.and_then(|u| u.unit.mUnitClass)
+                                    .and_then(|cid| w.class(cid))
+                                    .map_or(0, crate::world::UnitClass::as_handle),
+                            )
                         }
                         EE_CP_PLAYER_CAN_MOVE_ON => UnitRead::ClassStats(
-                            u.map_or(0, |u| u.unit.mUnitClass as usize as u64),
+                            u.and_then(|u| u.unit.mUnitClass)
+                                .and_then(|cid| w.class(cid))
+                                .map_or(0, crate::world::UnitClass::as_handle),
                             u.map_or(0, |u| u.unit.mStats as usize as u64),
                         ),
                         EE_CP_PLAYER_GOAL_STATE_KIND => id.map_or(UnitRead::Done(-1), UnitRead::UnitId),
@@ -247,7 +253,13 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                             u.and_then(|u| u.complex.mActiveGroup).map_or(0, crate::ids::GroupId::to_raw),
                         ),
                         EE_CP_PLAYER_UNIT_OBSOLETE => u.map_or(UnitRead::NotFound, |u| {
-                            UnitRead::Obsolete(u.rts.mPlayer as usize as u64, u.unit.mUnitClass as usize as u64)
+                            UnitRead::Obsolete(
+                                crate::units::rec::player_handle_in(w, u.rts.mPlayer),
+                                u.unit
+                                    .mUnitClass
+                                    .and_then(|cid| w.class(cid))
+                                    .map_or(0, crate::world::UnitClass::as_handle),
+                            )
                         }),
                         _ => unreachable!(),
                     }

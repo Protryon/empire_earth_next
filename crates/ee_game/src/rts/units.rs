@@ -172,12 +172,6 @@ fn set_prev_unit<C: UnitsCpp>(c: &mut C, unit: usize, prev: usize) {
     // SAFETY: the unit's live `EeUnitsRtsUnitFields` record
     unsafe { (*c.unit_fields(unit)).mPrevious = id };
 }
-fn tile_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
-    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mTile))
-}
-fn player_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
-    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mPlayer))
-}
 
 /// The unit's link's two members (`RTSUnitLink`: next, then previous).
 fn link<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> *mut [usize; 2] {
@@ -340,12 +334,12 @@ pub fn reset<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     unsafe {
         (*f).mUnitID = 0xffff_ffff;
         *node_slot(c, unit) = 0;
-        *tile_slot(c, unit) = 0;
+        (*f).mTile = None;
         (*f).mTileX = OFF_MAP;
         (*f).mTileY = OFF_MAP;
         (*f).mNext = None;
         (*f).mPrevious = None;
-        *player_slot(c, unit) = 0;
+        (*f).mPlayer = None;
         (*f).mIsQueuedForDelete = false;
         (*f).mIsEditorSelected = false;
         (*f).mIsValid = false;
@@ -529,14 +523,16 @@ pub fn update_tile<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, map: usi
     // SAFETY: the unit's members
     unsafe {
         if (*f).mTileX == OFF_MAP || (*f).mTileY == OFF_MAP {
-            *tile_slot(c, unit) = 0;
+            (*f).mTile = None;
         } else {
             let tile = c.map_tile(map, (*f).mTileX, (*f).mTileY);
             if tile == 0 {
                 (*f).mTileX = OFF_MAP;
                 (*f).mTileY = OFF_MAP;
+                (*f).mTile = None;
+            } else {
+                (*f).mTile = Some(ee_sim::ids::TilePos::new((*f).mTileX as u16, (*f).mTileY as u16));
             }
-            *tile_slot(c, unit) = tile;
         }
     }
 }
@@ -614,7 +610,8 @@ pub fn insert_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: 
     let id = unsafe { (*c.unit_fields(unit)).mUnitID };
     c.unit_reference(unit);
     c.register(unit);
-    unsafe { *player_slot(c, unit) = player };
+    let pid = ee_sim::ids::PlayerId::new(unsafe { (*f).mPlayerID } as u8);
+    unsafe { (*c.unit_fields(unit)).mPlayer = pid };
     c.store_insert(unit, unsafe { (*f).mPlayerID }, player);
     unsafe { (*f).mUnitCount = (*f).mUnitCount.wrapping_add(1) };
     let b = bucket(c, player, id as usize);
@@ -1276,9 +1273,9 @@ mod tests {
         w.fields.get_mut(&0x12).unwrap().mTileX = 4;
         w.fields.get_mut(&0x12).unwrap().mTileY = 5;
         update_tile(&mut w, 0x12, 1);
-        assert_eq!(w.fields[&0x12].mTile as usize, 0x77);
+        assert_eq!(w.fields[&0x12].mTile, Some(ee_sim::ids::TilePos::new(4, 5)));
         w.fields.get_mut(&0x12).unwrap().mTileX = -3;
         update_tile(&mut w, 0x12, 1);
-        assert_eq!((w.fields[&0x12].mTile as usize, w.fields[&0x12].mTileX), (0, OFF_MAP));
+        assert_eq!((w.fields[&0x12].mTile, w.fields[&0x12].mTileX), (None, OFF_MAP));
     }
 }

@@ -716,7 +716,7 @@ mod imp {
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
         }
         let r = rec::rts(u);
-        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(r.mTile as P) }
+        Ge3DPoint { x: r.mTileX as f32 + 0.5, y: r.mTileY as f32 + 0.5, z: map::tile_height(rec::tile_handle(r.mTile)) }
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
@@ -728,8 +728,8 @@ mod imp {
             return {
                 ee_units_ub_body(
                     EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                    rec::rts(u).mPlayer as u64,
-                    un.mUnitClass as u64,
+                    rec::unit_player(u) as u64,
+                    rec::class_handle(un.mUnitClass) as u64,
                     0,
                     0,
                     0,
@@ -857,7 +857,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_player(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rec::rts(p).mPlayer as i64
+        rec::unit_player(p) as i64
     }
 
     /// `UnTileNode`.
@@ -928,8 +928,8 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                let tree = crate::tech_tree::objects::player_tree(rec::rts(p).mPlayer as P);
-                let class = rec::un(p).mUnitClass as P;
+                let tree = crate::tech_tree::objects::player_tree(rec::unit_player(p));
+                let class = rec::unit_class(p);
                 crate::tech_tree::objects::get(tree, rec::uc(class).mTechnology as i32) as i64
             }
         }
@@ -1336,7 +1336,7 @@ mod imp {
         let cx = || rec::cx(p);
         {
             {
-                cx().mLauncherClass = core::ptr::with_exposed_provenance_mut(a[0] as usize);
+                cx().mLauncherClass = ee_sim::world::unit_class::class_id_of_handle(a[0] as u64);
                 0
             }
         }

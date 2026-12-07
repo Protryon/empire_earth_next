@@ -345,7 +345,9 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     if r.unit_fields != 0 {
         let p = r.unit_fields as usize as *const EeUnitsUnitFields;
-        let class = member!(p, mUnitClass) as usize;
+        let class = member!(p, mUnitClass)
+            .and_then(|cid| crate::world::unit_class::class_handle_at(cid.index()))
+            .unwrap_or(0) as usize;
         refresh_class(r, class);
         r.stats = member!(p, mStats) as usize as u64;
         r.complex = if member!(p, mComplexUnit).is_some() { EE_UNIT_COMPLEX_SELF } else { EE_UNIT_COMPLEX_NONE };
@@ -1364,8 +1366,9 @@ mod tests {
         crate::units::goal_obj::goal_set_id(goal, 0x1234);
         let action: u32 = 5000;
         let base = 0x1000usize;
+        let _class_guard = crate::world::unit_class::with_test_class_handles(&[class.as_handle() as usize]);
         let mut unit = Box::new(EeUnitsUnitFields {
-            mUnitClass: std::ptr::with_exposed_provenance_mut(class.as_handle() as usize),
+            mUnitClass: Some(crate::ids::ClassId::new(0)),
             mComplexUnit: Some(crate::ids::UnitId::from_parts(1, 1)),
             mStats: std::ptr::with_exposed_provenance_mut(0x5000),
             ..Default::default()
@@ -1394,7 +1397,7 @@ mod tests {
         assert_eq!((r.active_group, r.container, r.herd), (1, 0, 1));
         assert_eq!(r.stats, 0x5000);
         // no class, no goal, no command, no complex unit
-        unit.mUnitClass = std::ptr::null_mut();
+        unit.mUnitClass = None;
         unit.mComplexUnit = None;
         cx.mCommand = std::ptr::null_mut();
         cx.mGoalState = None;

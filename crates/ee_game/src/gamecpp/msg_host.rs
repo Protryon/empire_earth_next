@@ -16,7 +16,7 @@ use ee_sim::world::view::{UnitView, WorldView};
 
 /// A unit's fact (`EE_NETMSG_UNIT_*`) its class or the engine answers (`set` the unit set's index); None for another.
 fn unit_call_fact(which: i64, u: P, set: i64) -> Option<i64> {
-    let class = uf(u).mUnitClass as P;
+    let class = crate::gamecpp::records::unit_class(u);
     Some(match which {
         EE_NETMSG_UNIT_LAND_BUILDING => crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]),
         EE_NETMSG_UNIT_AS_COMPLEX => crate::gamecpp::gameops_direct::un_cast_complex(u, &[], &[]),
@@ -92,7 +92,7 @@ fn class_links<'a>(uc: P) -> &'a EeUnitsUnitClassLinks {
 /// A unit's facts its records hold (the unit, its complex unit's and its class's plain members); None for the
 /// others.
 fn unit_record_fact(which: i64, u: P) -> Option<i64> {
-    let class = || ucf(uf(u).mUnitClass as P);
+    let class = || ucf(crate::gamecpp::records::unit_class(u));
     Some(match which {
         EE_NETMSG_UNIT_HIT_POINTS => uf(u).mHitPoints as i64,
         EE_NETMSG_UNIT_TYPE => class().mUnitType as i64,
@@ -111,8 +111,10 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_BUILT => cf(u).mIsBuilt as i64,
         EE_NETMSG_UNIT_DOMAINS => class().mDomains as i64,
         EE_NETMSG_UNIT_CAN_DELETE => (cu(ee_sim::units::cu_world::EE_UNITS_CU_DO_CAN_DELETE, u, 0) != 0) as i64,
-        EE_NETMSG_UNIT_PACKED_CLASS => class_links(uf(u).mUnitClass as P).mPackedClass as P as i64,
-        EE_NETMSG_UNIT_DEATH_SPAWN => !class_links(uf(u).mUnitClass as P).mDeathSpawnClass.is_null() as i64,
+        EE_NETMSG_UNIT_PACKED_CLASS => class_links(crate::gamecpp::records::unit_class(u)).mPackedClass as P as i64,
+        EE_NETMSG_UNIT_DEATH_SPAWN => {
+            !class_links(crate::gamecpp::records::unit_class(u)).mDeathSpawnClass.is_null() as i64
+        }
         EE_NETMSG_UNIT_TILE_X => rts(u).mTileX as i64,
         EE_NETMSG_UNIT_TILE_Y => rts(u).mTileY as i64,
         EE_NETMSG_UNIT_TILE_NODE | EE_NETMSG_UNIT_OWNER | EE_NETMSG_UNIT_NEXT => {

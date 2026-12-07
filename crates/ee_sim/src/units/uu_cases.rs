@@ -31,7 +31,7 @@ fn sf<'a>(s: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
 
 /// `unit->mUnitClass`'s record.
 pub fn class<'a>(u: u64) -> &'a mut EeUnitsUnitClassFields {
-    kf(with_unit(u, |unit| unit.unit.mUnitClass as usize).unwrap_or(0))
+    kf(crate::units::rec::unit_class_handle(u) as usize)
 }
 
 /// `unit->mStats`'s record.
@@ -46,7 +46,7 @@ fn class_table(i: i64) -> usize {
 
 /// `unit->mPlayer`.
 fn player(u: u64) -> usize {
-    with_unit(u, |unit| unit.rts.mPlayer as usize).unwrap_or(0)
+    crate::units::rec::unit_player_handle(u) as usize
 }
 
 /// `unit->mComplexUnit`.
@@ -65,8 +65,8 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_SR_SAME_PLAYER => i64::from(player(a) == player(unit)),
         EE_UNITS_SR_HIT_POINTS => with_unit(a, |u| u.unit.mHitPoints as i64).unwrap_or(0),
         EE_UNITS_SR_DISABLED => with_unit(a, |u| i64::from(u.complex.mIsDisabled)).unwrap_or(0),
-        EE_UNITS_SR_CLASS => with_unit(a, |u| u.unit.mUnitClass as usize as i64).unwrap_or(0),
-        EE_UNITS_SR_LAUNCHER => with_unit(a, |u| i64::from(!u.complex.mLauncherClass.is_null())).unwrap_or(0),
+        EE_UNITS_SR_CLASS => crate::units::rec::unit_class_handle(a) as usize as i64,
+        EE_UNITS_SR_LAUNCHER => with_unit(a, |u| i64::from(u.complex.mLauncherClass.is_some())).unwrap_or(0),
         EE_UNITS_SR_GOAL_STATE => {
             with_unit(a, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64).unwrap_or(0)
         }
@@ -135,7 +135,7 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
     };
     Some(match op {
-        EE_UNITS_UB_UNIT_CLASS => with_unit(a, |u| u.unit.mUnitClass as usize as i64).unwrap_or(0),
+        EE_UNITS_UB_UNIT_CLASS => crate::units::rec::unit_class_handle(a) as usize as i64,
         EE_UNITS_UB_CLASS_TYPE => kf(a as usize).mUnitType as i64,
         EE_UNITS_UB_IS_BUILT => {
             let cx = complex(a);

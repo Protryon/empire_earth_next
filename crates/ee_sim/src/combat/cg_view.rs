@@ -250,7 +250,7 @@ fn context(ctx: *mut c_void) -> *mut EeUnitsQueryFields {
 
 /// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
 fn player_of(unit: u64) -> u64 {
-    read_unit(unit, |u| u.rts.mPlayer as usize as u64).unwrap_or(0)
+    crate::units::rec::unit_player_handle(unit)
 }
 
 use crate::combat::world_views::with_read;
@@ -269,8 +269,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
         Some(match code {
             // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
             EE_COMBAT_Q_UNIT_SET => {
-                let class = read_unit(object, |u| u.unit.mUnitClass)?.cast::<crate::world::UnitClass>();
-                let unit_type = (*class).fields.mUnitType as u32;
+                let unit_type = crate::units::rec::with_unit_class(object, |_, cls| cls.fields.mUnitType as u32)?;
                 u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as u32 as usize, unit_type))
             }
             EE_COMBAT_Q_PASSABLE => {
@@ -290,7 +289,7 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
                 crate::units::goal_obj::goal_path_attempts(c.mGoal as usize as u64) as u32
             }
             EE_COMBAT_Q_TARGETABLE => {
-                let class = read_unit(object, |u| u.unit.mUnitClass as usize as u64).unwrap_or(0);
+                let class = crate::units::rec::unit_class_handle(object);
                 u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
             }
             EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(

@@ -155,7 +155,12 @@ mod game {
                 pg::EE_CP_PLACE_UNIT_INFO => {
                     let (unit_id, class_h) = crate::cp::cp_world(|w| {
                         let Some(id) = crate::cp::unit_id_in(w, a) else { return (None, 0u64) };
-                        let c = w.units().get(id).map_or(0, |u| u.unit.mUnitClass as usize as u64);
+                        let c = w
+                            .units()
+                            .get(id)
+                            .and_then(|u| u.unit.mUnitClass)
+                            .and_then(|cid| w.class(cid))
+                            .map_or(0, crate::world::UnitClass::as_handle);
                         (Some(id), c)
                     });
                     let drop_site = class_h != 0

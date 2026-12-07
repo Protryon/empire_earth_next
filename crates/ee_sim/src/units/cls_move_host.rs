@@ -122,8 +122,7 @@ fn tile_of(unit: u64) -> (i32, i32) {
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
 fn player_of(unit: u64) -> i64 {
     crate::units::host_fwd::with_unit_and_class(unit, |w, u, _| {
-        let p = u.rts.mPlayer as usize;
-        w.player_id_of_addr(p).and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
+        u.rts.mPlayer.and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
     })
     .flatten()
     .unwrap_or(0)

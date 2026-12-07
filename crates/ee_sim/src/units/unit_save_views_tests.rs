@@ -52,8 +52,9 @@ fn ids_from_pointer_members() {
     let (transport_id, _) = insert_unit(&mut world, 11, 2);
     let mut tclass = UnitClass::new();
     tclass.fields.mTransportCapacity = 4;
-    world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass =
-        std::ptr::with_exposed_provenance_mut(addr(&*tclass));
+    let tclass_id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(tclass_id, tclass);
+    world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass = Some(tclass_id);
     let mut herd = Box::new(crate::cp::herd::EeCpHerdObj {
         area: crate::astar::objects::EeAStarAreaObj {
             area: crate::astar::area::EeAStarAreaRecord::default(),
@@ -80,7 +81,7 @@ fn ids_from_pointer_members() {
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_HOME_BASE).0, 9);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_OWNER).0, NONE_ID);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_CONTAINER).0, 11);
-    tclass.fields.mTransportCapacity = 0;
+    world.class_mut(tclass_id).unwrap().fields.mTransportCapacity = 0;
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_CONTAINER).0, NONE_ID);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_HERD).0, 321);
     assert_eq!(ask(&world, u_id, EE_UNITS_UNIT_SAVE_ID, EE_UNITS_UNIT_SAVE_ID_FRAME).0, 6);

@@ -374,7 +374,7 @@ mod imp {
 
     /// `unit->GetUnitClass()`'s record.
     fn class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
-        rec::uc(rec::with_unit(unit, |u| u.unit.mUnitClass as P))
+        rec::uc(rec::unit_class(unit))
     }
 
     /// `unit->GetUnitID()` (0 for no unit, as the callers' `!= NULL ? ... : 0`).
@@ -452,8 +452,8 @@ mod imp {
                 O::RoNodeUnitIsTree => class_of(map::node_unit(p)).mIsTree as i64,
                 O::FxCxTileX => rec::with_unit(p, |u| u.rts.mTileX as i64),
                 O::FxCxTileY => rec::with_unit(p, |u| u.rts.mTileY as i64),
-                O::FxUnitTile => rec::with_unit(p, |u| u.rts.mTile as i64),
-                O::FxCxGetPlayer => rec::with_unit(p, |u| u.rts.mPlayer as i64),
+                O::FxUnitTile => rec::unit_tile(p) as i64,
+                O::FxCxGetPlayer => rec::unit_player(p) as i64,
                 O::FxDynComplex => complex_cast(p) as i64,
                 // ---- the players and their groups
                 O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,
@@ -633,14 +633,21 @@ mod imp {
                 // the doppelganger manager's members (its bodies: ee_units dm_body.rs)
                 O::FxDoppelgangerGet => {
                     let unit = a[0] as usize;
-                    ee_units_dm_body(5, rec::rts(unit).mTile as *mut c_void, unit as i64, a[1] as u32 as i32 as i64, 0)
+                    ee_units_dm_body(
+                        5,
+                        core::ptr::with_exposed_provenance_mut(rec::unit_tile(unit)),
+                        unit as i64,
+                        a[1] as u32 as i32 as i64,
+                        0,
+                    )
                 }
                 O::FxHasDoppelganger => {
                     let player = rec::g_fields().mCurrentPlayer as i64;
                     (ee_units_dm_body(3, core::ptr::with_exposed_provenance_mut(p), a[0], player, 0) != 0) as i64
                 }
                 O::FwDoppelgangerAny => {
-                    (ee_units_dm_body(4, rec::rts(p).mTile as *mut c_void, p as i64, 0, 0) != 0) as i64
+                    (ee_units_dm_body(4, core::ptr::with_exposed_provenance_mut(rec::unit_tile(p)), p as i64, 0, 0)
+                        != 0) as i64
                 }
                 // `gWorld.IsTileBlocked(x, y)`: the tile below the water line
                 O::FwTileBlocked => {
@@ -1049,7 +1056,7 @@ mod imp {
                         as i64
                 }
                 O::RoWorldUnit => map::world_unit(a[0] as u32 as i64) as i64,
-                O::FxCxGetClass => rec::un(p).mUnitClass as i64,
+                O::FxCxGetClass => rec::unit_class(p) as i64,
                 O::FxCxGetAnimation => rec::cx(p).mAnimation as u32 as i64,
                 O::FxCxIsCloaked => {
                     let c = rec::cx(p);

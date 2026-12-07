@@ -576,13 +576,13 @@ impl PmHost for Game {
     fn friendly(&mut self, obj: u64, other: u64) -> bool {
         // `other->mPlayer == obj->mPlayer || obj->mPlayer->mEnemies[other->mPlayer->mPlayerID] == 0`
         crate::world::game_hooks::with_world(|w| {
-            let mine = crate::units::rec::unit_in(w, obj).map_or(0, |u| u.rts.mPlayer as usize);
-            let theirs = crate::units::rec::unit_in(w, other).map_or(0, |u| u.rts.mPlayer as usize);
+            let mine = crate::units::rec::unit_in(w, obj).and_then(|u| u.rts.mPlayer);
+            let theirs = crate::units::rec::unit_in(w, other).and_then(|u| u.rts.mPlayer);
             if theirs == mine {
                 return Some(true);
             }
-            let m = w.player_id_of_addr(mine).and_then(|id| w.player(id))?;
-            let o = w.player_id_of_addr(theirs).and_then(|id| w.player(id))?;
+            let m = mine.and_then(|id| w.player(id))?;
+            let o = theirs.and_then(|id| w.player(id))?;
             Some(m.saved.mEnemies[o.raw_id() as usize] == 0)
         })
         .unwrap_or(false)
@@ -848,11 +848,12 @@ impl FlightHost for Game {
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
         // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`
-        let Some((player, unit_type)) = crate::units::rec::with_unit_class_by(
-            obj,
-            |u| if launcher { u.complex.mLauncherClass as u64 } else { u.unit.mUnitClass as u64 },
-            |u, c| (u.rts.mPlayer as u64, c.fields.mUnitType as usize),
-        ) else {
+        let Some((player, unit_type)) = crate::world::game_hooks::with_world(|w| {
+            let u = crate::units::rec::unit_in(w, obj)?;
+            let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
+            let c = w.class(cid)?;
+            Some((crate::units::rec::player_handle_in(w, u.rts.mPlayer), c.fields.mUnitType as usize))
+        }) else {
             return 0.0;
         };
         let upgrade = crate::units::player_upgrades::at(player, unit_type);

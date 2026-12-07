@@ -361,13 +361,33 @@ impl<'t> UnitView<'t> {
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
         Some(UnitView { object: u.as_handle() as usize, unit_id: Some(id), kind, _t: PhantomData })
     }
+    /// `mTile`'s [`crate::ids::TilePos`] (`None` off the map)
+    pub fn tile_pos(&self) -> Option<crate::ids::TilePos> {
+        self.rts_fields().mTile
+    }
+    /// `mTile` resolved against `world` without re-entering the global world lock (`None` off the map).
+    pub fn tile_in(&self, world: &crate::World) -> Option<TileView<'t>> {
+        let pos = self.rts_fields().mTile?;
+        TileView::at(world.map()?.tile_at_pos(pos)?.as_handle() as usize)
+    }
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
-        TileView::at(self.rts_fields().mTile as usize)
+        let pos = self.rts_fields().mTile?;
+        crate::world::game_hooks::with_world(|w| TileView::at(w.map()?.tile_at_pos(pos)?.as_handle() as usize))
+    }
+    /// `mPlayer`'s [`crate::ids::PlayerId`]
+    pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
+        self.rts_fields().mPlayer
+    }
+    /// `mPlayer` resolved against `world` without re-entering the global world lock.
+    pub fn player_in(&self, world: &crate::World) -> Option<PlayerView<'t>> {
+        let pid = self.rts_fields().mPlayer?;
+        PlayerView::at(world.player_handle(pid) as usize)
     }
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
-        PlayerView::at(self.rts_fields().mPlayer as usize)
+        let pid = self.rts_fields().mPlayer?;
+        crate::world::game_hooks::with_world(|w| PlayerView::at(w.player_handle(pid) as usize))
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
@@ -388,9 +408,19 @@ impl<'t> UnitView<'t> {
     pub fn hidden_flags(&self) -> u8 {
         self.unit_fields().mHiddenFlags
     }
+    /// `mUnitClass`'s [`crate::ids::ClassId`]
+    pub fn class_id(&self) -> Option<crate::ids::ClassId> {
+        self.unit_fields().mUnitClass
+    }
+    /// `mUnitClass` resolved against `world`.
+    pub fn class_in(&self, world: &crate::World) -> Option<ClassView<'t>> {
+        let cid = self.unit_fields().mUnitClass?;
+        ClassView::at(world.class(cid)?.as_handle() as usize)
+    }
     /// `mUnitClass`
     pub fn class(&self) -> Option<ClassView<'t>> {
-        ClassView::at(self.unit_fields().mUnitClass as usize)
+        let cid = self.unit_fields().mUnitClass?;
+        crate::world::unit_class::class_handle_at(cid.index()).and_then(|h| ClassView::at(h as usize))
     }
     /// `mStats` (its player's upgrade of its class)
     pub fn stats(&self) -> Option<StatsView<'t>> {
@@ -625,10 +655,17 @@ impl<'t> UnitView<'t> {
 
 /// The members the units' saves read (the units' state lane, round 1: unit_save_views.rs).
 impl<'t> UnitView<'t> {
+    /// `mLauncherClass`'s [`crate::ids::ClassId`]
+    pub fn launcher_class_id(&self) -> Option<crate::ids::ClassId> {
+        self.complex_fields().mLauncherClass
+    }
     /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
     /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
     pub fn launcher_class_handle(&self) -> u64 {
-        self.complex_fields().mLauncherClass as u64
+        self.complex_fields()
+            .mLauncherClass
+            .and_then(|cid| crate::world::unit_class::class_handle_at(cid.index()))
+            .unwrap_or(0)
     }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
         self.complex_fields().mPatrolGroup
