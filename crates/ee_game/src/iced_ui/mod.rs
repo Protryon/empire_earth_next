@@ -27,6 +27,7 @@ pub mod diplomacy;
 pub mod file_picker;
 pub mod game_tools;
 pub mod hud;
+pub mod lan_lobby;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod post_game;
@@ -102,6 +103,8 @@ pub const FORM_CIV_CHOICE: u32 = civ_choice::FORM_CIV_CHOICE;
 pub const FORM_CHAT_INPUT: u32 = chat_input::FORM_CHAT_INPUT;
 /// The splash / loading screen (`dbuiforms.csv`, `splash_screen`).
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
+/// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
+pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,10 +134,11 @@ pub enum ScreenId {
     CivChoice,
     ChatInput,
     Splash,
+    LanLobby,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 25] = [
+const ALL_SCREENS: [ScreenId; 26] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -160,6 +164,7 @@ const ALL_SCREENS: [ScreenId; 25] = [
     ScreenId::CivChoice,
     ScreenId::ChatInput,
     ScreenId::Splash,
+    ScreenId::LanLobby,
 ];
 
 impl ScreenId {
@@ -190,6 +195,7 @@ impl ScreenId {
             ScreenId::CivChoice => FORM_CIV_CHOICE,
             ScreenId::ChatInput => FORM_CHAT_INPUT,
             ScreenId::Splash => FORM_SPLASH,
+            ScreenId::LanLobby => FORM_LAN_LOBBY,
         }
     }
 
@@ -220,6 +226,7 @@ impl ScreenId {
             FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
             FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
             FORM_SPLASH => Some(ScreenId::Splash),
+            FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
             _ => None,
         }
     }
@@ -253,6 +260,7 @@ impl ScreenId {
             ScreenId::CivChoice => &FAILED_CIV_CHOICE,
             ScreenId::ChatInput => &FAILED_CHAT_INPUT,
             ScreenId::Splash => &FAILED_SPLASH,
+            ScreenId::LanLobby => &FAILED_LAN_LOBBY,
         }
     }
 
@@ -286,6 +294,7 @@ impl ScreenId {
             ScreenId::CivChoice => s.mIcedCivChoice,
             ScreenId::ChatInput => s.mIcedChatInput,
             ScreenId::Splash => s.mIcedSplash,
+            ScreenId::LanLobby => s.mIcedLanLobby,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -317,6 +326,7 @@ impl ScreenId {
             ScreenId::CivChoice => "civilization choice screen",
             ScreenId::ChatInput => "in-game chat input dialog",
             ScreenId::Splash => "splash loading screen",
+            ScreenId::LanLobby => "LAN lobby",
         }
     }
 }
@@ -346,6 +356,7 @@ static FAILED_CAMPAIGN_SCENARIO: AtomicBool = AtomicBool::new(false);
 static FAILED_CIV_CHOICE: AtomicBool = AtomicBool::new(false);
 static FAILED_CHAT_INPUT: AtomicBool = AtomicBool::new(false);
 static FAILED_SPLASH: AtomicBool = AtomicBool::new(false);
+static FAILED_LAN_LOBBY: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -371,6 +382,7 @@ enum OpenedTexts {
     CivChoice(civ_choice::Snapshot),
     ChatInput(chat_input::Snapshot),
     Splash(splash::Snapshot),
+    LanLobby(Box<lan_lobby::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -397,6 +409,7 @@ enum ScreenMessage {
     CivChoice(civ_choice::Message),
     ChatInput(chat_input::Message),
     Splash(splash::Message),
+    LanLobby(lan_lobby::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -423,6 +436,7 @@ enum ScreenAction {
     CampaignScenario(campaign_scenario::Action),
     CivChoice(civ_choice::Action),
     ChatInput(chat_input::Action),
+    LanLobby(lan_lobby::Action),
 }
 
 /// What the threads hand each other.
@@ -487,6 +501,10 @@ struct Mailbox {
     updated_splash: Option<splash::Snapshot>,
     #[cfg_attr(test, allow(dead_code))]
     last_splash: Option<splash::Snapshot>,
+    /// to the LAN lobby screen: live games/players/chat refreshes
+    updated_lan_lobby: Option<Box<lan_lobby::Snapshot>>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_lan_lobby: Option<lan_lobby::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -523,6 +541,7 @@ enum Screen {
     CivChoice(Box<civ_choice::CivChoiceScreen>),
     ChatInput(Box<chat_input::ChatInputDialog>),
     Splash(Box<splash::SplashScreen>),
+    LanLobby(Box<lan_lobby::LanLobbyScreen>),
 }
 
 impl Screen {
@@ -552,6 +571,7 @@ impl Screen {
             Screen::CivChoice(_) => ScreenId::CivChoice,
             Screen::ChatInput(_) => ScreenId::ChatInput,
             Screen::Splash(_) => ScreenId::Splash,
+            Screen::LanLobby(_) => ScreenId::LanLobby,
         }
     }
 
@@ -578,6 +598,7 @@ impl Screen {
             Screen::CivChoice(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivChoice),
             Screen::ChatInput(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatInput),
             Screen::Splash(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Splash),
+            Screen::LanLobby(l) => l.view::<ee_iced::Renderer>(size).map(ScreenMessage::LanLobby),
         }
     }
 
@@ -675,6 +696,9 @@ impl Screen {
                 s.update(msg);
                 Vec::new()
             }
+            (Screen::LanLobby(l), ScreenMessage::LanLobby(msg)) => {
+                l.update(msg).into_iter().map(ScreenAction::LanLobby).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -705,6 +729,7 @@ struct Runtime {
     civ_choice_assets: Option<civ_choice::Assets>,
     chat_input_assets: Option<chat_input::Assets>,
     splash_assets: Option<splash::Assets>,
+    lan_lobby_assets: Option<lan_lobby::Assets>,
     active: Option<Screen>,
 }
 
@@ -734,6 +759,7 @@ impl Runtime {
             civ_choice_assets: None,
             chat_input_assets: None,
             splash_assets: None,
+            lan_lobby_assets: None,
             active: None,
         }
     }
@@ -1096,6 +1122,22 @@ impl Runtime {
                 self.active = Some(Screen::Splash(Box::new(splash::SplashScreen::new(assets, snap))));
                 Ok(())
             }
+            OpenedTexts::LanLobby(snap) => {
+                if let Some(Screen::LanLobby(l)) = self.active.as_mut() {
+                    l.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.lan_lobby_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = lan_lobby::Assets::load().map_err(|e| (ScreenId::LanLobby, e))?;
+                        self.lan_lobby_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -1130,7 +1172,11 @@ pub fn pump_begin() {
         ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
     }
     let (form, id) = top_form();
-    let active_screen = ScreenId::from_form(id).filter(|s| s.is_enabled());
+    let active_screen = if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
+        Some(ScreenId::LanLobby)
+    } else {
+        ScreenId::from_form(id).filter(|s| s.is_enabled())
+    };
     let active = active_screen.map_or(0, ScreenId::form_id);
     let was = ACTIVE.swap(active, Ordering::SeqCst);
     let Some(screen) = active_screen else { return };
@@ -1147,6 +1193,7 @@ pub fn pump_begin() {
         let mut last_cs = None;
         let mut last_civ_choice = None;
         let mut last_splash = None;
+        let mut last_lan_lobby = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -1221,6 +1268,11 @@ pub fn pump_begin() {
                 last_splash = Some(snap.clone());
                 OpenedTexts::Splash(snap)
             }
+            ScreenId::LanLobby => {
+                let snap = read_lan_lobby_snapshot();
+                last_lan_lobby = Some(snap.clone());
+                OpenedTexts::LanLobby(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -1250,6 +1302,8 @@ pub fn pump_begin() {
             m.last_civ_choice = last_civ_choice;
             m.updated_splash = None;
             m.last_splash = last_splash;
+            m.updated_lan_lobby = None;
+            m.last_lan_lobby = last_lan_lobby;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1348,6 +1402,14 @@ pub fn pump_begin() {
             if m.last_splash.as_ref() != Some(&snap) {
                 m.last_splash = Some(snap.clone());
                 m.updated_splash = Some(snap);
+            }
+        });
+    } else if screen == ScreenId::LanLobby {
+        let snap = read_lan_lobby_snapshot();
+        mailbox(|m| {
+            if m.last_lan_lobby.as_ref() != Some(&snap) {
+                m.last_lan_lobby = Some(snap.clone());
+                m.updated_lan_lobby = Some(Box::new(snap));
             }
         });
     }
@@ -1520,6 +1582,7 @@ pub fn pump_begin() {
                     crate::screens::chat_ffi::dispatch(&mut host, event);
                 }
             },
+            ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -1950,6 +2013,77 @@ fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
     splash::Snapshot::read(&mut LiveSplashHost(form))
 }
 
+#[cfg(not(test))]
+struct LiveLanLobbyHost;
+
+#[cfg(not(test))]
+impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
+    fn player_name(&mut self) -> String {
+        ee_won_lobby::gameprv::lan_player_name()
+    }
+
+    fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
+        Vec::new()
+    }
+
+    fn chat_log(&mut self) -> Vec<lan_lobby::ChatEntry> {
+        Vec::new()
+    }
+
+    fn in_staging(&mut self) -> bool {
+        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0
+    }
+
+    fn is_host(&mut self) -> bool {
+        ee_won_lobby::gameprv::lan_is_captain()
+    }
+
+    fn is_ready(&mut self) -> bool {
+        ee_won_lobby::gameprv::lan_is_ready()
+    }
+
+    fn staging_players(&mut self) -> Vec<lan_lobby::StagingPlayer> {
+        Vec::new()
+    }
+
+    fn game_settings(&mut self) -> lan_lobby::GameSettingsSummary {
+        lan_lobby::GameSettingsSummary::default()
+    }
+
+    fn status_banner(&mut self) -> String {
+        if ee_won_lobby::gameprv::lan_is_active() {
+            String::from("LAN Discovery Active")
+        } else {
+            String::from("Disconnected")
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
+    lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
+}
+
+#[cfg(not(test))]
+fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
+    match action {
+        lan_lobby::Action::SetPlayerName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
+        lan_lobby::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
+        lan_lobby::Action::HostGame { .. } => ee_won_lobby::gameprv::lan_host_game(),
+        lan_lobby::Action::SetReady(_) | lan_lobby::Action::LaunchGame => {
+            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
+        }
+        lan_lobby::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
+        lan_lobby::Action::ExitLobby => ee_won_lobby::gameprv::lan_exit_lobby(),
+        lan_lobby::Action::JoinGame { .. }
+        | lan_lobby::Action::SendChat(_)
+        | lan_lobby::Action::KickPlayer(_)
+        | lan_lobby::Action::SetPlayerTeam { .. }
+        | lan_lobby::Action::SetPlayerCiv { .. }
+        | lan_lobby::Action::SetPlayerColor { .. } => {}
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -2019,6 +2153,7 @@ pub fn draw_frame() {
         updated_cs,
         updated_civ_choice,
         updated_splash,
+        updated_lan_lobby,
     ) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
@@ -2034,6 +2169,7 @@ pub fn draw_frame() {
             m.updated_campaign_scenario.take(),
             m.updated_civ_choice.take(),
             m.updated_splash.take(),
+            m.updated_lan_lobby.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -2101,6 +2237,11 @@ pub fn draw_frame() {
         if let Some(snap) = updated_splash {
             if let Some(Screen::Splash(s)) = rt.active.as_mut() {
                 s.set_snapshot(snap);
+            }
+        }
+        if let Some(snap) = updated_lan_lobby {
+            if let Some(Screen::LanLobby(l)) = rt.active.as_mut() {
+                l.refresh_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -2200,6 +2341,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
         assert_eq!(ScreenId::from_form(FORM_CHAT_INPUT), Some(ScreenId::ChatInput));
         assert_eq!(ScreenId::from_form(FORM_SPLASH), Some(ScreenId::Splash));
+        assert_eq!(ScreenId::from_form(FORM_LAN_LOBBY), Some(ScreenId::LanLobby));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -2227,5 +2369,6 @@ mod tests {
         assert_eq!(ScreenId::CivChoice.form_id(), FORM_CIV_CHOICE);
         assert_eq!(ScreenId::ChatInput.form_id(), FORM_CHAT_INPUT);
         assert_eq!(ScreenId::Splash.form_id(), FORM_SPLASH);
+        assert_eq!(ScreenId::LanLobby.form_id(), FORM_LAN_LOBBY);
     }
 }
