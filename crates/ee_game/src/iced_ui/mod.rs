@@ -48,7 +48,6 @@ pub mod won_staging;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
@@ -285,44 +284,6 @@ impl ScreenId {
         matches!(self, ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad)
     }
 
-    fn failed_flag(self) -> &'static AtomicBool {
-        match self {
-            ScreenId::MainMenu => &FAILED_MAIN_MENU,
-            ScreenId::SinglePlayer => &FAILED_SINGLE_PLAYER,
-            ScreenId::Settings => &FAILED_SETTINGS,
-            ScreenId::RandomMap => &FAILED_RANDOM_MAP,
-            ScreenId::Campaign => &FAILED_CAMPAIGN,
-            ScreenId::LoadSave => &FAILED_LOAD_SAVE,
-            ScreenId::ScenarioPicker => &FAILED_SCENARIO_PICKER,
-            ScreenId::PauseMenu => &FAILED_PAUSE_MENU,
-            ScreenId::ChatLog => &FAILED_CHAT_LOG,
-            ScreenId::PostGame => &FAILED_POST_GAME,
-            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => &FAILED_CIV_BUILDER,
-            ScreenId::Hud => &FAILED_HUD,
-            ScreenId::SaveGame => &FAILED_SAVE_GAME,
-            ScreenId::GameTools => &FAILED_GAME_TOOLS,
-            ScreenId::ScenarioIntro => &FAILED_SCENARIO_INTRO,
-            ScreenId::Diplomacy => &FAILED_DIPLOMACY,
-            ScreenId::ScenarioEditor => &FAILED_SCENARIO_EDITOR,
-            ScreenId::CustomCampaign => &FAILED_CUSTOM_CAMPAIGN,
-            ScreenId::CampaignScenario => &FAILED_CAMPAIGN_SCENARIO,
-            ScreenId::CivChoice => &FAILED_CIV_CHOICE,
-            ScreenId::ChatInput => &FAILED_CHAT_INPUT,
-            ScreenId::Splash => &FAILED_SPLASH,
-            ScreenId::EditorSubscreens => &FAILED_EDITOR_SUBSCREENS,
-            ScreenId::CampaignEditor => &FAILED_CAMPAIGN_EDITOR,
-            ScreenId::EditorTriggers => &FAILED_EDITOR_TRIGGERS,
-            ScreenId::LanLobby => &FAILED_LAN_LOBBY,
-            ScreenId::WonInternet => &FAILED_WON_INTERNET,
-            ScreenId::WonDialogs => &FAILED_WON_DIALOGS,
-            ScreenId::WonStaging => &FAILED_WON_STAGING,
-        }
-    }
-
-    fn mark_failed(self) {
-        self.failed_flag().store(true, Ordering::SeqCst);
-    }
-
     #[cfg(not(test))]
     fn is_enabled(self) -> bool {
         let s = crate::gamecpp::records::settings();
@@ -357,7 +318,7 @@ impl ScreenId {
             ScreenId::WonDialogs => s.mIcedWonDialogs,
             ScreenId::WonStaging => s.mIcedWonStaging,
         };
-        flag && !self.failed_flag().load(Ordering::SeqCst)
+        flag && !mailbox(|m| m.failed.contains(self))
     }
 
     /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
@@ -437,36 +398,26 @@ impl ScreenId {
     }
 }
 
-/// Per-screen asset load failure flags: if a screen's pictures fail to load, the toolkit draws it again.
-static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
-static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
-static FAILED_SETTINGS: AtomicBool = AtomicBool::new(false);
-static FAILED_RANDOM_MAP: AtomicBool = AtomicBool::new(false);
-static FAILED_CAMPAIGN: AtomicBool = AtomicBool::new(false);
-static FAILED_LOAD_SAVE: AtomicBool = AtomicBool::new(false);
-static FAILED_SCENARIO_PICKER: AtomicBool = AtomicBool::new(false);
-static FAILED_PAUSE_MENU: AtomicBool = AtomicBool::new(false);
-static FAILED_CHAT_LOG: AtomicBool = AtomicBool::new(false);
-static FAILED_POST_GAME: AtomicBool = AtomicBool::new(false);
-static FAILED_CIV_BUILDER: AtomicBool = AtomicBool::new(false);
-static FAILED_HUD: AtomicBool = AtomicBool::new(false);
-static FAILED_SAVE_GAME: AtomicBool = AtomicBool::new(false);
-static FAILED_GAME_TOOLS: AtomicBool = AtomicBool::new(false);
-static FAILED_SCENARIO_INTRO: AtomicBool = AtomicBool::new(false);
-static FAILED_DIPLOMACY: AtomicBool = AtomicBool::new(false);
-static FAILED_SCENARIO_EDITOR: AtomicBool = AtomicBool::new(false);
-static FAILED_CUSTOM_CAMPAIGN: AtomicBool = AtomicBool::new(false);
-static FAILED_CAMPAIGN_SCENARIO: AtomicBool = AtomicBool::new(false);
-static FAILED_CIV_CHOICE: AtomicBool = AtomicBool::new(false);
-static FAILED_CHAT_INPUT: AtomicBool = AtomicBool::new(false);
-static FAILED_SPLASH: AtomicBool = AtomicBool::new(false);
-static FAILED_EDITOR_SUBSCREENS: AtomicBool = AtomicBool::new(false);
-static FAILED_CAMPAIGN_EDITOR: AtomicBool = AtomicBool::new(false);
-static FAILED_EDITOR_TRIGGERS: AtomicBool = AtomicBool::new(false);
-static FAILED_LAN_LOBBY: AtomicBool = AtomicBool::new(false);
-static FAILED_WON_INTERNET: AtomicBool = AtomicBool::new(false);
-static FAILED_WON_DIALOGS: AtomicBool = AtomicBool::new(false);
-static FAILED_WON_STAGING: AtomicBool = AtomicBool::new(false);
+/// A set of screens (by layer: the civilization builder's forms are one), one bit each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ScreenSet(u64);
+
+const _: () = assert!(ALL_SCREENS.len() <= u64::BITS as usize, "a ScreenSet has a bit for every screen");
+
+impl ScreenSet {
+    const fn bit(screen: ScreenId) -> u64 {
+        1 << screen.layer() as u32
+    }
+
+    fn insert(&mut self, screen: ScreenId) {
+        self.0 |= Self::bit(screen);
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    const fn contains(self, screen: ScreenId) -> bool {
+        self.0 & Self::bit(screen) != 0
+    }
+}
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -781,6 +732,8 @@ struct Mailbox {
     updated_won_staging: Option<Box<won_staging::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     last_won_staging: Option<won_staging::Snapshot>,
+    /// from the graphics thread: the screens whose pictures did not load (the toolkit draws them again)
+    failed: ScreenSet,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -3595,7 +3548,7 @@ pub fn draw_frame() {
                     "iced: the {}'s pictures did not load ({problem}); the toolkit draws it\n",
                     id.name()
                 ));
-                id.mark_failed();
+                mailbox(|m| m.failed.insert(id));
             }
         }
         if let Some(snap) = updated_rmap {
@@ -4023,6 +3976,24 @@ mod tests {
         let mut ran = Vec::new();
         assert_eq!(run_batch(vec![1, 2], ScreenId::PauseMenu, || None, |a| ran.push(a)), 1);
         assert_eq!(ran, [1]);
+    }
+
+    #[test]
+    fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
+        let mut set = ScreenSet::default();
+        assert!(ALL_SCREENS.iter().all(|&s| !set.contains(s)));
+        set.insert(ScreenId::WonStaging);
+        set.insert(ScreenId::CivSave);
+        assert!(set.contains(ScreenId::WonStaging));
+        // the builder's forms fail together (one screen draws them)
+        for civ in [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad] {
+            assert!(set.contains(civ), "{civ:?}");
+        }
+        let others = ALL_SCREENS.iter().filter(|&&s| set.contains(s)).count();
+        assert_eq!(others, 5);
+        // every layer its own bit: 32 screens, the builder's four forms one layer
+        let bits: BTreeSet<u64> = ALL_SCREENS.iter().map(|&s| ScreenSet::bit(s)).collect();
+        assert_eq!(bits.len(), 29);
     }
 
     #[test]
