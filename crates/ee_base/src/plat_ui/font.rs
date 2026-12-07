@@ -468,6 +468,12 @@ pub fn draw_into(
 
 include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
 
+/// The built-in Liberation Sans faces (regular, bold): the game's Tahoma, for the iced UI
+/// (docs/progress/iced-migration-plan.md).
+pub fn builtin_sans() -> [&'static [u8]; 2] {
+    [K_SANS_REGULAR, K_SANS_BOLD]
+}
+
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
 /// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
 #[allow(non_snake_case)]

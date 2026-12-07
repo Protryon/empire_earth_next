@@ -402,19 +402,6 @@ mod imp {
         timeSetEvent(interval_ms, 0, handle, 0, flags)
     }
 
-    pub unsafe fn PlatTimerStartCallback(
-        interval_ms: u32,
-        periodic: c_int,
-        callback: PlatTimerCallback,
-        user: *mut c_void,
-    ) -> u32 {
-        start_callback(interval_ms, periodic, callback, user)
-    }
-
-    pub unsafe fn PlatTimerStartEvent(interval_ms: u32, periodic: c_int, event: *mut PlatEvent) -> u32 {
-        start_event(interval_ms, periodic, event)
-    }
-
     pub fn stop(id: u32) -> c_int {
         if id >= SCALED_FIRST {
             return scaled_stop(id);

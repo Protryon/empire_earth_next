@@ -58,6 +58,7 @@ pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> St
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
 pub fn pump() -> bool {
+    crate::iced_ui::pump_begin();
     let mut event = PlatInputEvent::zeroed();
     // SAFETY: a zeroed event to fill
     if unsafe { sys::PlatWindowPollEvent(&mut event) } == 0 {
@@ -76,6 +77,9 @@ pub fn pump() -> bool {
     }
     // SAFETY: the event's fields as ISHandleEvent and EEUserInterface::HandleEvent read them
     let (key, mouse, text) = unsafe { (event.data.key, event.data.mouse, event.data.text) };
+    if crate::iced_ui::offer(event.event_type, mouse.button, mouse.wheel) {
+        return true; // an iced screen's (its buttons and wheel; the pointer's moves stay the game's)
+    }
     ee_base::input::ffi::ee_input_handle_event(
         event.event_type,
         key.scan_code,

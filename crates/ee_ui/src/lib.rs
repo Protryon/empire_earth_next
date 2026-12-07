@@ -46,6 +46,7 @@ pub mod graphobj;
 pub mod groupobj;
 pub(crate) mod hotkey;
 pub mod hotkeyobj;
+pub mod iced_forms;
 pub mod ids;
 pub(crate) mod label_fit;
 pub mod labelobj;

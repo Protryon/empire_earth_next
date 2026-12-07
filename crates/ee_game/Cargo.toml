@@ -17,6 +17,10 @@ name = "ee-sim"
 path = "src/bin/ee_sim.rs"
 
 [dependencies]
+# the iced UI (docs/progress/iced-migration-plan.md)
+ee_iced = { path = "../ee_iced" }
+iced_core = "0.14.0"
+iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
 ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
@@ -44,4 +48,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 test_profile = []
 
 [dev-dependencies]
+# the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")
+iced_test = "0.14.0"
+iced_tiny_skia = { version = "0.14.1", default-features = false, features = ["image"] }
 ee_ui = { path = "../ee_ui" }
