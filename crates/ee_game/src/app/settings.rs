@@ -161,6 +161,9 @@ pub struct EeAppSettingsFields {
     pub mIcedChatInput: bool,
     /// port: the splash / loading screen drawn by iced (config.yaml `ui_iced: splash`)
     pub mIcedSplash: bool,
+    /// port: the renderer, `ee_render::renderer::Engine`'s index (config.yaml `render.engine: classic | wgpu`;
+    /// docs/progress/renderer-simplification-plan.md)
+    pub mRenderEngine: i32,
 }
 
 impl Default for EeAppSettingsFields {
@@ -276,6 +279,7 @@ impl Default for EeAppSettingsFields {
             mIcedCivChoice: false,
             mIcedChatInput: false,
             mIcedSplash: false,
+            mRenderEngine: 0,
         }
     }
 }
@@ -326,7 +330,12 @@ enum Kind {
     Str(u32),
     /// `mAudioDevice`
     Chars,
+    /// a `long` index into the words, stored as the word (an unknown word reads as the default)
+    Choice(&'static [&'static str]),
 }
+
+/// `render.engine`'s words, in `ee_render::renderer::Engine::ALL`'s order.
+pub(crate) const RENDER_ENGINES: [&str; 2] = ["classic", "wgpu"];
 
 /// Where a row's member lives: the settings' record, the options' record (by byte offset) or C++ (a string).
 #[derive(Clone, Copy, Debug)]
@@ -435,6 +444,7 @@ fn setting_rows() -> Vec<Row> {
         flag("graphics", "clouds", s!(mDisplayClouds)),
         flag("graphics", "battlefield_ambients", s!(mDisplayBattlefieldAmbients)),
         flag("graphics", "show_blood", s!(mShowBlood)),
+        row("render", "engine", Choice(&RENDER_ENGINES), s!(mRenderEngine), 0, 1, false),
         row("audio", "device", Chars, Field::None, 0, 0, false), // empty: the system's default
         row("audio", "master_volume", Long, s!(mMasterVolume), 0, 100, false),
         row("audio", "sound_volume", Percent, s!(mSoundVolume), 0, 100, true),
@@ -597,6 +607,10 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, r: &
             let v = rec.with_chars(|c| chars_text(c));
             cfg.set_string(r.block, r.key, &v)
         }
+        Kind::Choice(words) => {
+            let word = usize::try_from(rec.long(r.field)).ok().and_then(|i| words.get(i)).unwrap_or(&words[0]);
+            cfg.set_string(r.block, r.key, word.as_bytes())
+        }
     }
 }
 
@@ -662,6 +676,12 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defau
             };
             rec.with_chars(|c| set_chars(c, &text));
             v.is_some()
+        }
+        Kind::Choice(words) => {
+            let text = cfg.get_string(r.block, r.key).map(|v| String::from_utf8_lossy(&v).trim().to_owned());
+            let index = text.and_then(|t| words.iter().position(|w| w.eq_ignore_ascii_case(&t)));
+            rec.set_long(r.field, index.map_or_else(|| defaults.long(r.field), |i| i as i32));
+            index.is_some()
         }
     };
     if !read {

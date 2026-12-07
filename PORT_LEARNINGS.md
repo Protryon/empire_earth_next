@@ -46395,3 +46395,24 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 
 ### Phase 3 Round-1 Follow-ups (2026-12-05)
 - **`unsafe_census.py` test helper gotchas**: splitting one `unsafe { ... }` block into two bumps `unsafe_blocks`, and even `#[cfg(test)]` helper functions with >=3 integer parameters (`i32`/`u32`/`usize`) bump `crust_untyped_fns` (narrowing a small parameter to `u8` avoids it).
+
+## The renderer: reference scenes and the skeleton (r1-renderer, 2026-12-07)
+
+- **A frame is reproducible only with every clock held.** The reference scenes (`tools/render_compare.py`,
+  `tools/harness/render_scenes.py`, fixture `halt` / `freeze` / `camera`) hold: the simulation at a physics tick
+  (the physics loop runs no tick past it; set from the lobby, before Start, or the start's own ticks pass it), the
+  graphics thread's `TMGetTime` (pinned per thread, `ee_time_pin`), the pointer (held at a fixed spot), and the
+  camera (moved, then updated by hand: the halted simulation runs no camera update, so a zoom or a move set while
+  halted never reached the view). Two classic runs still differed by 3-55% of their pixels: the cloud shadows. The
+  cloud offset, the water phase and the grid phase accumulate every frame's real elapsed time since the game
+  began, so a frozen clock freezes them at a different phase each run; the freeze restarts them
+  (`render_object::restart_frame_clocks`). The water's animation frame needs no restart: it steps by whole periods
+  from time 0, so at a frozen time later than the clock (4,000,000,000 ms) the frame is that time's own.
+- **A pooled record's head is not its address.** `ro_lists::unit_at` handed out the `EeGfxListUnit`'s address and
+  the callers used it as its head (`EeGfxFillUnit`) while `list_unit` went back from a head by
+  `offset_of!(EeGfxListUnit, head)`: without `repr(C)` the head need not be first, and every game start faulted in
+  `fill_unit_fields` (seed 7). `unit_at` now hands out `&raw mut units[i].head`.
+- **A pass of the new renderer between GX's draws**: GX records into one encoder and opens render passes lazily
+  (load, store), so `Gx::draw_into_frame` submits GX's work, hands the scene's colour target and z buffer to the
+  pass, and GX's next draw opens a new pass that loads what the pass drew. The scene's target is the target of the
+  last 3D draw with a depth buffer.
