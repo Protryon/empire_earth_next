@@ -52,6 +52,7 @@ impl Volumes {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn set(&mut self, volume: u8, root: &[u8]) {
         self.0[Self::index(volume)] = root.to_vec();
     }
@@ -234,81 +235,66 @@ pub fn resolve_path(input: &[u8]) -> Option<Vec<u8>> {
 mod imp {
     use super::*;
     use windows_sys::Win32::Foundation::{
-        SetLastError, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
-        MAX_PATH,
+        SetLastError, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_PARAMETER, ERROR_PATH_NOT_FOUND, MAX_PATH,
     };
-    use windows_sys::Win32::System::Environment::{GetEnvironmentVariableA, SetCurrentDirectoryA};
-    use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameA;
 
     const MAX: usize = MAX_PATH as usize;
 
+    pub(super) fn set_error(err: u32) {
+        // SAFETY: Win32 SetLastError is always safe to call.
+        unsafe { SetLastError(err) };
+    }
+
     /// C++'s CopyPath: a whole path into `out`, or 0 with the last error set.
-    unsafe fn copy_path(text: &[u8], out: *mut c_char, size: u32) -> u32 {
-        if text.is_empty() || text.len() + 1 > size as usize {
-            SetLastError(if text.is_empty() { ERROR_PATH_NOT_FOUND } else { ERROR_FILENAME_EXCED_RANGE });
+    pub fn copy_path(text: &[u8], out: &mut [u8]) -> u32 {
+        if text.is_empty() || text.len() + 1 > out.len() {
+            set_error(if text.is_empty() { ERROR_PATH_NOT_FOUND } else { ERROR_FILENAME_EXCED_RANGE });
             return 0;
         }
-        std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast::<u8>(), text.len());
-        *out.add(text.len()) = 0;
+        out[..text.len()].copy_from_slice(text);
+        out[text.len()] = 0;
         text.len() as u32
     }
 
-    pub unsafe fn copy_c_path(text: *const c_char, out: *mut c_char, size: u32) -> u32 {
-        if text.is_null() || out.is_null() {
-            SetLastError(ERROR_INVALID_PARAMETER);
-            return 0;
-        }
-        copy_path(crate::plat_core::c_text::bytes(text), out, size)
-    }
-
-    /// The executable's full path, or None (GetModuleFileNameA failed, or it needs more than MAX_PATH).
-    fn module_file_name() -> Option<Vec<u8>> {
-        let mut buffer = [0u8; MAX];
-        // SAFETY: buffer has MAX_PATH bytes.
-        let length = unsafe { GetModuleFileNameA(std::ptr::null_mut(), buffer.as_mut_ptr(), MAX_PATH) } as usize;
-        (length != 0 && length < MAX).then(|| buffer[..length].to_vec())
-    }
-
-    pub fn set_volume_root(_volume: c_char, _root: &[u8]) -> c_int {
-        // SAFETY: Win32 SetLastError is always safe to call.
-        unsafe { SetLastError(ERROR_NOT_SUPPORTED) };
+    pub fn invalid_param() -> u32 {
+        set_error(ERROR_INVALID_PARAMETER);
         0
     }
 
-    fn data_root_bytes() -> Option<Vec<u8>> {
-        let mut env = [0u8; MAX];
-        // SAFETY: NUL-terminated variable name and MAX_PATH buffer.
-        let length =
-            unsafe { GetEnvironmentVariableA(c"EE_DATA_ROOT".as_ptr().cast(), env.as_mut_ptr(), MAX_PATH) } as usize;
-        if length > 0 && length < MAX - 1 {
-            if env[length - 1] != b'\\' && env[length - 1] != b'/' {
-                env[length] = b'\\';
-                return Some(env[..=length].to_vec());
+    /// The executable's full path, or None.
+    fn module_file_name() -> Option<Vec<u8>> {
+        let bytes = std::env::current_exe().ok()?.into_os_string().into_string().ok()?.into_bytes();
+        (!bytes.is_empty() && bytes.len() < MAX).then_some(bytes)
+    }
+
+    pub fn data_root_bytes() -> Option<Vec<u8>> {
+        if let Some(val) = std::env::var_os("EE_DATA_ROOT") {
+            if let Ok(s) = val.into_string() {
+                let mut env = s.into_bytes();
+                if !env.is_empty() && env.len() < MAX - 1 {
+                    if env[env.len() - 1] != b'\\' && env[env.len() - 1] != b'/' {
+                        env.push(b'\\');
+                    }
+                    return Some(env);
+                }
             }
-            return Some(env[..length].to_vec());
         }
         let module = module_file_name()?;
         let slash = module.iter().rposition(|&c| c == b'\\')?;
         Some(module[..=slash].to_vec())
     }
 
-    pub unsafe fn get_data_root(out: *mut c_char, size: u32) -> u32 {
-        match data_root_bytes() {
-            Some(bytes) => copy_path(&bytes, out, size),
-            None => 0,
-        }
-    }
-
     pub fn enter_data_root() -> c_int {
-        let Some(mut root) = data_root_bytes() else {
+        let Some(root) = data_root_bytes() else {
             return 0;
         };
         if root.len() + 1 > MAX {
             return 0;
         }
-        root.push(0);
-        // SAFETY: `root` is NUL-terminated.
-        c_int::from(unsafe { SetCurrentDirectoryA(root.as_ptr()) } != 0)
+        let Ok(s) = std::str::from_utf8(&root) else {
+            return 0;
+        };
+        c_int::from(std::env::set_current_dir(s).is_ok())
     }
 
     pub fn executable_name() -> Option<Vec<u8>> {
@@ -342,14 +328,19 @@ mod imp {
         0
     }
 
-    pub unsafe fn copy_out(text: &[u8], out: *mut c_char, size: u32) -> u32 {
-        if text.len() + 1 > size as usize || out.is_null() {
+    pub fn copy_out(text: &[u8], out: &mut [u8]) -> u32 {
+        if text.len() + 1 > out.len() {
             fail(errors::FILENAME_TOO_LONG);
             return 0;
         }
-        std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast::<u8>(), text.len());
-        *out.add(text.len()) = 0;
+        out[..text.len()].copy_from_slice(text);
+        out[text.len()] = 0;
         text.len() as u32
+    }
+
+    pub fn fail_too_long() -> u32 {
+        fail(errors::FILENAME_TOO_LONG);
+        0
     }
 
     pub fn to_native(input: &[u8]) -> Option<Vec<u8>> {
@@ -366,6 +357,7 @@ mod imp {
         }
     }
 
+    #[cfg(test)]
     pub fn set_volume_root(volume: c_char, root: &[u8]) -> c_int {
         let volume = volume as u8;
         if !volume.is_ascii_alphabetic() || (!root.is_empty() && root[0] != b'/') {
@@ -449,15 +441,38 @@ mod imp {
     }
 }
 
+/// The data root as a native path (for `plat_core::config`).
+pub(crate) fn data_root_native() -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        imp::data_root_bytes()
+    }
+    #[cfg(unix)]
+    {
+        let root = imp::data_root()?;
+        resolve_path(&root)
+    }
+}
+
 pub unsafe fn PlatPathToNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
     #[cfg(windows)]
     {
-        imp::copy_c_path(input, out, size)
+        if input.is_null() || out.is_null() {
+            return imp::invalid_param();
+        }
+        let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
+        imp::copy_path(crate::plat_core::c_text::bytes(input), buf)
     }
     #[cfg(unix)]
     {
         match imp::to_native(crate::plat_core::c_text::bytes(input)) {
-            Some(native) => imp::copy_out(&native, out, size),
+            Some(native) => {
+                if out.is_null() {
+                    return imp::fail_too_long();
+                }
+                let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
+                imp::copy_out(&native, buf)
+            }
             None => 0,
         }
     }
@@ -466,7 +481,11 @@ pub unsafe fn PlatPathToNative(input: *const c_char, out: *mut c_char, size: u32
 pub unsafe fn PlatPathFromNative(input: *const c_char, out: *mut c_char, size: u32) -> u32 {
     #[cfg(windows)]
     {
-        imp::copy_c_path(input, out, size)
+        if input.is_null() || out.is_null() {
+            return imp::invalid_param();
+        }
+        let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
+        imp::copy_path(crate::plat_core::c_text::bytes(input), buf)
     }
     #[cfg(unix)]
     {
@@ -474,31 +493,43 @@ pub unsafe fn PlatPathFromNative(input: *const c_char, out: *mut c_char, size: u
             return 0;
         }
         match imp::from_native(crate::plat_core::c_text::bytes(input)) {
-            Some(path) => imp::copy_out(&path, out, size),
+            Some(path) => {
+                if out.is_null() {
+                    return imp::fail_too_long();
+                }
+                let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
+                imp::copy_out(&path, buf)
+            }
             None => 0,
         }
     }
 }
 
-pub unsafe fn PlatPathSetVolumeRoot(volume: c_char, root: *const c_char) -> c_int {
-    imp::set_volume_root(volume, crate::plat_core::c_text::bytes(root))
-}
-
 pub unsafe fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32 {
+    if out.is_null() {
+        #[cfg(unix)]
+        return imp::fail_too_long();
+        #[cfg(windows)]
+        return imp::invalid_param();
+    }
+    let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
     #[cfg(windows)]
     {
-        imp::get_data_root(out, size)
+        match imp::data_root_bytes() {
+            Some(bytes) => imp::copy_path(&bytes, buf),
+            None => 0,
+        }
     }
     #[cfg(unix)]
     {
         match imp::data_root() {
-            Some(path) => imp::copy_out(&path, out, size),
+            Some(path) => imp::copy_out(&path, buf),
             None => 0,
         }
     }
 }
 
-pub unsafe fn PlatPathEnterDataRoot() -> c_int {
+pub fn PlatPathEnterDataRoot() -> c_int {
     imp::enter_data_root()
 }
 
@@ -506,11 +537,12 @@ pub unsafe fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
     let Some(name) = imp::executable_name() else {
         return 0;
     };
-    if name.len() + 1 > size as usize {
+    if out.is_null() || name.len() + 1 > size as usize {
         return 0;
     }
-    std::ptr::copy_nonoverlapping(name.as_ptr(), out.cast::<u8>(), name.len());
-    *out.add(name.len()) = 0;
+    let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
+    buf[..name.len()].copy_from_slice(&name);
+    buf[name.len()] = 0;
     name.len() as u32
 }
 
@@ -666,8 +698,6 @@ mod tests {
                 assert_eq!(GetLastError(), 206); // ERROR_FILENAME_EXCED_RANGE
                 assert_eq!(PlatPathToNative(std::ptr::null(), out.as_mut_ptr().cast(), 8), 0);
                 assert_eq!(GetLastError(), 87); // ERROR_INVALID_PARAMETER
-                assert_eq!(PlatPathSetVolumeRoot(b'Q' as c_char, c"/x".as_ptr()), 0);
-                assert_eq!(GetLastError(), 50); // ERROR_NOT_SUPPORTED
             }
         }
 
@@ -675,21 +705,16 @@ mod tests {
         fn data_root_is_the_executable_directory_or_the_environment() {
             let _guard = test_globals();
             test_set_env("EE_DATA_ROOT", "");
-            let mut out = [0u8; 260];
-            unsafe {
-                let n = PlatPathGetDataRoot(out.as_mut_ptr().cast(), 260);
-                assert!(n > 2);
-                assert_eq!(out[n as usize - 1], b'\\');
-                let exe = std::env::current_exe().unwrap();
-                assert_eq!(&out[..n as usize - 1], exe.parent().unwrap().to_str().unwrap().as_bytes());
+            let root = imp::data_root_bytes().unwrap();
+            assert!(root.len() > 2);
+            assert_eq!(root[root.len() - 1], b'\\');
+            let exe = std::env::current_exe().unwrap();
+            assert_eq!(&root[..root.len() - 1], exe.parent().unwrap().to_str().unwrap().as_bytes());
 
-                test_set_env("EE_DATA_ROOT", "C:\\Some\\Root");
-                let n = PlatPathGetDataRoot(out.as_mut_ptr().cast(), 260);
-                assert_eq!(to_vec(&out, n), b"C:\\Some\\Root\\");
-                test_set_env("EE_DATA_ROOT", "C:/Other/");
-                let n = PlatPathGetDataRoot(out.as_mut_ptr().cast(), 260);
-                assert_eq!(to_vec(&out, n), b"C:/Other/");
-            }
+            test_set_env("EE_DATA_ROOT", "C:\\Some\\Root");
+            assert_eq!(imp::data_root_bytes().unwrap(), b"C:\\Some\\Root\\");
+            test_set_env("EE_DATA_ROOT", "C:/Other/");
+            assert_eq!(imp::data_root_bytes().unwrap(), b"C:/Other/");
             test_set_env("EE_DATA_ROOT", "");
         }
 
@@ -713,14 +738,10 @@ mod tests {
 
         #[test]
         fn executable_name_has_no_directory() {
-            let mut out = [0u8; 260];
-            unsafe {
-                let n = PlatPathGetExecutableName(out.as_mut_ptr().cast(), 260);
-                assert!(n > 0);
-                let exe = std::env::current_exe().unwrap();
-                assert_eq!(to_vec(&out, n), exe.file_name().unwrap().to_str().unwrap().as_bytes());
-                assert_eq!(PlatPathGetExecutableName(out.as_mut_ptr().cast(), 1), 0);
-            }
+            let name = imp::executable_name().unwrap();
+            assert!(!name.is_empty());
+            let exe = std::env::current_exe().unwrap();
+            assert_eq!(name, exe.file_name().unwrap().to_str().unwrap().as_bytes());
         }
     }
 
@@ -733,23 +754,23 @@ mod tests {
         fn c_api_on_the_real_file_system() {
             let _guard = crate::plat_core::test_globals();
             let dir = crate::plat_core::test_dir("volumes");
-            let root = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
+            let root = dir.to_str().unwrap().as_bytes();
             std::fs::create_dir(dir.join("Data")).unwrap();
             let expected = dir.join("Data").join("new");
             let native = std::ffi::CString::new(expected.to_str().unwrap()).unwrap();
             let mut out = [0u8; 512];
+            assert_eq!(imp::set_volume_root(b'q' as c_char, root), 1);
             unsafe {
-                assert_eq!(PlatPathSetVolumeRoot(b'q' as c_char, root.as_ptr()), 1);
                 let n = PlatPathToNative(c"Q:\\DATA\\new".as_ptr(), out.as_mut_ptr().cast(), 512);
                 assert!(n > 0);
                 assert_eq!(&out[..n as usize], expected.to_str().unwrap().as_bytes());
                 let m = PlatPathFromNative(native.as_ptr(), out.as_mut_ptr().cast(), 512);
                 assert_eq!(&out[..m as usize], b"Q:\\Data\\new");
-                assert_eq!(PlatPathSetVolumeRoot(b'q' as c_char, std::ptr::null()), 1);
-                assert_eq!(PlatPathSetVolumeRoot(b'1' as c_char, root.as_ptr()), 0);
-                assert_eq!(PlatGetLastError(), 87);
                 assert_eq!(PlatPathToNative(c"".as_ptr(), out.as_mut_ptr().cast(), 512), 0);
                 assert_eq!(PlatGetLastError(), 3);
+                assert_eq!(imp::set_volume_root(b'q' as c_char, b""), 1);
+                assert_eq!(imp::set_volume_root(b'1' as c_char, root), 0);
+                assert_eq!(PlatGetLastError(), 87);
             }
             crate::plat_core::test_remove_dir(dir);
         }
