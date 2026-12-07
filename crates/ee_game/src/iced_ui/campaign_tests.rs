@@ -99,11 +99,10 @@ fn texts_come_from_the_host_in_the_games_language() {
 #[test]
 fn the_buttons_scale_with_the_screen() {
     let r_full = button_rect(&BUTTONS[0], SIZE);
-    assert!((r_full.x - 0.53763443 * 1024.0).abs() < 1e-2);
-    assert!((r_full.y - 0.13298565 * 768.0).abs() < 1e-2);
+    assert_eq!(r_full, Rectangle { x: 550.0, y: 102.0, width: 400.0, height: 84.0 });
     let r_small = button_rect(&BUTTONS[5], Size::new(800.0, 600.0));
-    assert!((r_small.x - 0.53763443 * 800.0).abs() < 1e-2);
-    assert!((r_small.y - 0.88265973 * 600.0).abs() < 1e-2);
+    assert_eq!(r_small.x, (0.53763443 * 799.0_f32).round());
+    assert_eq!(r_small.y, (0.88265973 * 599.0_f32).round());
 }
 
 // ---- Level 2: interaction

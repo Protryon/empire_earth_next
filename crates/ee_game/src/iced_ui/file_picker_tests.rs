@@ -144,10 +144,10 @@ fn snapshot_reads_strings_files_and_selection_from_host() {
 #[test]
 fn layout_scales_fractionally_with_viewport() {
     let r = theme::scale_frac_rect(RECT_BTN_LOAD, Size::new(800.0, 600.0));
-    assert!((r.x - 0.37546933 * 800.0).abs() < 1e-2);
-    assert!((r.y - 0.9282137 * 600.0).abs() < 1e-2);
+    assert_eq!(r.x, 300.0);
+    assert_eq!(r.y, 556.0);
     let r2 = theme::scale_frac_rect(RECT_PANEL, SIZE);
-    assert!((r2.width - (0.8760951 - 0.12515645) * 1024.0).abs() < 1e-2);
+    assert_eq!(r2, iced_core::Rectangle { x: 128.0, y: 96.0, width: 769.0, height: 596.0 });
 }
 
 // ---- Level 2: interaction

@@ -328,7 +328,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedT
         let icon_dim = self.skin.icon_size.min(b.height).round().max(1.0);
         let icon_rect = Rectangle {
             x: b.x.round(),
-            y: (b.y + (b.height - icon_dim) * 0.5).round(),
+            y: (b.y + (b.height - icon_dim) * 0.5).floor(),
             width: icon_dim,
             height: icon_dim,
         };
@@ -412,6 +412,56 @@ pub fn draw_bevel_border<R: crate::UiRenderer>(renderer: &mut R, bounds: Rectang
         },
         br,
     );
+}
+
+/// A solid/translucent rectangle framed with a toolkit-style 3D bevel border (`UIControl::DrawBorder`).
+#[derive(Clone, Copy, Debug)]
+pub struct BevelRect {
+    background: Color,
+    thickness: f32,
+    raised: bool,
+}
+
+impl BevelRect {
+    pub fn new(background: Color, thickness: f32, raised: bool) -> Self {
+        BevelRect { background, thickness, raised }
+    }
+}
+
+impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for BevelRect {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let b = snap_rect(layout.bounds());
+        if self.background.a > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad { bounds: b, border: Border::default(), ..renderer::Quad::default() },
+                Background::Color(self.background),
+            );
+        }
+        draw_bevel_border(renderer, b, self.thickness, self.raised);
+    }
+}
+
+impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<BevelRect> for Element<'a, M, iced_core::Theme, R> {
+    fn from(rect: BevelRect) -> Self {
+        Element::new(rect)
+    }
 }
 
 /// Look of a framed dark translucent button (`UIButton` without texture).
@@ -775,10 +825,10 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedSlider<'
         draw_bevel_border(renderer, b, 2.0, false);
         let span = (self.max - self.min).max(1) as f32;
         let t = ((self.value - self.min) as f32 / span).clamp(0.0, 1.0);
-        let thumb_dim = (b.height - 2.0).max(4.0).min(b.width).round();
-        let travel = (b.width - thumb_dim - 2.0).max(0.0);
+        let thumb_dim = b.height.max(4.0).min(b.width).round();
+        let travel = (b.width - thumb_dim).max(0.0);
         let thumb_rect = Rectangle {
-            x: (b.x + 1.0 + t * travel).round(),
+            x: (b.x + t * travel).round(),
             y: (b.y + (b.height - thumb_dim) * 0.5).round(),
             width: thumb_dim,
             height: thumb_dim,
