@@ -657,6 +657,10 @@ impl EeWonLan {
 
     /// Keeps a delivered line for an outside UI (`chat_lines`): the sender's name from its client.
     fn record_chat(&self, sender: isize, text: &[u16], flags: u16) {
+        // the game's object only (a scripted host's clients are not the model's)
+        if self.owned.is_none() || crate::modelobj::of(sender).is_none() {
+            return;
+        }
         let name = crate::lobbytext::units(crate::modelobj::get(
             sender as isize,
             crate::modelobj::EeWonModelField::ClientName,
