@@ -66,11 +66,6 @@ pub fn hit_distance(i: &EeCombatHitDistanceIn) -> f32 {
     from.distance_to_squared(Ge3DPoint { x: i.to[0], y: i.to[1], z: 0.0 })
 }
 
-// ---- the C ABI
-
-/// The host's distance of a screen's candidate (asked only for a living one).
-pub type EeCombatScreenDistance = Option<unsafe extern "C" fn(context: *mut std::ffi::c_void) -> f32>;
-
 /// A screen's test: `input.kind`, `hit_points` and `range` in; `read` and `distance` written for the capture.
 /// The melee screen's test record (`EEFOFindNewTargetInMeleeRange::Virtual04`/`Virtual08`, one body): a living
 /// candidate's distance asked of `distance`, the CBFS record filled as the screen read it; the answer.

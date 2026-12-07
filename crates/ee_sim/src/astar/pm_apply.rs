@@ -222,11 +222,8 @@ mod game {
         io.h[1] = map;
         io.i[2] = i64::from(fx.to_bits()) | (i64::from(fy.to_bits()) << 32);
         raw(EE_PATH_CLOSEST_TILE, &mut io);
-        // SAFETY: the C++ wrote a `long` at the start of each of i0 and i1
-        unsafe {
-            let at = io.i.as_ptr();
-            (*at.cast::<i32>() as i64, *at.add(1).cast::<i32>() as i64)
-        }
+        // the host wrote a `long` at the low 32 bits of i0 and i1
+        (i64::from(io.i[0] as i32), i64::from(io.i[1] as i32))
     }
 }
 

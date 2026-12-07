@@ -55,58 +55,35 @@ pub unsafe fn ee_combat_capture(tag: u32, input: *const u8, input_size: usize, o
     capture::commit(tag, &payload(i, &[], o));
 }
 
-/// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain_floats` floats between the two.
-///
-/// # Safety
-/// `input` points to `input_size` bytes, `chain` to `chain_floats` floats (or the count is 0) and `output` to
-/// `output_size` bytes.
-pub unsafe fn ee_combat_chain_capture(
-    tag: u32,
-    input: *const u8,
-    input_size: usize,
-    chain: *const f32,
-    chain_floats: usize,
-    output: *const u8,
-    output_size: usize,
-) {
+/// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain` floats between the two.
+pub fn chain_capture(tag: u32, input: &[u8], chain: &[f32], output: &[u8]) {
     if !capture::ee_app_capture_active() {
         return;
     }
-    // SAFETY: the caller's contract
-    let (i, c, o) = (bytes(input, input_size), bytes(chain.cast(), chain_floats * 4), bytes(output, output_size));
-    capture::commit(tag, &payload(i, c, o));
+    let mut c = Vec::with_capacity(chain.len() * 4);
+    for &f in chain {
+        c.extend_from_slice(&f.to_le_bytes());
+    }
+    capture::commit(tag, &payload(input, &c, output));
 }
 
 /// `EECombatEffectWeaponPoint`'s end: the weapon point of `input` over `chain` into `out` (three floats), and its
 /// CBEW record (the site, the input, the chain, the point).
-///
-/// # Safety
-/// `input` must point to a valid record, `chain` to `input.chain` matrices (or be NULL when it is 0) and `out` to
-/// three floats.
-pub unsafe fn ee_combat_effect_weapon_point(
-    site: i32,
-    input: *const EeCombatWeaponIn,
-    chain: *const [f32; 16],
-    out: *mut f32,
-) {
-    // SAFETY: caller guarantees `input`, `chain` (for `input.chain` elements), and `out` (3 floats) are valid
-    let input_ref = &*input;
-    let chain_slice: &[[f32; 16]] = if chain.is_null() || input_ref.chain <= 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(chain, input_ref.chain as usize)
-    };
-    let out_slice = &mut *out.cast::<[f32; 3]>();
-    crate::combat::geometry::ee_combat_weapon_point(input_ref, chain_slice, out_slice);
+pub fn effect_weapon_point(site: i32, input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
+    let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
+    let chain_slice = &chain[..n];
+    crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
     if !capture::ee_app_capture_active() {
         return;
     }
     // SAFETY: plain records of 4-byte fields
-    let (i, c, o) = (
-        bytes(core::ptr::from_ref(input_ref).cast(), std::mem::size_of::<EeCombatWeaponIn>()),
-        bytes(chain_slice.as_ptr().cast(), chain_slice.len() * 64),
-        bytes(out_slice.as_ptr().cast(), 12),
-    );
+    let (i, c, o) = unsafe {
+        (
+            bytes(core::ptr::from_ref(input).cast(), std::mem::size_of::<EeCombatWeaponIn>()),
+            bytes(chain_slice.as_ptr().cast(), chain_slice.len() * 64),
+            bytes(out.as_ptr().cast(), 12),
+        )
+    };
     capture::commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(i, c, &[]), o));
 }
 
@@ -240,8 +217,8 @@ mod tests {
         // SAFETY: valid pointers and sizes
         unsafe {
             ee_combat_capture(1, v.as_ptr().cast(), 8, v.as_ptr().cast(), 4);
-            ee_combat_chain_capture(1, v.as_ptr().cast(), 8, v.as_ptr(), 2, v.as_ptr().cast(), 4);
         }
+        chain_capture(1, &[0u8; 8], &v, &[0u8; 4]);
         assert!(!capture::ee_app_capture_active());
     }
 }

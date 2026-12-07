@@ -375,13 +375,14 @@ pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
             // `gWorld.mScenarioManager->AddTimedEffect(i, v, mIsInCinematic)`
             EE_SCENARIO_TR_ADD_TIMED => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
-                let queue =
-                    core::ptr::with_exposed_provenance_mut(element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize);
+                let queue = core::ptr::with_exposed_provenance_mut::<crate::scenario::manager::EeScenarioTimedQueue>(
+                    element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize,
+                );
                 // SAFETY: the live trigger record and the manager's queue
                 unsafe {
                     let cinematic =
                         (*core::ptr::with_exposed_provenance::<EESMTrigger>(t as usize)).mFields.mIsInCinematic;
-                    crate::scenario::ffi::ee_scenario_timed_add(queue, i as i32, v as u32, cinematic);
+                    (*queue).add(i as i32, v as u32, cinematic);
                 }
                 0
             }

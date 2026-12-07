@@ -283,9 +283,8 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // SAFETY: live scenario manager's media strings
             unsafe {
                 let m = g_fields().mScenarioManager as *mut super::scenario_host::EeScenarioManagerLayout;
-                let sec = ee_sim::scenario::elements::ee_scenario_media_section(&mut (*m).mMediaStrings, a[0] as u32)
-                    as *mut ee_base::ustring::EeUWideStringObj;
-                (*sec).assign_str("");
+                let sec = (*m).mMediaStrings.section(a[0] as usize);
+                sec.assign_str("");
             }
         }
         EE_SCENARIO_WY_SOUND_OBJECT => {

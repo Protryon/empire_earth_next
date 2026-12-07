@@ -151,12 +151,13 @@ thread_local! {
 unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::scenario::elements::EESMTrigger;
-    use ee_sim::scenario::elements::{ee_scenario_ids_assign, of, EESMArea, EESMCondition, EESMEffect, EESMObject};
+    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject};
     use ee_sim::scenario::entry::*;
     use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
     use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
     use ee_sim::scenario::lists::*;
     use ee_sim::scenario::trigger_members::*;
+    use ee_sim::world::unit_arrays::RawArray;
     const GET_CONDITIONS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS as u32;
     const GET_EFFECTS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS as u32;
     const SET_ON: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON as u32;
@@ -230,7 +231,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEETX_SET_OBJECTS => {
                 let ids = ids_in(p[1], i[0]);
-                ee_scenario_ids_assign(&mut of::<EESMEffect>(e).mObjects, ids.as_ptr(), ids.len());
+                of::<EESMEffect>(e).mObjects.assign(&ids);
                 0
             }
             // the manager's lists
@@ -278,7 +279,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEOBX_SET_UNITS => {
                 let ids = ids_in(p[1], i[0]);
-                ee_scenario_ids_assign(&mut of::<EESMObject>(e).mUnits, ids.as_ptr(), ids.len());
+                of::<EESMObject>(e).mUnits.assign(&ids);
                 0
             }
             EE_SCREENS_SEOBX_UNITS_GET => {

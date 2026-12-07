@@ -25,7 +25,7 @@ use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::world_view::{self, EeAStarWorldView, CATEGORY_GATE};
 use crate::world::{UnitView, WorldRead, WorldView};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr;
 use std::rc::Rc;
@@ -161,12 +161,14 @@ impl Kind {
     }
 }
 
+pub type GoalRef = Rc<RefCell<EeAStarPathGoalRec>>;
+
 /// A modifier.
 pub struct EeAStarModifier {
     /// `mGoal` (a tile modifier's)
-    goal: Cell<*mut EeAStarPathGoalRec>,
+    goal: RefCell<Option<GoalRef>>,
     /// `mBoundedGoal`
-    bounded_goal: Cell<*mut EeAStarPathGoalRec>,
+    bounded_goal: RefCell<Option<GoalRef>>,
     pub(crate) kind: Kind,
 }
 
@@ -200,7 +202,7 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(kind: Kind) -> Modifier {
-    Rc::new(EeAStarModifier { goal: Cell::new(ptr::null_mut()), bounded_goal: Cell::new(ptr::null_mut()), kind })
+    Rc::new(EeAStarModifier { goal: RefCell::new(None), bounded_goal: RefCell::new(None), kind })
 }
 
 /// The modifier's handle (its address): what a goal record and the path manager's calls hold.
@@ -239,7 +241,7 @@ pub(crate) unsafe fn from_handle<'a>(m: *const c_void) -> Option<&'a EeAStarModi
 // ---- the tile modifiers (the path searches: path_search.rs)
 
 /// `EE_PATH_TILE_MODIFIER_NEW` before: the machine type's modifier over `goal`, none for a type without one.
-pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: *mut EeAStarPathGoalRec) -> Option<Modifier> {
+pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) -> Option<Modifier> {
     let kind = match (machine_type, bounded) {
         (MACHINE_WATER, false) => Kind::PlainSea,
         (MACHINE_WATER, true) => Kind::BoundedSea,
@@ -248,9 +250,9 @@ pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: *mut EeASt
         _ => return None,
     };
     let m = new(kind);
-    m.goal.set(goal);
+    *m.goal.borrow_mut() = Some(goal.clone());
     if bounded {
-        m.bounded_goal.set(goal);
+        *m.bounded_goal.borrow_mut() = Some(goal.clone());
     }
     Some(m)
 }
@@ -266,16 +268,14 @@ fn with_view<R>(f: impl FnOnce(&mut CView<'_>) -> R) -> R {
     f(&mut CView(&cb))
 }
 
-fn goal_unit(g: *mut EeAStarPathGoalRec) -> Unit {
-    // SAFETY: an attached goal record lives while its search uses the modifier
-    unsafe { g.as_ref() }.map_or(ptr::null_mut(), |g| g.unit)
+fn goal_unit(g: &RefCell<Option<GoalRef>>) -> Unit {
+    g.borrow().as_ref().map_or(ptr::null_mut(), |g| g.borrow().unit)
 }
 
 /// `GetStepCost(sea, ..)` over `mGoal`.
 #[allow(clippy::too_many_arguments)]
 fn step_cost(r: &EeAStarModifier, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-    // SAFETY: as `goal_unit`
-    let g = unsafe { &*r.goal.get() };
+    let g = *r.goal.borrow().as_ref().expect("tile modifier attached to goal").borrow();
     let goal = EeAStarStepGoal {
         walker: g.unit,
         avoid_units: g.avoid_units,
@@ -285,9 +285,8 @@ fn step_cost(r: &EeAStarModifier, sea: bool, fx: i32, fy: i32, x: i32, y: i32, p
     with_view(|v| modifiers::step_cost(v, &goal, sea, fx, fy, x, y, px, py))
 }
 
-fn storm_state(s: &StormShaper, bounded_goal: *mut EeAStarPathGoalRec) -> EeAStarStorm {
-    // SAFETY: as `goal_unit`
-    let start = unsafe { &*bounded_goal }.start;
+fn storm_state(s: &StormShaper, bounded_goal: &RefCell<Option<GoalRef>>) -> EeAStarStorm {
+    let start = bounded_goal.borrow().as_ref().expect("storm modifier attached to goal").borrow().start;
     EeAStarStorm {
         inner: s.inner,
         outer: s.outer,
@@ -309,16 +308,16 @@ pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
 impl EeAStarModifier {
     /// `SetModifier`'s attach: the goal (`mGoal`); as the bounded goal's (`SetGoal`, after its `dynamic_cast`) both
     /// goals, and whether it is a bounded modifier (a modifier that is not stays unattached).
-    pub(crate) fn attach(&self, goal: *mut EeAStarPathGoalRec, as_bounded: bool) -> bool {
+    pub(crate) fn attach(&self, goal: &GoalRef, as_bounded: bool) -> bool {
         if !as_bounded {
-            self.goal.set(goal);
+            *self.goal.borrow_mut() = Some(goal.clone());
             return true;
         }
         if !self.kind.bounded() {
             return false;
         }
-        self.bounded_goal.set(goal);
-        self.goal.set(goal);
+        *self.bounded_goal.borrow_mut() = Some(goal.clone());
+        *self.goal.borrow_mut() = Some(goal.clone());
         true
     }
 
@@ -335,7 +334,7 @@ impl EeAStarModifier {
             Kind::Attackable { .. } => 10,
             Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
             Kind::Storm(s) => {
-                let st = storm_state(&s, self.bounded_goal.get());
+                let st = storm_state(&s, &self.bounded_goal);
                 with_view(|v| modifiers::storm_cost(v, &st, x, y))
             }
             // (a route planner is no tile modifier: the base's cost)
@@ -350,24 +349,24 @@ impl EeAStarModifier {
     pub(crate) fn can_enter(&self, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
         match self.kind {
             Kind::PlainSea | Kind::PlainSpace => {
-                let w = goal_unit(self.goal.get());
+                let w = goal_unit(&self.goal);
                 with_view(|v| modifiers::is_passable(v, w, x, y))
             }
             Kind::BoundedSea | Kind::BoundedSpace => {
-                let w = goal_unit(self.bounded_goal.get());
+                let w = goal_unit(&self.bounded_goal);
                 with_view(|v| modifiers::is_passable(v, w, x, y))
             }
             Kind::Attackable { unit, .. } => with_view(|v| modifiers::attacker_can_enter(v, unit as Unit, x, y)),
             Kind::WallsDoNotBlock => {
-                let w = goal_unit(self.bounded_goal.get());
+                let w = goal_unit(&self.bounded_goal);
                 with_view(|v| modifiers::walls_can_enter(v, w, x, y))
             }
             Kind::WallPather => {
-                let w = goal_unit(self.bounded_goal.get());
+                let w = goal_unit(&self.bounded_goal);
                 with_view(|v| modifiers::wall_pather_can_enter(v, w, x, y))
             }
             Kind::Storm(s) => {
-                let st = storm_state(&s, self.bounded_goal.get());
+                let st = storm_state(&s, &self.bounded_goal);
                 with_view(|v| modifiers::storm_can_enter(v, &st, x, y))
             }
             _ => tile != 0,
@@ -383,8 +382,8 @@ impl EeAStarModifier {
         match self.kind {
             Kind::Attackable { range_squared, .. } => {
                 let Some((x, y)) = node else { return true };
-                // SAFETY: as `goal_unit`
-                let g = unsafe { &mut *self.bounded_goal.get() };
+                let goal_rc = self.bounded_goal.borrow();
+                let mut g = goal_rc.as_ref().expect("attackable modifier attached to goal").borrow_mut();
                 if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
                     g.destination.x = x;
                     g.destination.y = y;

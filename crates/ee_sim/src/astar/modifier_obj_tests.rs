@@ -37,24 +37,23 @@ fn the_attackable_modifier_drops_both_units_last() {
 
 #[test]
 fn the_machine_types_modifiers_and_their_goals() {
-    let mut goal = EeAStarPathGoalRec::new();
-    let g: *mut EeAStarPathGoalRec = &mut goal;
-    assert!(new_for_machine(1, false, g).is_none());
-    let plain = new_for_machine(2, false, g).unwrap();
-    let bounded = new_for_machine(0x10, true, g).unwrap();
+    let g = Rc::new(RefCell::new(EeAStarPathGoalRec::new()));
+    assert!(new_for_machine(1, false, &g).is_none());
+    let plain = new_for_machine(2, false, &g).unwrap();
+    let bounded = new_for_machine(0x10, true, &g).unwrap();
     assert_eq!(plain.kind, Kind::PlainSea);
-    assert_eq!(plain.goal.get(), g);
-    assert!(plain.bounded_goal.get().is_null());
+    assert!(Rc::ptr_eq(plain.goal.borrow().as_ref().unwrap(), &g));
+    assert!(plain.bounded_goal.borrow().is_none());
     assert_eq!(bounded.kind, Kind::BoundedSpace);
-    assert_eq!(bounded.bounded_goal.get(), g);
+    assert!(Rc::ptr_eq(bounded.bounded_goal.borrow().as_ref().unwrap(), &g));
     // a plain modifier is no bounded one: the bounded goal's attach gets none
-    let mut other = EeAStarPathGoalRec::new();
-    assert!(plain.attach(&mut other, false));
-    assert_eq!(plain.goal.get(), &mut other as *mut _);
-    assert!(!plain.attach(&mut other, true));
-    assert!(bounded.attach(&mut other, true));
-    assert_eq!(bounded.goal.get(), &mut other as *mut _);
-    assert_eq!(bounded.bounded_goal.get(), &mut other as *mut _);
+    let other = Rc::new(RefCell::new(EeAStarPathGoalRec::new()));
+    assert!(plain.attach(&other, false));
+    assert!(Rc::ptr_eq(plain.goal.borrow().as_ref().unwrap(), &other));
+    assert!(!plain.attach(&other, true));
+    assert!(bounded.attach(&other, true));
+    assert!(Rc::ptr_eq(bounded.goal.borrow().as_ref().unwrap(), &other));
+    assert!(Rc::ptr_eq(bounded.bounded_goal.borrow().as_ref().unwrap(), &other));
 }
 
 #[test]
@@ -80,18 +79,16 @@ fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
     let mut goal = EeAStarPathGoalRec::new();
     goal.destination = EePoint { x: 10, y: 10 };
     goal.goal = EePoint { x: 10, y: 10 };
-    let g: *mut EeAStarPathGoalRec = &mut goal;
+    let g = Rc::new(RefCell::new(goal));
     let m = new(Kind::Attackable { unit: 0, target: 0, range_squared: 9.0 });
-    m.attach(g, false);
-    m.attach(g, true);
-    unsafe {
-        assert!(m.check_node(None));
-        assert!(!m.check_node(Some((14, 10))), "16 is out of range");
-        assert_eq!((*g).destination, EePoint { x: 10, y: 10 });
-        assert!(m.check_node(Some((13, 10))), "9 is in range");
-        assert_eq!((*g).destination, EePoint { x: 13, y: 10 });
-        assert_eq!((*g).goal, EePoint { x: 13, y: 10 });
-    }
+    m.attach(&g, false);
+    m.attach(&g, true);
+    assert!(m.check_node(None));
+    assert!(!m.check_node(Some((14, 10))), "16 is out of range");
+    assert_eq!(g.borrow().destination, EePoint { x: 10, y: 10 });
+    assert!(m.check_node(Some((13, 10))), "9 is in range");
+    assert_eq!(g.borrow().destination, EePoint { x: 13, y: 10 });
+    assert_eq!(g.borrow().goal, EePoint { x: 13, y: 10 });
     // the plain bounded ones only test for the end
     let s = new(Kind::BoundedSea);
     assert!(s.check_node(None));

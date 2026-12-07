@@ -502,12 +502,8 @@ fn dump_regions(o: &mut Out) {
     if table.is_null() {
         return;
     }
-    // SAFETY: the map's live region table, under the world's lock: the counting call, then a buffer of that size
-    let n = unsafe { ee_sim::combat::regions::ee_combat_regions_order(table, std::ptr::null_mut(), 0) };
-    let mut order = vec![0u32; n];
-    if n != 0 {
-        unsafe { ee_sim::combat::regions::ee_combat_regions_order(table, order.as_mut_ptr(), order.len()) };
-    }
+    // SAFETY: the map's live region table, under the world's lock
+    let order = ee_sim::combat::regions::regions_order(unsafe { table.as_ref() });
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;

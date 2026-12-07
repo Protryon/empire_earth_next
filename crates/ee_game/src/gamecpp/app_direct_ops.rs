@@ -1519,10 +1519,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let dmg_scale = ee_data::tables::ee_data_world_entry(
                         ee_data::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as u32,
                     );
-                    let ptr = if v.is_empty() { core::ptr::null() } else { v.as_ptr() as *const [i32; COLS] };
-                    ee_sim::combat::damage_table::ee_combat_damage_table_load(
-                        ptr,
-                        total_count,
+                    let (rows, _) = v.as_chunks::<COLS>();
+                    let rows = &rows[..rows.len().min(total_count as usize)];
+                    ee_sim::combat::damage_table::load_damage_table(
+                        rows,
                         0.01f32,
                         dmg_scale.mFloatValue,
                         dmg_scale.mFloatValue2,
@@ -1685,20 +1685,38 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::DsFindPath => {
                 let map = rec::g_rts().mMap as usize as u64;
-                ee_sim::astar::pm_entry::ee_path_find_path_into(
+                let from = *cptr::<ee_sim::astar::hull::EeHullPoint>(p as usize);
+                let to = *core::ptr::with_exposed_provenance::<ee_sim::astar::hull::EeHullPoint>(a[4] as usize);
+                let b = *core::ptr::with_exposed_provenance::<ee_sim::astar::area_geom::EeHullRect>(a[0] as usize);
+                let window = ee_sim::astar::pm_entry::EePathWindow {
+                    top: b.top,
+                    left: b.left,
+                    bottom: b.bottom,
+                    right: b.right,
+                };
+                let visited_ptr = core::ptr::with_exposed_provenance_mut::<Vec<[i32; 2]>>(a[3] as usize);
+                let (tiles, seen) = ee_sim::astar::pm_entry::find_path_visited(
                     0,
                     map,
-                    cptr::<ee_sim::astar::hull::EeHullPoint>(p as usize),
-                    core::ptr::with_exposed_provenance::<ee_sim::astar::hull::EeHullPoint>(a[4] as usize),
-                    core::ptr::with_exposed_provenance::<ee_sim::astar::area_geom::EeHullRect>(a[0] as usize),
+                    (from.x, from.y),
+                    (to.x, to.y),
+                    window,
                     4,
                     0x6e,
                     a[2] as u64,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[3] as usize),
-                    ds_push_tile,
-                    ds_clear_tiles,
+                    !visited_ptr.is_null(),
                 );
+                let path_vec = &mut *core::ptr::with_exposed_provenance_mut::<Vec<[i32; 2]>>(a[1] as usize);
+                path_vec.clear();
+                for t in &tiles {
+                    path_vec.push([t.x, t.y]);
+                }
+                if !visited_ptr.is_null() {
+                    let visited_vec = &mut *visited_ptr;
+                    for t in &seen {
+                        visited_vec.push([t.x, t.y]);
+                    }
+                }
                 0
             }
             O::DsCreateWeather => {
@@ -2573,8 +2591,8 @@ unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
     }
     sys::ee_scenario_en_round(ptr.cast(), ee_sim::scenario::entry::EE_SCENARIO_MN_DESTROY, core::ptr::null(), 0, 0);
     ee_sim::scenario::manager::ee_scenario_lists_free((*ptr).fields.mLists.cast());
-    ee_sim::scenario::elements::ee_scenario_messages_free(&mut (*ptr).messages);
-    ee_sim::scenario::elements::ee_scenario_manager_data_free(&mut (*ptr).data);
+    (*ptr).messages.free();
+    (*ptr).data.free();
     (*ptr).data.mExportFileName.free();
     (*ptr).data.mLastChatText.free();
     for s in &mut (*ptr).media_strings {
@@ -2757,16 +2775,6 @@ fn largest_continent(kind: i32) -> i64 {
     let cm = unsafe { &*(core::ptr::addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord) };
     let idx = cm.largest_continent(kind) as u16 as usize;
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as i64
-}
-
-extern "C" fn ds_push_tile(list: *mut c_void, x: i32, y: i32) {
-    // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
-    unsafe { (*(list as *mut Vec<[i32; 2]>)).push([x as i32, y as i32]) };
-}
-
-extern "C" fn ds_clear_tiles(list: *mut c_void) {
-    // SAFETY: live Vec<[c_long; 2]> from DsPointsNew
-    unsafe { (*(list as *mut Vec<[i32; 2]>)).clear() };
 }
 
 extern "C" fn shutdown_persistents(_: bool) {

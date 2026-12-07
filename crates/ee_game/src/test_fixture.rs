@@ -2714,14 +2714,7 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                 }
                 let media = ee_sim::scenario::entry::manager_media(ptr(p));
                 // SAFETY: media is &SM->mMediaStrings
-                let ws = { ee_sim::scenario::elements::ee_scenario_media_section(media.cast(), a as u32) }
-                    as *const ee_base::ustring::EeUWideStringObj;
-                if ws.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: ws points to a live UWideString
-                    (*ws).bytes().to_vec()
-                }
+                (*media.cast::<ee_sim::scenario::elements::EESMMediaStrings>()).section(a as usize).bytes().to_vec()
             }
             // SAFETY: p is a live UWideString*
             O::WideText => {

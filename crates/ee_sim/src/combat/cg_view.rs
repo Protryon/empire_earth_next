@@ -15,6 +15,7 @@ use crate::combat::reads::*;
 use crate::combat::world::*;
 use crate::combat::world_views::{read_unit, unit_view, write_unit};
 use crate::world::view::{ClassView, StatsView, WorldRead};
+use std::cell::RefCell;
 use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
@@ -242,11 +243,6 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
     })
 }
 
-/// The query and world hosts' context: EECombatGoals.cpp's `EEQueryContext`, whose first base is the record.
-fn context(ctx: *mut c_void) -> *mut EeUnitsQueryFields {
-    ctx.cast()
-}
-
 /// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
 fn player_of(unit: u64) -> u64 {
     crate::units::rec::unit_player_handle(unit)
@@ -256,65 +252,58 @@ use crate::combat::world_views::with_read;
 
 /// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
 /// call of a Rust entry point with the context's unit or class.
-///
-/// # Safety
-/// `ctx` is the C++ query host's live context; `object` the handle the C++ dereferenced.
-pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64, arg: i32) -> Option<u32> {
-    // SAFETY: (every call below) the context's live unit, goal or class and the live object, as the C++ had them;
-    // IsStillReachable's context has its attack goal
-    unsafe {
-        let c = *context(ctx);
-        let unit = c.mUnit as usize as u64;
-        Some(match code {
-            // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
-            EE_COMBAT_Q_UNIT_SET => {
-                let unit_type = crate::units::rec::with_unit_class(object, |_, cls| cls.fields.mUnitType as u32)?;
-                u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as u32 as usize, unit_type))
-            }
-            EE_COMBAT_Q_PASSABLE => {
-                use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
-                u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
-            }
-            EE_COMBAT_Q_IGNORED => u32::from(
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
-                    p(unit),
-                    p(object),
-                    1,
-                ) != 0,
-            ),
-            crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
-            crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => {
-                crate::units::goal_obj::goal_path_attempts(c.mGoal as usize as u64) as u32
-            }
-            EE_COMBAT_Q_TARGETABLE => {
-                let class = crate::units::rec::unit_class_handle(object);
-                u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
-            }
-            EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                    p(unit),
-                    p(object),
-                    0,
-                ) != 0,
-            ),
-            EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
-            EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
-            EE_COMBAT_Q_HIT_DISTANCE_SQUARED => cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits(),
-            EE_COMBAT_Q_IN_RANGE_TO_HIT => {
-                u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
-            }
-            EE_COMBAT_Q_BALLISTIC_HIT => {
-                let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
-                u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
-            }
-            EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
-            // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
-            EE_COMBAT_Q_SHOT_CLASS => shot_class(c.mClass as usize as u64)?,
-            _ => return None,
-        })
-    }
+pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object: u64, arg: i32) -> Option<u32> {
+    let (unit, goal, class) = {
+        let c = ctx.borrow();
+        (c.unit, c.goal, c.class)
+    };
+    Some(match code {
+        // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
+        EE_COMBAT_Q_UNIT_SET => {
+            let unit_type = crate::units::rec::with_unit_class(object, |_, cls| cls.fields.mUnitType as u32)?;
+            u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as u32 as usize, unit_type))
+        }
+        EE_COMBAT_Q_PASSABLE => {
+            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
+            u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
+        }
+        EE_COMBAT_Q_IGNORED => u32::from(
+            crate::units::cu_small::game::ee_units_cu_small(
+                crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
+                p(unit),
+                p(object),
+                1,
+            ) != 0,
+        ),
+        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
+        crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => crate::units::goal_obj::goal_path_attempts(goal) as u32,
+        EE_COMBAT_Q_TARGETABLE => {
+            let class = crate::units::rec::unit_class_handle(object);
+            u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
+        }
+        EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(
+            crate::units::cu_small::game::ee_units_cu_small(
+                crate::units::cu_small::EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
+                p(unit),
+                p(object),
+                0,
+            ) != 0,
+        ),
+        EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
+        EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
+        EE_COMBAT_Q_HIT_DISTANCE_SQUARED => cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits(),
+        EE_COMBAT_Q_IN_RANGE_TO_HIT => {
+            u32::from(cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, None, None) != 0)
+        }
+        EE_COMBAT_Q_BALLISTIC_HIT => {
+            let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
+            u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
+        }
+        EE_COMBAT_Q_CONTACT_RANGE => u32::from(cgq_in_contact_range_bits(unit, object, arg)),
+        // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
+        EE_COMBAT_Q_SHOT_CLASS => shot_class(class)?,
+        _ => return None,
+    })
 }
 
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
@@ -332,14 +321,10 @@ fn shot_class(class: u64) -> Option<u32> {
 }
 
 /// `EEQueryHandle`'s statements on the call's context: its goal's attack target.
-///
-/// # Safety
-/// `ctx` is the C++ query host's live context.
-pub(crate) unsafe fn query_context_handle(ctx: *mut c_void, code: i32) -> Option<u64> {
+pub(crate) fn query_context_handle(ctx: &RefCell<QueryContext>, code: i32) -> Option<u64> {
     Some(match code {
         EE_COMBAT_H_TARGET => {
-            // SAFETY: the caller's contract
-            let goal = unsafe { (*context(ctx)).mGoal } as usize as u64;
+            let goal = ctx.borrow().goal;
             crate::combat::goal_attack::ee_combat_attack_of(goal).target
         }
         _ => return None,
@@ -347,18 +332,12 @@ pub(crate) unsafe fn query_context_handle(ctx: *mut c_void, code: i32) -> Option
 }
 
 /// `EEQueryAct`'s statement `code` on the call's context (units round 20, fork C: was the C++'s IgnoreTarget)
-///
-/// # Safety
-/// As [`query_context_read`].
-pub(crate) unsafe fn query_context_act(ctx: *mut c_void, code: i32, object: u64) -> Option<()> {
+pub(crate) fn query_context_act(ctx: &RefCell<QueryContext>, code: i32, object: u64) -> Option<()> {
     match code {
         EE_COMBAT_A_IGNORE => {
             let what = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
-            // SAFETY: the context's live unit and the live target
-            unsafe {
-                let unit = (*context(ctx)).mUnit as usize as u64;
-                crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0);
-            }
+            let unit = ctx.borrow().unit;
+            crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0);
             Some(())
         }
         _ => None,
@@ -367,35 +346,33 @@ pub(crate) unsafe fn query_context_act(ctx: *mut c_void, code: i32, object: u64)
 
 /// `EEWorldOp`'s statements on the call's context and the ones that were one call of a Rust entry point (units
 /// round 16).
-///
-/// # Safety
-/// `ctx` is the C++ world host's live context; `object`, `other` and the argument pointers live as the C++ had them.
-pub(crate) unsafe fn world_context(
-    ctx: *mut c_void,
+pub(crate) fn world_context(
+    ctx: &RefCell<QueryContext>,
     code: i32,
     object: u64,
     other: u64,
     a: &EeCombatWorldArgs,
 ) -> Option<u64> {
-    let c = context(ctx);
-    // SAFETY: (every access and call below) the caller's contract
+    let class_h = ctx.borrow().class;
+    let class = p(class_h);
+    // SAFETY: (every access and call below) the live handles in the call's context
     unsafe {
-        let class = p((*c).mClass as usize as u64);
-        let point = std::ptr::addr_of_mut!((*c).mPoint).cast::<[f32; 3]>();
         Some(match code {
             EE_COMBAT_W_UE_CLEAR => {
-                (*c).mEffect = std::ptr::null_mut();
+                ctx.borrow_mut().effect = 0;
                 0
             }
-            EE_COMBAT_W_UE_HAS => u64::from(!(*c).mEffect.is_null()),
+            EE_COMBAT_W_UE_HAS => u64::from(ctx.borrow().effect != 0),
             // units round 20 (fork C): were EEWorldOp's (the goals' set, the targets' ignore list, the reach, the
             // last attacker's count, the hit: their Rust bodies)
             EE_COMBAT_W_AG_SET_GOAL => {
-                crate::units::goals::ee_units_unit_set_goal(object, (*c).mAttackedGoal as u64, true, 0);
+                let goal = ctx.borrow().attacked_goal;
+                crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
                 0
             }
             EE_COMBAT_W_HELP_SET_GOAL => {
-                crate::units::goals::ee_units_unit_set_goal(object, (*c).mHelpGoal as u64, true, 0);
+                let goal = ctx.borrow().help_goal;
+                crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
                 0
             }
             EE_COMBAT_W_IS_IGNORED => u64::from(
@@ -426,13 +403,22 @@ pub(crate) unsafe fn world_context(
             }
             // units round 20 (fork C): `CreateUnitEffect(object, mEffect, NULL, false, 0, 0)` (world effects.rs)
             EE_COMBAT_W_UE_CREATE => {
-                crate::units::cu_fwd_view::unit_effect(object, (*c).mEffect as u64, false);
+                let effect = ctx.borrow().effect;
+                crate::units::cu_fwd_view::unit_effect(object, effect, false);
                 0
             }
             EE_COMBAT_W_UE_GET => {
                 let what = crate::units::cu_world::EE_UNITS_CU_DO_GET_EFFECT;
-                let effect = std::ptr::addr_of_mut!((*c).mEffect) as usize as i64;
-                u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), 3, effect, 0) != 0)
+                let mut effect = p(ctx.borrow().effect);
+                let ok = crate::units::cu_body::game::ee_units_cu_body(
+                    what,
+                    p(object),
+                    3,
+                    std::ptr::from_mut(&mut effect) as usize as i64,
+                    0,
+                ) != 0;
+                ctx.borrow_mut().effect = effect as usize as u64;
+                u64::from(ok)
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;
@@ -444,7 +430,13 @@ pub(crate) unsafe fn world_context(
                 crate::units::cu_body::game::ee_units_cu_body(what, p(object), a[0] as i32 as i64, 0, 0);
                 0
             }
-            EE_COMBAT_W_FIND_DROP => ee_units_cgq_find_drop_location(object, 0, point),
+            EE_COMBAT_W_FIND_DROP => {
+                let pt = ctx.borrow().point;
+                let mut arr = [pt.x, pt.y, pt.z];
+                let r = ee_units_cgq_find_drop_location(object, 0, &mut arr);
+                ctx.borrow_mut().point = ee_base::math::types::Ge3DPoint { x: arr[0], y: arr[1], z: arr[2] };
+                r
+            }
             EE_COMBAT_W_LINE_BLOCKED_AT => u64::from(
                 crate::units::uu_line::game::ee_units_lf_line_blocked(
                     object,
@@ -460,13 +452,17 @@ pub(crate) unsafe fn world_context(
                 } else {
                     crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_FROM_TURRET
                 };
+                let pt = ctx.borrow().point;
+                let arr = [pt.x, pt.y, pt.z];
                 let none = std::ptr::null();
-                crate::units::uc_create::game::ee_units_uc_call(what, class, p(object), other, 0, 0, point, none);
+                crate::units::uc_create::game::ee_units_uc_call(what, class, p(object), other, 0, 0, &arr, none);
                 0
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {
-                let [x, y] = &mut (*c).mTile;
-                u64::from(cgq_is_attack_reachable(object, other, x, y))
+                let [mut x, mut y] = ctx.borrow().tile;
+                let r = u64::from(cgq_is_attack_reachable(object, other, &mut x, &mut y));
+                ctx.borrow_mut().tile = [x, y];
+                r
             }
             crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
                 let what = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD;

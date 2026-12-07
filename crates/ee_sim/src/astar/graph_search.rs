@@ -39,8 +39,6 @@ pub const EE_PATH_APPLY_GRAPH_PATH: i32 = 151;
 /// `StartGraphPath`'s world: tiles (`i0`, `i1`), (`i2`, `i3`) moved onto the map (written back), their sub sectors
 /// `h0`, `h1`, those sub sectors' sector centers (`i4`, `i5`), (`i6`, `i7`) and ids `i8`, `i9`
 pub const EE_PATH_GRAPH_ENDS: i32 = 152;
-/// request `h0`'s flags into the goal record `h1` (`EECPASGFlags::operator=`)
-pub const EE_PATH_REQUEST_FLAGS: i32 = 153;
 /// `SetGraphRevs`' world: from (`i0`, `i1`) to (`i2`, `i3`), the goal's unit `h0` -> `i0` the distance, `i1` the kind of
 /// the sub sector at the end, `i2` the unit's id when a computer player's citizen (else 0xffffffff)
 pub const EE_PATH_GRAPH_REVS_WORLD: i32 = 154;
@@ -484,8 +482,10 @@ impl GraphSearch {
         let (from_id, to_id) = (ends.i[8] as i32, ends.i[9] as i32);
         self.set_unit(raw, h[1]);
         if h[2] != 0 {
-            let goal_ptr = ptr::from_mut(&mut self.goal) as usize as u64;
-            call(raw, EE_PATH_REQUEST_FLAGS, &[h[2], goal_ptr], &[]);
+            let r = crate::astar::request::record(h[2]);
+            let g = self.goal_mut();
+            g.flags_player = r.r.flags_player;
+            g.path_flags = r.r.flags;
         }
         let g = self.goal_mut();
         g.start = from_center;

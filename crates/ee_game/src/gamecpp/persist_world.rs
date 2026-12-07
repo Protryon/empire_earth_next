@@ -22,7 +22,7 @@ use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
-use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
+use ee_sim::combat::regions::{regions_order, regions_restore, EeCombatUnitRegions};
 use ee_sim::cp::player_game::{apply_loaded_zones, cp_state_block, LoadedCpBlock};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_load_active, ee_units_groups_save_active};
@@ -624,13 +624,10 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
                 // SAFETY: the list holds `cap` ids
                 let ids: Vec<u32> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as u32).collect();
                 // SAFETY: the map's table (or null)
-                return unsafe { ee_combat_regions_restore(table, io.a as u32, ids.as_ptr(), ids.len()) } as i64;
+                return regions_restore(unsafe { table.as_mut() }, io.a as u32, &ids) as i64;
             }
             // SAFETY: as above
-            let n = unsafe { ee_combat_regions_order(table, std::ptr::null_mut(), 0) };
-            let mut order = vec![0u32; n];
-            // SAFETY: as above
-            unsafe { ee_combat_regions_order(table, order.as_mut_ptr(), order.len()) };
+            let order = regions_order(unsafe { table.as_ref() });
             for (k, &v) in order.iter().enumerate() {
                 fill(io, k, v as u64);
             }
