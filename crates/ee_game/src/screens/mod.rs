@@ -154,7 +154,7 @@ pub mod chat_log;
 pub(crate) mod chat_log_ffi;
 pub mod civ_builder;
 #[cfg(not(test))]
-mod civ_builder_ffi;
+pub(crate) mod civ_builder_ffi;
 pub mod civ_choice;
 #[cfg(not(test))]
 mod civ_choice_ffi;
