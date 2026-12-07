@@ -243,11 +243,7 @@ mod answers {
         }
     }
 
-    /// # Safety
-    /// `a` holds six integers; `p` is the object the call names, live.
-    pub unsafe fn ee_physcpp(op: EePhysCpp, p: usize, a: *const i64, _: *const f32) -> i64 {
-        // SAFETY: the callers pass six integers
-        let a = unsafe { std::slice::from_raw_parts(a, 6) };
+    pub fn ee_physcpp(op: EePhysCpp, p: usize, a: &[i64; 6]) -> i64 {
         use EePhysCpp as O;
         match op {
             // static_cast<EeUnitsPhysicsSaved*>(this)
@@ -366,7 +362,7 @@ mod answers {
                 crate::rts::units::ffi::ee_rts_unit_check_list(
                     (gc::records::g_world() + core::mem::offset_of!(gc::global_objects::WorldM, mUnits))
                         as *const c_void,
-                    c"EEPhysics::FlushWorld (start)".as_ptr(),
+                    c"EEPhysics::FlushWorld (start)",
                 );
                 0
             }
@@ -441,7 +437,7 @@ mod answers {
 #[cfg(test)]
 mod sys {
     use super::EePhysCpp;
-    pub unsafe fn ee_physcpp(op: EePhysCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
+    pub fn ee_physcpp(op: EePhysCpp, _: usize, _: &[i64; 6]) -> i64 {
         panic!("no C++ in the tests ({op:?})")
     }
     pub unsafe fn ee_rts_physics_handle_message(_: *mut core::ffi::c_void, _: u32) {
@@ -530,8 +526,7 @@ pub(crate) fn random_generate() -> f32 {
 
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
-    // SAFETY: as `random`
-    unsafe { (*random_of(p)).seed }
+    object(p).random[0]
 }
 
 /// A live player's pointer members (`EeUnitsPlayerObjects`).
@@ -608,17 +603,13 @@ type P = usize;
 
 /// `mActiveGroup` of a live player (its `EeUnitsPlayerObjects` record)
 fn active_group(p: P) -> P {
-    // SAFETY: a live player's record
-    unsafe { (*ee_sim::world::player_fields::objects_of(p as u64)).mActiveGroup.raw() }
+    objects(p).mActiveGroup.raw()
 }
 
-fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
+fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    // SAFETY: the host's operation over the C++ objects of the physics thread, on that thread
-    unsafe { sys::ee_physcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+    sys::ee_physcpp(op, p, &ai)
 }
 
 /// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
@@ -812,8 +803,7 @@ fn sa(bytes: &[u8]) -> i64 {
 
 /// `physics->mRandom.SetSeed(seed)` (no 0 -> 1 fix-up; a seed is taken as its low 32 bits).
 pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
-    // SAFETY: the live physics' generator
-    unsafe { (*random_of(physics as P)).seed = seed as u32 };
+    object(physics as P).random[0] = seed;
 }
 
 /// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
@@ -1847,8 +1837,11 @@ fn report_statistics(_p: P) {
                 report.last = Some(now);
                 // the first call also draws the period
                 // SAFETY: the C runtime's generator
-                unsafe { sys::srand(time() as std::ffi::c_uint) };
-                report.period = (unsafe { sys::rand() } as u32 % 2500).wrapping_add(2500);
+                let draw = unsafe {
+                    sys::srand(time() as std::ffi::c_uint);
+                    sys::rand()
+                };
+                report.period = (draw as u32 % 2500).wrapping_add(2500);
                 now
             }
         };

@@ -60,16 +60,8 @@ pub fn ee_units_map_mesh_z(map: u64, x: f32, y: f32) -> f32 {
 
 /// `EEMap::GetGroundPoint(point, out)`.
 pub fn ee_units_map_ground_point(map: u64, point: [f32; 3]) -> [f32; 3] {
-    let mut out = [0.0f32; 3];
-    // SAFETY: the caller's points (a Ge3DPoint is its three floats)
-    unsafe {
-        super::map::ee_gamecpp_map_ground_point(
-            mesh(map) as *const c_void,
-            point.as_ptr().cast::<Ge3DPoint>(),
-            out.as_mut_ptr().cast(),
-        );
-    }
-    out
+    let p = super::map::mesh_ground_point(mesh(map), &Ge3DPoint::new(point[0], point[1], point[2]));
+    [p.x, p.y, p.z]
 }
 
 /// `EEMap::GetClosestTile(point, x, y)`: the mesh's closest tile into the coordinates, and the map's tile there (0:

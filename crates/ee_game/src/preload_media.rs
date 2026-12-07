@@ -1175,13 +1175,13 @@ pub unsafe fn ee_preload_play_sound(sound: *mut c_void, volume: f32, pan: f32, p
 
 /// # Safety
 /// `file` is a live `FSFile` (the table's).
-pub unsafe extern "C" fn ee_preload_load_sounds(file: *mut c_void) -> i32 {
+pub unsafe fn ee_preload_load_sounds(file: *mut c_void) -> i32 {
     load_sounds(file as P)
 }
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-pub unsafe extern "C" fn ee_preload_load_graphic_objects(file: *mut c_void) -> i32 {
+pub unsafe fn ee_preload_load_graphic_objects(file: *mut c_void) -> i32 {
     load_graphic_objects(file as P)
 }
 
@@ -1193,7 +1193,7 @@ pub unsafe fn ee_preload_load_effects(file: *mut c_void) -> i32 {
 
 /// # Safety
 /// As [`ee_preload_load_sounds`].
-pub unsafe extern "C" fn ee_preload_load_music(file: *mut c_void) -> i32 {
+pub unsafe fn ee_preload_load_music(file: *mut c_void) -> i32 {
     load_music(file as P)
 }
 

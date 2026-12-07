@@ -421,11 +421,10 @@ fn terrain_delete(t: P) {
     if t == 0 {
         return;
     }
-    // SAFETY: a terrain_new allocation no one uses again
-    let mut t = unsafe { Box::from_raw(t as *mut EeGameTerrain) };
-    let m = &mut t.members;
-    // SAFETY: the terrain's own handles and array
+    // SAFETY: a terrain_new allocation no one uses again, and its own handles and array
     unsafe {
+        let mut t = Box::from_raw(t as *mut EeGameTerrain);
+        let m = &mut t.members;
         m.mName.free();
         m.mTextureName.free();
         free_array(m.mUnitClasses, m.mUnitClassCount as usize);
@@ -450,7 +449,7 @@ fn grid_count(t: P) -> usize {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
     let file = file as P;
     super::globals::set!(gDefaultTerrain, -1);
     let base = Cell::new(0 as i32);
@@ -721,7 +720,7 @@ pub fn ee_gamecpp_db_terrain_previews(load: bool) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
-pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
+pub fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
     let mut found = false;
     read_records(
         file as P,
@@ -757,10 +756,11 @@ pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> i32 {
 /// `delete cliff` (NULL: nothing).
 fn cliff_delete(c: P) {
     if c != 0 {
-        // SAFETY: a cliff allocation of this module no one uses again
-        let mut c = unsafe { Box::from_raw(c as *mut EeGameCliff) };
-        // SAFETY: its own handle
-        unsafe { c.members.mName.free() };
+        // SAFETY: a cliff allocation of this module no one uses again, and its own handle
+        unsafe {
+            let mut c = Box::from_raw(c as *mut EeGameCliff);
+            c.members.mName.free();
+        }
     }
 }
 
@@ -799,13 +799,14 @@ fn button_delete(b: P) {
     if b == 0 {
         return;
     }
-    // SAFETY: a button allocation of this module no one uses again
-    let mut o = unsafe { Box::from_raw(b as *mut EeGameButton) };
-    if !o.members.mTexture.is_null() {
-        tex_dereference(o.members.mTexture as P);
+    // SAFETY: a button allocation of this module no one uses again, and its own handle
+    unsafe {
+        let mut o = Box::from_raw(b as *mut EeGameButton);
+        if !o.members.mTexture.is_null() {
+            tex_dereference(o.members.mTexture as P);
+        }
+        o.members.mName.free();
     }
-    // SAFETY: its own handle
-    unsafe { o.members.mName.free() };
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
@@ -955,18 +956,15 @@ pub fn ee_gamecpp_db_button_bitmap(
     }
     let (cell_u, cell_v) = (button_obj(b).members.mCellU, button_obj(b).members.mCellV);
     let size = button_texture(texture, true);
-    // SAFETY: the live bitmap (its Rust object after the reference count)
-    let bmp = unsafe { counted::<EeGeBitmap>(bitmap as P) };
-    // SAFETY: the live bitmap and texture
-    unsafe { ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen) };
-    // SAFETY: the caller's rectangle (GERectangle's mirror)
-    let r = unsafe { *(rectangle as *const GeRectangle) };
-    let cell = ee_data_button_cell(&size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top);
-    // the corners (GETextureCoordinate: u, v) in the order the C++ passed them
-    let corners: [[f32; 2]; 4] =
-        [[cell.left, cell.top], [cell.right, cell.top], [cell.left, cell.bottom], [cell.right, cell.bottom]];
-    // SAFETY: the live bitmap; four corners
+    // SAFETY: the live bitmap, texture, and caller's rectangle (GERectangle's mirror)
     unsafe {
+        let bmp = counted::<EeGeBitmap>(bitmap as P);
+        ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen);
+        let r = *(rectangle as *const GeRectangle);
+        let cell = ee_data_button_cell(&size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top);
+        // the corners (GETextureCoordinate: u, v) in the order the C++ passed them
+        let corners: [[f32; 2]; 4] =
+            [[cell.left, cell.top], [cell.right, cell.top], [cell.left, cell.bottom], [cell.right, cell.bottom]];
         ee_ge_bmp_quad(
             bmp,
             EeGeBmpQuadCall::SetUvs,

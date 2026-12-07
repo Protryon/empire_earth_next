@@ -871,7 +871,7 @@ pub fn ee_gamecpp_find_loaded_ghost_unit(id: u32) -> *mut c_void {
     rts(unit).mIsValid = false; // out of the world, as the dead unit was (FreeNode asserts it)
                                 // the running game's handles still resolve a dead unit's id until its last reference
                                 // SAFETY: the new unit's record
-    unsafe { crate::rts::units::ee_rts_unit_registry(rts(unit) as *const _, unit as *mut c_void, true) };
+    crate::rts::units::ee_rts_unit_registry(rts(unit), unit as *mut c_void, true);
     ee_units_world_ghost_made(unit as *mut c_void);
     unit as *mut c_void
 }

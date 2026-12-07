@@ -1032,8 +1032,9 @@ fn load_table(k: usize, load: Load, line: i64) {
     verify(file != 0, line + 1);
     let r = match load {
         Load::Host(op) => h(op, file, &[]),
+        Load::Rust(load) => i64::from(load(file as *mut c_void)),
         // SAFETY: the table's open file
-        Load::Rust(load) => i64::from(unsafe { load(file as *mut c_void) }),
+        Load::UnsafeRust(load) => i64::from(unsafe { load(file as *mut c_void) }),
     };
     verify(r == KESE_OK, line + 3);
     h(O::FxFileSpecDelete, file, &[]);
@@ -1043,21 +1044,13 @@ fn load_table(k: usize, load: Load, line: i64) {
 #[derive(Clone, Copy)]
 enum Load {
     Host(O),
-    Rust(unsafe extern "C" fn(*mut c_void) -> i32),
+    Rust(fn(*mut c_void) -> i32),
+    UnsafeRust(unsafe fn(*mut c_void) -> i32),
 }
 use Load::Host;
 
-/// `EEButtonObject::Load` (db_media.rs).
-unsafe extern "C" fn load_buttons(file: *mut c_void) -> i32 {
-    super::db_media::ee_gamecpp_db_button_load(file)
-}
-/// `EEAnimal::Load` (db_media.rs).
-unsafe extern "C" fn load_animals(file: *mut c_void) -> i32 {
-    super::db_media::ee_gamecpp_db_animal_load(file)
-}
-
 /// `gCivPowersManager.Load` (the powers' records).
-unsafe extern "C" fn load_civ_powers(file: *mut c_void) -> i32 {
+fn load_civ_powers(file: *mut c_void) -> i32 {
     // (the screens' civilization FFI is out of the test build)
     #[cfg(not(test))]
     return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2);
@@ -1069,7 +1062,7 @@ unsafe extern "C" fn load_civ_powers(file: *mut c_void) -> i32 {
 }
 
 /// `gCivilizationManager.Load` (the categories, then the powers' category).
-unsafe extern "C" fn load_civilizations(file: *mut c_void) -> i32 {
+fn load_civilizations(file: *mut c_void) -> i32 {
     // (the screens' civilization FFI is out of the test build)
     #[cfg(not(test))]
     return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0);
@@ -1085,17 +1078,17 @@ unsafe extern "C" fn load_civilizations(file: *mut c_void) -> i32 {
 const TABLES_1: [(Load, i64); 10] = [
     (Host(O::DbLoadStartingResources), 909),
     (Host(O::DbLoadUnitBehavior), 917),
-    (Load::Rust(crate::preload_media::ee_preload_load_sounds), 925),
-    (Load::Rust(crate::preload_media::ee_preload_load_graphic_objects), 933),
+    (Load::UnsafeRust(crate::preload_media::ee_preload_load_sounds), 925),
+    (Load::UnsafeRust(crate::preload_media::ee_preload_load_graphic_objects), 933),
     (Host(O::DbLoadGfxEffects), 941),
-    (Load::Rust(crate::preload_media::ee_preload_load_music), 949),
+    (Load::UnsafeRust(crate::preload_media::ee_preload_load_music), 949),
     (Host(O::DbLoadWorld), 962),
     (Host(O::DbLoadFamily), 970),
-    (Load::Rust(load_buttons), 978),
+    (Load::Rust(super::db_media::ee_gamecpp_db_button_load), 978),
     (Host(O::DbLoadTechTree), 986),
 ];
 const TABLES_2: [(Load, i64); 4] = [
-    (Load::Rust(load_animals), 1006),
+    (Load::Rust(super::db_media::ee_gamecpp_db_animal_load), 1006),
     (Host(O::DbLoadColorTable), 1014),
     (Host(O::DbLoadAIUnitTargeting), 1022),
     (Load::Rust(super::db_media::ee_gamecpp_db_terrain_load), 1030),
@@ -1331,7 +1324,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
 /// cbindgen:ignore
 #[cfg_attr(windows, export_name = "?EELoadSound@@YAXAEBVUString@@KAEAK1K@Z")]
 #[cfg_attr(not(windows), export_name = "_Z11EELoadSoundRK7UStringmRmS2_m")]
-pub unsafe extern "C" fn ee_gamecpp_startup_load_sound(
+pub unsafe fn ee_gamecpp_startup_load_sound(
     name: *const c_void,
     kind: u32,
     sample: *mut u32,
