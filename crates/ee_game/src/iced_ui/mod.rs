@@ -47,7 +47,7 @@ pub mod won_internet;
 pub mod won_staging;
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use ee_iced::{Element, Probed};
@@ -273,6 +273,20 @@ impl ScreenId {
         }
     }
 
+    /// The screen's layer in the overlay: its form, but one for the civilization builder's four forms (one iced
+    /// screen draws the builder and its dialogs).
+    const fn layer_key(self) -> u32 {
+        match self {
+            ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => FORM_CIV_BUILDER,
+            other => other.form_id(),
+        }
+    }
+
+    /// Whether mouse events outside the screen's panels go on to the game (the HUD and the editors over the map).
+    const fn passes_through(self) -> bool {
+        matches!(self, ScreenId::Hud | ScreenId::ScenarioEditor | ScreenId::EditorTriggers)
+    }
+
     #[cfg(not(test))]
     const fn is_civ_builder(self) -> bool {
         matches!(self, ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad)
@@ -430,8 +444,6 @@ impl ScreenId {
     }
 }
 
-/// The form iced shows now (0: none): the UI thread sets it, the graphics thread reads it.
-static ACTIVE: AtomicU32 = AtomicU32::new(0);
 /// Per-screen asset load failure flags: if a screen's pictures fail to load, the toolkit draws it again.
 static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
@@ -494,6 +506,43 @@ enum OpenedTexts {
     WonInternet(Box<won_internet::Snapshot>),
     WonDialogs(Box<won_dialogs::Snapshot>),
     WonStaging(Box<won_staging::Snapshot>),
+}
+
+impl OpenedTexts {
+    /// The layer the texts open (see [`ScreenId::layer_key`]).
+    fn layer_key(&self) -> u32 {
+        match self {
+            OpenedTexts::MainMenu(_) => FORM_MAIN_MENU,
+            OpenedTexts::SinglePlayer(_) => FORM_SINGLE_PLAYER,
+            OpenedTexts::Settings(_) => FORM_SETTINGS,
+            OpenedTexts::RandomMap(_) => FORM_RANDOM_MAP,
+            OpenedTexts::Campaign(_) => FORM_CAMPAIGN,
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, _) => FORM_SP_LOAD,
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, _) => FORM_SCENARIO_LOAD,
+            OpenedTexts::PauseMenu(_) => FORM_PAUSE_MENU,
+            OpenedTexts::ChatLog(_) => FORM_CHAT_LOG,
+            OpenedTexts::PostGame(_) => FORM_POST_GAME,
+            OpenedTexts::CivBuilder(_) => FORM_CIV_BUILDER,
+            OpenedTexts::Hud(_) => FORM_MAIN_GAME,
+            OpenedTexts::SaveGame(_) => FORM_SAVE_GAME,
+            OpenedTexts::GameTools(_) => FORM_GAME_TOOLS,
+            OpenedTexts::ScenarioIntro(_) => FORM_SCENARIO_INTRO,
+            OpenedTexts::Diplomacy(_) => FORM_DIPLOMACY,
+            OpenedTexts::ScenarioEditor(_) => FORM_SCENARIO_EDITOR,
+            OpenedTexts::CustomCampaign(_) => FORM_CUSTOM_CAMPAIGN,
+            OpenedTexts::CampaignScenario(_) => FORM_CAMPAIGN_SCENARIO,
+            OpenedTexts::CivChoice(_) => FORM_CIV_CHOICE,
+            OpenedTexts::ChatInput(_) => FORM_CHAT_INPUT,
+            OpenedTexts::Splash(_) => FORM_SPLASH,
+            OpenedTexts::EditorSubscreens(_) => FORM_EDITOR_SUBSCREENS,
+            OpenedTexts::CampaignEditor(_) => FORM_CAMPAIGN_EDITOR,
+            OpenedTexts::EditorTriggers(_) => FORM_EDITOR_TRIGGERS,
+            OpenedTexts::LanLobby(_) => FORM_LAN_LOBBY,
+            OpenedTexts::WonInternet(_) => FORM_WON_INTERNET,
+            OpenedTexts::WonDialogs(_) => FORM_WON_DIALOGS,
+            OpenedTexts::WonStaging(_) => FORM_WON_STAGING,
+        }
+    }
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -647,10 +696,12 @@ impl ScreenAction {
 /// What the threads hand each other.
 #[derive(Default)]
 struct Mailbox {
-    /// to the screen: input events, each at the pointer (`None`) or at a point of its own (the fixture's clicks)
+    /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
+    stack: Vec<ScreenId>,
+    /// to the top screen: input events, each at the pointer (`None`) or at a point of its own (the fixture's clicks)
     events: Vec<(Event, Option<Point>)>,
-    /// to the screen: its texts, when it (re)opened (it starts over)
-    opened: Option<OpenedTexts>,
+    /// to the screens: their texts, as each (re)opened (it starts over)
+    opened: Vec<OpenedTexts>,
     /// to the random map screen: live lobby state refreshes without resetting dropdowns
     updated_random_map: Option<Box<random_map::Snapshot>>,
     /// last snapshot sent from the UI thread (for change detection)
@@ -738,6 +789,100 @@ struct Mailbox {
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
     probed: Vec<Probed>,
+}
+
+impl Mailbox {
+    /// A screen (re)opened with `texts`: its snapshot is the one later polls compare against, and no older refresh
+    /// is pending for it.
+    #[cfg_attr(test, allow(dead_code))]
+    fn remember_opened(&mut self, texts: &OpenedTexts) {
+        match texts {
+            OpenedTexts::RandomMap(s) => {
+                self.last_random_map = Some(random_map::Snapshot::clone(s));
+                self.updated_random_map = None;
+            }
+            OpenedTexts::FilePicker(_, s) => {
+                self.last_file_picker = Some(s.clone());
+                self.updated_file_picker = None;
+            }
+            OpenedTexts::CivBuilder(s) => {
+                self.last_civ_builder = Some(civ_builder::Snapshot::clone(s));
+                self.updated_civ_builder = None;
+            }
+            OpenedTexts::Hud(s) => {
+                self.last_hud = Some(hud::Snapshot::clone(s));
+                self.updated_hud = None;
+                self.hud_hit_rects.clear();
+                self.hud_mouse_captured = false;
+            }
+            OpenedTexts::SaveGame(s) => {
+                self.last_save_game = Some(s.clone());
+                self.updated_save_game = None;
+            }
+            OpenedTexts::Diplomacy(s) => {
+                self.last_diplomacy = Some(diplomacy::Snapshot::clone(s));
+                self.updated_diplomacy = None;
+            }
+            OpenedTexts::ScenarioEditor(s) => {
+                self.last_scenario_editor = Some(scenario_editor::Snapshot::clone(s));
+                self.updated_scenario_editor = None;
+            }
+            OpenedTexts::CustomCampaign(s) => {
+                self.last_custom_campaign = Some(s.clone());
+                self.updated_custom_campaign = None;
+            }
+            OpenedTexts::CampaignScenario(s) => {
+                self.last_campaign_scenario = Some(campaign_scenario::Snapshot::clone(s));
+                self.updated_campaign_scenario = None;
+            }
+            OpenedTexts::CivChoice(s) => {
+                self.last_civ_choice = Some(s.clone());
+                self.updated_civ_choice = None;
+            }
+            OpenedTexts::Splash(s) => {
+                self.last_splash = Some(s.clone());
+                self.updated_splash = None;
+            }
+            OpenedTexts::EditorSubscreens(s) => {
+                self.last_editor_subscreens = Some(editor_subscreens::Snapshot::clone(s));
+                self.updated_editor_subscreens = None;
+            }
+            OpenedTexts::CampaignEditor(s) => {
+                self.last_campaign_editor = Some(campaign_editor::Snapshot::clone(s));
+                self.updated_campaign_editor = None;
+            }
+            OpenedTexts::EditorTriggers(s) => {
+                self.last_editor_triggers = Some(editor_triggers::Snapshot::clone(s));
+                self.updated_editor_triggers = None;
+            }
+            OpenedTexts::LanLobby(s) => {
+                self.last_lan_lobby = Some(lan_lobby::Snapshot::clone(s));
+                self.updated_lan_lobby = None;
+            }
+            OpenedTexts::WonInternet(s) => {
+                self.last_won_internet = Some(won_internet::Snapshot::clone(s));
+                self.updated_won_internet = None;
+            }
+            OpenedTexts::WonDialogs(s) => {
+                self.last_won_dialogs = Some(won_dialogs::Snapshot::clone(s));
+                self.updated_won_dialogs = None;
+            }
+            OpenedTexts::WonStaging(s) => {
+                self.last_won_staging = Some(won_staging::Snapshot::clone(s));
+                self.updated_won_staging = None;
+            }
+            OpenedTexts::MainMenu(_)
+            | OpenedTexts::SinglePlayer(_)
+            | OpenedTexts::Settings(_)
+            | OpenedTexts::Campaign(_)
+            | OpenedTexts::PauseMenu(_)
+            | OpenedTexts::ChatLog(_)
+            | OpenedTexts::PostGame(_)
+            | OpenedTexts::GameTools(_)
+            | OpenedTexts::ScenarioIntro(_)
+            | OpenedTexts::ChatInput(_) => {}
+        }
+    }
 }
 
 static MAILBOX: Mutex<Option<Mailbox>> = Mutex::new(None);
@@ -1037,7 +1182,8 @@ struct Runtime {
     won_internet_assets: Option<won_internet::Assets>,
     won_dialogs_assets: Option<won_dialogs::Assets>,
     won_staging_assets: Option<won_staging::Assets>,
-    active: Option<Screen>,
+    /// the screens up, bottom first (as the mailbox's stack)
+    layers: Vec<Screen>,
 }
 
 impl Runtime {
@@ -1073,7 +1219,7 @@ impl Runtime {
             won_internet_assets: None,
             won_dialogs_assets: None,
             won_staging_assets: None,
-            active: None,
+            layers: Vec::new(),
         }
     }
 
@@ -1087,18 +1233,45 @@ impl Runtime {
     /// A screen (re)opened: its widget state starts over, and its big pictures are uploaded before its first frame.
     fn open(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         self.ensure_fonts();
-        self.overlay.reset();
+        let key = texts.layer_key();
+        self.overlay.reset_layer(key);
         self.open_screen(texts)?;
-        if let Some(screen) = &self.active {
-            self.overlay.preload(screen.preload_images());
+        if let Some(screen) = self.layers.iter().find(|s| s.id().layer_key() == key) {
+            self.overlay.preload(key, screen.preload_images());
         }
         Ok(())
+    }
+
+    /// The screen on layer `id`'s.
+    fn layer_mut(&mut self, id: ScreenId) -> Option<&mut Screen> {
+        self.layers.iter_mut().find(|s| s.id().layer_key() == id.layer_key())
+    }
+
+    /// `screen` up: in its layer's place, or on top.
+    fn install(&mut self, screen: Screen) {
+        let key = screen.id().layer_key();
+        match self.layers.iter_mut().find(|s| s.id().layer_key() == key) {
+            Some(slot) => *slot = screen,
+            None => self.layers.push(screen),
+        }
+    }
+
+    /// The layers as `stack` has them (bottom first): the screens not in it close.
+    fn arrange(&mut self, stack: &[ScreenId]) {
+        let place = |s: &Screen| stack.iter().position(|id| id.layer_key() == s.id().layer_key());
+        self.layers.retain(|s| place(s).is_some());
+        self.layers.sort_by_key(|s| place(s));
+    }
+
+    /// The first screen (from the bottom) that `pick` takes.
+    fn find_layer<T>(&mut self, pick: impl FnMut(&mut Screen) -> Option<&mut T>) -> Option<&mut T> {
+        self.layers.iter_mut().find_map(pick)
     }
 
     fn open_screen(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         match texts {
             OpenedTexts::MainMenu(t) => {
-                if let Some(Screen::MainMenu(m)) = self.active.as_mut() {
+                if let Some(Screen::MainMenu(m)) = self.layer_mut(ScreenId::MainMenu) {
                     m.set_texts(t);
                     return Ok(());
                 }
@@ -1110,11 +1283,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::MainMenu(main_menu::MainMenu::new(assets, t)));
+                self.install(Screen::MainMenu(main_menu::MainMenu::new(assets, t)));
                 Ok(())
             }
             OpenedTexts::SinglePlayer(t) => {
-                if let Some(Screen::SinglePlayer(s)) = self.active.as_mut() {
+                if let Some(Screen::SinglePlayer(s)) = self.layer_mut(ScreenId::SinglePlayer) {
                     s.set_texts(t);
                     return Ok(());
                 }
@@ -1126,11 +1299,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::SinglePlayer(single_player::SinglePlayer::new(assets, t)));
+                self.install(Screen::SinglePlayer(single_player::SinglePlayer::new(assets, t)));
                 Ok(())
             }
             OpenedTexts::Settings(t) => {
-                if let Some(Screen::Settings(s)) = self.active.as_mut() {
+                if let Some(Screen::Settings(s)) = self.layer_mut(ScreenId::Settings) {
                     s.set_texts(*t);
                     return Ok(());
                 }
@@ -1142,11 +1315,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::Settings(Box::new(settings::SettingsScreen::new(assets, *t))));
+                self.install(Screen::Settings(Box::new(settings::SettingsScreen::new(assets, *t))));
                 Ok(())
             }
             OpenedTexts::RandomMap(snap) => {
-                if let Some(Screen::RandomMap(r)) = self.active.as_mut() {
+                if let Some(Screen::RandomMap(r)) = self.layer_mut(ScreenId::RandomMap) {
                     r.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1158,11 +1331,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::RandomMap(random_map::RandomMap::new(assets, *snap)));
+                self.install(Screen::RandomMap(random_map::RandomMap::new(assets, *snap)));
                 Ok(())
             }
             OpenedTexts::Campaign(t) => {
-                if let Some(Screen::Campaign(c)) = self.active.as_mut() {
+                if let Some(Screen::Campaign(c)) = self.layer_mut(ScreenId::Campaign) {
                     c.set_texts(t);
                     return Ok(());
                 }
@@ -1174,7 +1347,7 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::Campaign(Box::new(campaign::CampaignPicker::new(assets, t))));
+                self.install(Screen::Campaign(Box::new(campaign::CampaignPicker::new(assets, t))));
                 Ok(())
             }
             OpenedTexts::FilePicker(kind, snap) => {
@@ -1182,7 +1355,7 @@ impl Runtime {
                     file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
                     file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
                 };
-                if let Some(Screen::FilePicker(f)) = self.active.as_mut().filter(|s| s.id() == id) {
+                if let Some(Screen::FilePicker(f)) = self.layer_mut(id) {
                     f.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1194,11 +1367,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::FilePicker(Box::new(file_picker::FilePicker::new(kind, assets, snap))));
+                self.install(Screen::FilePicker(Box::new(file_picker::FilePicker::new(kind, assets, snap))));
                 Ok(())
             }
             OpenedTexts::PauseMenu(t) => {
-                if let Some(Screen::PauseMenu(p)) = self.active.as_mut() {
+                if let Some(Screen::PauseMenu(p)) = self.layer_mut(ScreenId::PauseMenu) {
                     p.set_texts(t);
                     return Ok(());
                 }
@@ -1210,11 +1383,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::PauseMenu(pause_menu::PauseMenu::new(assets, t)));
+                self.install(Screen::PauseMenu(pause_menu::PauseMenu::new(assets, t)));
                 Ok(())
             }
             OpenedTexts::ChatLog(t) => {
-                if let Some(Screen::ChatLog(c)) = self.active.as_mut() {
+                if let Some(Screen::ChatLog(c)) = self.layer_mut(ScreenId::ChatLog) {
                     c.set_texts(t);
                     return Ok(());
                 }
@@ -1226,11 +1399,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::ChatLog(chat_log::ChatLogDialog::new(assets, t)));
+                self.install(Screen::ChatLog(chat_log::ChatLogDialog::new(assets, t)));
                 Ok(())
             }
             OpenedTexts::PostGame(t) => {
-                if let Some(Screen::PostGame(g)) = self.active.as_mut() {
+                if let Some(Screen::PostGame(g)) = self.layer_mut(ScreenId::PostGame) {
                     g.set_texts(*t);
                     return Ok(());
                 }
@@ -1242,11 +1415,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::PostGame(Box::new(post_game::PostGameScreen::new(assets, *t))));
+                self.install(Screen::PostGame(Box::new(post_game::PostGameScreen::new(assets, *t))));
                 Ok(())
             }
             OpenedTexts::CivBuilder(snap) => {
-                if let Some(Screen::CivBuilder(c)) = self.active.as_mut() {
+                if let Some(Screen::CivBuilder(c)) = self.layer_mut(ScreenId::CivBuilder) {
                     c.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1258,11 +1431,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::CivBuilder(Box::new(civ_builder::CivBuilderScreen::new(assets, *snap))));
+                self.install(Screen::CivBuilder(Box::new(civ_builder::CivBuilderScreen::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::Hud(snap) => {
-                if let Some(Screen::Hud(h)) = self.active.as_mut() {
+                if let Some(Screen::Hud(h)) = self.layer_mut(ScreenId::Hud) {
                     h.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1274,11 +1447,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::Hud(Box::new(hud::HudScreen::new(assets, *snap))));
+                self.install(Screen::Hud(Box::new(hud::HudScreen::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::SaveGame(snap) => {
-                if let Some(Screen::SaveGame(s)) = self.active.as_mut() {
+                if let Some(Screen::SaveGame(s)) = self.layer_mut(ScreenId::SaveGame) {
                     s.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1290,11 +1463,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::SaveGame(Box::new(save_game::SaveGameDialog::new(assets, snap))));
+                self.install(Screen::SaveGame(Box::new(save_game::SaveGameDialog::new(assets, snap))));
                 Ok(())
             }
             OpenedTexts::GameTools(t) => {
-                if let Some(Screen::GameTools(g)) = self.active.as_mut() {
+                if let Some(Screen::GameTools(g)) = self.layer_mut(ScreenId::GameTools) {
                     g.set_texts(t);
                     return Ok(());
                 }
@@ -1306,11 +1479,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::GameTools(game_tools::GameTools::new(assets, t)));
+                self.install(Screen::GameTools(game_tools::GameTools::new(assets, t)));
                 Ok(())
             }
             OpenedTexts::ScenarioIntro(snap) => {
-                if let Some(Screen::ScenarioIntro(s)) = self.active.as_mut() {
+                if let Some(Screen::ScenarioIntro(s)) = self.layer_mut(ScreenId::ScenarioIntro) {
                     s.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1322,12 +1495,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::ScenarioIntro(Box::new(scenario_intro::ScenarioIntroDialog::new(assets, snap))));
+                self.install(Screen::ScenarioIntro(Box::new(scenario_intro::ScenarioIntroDialog::new(assets, snap))));
                 Ok(())
             }
             OpenedTexts::Diplomacy(snap) => {
-                if let Some(Screen::Diplomacy(d)) = self.active.as_mut() {
+                if let Some(Screen::Diplomacy(d)) = self.layer_mut(ScreenId::Diplomacy) {
                     d.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1339,11 +1511,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::Diplomacy(Box::new(diplomacy::DiplomacyDialog::new(assets, *snap))));
+                self.install(Screen::Diplomacy(Box::new(diplomacy::DiplomacyDialog::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::ScenarioEditor(snap) => {
-                if let Some(Screen::ScenarioEditor(se)) = self.active.as_mut() {
+                if let Some(Screen::ScenarioEditor(se)) = self.layer_mut(ScreenId::ScenarioEditor) {
                     se.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1355,12 +1527,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::ScenarioEditor(Box::new(scenario_editor::ScenarioEditorScreen::new(assets, *snap))));
+                self.install(Screen::ScenarioEditor(Box::new(scenario_editor::ScenarioEditorScreen::new(
+                    assets, *snap,
+                ))));
                 Ok(())
             }
             OpenedTexts::CustomCampaign(snap) => {
-                if let Some(Screen::CustomCampaign(c)) = self.active.as_mut() {
+                if let Some(Screen::CustomCampaign(c)) = self.layer_mut(ScreenId::CustomCampaign) {
                     c.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1372,12 +1545,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::CustomCampaign(Box::new(custom_campaign::CustomCampaignDialog::new(assets, snap))));
+                self.install(Screen::CustomCampaign(Box::new(custom_campaign::CustomCampaignDialog::new(
+                    assets, snap,
+                ))));
                 Ok(())
             }
             OpenedTexts::CampaignScenario(snap) => {
-                if let Some(Screen::CampaignScenario(c)) = self.active.as_mut() {
+                if let Some(Screen::CampaignScenario(c)) = self.layer_mut(ScreenId::CampaignScenario) {
                     c.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1389,13 +1563,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::CampaignScenario(Box::new(campaign_scenario::CampaignScenarioScreen::new(
+                self.install(Screen::CampaignScenario(Box::new(campaign_scenario::CampaignScenarioScreen::new(
                     assets, *snap,
                 ))));
                 Ok(())
             }
             OpenedTexts::CivChoice(snap) => {
-                if let Some(Screen::CivChoice(c)) = self.active.as_mut() {
+                if let Some(Screen::CivChoice(c)) = self.layer_mut(ScreenId::CivChoice) {
                     c.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1407,11 +1581,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::CivChoice(Box::new(civ_choice::CivChoiceScreen::new(assets, snap))));
+                self.install(Screen::CivChoice(Box::new(civ_choice::CivChoiceScreen::new(assets, snap))));
                 Ok(())
             }
             OpenedTexts::ChatInput(snap) => {
-                if let Some(Screen::ChatInput(c)) = self.active.as_mut() {
+                if let Some(Screen::ChatInput(c)) = self.layer_mut(ScreenId::ChatInput) {
                     c.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1423,11 +1597,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::ChatInput(Box::new(chat_input::ChatInputDialog::new(assets, snap))));
+                self.install(Screen::ChatInput(Box::new(chat_input::ChatInputDialog::new(assets, snap))));
                 Ok(())
             }
             OpenedTexts::Splash(snap) => {
-                if let Some(Screen::Splash(s)) = self.active.as_mut() {
+                if let Some(Screen::Splash(s)) = self.layer_mut(ScreenId::Splash) {
                     s.set_snapshot(snap);
                     return Ok(());
                 }
@@ -1439,11 +1613,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::Splash(Box::new(splash::SplashScreen::new(assets, snap))));
+                self.install(Screen::Splash(Box::new(splash::SplashScreen::new(assets, snap))));
                 Ok(())
             }
             OpenedTexts::EditorSubscreens(snap) => {
-                if let Some(Screen::EditorSubscreens(e)) = self.active.as_mut() {
+                if let Some(Screen::EditorSubscreens(e)) = self.layer_mut(ScreenId::EditorSubscreens) {
                     e.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1455,13 +1629,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::EditorSubscreens(Box::new(editor_subscreens::EditorSubscreensScreen::new(
+                self.install(Screen::EditorSubscreens(Box::new(editor_subscreens::EditorSubscreensScreen::new(
                     assets, *snap,
                 ))));
                 Ok(())
             }
             OpenedTexts::CampaignEditor(snap) => {
-                if let Some(Screen::CampaignEditor(c)) = self.active.as_mut() {
+                if let Some(Screen::CampaignEditor(c)) = self.layer_mut(ScreenId::CampaignEditor) {
                     c.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1473,12 +1647,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::CampaignEditor(Box::new(campaign_editor::CampaignEditorScreen::new(assets, *snap))));
+                self.install(Screen::CampaignEditor(Box::new(campaign_editor::CampaignEditorScreen::new(
+                    assets, *snap,
+                ))));
                 Ok(())
             }
             OpenedTexts::EditorTriggers(snap) => {
-                if let Some(Screen::EditorTriggers(et)) = self.active.as_mut() {
+                if let Some(Screen::EditorTriggers(et)) = self.layer_mut(ScreenId::EditorTriggers) {
                     et.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1490,12 +1665,13 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::EditorTriggers(Box::new(editor_triggers::EditorTriggersScreen::new(assets, *snap))));
+                self.install(Screen::EditorTriggers(Box::new(editor_triggers::EditorTriggersScreen::new(
+                    assets, *snap,
+                ))));
                 Ok(())
             }
             OpenedTexts::LanLobby(snap) => {
-                if let Some(Screen::LanLobby(l)) = self.active.as_mut() {
+                if let Some(Screen::LanLobby(l)) = self.layer_mut(ScreenId::LanLobby) {
                     l.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1507,11 +1683,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
+                self.install(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::WonInternet(snap) => {
-                if let Some(Screen::WonInternet(w)) = self.active.as_mut() {
+                if let Some(Screen::WonInternet(w)) = self.layer_mut(ScreenId::WonInternet) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1523,11 +1699,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::WonInternet(Box::new(won_internet::WonRootScreen::new(assets, *snap))));
+                self.install(Screen::WonInternet(Box::new(won_internet::WonRootScreen::new(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::WonDialogs(snap) => {
-                if let Some(Screen::WonDialogs(w)) = self.active.as_mut() {
+                if let Some(Screen::WonDialogs(w)) = self.layer_mut(ScreenId::WonDialogs) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1539,12 +1715,11 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active =
-                    Some(Screen::WonDialogs(Box::new(won_dialogs::WonDialogsScreen::from_snapshot(assets, *snap))));
+                self.install(Screen::WonDialogs(Box::new(won_dialogs::WonDialogsScreen::from_snapshot(assets, *snap))));
                 Ok(())
             }
             OpenedTexts::WonStaging(snap) => {
-                if let Some(Screen::WonStaging(w)) = self.active.as_mut() {
+                if let Some(Screen::WonStaging(w)) = self.layer_mut(ScreenId::WonStaging) {
                     w.set_snapshot(*snap);
                     return Ok(());
                 }
@@ -1556,7 +1731,7 @@ impl Runtime {
                         loaded
                     }
                 };
-                self.active = Some(Screen::WonStaging(Box::new(won_staging::WonStagingScreen::new(assets, *snap))));
+                self.install(Screen::WonStaging(Box::new(won_staging::WonStagingScreen::new(assets, *snap))));
                 Ok(())
             }
         }
@@ -1586,220 +1761,243 @@ fn top_form() -> (Cpp, u32) {
     (form, direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32)
 }
 
-/// The UI thread, before each window event: the active form, and the screen actions the screen sent.
+/// The UI thread, before each window event: the iced screens up (and the forms the toolkit draws), each new one's
+/// texts, each other one's refreshes, and the screen actions the top screen sent.
 #[cfg(not(test))]
 pub fn pump_begin() {
+    let (stack, toolkit_drawn) = iced_stack();
+    // each form once, to its final state (the graphics thread reads them while the toolkit draws)
     for screen in ALL_SCREENS {
         if !matches!(screen, ScreenId::EditorTriggers | ScreenId::WonDialogs) {
-            ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
+            let id = screen.form_id();
+            ee_ui::iced_forms::set(id, screen.is_enabled() && !toolkit_drawn.contains(&id));
         }
     }
     ee_ui::iced_forms::set(
         FORM_SCENARIO_EDITOR,
-        ScreenId::ScenarioEditor.is_enabled() || ScreenId::EditorSubscreens.is_enabled(),
+        (ScreenId::ScenarioEditor.is_enabled() || ScreenId::EditorSubscreens.is_enabled())
+            && !toolkit_drawn.contains(&FORM_SCENARIO_EDITOR),
     );
-    let (form, id) = top_form();
-    let active_screen = if ScreenId::WonInternet.is_enabled()
-        && (ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
-            || ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2)
-    {
-        Some(ScreenId::WonInternet)
-    } else if ScreenId::WonStaging.is_enabled() && ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0 {
-        Some(ScreenId::WonStaging)
-    } else if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
-        Some(ScreenId::LanLobby)
-    } else if id == FORM_SCENARIO_EDITOR && ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form)
-    {
-        ee_ui::iced_forms::set(FORM_SCENARIO_EDITOR, true);
-        Some(ScreenId::EditorTriggers)
-    } else if id == FORM_SCENARIO_EDITOR && ScreenId::EditorSubscreens.is_enabled() {
-        let active_tab = scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form));
-        if !ScreenId::ScenarioEditor.is_enabled() || editor_subscreens::is_subscreen_tab(active_tab) {
-            Some(ScreenId::EditorSubscreens)
+    let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
+    let was = mailbox(|m| m.stack.clone());
+    let mut opened = Vec::new();
+    for &(screen, form) in &stack {
+        if was.contains(&screen) {
+            poll_screen(screen, form);
         } else {
-            Some(ScreenId::ScenarioEditor)
+            opened.push(read_opened(screen, form));
         }
-    } else {
-        ScreenId::from_form(id).filter(|s| s.is_enabled())
-    };
-    let active = active_screen.map_or(0, ScreenId::form_id);
-    let was = ACTIVE.swap(active, Ordering::SeqCst);
-    let Some(screen) = active_screen else { return };
-    if was != active {
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let mut last_rmap = None;
-        let mut last_fp = None;
-        let mut last_civ = None;
-        let mut last_hud = None;
-        let mut last_save = None;
-        let mut last_dip = None;
-        let mut last_se = None;
-        let mut last_cc = None;
-        let mut last_cs = None;
-        let mut last_civ_choice = None;
-        let mut last_splash = None;
-        let mut last_editor_sub = None;
-        let mut last_camp_ed = None;
-        let mut last_editor_triggers = None;
-        let mut last_lan_lobby = None;
-        let mut last_won_internet = None;
-        let mut last_won_dialogs = None;
-        let mut last_won_staging = None;
-        let texts = match screen {
-            ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
-            ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
-            ScreenId::Settings => OpenedTexts::Settings(Box::new(settings::Texts::read(
-                &mut host,
-                crate::screens::settings_form_ffi::is_in_game(),
-            ))),
-            ScreenId::RandomMap => {
-                let snap = read_random_map_snapshot(&mut host);
-                last_rmap = Some(snap.clone());
-                OpenedTexts::RandomMap(Box::new(snap))
-            }
-            ScreenId::Campaign => OpenedTexts::Campaign(campaign::Texts::read(&mut host)),
-            ScreenId::LoadSave => {
-                let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
-                last_fp = Some(snap.clone());
-                OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, snap)
-            }
-            ScreenId::ScenarioPicker => {
-                let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
-                last_fp = Some(snap.clone());
-                OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
-            }
-            ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
-            ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
-            ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
-            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
-                let snap = read_civ_builder_snapshot(screen.form_id());
-                last_civ = Some(snap.clone());
-                OpenedTexts::CivBuilder(Box::new(snap))
-            }
-            ScreenId::Hud => {
-                let snap = read_hud_snapshot(form);
-                last_hud = Some(snap.clone());
-                OpenedTexts::Hud(Box::new(snap))
-            }
-            ScreenId::SaveGame => {
-                let snap = save_game::Snapshot::read(&mut host);
-                last_save = Some(snap.clone());
-                OpenedTexts::SaveGame(snap)
-            }
-            ScreenId::GameTools => OpenedTexts::GameTools(game_tools::Texts::read(&mut host)),
-            ScreenId::ScenarioIntro => OpenedTexts::ScenarioIntro(scenario_intro::Snapshot::read(&mut host)),
-            ScreenId::Diplomacy => {
-                let snap = diplomacy::Snapshot::read(&mut host);
-                last_dip = Some(snap.clone());
-                OpenedTexts::Diplomacy(Box::new(snap))
-            }
-            ScreenId::ScenarioEditor => {
-                let snap = read_scenario_editor_snapshot(form);
-                last_se = Some(snap.clone());
-                OpenedTexts::ScenarioEditor(Box::new(snap))
-            }
-            ScreenId::CustomCampaign => {
-                let snap = custom_campaign::Snapshot::read(&mut host);
-                last_cc = Some(snap.clone());
-                OpenedTexts::CustomCampaign(snap)
-            }
-            ScreenId::CampaignScenario => {
-                let snap = campaign_scenario::Snapshot::read(&mut host);
-                last_cs = Some(snap.clone());
-                OpenedTexts::CampaignScenario(Box::new(snap))
-            }
-            ScreenId::CivChoice => {
-                let snap = read_civ_choice_snapshot(form);
-                last_civ_choice = Some(snap.clone());
-                OpenedTexts::CivChoice(snap)
-            }
-            ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
-            ScreenId::Splash => {
-                let snap = read_splash_snapshot(form);
-                last_splash = Some(snap.clone());
-                OpenedTexts::Splash(snap)
-            }
-            ScreenId::EditorSubscreens => {
-                let snap = read_editor_subscreens_snapshot(form);
-                last_editor_sub = Some(snap.clone());
-                OpenedTexts::EditorSubscreens(Box::new(snap))
-            }
-            ScreenId::CampaignEditor => {
-                let snap = read_campaign_editor_snapshot(form);
-                last_camp_ed = Some(snap.clone());
-                OpenedTexts::CampaignEditor(Box::new(snap))
-            }
-            ScreenId::EditorTriggers => {
-                let snap = read_editor_triggers_snapshot(form);
-                last_editor_triggers = Some(snap.clone());
-                OpenedTexts::EditorTriggers(Box::new(snap))
-            }
-            ScreenId::LanLobby => {
-                let snap = read_lan_lobby_snapshot();
-                last_lan_lobby = Some(snap.clone());
-                OpenedTexts::LanLobby(Box::new(snap))
-            }
-            ScreenId::WonInternet => {
-                let snap = read_won_internet_snapshot();
-                last_won_internet = Some(snap.clone());
-                OpenedTexts::WonInternet(Box::new(snap))
-            }
-            ScreenId::WonDialogs => {
-                let snap = read_won_dialogs_snapshot().unwrap_or_default();
-                last_won_dialogs = Some(snap.clone());
-                OpenedTexts::WonDialogs(Box::new(snap))
-            }
-            ScreenId::WonStaging => {
-                let snap = read_won_staging_snapshot();
-                last_won_staging = Some(snap.clone());
-                OpenedTexts::WonStaging(Box::new(snap))
-            }
-        };
-        mailbox(|m| {
+    }
+    let top_changed = was.last() != ids.last();
+    mailbox(|m| {
+        if top_changed {
+            // the input and the actions were the old top screen's
             m.events.clear();
             m.outbox.clear();
             m.probed.clear();
-            m.updated_random_map = None;
-            m.last_random_map = last_rmap;
-            m.updated_file_picker = None;
-            m.last_file_picker = last_fp;
-            m.updated_civ_builder = None;
-            m.last_civ_builder = last_civ;
-            m.updated_hud = None;
-            m.last_hud = last_hud;
             m.hud_hit_rects.clear();
             m.hud_mouse_captured = false;
-            m.updated_save_game = None;
-            m.last_save_game = last_save;
-            m.updated_diplomacy = None;
-            m.last_diplomacy = last_dip;
-            m.updated_scenario_editor = None;
-            m.last_scenario_editor = last_se;
-            m.updated_custom_campaign = None;
-            m.last_custom_campaign = last_cc;
-            m.updated_campaign_scenario = None;
-            m.last_campaign_scenario = last_cs;
-            m.updated_civ_choice = None;
-            m.last_civ_choice = last_civ_choice;
-            m.updated_splash = None;
-            m.last_splash = last_splash;
-            m.updated_editor_subscreens = None;
-            m.last_editor_subscreens = last_editor_sub;
-            m.updated_campaign_editor = None;
-            m.last_campaign_editor = last_camp_ed;
-            m.updated_editor_triggers = None;
-            m.last_editor_triggers = last_editor_triggers;
-            m.updated_lan_lobby = None;
-            m.last_lan_lobby = last_lan_lobby;
-            m.updated_won_internet = None;
-            m.last_won_internet = last_won_internet;
-            m.updated_won_dialogs = None;
-            m.last_won_dialogs = last_won_dialogs;
-            m.updated_won_staging = None;
-            m.last_won_staging = last_won_staging;
-            m.opened = Some(texts);
-        });
-    } else if screen == ScreenId::RandomMap {
+        }
+        for texts in &opened {
+            m.remember_opened(texts);
+        }
+        m.opened.extend(opened);
+        m.stack = ids;
+    });
+    let Some(&(_, form)) = stack.last() else { return };
+    dispatch_actions(form);
+}
+
+/// The iced screens up, bottom first, each with its toolkit form: the lobbies (not toolkit forms) alone, else the
+/// run of visible forms at the top of the toolkit's stack whose screens iced draws. An iced form under a toolkit
+/// form is drawn by the toolkit (iced draws after the toolkit, so it cannot draw under it): their ids come second.
+#[cfg(not(test))]
+fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
+    let (top, _) = top_form();
+    if ScreenId::WonInternet.is_enabled()
+        && (ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
+            || ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2)
+    {
+        return (vec![(ScreenId::WonInternet, top)], Vec::new());
+    }
+    if ScreenId::WonStaging.is_enabled() && ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0 {
+        return (vec![(ScreenId::WonStaging, top)], Vec::new());
+    }
+    if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
+        return (vec![(ScreenId::LanLobby, top)], Vec::new());
+    }
+    let manager = ui_manager();
+    if manager.is_null() {
+        return (Vec::new(), Vec::new());
+    }
+    let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0);
+    let visible: Vec<(u32, Cpp)> = (0..count)
+        .filter_map(|i| {
+            let form = direct::manager_call(manager, EeUiManagerCall::StackedForm, i, 0, 0) as Cpp;
+            let shown = !form.is_null()
+                && direct::manager_call(manager, EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0;
+            shown.then(|| (direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32, form))
+        })
+        .collect();
+    let split = split_stack(&visible, |&(id, form)| screen_for(id, form));
+    (
+        split.iced.into_iter().map(|(screen, (_, form))| (screen, form)).collect(),
+        split.toolkit_drawn.into_iter().map(|(id, _)| id).collect(),
+    )
+}
+
+/// The iced screen of the visible toolkit form `id` (`form`), if iced draws it: the scenario editor's form is one
+/// of three screens (its triggers tab, its sub-dialogs, its main shell).
+#[cfg(not(test))]
+fn screen_for(id: u32, form: Cpp) -> Option<ScreenId> {
+    if id == FORM_SCENARIO_EDITOR {
+        if ScreenId::EditorTriggers.is_enabled() && is_editor_triggers_tab_active(form) {
+            return Some(ScreenId::EditorTriggers);
+        }
+        if ScreenId::EditorSubscreens.is_enabled() {
+            let active_tab = scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form));
+            if !ScreenId::ScenarioEditor.is_enabled() || editor_subscreens::is_subscreen_tab(active_tab) {
+                return Some(ScreenId::EditorSubscreens);
+            }
+            return Some(ScreenId::ScenarioEditor);
+        }
+    }
+    ScreenId::from_form(id).filter(|s| s.is_enabled())
+}
+
+/// The visible toolkit forms split: the iced layers and the forms the toolkit draws although their screens are iced.
+struct StackSplit<T> {
+    /// the iced screens, bottom first, with their forms
+    iced: Vec<(ScreenId, T)>,
+    /// forms under a toolkit form
+    toolkit_drawn: Vec<T>,
+}
+
+/// Splits `visible` (the toolkit's visible forms, bottom first) by `screen_of` (a form's iced screen, if any): the
+/// iced layers are the run of forms at the top that have one (a screen whose layer is already up, the civilization
+/// builder's dialogs over its main form, is one layer: the top-most form names it); the forms with an iced screen
+/// under a form without one are the toolkit's to draw.
+fn split_stack<T: Copy>(visible: &[T], screen_of: impl Fn(&T) -> Option<ScreenId>) -> StackSplit<T> {
+    let mut iced: Vec<(ScreenId, T)> = Vec::new();
+    let mut toolkit_drawn = Vec::new();
+    let mut under_toolkit = false;
+    for form in visible.iter().rev() {
+        match screen_of(form) {
+            None => under_toolkit = true,
+            Some(_) if under_toolkit => toolkit_drawn.push(*form),
+            Some(screen) => {
+                if !iced.iter().any(|(s, _)| s.layer_key() == screen.layer_key()) {
+                    iced.push((screen, *form));
+                }
+            }
+        }
+    }
+    iced.reverse();
+    toolkit_drawn.reverse();
+    StackSplit { iced, toolkit_drawn }
+}
+
+/// The texts (or snapshot) of `screen` as it opens, read from its toolkit form `form`.
+#[cfg(not(test))]
+fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
+    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+    match screen {
+        ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
+        ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
+        ScreenId::Settings => OpenedTexts::Settings(Box::new(settings::Texts::read(
+            &mut host,
+            crate::screens::settings_form_ffi::is_in_game(),
+        ))),
+        ScreenId::RandomMap => {
+            let snap = read_random_map_snapshot(&mut host);
+            OpenedTexts::RandomMap(Box::new(snap))
+        }
+        ScreenId::Campaign => OpenedTexts::Campaign(campaign::Texts::read(&mut host)),
+        ScreenId::LoadSave => {
+            let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::LoadGame);
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::LoadGame, snap)
+        }
+        ScreenId::ScenarioPicker => {
+            let snap = file_picker::Snapshot::read(&mut host, file_picker::FilePickerKind::Scenario);
+            OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
+        }
+        ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
+        ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
+        ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
+        ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
+            let snap = read_civ_builder_snapshot(screen.form_id());
+            OpenedTexts::CivBuilder(Box::new(snap))
+        }
+        ScreenId::Hud => {
+            let snap = read_hud_snapshot(form);
+            OpenedTexts::Hud(Box::new(snap))
+        }
+        ScreenId::SaveGame => {
+            let snap = save_game::Snapshot::read(&mut host);
+            OpenedTexts::SaveGame(snap)
+        }
+        ScreenId::GameTools => OpenedTexts::GameTools(game_tools::Texts::read(&mut host)),
+        ScreenId::ScenarioIntro => OpenedTexts::ScenarioIntro(scenario_intro::Snapshot::read(&mut host)),
+        ScreenId::Diplomacy => {
+            let snap = diplomacy::Snapshot::read(&mut host);
+            OpenedTexts::Diplomacy(Box::new(snap))
+        }
+        ScreenId::ScenarioEditor => {
+            let snap = read_scenario_editor_snapshot(form);
+            OpenedTexts::ScenarioEditor(Box::new(snap))
+        }
+        ScreenId::CustomCampaign => {
+            let snap = custom_campaign::Snapshot::read(&mut host);
+            OpenedTexts::CustomCampaign(snap)
+        }
+        ScreenId::CampaignScenario => {
+            let snap = campaign_scenario::Snapshot::read(&mut host);
+            OpenedTexts::CampaignScenario(Box::new(snap))
+        }
+        ScreenId::CivChoice => {
+            let snap = read_civ_choice_snapshot(form);
+            OpenedTexts::CivChoice(snap)
+        }
+        ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
+        ScreenId::Splash => {
+            let snap = read_splash_snapshot(form);
+            OpenedTexts::Splash(snap)
+        }
+        ScreenId::EditorSubscreens => {
+            let snap = read_editor_subscreens_snapshot(form);
+            OpenedTexts::EditorSubscreens(Box::new(snap))
+        }
+        ScreenId::CampaignEditor => {
+            let snap = read_campaign_editor_snapshot(form);
+            OpenedTexts::CampaignEditor(Box::new(snap))
+        }
+        ScreenId::EditorTriggers => {
+            let snap = read_editor_triggers_snapshot(form);
+            OpenedTexts::EditorTriggers(Box::new(snap))
+        }
+        ScreenId::LanLobby => {
+            let snap = read_lan_lobby_snapshot();
+            OpenedTexts::LanLobby(Box::new(snap))
+        }
+        ScreenId::WonInternet => {
+            let snap = read_won_internet_snapshot();
+            OpenedTexts::WonInternet(Box::new(snap))
+        }
+        ScreenId::WonDialogs => {
+            let snap = read_won_dialogs_snapshot().unwrap_or_default();
+            OpenedTexts::WonDialogs(Box::new(snap))
+        }
+        ScreenId::WonStaging => {
+            let snap = read_won_staging_snapshot();
+            OpenedTexts::WonStaging(Box::new(snap))
+        }
+    }
+}
+
+/// A screen that stays up: its live state read again, handed to the graphics thread when it changed.
+#[cfg(not(test))]
+fn poll_screen(screen: ScreenId, form: Cpp) {
+    if screen == ScreenId::RandomMap {
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
         let snap = read_random_map_snapshot(&mut host);
         mailbox(|m| {
@@ -1955,6 +2153,11 @@ pub fn pump_begin() {
             }
         });
     }
+}
+
+/// The top screen's actions, each run as the toolkit runs its own events: under the UI's lock, on the top form.
+#[cfg(not(test))]
+fn dispatch_actions(form: Cpp) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
     for action in actions {
@@ -3115,50 +3318,41 @@ fn dispatch_won_staging_action(action: won_staging::Action) {
     }
 }
 
-/// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
+/// Whether the top screen takes a mouse `event` (the game then does not see it). A screen over the whole of the
+/// game takes them all; one that passes through (the HUD, the editors) takes those over its panels (`over_panel`),
+/// and the release of a press it took (`captured`, kept across events).
+fn takes_mouse(passes_through: bool, event: &Event, over_panel: bool, captured: &mut bool) -> bool {
+    if !passes_through {
+        return true;
+    }
+    match event {
+        Event::Mouse(iced_core::mouse::Event::ButtonPressed(_)) => {
+            *captured = over_panel;
+            over_panel
+        }
+        Event::Mouse(iced_core::mouse::Event::ButtonReleased(_)) => {
+            let took = *captured || over_panel;
+            *captured = false;
+            took
+        }
+        _ => over_panel,
+    }
+}
+
+/// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
-    let active = ACTIVE.load(Ordering::SeqCst);
-    if active == 0 {
-        return false;
-    }
     let Some(event) = ee_iced::events::mouse_event(event_type, button, wheel) else { return false };
-    if active == FORM_MAIN_GAME || active == FORM_SCENARIO_EDITOR || active == FORM_EDITOR_TRIGGERS {
-        let pointer = crate::gamecpp::msg_direct::mouse_position();
-        let point = Point::new(pointer.x, pointer.y);
-        return mailbox(|m| {
-            let over_hud = hud::is_point_in_rects(point, &m.hud_hit_rects);
-            match event {
-                Event::Mouse(iced_core::mouse::Event::ButtonPressed(_)) => {
-                    if over_hud {
-                        m.hud_mouse_captured = true;
-                        m.events.push((event, None));
-                        true
-                    } else {
-                        false
-                    }
-                }
-                Event::Mouse(iced_core::mouse::Event::ButtonReleased(_)) => {
-                    if m.hud_mouse_captured || over_hud {
-                        m.hud_mouse_captured = false;
-                        m.events.push((event, None));
-                        true
-                    } else {
-                        false
-                    }
-                }
-                _ => {
-                    if over_hud {
-                        m.events.push((event, None));
-                        true
-                    } else {
-                        false
-                    }
-                }
-            }
-        });
-    }
-    mailbox(|m| m.events.push((event, None)));
-    true
+    let pointer = crate::gamecpp::msg_direct::mouse_position();
+    let point = Point::new(pointer.x, pointer.y);
+    mailbox(|m| {
+        let Some(top) = m.stack.last().copied() else { return false };
+        let over_panel = hud::is_point_in_rects(point, &m.hud_hit_rects);
+        let took = takes_mouse(top.passes_through(), &event, over_panel, &mut m.hud_mouse_captured);
+        if took {
+            m.events.push((event, None));
+        }
+        took
+    })
 }
 
 /// A line to the debugger (`!`: past the debug filters).
@@ -3166,11 +3360,12 @@ fn debug_out(text: &str) {
     ee_base::error::debug_out_str(&format!("!{text}"));
 }
 
-/// The graphics thread, after the game's frame and before its pointer: the active screen drawn into the frame.
+/// The graphics thread, after the game's frame and before its pointer: the screens up drawn into the frame, the
+/// top one given the input.
 pub fn draw_frame() {
-    let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let (
+        stack,
         events,
         opened,
         updated_rmap,
@@ -3193,8 +3388,9 @@ pub fn draw_frame() {
         updated_won_staging,
     ) = mailbox(|m| {
         (
+            m.stack.clone(),
             std::mem::take(&mut m.events),
-            m.opened.take(),
+            std::mem::take(&mut m.opened),
             m.updated_random_map.take(),
             m.updated_file_picker.take(),
             m.updated_civ_builder.take(),
@@ -3215,109 +3411,172 @@ pub fn draw_frame() {
             m.updated_won_staging.take(),
         )
     });
+    if stack.is_empty() {
+        // close what was up, so that a screen opening again starts fresh
+        RUNTIME.with_borrow_mut(|slot| {
+            if let Some(rt) = slot.as_mut() {
+                rt.arrange(&[]);
+            }
+        });
+        return;
+    }
     RUNTIME.with_borrow_mut(|slot| {
         let rt = slot.get_or_insert_with(Runtime::new);
-        if let Some(texts) = opened {
+        for texts in opened {
             if let Err((id, problem)) = rt.open(texts) {
                 debug_out(&format!(
                     "iced: the {}'s pictures did not load ({problem}); the toolkit draws it\n",
                     id.name()
                 ));
                 id.mark_failed();
-                return;
             }
         }
         if let Some(snap) = updated_rmap {
-            if let Some(Screen::RandomMap(r)) = rt.active.as_mut() {
+            if let Some(r) = rt.find_layer(|s| match s {
+                Screen::RandomMap(x) => Some(x),
+                _ => None,
+            }) {
                 r.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_fp {
-            if let Some(Screen::FilePicker(f)) = rt.active.as_mut() {
+            if let Some(f) = rt.find_layer(|s| match s {
+                Screen::FilePicker(x) => Some(x),
+                _ => None,
+            }) {
                 f.set_snapshot(snap);
             }
         }
         if let Some(snap) = updated_civ {
-            if let Some(Screen::CivBuilder(c)) = rt.active.as_mut() {
+            if let Some(c) = rt.find_layer(|s| match s {
+                Screen::CivBuilder(x) => Some(x),
+                _ => None,
+            }) {
                 c.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_hud {
-            if let Some(Screen::Hud(h)) = rt.active.as_mut() {
+            if let Some(h) = rt.find_layer(|s| match s {
+                Screen::Hud(x) => Some(x),
+                _ => None,
+            }) {
                 h.set_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_save {
-            if let Some(Screen::SaveGame(s)) = rt.active.as_mut() {
+            if let Some(s) = rt.find_layer(|s| match s {
+                Screen::SaveGame(x) => Some(x),
+                _ => None,
+            }) {
                 s.refresh_list(snap);
             }
         }
         if let Some(snap) = updated_dip {
-            if let Some(Screen::Diplomacy(d)) = rt.active.as_mut() {
+            if let Some(d) = rt.find_layer(|s| match s {
+                Screen::Diplomacy(x) => Some(x),
+                _ => None,
+            }) {
                 d.set_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_se {
-            if let Some(Screen::ScenarioEditor(se)) = rt.active.as_mut() {
+            if let Some(se) = rt.find_layer(|s| match s {
+                Screen::ScenarioEditor(x) => Some(x),
+                _ => None,
+            }) {
                 se.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_cc {
-            if let Some(Screen::CustomCampaign(c)) = rt.active.as_mut() {
+            if let Some(c) = rt.find_layer(|s| match s {
+                Screen::CustomCampaign(x) => Some(x),
+                _ => None,
+            }) {
                 c.set_snapshot(snap);
             }
         }
         if let Some(snap) = updated_cs {
-            if let Some(Screen::CampaignScenario(c)) = rt.active.as_mut() {
+            if let Some(c) = rt.find_layer(|s| match s {
+                Screen::CampaignScenario(x) => Some(x),
+                _ => None,
+            }) {
                 c.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_civ_choice {
-            if let Some(Screen::CivChoice(c)) = rt.active.as_mut() {
+            if let Some(c) = rt.find_layer(|s| match s {
+                Screen::CivChoice(x) => Some(x),
+                _ => None,
+            }) {
                 c.set_snapshot(snap);
             }
         }
         if let Some(snap) = updated_splash {
-            if let Some(Screen::Splash(s)) = rt.active.as_mut() {
+            if let Some(s) = rt.find_layer(|s| match s {
+                Screen::Splash(x) => Some(x),
+                _ => None,
+            }) {
                 s.set_snapshot(snap);
             }
         }
         if let Some(snap) = updated_editor_sub {
-            if let Some(Screen::EditorSubscreens(e)) = rt.active.as_mut() {
+            if let Some(e) = rt.find_layer(|s| match s {
+                Screen::EditorSubscreens(x) => Some(x),
+                _ => None,
+            }) {
                 e.set_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_camp_ed {
-            if let Some(Screen::CampaignEditor(c)) = rt.active.as_mut() {
+            if let Some(c) = rt.find_layer(|s| match s {
+                Screen::CampaignEditor(x) => Some(x),
+                _ => None,
+            }) {
                 c.set_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_editor_triggers {
-            if let Some(Screen::EditorTriggers(et)) = rt.active.as_mut() {
+            if let Some(et) = rt.find_layer(|s| match s {
+                Screen::EditorTriggers(x) => Some(x),
+                _ => None,
+            }) {
                 et.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_lan_lobby {
-            if let Some(Screen::LanLobby(l)) = rt.active.as_mut() {
+            if let Some(l) = rt.find_layer(|s| match s {
+                Screen::LanLobby(x) => Some(x),
+                _ => None,
+            }) {
                 l.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_won_internet {
-            if let Some(Screen::WonInternet(w)) = rt.active.as_mut() {
+            if let Some(w) = rt.find_layer(|s| match s {
+                Screen::WonInternet(x) => Some(x),
+                _ => None,
+            }) {
                 w.refresh_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_won_dialogs {
-            if let Some(Screen::WonDialogs(w)) = rt.active.as_mut() {
+            if let Some(w) = rt.find_layer(|s| match s {
+                Screen::WonDialogs(x) => Some(x),
+                _ => None,
+            }) {
                 w.set_snapshot(*snap);
             }
         }
         if let Some(snap) = updated_won_staging {
-            if let Some(Screen::WonStaging(w)) = rt.active.as_mut() {
+            if let Some(w) = rt.find_layer(|s| match s {
+                Screen::WonStaging(x) => Some(x),
+                _ => None,
+            }) {
                 w.refresh_snapshot(*snap);
             }
         }
-        let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
+        rt.arrange(&stack);
+        let Some(bottom) = rt.layers.first().map(Screen::id) else { return };
         for (event, at) in events {
             match at {
                 Some(point) => rt.overlay.push_at([event], point),
@@ -3326,6 +3585,7 @@ pub fn draw_frame() {
         }
         let mut messages = Vec::new();
         let mut logical_size = Size::ZERO;
+        let (layers, overlay) = (&rt.layers, &mut rt.overlay);
         crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {
                 adapter: t.adapter,
@@ -3337,12 +3597,16 @@ pub fn draw_frame() {
                 logical: t.logical,
             };
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
-            messages = rt
-                .overlay
-                .frame(&target, Point::new(pointer.x, pointer.y), active_id.backdrop(), |size| screen.view(size));
+            messages = overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), |size| {
+                layers
+                    .iter()
+                    .map(|s| ee_iced::overlay::Layer { key: s.id().layer_key(), element: s.view(size) })
+                    .collect()
+            });
         });
-        let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let probed = rt.overlay.probed().to_vec();
+        let Some(screen) = rt.layers.last_mut() else { return };
+        let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let hud_hit_rects = match screen {
             Screen::Hud(h) => h.hit_rects(logical_size),
             Screen::ScenarioEditor(se) => se.hit_rects(logical_size),
@@ -3359,10 +3623,10 @@ pub fn draw_frame() {
 
 /// The fixture's `ui-state.txt` lines for the screen: `iced <n> <key> <x> <y> <width> <height>` (the game's pixels).
 pub fn fixture_lines() -> String {
-    if ACTIVE.load(Ordering::SeqCst) == 0 {
-        return String::new();
-    }
     mailbox(|m| {
+        if m.stack.is_empty() {
+            return String::new();
+        }
         m.probed
             .iter()
             .enumerate()
@@ -3374,12 +3638,12 @@ pub fn fixture_lines() -> String {
     })
 }
 
-/// The fixture's `iclick <form> <n>`: a left click at the centre of the screen's probed widget `n`.
+/// The fixture's `iclick <form> <n>`: a left click at the centre of the top screen's probed widget `n`.
 pub fn fixture_click(form: u32, n: usize) -> bool {
-    if form == 0 || ACTIVE.load(Ordering::SeqCst) != form {
-        return false;
-    }
     mailbox(|m| {
+        if form == 0 || m.stack.last().map(|s| s.form_id()) != Some(form) {
+            return false;
+        }
         let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
         true
@@ -3469,20 +3733,106 @@ mod tests {
     fn a_screen_change_replaces_the_screen_and_preloads_only_the_new_pictures() {
         let (mut rt, menu, single) = runtime_with_menus();
         rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
-        assert!(matches!(rt.active, Some(Screen::MainMenu(_))));
-        assert_eq!(rt.overlay.pending_preloads(), menu.preload_images().as_slice());
+        assert!(matches!(rt.layers.as_slice(), [Screen::MainMenu(_)]));
+        assert_eq!(pictures(&rt), menu.preload_images());
 
         rt.open(OpenedTexts::SinglePlayer(single_player::Texts::default())).expect("opens");
-        assert!(matches!(rt.active, Some(Screen::SinglePlayer(_))), "the main menu is gone");
+        rt.arrange(&[ScreenId::SinglePlayer]);
+        assert!(matches!(rt.layers.as_slice(), [Screen::SinglePlayer(_)]), "the main menu is gone");
+        rt.overlay.reset_layer(FORM_MAIN_MENU);
         assert_eq!(
-            rt.overlay.pending_preloads(),
-            single.preload_images().as_slice(),
+            pictures(&rt),
+            single.preload_images(),
             "the main menu's background is not uploaded for the single player menu"
         );
 
         // the same screen again (new texts): its picture is held again, once
         rt.open(OpenedTexts::SinglePlayer(single_player::Texts::default())).expect("opens");
-        assert_eq!(rt.overlay.pending_preloads(), single.preload_images().as_slice());
+        assert_eq!(pictures(&rt), single.preload_images());
+    }
+
+    /// The pictures waiting for the next frame's upload.
+    fn pictures(rt: &Runtime) -> Vec<iced_core::image::Handle> {
+        rt.overlay.pending_preloads().iter().map(|(_, h)| h.clone()).collect()
+    }
+
+    #[test]
+    fn the_hud_stays_under_a_dialog_and_comes_back_alone() {
+        let mut rt = Runtime::new();
+        rt.fonts_loaded = true;
+        rt.hud_assets = Some(hud::Assets::synthetic());
+        rt.chat_log_assets = Some(chat_log::Assets::synthetic());
+        rt.open(OpenedTexts::Hud(Box::default())).expect("opens");
+        rt.open(OpenedTexts::ChatLog(chat_log::Texts::default())).expect("opens");
+        rt.arrange(&[ScreenId::Hud, ScreenId::ChatLog]);
+        assert!(matches!(rt.layers.as_slice(), [Screen::Hud(_), Screen::ChatLog(_)]), "HUD, then the chat log");
+        rt.arrange(&[ScreenId::Hud]);
+        assert!(matches!(rt.layers.as_slice(), [Screen::Hud(_)]), "the chat log closed, the HUD stays");
+        rt.arrange(&[]);
+        assert!(rt.layers.is_empty());
+    }
+
+    /// A visible toolkit form of the tests: its id, and whether its iced screen is on.
+    fn screen_of(&(id, on): &(u32, bool)) -> Option<ScreenId> {
+        ScreenId::from_form(id).filter(|_| on)
+    }
+
+    #[test]
+    fn the_iced_layers_are_the_run_of_iced_forms_at_the_top() {
+        // the HUD with the pause menu over it, both iced: both layers, bottom first
+        let split = split_stack(&[(FORM_MAIN_GAME, true), (FORM_PAUSE_MENU, true)], screen_of);
+        assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::Hud, ScreenId::PauseMenu]);
+        assert!(split.toolkit_drawn.is_empty());
+
+        // the iced HUD under the toolkit's pause menu: iced draws nothing, the toolkit draws the HUD as well
+        let split = split_stack(&[(FORM_MAIN_GAME, true), (FORM_PAUSE_MENU, false)], screen_of);
+        assert!(split.iced.is_empty());
+        assert_eq!(split.toolkit_drawn, [(FORM_MAIN_GAME, true)]);
+
+        // the toolkit's HUD under the iced pause menu: the pause menu alone
+        let split = split_stack(&[(FORM_MAIN_GAME, false), (FORM_PAUSE_MENU, true)], screen_of);
+        assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::PauseMenu]);
+        assert!(split.toolkit_drawn.is_empty());
+
+        // the civilization builder and its name dialog: one layer, named by the top form
+        let split = split_stack(&[(FORM_CIV_BUILDER, true), (FORM_CIV_NAME, true)], screen_of);
+        assert_eq!(split.iced.iter().map(|l| l.0).collect::<Vec<_>>(), [ScreenId::CivName]);
+
+        // nothing up
+        assert!(split_stack(&[], screen_of).iced.is_empty());
+    }
+
+    #[test]
+    fn a_covering_screen_takes_every_click_and_the_hud_only_those_on_its_panels() {
+        use iced_core::mouse::{Button, Event as M};
+        let (press, release, wheel) = (
+            Event::Mouse(M::ButtonPressed(Button::Left)),
+            Event::Mouse(M::ButtonReleased(Button::Left)),
+            Event::Mouse(M::WheelScrolled { delta: iced_core::mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 } }),
+        );
+        let mut captured = false;
+        assert!(takes_mouse(false, &press, false, &mut captured), "a dialog takes clicks anywhere");
+        assert!(takes_mouse(false, &wheel, false, &mut captured));
+
+        assert!(!takes_mouse(true, &press, false, &mut captured), "the world gets a click off the HUD's panels");
+        assert!(!takes_mouse(true, &release, false, &mut captured));
+        assert!(takes_mouse(true, &press, true, &mut captured), "a press on a panel is the HUD's");
+        assert!(takes_mouse(true, &release, false, &mut captured), "and so is its release, wherever it is");
+        assert!(!captured);
+        assert!(takes_mouse(true, &wheel, true, &mut captured));
+        assert!(!takes_mouse(true, &wheel, false, &mut captured));
+    }
+
+    #[test]
+    fn the_hud_and_the_editors_pass_clicks_through() {
+        for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::EditorTriggers] {
+            assert!(screen.passes_through(), "{screen:?}");
+        }
+        for screen in [ScreenId::PauseMenu, ScreenId::MainMenu, ScreenId::Diplomacy] {
+            assert!(!screen.passes_through(), "{screen:?}");
+        }
+        assert_eq!(ScreenId::CivSave.layer_key(), ScreenId::CivBuilder.layer_key());
+        assert_ne!(ScreenId::LoadSave.layer_key(), ScreenId::ScenarioPicker.layer_key());
     }
 
     #[test]

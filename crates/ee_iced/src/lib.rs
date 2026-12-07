@@ -27,7 +27,7 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
-pub use overlay::{Overlay, Target};
+pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 

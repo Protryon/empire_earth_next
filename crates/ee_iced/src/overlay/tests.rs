@@ -46,7 +46,7 @@ impl BackBuffer {
 }
 
 /// A menu that paints the whole frame red.
-fn full_red<'a>(_: Size) -> Element<'a, (), Cpu> {
+fn full_red(_: Size) -> Element<'static, (), Cpu> {
     container(iced_widget::Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
@@ -56,7 +56,7 @@ fn full_red<'a>(_: Size) -> Element<'a, (), Cpu> {
 
 /// A screen that paints only a 16 x 16 green square in its top-left corner (the rest transparent, as a screen whose
 /// background is not uploaded yet).
-fn green_corner<'a>(_: Size) -> Element<'a, (), Cpu> {
+fn green_corner(_: Size) -> Element<'static, (), Cpu> {
     container(
         container(iced_widget::Space::new())
             .width(16)
@@ -68,15 +68,25 @@ fn green_corner<'a>(_: Size) -> Element<'a, (), Cpu> {
     .into()
 }
 
-fn frame(
+type View<M> = fn(Size) -> Element<'static, M, Cpu>;
+
+/// One frame of `layers` (bottom first, with their keys), presented layer by layer as the overlay does.
+fn frame_layers<M>(
     buffer: &mut BackBuffer,
     session: &mut Session,
     backdrop: Backdrop,
-    view: impl FnOnce(Size) -> Element<'static, (), Cpu>,
-) {
+    layers: &[(u32, View<M>)],
+) -> Vec<M> {
+    let size = Size::new(W as f32, H as f32);
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-    session.run(&mut renderer, Size::new(W as f32, H as f32), Point::new(1.0, 1.0), view);
-    buffer.present(&mut renderer, backdrop);
+    let layers = layers.iter().map(|&(key, view)| Layer { key, element: view(size) }).collect();
+    session.run(&mut renderer, size, Point::new(1.0, 1.0), layers, |renderer, index| {
+        buffer.present(renderer, if index == 0 { backdrop } else { Backdrop::Keep })
+    })
+}
+
+fn frame(buffer: &mut BackBuffer, session: &mut Session, backdrop: Backdrop, view: View<()>) {
+    frame_layers(buffer, session, backdrop, &[(1, view)]);
 }
 
 #[test]
@@ -105,6 +115,53 @@ fn a_kept_backdrop_shows_what_was_there() {
 }
 
 #[test]
+fn a_stack_draws_every_layer_the_top_one_last() {
+    // the HUD (red, the whole frame) with a dialog (the green corner) over it: both show, the dialog on top
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    frame_layers(&mut buffer, &mut session, Backdrop::Clear(Color::BLACK), &[(11, full_red), (28, green_corner)]);
+    assert_eq!(buffer.rgb(5, 5), (0, 255, 0), "the dialog over the HUD");
+    assert_eq!(buffer.rgb(40, 40), (255, 0, 0), "the HUD around the dialog");
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Hit {
+    Bottom,
+    Top,
+}
+
+fn bottom_button(_: Size) -> Element<'static, Hit, Cpu> {
+    iced_widget::button(iced_widget::Space::new()).width(Length::Fill).height(Length::Fill).on_press(Hit::Bottom).into()
+}
+
+fn top_button(_: Size) -> Element<'static, Hit, Cpu> {
+    container(iced_widget::button(iced_widget::Space::new()).width(16).height(16).on_press(Hit::Top))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+#[test]
+fn only_the_top_layer_gets_the_input() {
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    let stack: [(u32, View<Hit>); 2] = [(11, bottom_button), (28, top_button)];
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
+    let click = |at: Point| {
+        [
+            Event::Mouse(mouse::Event::CursorMoved { position: at }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]
+    };
+    session.push_at(click(Point::new(40.0, 40.0)), Point::new(40.0, 40.0));
+    let missed = frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
+    assert!(missed.is_empty(), "a click outside the top layer's button does not reach the layer under it");
+    session.push_at(click(Point::new(5.0, 5.0)), Point::new(5.0, 5.0));
+    assert_eq!(frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack), vec![Hit::Top]);
+}
+
+#[test]
 fn backdrops_give_the_render_pass_its_clear() {
     assert_eq!(Backdrop::Keep.clear_color(), None);
     assert_eq!(Backdrop::Clear(Color::BLACK).clear_color(), Some(Color::BLACK));
@@ -114,8 +171,11 @@ fn backdrops_give_the_render_pass_its_clear() {
 fn preloads_wait_for_the_next_frame_and_a_reset_drops_them() {
     let mut overlay = Overlay::<()>::new(iced_core::Font::DEFAULT, 16.0);
     let picture = crate::Rgba { width: 2, height: 2, pixels: vec![255; 16] }.handle();
-    overlay.preload([picture.clone(), picture]);
-    assert_eq!(overlay.pending_preloads().len(), 2);
+    overlay.preload(11, [picture.clone()]);
+    overlay.preload(28, [picture.clone(), picture]);
+    assert_eq!(overlay.pending_preloads().len(), 3);
+    overlay.reset_layer(28);
+    assert_eq!(overlay.pending_preloads().iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec![11]);
     overlay.reset();
     assert!(overlay.pending_preloads().is_empty());
 }
@@ -125,8 +185,18 @@ fn a_session_reset_forgets_queued_events_and_probes() {
     let mut session = Session::default();
     session.push(Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)));
     session.reset();
-    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-    let messages: Vec<()> = session.run(&mut renderer, Size::new(10.0, 10.0), Point::ORIGIN, green_corner);
+    let mut buffer = BackBuffer::new();
+    let messages = frame_layers(&mut buffer, &mut session, Backdrop::Keep, &[(1, green_corner)]);
     assert!(messages.is_empty());
     assert!(session.probed().is_empty());
+}
+
+#[test]
+fn an_empty_stack_draws_nothing() {
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    frame(&mut buffer, &mut session, Backdrop::Keep, full_red);
+    let none: [(u32, View<()>); 0] = [];
+    frame_layers(&mut buffer, &mut session, Backdrop::Clear(Color::BLACK), &none);
+    assert_eq!(buffer.rgb(40, 40), (255, 0, 0), "no layer, no present: the frame is the game's");
 }
