@@ -86,8 +86,9 @@ pub unsafe fn PlatSocketCleanup() -> i32 {
     status(WSACleanup())
 }
 
-pub unsafe fn PlatSocketLastError() -> u32 {
-    WSAGetLastError() as u32
+pub fn PlatSocketLastError() -> u32 {
+    // SAFETY: reads the calling thread's Winsock error
+    unsafe { WSAGetLastError() as u32 }
 }
 
 pub unsafe fn PlatSocketOpen(kind: i32) -> PlatSocket {

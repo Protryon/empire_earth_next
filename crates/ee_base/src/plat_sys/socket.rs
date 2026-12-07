@@ -37,8 +37,7 @@ pub mod safe {
         unsafe { PlatSocketCleanup() != 0 }
     }
     pub fn last_error() -> u32 {
-        // SAFETY: reads thread-local OS socket error state.
-        unsafe { PlatSocketLastError() }
+        PlatSocketLastError()
     }
     pub fn open(kind: i32) -> PlatSocket {
         // SAFETY: no pointer arguments; returns `PLAT_SOCKET_INVALID` on failure.

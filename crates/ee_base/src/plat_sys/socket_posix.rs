@@ -256,7 +256,7 @@ pub unsafe fn PlatSocketCleanup() -> i32 {
     1
 }
 
-pub unsafe fn PlatSocketLastError() -> u32 {
+pub fn PlatSocketLastError() -> u32 {
     SOCKET_ERROR.with(Cell::get)
 }
 

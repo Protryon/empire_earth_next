@@ -94,8 +94,7 @@ pub(crate) fn get_error(socket: PlatSocket) -> u32 {
         Ok(())
     });
     if ok == 0 {
-        // SAFETY: reads thread-local socket error state.
-        return unsafe { PlatSocketLastError() };
+        return PlatSocketLastError();
     }
     pending.map_or(0, |error| winsock_of(&error))
 }
