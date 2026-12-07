@@ -95,7 +95,7 @@ pub(crate) fn create_random_map(
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
     // SAFETY: live generator C string
-    let generator_bytes = unsafe { std::ffi::CStr::from_ptr(generator) }.to_bytes();
+    let generator_bytes = super::cstr_bytes(generator);
     let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, options };
     ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator_bytes, seed, out_location)
 }
@@ -105,7 +105,7 @@ pub(crate) fn create_random_map(
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     // SAFETY (the three): the live world of the try (`W->mMap`), the map's record and its mesh's Rust object
-    let world = || unsafe { &*(p as *const RmapWorld) };
+    let world = || super::records::at_head_mut::<RmapWorld>(p, 0);
     let map = || world().map;
     let rts = || &*super::map::rts(map());
     let terrain = || super::rast::terrain_of_mut(map());

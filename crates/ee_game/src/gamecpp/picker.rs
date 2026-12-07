@@ -51,7 +51,7 @@ mod rec {
 /// The picker's entry count (`mCount`).
 fn count<'a>(picker: P) -> &'a mut u32 {
     // SAFETY: live picker's `mCount`
-    unsafe { &mut *(hp(O::PkCount, picker, &[]) as *mut u32) }
+    super::records::at_head_mut(hp(O::PkCount, picker, &[]), 0)
 }
 
 /// EEUnitPicker::Contains: whether the picker holds a unit (by id, from the last entry).
@@ -62,7 +62,7 @@ pub fn ee_gamecpp_picker_contains(picker: *mut c_void, unit: *mut c_void) -> boo
     if n > 0 {
         let mut i = n - 1;
         while i >= 0 && !found {
-            found = h(O::PkEntryId, picker, &[i as i64]) == h(O::RoUnitId, unit, &[]);
+            found = h(O::PkEntryId, picker, &[i as i64]) == super::unit_id(unit);
             i -= 1;
         }
     }
@@ -135,7 +135,7 @@ pub unsafe fn ee_gamecpp_picker_add_unit(
     }
     let entry = hp(O::PkEntry, picker, &[index as i64]);
     let t = transformation as usize as i64;
-    h(O::PkEntrySetId, entry, &[h(O::RoUnitId, unit, &[])]);
+    h(O::PkEntrySetId, entry, &[super::unit_id(unit)]);
     if complex != 0 {
         h(O::PkEntryAssignPhysical, entry, &[pa(complex)]);
         h(O::PkEntrySetLocation, entry, &[t]);
@@ -144,7 +144,10 @@ pub unsafe fn ee_gamecpp_picker_add_unit(
         h(
             O::PkEntrySetModel,
             entry,
-            &[pa(hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]))],
+            &[pa(ee_render::gfx::effect_reads::Gobj(
+                crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize
+            )
+            .model(0))],
         );
         let scale = rec::scale(unit);
         h(O::PkEntrySetLocation, entry, &[t]);
@@ -170,7 +173,7 @@ pub fn fog_factor(location: Ge3DPoint, fog: u32) -> f32 {
     h(O::PkFogAttributes, 0, &[ptr(&mut attributes)]);
     rast().set_fog(0);
     // SAFETY: the main viewport's camera inverse
-    let ci = unsafe { *(hp(O::PkMainCameraInverse, 0, &[]) as *const GeTransformation) };
+    let ci = *super::records::at_head_mut::<GeTransformation>(hp(O::PkMainCameraInverse, 0, &[]), 0);
     let distance = location.y * ci.m[1][1] + location.z * ci.m[1][2] + location.x * ci.m[1][0] + ci.m[1][3];
     if distance <= attributes.start {
         1.0
@@ -296,11 +299,11 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     let host = host(picker);
     let view = EeGfxPickView {
         // SAFETY: the picker's viewport (a copy)
-        viewport: unsafe { *(hp(O::PzViewport, picker, &[]) as *const GeViewport) },
+        viewport: *super::records::at_head_mut::<GeViewport>(hp(O::PzViewport, picker, &[]), 0),
         orthographic: h(O::PzOrthographic, picker, &[]) != 0,
         show_hidden: h(O::PzShowHidden, picker, &[]) != 0,
         free_camera: super::globals::get!(gFreeCamera),
-        window_width: h(O::PzWindowWidth, 0, &[]) as u32,
+        window_width: *super::records::at_head_mut::<u32>(super::global_objects::gGameWindowWidth.0 as P, 0),
     };
     let (e, n) = entries(picker);
     let models = ee_ge_physical_table();

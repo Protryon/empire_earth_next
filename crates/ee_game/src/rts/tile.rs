@@ -20,7 +20,7 @@ pub trait TileCpp {
 #[cfg(not(test))]
 fn tile_mut<'a>(tile: usize) -> &'a mut ee_sim::world::Tile {
     // SAFETY: a live `Tile`
-    unsafe { &mut *(tile as *mut ee_sim::world::Tile) }
+    crate::gamecpp::records::at_head_mut::<ee_sim::world::Tile>(tile, 0)
 }
 
 /// The calls [`TileCpp`] answers in Rust over [`ee_sim::world::Tile`], the C++ file through

@@ -38,15 +38,17 @@ impl Pf {
     fn f(self) -> CppFile {
         CppFile(self.0 as *mut c_void)
     }
+    fn mut_ref<'a, T>(v: *mut T) -> &'a mut T {
+        // SAFETY: `v` is a valid value (the callers' contract)
+        super::records::at_head_mut(v as usize, 0)
+    }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: *mut u32) -> i64 {
-        // SAFETY: `v` is a valid value (the callers' contract)
-        self.f().read_u32(unsafe { &mut *v }) as i64
+        self.f().read_u32(Self::mut_ref(v)) as i64
     }
     /// `Read(long&)`
     pub fn read_long(self, v: *mut i32) -> i64 {
-        // SAFETY: as `read_ulong`
-        self.f().read_i32(unsafe { &mut *v }) as i64
+        self.f().read_i32(Self::mut_ref(v)) as i64
     }
     /// `Read(unsigned short&)`
     pub fn read_u16(self, v: &mut u16) -> i64 {
@@ -65,13 +67,11 @@ impl Pf {
     }
     /// `Read(float&)`
     pub fn read_f32(self, v: *mut f32) -> i64 {
-        // SAFETY: as `read_ulong`
-        self.f().read_f32(unsafe { &mut *v }) as i64
+        self.f().read_f32(Self::mut_ref(v)) as i64
     }
     /// `Read(bool&)`
     pub fn read_bool(self, v: *mut bool) -> i64 {
-        // SAFETY: as `read_ulong`
-        self.f().read_bool(unsafe { &mut *v }) as i64
+        self.f().read_bool(Self::mut_ref(v)) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
     pub fn read_chars(self, out: *mut u8, len: u32) -> (i64, u32) {
@@ -207,8 +207,7 @@ pub fn new_checksum(verbose: bool) -> P {
 
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
 pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::EeErrorChecksum {
-    // SAFETY: a live checksum chunk (the caller matched its tag)
-    unsafe { (*(p as *const ChecksumChunk)).rust }
+    super::records::at_head_mut::<ChecksumChunk>(p, 0).rust
 }
 
 /// A checksum chunk as an `ESChecksum*` (for the C++ calls that take one: the address of its set's pointer).
@@ -216,15 +215,26 @@ pub fn checksum_object(p: P) -> P {
     p + std::mem::offset_of!(ChecksumChunk, rust)
 }
 
-/// The C++ class of the object a template chunk of tag `tag` holds: its new and delete (Empire Earth.cpp).
-fn object_ops(tag: i64) -> Option<(O, O)> {
+/// The delete op of the object a template chunk of tag `tag` holds.
+fn object_delete_op(tag: i64) -> Option<O> {
     Some(match tag {
-        PS_TAG_MAP => (O::StNewEmptyMap, O::StDeleteMap),
-        PS_TAG_SCENARIO => (O::StNewScenarioManager, O::StDeleteScenario),
-        PS_TAG_EFFECTS => (O::StNewEffectManager, O::StDeleteEffects),
-        PS_TAG_ENVIRONMENT => (O::StNewEnvironmentManager, O::StDeleteEnvironment),
+        PS_TAG_MAP => O::StDeleteMap,
+        PS_TAG_SCENARIO => O::StDeleteScenario,
+        PS_TAG_EFFECTS => O::StDeleteEffects,
+        PS_TAG_ENVIRONMENT => O::StDeleteEnvironment,
         _ => return None,
     })
+}
+
+fn new_object_for_tag(tag: i64) -> P {
+    match tag {
+        // SAFETY: layout is registered before default persistent creation
+        PS_TAG_MAP => unsafe { super::map_more::map_new_empty() as P },
+        PS_TAG_SCENARIO => super::hp(O::StNewScenarioManager, 0, &[]),
+        PS_TAG_EFFECTS => Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as P,
+        PS_TAG_ENVIRONMENT => super::hp(O::StNewEnvironmentManager, 0, &[]),
+        _ => 0,
+    }
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
@@ -259,36 +269,27 @@ const _: () = assert!(
 );
 
 /// A template chunk's object (`EEPTPRestorable<T>::mObject`).
-///
-/// # Safety
-/// `p` is a live `EEPTPRestorable<T>`.
-unsafe fn object(p: *mut c_void) -> *mut c_void {
-    (*(p as *const ObjectChunk)).object
+fn object(p: *mut c_void) -> *mut c_void {
+    chunk_object(p as P) as *mut c_void
 }
 
 /// `EEEffectManager::mRust` (its one member, at offset 0: no vtable; EESaveLoad.cpp's static_assert).
-///
-/// # Safety
-/// `m` is a live `EEEffectManager`.
-unsafe fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
-    *(m as *const *mut EeGfxEffectManager)
+fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
+    *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
 }
 
 /// A saved-game persistent's tag (`EEPersistent::mTagID`, its kind); 0 for none.
-///
-/// # Safety
-/// `p` is NULL or a live `EEPersistent`.
-pub unsafe fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
-    if p.is_null() {
-        return 0;
-    }
-    *(p as *const i32)
+pub fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
+    tag_of(p as P)
 }
 
 /// A live (or NULL) saved-game persistent's tag.
 pub fn tag_of(p: P) -> i32 {
-    // SAFETY: the callers hold a live persistent (or none)
-    unsafe { ee_gamecpp_persistent_tag(p as *mut c_void) }
+    if p == 0 {
+        0
+    } else {
+        *super::records::at_head_mut::<i32>(p, 0)
+    }
 }
 
 /// A loaded persistent's scenario manager (`EEPTPRestorable<EEScenarioManager>::mObject`), or 0 for another kind.
@@ -331,10 +332,9 @@ pub unsafe fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_voi
         PS_TAG_CHECKSUM => new_checksum(true),
         PS_TAG_SEED => new_seed(0),
         PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
-        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => match object_ops(tag) {
-            Some((make, _)) => new_object_chunk(tag, super::hp(make, 0, &[])),
-            None => 0,
-        },
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
+            new_object_chunk(tag, new_object_for_tag(tag))
+        }
         PS_TAG_PLAYERS => super::persist_parts::new_players(false),
         PS_TAG_WORLD => new_world(false),
         PS_TAG_MULTIPLAYER => new_multiplayer(),
@@ -425,7 +425,7 @@ pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
         PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
             // `~EEPTPRestorable`: the object deleted when the chunk owns it
             let chunk = Box::from_raw(p as *mut ObjectChunk);
-            if let (true, Some((_, delete))) = (chunk.owned && !chunk.object.is_null(), object_ops(tag)) {
+            if let (true, Some(delete)) = (chunk.owned && !chunk.object.is_null(), object_delete_op(tag)) {
                 h(delete, chunk.object as P, &[]);
             }
         }
@@ -474,8 +474,8 @@ impl MemFile {
 
     #[allow(clippy::mut_from_ref)]
     fn state(&self) -> &mut ee_base::fs::EeFsMemFile {
-        // SAFETY: the live memory file's Rust state
-        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }
+        let ptr = super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state as P;
+        super::records::at_head_mut(ptr, 0)
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).

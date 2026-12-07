@@ -104,8 +104,7 @@ pub struct Storm {
 }
 
 fn sm<'a>(s: P) -> &'a mut Storm {
-    // SAFETY: a live storm (made by new_storm), on the simulation thread
-    unsafe { &mut *(s as *mut Storm) }
+    super::records::at_head_mut(s, 0)
 }
 
 fn fields<'a>(s: P) -> &'a mut EeAppStormFields {
@@ -121,8 +120,8 @@ fn request<'a>(s: P) -> &'a mut P {
 }
 
 fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
-    // SAFETY: live `EEEffect*` head and its record
-    unsafe { &mut *(*(eff as *const EeGfxEffectHead)).record }
+    let p = super::records::at_head_mut::<EeGfxEffectHead>(eff, 0).record as P;
+    super::records::at_head_mut(p, 0)
 }
 
 /// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
@@ -151,7 +150,7 @@ fn new_storm(storm_type: i32, manager: P) -> P {
 fn delete_storm(s: P) {
     storm_release(s);
     // SAFETY: made by new_storm, not used after
-    drop(unsafe { Box::from_raw(s as *mut Storm) });
+    drop(super::take_boxed::<Storm>(s));
 }
 
 fn is_rain(storm_type: i32) -> bool {
@@ -174,25 +173,25 @@ fn storm_init(s: P, storm_type: i32) {
 }
 
 fn largest_continent(continent_type: i32) -> P {
-    // SAFETY: the continent manager's record heads the global's storage, live for the program
-    let cm = unsafe {
-        &*(core::ptr::addr_of!(super::global_objects::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord)
-    };
+    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
+        super::global_objects::gContinentManager.as_mut_ptr() as P,
+        0,
+    );
     let idx = cm.largest_continent(continent_type) as u16 as usize;
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
 fn random_terrain_area(hill: bool) -> P {
-    // SAFETY: live continent manager and physics globals
-    unsafe {
-        let cm = super::global_objects::gContinentManager.as_mut_ptr() as *mut ee_sim::astar::cm::EeAStarCmRecord;
-        let phys = super::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
-        let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
-        if hill {
-            (*cm).random_area(7, rnd, 0) as P
-        } else {
-            (*cm).random_continent(3, rnd) as P
-        }
+    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
+        super::global_objects::gContinentManager.as_mut_ptr() as P,
+        0,
+    );
+    let rnd = (super::globals::get!(gPhysics) as usize + core::mem::offset_of!(crate::physics::EePhysicsObject, random))
+        as u64;
+    if hill {
+        cm.random_area(7, rnd, 0) as P
+    } else {
+        cm.random_continent(3, rnd) as P
     }
 }
 
@@ -666,7 +665,7 @@ fn list<'a>(m: P) -> &'a mut Vec<P> {
         f.mStorms = Box::into_raw(Box::new(Vec::<P>::new())) as usize;
     }
     // SAFETY: the manager's vector (made above), on the simulation thread
-    unsafe { &mut *(f.mStorms as *mut Vec<P>) }
+    super::records::at_head_mut(f.mStorms, 0)
 }
 
 fn storms(m: P) -> i64 {
@@ -685,7 +684,7 @@ fn storm_at(m: P, i: i64) -> P {
 pub fn ee_gamecpp_env_is_in_storm(manager: *mut c_void, tile: *const c_void, rain: bool, snow: bool) -> bool {
     let m = manager as P;
     // SAFETY: the caller's U2DPoint<long>
-    let p = unsafe { *(tile as *const [i32; 2]) };
+    let p = *super::records::at_head_mut::<[i32; 2]>(tile as P, 0);
     let mut result = false;
     let mut i = storms(m) - 1;
     while i >= 0 && !result {
@@ -918,11 +917,11 @@ pub fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
     *on = enabled;
     if !enabled {
         ee_gamecpp_env_delete_storms(manager);
-        h(O::GfxEffectUnload, 0, &[EFFECT_RAIN]);
-        h(O::GfxEffectUnload, 0, &[EFFECT_SNOW]);
+        super::gfx_effect_unload(EFFECT_RAIN as u32);
+        super::gfx_effect_unload(EFFECT_SNOW as u32);
     } else {
-        h(O::GfxEffectLoad, 0, &[EFFECT_RAIN, 0]);
-        h(O::GfxEffectLoad, 0, &[EFFECT_SNOW, 0]);
+        super::gfx_effect_load(EFFECT_RAIN as u32, false);
+        super::gfx_effect_load(EFFECT_SNOW as u32, false);
     }
 }
 
@@ -940,7 +939,7 @@ pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
     let f = ef(m);
     if f.mStorms != 0 {
         // SAFETY: made by list, not used after
-        drop(unsafe { Box::from_raw(f.mStorms as *mut Vec<P>) });
+        drop(super::take_boxed::<Vec<P>>(f.mStorms as usize));
         f.mStorms = 0;
     }
 }

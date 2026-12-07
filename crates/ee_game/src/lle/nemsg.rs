@@ -75,12 +75,12 @@ struct MessageHeader {
 
 fn header_mut<'a>(m: usize) -> &'a mut MessageHeader {
     // SAFETY: a live message (the callers' contract): its refcount and 4-byte header
-    unsafe { &mut *(m as *mut MessageHeader) }
+    crate::gamecpp::records::at_head_mut::<MessageHeader>(m, 0)
 }
 
 fn byte(m: usize, at: usize) -> u8 {
     // SAFETY: a live message (the callers' contract): a byte within the object
-    unsafe { *((m + at) as *const u8) }
+    *crate::gamecpp::records::at_head_mut::<u8>(m, at)
 }
 
 /// `GetType()`.

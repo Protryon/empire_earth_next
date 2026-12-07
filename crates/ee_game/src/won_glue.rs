@@ -21,14 +21,12 @@ fn lobby<'a>() -> &'a mut EeAppOptionsFields {
 
 /// `sEELobbyPlayer`'s record (the player being made).
 fn made<'a>(out: Out) -> &'a mut EeAppOptionsPlayerFields {
-    // SAFETY: the glue host's static, alive for the process
-    unsafe { &mut *(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0) as *mut EeAppOptionsPlayerFields) }
+    crate::gamecpp::records::at_head_mut(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0) as usize, 0)
 }
 
 /// `sEELobbyHostMe`'s record (the host's own player: `HostMe`).
 fn host_me<'a>(out: Out) -> &'a mut EeAppOptionsPlayerFields {
-    // SAFETY: the glue host's static, alive for the process
-    unsafe { &mut *(out(Op::HostMe, 0, 0, 0, 0, 0, 0) as *mut EeAppOptionsPlayerFields) }
+    crate::gamecpp::records::at_head_mut(out(Op::HostMe, 0, 0, 0, 0, 0, 0) as usize, 0)
 }
 
 /// The start's copied player's type (the glue host's `sEELobbyStartPlayer.mType`; the copy had no other reader).
@@ -37,10 +35,7 @@ static START_TYPE: AtomicUsize = AtomicUsize::new(0);
 /// `gMouse->mPointer = (long)a`.
 #[cfg(not(test))]
 fn mouse_set_pointer(a: isize) {
-    use crate::rts::mouse::MouseCpp;
-    let mouse = crate::gamecpp::globals::get!(gMouse) as usize;
-    // SAFETY: the game's live mouse (the lobby sets its pointer only while it runs), its record
-    unsafe { (*ee_base::shim::ShimFfi.fields(mouse)).mPointer = a as i32 };
+    crate::gamecpp::records::g_mouse_rts().mPointer = a as i32;
 }
 #[cfg(test)]
 fn mouse_set_pointer(_: isize) {}
@@ -59,8 +54,8 @@ fn to_ul(a: isize) -> u32 {
 fn field(op: Op, a: isize, out: Out) -> Option<isize> {
     // SAFETY: the ops' contract: `a` is a live `EEGameOptions*` (the options' reads) or `EEGameOptionsPlayer*` (a
     // player's reads), each its record's address
-    let o = || unsafe { &*(a as *const EeAppOptionsFields) };
-    let p = || unsafe { &*(a as *const EeAppOptionsPlayerFields) };
+    let o = || crate::gamecpp::records::at_head_mut::<EeAppOptionsFields>(a as usize, 0);
+    let p = || crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(a as usize, 0);
     Some(match op {
         Op::OptGetMapSize => ul(o().mMapSize),
         Op::OptGetResources => ul(o().mResources),
@@ -127,8 +122,10 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         Op::StartPlayerCopy => {
             let lobby = lobby() as *mut EeAppOptionsFields as isize;
             // SAFETY: `&mPlayers[a]` of the live options, a player's record address
-            let player =
-                unsafe { &*(out(Op::OptionsPlayerAt, lobby, a, 0, 0, 0, 0) as *const EeAppOptionsPlayerFields) };
+            let player = crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(
+                out(Op::OptionsPlayerAt, lobby, a, 0, 0, 0, 0) as usize,
+                0,
+            );
             START_TYPE.store(player.mType as usize, Ordering::Relaxed);
         }
         Op::StartPlayerType => return Some(START_TYPE.load(Ordering::Relaxed) as isize),
@@ -381,7 +378,8 @@ pub mod entry {
     /// RenderLobby shows it letterboxed in the window.
     pub fn lobby_surface_size(width: ee_base::shim::ShimOut<c_int>, height: ee_base::shim::ShimOut<c_int>) {
         // SAFETY: the caller's outputs
-        unsafe { (*width.0, *height.0) = (1024, 768) };
+        *crate::gamecpp::records::at_head_mut(width.0 as usize, 0) = 1024;
+        *crate::gamecpp::records::at_head_mut(height.0 as usize, 0) = 768;
     }
     /// The lobby root window's platform manager (none before the root is made or after it is gone).
     fn root() -> Option<PlatWmRef> {
@@ -518,16 +516,12 @@ static MAP_INDEX: AtomicUsize = AtomicUsize::new(0);
 /// write (2) or write unlock (3).
 #[cfg(not(test))]
 fn rw_lock(at: usize, how: u8) -> isize {
-    use ee_base::ts::{ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock, EeTsLock};
-    // SAFETY: the live object's lock member (made by its constructor)
-    unsafe {
-        let lock = *(at as *const *const EeTsLock);
-        match how {
-            0 => ee_ts_lock_read(lock),
-            1 => ee_ts_lock_read_unlock(lock),
-            2 => ee_ts_lock_write(lock),
-            _ => ee_ts_lock_write_unlock(lock),
-        }
+    let lock = crate::gamecpp::ts_lock(*crate::gamecpp::records::at_head_mut::<usize>(at, 0));
+    match how {
+        0 => lock.read_lock(&ee_base::ts::PlatHost),
+        1 => lock.read_unlock(&ee_base::ts::PlatHost),
+        2 => lock.write_lock(&ee_base::ts::PlatHost),
+        _ => lock.write_unlock(&ee_base::ts::PlatHost),
     }
     0
 }
@@ -538,7 +532,8 @@ fn copy_player(to: usize, from: usize) -> isize {
     use crate::gamecpp::global_objects as gobj;
     let name = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
     // SAFETY: two live slots' records
-    unsafe { *(to as *mut EeAppOptionsPlayerFields) = *(from as *const EeAppOptionsPlayerFields) };
+    *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(to, 0) =
+        *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(from, 0);
     crate::gamecpp::wstr::assign_from(to + name, from + name);
     0
 }
@@ -548,7 +543,8 @@ fn copy_player(to: usize, from: usize) -> isize {
 fn clear_player(p: usize) -> isize {
     use crate::gamecpp::global_objects as gobj;
     // SAFETY: a live slot's record
-    unsafe { *(p as *mut EeAppOptionsPlayerFields) = crate::app::game_options::player_default() };
+    *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(p, 0) =
+        crate::app::game_options::player_default();
     crate::gamecpp::preferences::set_text(p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0), true, b"");
     0
 }
@@ -802,7 +798,7 @@ struct SavedGame {
 #[cfg(not(test))]
 fn save<'a>(s: isize) -> &'a SavedGame {
     // SAFETY: the glue's live saved game
-    unsafe { &*(s as *const SavedGame) }
+    crate::gamecpp::records::at_head_mut::<SavedGame>(s as usize, 0)
 }
 
 /// `sEELobbySaveLength` (the file's length GetLength wrote).
@@ -1550,7 +1546,10 @@ mod tests {
         assert_eq!(field(Op::PlayerSetIsReady, 7, &out), Some(0));
         assert_eq!(field(Op::PlayerType, 0, &out), Some(0));
         // SAFETY: the test's own record, no other reference live
-        let r = unsafe { &*pl.get() };
+        let r = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsPlayerFields>(
+            pl.get() as usize,
+            0,
+        );
         assert_eq!((r.mColor, r.mIsReady), (5, true));
     }
 

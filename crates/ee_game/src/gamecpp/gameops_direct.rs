@@ -674,7 +674,7 @@ mod imp {
     /// A pointer argument as the C++ cast it.
     fn at<'a, T>(x: i64) -> &'a mut T {
         // SAFETY: the caller's live object of that type (the C++ case dereferenced the same pointer)
-        unsafe { &mut *(core::ptr::with_exposed_provenance_mut::<T>(x as usize)) }
+        super::super::records::at_head_mut(x as usize, 0)
     }
 
     fn b(x: i64) -> bool {
@@ -737,8 +737,7 @@ mod imp {
 
     /// `gWorld.mEffectManager->mRust`.
     fn effects() -> *mut EeGfxEffectManager {
-        // SAFETY: the world's live effect manager (`EEEffectManager`'s only member, `mRust`)
-        unsafe { *(rec::g_fields().mEffectManager as *const *mut EeGfxEffectManager) }
+        *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
     }
 
     fn sound_manager() -> usize {
@@ -767,8 +766,7 @@ mod imp {
 
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
-        // SAFETY: the storage holds the record the game made at its start (global_objects.rs)
-        unsafe { &*std::ptr::addr_of!(super::super::global_objects::gContinentManager).cast() }
+        rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
     }
 
     fn physics() -> usize {
@@ -781,8 +779,8 @@ mod imp {
     }
 
     fn effect_record<'a>(e: P) -> &'a mut EeGfxEffectRecord {
-        // SAFETY: a live effect's record (`EEEffect::mRecord`, its first member)
-        unsafe { &mut **(e as *const *mut EeGfxEffectRecord) }
+        let p = *rec::at_head_mut::<P>(e, 0);
+        rec::at_head_mut(p, 0)
     }
 
     /// `ESVERIFY_AT(ok, line)`.
@@ -795,21 +793,9 @@ mod imp {
     /// The counted objects' Dereference ops (UReferenceCounter's: Rust's, LLE/UI round 12), answered before the C++
     /// host (`hf`); `None` for any other op.
     pub(crate) fn counted(op: O, p: P) -> Option<i64> {
-        // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
-        unsafe {
-            match op {
-                O::EntryDereferenceEvent
-                | O::EntryDereferenceAction
-                | O::FontDereference
-                | O::RoBitmapDereference
-                | O::FxSurfaceDereference
-                | O::FwGeffDeref => ee_render::ge::cppobj::release(p as usize),
-                // a model's own Dereference (its manager's count)
-                O::FwModelDeref => {
-                    ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize))
-                }
-                _ => return None,
-            }
+        match op {
+            O::EntryDereferenceEvent | O::FwGeffDeref => super::super::release_counted(p),
+            _ => return None,
         }
         Some(0)
     }
@@ -1826,7 +1812,10 @@ mod imp {
     pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_off_map_info(unsafe { &mut *super::super::pobj(p).mLists.cast() }, a[0] as u64) as i64
+        ee_units_off_map_info(
+            super::super::records::at_head_mut(super::super::pobj(p).mLists.as_ptr() as usize, 0),
+            a[0] as u64,
+        ) as i64
     }
 
     /// `OffMapSetReason`.
@@ -1897,7 +1886,7 @@ mod imp {
             return 0;
         }
         // SAFETY: live `Tile`
-        unsafe { ee_sim::world::map::tile_cursor::first(&*(p as *const ee_sim::world::Tile)) as i64 }
+        ee_sim::world::map::tile_cursor::first(rec::at_head_mut(p, 0)) as i64
     }
 
     /// `MeshValidTile`.
@@ -2346,7 +2335,7 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
-        CppFile(v(p)).read_u32(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize) }) as i64
+        CppFile(v(p)).read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
     }
 
     /// `CxEffectHeight`.

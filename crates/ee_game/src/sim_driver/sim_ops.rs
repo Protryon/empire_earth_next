@@ -275,7 +275,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             }
             O::DmPhysSeed => crate::gamecpp::stats_capture::physics_seed() as i64,
             O::DmUnitChecksum => {
-                let c = gc::h(gc::O::FxDynComplex, p, &[]) as usize;
+                let c = gc::complex_cast(p);
                 if c == 0 {
                     0
                 } else {
@@ -399,13 +399,13 @@ pub struct UiLock;
 
 impl UiLock {
     pub fn hold() -> UiLock {
-        gc::h(gc::O::UiLockForCopy, 0, &[]);
+        gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
         UiLock
     }
 }
 
 impl Drop for UiLock {
     fn drop(&mut self) {
-        gc::h(gc::O::UiUnlockForCopy, 0, &[]);
+        gc::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
     }
 }

@@ -790,7 +790,7 @@ fn list_effect_sound(effect: P, files: P, error: &mut Vec<u8>, prefixed: bool) -
         EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
     };
     // SAFETY: a live effect of the loaded manager (a Rust record), read at once
-    let e = unsafe { &*(effect as *const ee_sim::scenario::elements::EESMEffect) };
+    let e = crate::gamecpp::records::at_head_mut::<ee_sim::scenario::elements::EESMEffect>(effect, 0);
     let action = e.mFields.mMediaAction as i32;
     if e.mFields.mType as i32 != EE_SCENARIO_SM_EFFECT_MEDIA
         || (action != EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND && action != EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE)

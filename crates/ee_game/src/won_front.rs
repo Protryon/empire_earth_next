@@ -215,7 +215,8 @@ mod imp {
         let r = direct::list_call(control as Cpp, Ls::CopyTextRectangle, 0, 0).unwrap_or(0) as *const EeWonFrontRect;
         if !r.is_null() && out != 0 {
             // SAFETY: live rectangle and caller's output
-            unsafe { *(out as *mut EeWonFrontRect) = *r };
+            *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(out as usize, 0) =
+                *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(r as usize, 0);
         }
         0
     }
@@ -226,7 +227,7 @@ mod imp {
             return 0;
         }
         // SAFETY: `EeWonFrontRect` has layout `[bottom, left, right, top]`
-        let r = unsafe { *(rect_ptr as *const EeWonFrontRect) };
+        let r = *crate::gamecpp::records::at_head_mut::<EeWonFrontRect>(rect_ptr as usize, 0);
         let mut f = [r.bottom, r.left, r.right, r.top];
         direct::form_call_f(form, F::DrawClippedText, text_cpp as isize, control, &mut f) as i32 as isize
     }

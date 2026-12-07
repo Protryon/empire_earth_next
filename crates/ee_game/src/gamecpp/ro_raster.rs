@@ -8,7 +8,6 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
-use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::effects::{EeGfxColor, EeGfxEffectQuad};
 use ee_render::gfx::fill::{ee_gfx_fill_unit_opacity, EeGfxOpacityHost};
 use ee_render::gfx::lighting::EeGfxLighting;
@@ -21,7 +20,7 @@ use super::render_object::{
     ee_gamecpp_ro_load_texture, ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
-use super::{h, hd, hf, hp, pa, O, P};
+use super::{h, hf, hp, pa, O, P};
 
 fn lighting(kind: EeGfxLighting) {
     ee_gamecpp_ro_lighting(kind as u32);
@@ -100,7 +99,7 @@ fn label(
 }
 fn camera_inverse() -> GeTransformation {
     // SAFETY: the main viewport's camera inverse
-    unsafe { *(hp(O::PkMainCameraInverse, 0, &[]) as *const GeTransformation) }
+    *super::records::at_head_mut::<GeTransformation>(hp(O::PkMainCameraInverse, 0, &[]), 0)
 }
 fn camera_pitch() -> f32 {
     super::ro_views::snapshot().camera_pitch
@@ -117,7 +116,7 @@ fn screen() -> u32 {
 fn rasterizer(base: *mut *mut c_void) -> *mut c_void {
     let (ge, dx7) = super::rast::rasterizer_objects();
     // SAFETY: the caller's out pointer
-    unsafe { *base = ge.cast() };
+    *super::records::at_head_mut::<*mut c_void>(base as usize, 0) = ge.cast();
     dx7.cast()
 }
 
@@ -176,10 +175,10 @@ fn opacity_model_radius(_: *mut c_void, unit: u64, index: u32, frame: u32) -> f3
     ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
 }
 fn opacity_physical_scale(_: *mut c_void, complex: u64) -> f32 {
-    hd(O::RrPhysicalScale, complex as P, &[], &[])
+    super::physical_scale(complex as P)
 }
 fn opacity_physical_frame(_: *mut c_void, complex: u64) -> u32 {
-    h(O::RrPhysicalFrame, complex as P, &[]) as u32
+    super::physical_frame(complex as P)
 }
 fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
     super::rast::world_terrain().mesh_z(x, y)
@@ -198,7 +197,7 @@ pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: *mut f32) -> bool
         physical_frame: opacity_physical_frame,
         mesh_z: opacity_mesh_z,
     };
-    let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;
+    let viewport = super::rast::game_viewport();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     // SAFETY: the main viewport, the host for the call, the caller's opacity

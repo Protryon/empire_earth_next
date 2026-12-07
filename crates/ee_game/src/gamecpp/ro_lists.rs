@@ -183,7 +183,7 @@ pub fn draw_lines() {
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
     let rasterizer = super::globals::get!(gRasterizer) as usize;
     // SAFETY: gScreenIndex's constant address in the live preferences
-    let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const u32) };
+    let screen = *super::records::at_head_mut::<u32>(super::global_objects::gScreenIndex.0 as usize, 0);
     with_pools(|p| {
         for line in &p.lines {
             // SAFETY: the live rasterizer, the line's points

@@ -278,17 +278,13 @@ mod tests {
 
     #[test]
     fn a_handle_owns_its_record() {
-        let mut s = EeUStringObj::from_str_bytes("abc");
+        let s = OwnedUString::from_bytes(b"abc");
         assert_eq!(s.bytes(), b"abc");
         assert_eq!((s.length(), s.capacity()), (3, 4));
-        let mut c = s.clone_handle();
-        unsafe {
-            s.free();
-            assert!(s.bytes().is_empty());
-            assert_eq!(c.bytes(), b"abc");
-            c.free();
-            ee_ustring_delete(ptr::null_mut());
-        }
+        let c = OwnedUString(s.clone_handle());
+        drop(s);
+        assert_eq!(c.bytes(), b"abc");
+        drop(c);
         assert_eq!(std::mem::size_of::<EeUStringObj>(), std::mem::size_of::<usize>());
     }
 }
