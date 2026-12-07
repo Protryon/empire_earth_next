@@ -436,15 +436,13 @@ impl crate::gx::gx::Backend for WgpuBackend {
         }
         let adapter = adapter.ok_or(StartError::NoAdapter)?;
         let limits = base_limits(&adapter.limits());
-        let (device, queue) = block_on(adapter.request_device(
-            &DeviceDescriptor {
-                label: None,
-                required_features: Features::empty(),
-                required_limits: limits,
-                memory_hints: MemoryHints::default(),
-                ..DeviceDescriptor::default()
-            },
-        ))
+        let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor {
+            label: None,
+            required_features: Features::empty(),
+            required_limits: limits,
+            memory_hints: MemoryHints::default(),
+            ..DeviceDescriptor::default()
+        }))
         .map_err(|_| StartError::NoDevice)?;
         device.on_uncaptured_error(std::sync::Arc::new(|error| {
             // WGPUErrorType's numbering; the default handler panics, the C++ logged
@@ -846,6 +844,21 @@ impl crate::gx::gx::Backend for WgpuBackend {
             frame.present();
         }
         self.frame_presented();
+    }
+
+    fn overlay(&mut self, target: SurfaceId, logical: (u32, u32), draw: &mut dyn FnMut(&gx::OverlayTarget<'_>)) {
+        let Some(core) = self.core.as_ref() else { return };
+        let Some(slot) = self.surfaces.get(target) else { return };
+        let (Some(texture), Some(view)) = (slot.texture.as_ref(), slot.target_view.as_ref()) else { return };
+        draw(&gx::OverlayTarget {
+            adapter: &core.adapter,
+            device: &core.device,
+            queue: &core.queue,
+            view,
+            format: texture.format(),
+            physical: (texture.width(), texture.height()),
+            logical,
+        });
     }
 
     fn live(&self) -> gx::LiveCounts {
