@@ -341,6 +341,12 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// The pictures the overlay uploads before the screen's first frame (the full-screen background: iced_wgpu
+    /// would upload it on a worker and draw nothing in its place for a few frames).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        vec![self.victory_bg.clone(), self.defeat_bg.clone()]
+    }
+
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
         Assets {
@@ -386,6 +392,11 @@ pub(crate) fn player_checkbox_rect(i: usize, size: Size) -> Rectangle {
 }
 
 impl PostGameScreen {
+    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.preload_images()
+    }
+
     pub fn new(assets: Assets, texts: Texts) -> PostGameScreen {
         let active_tab = texts.initial_tab;
         PostGameScreen { assets, texts, active_tab, player_enabled: [true; MAX_PLAYERS], graph_index: 0, help: None }

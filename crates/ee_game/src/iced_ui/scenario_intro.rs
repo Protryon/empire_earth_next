@@ -159,6 +159,12 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// The pictures the overlay uploads before the screen's first frame (the full-screen background: iced_wgpu
+    /// would upload it on a worker and draw nothing in its place for a few frames).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        vec![self.background.clone()]
+    }
+
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
         Assets { background: theme::synthetic_background(80), panel: theme::synthetic_panel_skin() }
@@ -185,6 +191,11 @@ pub(crate) fn button_rect(index: usize, size: Size) -> iced_core::Rectangle {
 }
 
 impl ScenarioIntroDialog {
+    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.preload_images()
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         ScenarioIntroDialog { assets, snapshot, page: Page::Briefing, hovered: None }
     }

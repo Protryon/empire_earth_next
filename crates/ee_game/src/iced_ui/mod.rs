@@ -353,6 +353,45 @@ impl ScreenId {
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
 
+    /// Whether the screen covers the whole frame (a menu: nothing under it shows, so it is drawn over a cleared
+    /// backdrop and a screen before it cannot show through), or lies over the game's frame (the HUD and the in-game
+    /// dialogs over the world, the editors over the map, the dialogs over a toolkit form).
+    const fn covers_frame(self) -> bool {
+        matches!(
+            self,
+            ScreenId::MainMenu
+                | ScreenId::SinglePlayer
+                | ScreenId::Settings
+                | ScreenId::RandomMap
+                | ScreenId::Campaign
+                | ScreenId::LoadSave
+                | ScreenId::ScenarioPicker
+                | ScreenId::PostGame
+                | ScreenId::CivBuilder
+                | ScreenId::CivName
+                | ScreenId::CivSave
+                | ScreenId::CivLoad
+                | ScreenId::SaveGame
+                | ScreenId::GameTools
+                | ScreenId::ScenarioIntro
+                | ScreenId::CampaignScenario
+                | ScreenId::Splash
+                | ScreenId::CampaignEditor
+                | ScreenId::LanLobby
+                | ScreenId::WonInternet
+                | ScreenId::WonStaging
+        )
+    }
+
+    /// What the overlay draws the screen over.
+    fn backdrop(self) -> ee_iced::overlay::Backdrop {
+        if self.covers_frame() {
+            ee_iced::overlay::Backdrop::Clear(iced_core::Color::BLACK)
+        } else {
+            ee_iced::overlay::Backdrop::Keep
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             ScreenId::MainMenu => "main menu",
@@ -777,6 +816,42 @@ impl Screen {
         }
     }
 
+    /// The pictures the overlay uploads before the screen's first frame (see `ee_iced::overlay`).
+    fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        match self {
+            Screen::MainMenu(s) => s.preload_images(),
+            Screen::SinglePlayer(s) => s.preload_images(),
+            Screen::Settings(s) => s.preload_images(),
+            Screen::RandomMap(s) => s.preload_images(),
+            Screen::Campaign(s) => s.preload_images(),
+            Screen::FilePicker(s) => s.preload_images(),
+            Screen::PostGame(s) => s.preload_images(),
+            Screen::CivBuilder(s) => s.preload_images(),
+            Screen::SaveGame(s) => s.preload_images(),
+            Screen::GameTools(s) => s.preload_images(),
+            Screen::ScenarioIntro(s) => s.preload_images(),
+            Screen::CampaignScenario(s) => s.preload_images(),
+            Screen::Splash(s) => s.preload_images(),
+            // no full-screen picture (dialogs, the HUD, the editors), or another lane's screens (LAN / WON: their
+            // backgrounds upload late, over the cleared backdrop)
+            Screen::PauseMenu(_)
+            | Screen::ChatLog(_)
+            | Screen::Hud(_)
+            | Screen::Diplomacy(_)
+            | Screen::ScenarioEditor(_)
+            | Screen::CustomCampaign(_)
+            | Screen::CivChoice(_)
+            | Screen::ChatInput(_)
+            | Screen::EditorSubscreens(_)
+            | Screen::CampaignEditor(_)
+            | Screen::EditorTriggers(_)
+            | Screen::LanLobby(_)
+            | Screen::WonInternet(_)
+            | Screen::WonDialogs(_)
+            | Screen::WonStaging(_) => Vec::new(),
+        }
+    }
+
     fn view(&self, size: Size) -> Element<'_, ScreenMessage> {
         match self {
             Screen::MainMenu(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::MainMenu),
@@ -1009,9 +1084,18 @@ impl Runtime {
         }
     }
 
+    /// A screen (re)opened: its widget state starts over, and its big pictures are uploaded before its first frame.
     fn open(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         self.ensure_fonts();
         self.overlay.reset();
+        self.open_screen(texts)?;
+        if let Some(screen) = &self.active {
+            self.overlay.preload(screen.preload_images());
+        }
+        Ok(())
+    }
+
+    fn open_screen(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         match texts {
             OpenedTexts::MainMenu(t) => {
                 if let Some(Screen::MainMenu(m)) = self.active.as_mut() {
@@ -3253,7 +3337,9 @@ pub fn draw_frame() {
                 logical: t.logical,
             };
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
-            messages = rt.overlay.frame(&target, Point::new(pointer.x, pointer.y), |size| screen.view(size));
+            messages = rt
+                .overlay
+                .frame(&target, Point::new(pointer.x, pointer.y), active_id.backdrop(), |size| screen.view(size));
         });
         let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let probed = rt.overlay.probed().to_vec();
@@ -3367,6 +3453,65 @@ mod tests {
         assert_eq!(ScreenId::Splash.form_id(), FORM_SPLASH);
         assert_eq!(ScreenId::EditorSubscreens.form_id(), FORM_EDITOR_SUBSCREENS);
         assert_eq!(ScreenId::CampaignEditor.form_id(), FORM_CAMPAIGN_EDITOR);
+    }
+
+    /// A runtime whose main menu and single player pictures are the tests' (no files, no fonts from disk).
+    fn runtime_with_menus() -> (Runtime, main_menu::Assets, single_player::Assets) {
+        let mut rt = Runtime::new();
+        rt.fonts_loaded = true;
+        let (menu, single) = (main_menu::Assets::synthetic(), single_player::Assets::synthetic());
+        rt.main_menu_assets = Some(menu.clone());
+        rt.single_player_assets = Some(single.clone());
+        (rt, menu, single)
+    }
+
+    #[test]
+    fn a_screen_change_replaces_the_screen_and_preloads_only_the_new_pictures() {
+        let (mut rt, menu, single) = runtime_with_menus();
+        rt.open(OpenedTexts::MainMenu(main_menu::Texts::default())).expect("opens");
+        assert!(matches!(rt.active, Some(Screen::MainMenu(_))));
+        assert_eq!(rt.overlay.pending_preloads(), menu.preload_images().as_slice());
+
+        rt.open(OpenedTexts::SinglePlayer(single_player::Texts::default())).expect("opens");
+        assert!(matches!(rt.active, Some(Screen::SinglePlayer(_))), "the main menu is gone");
+        assert_eq!(
+            rt.overlay.pending_preloads(),
+            single.preload_images().as_slice(),
+            "the main menu's background is not uploaded for the single player menu"
+        );
+
+        // the same screen again (new texts): its picture is held again, once
+        rt.open(OpenedTexts::SinglePlayer(single_player::Texts::default())).expect("opens");
+        assert_eq!(rt.overlay.pending_preloads(), single.preload_images().as_slice());
+    }
+
+    #[test]
+    fn menus_draw_over_a_cleared_backdrop_and_in_game_screens_over_the_frame() {
+        use ee_iced::overlay::Backdrop;
+        let clear = Backdrop::Clear(iced_core::Color::BLACK);
+        for menu in [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::RandomMap, ScreenId::Settings] {
+            assert_eq!(menu.backdrop(), clear, "{menu:?}");
+        }
+        for over_the_game in [
+            ScreenId::Hud,
+            ScreenId::PauseMenu,
+            ScreenId::ChatInput,
+            ScreenId::ChatLog,
+            ScreenId::Diplomacy,
+            ScreenId::ScenarioEditor,
+            ScreenId::EditorSubscreens,
+            ScreenId::EditorTriggers,
+        ] {
+            assert_eq!(over_the_game.backdrop(), Backdrop::Keep, "{over_the_game:?}");
+        }
+    }
+
+    #[test]
+    fn every_screen_with_a_full_screen_background_preloads_it() {
+        assert_eq!(main_menu::Assets::synthetic().preload_images().len(), 1);
+        assert_eq!(single_player::Assets::synthetic().preload_images().len(), 1);
+        assert_eq!(random_map::Assets::synthetic().preload_images().len(), 1);
+        assert_eq!(post_game::Assets::synthetic().preload_images().len(), 2);
     }
 
     #[test]
