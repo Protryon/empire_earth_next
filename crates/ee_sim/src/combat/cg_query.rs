@@ -459,12 +459,10 @@ mod facing {
 
     impl Facing for Game {
         fn class_arc(&mut self, class: u64) -> (f32, f32, bool) {
-            // SAFETY: the C++ caller holds the world; its class is live
-            let t = crate::combat::world_views::token();
-            // SAFETY: as above
-            let c = unsafe { crate::world::view::ClassView::of(&t, class) }.expect("a live class");
-            let cf = &c.unit_class().fields;
-            (cf.mFiringArc, cf.mFacingOffset, cf.mFiresBroadside)
+            crate::combat::world_views::read_class(class, |c| {
+                (c.fields.mFiringArc, c.fields.mFacingOffset, c.fields.mFiresBroadside)
+            })
+            .expect("a live class")
         }
         fn unit_facts(&mut self, unit: u64) -> ([[f32; 4]; 4], i32, bool) {
             crate::units::unit_geom::with_unit(unit, |u| {
@@ -523,15 +521,8 @@ pub unsafe fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object
     use rust_calls::ee_units_eu_nearest_footprint_tile;
     let (mut x, mut y): (i32, i32) = (0, 0);
     // SAFETY: the caller's contract (the context's first word is its unit's address)
-    unsafe {
-        let unit = *context.cast::<*mut std::ffi::c_void>();
-        ee_units_eu_nearest_footprint_tile(
-            unit,
-            core::ptr::with_exposed_provenance_mut(object as usize),
-            &mut x,
-            &mut y,
-        );
-    }
+    let unit = *context.cast::<*mut std::ffi::c_void>();
+    ee_units_eu_nearest_footprint_tile(unit, core::ptr::with_exposed_provenance_mut(object as usize), &mut x, &mut y);
     [x, y]
 }
 
@@ -738,7 +729,7 @@ pub fn cgq_attack_position(firing: bool, attacker: u64, target: u64, point: &mut
 #[cfg(not(test))]
 pub unsafe fn ee_units_cgq_find_drop_location(unit: u64, target: u64, point: *mut [f32; 3]) -> u64 {
     let q = &mut game::Game;
-    q.find_drop_location(unit, target, unsafe { &mut *point })
+    q.find_drop_location(unit, target, &mut *point)
 }
 
 /// `EECombatHitDistanceSquared(unit, target, x, y)`

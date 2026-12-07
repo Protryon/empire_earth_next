@@ -77,7 +77,6 @@ pub fn smooth(
 /// tile (outside the playable rhombus it has none), its continent's category
 /// and serial, whether it carries a wood resource (`EEAIHasResourceUnit`), and the forest the manager lists at it
 /// (`GetForestAt`, then the manager's entry at that id: `found` when that entry exists) with its serial and tile count.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeChokeTileInfo {
     pub tile: bool,

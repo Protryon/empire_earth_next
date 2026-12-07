@@ -41,7 +41,6 @@ pub struct Node {
 }
 
 /// `U2DRectangle<long>` (`EEAIAStarBounds`): the member order of the C++ (bottom, left, right, top).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AStarRect {
     pub bottom: i32,

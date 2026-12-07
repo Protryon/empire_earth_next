@@ -24,7 +24,7 @@ use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::world_view::{self, EeAStarWorldView, CATEGORY_GATE};
-use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::{UnitView, WorldRead, WorldView};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr;
@@ -223,10 +223,8 @@ pub(crate) unsafe fn clone_from_handle(m: *const c_void) -> Option<Modifier> {
     }
     let p = m.cast::<EeAStarModifier>();
     // SAFETY: a live modifier's handle is an `Rc`'s pointer; increment before `from_raw` to keep caller's ref
-    unsafe {
-        Rc::increment_strong_count(p);
-        Some(Rc::from_raw(p))
-    }
+    Rc::increment_strong_count(p);
+    Some(Rc::from_raw(p))
 }
 
 /// The modifier at handle `m` (null for none).
@@ -235,7 +233,7 @@ pub(crate) unsafe fn clone_from_handle(m: *const c_void) -> Option<Modifier> {
 /// `m` null or the handle of a live modifier, which outlives `'a`.
 pub(crate) unsafe fn from_handle<'a>(m: *const c_void) -> Option<&'a EeAStarModifier> {
     // SAFETY: the caller's contract
-    unsafe { m.cast::<EeAStarModifier>().as_ref() }
+    m.cast::<EeAStarModifier>().as_ref()
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)
@@ -509,13 +507,15 @@ fn friendly(player: u64, owner: u64) -> bool {
     if player == owner {
         return true;
     }
-    with_read(|t| {
-        // SAFETY: live players
-        let (Some(p), Some(o)) = (unsafe { (PlayerView::of(t, player), PlayerView::of(t, owner)) }) else {
-            return false;
-        };
-        o.enemy(p.id() as usize) == 0
+    if player == 0 || owner == 0 {
+        return false;
+    }
+    crate::astar::world_view::read_world(|w| {
+        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id))?.rts.mPlayerID as usize;
+        let o = w.player_id_of_addr(owner as usize).and_then(|id| w.player(id))?;
+        Some(o.saved.mEnemies.get(pid).copied().unwrap_or(0) == 0)
     })
+    .unwrap_or(false)
 }
 
 /// `EEAIPathSubSector::IsPassable(player)`: whether the sub sector's gate lets the player (an index) through

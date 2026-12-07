@@ -540,7 +540,6 @@ pub fn enemy_in_range<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
 
 /// `FacesPoint`'s reads (plain): the unit's location, the point, the class's arc, offset and broadside flag, the unit's
 /// type and special attack, its model's turret part count and its stats' scale.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatFacingIn {
     /// `mPhysicalModel.GetLocation()` (`mMatrix`, row by row)
@@ -562,7 +561,6 @@ pub struct EeCombatFacingIn {
 }
 
 /// One turret part: its `mPosition`, the model's `GetTurretPartTransformation(i)`, the unit's `mTurretAngles[i]`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTurret {
     pub position: [f32; 3],

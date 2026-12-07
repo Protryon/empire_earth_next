@@ -9,7 +9,6 @@ use crate::astar::path_splice::EePathPoint;
 use std::ffi::c_void;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EePathWindow {
     pub top: i32,
@@ -219,7 +218,7 @@ pub unsafe fn ee_path_find_path_into(
     clear: extern "C" fn(*mut c_void),
 ) {
     // SAFETY: the caller's contract
-    let (from, to, b) = unsafe { (*from, *to, *bounds) };
+    let (from, to, b) = (*from, *to, *bounds);
     let window =
         EePathWindow { top: b.top as i32, left: b.left as i32, bottom: b.bottom as i32, right: b.right as i32 };
     let (tiles, seen) = find_path_visited(

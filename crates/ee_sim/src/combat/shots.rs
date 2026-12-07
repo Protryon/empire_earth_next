@@ -626,7 +626,6 @@ pub fn update(kind: i32, host: &mut impl ShotHost) {
 }
 
 /// `EEUGHealUnit::Work`'s reads (plain; the target's fields 0 without one).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealWorkIn {
     /// the healer's command's `mType` (0 without one)
@@ -647,7 +646,6 @@ pub struct EeCombatHealWorkIn {
 }
 
 /// What the work does: the goal's new elapsed time (`work`), and the target's new hit points (`heal`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealWorkOut {
     pub work: i32,

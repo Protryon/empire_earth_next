@@ -400,8 +400,11 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             0
         }
         EE_PATH_MAP_SIZE => {
-            // SAFETY: the operation's map is the live map of the search
-            unsafe { crate::world::MapView::of(&t, io.h[1]) }.map_or(0, |m| m.size())
+            if io.h[1] == 0 {
+                0
+            } else {
+                crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.size())
+            }
         }
         EE_PATH_UNIT_LOCATION => {
             let p = unit(&t, h)?.location();

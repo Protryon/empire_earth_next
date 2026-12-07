@@ -3,19 +3,12 @@
 
 use crate::combat::*;
 
-/// # Safety
-/// `input` must point to a valid record.
-unsafe fn read<'a, T>(input: *const T) -> &'a T {
-    // SAFETY: the caller's contract
-    unsafe { &*input }
-}
-
 /// `EEUnit::TakeHit`'s damage effect test.
 ///
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_damage_effect(input: *const EeCombatDamageEffectIn) -> i32 {
-    damage_effect(unsafe { read(input) })
+    damage_effect(&*input)
 }
 
 /// `EEUnitClass::Regenerate`.
@@ -23,7 +16,7 @@ pub unsafe fn ee_combat_damage_effect(input: *const EeCombatDamageEffectIn) -> i
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_regenerate(input: *const EeCombatRegenerateIn) -> EeCombatRegenerateOut {
-    regenerate(unsafe { read(input) })
+    regenerate(&*input)
 }
 
 /// `EEUnitClass::HealGarrison`'s timer.
@@ -31,7 +24,7 @@ pub unsafe fn ee_combat_regenerate(input: *const EeCombatRegenerateIn) -> EeComb
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_timer(input: *const EeCombatTimerIn) -> EeCombatTimerOut {
-    timer(unsafe { read(input) })
+    timer(&*input)
 }
 
 /// A heal (`HealGarrison`, `EEUGHealUnit::Work`).
@@ -39,7 +32,7 @@ pub unsafe fn ee_combat_timer(input: *const EeCombatTimerIn) -> EeCombatTimerOut
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_heal(input: *const EeCombatHealIn) -> EeCombatHealOut {
-    heal(unsafe { read(input) })
+    heal(&*input)
 }
 
 /// `EEUGHealUnit::Work`'s clock.
@@ -47,7 +40,7 @@ pub unsafe fn ee_combat_heal(input: *const EeCombatHealIn) -> EeCombatHealOut {
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_heal_step(input: *const EeCombatHealStepIn) -> EeCombatHealStepOut {
-    heal_step(unsafe { read(input) })
+    heal_step(&*input)
 }
 
 /// `EEGetConversionCost`.
@@ -55,7 +48,7 @@ pub unsafe fn ee_combat_heal_step(input: *const EeCombatHealStepIn) -> EeCombatH
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_conversion_cost(input: *const EeCombatConversionCostIn) -> i32 {
-    conversion_cost(unsafe { read(input) })
+    conversion_cost(&*input)
 }
 
 /// `UpdateConversion`'s clock and chance.
@@ -63,7 +56,7 @@ pub unsafe fn ee_combat_conversion_cost(input: *const EeCombatConversionCostIn) 
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_conversion(input: *const EeCombatConversionIn) -> EeCombatConversionOut {
-    conversion(unsafe { read(input) })
+    conversion(&*input)
 }
 
 /// `EEGetBallisticPitch`.
@@ -71,7 +64,7 @@ pub unsafe fn ee_combat_conversion(input: *const EeCombatConversionIn) -> EeComb
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_ballistic(input: *const EeCombatBallisticIn) -> EeCombatBallisticOut {
-    ballistic(unsafe { read(input) })
+    ballistic(&*input)
 }
 
 /// `EEIsInRangeToHit`'s distance test.
@@ -79,7 +72,7 @@ pub unsafe fn ee_combat_ballistic(input: *const EeCombatBallisticIn) -> EeCombat
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_range(input: *const EeCombatRangeIn) -> i32 {
-    range(unsafe { read(input) })
+    range(&*input)
 }
 
 /// `EEIsInWorkReach`.
@@ -87,7 +80,7 @@ pub unsafe fn ee_combat_range(input: *const EeCombatRangeIn) -> i32 {
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_work_reach(input: *const EeCombatReachIn) -> i32 {
-    work_reach(unsafe { read(input) })
+    work_reach(&*input)
 }
 
 /// `EEIsInGatherReach`.
@@ -95,7 +88,7 @@ pub unsafe fn ee_combat_work_reach(input: *const EeCombatReachIn) -> i32 {
 /// # Safety
 /// `input` must point to a valid record.
 pub unsafe fn ee_combat_gather_reach(input: *const EeCombatReachIn) -> i32 {
-    gather_reach(unsafe { read(input) })
+    gather_reach(&*input)
 }
 
 /// `EEUGHealUnit::IsInRange`.

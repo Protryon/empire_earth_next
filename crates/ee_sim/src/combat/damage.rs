@@ -86,7 +86,6 @@ fn op1<H: WorldHost>(h: &mut H, code: i32, object: EeCombatHandle, other: EeComb
 }
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageCall {
     /// `DAMAGE_DIRECT`, `DAMAGE_SPLASH` or `DAMAGE_TRAMPLE`

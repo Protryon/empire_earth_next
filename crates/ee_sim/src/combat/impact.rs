@@ -105,7 +105,6 @@ pub struct EeCombatImpactOut {
 }
 
 /// The attack target's footprint (projectile ground).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatImpactTarget {
     pub building: i32,

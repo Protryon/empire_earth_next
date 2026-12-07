@@ -193,7 +193,7 @@ pub fn ee_combat_regions_new(side: u32, size: i32) -> *mut EeCombatUnitRegions {
 /// `table` is null or a live table, not used after.
 pub unsafe fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
     if !table.is_null() {
-        drop(unsafe { Box::from_raw(table) });
+        drop(Box::from_raw(table));
     }
 }
 
@@ -204,17 +204,15 @@ pub unsafe fn ee_combat_regions_free(table: *mut EeCombatUnitRegions) {
 /// `table` is null or a live table; `out` is null or holds `cap` values.
 pub unsafe fn ee_combat_regions_order(table: *const EeCombatUnitRegions, out: *mut u32, cap: usize) -> usize {
     // SAFETY: caller guarantees `table` is null or live and `out` is null or writable for `cap` values
-    unsafe {
-        let order = match table.as_ref() {
-            Some(t) => t.order(unit_id),
-            None => vec![0],
-        };
-        if !out.is_null() {
-            let n = order.len().min(cap);
-            std::ptr::copy_nonoverlapping(order.as_ptr(), out, n);
-        }
-        order.len()
+    let order = match table.as_ref() {
+        Some(t) => t.order(unit_id),
+        None => vec![0],
+    };
+    if !out.is_null() {
+        let n = order.len().min(cap);
+        std::ptr::copy_nonoverlapping(order.as_ptr(), out, n);
     }
+    order.len()
 }
 
 /// Puts back saved region `index`'s order from `ids` (`count` of them): 1 put back, 0 the region holds other
@@ -229,13 +227,10 @@ pub unsafe fn ee_combat_regions_restore(
     count: usize,
 ) -> i32 {
     // SAFETY: caller guarantees `table` is null or live and `ids` holds `count` values
-    let (t, ids) = unsafe {
-        let Some(t) = table.as_mut() else {
-            return -1;
-        };
-        let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
-        (t, ids)
+    let Some(t) = table.as_mut() else {
+        return -1;
     };
+    let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
     if index as usize >= t.count() {
         return -1;
     }
