@@ -205,13 +205,8 @@ fn class_has_rally_point(class: i64) -> bool {
 
 /// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
 /// entry points the simulation capture wraps, the world, the events, the interface and the media.
-///
-/// # Safety
-/// `io` is the walk's live record; `tree` an EETechTree.
-pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
-    let tree = tree as P;
-    // SAFETY: the caller's record
-    let io = unsafe { &mut *io };
+pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
+    let tree = tree.0;
     let node = io.node.obj as P;
     let unit = io.unit as P;
     let (nodes, count) = (io.nodes, io.count);
@@ -471,8 +466,8 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
             // SAFETY: a read of the player's upgrades
             let t = crate::gamecpp::records::world_read();
             // SAFETY: a live upgrade
-            input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
-                .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
+            input.cost_scale =
+                { ee_sim::world::StatsView::of(&t, stats as u64) }.map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
         }
         input.jit = player_jit(player) && class_has_rally_point(unit_class as i64);
         if input.jit {

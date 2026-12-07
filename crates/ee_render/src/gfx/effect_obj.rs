@@ -300,7 +300,7 @@ fn resolve_unit_id(unit: u64) -> Option<UnitId> {
 fn with_unit<R>(id: Option<UnitId>, unit: u64, f: impl FnOnce(UnitView<'_>) -> R) -> R {
     let resolved = id.or_else(|| resolve_unit_id(unit));
     // SAFETY: the effect's unit is live while referenced; the world is held by the effects' callers
-    unsafe {
+    {
         let t = WorldRead::begin();
         let u = match resolved {
             Some(uid) => UnitView::of_id(&t, uid),
@@ -561,7 +561,7 @@ pub(crate) fn unit_location(e: EffectPtr) -> Ge3DPoint {
 
 fn current_player() -> (u64, i64) {
     // SAFETY: the world is held by the effects' callers
-    unsafe {
+    {
         let t = WorldRead::begin();
         // (no world: the unit tests')
         WorldView::global(&t)

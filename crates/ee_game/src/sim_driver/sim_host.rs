@@ -841,12 +841,9 @@ pub fn sweep(kind: i32, arg: i32) {
                 1.0,
                 world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
             ];
-            // SAFETY: the seven rates; the sweeps over the world views
-            unsafe {
-                sys::ee_netmsg_capture_decision_sweep(&rates);
-                sys::ee_units_select_pick_sweep(); // the box selection's pick over every player's units
-                sys::ee_units_fill_sweep(); // the active groups' Fill test over every player's units
-            }
+            sys::ee_netmsg_capture_decision_sweep(&rates);
+            sys::ee_units_select_pick_sweep(); // the box selection's pick over every player's units
+            sys::ee_units_fill_sweep(); // the active groups' Fill test over every player's units
             h(O::GroupCommandSweep, 0, &[]); // the group commands' bodies over the dry host (ee/EEUnitHost.h)
         }
         EE_SIM_DRIVER_SWEEP_MESSAGES => {

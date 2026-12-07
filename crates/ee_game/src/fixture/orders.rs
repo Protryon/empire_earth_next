@@ -158,7 +158,9 @@ fn set_note(note: &str) {
 fn unit_by_id(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
     let h = (crate::gamecpp::map::world_unit(id) as i64) as u64;
     // SAFETY: the world's lookup names a live unit (the caller holds the world's lock)
-    unsafe { UnitView::of(t, h) }
+    {
+        UnitView::of(t, h)
+    }
 }
 
 /// `gWorld.GetUnit(id)` when it is its own complex unit.

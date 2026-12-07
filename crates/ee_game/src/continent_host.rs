@@ -56,16 +56,11 @@ fn complex_fields(unit: u64) -> *mut EeUnitsComplexUnitFields {
     // SAFETY: a read of a live unit
     let t = crate::gamecpp::records::world_read();
     // SAFETY: the callers hand live complex units
-    unsafe { UnitView::of(&t, unit) }
-        .map_or(std::ptr::null_mut(), |u| u.complex().ptr() as *mut EeUnitsComplexUnitFields)
+    { UnitView::of(&t, unit) }.map_or(std::ptr::null_mut(), |u| u.complex().ptr() as *mut EeUnitsComplexUnitFields)
 }
 
 /// The host (`EeAStarCmHostFn`).
-///
-/// # Safety
-/// `io` is the caller's live argument record.
-pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCmIo) -> i64 {
-    let io = &mut *io;
+pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
     match op {
         EE_ASTAR_CM_CLEAR_MAP => ee_sim::astar::cm_inline::clear_world(world_map()),
         EE_ASTAR_CM_BUILD_MAP => ee_sim::astar::cm_inline::build_regions_world(world_map()),
@@ -84,14 +79,17 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
         EE_ASTAR_CM_DEBUG_OUT => {
             h(O::DuDebugOut, 0, &[io.h[0] as i64]);
         }
-        EE_ASTAR_CM_REGION_SIZE => return *region_size() as i64,
-        EE_ASTAR_CM_SET_REGION_SIZE => *region_size() = io.i[0] as i32,
+        // SAFETY: global region size and live random generator on the sim thread
+        EE_ASTAR_CM_REGION_SIZE => return unsafe { *region_size() } as i64,
+        EE_ASTAR_CM_SET_REGION_SIZE => unsafe { *region_size() = io.i[0] as i32 },
         EE_ASTAR_CM_RANDOM => {
-            return ee_base::random::ee_urandom_generate_int(
-                core::ptr::with_exposed_provenance_mut(io.h[0] as usize),
-                0,
-                io.i[0] as i32,
-            ) as i64;
+            return unsafe {
+                ee_base::random::ee_urandom_generate_int(
+                    core::ptr::with_exposed_provenance_mut(io.h[0] as usize),
+                    0,
+                    io.i[0] as i32,
+                )
+            } as i64;
         }
         EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as i32, io.i[1] as i32) as i64,
         EE_ASTAR_CM_PHYSICS_RANDOM => {
@@ -109,7 +107,8 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
         }
         EE_ASTAR_CM_SET_REGROWING => {
             let fields = complex_fields(io.h[0]);
-            (*fields).mIsRegrowing = true;
+            // SAFETY: live complex unit fields on the sim thread
+            unsafe { (*fields).mIsRegrowing = true };
         }
         _ => {}
     }

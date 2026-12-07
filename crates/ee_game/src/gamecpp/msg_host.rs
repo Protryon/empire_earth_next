@@ -125,7 +125,7 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
             // SAFETY: the host's call holds the world; `u` a live unit
             let token = crate::gamecpp::records::world_read();
             // SAFETY: as above
-            let v = unsafe { UnitView::of(&token, u as u64) }?;
+            let v = { UnitView::of(&token, u as u64) }?;
             match which {
                 EE_NETMSG_UNIT_TILE_NODE => v.has_tile_node() as i64,
                 EE_NETMSG_UNIT_OWNER => v.player().map_or(0, |pl| pl.handle() as i64),

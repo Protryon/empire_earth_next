@@ -162,9 +162,9 @@ pub unsafe fn ee_app_capture_map_leave(
         return;
     }
     let token = crate::gamecpp::records::world_read();
-    // SAFETY: the caller's contract (args/rect pointers and live map handle)
-    let (args, rect, view) =
-        unsafe { (*(args as *const [i32; 6]), *(rect as *const [i32; 4]), MapView::of(&token, map)) };
+    // SAFETY: the caller's contract (args/rect pointers)
+    let (args, rect) = unsafe { (*(args as *const [i32; 6]), *(rect as *const [i32; 4])) };
+    let view = MapView::of(&token, map);
     let mut r = Payload::default();
     r.u32(kind);
     for a in args {

@@ -505,12 +505,14 @@ pub fn ee_gamecpp_mx_save(map: *mut c_void, file: *mut c_void, major: u32, minor
 
 /// `EEMapSaveOperation`: the C++ parts of the maps' Load and Save (the file's primitives, the tiles, the mesh and the
 /// terrain tables); a tile's y in `index`, its x in `io.i`'s low 32 bits.
-///
-/// # Safety
-/// `ctx` is a live `EEMapSaveContext`, `io` the call's.
-pub unsafe fn ee_gamecpp_mx_save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+pub fn ee_gamecpp_mx_save_op(
+    ctx: ee_sim::units::player_save::SaveCtx,
+    op: i32,
+    index: u32,
+    io: &mut EeUnitsPlayerSaveIo,
+) -> i32 {
     // SAFETY: the function's contract
-    let (c, io) = unsafe { (&mut *(ctx as *mut EeGamecppMxSaveContext), &mut *io) };
+    let c = unsafe { &mut *(ctx.as_ptr::<EeGamecppMxSaveContext>()) };
     let map = c.map;
     let ee = map;
     let e = ee as *mut c_void;
@@ -571,7 +573,7 @@ pub unsafe fn ee_gamecpp_mx_save_op(ctx: *mut c_void, op: i32, index: u32, io: *
         EE_UNITS_MAP_SAVE_FINISH => ee_gamecpp_map_save_finish(e),
         // SAFETY: the save's open file and its value
         #[cfg(not(test))]
-        _ => unsafe { sys::ee_units_save_primitive(c.file as *mut c_void, op, io) },
+        _ => sys::ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io),
         #[cfg(test)]
         _ => 0,
     }

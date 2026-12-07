@@ -765,8 +765,7 @@ pub(crate) mod ffi {
         /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
         pub fn name_checksum(player: usize, checksum: usize) {
             let t = crate::gamecpp::records::world_read();
-            // SAFETY: `player` is a live player handle while `t` lives
-            if let Some(p) = unsafe { ee_sim::world::PlayerView::of(&t, player as u64) } {
+            if let Some(p) = ee_sim::world::PlayerView::of(&t, player as u64) {
                 let w = p.player().names.mName.as_obj();
                 let text = (!w.string().is_null()).then(|| w.bytes());
                 let sum = w.checksum();
@@ -784,10 +783,7 @@ pub(crate) mod ffi {
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.
         pub fn add_unit(player: usize, unit: usize, keep_id: bool) {
             if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
-                // SAFETY: the live player's refs and its unit
-                unsafe {
-                    ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false)
-                };
+                ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false);
             }
         }
 

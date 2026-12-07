@@ -259,10 +259,7 @@ pub(crate) fn player_tree_new() -> usize {
 }
 
 /// `delete tree` of a tree [`player_tree_new`] made (0: nothing).
-///
-/// # Safety
-/// `tree` is 0 or a live player tree, unused after.
-pub(crate) unsafe fn player_tree_delete(tree: usize) {
+pub(crate) fn player_tree_delete(tree: usize) {
     if tree == 0 {
         return;
     }
@@ -278,18 +275,12 @@ pub(crate) fn global_tree() -> P {
 }
 
 /// `*tree = gTechTree`.
-///
-/// # Safety
-/// `tree` is a live tree.
-pub(crate) unsafe fn player_tree_copy_global(tree: usize) {
+pub(crate) fn player_tree_copy_global(tree: usize) {
     super::load::ee_gamecpp_tech_tree_assign(tree as *mut c_void, global_tree() as *const c_void);
 }
 
 /// A saved game's `tree->Load(major, minor, file)` (`load`) or `tree->Save(major, minor, file)`.
-///
-/// # Safety
-/// `tree` is a live tree, `file` a live `FSFile`.
-pub(crate) unsafe fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
+pub(crate) fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
     let (major, minor) = if load { (major, minor) } else { (0, 0) };
     super::load::ee_gamecpp_tech_tree_save(tree as *mut c_void, file as *mut c_void, load, major, minor)
 }
@@ -318,8 +309,7 @@ pub(crate) fn class_at(i: i64) -> P {
 
 fn with_class<R>(class: P, f: impl FnOnce(&ee_sim::world::ClassView<'_>) -> R) -> Option<R> {
     let t = crate::gamecpp::records::world_read();
-    // SAFETY: a live class
-    unsafe { ee_sim::world::ClassView::of(&t, class as u64) }.as_ref().map(f)
+    ee_sim::world::ClassView::of(&t, class as u64).as_ref().map(f)
 }
 
 /// A class's `mUnitType`, `mFamily`.
@@ -363,9 +353,7 @@ pub(crate) fn current_player() -> P {
 /// A player's `mPlayerID`.
 pub(crate) fn player_id(player: P) -> i64 {
     let t = crate::gamecpp::records::world_read();
-    ee_sim::world::WorldView::global(&t)
-        .and_then(|w| (0..w.num_players() as usize).filter_map(|i| w.player(i)).find(|p| p.handle() == player as u64))
-        .map_or(0, |p| i64::from(p.id()))
+    { ee_sim::world::PlayerView::of(&t, player as u64) }.map_or(0, |p| p.id() as i64)
 }
 
 /// The tree's `mCurrentEpoch`.

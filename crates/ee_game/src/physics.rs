@@ -619,7 +619,7 @@ fn player_view<R>(pl: P, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
     // SAFETY: as view
     let token = crate::gamecpp::records::world_read();
     // SAFETY: a live player of the world
-    f(unsafe { PlayerView::of(&token, pl as u64) }.expect("a player"))
+    f({ PlayerView::of(&token, pl as u64) }.expect("a player"))
 }
 
 /// `mPlayerID`, `mSlot` (`GetSlot()`), `mObserverMode`, `mGameResult`, `mCivilizationChosen`, `mShiftMode`.
@@ -650,7 +650,7 @@ fn unit_view<R>(u: P, f: impl FnOnce(UnitView<'_>) -> R) -> R {
     // SAFETY: as view
     let token = crate::gamecpp::records::world_read();
     // SAFETY: a live unit of the world
-    f(unsafe { UnitView::of(&token, u as u64) }.expect("a unit"))
+    f({ UnitView::of(&token, u as u64) }.expect("a unit"))
 }
 
 /// A complex unit's `GetPlayer()`, `mIsCitizen`; a unit's `mUnitID`.
@@ -909,17 +909,22 @@ struct SaveFile {
 }
 
 /// ee_units physics_save.rs' calls: the base's part (RTSPhysics' Load or Save), else the file's primitives.
-unsafe fn save_operation(
-    context: *mut c_void,
+fn save_operation(
+    context: ee_sim::units::player_save::SaveCtx,
     op: i32,
     _: u32,
-    io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
+    io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
 ) -> i32 {
-    let c = &*(context as *const SaveFile);
+    // SAFETY: `load`'s or `save`'s local
+    let c = unsafe { &*(context.as_ptr::<SaveFile>()) };
     match op {
         ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(c.physics, c.file as usize),
         ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(c.physics, c.file as usize),
-        _ => ee_sim::units::save_prim::game::ee_units_save_primitive(c.file, op, io),
+        _ => ee_sim::units::save_prim::game::ee_units_save_primitive(
+            ee_sim::units::player_save::SaveCtx::from_ptr(c.file),
+            op,
+            io,
+        ),
     }
 }
 

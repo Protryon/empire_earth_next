@@ -104,7 +104,7 @@ fn map_size(map: P) -> i64 {
     // SAFETY: the world's map, read on the thread that holds the world
     let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
-    unsafe { MapView::of(&token, map as u64) }.map_or(0, |m| m.size())
+    { MapView::of(&token, map as u64) }.map_or(0, |m| m.size())
 }
 
 /// The map's `mTiles[i]`.
@@ -367,12 +367,13 @@ fn area_effects_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
 }
 
 /// `EESaveFilePrimitive`: the file primitives on the saved game's `FSFile` (the index unused).
-///
-/// # Safety
-/// `file` a live `FSFile`; `io` a live record.
-unsafe fn file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe { ee_units_save_primitive(file, op, io) }
+fn file_primitive(
+    file: ee_sim::units::player_save::SaveCtx,
+    op: i32,
+    _index: u32,
+    io: &mut EeUnitsPlayerSaveIo,
+) -> i32 {
+    ee_units_save_primitive(file, op, io)
 }
 
 /// The parts whose load and save are Rust's: the path manager's three (`EEPathManager::LoadRunningState` ..
@@ -481,19 +482,14 @@ extern "C" fn restore_at_first_tick(pending: usize) {
 
 /// The host of world_save.rs (was EEPWorldHost): the file's primitives, the version's predicates, the other systems'
 /// parts and the world's units by address.
-///
-/// # Safety
-/// `ctx` is null (the first tick's restore) or a live [`PwCtx`]; `io` is a live record.
-pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *mut EeUnitsWorldIo) -> i64 {
-    // SAFETY: the caller's record and context
-    let io = unsafe { &mut *io };
-    let ctx = ctx as *const PwCtx;
+pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
+    let ctx = ctx.as_ptr::<PwCtx>() as *const PwCtx;
     if is_primitive(op) {
         // SAFETY: a primitive comes with the file's context
         let c = unsafe { &*ctx };
         let mut sio = EeUnitsPlayerSaveIo { i: io.a, f: io.f, b: (io.b != 0) as u8 };
         // SAFETY: the saved game's file
-        let r = unsafe { ee_units_save_primitive(c.file as *mut c_void, op, &mut sio) };
+        let r = ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, &mut sio);
         io.a = sio.i;
         io.f = sio.f;
         io.b = sio.b as i64;

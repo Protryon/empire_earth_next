@@ -27,7 +27,7 @@ const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     // SAFETY: the physics' call runs on the simulation thread inside the C++ caller's hold of the world
     let t = crate::gamecpp::records::world_read();
-    match unsafe { UnitView::of(&t, obj) } {
+    match UnitView::of(&t, obj) {
         Some(u) => f(&u),
         None => R::default(),
     }

@@ -152,7 +152,7 @@ pub(crate) fn selected_group(pl: P) -> P {
     // SAFETY: the world's thread; `pl` a live player
     let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
-    unsafe { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.selected_group_handle() as P)
+    { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.selected_group_handle() as P)
 }
 
 /// A player's `mViewedUnit` (an `RTSUnit*`), read through the world view.
@@ -160,7 +160,7 @@ fn viewed_unit(pl: P) -> u64 {
     // SAFETY: the world's thread; `pl` a live player
     let token = crate::gamecpp::records::world_read();
     // SAFETY: as above
-    unsafe { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.viewed_unit_handle())
+    { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.viewed_unit_handle())
 }
 
 /// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.

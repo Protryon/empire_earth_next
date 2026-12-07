@@ -518,7 +518,7 @@ pub(crate) unsafe fn init_globals() {
         crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
         let pm = gPathManager.as_mut_ptr().cast::<PathManagerM>();
-        (*pm).mRust = ee_sim::astar::pm::install(crate::path_host::ee_game_path_host, pm.cast()).cast();
+        (*pm).mRust = ee_sim::astar::pm::install(crate::path_host::ee_game_path_host).cast();
         (*pm).mLC8 = 5;
 
         let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();

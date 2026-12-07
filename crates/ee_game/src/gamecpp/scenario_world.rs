@@ -84,15 +84,11 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                     cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, -1i32 as u32, (*r).mUnitID, 0, 0, 0);
                 } else {
                     let (x, y) = ((*r).mTileX as u32, (*r).mTileY as u32);
-                    let class = s.mCalamity as *mut c_void;
                     let refused = cal::ee_gamecpp_calamity_class_can_cast(
-                        class,
-                        core::ptr::null_mut(),
-                        point(s),
-                        x,
-                        y,
+                        [s.mCalamity as u64, 0, u as u64],
+                        &*point(s),
+                        [x, y],
                         true,
-                        u as *mut c_void,
                     );
                     return Some((refused != 0) as i64);
                 }
@@ -101,13 +97,10 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 let s = run();
                 let (x, y) = (a[0] as i32 as u32, a[1] as i32 as u32);
                 let refused = cal::ee_gamecpp_calamity_class_can_cast(
-                    s.mCalamity as *mut c_void,
-                    core::ptr::null_mut(),
-                    point(s),
-                    x,
-                    y,
+                    [s.mCalamity as u64, 0, unit_or_null(a[2]) as usize as u64],
+                    &*point(s),
+                    [x, y],
                     true,
-                    unit_or_null(a[2]),
                 );
                 return Some((refused == 0) as i64);
             }

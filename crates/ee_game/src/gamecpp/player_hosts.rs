@@ -215,8 +215,7 @@ pub(crate) mod hosts {
     /// An upgrade's Load or Save over `file`.
     fn file_call(op: i32, up: P, major: u32, minor: u32, file: P) -> i32 {
         let mut v: [u64; 3] = [file as u64, major as u64, minor as u64];
-        // SAFETY: a live upgrade and an open file
-        unsafe { ee_units_upgrade_call(op, ptr(up), 0, v.as_mut_ptr().cast()) as i32 }
+        ee_units_upgrade_call(op, [up as u64, v.as_mut_ptr() as usize as u64], 0) as i32
     }
 
     fn mesh() -> *mut ee_render::ge::tmobj::EeGeTerrainMesh {
@@ -277,29 +276,20 @@ pub(crate) mod hosts {
         let e = ee_data::tables::ee_data_world_entry(
             ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
         );
-        // SAFETY: the live players' records
-        unsafe {
-            ee_sim::units::player_units::ee_units_player_share_bonus(
-                refs.as_ptr(),
-                refs.len() as u32,
-                remove,
-                e.mFloatValue,
-                e.mFloatValue2,
-                records::g_rts().mPlayerPopulationLimit,
-            )
-        }
+        ee_sim::units::player_units::ee_units_player_share_bonus(
+            &refs,
+            remove,
+            e.mFloatValue,
+            e.mFloatValue2,
+            records::g_rts().mPlayerPopulationLimit,
+        )
     }
 
     // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
 
     /// The player's host (ee_units_player_set_host's; the economy's and the unit bookkeeping's world).
-    ///
-    /// # Safety
-    /// `player` is a live player; `io` a live record.
-    pub unsafe extern "C" fn ee_plcpp_host(player: *mut c_void, op: i32, io: *mut EeUnitsPlayerIo) -> i64 {
-        // SAFETY: the caller's record
-        let io = unsafe { &mut *io };
-        let p = player as P;
+    pub fn ee_plcpp_host(player: ee_sim::units::player::PlayerHostCtx, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
+        let p = player.0;
         let a = io.i;
         match op {
             EE_UNITS_PLAYER_UPDATE_JIT => {
@@ -321,15 +311,11 @@ pub(crate) mod hosts {
                 crate::gamecpp::app_direct::upgrade_hit_points(up, kind, io.f[0], p);
             }
             EE_UNITS_PLAYER_CHANGE_LEVEL => {
-                // SAFETY: the player's live upgrade
-                unsafe {
-                    ee_units_upgrade_call(
-                        UPGRADE_CHANGE_LEVEL,
-                        ptr(upgrade(p, a[0] as usize)),
-                        a[1] as i32,
-                        a[2] as i32 as isize as *mut c_void,
-                    )
-                };
+                ee_units_upgrade_call(
+                    UPGRADE_CHANGE_LEVEL,
+                    [upgrade(p, a[0] as usize) as u64, a[2] as i32 as isize as usize as u64],
+                    a[1] as i32,
+                );
             }
             EE_UNITS_PLAYER_SLAVERY_SOUND => {
                 let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
@@ -365,14 +351,7 @@ pub(crate) mod hosts {
     ///
     /// # Safety
     /// `player` is a live player; the objects are the bodies' live ones.
-    pub unsafe fn ee_units_player_body_host(
-        op: i32,
-        player: *mut c_void,
-        a: u64,
-        b: i64,
-        c: i64,
-        swaps: *mut c_void,
-    ) -> i64 {
+    pub fn ee_units_player_body_host(op: i32, player: u64, a: u64, b: i64, c: i64, swaps: u64) -> i64 {
         let p = player as P;
         let ua = a as P;
         // SAFETY (every arm): the caller's contract
@@ -381,7 +360,7 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_EXECUTE => crate::lle::nemsg::execute(ua),
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
-                    let list = &*(swaps as *const crate::physics::EePhysicsSwapList);
+                    let list = &*(swaps as usize as *const crate::physics::EePhysicsSwapList);
                     let atc = player_mut(p).objects.mAirTraffic[b as usize].as_ptr();
                     let swaps = if list.len == 0 || list.data.is_null() {
                         &[]
@@ -395,16 +374,13 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
-                    player_mut(p).objects.upgrades[b as usize] = if class != 0 {
-                        ee_units_upgrade_call(UPGRADE_NEW, std::ptr::null_mut(), 0, ptr(class))
-                    } else {
-                        0
-                    };
+                    player_mut(p).objects.upgrades[b as usize] =
+                        if class != 0 { ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) } else { 0 };
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {
                     let up = upgrade(p, b as usize);
                     if up != 0 {
-                        ee_units_upgrade_call(UPGRADE_DELETE, ptr(up), 0, std::ptr::null_mut());
+                        ee_units_upgrade_call(UPGRADE_DELETE, [up as u64, 0], 0);
                     }
                 }
                 EE_UNITS_PLAYER_BODY_ATC_NEW => return ee_sim::units::atc::ee_units_atc_new_game() as i64,
@@ -624,21 +600,18 @@ pub(crate) mod hosts {
     }
 
     /// The load's and save's C++ parts: the file's primitives, the upgrades' load and save, the load's stand-in.
-    unsafe fn save_op(ctx: *mut c_void, op: i32, index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+    fn save_op(ctx: ee_sim::units::player_save::SaveCtx, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         // SAFETY: the context made above; the caller's record
-        let c = unsafe { &mut *(ctx as *mut SaveCtx) };
+        let c = unsafe { &mut *(ctx.as_ptr::<SaveCtx>()) };
         if is_primitive(op) {
-            // SAFETY: the open file
-            return unsafe { ee_units_save_primitive(ptr(c.file), op, io) };
+            return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
         }
         let (major, minor) = (c.major as u32, c.minor as u32);
-        // SAFETY: the caller's record
-        let i = unsafe { (*io).i };
+        let i = io.i;
         match op {
             EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE => {
                 if c.dummy != 0 {
-                    // SAFETY: the stand-in made below
-                    unsafe { ee_units_upgrade_call(UPGRADE_DELETE, ptr(c.dummy), 0, std::ptr::null_mut()) };
+                    ee_units_upgrade_call(UPGRADE_DELETE, [c.dummy as u64, 0], 0);
                 }
                 0
             }
@@ -651,8 +624,7 @@ pub(crate) mod hosts {
             }
             EE_UNITS_PLAYER_SAVE_X_DUMMY_NEW => {
                 let class = records::uc_at(index as usize);
-                // SAFETY: a live class
-                c.dummy = unsafe { ee_units_upgrade_call(UPGRADE_NEW, std::ptr::null_mut(), 0, ptr(class)) } as P;
+                c.dummy = ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) as P;
                 0
             }
             EE_UNITS_PLAYER_SAVE_X_DUMMY_VERIFY => {
@@ -683,12 +655,16 @@ pub(crate) mod hosts {
     /// # Safety
     /// `ctx` is a load's or save's context; `io` a live record.
     #[allow(non_snake_case)]
-    pub unsafe fn EEPlayerUnitOperation(ctx: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
-        // SAFETY: the caller's context and record
-        let (c, io) = unsafe { (&*(ctx as *const SaveCtx), &mut *io) };
+    pub fn EEPlayerUnitOperation(
+        ctx: ee_sim::units::player_save::SaveCtx,
+        op: i32,
+        _index: u32,
+        io: &mut EeUnitsPlayerSaveIo,
+    ) -> i32 {
+        // SAFETY: the caller's context
+        let c = unsafe { &*(ctx.as_ptr::<SaveCtx>()) };
         if is_primitive(op) {
-            // SAFETY: the open file
-            return unsafe { ee_units_save_primitive(ptr(c.file), op, io) };
+            return ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, io);
         }
         let it = io.i as P;
         let kind = |u: P| records::rts(u).mObjectKind.mValue as i32;

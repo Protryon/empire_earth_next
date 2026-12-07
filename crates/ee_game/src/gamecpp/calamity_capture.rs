@@ -735,18 +735,12 @@ pub fn ee_gamecpp_capture_calamity_sweep() {
                     let at = Ge3DPoint::new(x as i32 as f32 + 0.5, y as i32 as f32 + 0.5, 0.0);
                     let unit = crate::gamecpp::records::complex_of(caster);
                     let cast = |unit: P, check: bool, target: P| {
-                        // SAFETY: the live class, unit and target; `at` three floats
-                        unsafe {
-                            super::calamity_objects::ee_gamecpp_calamity_class_can_cast(
-                                kl as *mut c_void,
-                                unit as *mut c_void,
-                                &at as *const Ge3DPoint as *const [f32; 3],
-                                x,
-                                y,
-                                check,
-                                target as *mut c_void,
-                            )
-                        }
+                        super::calamity_objects::ee_gamecpp_calamity_class_can_cast(
+                            [kl as u64, unit as u64, target as u64],
+                            &[at.x, at.y, at.z],
+                            [x, y],
+                            check,
+                        )
                     };
                     let result = cast(unit, true, target);
                     can_cast_record(1, kl, unit, at, x, y, true, target, result);

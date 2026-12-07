@@ -553,8 +553,8 @@ pub fn ee_game_log_unit_lost(player: u64, unit: u64) {
     }
     // SAFETY: the caller's live player and unit (the physics thread)
     let t = crate::gamecpp::records::world_read();
-    // SAFETY: the caller's live player and unit (the physics thread)
-    let (Some(p), Some(u)) = (unsafe { (PlayerView::of(&t, player), UnitView::of(&t, unit)) }) else {
+    // SAFETY: as above
+    let (Some(p), Some(u)) = ({ PlayerView::of(&t, player) }, { UnitView::of(&t, unit) }) else {
         return;
     };
     let Some(kind) = Kind::of(&u) else { return };

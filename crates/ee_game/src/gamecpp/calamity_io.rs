@@ -199,7 +199,7 @@ fn location_distance_squared(a: u64, b: u64) -> f32 {
     // SAFETY: a read of two live complex units (the contagion's units)
     let t = crate::gamecpp::records::world_read();
     // SAFETY: as above
-    let at = |u: u64| unsafe { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
+    let at = |u: u64| { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
     GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
 }
 

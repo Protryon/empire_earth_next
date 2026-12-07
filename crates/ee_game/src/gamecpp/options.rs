@@ -342,14 +342,18 @@ impl SaveHost for OptionsFile {
             EE_APP_OPTIONS_VARIANT_KNOWN => i64::from(
                 !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null(),
             ),
-            // SAFETY: the save's live file and record
-            _ => i64::from(unsafe {
-                ee_sim::units::save_prim::game::ee_units_save_primitive(
-                    self.file as *mut c_void,
+            _ => {
+                let mut sio = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: io.i, f: io.f, b: io.b };
+                let r = ee_sim::units::save_prim::game::ee_units_save_primitive(
+                    ee_sim::units::player_save::SaveCtx(self.file),
                     op,
-                    std::ptr::from_mut(io).cast(),
-                )
-            }),
+                    &mut sio,
+                );
+                io.i = sio.i;
+                io.f = sio.f;
+                io.b = sio.b;
+                i64::from(r)
+            }
         }) as i32
     }
 }

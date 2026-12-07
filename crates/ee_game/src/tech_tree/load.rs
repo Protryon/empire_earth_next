@@ -346,14 +346,12 @@ struct TbSave {
 
 /// The saved game's walks' host: the file's long and bool (as EESavePrimitive reads and writes them), the rest the
 /// tech host's.
-unsafe extern "C" fn tb_save_host(context: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
-    // SAFETY: the context ee_gamecpp_tech_tree_save passed and the walk's live io
-    let (c, io_ref) = unsafe { (&*(context as *const TbSave), &mut *io) };
+fn tb_save_host(context: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
+    // SAFETY: the context ee_gamecpp_tech_tree_save passed, alive for the walk
+    let c = unsafe { &*(context.as_ptr::<TbSave>()) };
     if !(EE_TECH_HOST_READ_LONG..=EE_TECH_HOST_WRITE_BOOL).contains(&op) {
-        // SAFETY: the walk's io
-        return unsafe { ee_gamecpp_tech_host(c.tree as *mut c_void, op, io_ref) };
+        return ee_gamecpp_tech_host(ee_sim::tech::nodes::TechCtx(c.tree), op, io);
     }
-    let io = io_ref;
     let f = Pf(c.file);
     let result = match op {
         EE_TECH_HOST_READ_LONG => {

@@ -263,7 +263,7 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
-    ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
+    ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host);
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);

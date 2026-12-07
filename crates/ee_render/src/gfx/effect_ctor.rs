@@ -88,7 +88,7 @@ fn read(unit: u64) -> Reads {
         (id, cx_phys)
     });
     // SAFETY: an entry's unit is live; the world is held by the effects' callers
-    unsafe {
+    {
         let t = WorldRead::begin();
         let u = match unit_id {
             Some(id) => UnitView::of_id(&t, id),
