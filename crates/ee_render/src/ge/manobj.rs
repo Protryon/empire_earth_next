@@ -147,8 +147,8 @@ pub(crate) unsafe fn direct_op(
         }
         EeGeManOp::ModelNew => {
             let args = &*(a as *const EeGeModelCreate);
-            let mut name =
-                cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(b as *const std::ffi::c_char) };
+            let bytes = std::ffi::CStr::from_ptr(b as *const std::ffi::c_char).to_bytes();
+            let mut name = cppobj::CppUString::from_bytes(bytes);
             let m = cppobj::made::model_make_counts(
                 args.counts.as_ptr(),
                 std::ptr::from_ref(&name).cast(),

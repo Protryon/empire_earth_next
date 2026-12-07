@@ -384,7 +384,7 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
             0
         }
         EeGeRastOp::FontNew => {
-            let mut name = cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(c"Arial Bold".as_ptr()) };
+            let mut name = cppobj::CppUString::from_str_bytes("Arial Bold");
             let f = cppobj::made::font_make(
                 std::ptr::from_ref(&name).cast(),
                 9,
