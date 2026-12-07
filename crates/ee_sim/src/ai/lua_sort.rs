@@ -11,7 +11,6 @@
 #![allow(non_snake_case)]
 
 use super::lua_api::*;
-use std::ffi::c_int;
 
 type Idx = u32;
 const RANDOMIZE_PIVOT: u32 = !0;
@@ -157,14 +156,13 @@ fn check_tab(l: LuaCtx<'_>) {
     }
 }
 
-/// `table.sort(t [, less])`. Safety: Lua calls it.
-pub(crate) unsafe extern "C-unwind" fn lua_table_sort(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+/// `table.sort(t [, less])`.
+pub(crate) fn table_sort(ctx: LuaCtx<'_>) -> i32 {
     check_tab(ctx);
-    let n = luaL_len(l, 1);
+    let n = ctx.len_aux(1);
     if n > 1 {
-        if n >= c_int::MAX as lua_Integer {
-            return luaL_argerror(l, 1, c"array too big".as_ptr());
+        if n >= i32::MAX as i64 {
+            return ctx.arg_error(1, c"array too big");
         }
         if ctx.type_of(2) > LUA_TNIL {
             ctx.check_type(2, LUA_TFUNCTION);
@@ -178,7 +176,11 @@ pub(crate) unsafe extern "C-unwind" fn lua_table_sort(l: *mut lua_State) -> c_in
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::{c_char, c_void, CStr};
+    use std::ffi::c_void;
+
+    unsafe extern "C-unwind" fn test_table_sort(l: *mut lua_State) -> i32 {
+        table_sort(LuaCtx::from_raw(l))
+    }
 
     unsafe extern "C" fn alloc(_: *mut c_void, block: *mut c_void, _: usize, new: usize) -> *mut c_void {
         if new == 0 {
@@ -193,18 +195,18 @@ mod tests {
         unsafe {
             let raw = lua_newstate(alloc, std::ptr::null_mut(), 0x5eed_5eed);
             let l = LuaCtx::from_raw(raw);
-            luaL_requiref(raw, c"_G".as_ptr(), luaopen_base, 1);
-            luaL_requiref(raw, c"table".as_ptr(), luaopen_table, 1);
-            luaL_requiref(raw, c"string".as_ptr(), luaopen_string, 1);
+            l.requiref(c"_G", luaopen_base, true);
+            l.requiref(c"table", luaopen_table, true);
+            l.requiref(c"string", luaopen_string, true);
             l.set_top(0);
             l.push_global_table();
-            l.push_cfunction(lua_table_sort);
+            l.push_cfunction(test_table_sort);
             l.set_field(1, c"sort");
             l.set_top(0);
-            let st = luaL_loadbufferx(raw, chunk.as_ptr().cast::<c_char>(), chunk.len(), c"=t".as_ptr(), c"t".as_ptr());
+            let st = l.load_buffer_text(chunk.as_bytes(), c"=t");
             assert_eq!(st, LUA_OK, "{}", l.to_cstr(-1).unwrap().to_string_lossy());
             l.pcall(0, 1, 0);
-            let text = CStr::from_ptr(luaL_tolstring(raw, -1, std::ptr::null_mut())).to_string_lossy().into_owned();
+            let text = l.tolstring_aux(-1).unwrap().to_string_lossy().into_owned();
             lua_close(raw);
             text
         }
