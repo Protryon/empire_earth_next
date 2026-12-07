@@ -60,3 +60,14 @@ pub fn load_font(bytes: &'static [u8]) {
     let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
     fonts.load_font(std::borrow::Cow::Borrowed(bytes));
 }
+
+/// Loads owned font face bytes (e.g. a CJK fallback font read from disk) into iced's text system.
+/// Returns `true` when non-empty bytes were registered.
+pub fn load_font_owned(bytes: Vec<u8>) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut fonts = iced_graphics::text::font_system().write().unwrap_or_else(|e| e.into_inner());
+    fonts.load_font(std::borrow::Cow::Owned(bytes));
+    true
+}

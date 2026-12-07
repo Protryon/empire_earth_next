@@ -404,13 +404,31 @@ enum ScreenMessage {
 #[derive(Debug, PartialEq, Eq)]
 enum ScreenAction {
     Event(u32),
-    SetEditText { control: u32, text: String },
+    SetEditText {
+        control: u32,
+        text: String,
+    },
     Settings(settings::Action),
-    LobbyEvent { control: u32, event: u32 },
-    LobbyCombo { control: u32, selection: u32, event: u32 },
-    LobbyCheckbox { control: u32, checked: bool, event: u32 },
+    LobbyEvent {
+        control: u32,
+        event: u32,
+    },
+    LobbyCombo {
+        control: u32,
+        selection: u32,
+        event: u32,
+    },
+    LobbyCheckbox {
+        control: u32,
+        checked: bool,
+        event: u32,
+    },
     SaveLoadEvent(u32),
-    ListSelect { form: u32, control: u32, line: u32 },
+    ListSelect {
+        form: u32,
+        control: u32,
+        line: u32,
+    },
     PauseMenuEvent(u32),
     ChatEvent(u32),
     PostGameEvent(u32),
@@ -423,6 +441,32 @@ enum ScreenAction {
     CampaignScenario(campaign_scenario::Action),
     CivChoice(civ_choice::Action),
     ChatInput(chat_input::Action),
+    /// Plays an explicit UI sound effect on the UI thread (non-blocking for the graphics thread).
+    #[allow(dead_code)]
+    PlaySound(&'static str),
+}
+
+impl ScreenAction {
+    /// Whether this dispatched action represents a UI button click that should play `mButtonDownSound`
+    /// (`sounds\button3.wav`).
+    fn plays_click_sound(&self) -> bool {
+        matches!(
+            self,
+            ScreenAction::Event(_)
+                | ScreenAction::Settings(settings::Action::Event(_))
+                | ScreenAction::LobbyEvent { .. }
+                | ScreenAction::SaveLoadEvent(_)
+                | ScreenAction::PauseMenuEvent(_)
+                | ScreenAction::ChatEvent(_)
+                | ScreenAction::PostGameEvent(_)
+                | ScreenAction::ScenarioIntroEvent(_)
+                | ScreenAction::Diplomacy(diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. })
+                | ScreenAction::CustomCampaign(custom_campaign::Action::Event(_))
+                | ScreenAction::CampaignScenario(campaign_scenario::Action::Event(_))
+                | ScreenAction::CivChoice(civ_choice::Action::Event(_))
+                | ScreenAction::ChatInput(chat_input::Action::Event(_))
+        )
+    }
 }
 
 /// What the threads hand each other.
@@ -740,9 +784,7 @@ impl Runtime {
 
     fn ensure_fonts(&mut self) {
         if !self.fonts_loaded {
-            for face in ee_base::plat_ui::font::builtin_sans() {
-                ee_iced::load_font(face);
-            }
+            theme::load_runtime_fonts();
             self.fonts_loaded = true;
         }
     }
@@ -1354,6 +1396,13 @@ pub fn pump_begin() {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
     for action in actions {
+        if let ScreenAction::PlaySound(path) = action {
+            theme::play_ui_sound(path);
+            continue;
+        }
+        if action.plays_click_sound() {
+            theme::play_button_click_sound();
+        }
         // under the UI's lock, as the toolkit runs its own events (`UpdateUI`)
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
         match action {
@@ -1520,6 +1569,7 @@ pub fn pump_begin() {
                     crate::screens::chat_ffi::dispatch(&mut host, event);
                 }
             },
+            ScreenAction::PlaySound(_) => unreachable!(),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -2227,5 +2277,17 @@ mod tests {
         assert_eq!(ScreenId::CivChoice.form_id(), FORM_CIV_CHOICE);
         assert_eq!(ScreenId::ChatInput.form_id(), FORM_CHAT_INPUT);
         assert_eq!(ScreenId::Splash.form_id(), FORM_SPLASH);
+    }
+
+    #[test]
+    fn screen_action_click_sound_classification() {
+        assert!(ScreenAction::Event(1).plays_click_sound());
+        assert!(ScreenAction::Settings(settings::Action::Event(1)).plays_click_sound());
+        assert!(ScreenAction::PauseMenuEvent(1).plays_click_sound());
+        assert!(ScreenAction::SaveLoadEvent(1).plays_click_sound());
+        assert!(!ScreenAction::SetEditText { control: 1, text: "hi".into() }.plays_click_sound());
+        assert!(!ScreenAction::Settings(settings::Action::SetRange { control: 1, value: 50 }).plays_click_sound());
+        assert!(!ScreenAction::ListSelect { form: 1, control: 1, line: 0 }.plays_click_sound());
+        assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
     }
 }
