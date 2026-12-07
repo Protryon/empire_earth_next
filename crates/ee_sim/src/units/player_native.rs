@@ -650,8 +650,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     }
                     pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => {
                         return Some(
-                            crate::units::rec::with_unit(a, |u| u.complex.mCitizenBuildQueue.mCount as i64)
-                                .unwrap_or(0),
+                            crate::units::rec::with_unit(a, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
                         );
                     }
                     pr::EE_UNITS_PLAYER_BODY_GROUP_REMOVE => {

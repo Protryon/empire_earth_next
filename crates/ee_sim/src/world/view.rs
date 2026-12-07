@@ -30,7 +30,6 @@ use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -600,7 +599,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mBuildQueue[i].mTechnology` (None past the end)
     pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        self.complex_fields().mBuildQueue.as_slice().get(i).map(|e| e.mTechnology as i64)
+        self.complex_fields().mBuildQueue.get(i).map(|e| e.mTechnology as i64)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
@@ -610,13 +609,17 @@ impl<'t> UnitView<'t> {
     pub fn cargo_len(&self) -> usize {
         self.complex_fields().mCargo.len()
     }
+    /// `mCargo[i]`'s [`crate::ids::UnitId`] (`None` past the end or for a NULL entry).
+    pub fn cargo_id(&self, i: usize) -> Option<crate::ids::UnitId> {
+        self.complex_fields().mCargo.get(i).copied().flatten()
+    }
     /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
     pub fn cargo_handle(&self, i: usize) -> u64 {
-        self.complex_fields().mCargo.as_slice().get(i).map_or(0, |&c| c as u64)
+        Self::handle_of_opt(self.cargo_id(i))
     }
     /// `mCargo[i]`
     pub fn cargo(&self, i: usize) -> Option<UnitView<'t>> {
-        self.other(self.cargo_handle(i) as usize)
+        self.view_of_id(self.cargo_id(i))
     }
 }
 
@@ -682,17 +685,21 @@ impl<'t> UnitView<'t> {
     pub fn unit_at(&self, handle: u64) -> Option<UnitView<'t>> {
         self.other(handle as usize)
     }
+    /// `mHeldUnits`' [`crate::ids::UnitId`]s
+    pub fn held_unit_ids(&self) -> &[Option<crate::ids::UnitId>] {
+        &self.complex_fields().mHeldUnits
+    }
     /// `mHeldUnits`' handles
     pub fn held_unit_handles(&self) -> Vec<u64> {
-        self.complex_fields().mHeldUnits.as_slice().iter().map(|&h| h as u64).collect()
+        self.complex_fields().mHeldUnits.iter().map(|&id| Self::handle_of_opt(id)).collect()
     }
     /// `mUnitVariables` (`long`s)
     pub fn unit_variables(&self) -> Vec<i64> {
-        self.complex_fields().mUnitVariables.as_slice().iter().map(|&v| v as i64).collect()
+        self.complex_fields().mUnitVariables.iter().map(|&v| v as i64).collect()
     }
     /// `mBoundedPathTiles` (`U2DPoint<long>`s: x, y)
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().mBoundedPathTiles.as_slice().iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
+        self.complex_fields().mBoundedPathTiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the contact unit handles in H5 prepend order, resolved against `world`.
     pub fn contacts_in(&self, world: &crate::World) -> (u64, Vec<u64>) {
@@ -761,7 +768,7 @@ impl<'t> UnitView<'t> {
     }
     /// `mBuildQueue[i]`'s `mTechnology` and `mFlag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().mBuildQueue.as_slice().iter().map(|e| (e.mTechnology as i64, e.mFlag as i64)).collect()
+        self.complex_fields().mBuildQueue.iter().map(|e| (e.mTechnology as i64, e.mFlag as i64)).collect()
     }
 }
 

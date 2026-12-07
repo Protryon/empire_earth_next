@@ -697,11 +697,8 @@ pub mod game {
                             range,
                         ),
                     }),
-                    // units round 18: a Rust-owned array of the unit's record
-                    EE_UNITS_SR_IGNORED_COUNT => {
-                        use crate::world::unit_arrays::RawArray;
-                        (*rec::complex(unit)).mIgnoredTargets.len() as i64
-                    }
+                    // units round 18: owned Vec on the unit's record
+                    EE_UNITS_SR_IGNORED_COUNT => (*rec::complex(unit)).mIgnoredTargets.len() as i64,
                     _ => {
                         if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
                             return v;

@@ -316,9 +316,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             EE_UNITS_UAI_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(b).target as i64,
             EE_UNITS_UAI_WORLD_UNIT => crate::world::game_hooks::world_unit(c as u32 as u32) as i64,
-            EE_UNITS_UAI_CITIZEN_QUEUE_SIZE => {
-                with_unit(a, |u| u.complex.mCitizenBuildQueue.mCount as i64).unwrap_or(0)
-            }
+            EE_UNITS_UAI_CITIZEN_QUEUE_SIZE => with_unit(a, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
             crate::units::cls_condition::EE_UNITS_COND_FRAME_COUNT => {
                 let model = crate::units::host_fwd::unit_model(a);
                 let anim = with_unit(a, |u| u.complex.mAnimation as usize).unwrap_or(0);
@@ -565,7 +563,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             EE_UNITS_UPD_DONE => 0,
             EE_UNITS_UPD_CONTINUE_PRODUCTION => {
                 let should_start =
-                    with_unit(unit, |u| u.complex.mProductionTime == 0 && u.complex.mBuildQueue.mCount != 0)
+                    with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
                         .unwrap_or(false);
                 if should_start {
                     let w = crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION;

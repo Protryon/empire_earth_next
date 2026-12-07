@@ -287,7 +287,7 @@ pub fn ee_gamecpp_capture_calamity_classes() {
     if m == 0 {
         return;
     }
-    let n = super::calamity_objects::mgr(m).mCalamityClasses.mCount as u32;
+    let n = super::calamity_objects::mgr(m).mCalamityClasses.len() as u32;
     for i in 0..n {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, i) as P;
         let mut r = Record::default();
@@ -341,10 +341,7 @@ fn loaded_state(r: &mut Record, k: P) {
     for v in [rect.left, rect.top, rect.right, rect.bottom, at.x, at.y, at.z, shake.x, shake.y, shake.z] {
         r.f32(v);
     }
-    let generations = {
-        use ee_sim::world::unit_arrays::RawArray;
-        super::records::cal_tail(k).mEffectGeneration.as_slice().to_vec()
-    };
+    let generations = super::records::cal_tail(k).mEffectGeneration.clone();
     r.u32(generations.len() as u32);
     for g in generations {
         r.i32(g as i32);
@@ -470,10 +467,7 @@ pub fn ee_gamecpp_capture_calamity_saves() {
     if m == 0 {
         return;
     }
-    let list = {
-        use ee_sim::world::unit_arrays::RawArray;
-        super::calamity_objects::mgr(m).mCalamities.as_slice().to_vec()
-    };
+    let list = super::calamity_objects::mgr(m).mCalamities.clone();
     for (i, c) in list.into_iter().enumerate() {
         ee_gamecpp_capture_calamity_save(c as *mut c_void, i as u32);
     }
@@ -715,7 +709,7 @@ pub fn ee_gamecpp_capture_calamity_sweep() {
         let t = unsafe { *crate::gamecpp::records::un_rts(u) };
         (t.mTileX, t.mTileY)
     };
-    for row in 0..super::calamity_objects::mgr(m).mCalamityClasses.mCount as u32 {
+    for row in 0..super::calamity_objects::mgr(m).mCalamityClasses.len() as u32 {
         let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(m as *mut c_void, row) as P;
         if kl == 0 {
             continue;

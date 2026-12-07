@@ -113,7 +113,6 @@ pub mod game {
 
     use super::super::herd::{self, EeHerdIo};
     use super::*;
-    use crate::world::unit_arrays::RawArray;
     use crate::world::{ClassView, UnitView, WorldRead, WorldView};
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
@@ -407,9 +406,12 @@ pub mod game {
                     io.f[0] = crate::combat::damage_table::ee_combat_damage_factor(v[0] as i32, v[1] as i32)
                 }
                 EE_CP_HERD_HELD => {
-                    return with_unit(a, |u| u.complex.mHeldUnits.as_slice().get(v[0] as usize).copied())
-                        .flatten()
-                        .map_or(0, |p| p as usize as i64);
+                    return with_sim_world(|w| {
+                        let uid = crate::cp::unit_id_in(w, a)?;
+                        let held = w.units().get(uid)?.complex.mHeldUnits.get(v[0] as usize).copied().flatten();
+                        Some(w.units().handle_of_opt(held) as i64)
+                    })
+                    .unwrap_or(0);
                 }
                 EE_CP_HERD_WAYPOINT => {
                     let w = crate::units::waypoints::list(a).get(v[0] as usize).map_or([0.0; 3], |w| w.location);

@@ -44,7 +44,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
     unsafe {
         Some(match op {
             EE_UNITS_UB_BUILD_QUEUE_CLEAR => {
-                use crate::world::unit_arrays::RawArray;
                 crate::units::rec::with_unit_mut(a, |u| u.complex.mBuildQueue.clear());
                 0
             }

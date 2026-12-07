@@ -2799,8 +2799,8 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 ))
                 .mMaxHitPoints as i64
             }
-            EE_UNITS_UB_BUILD_QUEUE_SIZE => (*cx(a)).mBuildQueue.mCount as u32 as i64,
-            EE_UNITS_UB_NUM_CARGO => (*cx(a)).mCargo.mCount as u32 as i64,
+            EE_UNITS_UB_BUILD_QUEUE_SIZE => (*cx(a)).mBuildQueue.len() as u32 as i64,
+            EE_UNITS_UB_NUM_CARGO => (*cx(a)).mCargo.len() as u32 as i64,
             // an EECivilization is its record: the bought upgrades
             EE_UNITS_UB_PURCHASED_COUNT => {
                 (*pc::<crate::units::player_civ::EeGameCivFields>(a)).mPurchasedUpgrades.mCount as i64

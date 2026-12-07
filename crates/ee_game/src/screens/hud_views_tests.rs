@@ -58,16 +58,16 @@ fn hud_reads_over_the_views() {
     airport_class.fields.mCategory = CATEGORY_GATE as u32;
 
     let mut sim_world = ee_sim::World::new();
-    let (_, cargo_h) = sim_world.units_mut().insert(
-        {
-            let mut u = Box::new(Unit::new(true));
-            u.rts.mObjectKind.mValue = 2;
-            u
-        },
-        false,
-    );
-    let cargo_list: Vec<usize> = vec![cargo_h as usize];
-    let queue: Vec<i32> = vec![101, 0, 202, 0];
+    let (cargo_id, cargo_h) = ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().insert(
+            {
+                let mut u = Box::new(Unit::new(true));
+                u.rts.mObjectKind.mValue = 2;
+                u
+            },
+            false,
+        )
+    });
     let (citizen_id, citizen_h) = sim_world.units_mut().insert(
         {
             let mut u = Box::new(Unit::new(true));
@@ -83,12 +83,11 @@ fn hud_reads_over_the_views() {
             u.complex.mProductionTime = 1234;
             u.complex.mCurrentResearch = -1;
             u.complex.mPower = 6;
-            let cb = cargo_list.as_ptr() as usize;
-            u.complex.mCargo =
-                ee_sim::world::unit_fields::EeUnitsComplexUnitArray { mData: cb as *mut _, mCount: 1, mCapacity: 0 };
-            let qb = queue.as_ptr() as usize;
-            u.complex.mBuildQueue =
-                ee_sim::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
+            u.complex.mCargo = vec![Some(cargo_id)];
+            u.complex.mBuildQueue = vec![
+                ee_sim::world::unit_fields::EeUnitsProductionEntry { mTechnology: 101, mFlag: 0 },
+                ee_sim::world::unit_fields::EeUnitsProductionEntry { mTechnology: 202, mFlag: 0 },
+            ];
             u
         },
         false,
@@ -313,8 +312,9 @@ fn hud_reads_over_the_views() {
     // SAFETY: the test's group
     ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);
         w.units_mut().remove(dead_id);
     });
-    drop((selection, cargo_list, queue));
+    drop(selection);
 }

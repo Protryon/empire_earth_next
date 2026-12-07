@@ -1134,14 +1134,13 @@ pub(crate) fn mg_player_jit(player: usize) -> bool {
     let power = EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
     crate::screens::civ_manager_ffi::ee_screens_civm_has_power(player, power)
 }
-/// `unit->GetComplexUnit()->mCitizenBuildQueue.mCount`.
+/// `unit->GetComplexUnit()->mCitizenBuildQueue.len()`.
 pub(crate) fn mg_queue_size(unit: usize) -> i64 {
-    r::cx(complex_of(unit)).mCitizenBuildQueue.mCount as i64
+    r::cx(complex_of(unit)).mCitizenBuildQueue.len() as i64
 }
 /// `unit->GetComplexUnit()->GetCitizenBuildTarget(index)->GetClass()->GetTechnology()`.
 pub(crate) fn mg_queue_key(unit: usize, index: u32) -> i64 {
-    // SAFETY: an element of the unit's live queue
-    let target = unsafe { *r::cx(complex_of(unit)).mCitizenBuildQueue.mData.add(index as usize) } as usize;
+    let target = r::unit_handle_opt(r::cx(complex_of(unit)).mCitizenBuildQueue[index as usize]);
     r::uc(class_of(target)).mTechnology as i64
 }
 fn cloak(what: i32, unit: usize) {

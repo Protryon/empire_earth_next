@@ -379,7 +379,6 @@ struct World {
     players: Vec<Box<FPlayer>>,
     goals: Vec<u64>,
     commands: Vec<Box<FCommand>>,
-    cargo_lists: Vec<Vec<usize>>,
     map: Box<ee_sim::world::Map>,
     by_id: BTreeMap<u32, usize>,
 }
@@ -402,7 +401,6 @@ fn build(g: &Golden, f: &KFrame) -> World {
         players: vec![],
         goals: vec![],
         commands: vec![],
-        cargo_lists: vec![],
         map: Box::new(ee_sim::world::Map::new(1.0)),
         by_id: BTreeMap::new(),
     };
@@ -499,11 +497,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
     let handles: Vec<usize> = w.unit_handles.iter().map(|&h| h as usize).collect();
     for (i, k) in f.units.iter().enumerate() {
         if let Some(c) = &k.complex {
-            let list: Vec<usize> = c.cargo.iter().map(|id| handles[w.by_id[id]]).collect();
-            w.cargo_lists.push(list);
-            let l = w.cargo_lists.last().unwrap();
-            let begin = l.as_ptr() as usize;
-            let len = l.len();
+            let cargo_ids: Vec<Option<ee_sim::ids::UnitId>> =
+                c.cargo.iter().map(|id| Some(w.unit_ids[w.by_id[id]])).collect();
             let prev_id = if c.previous >= 0 { Some(w.unit_ids[w.by_id[&(c.previous as u32)]]) } else { None };
             let next_id = if c.next >= 0 { Some(w.unit_ids[w.by_id[&(c.next as u32)]]) } else { None };
             let uid = w.unit_ids[i];
@@ -511,8 +506,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.unit.mComplexUnit = Some(uid);
             u.complex.mPreviousPart = prev_id;
             u.complex.mNextPart = next_id;
-            u.complex.mCargo =
-                ee_sim::world::unit_fields::EeUnitsComplexUnitArray { mData: ptr(begin), mCount: len, mCapacity: 0 };
+            u.complex.mCargo = cargo_ids;
         }
     }
     for ((x, y), _, ids) in &f.tiles {
@@ -823,9 +817,10 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
     let mut objects: Vec<Option<Vec<String>>> = vec![None; 0x600];
     let (mut units_checked, mut objects_checked) = (0, 0);
     for (k, f) in g.frames.iter().enumerate() {
-        let w = build(&g, f);
+        let mut w = build(&g, f);
         let classes = class_handles_of(&w);
         let frame = frame_of(f, &w);
+        ee_sim::world::game_hooks::with_world_mut(|sw| std::mem::swap(sw, &mut w.sim_world));
         // SAFETY: the fake world lives through the frame
         let t = unsafe { WorldRead::begin() };
         for (i, line) in f.entries.iter().enumerate() {
@@ -833,7 +828,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
             let filled = !f.skip && want.source_unit >= 0 && want.head.unit_id as i64 == want.source_unit;
             if filled {
                 let ki = w.by_id[&(want.source_unit as u32)];
-                let unit = UnitView::of_id_in(&t, &w.sim_world, w.unit_ids[ki]).unwrap();
+                let unit = UnitView::of_id(&t, w.unit_ids[ki]).unwrap();
                 let mut head = pool[i].as_ref().map_or_else(zero_head, |e| {
                     let mut h = e.head;
                     // the class pointer of the earlier frame's world: the same class
@@ -882,7 +877,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
             let fogged = line[16] == "1";
             if !f.skip && source >= 0 && !fogged {
                 let ki = w.by_id[&(source as u32)];
-                let unit = UnitView::of_id_in(&t, &w.sim_world, w.unit_ids[ki]).unwrap();
+                let unit = UnitView::of_id(&t, w.unit_ids[ki]).unwrap();
                 let mut out = EeGfxFillObject {
                     location: [0.0; 3],
                     object: num::<u64>(&line[5], "o") + 1,
@@ -928,6 +923,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
             }
             objects[i] = Some(line.clone());
         }
+        ee_sim::world::game_hooks::with_world_mut(|sw| std::mem::swap(sw, &mut w.sim_world));
     }
     assert!(units_checked > 200 && objects_checked > 40, "{units_checked} units, {objects_checked} objects");
 }

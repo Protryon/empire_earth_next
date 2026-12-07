@@ -1028,7 +1028,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_CONTINUE_PRODUCTION => {
                 use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_PRODUCTION};
-                if (*cx(unit)).mProductionTime == 0 && (*cx(unit)).mBuildQueue.mCount != 0 {
+                if (*cx(unit)).mProductionTime == 0 && !(*cx(unit)).mBuildQueue.is_empty() {
                     ee_units_cu_body(EE_UNITS_CU_DO_START_PRODUCTION, p(unit), 0, 0, 0);
                 }
                 0

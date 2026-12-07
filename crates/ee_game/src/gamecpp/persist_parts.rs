@@ -913,10 +913,7 @@ pub fn ee_gamecpp_pch_save(major: u32, minor: u32, file: *mut c_void) -> i32 {
     if active == 0 {
         return 0;
     }
-    let list = {
-        use ee_sim::world::unit_arrays::RawArray;
-        crate::gamecpp::calamity_objects::mgr(active).mCalamities.as_slice().to_vec()
-    };
+    let list = crate::gamecpp::calamity_objects::mgr(active).mCalamities.clone();
     file.write_long(list.len() as i32);
     for calamity in list {
         let calamity = calamity as P;

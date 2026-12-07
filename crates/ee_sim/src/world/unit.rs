@@ -53,7 +53,7 @@ pub enum UnitLife {
 }
 
 /// Temporary saved unit IDs read during `EEComplexUnit::Load` before `RepairPointers` resolves them to `Option<UnitId>`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PendingComplexUnitRefs {
     pub previous_part: u32,
     pub next_part: u32,
@@ -66,6 +66,9 @@ pub struct PendingComplexUnitRefs {
     pub holder: u32,
     pub last_resource: u32,
     pub patrol_group: u32,
+    pub cargo: Vec<u32>,
+    pub held_units: Vec<u32>,
+    pub citizen_build_queue: Vec<u32>,
 }
 
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].

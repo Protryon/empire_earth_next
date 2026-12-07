@@ -278,7 +278,6 @@ impl AgHost for AgGame {
         })
     }
     fn num_cargo(&mut self, u: u64) -> u32 {
-        use crate::world::unit_arrays::RawArray;
         // `GetComplexUnit()->GetNumCargoUnits()`
         crate::units::host_fwd::with_complex_unit(u, |c| c.complex.mCargo.len() as u32).unwrap_or(0)
     }

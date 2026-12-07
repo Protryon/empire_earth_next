@@ -180,10 +180,23 @@ fn section(t: &WorldRead, world: Option<&crate::World>, unit: u64, index: u32) -
     let ids = |handles: Vec<u64>| -> Option<Vec<u32>> {
         handles.into_iter().map(|h| unit_view_at(t, world, h).map(|o| id_of(&o))).collect()
     };
+    let ids_from_unit_ids = |unit_ids: &[Option<crate::ids::UnitId>]| -> Option<Vec<u32>> {
+        unit_ids
+            .iter()
+            .map(|&oid| {
+                let id = oid?;
+                let v = match world {
+                    Some(w) => UnitView::of_id_in(t, w, id)?,
+                    None => UnitView::of_id(t, id)?,
+                };
+                Some(id_of(&v))
+            })
+            .collect()
+    };
     Some(match index {
         EE_UNITS_UNIT_SAVE_SECTION_BUILD_QUEUE => Section::BuildQueue(u.build_queue()),
-        EE_UNITS_UNIT_SAVE_SECTION_CARGO => Section::Ids(ids((0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect())?),
-        EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS => Section::Ids(ids(u.held_unit_handles())?),
+        EE_UNITS_UNIT_SAVE_SECTION_CARGO => Section::Ids(ids_from_unit_ids(&u.complex_fields().mCargo)?),
+        EE_UNITS_UNIT_SAVE_SECTION_HELD_UNITS => Section::Ids(ids_from_unit_ids(u.held_unit_ids())?),
         EE_UNITS_UNIT_SAVE_SECTION_UNIT_VARIABLES => Section::Longs(u.unit_variables()),
         EE_UNITS_UNIT_SAVE_SECTION_BOUNDED_PATH_TILES => Section::Tiles(u.bounded_path_tiles()),
         EE_UNITS_UNIT_SAVE_SECTION_CONTACTS => {

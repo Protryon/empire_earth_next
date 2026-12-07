@@ -738,7 +738,7 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
                 crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
                     .mCalamityClasses
-                    .mCount as i32
+                    .len() as i32
             }
             _ => seet_op(condition, op, p, i)
                 .or_else(|| crate::screens::editor_more_direct::seet(condition, op, p, i, f))

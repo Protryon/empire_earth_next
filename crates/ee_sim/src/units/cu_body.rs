@@ -1025,7 +1025,6 @@ pub mod game {
     /// # Safety
     /// `unit` is a live complex unit handle (or 0).
     pub fn citizen_queue_len(unit: u64) -> i64 {
-        use crate::world::unit_arrays::RawArray;
         crate::units::rec::with_unit(unit, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0)
     }
 
@@ -1076,16 +1075,13 @@ pub mod game {
                     // units round 14: std::find over mCitizenBuildQueue (was EECuFind; units round 18: the record's
                     // Rust-owned array)
                     EE_UNITS_CU_BUILD_QUEUE_FIND => {
-                        use crate::world::unit_arrays::RawArray;
-                        return crate::units::rec::with_unit(unit, |u| {
-                            u.complex
-                                .mCitizenBuildQueue
-                                .as_slice()
-                                .iter()
-                                .position(|&t| t as u64 == a)
+                        return crate::units::rec::with_units(|units| {
+                            let target = units.id_of_handle(a);
+                            units
+                                .get_by_handle(unit)
+                                .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
                                 .map_or(-1, |i| i as i64)
-                        })
-                        .unwrap_or(-1);
+                        });
                     }
                     // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                     EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {

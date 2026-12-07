@@ -115,11 +115,11 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUN_OP_CARGO_ADD => {
                 let complex = crate::gamecpp::records::complex_of(selected_unit(i[0]) as usize);
-                let unit = *cx(complex as _).mCargo.mData.add(i[1] as u32 as usize);
+                let unit = crate::gamecpp::records::unit_handle_opt(cx(complex as _).mCargo[i[1] as u32 as usize]);
                 crate::screens::shells_ffi::ee_screens_shell_op_at(
                     p[0] as *const c_void,
                     crate::screens::shells_unit::EE_SCREENS_SKOP_CARGO_ADD,
-                    unit as usize as i64,
+                    unit as i64,
                     0,
                     core::ptr::null_mut(),
                 );
@@ -242,7 +242,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_SELECTED_COMPLEX => {
                 slot(crate::gamecpp::records::complex_of(selected_unit(i[0]) as usize))
             }
-            EE_SCREENS_SEUNX_CARGO_UNITS => return Some(cx(p[1] as _).mCargo.mCount as u32 as i32),
+            EE_SCREENS_SEUNX_CARGO_UNITS => return Some(cx(p[1] as _).mCargo.len() as u32 as i32),
             EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
             EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[1] as _),
             EE_SCREENS_SEUNX_UNIT_KILL => {

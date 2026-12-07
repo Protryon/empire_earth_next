@@ -183,10 +183,16 @@ pub unsafe fn world(
                         sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, p(c), (a[1] != 0) as i64, 1, 1);
                     }
                     f if (EE_SCENARIO_CU_VARIABLE..EE_SCENARIO_CU_VARIABLE + 3).contains(&f) => {
-                        let data = read_complex(u, |_, unit| unit.complex.mUnitVariables.mData);
-                        if !data.is_null() {
-                            *data.add((f - EE_SCENARIO_CU_VARIABLE) as usize) = a[1] as i32;
-                        }
+                        let idx = (f - EE_SCENARIO_CU_VARIABLE) as usize;
+                        write_world(|w| {
+                            if let Some((_, cid)) = unit_id_in(w, u).and_then(|uid| complex_of_id_in(w, uid)) {
+                                if let Some(unit) = w.units_mut().get_mut(cid) {
+                                    if let Some(slot) = unit.complex.mUnitVariables.get_mut(idx) {
+                                        *slot = a[1] as i32;
+                                    }
+                                }
+                            }
+                        });
                     }
                     _ => return None,
                 }

@@ -2081,14 +2081,11 @@ pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
 pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
     let cr = cursor_read(ctx);
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
-    // SAFETY: live selected group, cargo entry, and target unit
-    unsafe {
-        let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize;
-        let cx = r::complex_of(u);
-        let cargo_u = *r::cx(cx).mCargo.mData.add(cargo as usize) as usize;
-        let tc = r::un(cr.target as usize).mUnitClass as usize;
-        can_attack_class(cargo_u, tc)
-    }
+    let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize;
+    let cx = r::complex_of(u);
+    let cargo_u = r::unit_handle_opt(r::cx(cx).mCargo[cargo as usize]);
+    let tc = r::un(cr.target as usize).mUnitClass as usize;
+    can_attack_class(cargo_u, tc)
 }
 
 // ---- Batch 2: MainGame shims (mf_*, mff_*, md_*, mfb_*, gate/mouse/bitmap)
@@ -2727,12 +2724,7 @@ pub(crate) fn mg_complex_rally(complex: usize) -> bool {
 pub(crate) fn mg_research_queued(complex: usize, node: usize) -> bool {
     // SAFETY: live tech node
     let id = unsafe { (*crate::tech_tree::objects::node_data(node)).mID };
-    let q = r::cx(complex).mBuildQueue;
-    if q.mData.is_null() || q.mCount == 0 {
-        return false;
-    }
-    // SAFETY: live build queue array of `mCount` entries
-    unsafe { core::slice::from_raw_parts(q.mData, q.mCount).iter().any(|e| e.mTechnology == id) }
+    r::cx(complex).mBuildQueue.iter().any(|e| e.mTechnology == id)
 }
 
 pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
