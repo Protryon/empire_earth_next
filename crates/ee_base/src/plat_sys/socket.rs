@@ -39,6 +39,8 @@ pub mod safe {
     pub fn last_error() -> u32 {
         PlatSocketLastError()
     }
+
+    pub use super::imp::udp_ignore_port_unreachable;
     pub fn open(kind: i32) -> PlatSocket {
         // SAFETY: no pointer arguments; returns `PLAT_SOCKET_INVALID` on failure.
         unsafe { PlatSocketOpen(kind as c_int) }
@@ -185,6 +187,39 @@ mod tests {
         assert_ne!(bound.mPort, 0);
         assert_eq!(bound.mFamily, PLAT_AF_INET);
         (listener, bound)
+    }
+
+    /// A datagram sent to a port nobody listens on, then one received: the socket made by
+    /// `udp_ignore_port_unreachable` reads the second datagram (on Windows a plain one reads the ICMP port-unreachable
+    /// as WSAECONNRESET first).
+    #[test]
+    fn a_udp_socket_survives_a_send_to_a_closed_port() {
+        use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+        let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        let closed = {
+            let gone = UdpSocket::bind(loopback).unwrap();
+            gone.local_addr().unwrap()
+        };
+        let peer = UdpSocket::bind(loopback).unwrap();
+        let receive_after_a_closed_port = |socket: &UdpSocket| {
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            socket.send_to(b"nobody", closed).unwrap();
+            std::thread::sleep(Duration::from_millis(50)); // the ICMP reply's time to come back
+            peer.send_to(b"hello", socket.local_addr().unwrap()).unwrap();
+            let mut buffer = [0u8; 16];
+            socket.recv_from(&mut buffer).map(|(n, from)| (buffer[..n].to_vec(), from))
+        };
+        let socket = UdpSocket::bind(loopback).unwrap();
+        safe::udp_ignore_port_unreachable(&socket).unwrap();
+        let (data, from) = receive_after_a_closed_port(&socket).unwrap();
+        assert_eq!((data.as_slice(), from), (&b"hello"[..], peer.local_addr().unwrap()));
+        // the same exchange without it: Windows reports the closed port on the next receive
+        #[cfg(windows)]
+        {
+            let plain = UdpSocket::bind(loopback).unwrap();
+            let error = receive_after_a_closed_port(&plain).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+        }
     }
 
     /// Stream sockets are opened with SO_REUSEADDR on POSIX (a listening port in TIME_WAIT binds again at once, as

@@ -11,10 +11,10 @@ use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Networking::WinSock::{
     __WSAFDIsSet, accept, bind, closesocket, connect, getnameinfo, getsockname, listen, recv, recvfrom, select, send,
-    sendto, shutdown, socket, WSACleanup, WSAEventSelect, WSAGetLastError, WSASetLastError, WSAStartup, AF_INET,
-    FD_ACCEPT, FD_READ, FD_SET, INVALID_SOCKET, IN_ADDR, IN_ADDR_0, MSG_PEEK, NI_NAMEREQD, SD_BOTH, SD_RECEIVE,
-    SD_SEND, SOCKADDR, SOCKADDR_IN, SOCKET, SOCKET_ERROR, SOCK_DGRAM, SOCK_STREAM, TIMEVAL, WSADATA, WSAEWOULDBLOCK,
-    WSAHOST_NOT_FOUND,
+    sendto, shutdown, socket, WSACleanup, WSAEventSelect, WSAGetLastError, WSAIoctl, WSASetLastError, WSAStartup,
+    AF_INET, FD_ACCEPT, FD_READ, FD_SET, INVALID_SOCKET, IN_ADDR, IN_ADDR_0, MSG_PEEK, NI_NAMEREQD, SD_BOTH,
+    SD_RECEIVE, SD_SEND, SIO_UDP_CONNRESET, SOCKADDR, SOCKADDR_IN, SOCKET, SOCKET_ERROR, SOCK_DGRAM, SOCK_STREAM,
+    TIMEVAL, WSADATA, WSAEWOULDBLOCK, WSAHOST_NOT_FOUND,
 };
 
 pub use super::shared::*;
@@ -89,6 +89,27 @@ pub unsafe fn PlatSocketCleanup() -> i32 {
 pub fn PlatSocketLastError() -> u32 {
     // SAFETY: reads the calling thread's Winsock error
     unsafe { WSAGetLastError() as u32 }
+}
+
+/// A UDP socket that ignores ICMP port-unreachable: Windows reports one (from an earlier datagram sent to a port
+/// nobody listens on) as WSAECONNRESET on the socket's next receive, which would read as an error with a datagram
+/// still to come; `SIO_UDP_CONNRESET` off, as on POSIX, where an unconnected UDP socket never reports it.
+pub fn udp_ignore_port_unreachable(socket: &impl std::os::windows::io::AsSocket) -> io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    let report: u32 = 0; // FALSE
+    let mut returned = 0u32;
+    let raw = socket.as_socket().as_raw_socket() as SOCKET;
+    // SAFETY: a live socket (borrowed for the call); a 4-byte BOOL in, no out buffer, no overlapped, no routine
+    let error = unsafe {
+        let input: *const u32 = &report;
+        let r = WSAIoctl(raw, SIO_UDP_CONNRESET, input.cast(), 4, null_mut(), 0, &mut returned, null_mut(), None);
+        if r == SOCKET_ERROR {
+            Some(WSAGetLastError())
+        } else {
+            None
+        }
+    };
+    error.map_or(Ok(()), |code| Err(io::Error::from_raw_os_error(code)))
 }
 
 pub unsafe fn PlatSocketOpen(kind: i32) -> PlatSocket {

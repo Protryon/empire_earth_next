@@ -260,6 +260,12 @@ pub fn PlatSocketLastError() -> u32 {
     SOCKET_ERROR.with(Cell::get)
 }
 
+/// A UDP socket that ignores ICMP port-unreachable: nothing to do here (an unconnected POSIX UDP socket never reports
+/// it); Windows turns `SIO_UDP_CONNRESET` off.
+pub fn udp_ignore_port_unreachable(_socket: &impl std::os::fd::AsFd) -> io::Result<()> {
+    Ok(())
+}
+
 pub unsafe fn PlatSocketOpen(kind: i32) -> PlatSocket {
     let socket =
         libc::socket(libc::AF_INET, if kind == PLAT_SOCKET_STREAM { libc::SOCK_STREAM } else { libc::SOCK_DGRAM }, 0);
