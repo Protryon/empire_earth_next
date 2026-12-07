@@ -1014,9 +1014,9 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         super::ambient_io::game_count_tree(unit);
     }
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
-    // SAFETY: `out` is a live pooled `EeGfxListUnit`
+    // SAFETY: `out` is a live pooled render unit's head (`ro_lists::unit_at`)
     let head = unsafe {
-        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
+        let head = out as *mut EeGfxFillUnit;
         (*head).source = source as u64;
         head
     };
@@ -1185,9 +1185,9 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
     let foundation = crate::gamecpp::records::dop::is_foundation(d);
     let shadow_scale = if !foundation { hd(O::RoClassShadowScale, class, &[], &[]) } else { 0.0 };
     let ff4 = hd(O::RoClassF170, class, &[], &[]);
-    // SAFETY: `out` is a live pooled `EeGfxListUnit`
+    // SAFETY: `out` is a live pooled render unit's head (`ro_lists::unit_at`)
     let head = unsafe {
-        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
+        let head = out as *mut EeGfxFillUnit;
         (*head).info = class as u64;
         (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as i32;
         (*head).unit_class_index = h(O::RoClassUnitType, class, &[]) as u32;
@@ -1498,9 +1498,8 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             }
                             let idx = unit_count();
                             let out = unit_at(idx as usize) as P;
-                            // SAFETY: the render unit's head
-                            let translucent =
-                                unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxListUnit)).head.opacity });
+                            // SAFETY: the render unit's head (`ro_lists::unit_at`)
+                            let translucent = unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
                             fill_unit(unit, out, translucent as i64, &mut info);
                             set_unit_count(idx + 1);
                         } else {
