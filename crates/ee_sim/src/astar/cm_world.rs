@@ -59,16 +59,16 @@ pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i
 /// # Safety
 /// `area` a live area.
 pub(crate) unsafe fn ee_astar_area_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
-    let tiles = core::ptr::from_ref(cm_io::area_tiles(area));
-    if ee_base::sparse::ee_sparse_size(tiles) <= 0 {
+    let tiles = cm_io::area_tiles(area);
+    if tiles.set.size() <= 0 {
         return crate::astar::hull::EeHullPoint::new(0, 0);
     }
     let random =
         core::ptr::with_exposed_provenance_mut::<ee_base::random::EeURandom>(
             host(EE_ASTAR_CM_PHYSICS_RANDOM, 0, [0; 4]) as usize,
         );
-    let p = (*tiles).set.random_point(&mut || ee_base::random::ee_urandom_generate(random));
-    crate::astar::hull::EeHullPoint::new(p.x as i32, p.y as i32)
+    let p = tiles.set.random_point(&mut || ee_base::random::ee_urandom_generate(random));
+    crate::astar::hull::EeHullPoint::new(p.x, p.y)
 }
 
 /// `EEAIRectangleArea::GetRandomPoint`: the area's random tile; when the map has no tile there, a random on-map tile
@@ -83,13 +83,11 @@ pub(crate) unsafe fn ee_astar_rect_random_point(area: u64) -> crate::astar::hull
     if map.tile(result.x as i64, result.y as i64).is_some() {
         return result;
     }
-    let mut n = 0usize;
-    let points = ee_base::sparse::ee_sparse_points(cm_io::area_tiles(area), false, 1, &mut n);
-    let points = if n == 0 { &[][..] } else { std::slice::from_raw_parts(points, n) };
+    let points = cm_io::area_tile_points(area);
     let pick = crate::astar::cm_inline::rect_on_map_point(
-        points,
+        &points,
         |p| map.tile(p.x as i64, p.y as i64).is_some(),
         |a, b| host(EE_ASTAR_CM_RANDOM_RANGE, 0, [a as i64, b as i64, 0, 0]) as i32,
     );
-    pick.map_or(result, |p| crate::astar::hull::EeHullPoint::new(p.x as i32, p.y as i32))
+    pick.map_or(result, |p| crate::astar::hull::EeHullPoint::new(p.x, p.y))
 }

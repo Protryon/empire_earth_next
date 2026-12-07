@@ -24,8 +24,8 @@ fn points(p: &[EeHullPoint]) {
 }
 
 fn shore(h: u64) -> Vec<EeHullPoint> {
-    // SAFETY: a live continent
-    unsafe { cm_io::continent(h).lists() }.map_or(Vec::new(), |l| l.shore().to_vec())
+    crate::astar::objects::with_continent(h, |c| c.lists().map_or(Vec::new(), |l| l.shore().to_vec()))
+        .unwrap_or_default()
 }
 
 /// `EEAIArea::GetClosestPoints` of the two areas (AREA 1).
@@ -70,7 +70,7 @@ pub unsafe fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, E
         begin(AREA, 2);
         points(&own);
         value(other_continent as i32);
-        value(ee_base::sparse::ee_sparse_size(cm_io::area_tiles(other)) as i32);
+        value(cm_io::area_tiles(other).set.size());
         points(cm_io::area(other).hull_points());
         value(result as i32);
         ee_sim_capture_geom_point(out.0.x as i32, out.0.y as i32);
