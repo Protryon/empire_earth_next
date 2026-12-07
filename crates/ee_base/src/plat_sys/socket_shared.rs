@@ -12,6 +12,35 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
+/// Winsock's number for an error kind that names one socket error, or none for a kind Winsock tells apart only by the
+/// system's code. The errors std and tokio make without a system code (tokio's `try_read` / `try_send_to` say
+/// `WouldBlock` that way when the socket is not ready) have only their kind, on every system.
+pub fn winsock_of_kind(kind: io::ErrorKind) -> Option<u32> {
+    use io::ErrorKind as K;
+    Some(match kind {
+        K::Interrupted => PLAT_SOCK_EINTR,
+        K::PermissionDenied => PLAT_SOCK_EACCES,
+        K::InvalidInput => PLAT_SOCK_EINVAL,
+        K::WouldBlock => PLAT_SOCK_EWOULDBLOCK,
+        K::AddrInUse => PLAT_SOCK_EADDRINUSE,
+        K::AddrNotAvailable => PLAT_SOCK_EADDRNOTAVAIL,
+        K::NetworkDown => PLAT_SOCK_ENETDOWN,
+        K::NetworkUnreachable => PLAT_SOCK_ENETUNREACH,
+        K::ConnectionAborted => PLAT_SOCK_ECONNABORTED,
+        K::ConnectionReset | K::BrokenPipe => PLAT_SOCK_ECONNRESET,
+        K::OutOfMemory => PLAT_SOCK_ENOBUFS,
+        K::NotConnected => PLAT_SOCK_ENOTCONN,
+        K::TimedOut => PLAT_SOCK_ETIMEDOUT,
+        K::ConnectionRefused => PLAT_SOCK_ECONNREFUSED,
+        K::HostUnreachable => PLAT_SOCK_EHOSTUNREACH,
+        K::InvalidFilename => PLAT_SOCK_ENAMETOOLONG,
+        K::DirectoryNotEmpty => PLAT_SOCK_ENOTEMPTY,
+        K::QuotaExceeded => PLAT_SOCK_EDQUOT,
+        K::StaleNetworkFileHandle => PLAT_SOCK_ESTALE,
+        _ => return None,
+    })
+}
+
 /// Runs `call` on the socket, borrowed for the call (`socket2::SockRef`); an error is recorded -> 0, else 1. A
 /// descriptor that cannot be one (`PLAT_SOCKET_INVALID`) fails as `ENOTSOCK` without a call.
 fn with_socket(socket: PlatSocket, call: impl FnOnce(SockRef<'_>) -> io::Result<()>) -> i32 {

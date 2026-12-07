@@ -503,7 +503,7 @@ pub unsafe fn ee_gamecpp_server_refuse(server: *mut c_void, player: *mut c_void)
 pub fn send_ping_stat(server: P, player: i64, ping: f32) {
     super::msg_direct::lobby_read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
-    let kind = super::records::opt_player_mut(player as P).mType;
+    let kind = super::records::opt_player_mut(sd::lobby_player(player)).mType;
     if kind == 1 || kind == 2 {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
