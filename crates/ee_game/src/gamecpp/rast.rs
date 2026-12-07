@@ -65,12 +65,11 @@ pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer
 
 /// A `GERasterizer*`'s two Rust objects (null for null).
 fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
-    let cxx = rasterizer as *const GeRasterizerCxx;
-    if cxx.is_null() {
+    if rasterizer.is_null() {
         return (std::ptr::null_mut(), std::ptr::null_mut());
     }
-    // SAFETY: the live GERasterizer's two pointer members
-    unsafe { ((*cxx).ge, (*cxx).dx7) }
+    let cxx = super::records::at_head_mut::<GeRasterizerCxx>(rasterizer as usize, 0);
+    (cxx.ge, cxx.dx7)
 }
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
@@ -97,8 +96,7 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
 
 impl Rast {
     fn dx7_mut<'a>(self) -> &'a mut EeDx7Rasterizer {
-        // SAFETY: the live rasterizer's DX7 object, on the graphics thread
-        unsafe { &mut *self.dx7 }
+        super::records::at_head_mut(self.dx7 as usize, 0)
     }
     fn screen_state_mut<'a>(self) -> &'a mut EeGeRastScreen {
         // SAFETY: the live rasterizer's screen record (read before the next state call)
@@ -453,16 +451,14 @@ pub(crate) fn frame_viewport() -> *mut GeViewport {
     static FRAME_VIEWPORT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let addr = *FRAME_VIEWPORT.get_or_init(|| {
         let ptr = Box::into_raw(Box::new(std::mem::MaybeUninit::<GeViewport>::uninit())).cast::<GeViewport>();
-        // SAFETY: one-time initialization before any caller reads FRAME_VIEWPORT.
-        ee_render::geval::viewport_ffi::ee_ge_viewport_default(unsafe { &mut *ptr });
+        ee_render::geval::viewport_ffi::ee_ge_viewport_default(super::records::at_head_mut(ptr as usize, 0));
         ptr as usize
     });
     std::ptr::with_exposed_provenance_mut(addr)
 }
 
 fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
-    // SAFETY: a live viewport
-    unsafe { &*viewport }
+    super::records::at_head_mut(viewport as usize, 0)
 }
 
 /// `&gViewport` as a shared reference.
@@ -473,8 +469,7 @@ pub(crate) fn game_viewport_ref() -> &'static GeViewport {
 /// The frame's viewport (`gU4E8F08`) to read or change (the command units', the sky's; graphics and UI threads).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn frame_viewport_mut<'a>() -> &'a mut GeViewport {
-    // SAFETY: the game's frame viewport, live for the process
-    unsafe { &mut *frame_viewport() }
+    super::records::at_head_mut(frame_viewport() as usize, 0)
 }
 
 /// `viewport.GetViewRectangle()`.
@@ -512,7 +507,7 @@ pub(crate) fn tex_reference(texture: usize) {
 /// A map's terrain mesh (`map->mTerrainMesh`'s Rust object).
 pub(crate) fn mesh_of(map: usize) -> *const EeGeTerrainMesh {
     // SAFETY: a live map's record; its GETerrainMesh (no vtable) is the one pointer to its Rust object
-    unsafe { *(crate::rts::map::map_ref(map).terrain_mesh_handle() as *const *const EeGeTerrainMesh) }
+    *super::records::at_head_mut::<*const EeGeTerrainMesh>(crate::rts::map::map(map).terrain_mesh_handle(), 0)
 }
 
 /// The world's terrain mesh (`gWorld.mMap->mTerrainMesh`).
@@ -523,13 +518,13 @@ pub(crate) fn world_mesh() -> *const EeGeTerrainMesh {
 /// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).
 pub(crate) fn terrain_of(map: usize) -> &'static TerrainField {
     // SAFETY: a live map's record (the maps' transitional handles, as `map_ref`'s other readers)
-    unsafe { &crate::rts::map::map_ref(map).terrain }
+    &crate::rts::map::map(map).terrain
 }
 
 /// A map's terrain, to edit.
 pub(crate) fn terrain_of_mut<'a>(map: usize) -> &'a mut TerrainField {
     // SAFETY: as above; the edits run where the map's other edits run (the simulation, the editor)
-    unsafe { &mut crate::rts::map::map_mut(map).terrain }
+    &mut crate::rts::map::map_mut(map).terrain
 }
 
 /// The world's map's terrain (`gWorld.mMap->mTerrainMesh`).
@@ -567,7 +562,7 @@ pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: a live UString record
-    unsafe { (*(s as *const ee_base::ustring::EeUString)).as_bytes().to_vec() }
+    super::records::at_head_mut::<ee_base::ustring::EeUString>(s as usize, 0).as_bytes().to_vec()
 }
 
 /// `GEScreen`'s members (lle/GEScreen.h, no vtable): the texture manager, the rasterizer index, `mDX7`.
@@ -584,7 +579,7 @@ pub(crate) fn screen_dx7(screen: *mut c_void) -> *mut ee_render::dx7::scrobj::Ee
         return std::ptr::null_mut();
     }
     // SAFETY: a live GEScreen
-    unsafe { (*(screen as *const GeScreenCxx)).dx7 }
+    super::records::at_head_mut::<GeScreenCxx>(screen as usize, 0).dx7
 }
 
 #[cfg(test)]

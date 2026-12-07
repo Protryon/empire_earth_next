@@ -566,10 +566,10 @@ impl Records {
         unsafe { (self.at(f) as *mut f32).write_unaligned(v) }
     }
     fn flag(self, f: Field) -> bool {
-        unsafe { *self.at(f) != 0 }
+        *crate::gamecpp::records::at_head_mut::<u8>(self.at(f) as usize, 0) != 0
     }
     fn set_flag(self, f: Field, v: bool) {
-        unsafe { *self.at(f) = u8::from(v) }
+        *crate::gamecpp::records::at_head_mut::<u8>(self.at(f) as usize, 0) = u8::from(v)
     }
     fn with_chars<R>(self, f: impl FnOnce(&mut [c_char; 128]) -> R) -> R {
         f(unsafe { &mut (*self.settings).mAudioDevice })

@@ -980,7 +980,7 @@ pub fn color(addr: usize) -> [f32; 3] {
 
 /// The editor form (`gUIManager->GetScenarioEditorForm()`).
 pub fn editor() -> usize {
-    gc::h(gc::O::UiEditorForm, 0, &[]) as usize
+    gc::editor_form()
 }
 
 /// The editor form `e`'s Rust record (`mRust`).

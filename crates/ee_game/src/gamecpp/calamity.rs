@@ -37,7 +37,7 @@ use super::{cptr, pa, position, ptr, set_position, P};
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(helper: P, unit: P) {
     // SAFETY: the calamity's live helper (the world's manager's, by address)
-    let helper = unsafe { &mut *(helper as *mut ee_sim::tech::contagion_store::EeContagionHelper) };
+    let helper = super::records::at_head_mut::<ee_sim::tech::contagion_store::EeContagionHelper>(helper, 0);
     helper.add_unit(&mut ee_sim::tech::contagion_store_ffi::CppWorld, unit as u64, true);
 }
 
@@ -325,7 +325,7 @@ fn find_placement(kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
 /// The run's host (calamity_io.rs `CalHost`, a Rust object the run's ffi context points at).
 fn ch<'a>(host: P) -> &'a mut super::calamity_io::CalHost {
     // SAFETY: the live run's host (class_run's), used on the run's thread
-    unsafe { &mut *(host as *mut super::calamity_io::CalHost) }
+    super::records::at_head_mut(host, 0)
 }
 
 /// The host's tile list, emptied for a search.

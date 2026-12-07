@@ -69,8 +69,8 @@ pub(super) fn new_players(from_world: bool) -> P {
 ///
 /// # Safety
 /// `p` came from [`new_players`] and is not used again.
-pub(super) unsafe fn delete_players(p: P) {
-    drop(Box::from_raw(p as *mut PlayerChunk));
+pub(super) fn delete_players(p: P) {
+    drop(super::take_boxed::<PlayerChunk>(p));
 }
 
 fn chunk<'a>(helper: P) -> &'a mut PlayerChunk {
@@ -954,7 +954,7 @@ pub(super) fn new_calamities() -> P {
 pub(super) fn delete_calamities(helper: P) {
     if helper != 0 {
         // SAFETY: made by `new_calamities`, freed once
-        let mut c = unsafe { Box::from_raw(helper as *mut PchRecord) };
+        let mut c = super::take_boxed::<PchRecord>(helper);
         c.reset(true, false);
     }
 }

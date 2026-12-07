@@ -72,8 +72,9 @@ pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((super::pobj(player).mSelectedGroup.raw() != 0
-            && hp(O::GuGroupFirstUnit, super::pobj(player).mSelectedGroup.raw(), &[]) != 0)
-            || hp(O::GuCurrentViewedUnit, 0, &[]) != 0);
+            && super::group_unit(super::pobj(player).mSelectedGroup.raw(), 0) != 0)
+            || super::pobj(super::records::world_current_player(super::records::g_world())).mSelectedViewedUnit.raw()
+                != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
 
@@ -221,8 +222,8 @@ pub fn ee_gamecpp_gs_render_scene() {
             let source = u.source as P;
             units.push(EeGfxUnitShadow {
                 transformation: u.transformation,
-                model: hp(O::GsShadowModel, source, &[]) as *mut c_void,
-                texture: hp(O::GsShadowTexture, source, &[]) as *mut c_void,
+                model: ee_render::gfx::effect_reads::Gobj(source).shadow_model() as *mut c_void,
+                texture: ee_render::gfx::effect_reads::Gobj(source).shadow_texture() as *mut c_void,
                 category: u.category as i32,
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
@@ -500,7 +501,7 @@ pub(crate) fn snapshot() -> MutexGuard<'static, Snapshot> {
 
 /// `gOrthographicView`.
 fn orthographic() -> bool {
-    h(O::RoOrthographic, 0, &[]) != 0
+    super::orthographic()
 }
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
@@ -529,26 +530,23 @@ pub fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
     if map != 0 {
-        // SAFETY: the world's live `Map` and its colored-rectangles critical section
-        unsafe {
-            let m = crate::rts::map::map_mut(map);
-            if !m.colored_rectangles.is_empty() {
-                let lock = m.colored_rectangles_lock_handle() as *const ee_base::ts::EeTsSection;
-                ee_base::ts::ee_ts_section_enter(lock);
-                for i in (0..m.colored_rectangles.len()).rev() {
-                    let c = m.colored_rectangles[i];
-                    if c.mOpacity != 0.0 {
-                        colored.push(c);
-                    } else {
-                        m.colored_rectangles.remove(i);
-                    }
+        let m = crate::rts::map::map_mut(map);
+        if !m.colored_rectangles.is_empty() {
+            let lock = super::ts_section(m.colored_rectangles_lock_handle());
+            lock.enter(&ee_base::ts::PlatHost);
+            for i in (0..m.colored_rectangles.len()).rev() {
+                let c = m.colored_rectangles[i];
+                if c.mOpacity != 0.0 {
+                    colored.push(c);
+                } else {
+                    m.colored_rectangles.remove(i);
                 }
-                ee_base::ts::ee_ts_section_leave(lock);
             }
+            lock.leave(&ee_base::ts::PlatHost);
         }
     }
     let mut brush = None;
-    if h(O::SnEditorPresent, 0, &[]) != 0 {
+    if !super::records::ui_manager().mScenarioEditorForm.is_null() {
         let mut r = GeRectangle::default();
         h(O::SnBrushRectangle, 0, &[ptr(&mut r)]);
         if h(O::SnBrushHighlightShown, 0, &[]) != 0 {
@@ -637,9 +635,9 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.yaw = yaw;
     f.world_transformation = super::records::g_rts().mTransformation;
     f.flags = (if crate::gamecpp::globals::get!(gFreeCamera) { 1 } else { 0 })
-        | (if h(O::RoOrthographic, 0, &[]) != 0 { 2 } else { 0 })
+        | (if super::orthographic() { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });
-    f.picked = if picked_unit != 0 { h(O::RoUnitId, picked_unit, &[]) as i32 } else { -1 };
+    f.picked = if picked_unit != 0 { super::unit_id(picked_unit) as i32 } else { -1 };
     f.world_key = super::render_object::ee_gamecpp_ro_world_key();
     f.fighting = fighting;
     f.unit_count = unit_count;

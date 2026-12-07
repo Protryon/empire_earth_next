@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void, CString};
 
 use ee_base::math::types::{GeColor, GeRectangle};
-use ee_base::ustring::{ee_ustring_load_file, EeUStringObj};
+use ee_base::ustring::EeUStringObj;
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
@@ -38,7 +38,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_texture_set, EeGeTerrainMesh};
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
-use super::{h, hp, ptr, O, P};
+use super::{h, ptr, O, P};
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
@@ -279,7 +279,7 @@ fn tex(texture: P) -> *mut EeGeTexture {
     unsafe { counted::<EeGeTexture>(texture) }
 }
 
-fn tex_get(texture: P, val: EeGeTexVal) -> isize {
+pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
     // SAFETY: a live texture
     unsafe { ee_ge_tex_get(tex(texture), val) }
 }
@@ -476,7 +476,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             // SAFETY: the terrain's live handle; the C++ file
-            unsafe { ee_ustring_load_file(m.mTextureName.us(), file as *mut c_void) };
+            super::ustring_load_file(m.mTextureName.us(), file);
         },
         &mut |i, record| {
             let t = terrain.get();
@@ -584,7 +584,7 @@ fn attach(t: P, set: P) {
 pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
     let t = terrain as P;
     // SAFETY: the caller's live GETerrainMesh
-    let mesh = unsafe { *(mesh as *const *const EeGeTerrainMesh) };
+    let mesh = *super::records::at_head_mut::<*const EeGeTerrainMesh>(mesh as usize, 0);
     let lock = media_lock();
     let usage = &terrain_obj(t).usage;
     // SAFETY: the live mesh
@@ -1194,8 +1194,8 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
         super::db_text::file_delete(file);
     }
     h(O::FxSurfaceLock, surface, &[]);
-    let pixels = hp(O::FxSurfaceMemory, surface, &[]) as *const u32;
-    let row_length = h(O::FxSurfaceBytesPerRow, surface, &[]) as u32 / 4;
+    let pixels = super::surface_memory(surface) as *const u32;
+    let row_length = super::surface_bytes_per_row(surface) / 4;
     if result == DB_OK {
         // SAFETY: the live locked 16-wide surface
         unsafe {
@@ -1226,7 +1226,7 @@ pub fn ee_gamecpp_db_colors_unload() {
         let c = terrain_colors().at(i);
         if !c.is_null() {
             // SAFETY: a colour allocation of this module no one uses again
-            drop(unsafe { Box::from_raw(c as *mut EeGameTerrainColor) });
+            drop(super::take_boxed::<EeGameTerrainColor>(c as P));
         }
     }
     terrain_colors().resize(0);

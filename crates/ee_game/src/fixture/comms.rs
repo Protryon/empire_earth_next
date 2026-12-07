@@ -105,7 +105,7 @@ pub extern "C" fn EETestCommsRefresh() {
         let fields = (!communications.is_null()).then(|| {
             // SAFETY: NESynchronousCommunications's first member (no vtable), mComms (the Rust fields), read under
             // the lock that guards the object's replacement
-            let comms = unsafe { *(communications as *const EeNetComms) };
+            let comms = *crate::gamecpp::records::at_head_mut::<EeNetComms>(communications as usize, 0);
             let get = |f| ee_net_comms_get(comms, f);
             [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
         });

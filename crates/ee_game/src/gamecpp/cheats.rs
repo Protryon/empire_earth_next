@@ -332,7 +332,7 @@ pub unsafe fn ee_gamecpp_cheats_parse(
 /// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
 pub(crate) fn game_cheats() -> *const EeAppCheats {
     // SAFETY: the cheat codes global (made at start-up) and its first member
-    unsafe { *(super::globals::get!(gCheatCodes) as *const *const EeAppCheats) }
+    *super::records::at_head_mut::<*const EeAppCheats>(super::globals::get!(gCheatCodes) as usize, 0)
 }
 
 struct SweepHost;

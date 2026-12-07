@@ -71,8 +71,7 @@ impl TempUStr {
 }
 impl Drop for TempUStr {
     fn drop(&mut self) {
-        // SAFETY: owned record
-        unsafe { self.0.free() };
+        super::wstr::free_fs_str(&mut self.0);
     }
 }
 
@@ -110,10 +109,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
     unsafe {
         Some(match op {
             // ---- Empire Earth.cpp (EECommandLineOp)
-            O::EntryPostAction => {
-                crate::screens::es_direct::post_action(p);
-                0
-            }
             O::EntryOptionsWriteLock => {
                 let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
                 ee_base::ts::ee_ts_lock_write((*(lock as *const *const c_void)).cast());
@@ -129,10 +124,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ArchiveNew => fs_direct::archive_new() as i64,
             O::ArchiveDelete => {
                 fs_direct::archive_delete(p);
-                0
-            }
-            O::ArchiveSet => {
-                fs_direct::archive_set(p, a[0] as usize);
                 0
             }
             O::DataPathFindFile => {
@@ -161,23 +152,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 };
                 (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
             }
-            O::PlCivSetName => {
-                let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-                civ.mName.as_obj().assign(&*(cptr::<EeUWideStringObj>(a[0] as usize)));
-                civ.mUnchanged = false;
-                0
-            }
-            O::HumanGetName => {
-                let src = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.as_obj();
-                (*(ptr::<EeUWideStringObj>(a[0] as usize))).assign(&src);
-                0
-            }
-            O::HumanSetName => {
-                let mut dst = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.as_obj();
-                dst.assign(&*(cptr::<EeUWideStringObj>(a[0] as usize)));
-                0
-            }
-            O::UiEditorForm => crate::screens::ui_objects::editor_form() as usize as i64,
             O::StrNew => Box::into_raw(Box::new(EeUWideStringObj::new())) as usize as i64,
             O::StrFree => {
                 let mut obj = Box::from_raw(ptr::<EeUWideStringObj>(p as usize));
@@ -242,15 +216,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 );
                 0
             }
-            O::RectRoundToNearest => {
-                let r =
-                    &mut *(core::ptr::with_exposed_provenance_mut::<ee_base::math::types::GeRectangle>(a[0] as usize));
-                r.left = r.left.round_ties_even();
-                r.top = r.top.round_ties_even();
-                r.right = r.right.round_ties_even();
-                r.bottom = r.bottom.round_ties_even();
-                0
-            }
             O::ScreenModeCount => ee_dx7sc_mode_count(screen_dx7_at(a[0] as u32)) as i64,
             O::ScreenSetMode => {
                 ee_dx7sc_set_mode(screen_dx7_at(a[0] as u32), a[1] as u32);
@@ -261,53 +226,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::Screen32BitDevice => ee_dx7sc_flag(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32)), 5) as i64,
             O::Screen32BitTexture => ee_dx7sc_flag(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32)), 6) as i64,
-            O::DebugVideoModeChanged => {
-                let m = &*(core::ptr::with_exposed_provenance::<super::utilities::EeGamecppVideoMode>(a[0] as usize));
-                let s = format!(
-                    "!::EESetVideoMode: Video mode changed to {}x{}x{} at {}Hz.\n",
-                    m.width, m.height, m.bit_count, m.refresh_rate
-                );
-                debug_out_bytes(s.as_bytes());
-                0
-            }
             O::UStrNew => Box::into_raw(Box::new(EeUStringObj::new())) as usize as i64,
             O::UStrFree => {
                 let mut obj = Box::from_raw(ptr::<EeUStringObj>(p as usize));
                 obj.free();
                 0
             }
-            O::UStrFromW => {
-                (*(ptr::<EeUStringObj>(p))).assign_bytes((*(cptr::<EeUWideStringObj>(a[0] as usize))).bytes());
-                0
-            }
             O::FsPathAddArchive => {
                 (*path_of(p)).add_archive(&*core::ptr::with_exposed_provenance::<EeFsArchiveObj>(a[0] as usize), true);
-                0
-            }
-            O::FsPathAddDirectory => {
-                fs_direct::path_add_directory(p, a[0] as usize);
-                0
-            }
-            O::FileSpecSetArchiveName => {
-                let mut name = b"data".to_vec();
-                name.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
-                (*(ptr::<EeFsSpec>(p as usize))).file.assign_bytes(&name);
-                0
-            }
-            O::FileSpecSetCivilizationDir => {
-                fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), b"Users\\default\\Civilizations\\");
-                0
-            }
-            O::FileSpecSetUserCivilizationsDir => {
-                let mut tail = b"Users\\default\\".to_vec();
-                tail.extend_from_slice(&wstr::bytes(a[0] as usize));
-                tail.push(b'\\');
-                fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), &tail);
-                0
-            }
-            O::FileSpecIsDirectory => (*ptr::<EeFsSpec>(p as usize)).is_directory() as i64,
-            O::FileSpecCreateDirectory => {
-                (*ptr::<EeFsSpec>(p as usize)).create_directory();
                 0
             }
             O::DataArchivePresent => {
@@ -318,25 +244,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 path.push(0);
                 (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
             }
-            O::StrFormatMusicFolder => {
-                let mut path = (*startup(false)).bytes().to_vec();
-                path.extend_from_slice((*startup(true)).bytes());
-                path.extend_from_slice(b"Data\\Music\\");
-                wstr::assign(p, &path);
-                0
-            }
 
             // ---- Empire Earth.cpp (EECore10OpD)
-            O::WOptionsPlayerColorFix => {
-                let pl = rec::g_player(a[0] as usize);
-                let color = (*ee_sim::units::player_objects::objects_of(pl as u64)).mColor;
-                let idx = ee_data::tables::ee_data_player_color_find(color.red, color.green, color.blue) as u32;
-                let opts = p + core::mem::offset_of!(gobj::WorldM, mGameOptions);
-                let slot =
-                    gobj::opt_slot(opts, (a[0] - 1) as u32) as *mut crate::app::game_options::EeAppOptionsPlayerFields;
-                (*slot).mColor = idx;
-                0
-            }
             O::PlAddPendingUnits => {
                 let lists = &mut *(*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists.as_ptr();
                 crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
@@ -372,24 +281,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             // ---- Empire Earth.cpp (graphics, mouse, archives)
-            O::GraphicsReleaseScene => {
-                super::scenario_host::graphics_post(0x504, 0);
-                0
-            }
-            O::GfxShutdown => {
-                crate::rts::graphics::shutdown_direct(g::get!(gGraphics) as usize);
-                0
-            }
             O::MousePointerPostSurface => {
                 let sid = gobj::with_pref(|p| p.mScreenID as u32);
                 let surf = super::rast::rast_on(sid).primary_surface();
                 sys::ee_rts_mouse_pointer_post(0x405, surf);
-                0
-            }
-            O::GfxSetSecondarySurface => {
-                let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                let surf = super::rast::rast_on(sid).secondary_surface();
-                crate::rts::graphics::set_surface_direct(g::get!(gGraphics) as usize, surf as usize);
                 0
             }
             O::MouseSetWindowBounds => {
@@ -406,20 +301,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut (*mouse).mPosition, &(*mouse).mBounds);
                 0
             }
-            O::MouseSetSensitivityPref => {
-                let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
-                (*mouse).mSensitivity = gobj::with_pref(|p| p.mMouseSensitivity);
-                0
-            }
             O::GfxEffectsSortMedia => {
                 let media = ee_data::db_tables::media().snapshot();
                 sys::ee_gfx_geffect_sort_media(&media);
-                0
-            }
-            O::MemFileRewind => {
-                if let Some(st) = (*(ptr::<ee_base::fs::spec::EeFsMemFileObj>(p as usize))).state_mut() {
-                    st.set_position(0, 0);
-                }
                 0
             }
             O::RastPrimaryClear => {
@@ -474,10 +358,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::PreloadShutdown => {
                 let pre = g::get!(gDataPreLoading) as *const crate::preload::EePreloadFields;
                 super::startup::ee_gamecpp_startup_quit_thread((*pre).mThread.cast(), (*pre).mThreadDone.cast());
-                0
-            }
-            O::MusicStop => {
-                super::music_io::ee_musiccpp_request_stop(g::get!(gMusicManager));
                 0
             }
             O::MusicSetIntensity => {
@@ -596,9 +476,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 rec::world(p).mInfluenceTable = new_tbl.cast();
                 0
             }
-            O::StNewEffectManager => {
-                Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as usize as i64
-            }
             O::StDeleteEffects => {
                 if p != 0 {
                     let b = Box::from_raw(p as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
@@ -632,20 +509,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let scen = wstr::obj(opts.wrapping_add(gobj::OPT_SCENARIO_NAME)).string();
                 let csum = rec::state_options(a[0] as P).mCampaignChecksum;
                 crate::campaign::ee_campaign_progress_restore(prog, c"default".as_ptr(), camp, scen, csum);
-                0
-            }
-            O::OptPlayerAssign => {
-                opt_player_assign(p, a[0] as P);
-                0
-            }
-            O::WOptionsPlayerGet => {
-                let src = gobj::opt_slot(rec::world_options_ptr(p), a[0] as u32);
-                opt_player_assign(a[1] as P, src);
-                0
-            }
-            O::WOptionsPlayerSet => {
-                let dst = gobj::opt_slot(rec::world_options_ptr(p), a[0] as u32);
-                opt_player_assign(dst, a[1] as P);
                 0
             }
             O::OptionsPlayerNew => {
@@ -857,16 +720,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::NewUIManager => {
-                let (mode, sid) = gobj::with_pref(|p| ((p.mScreenMode + 1) as u32, p.mScreenID as u32));
-                g::set!(gUIManager, crate::screens::ui_make::ui_manager_new(g::get!(gRasterizer), mode, sid));
-                0
-            }
-            O::DeleteUIManager => {
-                let mgr = g::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-                crate::screens::ui_make::ui_manager_delete(mgr);
-                0
-            }
             O::CreateGameWindow => {
                 let mut win = g::get!(gGameWindow);
                 let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
@@ -894,20 +747,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 a[1] as isize,
                 Some(sys::ee_ui_font_table_host),
             ) as i64,
-            O::UiEditorClearSelection => {
-                #[cfg(not(test))]
-                {
-                    let se = crate::screens::editor_form_ffi::editor_rust();
-                    crate::screens::editor_form_ffi::ee_screens_sefm_call(
-                        se,
-                        crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
-                        0,
-                        core::ptr::null_mut(),
-                        core::ptr::null(),
-                    );
-                }
-                0
-            }
             O::EntryNewClient => {
                 g::set!(gCommunications, super::session_objs::client_new());
                 0
@@ -933,7 +772,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 super::map_more::map_delete(core::ptr::with_exposed_provenance_mut(p));
                 0
             }
-            O::StNewEmptyMap => super::map_more::map_new_empty() as usize as i64,
             // ---- Sim Round 10: last EeGameCpp ops from Empire Earth.cpp
             O::MemFileNew => {
                 super::persistent::MemFile::new_with(a[0] as usize, a[1] != 0, a[2] as usize).into_raw() as i64
@@ -1030,7 +868,7 @@ pub fn ee_units_uu_host_tiles_new() -> u64 {
 pub fn ee_units_uu_host_tiles_delete(tiles: u64) {
     if tiles != 0 {
         // SAFETY: `tiles` was allocated by `ee_units_uu_host_tiles_new`
-        unsafe { drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<PtrVec<[i32; 2]>>(tiles as usize))) };
+        drop(super::take_boxed::<PtrVec<[i32; 2]>>(tiles as usize));
     }
 }
 
@@ -1052,7 +890,7 @@ pub fn ee_units_uu_host_units_new() -> u64 {
 pub fn ee_units_uu_host_units_delete(units: u64) {
     if units != 0 {
         // SAFETY: `units` was allocated by `ee_units_uu_host_units_new`
-        unsafe { drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<PtrVec<usize>>(units as usize))) };
+        drop(super::take_boxed::<PtrVec<usize>>(units as usize));
     }
 }
 
@@ -1123,11 +961,6 @@ struct InfluenceTableObj {
 struct OptPlayerObj {
     fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
     name: EeUWideStringObj,
-}
-
-unsafe fn opt_player_assign(dst: P, src: P) {
-    *rec::opt_player_fields(dst) = *rec::opt_player_fields(src);
-    wstr::assign_from(gobj::opt_player_name(dst), gobj::opt_player_name(src));
 }
 
 /// `EEWorld::CheckGameOver`'s host (was `ee_units_game_over_host` in `Empire Earth.cpp`).

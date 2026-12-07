@@ -188,12 +188,11 @@ pub(crate) fn fast_selection_lock(server: bool, enter: bool) {
         super::session_objs::client_fast_lock(comms)
     };
     // SAFETY: the live communications' lock
-    unsafe {
-        if enter {
-            ee_base::ts::ee_ts_section_enter(lock)
-        } else {
-            ee_base::ts::ee_ts_section_leave(lock)
-        }
+    let sec = super::ts_section(lock as P);
+    if enter {
+        sec.enter(&ee_base::ts::PlatHost);
+    } else {
+        sec.leave(&ee_base::ts::PlatHost);
     }
 }
 
@@ -234,7 +233,7 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
     let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
     // SAFETY: the live preloading object's first member
-    let thread = unsafe { *preloading };
+    let thread = *super::records::at_head_mut(preloading as usize, 0);
     thread_post(
         thread,
         if load { 0x404 } else { 0x409 },
@@ -398,6 +397,7 @@ pub(crate) fn sound_play(sound: P) {
 
 /// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).
 pub(crate) fn queue_back(unit: P, queue: i64) -> P {
-    let size = super::h(super::O::FxQueueGoalCount, unit, &[queue]);
-    super::hp(super::O::FxQueueGoalAt, unit, &[queue, size - 1])
+    let q = super::goal_queue(unit, queue as usize);
+    let size = q.len();
+    q.goal(size - 1).unwrap_or(0) as P
 }

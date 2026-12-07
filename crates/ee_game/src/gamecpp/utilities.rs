@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{h, hf, hp, pa, ptr, O, P};
+use super::{hf, pa, ptr, O, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -53,7 +53,7 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
 pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
     if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
         // SAFETY: live `EESound*`
-        let s = unsafe { &*(sound as *const crate::preload_media::EeGameSound) };
+        let s = super::records::at_head_mut::<crate::preload_media::EeGameSound>(sound as usize, 0);
         let sm = super::globals::get!(gSoundManager) as usize;
         return ee_audio::sound::managerobj::ee_sound_manager_play(
             sm,
@@ -99,16 +99,19 @@ pub fn ee_gamecpp_report_load_failure(message: *const c_char, lock: bool, checks
     let expected = checksum as P;
     if expected != 0 {
         // SAFETY: live expected checksum (`*mut *mut EeErrorChecksum`)
-        let expected_ref = unsafe { &**(expected as *const *mut ee_base::error::checksum::EeErrorChecksum) };
+        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(
+            *super::records::at_head_mut::<usize>(expected as usize, 0),
+            0,
+        );
         let verbose = expected_ref.verbose;
         let mut state = ee_base::error::checksum::EeErrorChecksum::new(verbose);
         let mut state_ptr: *mut ee_base::error::checksum::EeErrorChecksum = &mut state;
         if lock {
-            h(O::WorldReadLock, 0, &[]);
+            super::world_read_lock(true);
         }
         world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::EeErrorChecksum as P);
         if lock {
-            h(O::WorldReadUnlock, 0, &[]);
+            super::world_read_lock(false);
         }
         let total = state.total();
         text.extend_from_slice(format!(" Game state checksum: {total} ").as_bytes());
@@ -283,7 +286,7 @@ pub fn ee_gamecpp_play_animation_sound(
     let anim = animation as usize;
     let sm = super::globals::get!(gSoundManager) as usize;
     // SAFETY: live `EEGraphicObject*`
-    let go_ref = unsafe { &*(go as *const crate::preload_media::EeGameGraphicObject) };
+    let go_ref = super::records::at_head_mut::<crate::preload_media::EeGameGraphicObject>(go, 0);
     if start {
         let sound = if frame == go_ref.fields.mSound1Frames[anim] {
             go_ref.mSounds1[anim] as P
@@ -412,7 +415,7 @@ pub fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
         return false;
     }
     // SAFETY: the caller's out pointer
-    unsafe { *out = hp(O::FxGroupUnit, group, &[0]) as *mut c_void };
+    *super::records::at_head_mut(out as usize, 0) = super::group_unit(group, 0) as *mut c_void;
     true
 }
 
@@ -433,7 +436,7 @@ pub fn ee_gamecpp_point_tile_xy(
         super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y)
     };
     // SAFETY: the caller's out pointer
-    unsafe { *tile = out_tile };
+    *super::records::at_head_mut(tile as usize, 0) = out_tile;
     found
 }
 
@@ -448,7 +451,7 @@ pub fn ee_gamecpp_point_unit_or_tile(
     let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
     if at != 0 {
         // SAFETY: the caller's out pointer
-        unsafe { *tile = at as *mut c_void };
+        *super::records::at_head_mut(tile as usize, 0) = at as *mut c_void;
         return true;
     }
     let (mut x, mut y): (i32, i32) = (0, 0);
@@ -482,7 +485,7 @@ pub fn ee_gamecpp_exit_game() {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
             let action = super::app_direct::remove_player_action(0xfe, true);
-            h(O::EntryPostAction, action, &[]);
+            super::post_action(action);
             super::release_counted(action);
         }
     }
