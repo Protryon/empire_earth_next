@@ -1817,8 +1817,8 @@ pub fn pump_begin() {
             direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
         }
     }
-    let Some(&(_, form)) = stack.last() else { return };
-    dispatch_actions(form);
+    let Some(&sender) = stack.last() else { return };
+    dispatch_actions(sender);
 }
 
 /// The toolkit forms iced draws: those of the `enabled` screens (see [`ScreenId::toolkit_form`]), but not the ones the
@@ -2196,195 +2196,248 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
     }
 }
 
-/// The top screen's actions, each run as the toolkit runs its own events: under the UI's lock, on the top form.
+/// The top screen's actions (`sender`: the screen and its form as the pump found them), each run as the toolkit runs
+/// its own events: under the UI's lock, on the sender's form. An action that changes the top screen (it closed the
+/// form, opened another) ends the batch: the actions after it were meant for a form that may be gone.
 #[cfg(not(test))]
-fn dispatch_actions(form: Cpp) {
+fn dispatch_actions(sender: (ScreenId, Cpp)) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
-    for action in actions {
+    let (_, form) = sender;
+    let dropped = run_batch(actions, sender, || iced_stack().0.last().copied(), |action| {
         if let ScreenAction::PlaySound(path) = action {
             theme::play_ui_sound(path);
-            continue;
+            return;
         }
         if action.plays_click_sound() {
             theme::play_button_click_sound();
         }
-        // under the UI's lock, as the toolkit runs its own events (`UpdateUI`)
+        let _lock = UiLock::take(manager);
+        run_action(form, action);
+    });
+    if dropped > 0 {
+        debug_out(&format!(
+            "iced: {dropped} action(s) of the {} dropped: an action before them changed the screen\n",
+            sender.0.name()
+        ));
+    }
+}
+
+/// Runs `actions` in order while the top screen is still `sender` (`top`: the top screen now, read again before every
+/// action but the first); returns how many were dropped when one changed it.
+fn run_batch<A, K: PartialEq>(
+    actions: Vec<A>,
+    sender: K,
+    mut top: impl FnMut() -> Option<K>,
+    mut run: impl FnMut(A),
+) -> usize {
+    let total = actions.len();
+    for (done, action) in actions.into_iter().enumerate() {
+        if done > 0 && top().as_ref() != Some(&sender) {
+            return total - done;
+        }
+        run(action);
+    }
+    0
+}
+
+/// The UI's lock (the manager's `LockForCopy`), held while a screen action runs as the toolkit holds it around its
+/// own events (`UpdateUI`); released when dropped, also when the action unwinds.
+#[cfg(not(test))]
+struct UiLock(Cpp);
+
+#[cfg(not(test))]
+impl UiLock {
+    fn take(manager: Cpp) -> Self {
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
-        match action {
-            ScreenAction::Event(event) => {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
-            }
-            ScreenAction::SetEditText { control, text } => {
-                use crate::screens::menus::MenuHost;
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(control, text.as_bytes());
-            }
-            ScreenAction::Settings(act) => {
-                use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                match act {
-                    settings::Action::Event(event) => {
-                        crate::screens::settings_form_ffi::dispatch(&mut host, event);
-                    }
-                    settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
-                    settings::Action::CheckRadio { control } => host.check_radio(control),
-                    settings::Action::SetRange { control, value } => host.set_range(control, value),
-                    settings::Action::ComboSelect { control, line } => host.combo_select(control, line),
-                    settings::Action::SetSoundVolume(v) => {
-                        let vol = v as u32 as f32 * 0.01f32;
-                        host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
-                    }
+        UiLock(manager)
+    }
+}
+
+#[cfg(not(test))]
+impl Drop for UiLock {
+    fn drop(&mut self) {
+        direct::manager_call(self.0, EeUiManagerCall::LockForCopy, 1, 0, 0);
+    }
+}
+
+/// One screen action on `form` (the UI's lock held).
+#[cfg(not(test))]
+fn run_action(form: Cpp, action: ScreenAction) {
+    match action {
+        ScreenAction::Event(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
+        }
+        ScreenAction::SetEditText { control, text } => {
+            use crate::screens::menus::MenuHost;
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            host.set_edit_text(control, text.as_bytes());
+        }
+        ScreenAction::Settings(act) => {
+            use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            match act {
+                settings::Action::Event(event) => {
+                    crate::screens::settings_form_ffi::dispatch(&mut host, event);
+                }
+                settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
+                settings::Action::CheckRadio { control } => host.check_radio(control),
+                settings::Action::SetRange { control, value } => host.set_range(control, value),
+                settings::Action::ComboSelect { control, line } => host.combo_select(control, line),
+                settings::Action::SetSoundVolume(v) => {
+                    let vol = v as u32 as f32 * 0.01f32;
+                    host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
                 }
             }
-            ScreenAction::LobbyEvent { control, event } => {
-                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
-                let mut host = crate::screens::menus_ffi::Form(form, entity);
-                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
-            }
-            ScreenAction::LobbyCombo { control, selection, event } => {
-                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
-                let mut host = crate::screens::menus_ffi::Form(form, entity);
-                host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
-                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
-            }
-            ScreenAction::LobbyCheckbox { control, checked, event } => {
+        }
+        ScreenAction::LobbyEvent { control, event } => {
+            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::LobbyCombo { control, selection, event } => {
+            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::LobbyCheckbox { control, checked, event } => {
+            let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+            let mut host = crate::screens::menus_ffi::Form(form, entity);
+            host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+            crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::SaveLoadEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::save_load_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::ListSelect { form: form_id, control, line } => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+        }
+        ScreenAction::PauseMenuEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::ChatEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::chat_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::PostGameEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::post_game_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
+        ScreenAction::Hud(act) => dispatch_hud_action(form, act),
+        ScreenAction::ScenarioIntroEvent(event) => {
+            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+            crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
+        }
+        ScreenAction::Diplomacy(act) => match act {
+            diplomacy::Action::ToggleCheckbox { control, checked, event } => {
                 let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
                 let mut host = crate::screens::menus_ffi::Form(form, entity);
                 host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
-                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
-            ScreenAction::SaveLoadEvent(event) => {
+            diplomacy::Action::TributeClick { control, event } => {
+                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let mut host = crate::screens::menus_ffi::Form(form, entity);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+            }
+            diplomacy::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::save_load_ffi::dispatch(&mut host, event);
+                crate::screens::diplomacy_ffi::dispatch(&mut host, event);
             }
-            ScreenAction::ListSelect { form: form_id, control, line } => {
+        },
+        ScreenAction::ScenarioEditor(act) => dispatch_scenario_editor_action(form, act),
+        ScreenAction::CustomCampaign(act) => match act {
+            custom_campaign::Action::SelectCampaign(line) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+                host.op(
+                    file_picker::OP_FORM_LIST_SELECT,
+                    FORM_CUSTOM_CAMPAIGN,
+                    custom_campaign::CTL_CAMPAIGN_LIST,
+                    line,
+                    0,
+                );
+                crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
             }
-            ScreenAction::PauseMenuEvent(event) => {
+            custom_campaign::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+                crate::screens::custom_campaign::dispatch(&mut host, event);
             }
-            ScreenAction::ChatEvent(event) => {
+        },
+        ScreenAction::CampaignScenario(act) => match act {
+            campaign_scenario::Action::SelectScenario(line) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::chat_ffi::dispatch(&mut host, event);
+                host.op(
+                    file_picker::OP_FORM_LIST_SELECT,
+                    FORM_CAMPAIGN_SCENARIO,
+                    campaign_scenario::CTL_SCENARIO_LIST,
+                    line,
+                    0,
+                );
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
             }
-            ScreenAction::PostGameEvent(event) => {
+            campaign_scenario::Action::SelectDifficulty(level) => {
+                use crate::screens::settings_form::SettingsHost;
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::post_game_ffi::dispatch(&mut host, event);
+                host.combo_select(campaign_scenario::CTL_DIFFICULTY_COMBO, level);
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
             }
-            ScreenAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
-            ScreenAction::Hud(act) => dispatch_hud_action(form, act),
-            ScreenAction::ScenarioIntroEvent(event) => {
+            campaign_scenario::Action::Event(event) => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
             }
-            ScreenAction::Diplomacy(act) => match act {
-                diplomacy::Action::ToggleCheckbox { control, checked, event } => {
-                    let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
-                    let mut host = crate::screens::menus_ffi::Form(form, entity);
-                    host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
-                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+        },
+        ScreenAction::CivChoice(act) => match act {
+            civ_choice::Action::SelectCiv(line) => {
+                use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_L_SELECT};
+                let h = &mut crate::screens::civ_whole_ffi::Host;
+                let list = crate::screens::civ_whole::upgrade_list(
+                    h,
+                    FORM_CIV_CHOICE as i64,
+                    civ_choice::CTL_CIV_LIST as i64,
+                );
+                if list != 0 {
+                    h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
                 }
-                diplomacy::Action::TributeClick { control, event } => {
-                    let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
-                    let mut host = crate::screens::menus_ffi::Form(form, entity);
-                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
-                }
-                diplomacy::Action::Event(event) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
-                }
-            },
-            ScreenAction::ScenarioEditor(act) => dispatch_scenario_editor_action(form, act),
-            ScreenAction::CustomCampaign(act) => match act {
-                custom_campaign::Action::SelectCampaign(line) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.op(
-                        file_picker::OP_FORM_LIST_SELECT,
-                        FORM_CUSTOM_CAMPAIGN,
-                        custom_campaign::CTL_CAMPAIGN_LIST,
-                        line,
-                        0,
-                    );
-                    crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
-                }
-                custom_campaign::Action::Event(event) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::custom_campaign::dispatch(&mut host, event);
-                }
-            },
-            ScreenAction::CampaignScenario(act) => match act {
-                campaign_scenario::Action::SelectScenario(line) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.op(
-                        file_picker::OP_FORM_LIST_SELECT,
-                        FORM_CAMPAIGN_SCENARIO,
-                        campaign_scenario::CTL_SCENARIO_LIST,
-                        line,
-                        0,
-                    );
-                    crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
-                }
-                campaign_scenario::Action::SelectDifficulty(level) => {
-                    use crate::screens::settings_form::SettingsHost;
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.combo_select(campaign_scenario::CTL_DIFFICULTY_COMBO, level);
-                    crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
-                }
-                campaign_scenario::Action::Event(event) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
-                }
-            },
-            ScreenAction::CivChoice(act) => match act {
-                civ_choice::Action::SelectCiv(line) => {
-                    use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_L_SELECT};
-                    let h = &mut crate::screens::civ_whole_ffi::Host;
-                    let list = crate::screens::civ_whole::upgrade_list(
-                        h,
-                        FORM_CIV_CHOICE as i64,
-                        civ_choice::CTL_CIV_LIST as i64,
-                    );
-                    if list != 0 {
-                        h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
-                    }
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
-                }
-                civ_choice::Action::Event(event) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::civ_choice_ffi::dispatch(&mut host, event);
-                }
-            },
-            ScreenAction::ChatInput(act) => match act {
-                chat_input::Action::SetEditText(text) => {
-                    use crate::screens::menus::MenuHost;
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
-                }
-                chat_input::Action::SelectRecipient { control, event } => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
-                    crate::screens::chat_ffi::dispatch(&mut host, event);
-                }
-                chat_input::Action::Event(event) => {
-                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                    crate::screens::chat_ffi::dispatch(&mut host, event);
-                }
-            },
-            ScreenAction::PlaySound(_) => unreachable!(),
-            ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
-            ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
-            ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
-            ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
-            ScreenAction::WonInternet(act) => dispatch_won_internet_action(act),
-            ScreenAction::WonDialogs(act) => dispatch_won_dialogs_action(act),
-            ScreenAction::WonStaging(act) => dispatch_won_staging_action(act),
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
+            }
+            civ_choice::Action::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::civ_choice_ffi::dispatch(&mut host, event);
+            }
+        },
+        ScreenAction::ChatInput(act) => match act {
+            chat_input::Action::SetEditText(text) => {
+                use crate::screens::menus::MenuHost;
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
+            }
+            chat_input::Action::SelectRecipient { control, event } => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
+                crate::screens::chat_ffi::dispatch(&mut host, event);
+            }
+            chat_input::Action::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::chat_ffi::dispatch(&mut host, event);
+            }
+        },
+        ScreenAction::PlaySound(path) => {
+            theme::play_ui_sound(path);
         }
-        direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
+        ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
+        ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
+        ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
+        ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
+        ScreenAction::WonInternet(act) => dispatch_won_internet_action(act),
+        ScreenAction::WonDialogs(act) => dispatch_won_dialogs_action(act),
+        ScreenAction::WonStaging(act) => dispatch_won_staging_action(act),
     }
 }
 
@@ -3943,6 +3996,33 @@ mod tests {
         for tab in [TAB_TERRAIN, TAB_UNITS] {
             assert!(!editor_subscreens::is_subscreen_tab(tab as usize));
         }
+    }
+
+    #[test]
+    fn a_batch_of_actions_stops_when_one_changes_the_screen() {
+        // the screen stays: every action runs
+        let mut ran = Vec::new();
+        assert_eq!(run_batch(vec![1, 2, 3], ScreenId::SaveGame, || Some(ScreenId::SaveGame), |a| ran.push(a)), 0);
+        assert_eq!(ran, [1, 2, 3]);
+
+        // the first action closes the dialog (the HUD is on top again): the rest are not run on the closed form
+        let mut ran = Vec::new();
+        let top = std::cell::Cell::new(ScreenId::SaveGame);
+        let dropped = run_batch(
+            vec![1, 2, 3],
+            ScreenId::SaveGame,
+            || Some(top.get()),
+            |a| {
+                ran.push(a);
+                top.set(ScreenId::Hud);
+            },
+        );
+        assert_eq!((ran.as_slice(), dropped), (&[1][..], 2));
+
+        // nothing up any more
+        let mut ran = Vec::new();
+        assert_eq!(run_batch(vec![1, 2], ScreenId::PauseMenu, || None, |a| ran.push(a)), 1);
+        assert_eq!(ran, [1]);
     }
 
     #[test]
