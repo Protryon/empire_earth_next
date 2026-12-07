@@ -116,7 +116,15 @@ pub fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, me: &Point
     p.event_set(me.created.as_deref());
     p.fp_precision53();
     while !me.quit.load(Ordering::Acquire) {
-        let thread = me.thread.load(Ordering::Acquire) as *mut c_void;
+        let mut thread_addr = me.thread.load(Ordering::Acquire);
+        while thread_addr == 0 {
+            if me.quit.load(Ordering::Acquire) {
+                return 0;
+            }
+            core::hint::spin_loop();
+            thread_addr = me.thread.load(Ordering::Acquire);
+        }
+        let thread = thread_addr as *mut c_void;
         let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
         p.fp_check53();
         if r == OK {

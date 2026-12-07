@@ -73,10 +73,8 @@ mod rust {
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
     pub fn player_is_active(player: usize) -> bool {
         let t = crate::gamecpp::records::world_read();
-        ee_sim::world::WorldView::global(&t)
-            .and_then(|w| {
-                (0..w.num_players() as usize).filter_map(|i| w.player(i)).find(|p| p.handle() == player as u64)
-            })
+        // SAFETY: `player` is a live player handle while `t` lives
+        unsafe { ee_sim::world::PlayerView::of(&t, player as u64) }
             .is_some_and(|p| !p.player().rts.mObserverMode || p.player().saved.mGameResult != 0)
     }
     /// `EEPlayer::RecountPopulation` (`EEPlayerUnits(player, 4)`)

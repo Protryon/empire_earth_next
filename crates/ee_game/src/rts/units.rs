@@ -765,9 +765,8 @@ pub(crate) mod ffi {
         /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
         pub fn name_checksum(player: usize, checksum: usize) {
             let t = crate::gamecpp::records::world_read();
-            if let Some(p) = ee_sim::world::WorldView::global(&t).and_then(|w| {
-                (0..w.num_players() as usize).filter_map(|i| w.player(i)).find(|p| p.handle() == player as u64)
-            }) {
+            // SAFETY: `player` is a live player handle while `t` lives
+            if let Some(p) = unsafe { ee_sim::world::PlayerView::of(&t, player as u64) } {
                 let w = p.player().names.mName.as_obj();
                 let text = (!w.string().is_null()).then(|| w.bytes());
                 let sum = w.checksum();
