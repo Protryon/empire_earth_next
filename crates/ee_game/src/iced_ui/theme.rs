@@ -458,10 +458,21 @@ pub fn load_cjk_fallback_fonts(
     loaded
 }
 
-/// Loads the game's built-in Liberation Sans faces and any discovered CJK fallback fonts into iced.
+/// Loads the game's built-in Liberation Sans faces, Liberation Serif faces (if present in `fonts/`),
+/// and any discovered CJK fallback fonts into iced.
 pub fn load_runtime_fonts() {
     for face in ee_base::plat_ui::font::builtin_sans() {
         ee_iced::load_font(face);
+    }
+    for rel in [
+        "fonts/LiberationSerif-Regular.ttf",
+        "fonts/LiberationSerif-Bold.ttf",
+        "Data/Fonts/LiberationSerif-Regular.ttf",
+        "Data/Fonts/LiberationSerif-Bold.ttf",
+    ] {
+        if let Ok(bytes) = std::fs::read(rel) {
+            let _ = ee_iced::load_font_owned(bytes);
+        }
     }
     let locale = {
         let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
@@ -475,6 +486,11 @@ pub fn load_runtime_fonts() {
 /// Liberation Sans (the game's Tahoma) in a weight.
 pub fn sans(weight: iced_core::font::Weight) -> Font {
     Font { family: iced_core::font::Family::Name("Liberation Sans"), weight, ..Font::DEFAULT }
+}
+
+/// Liberation Serif (the game's Times New Roman, used for major menu titles) in a weight.
+pub fn serif(weight: iced_core::font::Weight) -> Font {
+    Font { family: iced_core::font::Family::Name("Liberation Serif"), weight, ..Font::DEFAULT }
 }
 
 // =====================================================================================================================
@@ -604,7 +620,7 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
             text_size: 14.0,
             text_color: Color::WHITE,
             focus_color: BUTTON_FOCUS_COLOR,
-            icon_size: 18.0,
+            icon_size: 19.0,
             gap: 4.0,
         },
         radio: ToggleSkin {
@@ -616,7 +632,7 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
             text_size: 14.0,
             text_color: Color::WHITE,
             focus_color: BUTTON_FOCUS_COLOR,
-            icon_size: 18.0,
+            icon_size: 19.0,
             gap: 4.0,
         },
         slider: SliderSkin {
@@ -625,8 +641,8 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
             border_color: CONTROL_BORDER_COLOR,
         },
         combo: ComboSkin {
-            arrow: cell(80, 100, 20, 40),
-            arrow_pressed: cell(100, 120, 20, 40),
+            arrow: cell(100, 120, 20, 40),
+            arrow_pressed: cell(80, 100, 20, 40),
             background: Color::from_rgba(0.0, 0.0, 0.0, 0.5),
             menu_background: Color::from_rgba(0.05, 0.05, 0.05, 0.94),
             hover_background: Color::from_rgba(0.22, 0.28, 0.34, 0.92),
@@ -665,15 +681,17 @@ pub fn scale_rect(rect: [f32; 4], size: Size) -> Rectangle {
     Rectangle { x: x0 * sx, y: y0 * sy, width: (x1 - x0) * sx, height: (y1 - y0) * sy }
 }
 
-/// Scales a fractional `[left, top, right, bottom]` rectangle (0.0..=1.0 of form size) to `size`.
+/// Scales a fractional `[left, top, right, bottom]` rectangle (0.0..=1.0 of form size) to `size`,
+/// matching `ee_ui::layout::Layout::calculate` (inclusive `0..=W-1` / `0..=H-1` rounded to whole pixels).
 pub fn scale_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
     let [x0, y0, x1, y1] = rect;
-    Rectangle {
-        x: x0 * size.width,
-        y: y0 * size.height,
-        width: (x1 - x0) * size.width,
-        height: (y1 - y0) * size.height,
-    }
+    let max_x = (size.width - 1.0).max(0.0);
+    let max_y = (size.height - 1.0).max(0.0);
+    let l = (x0 * max_x).round();
+    let t = (y0 * max_y).round();
+    let r = (x1 * max_x).round();
+    let b = (y1 * max_y).round();
+    Rectangle { x: l, y: t, width: (r - l + 1.0).max(0.0), height: (b - t + 1.0).max(0.0) }
 }
 
 /// Places `content` at `(x, y)` sized `width` x `height` in a full-size layer.

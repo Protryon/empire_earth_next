@@ -36,7 +36,7 @@ pub struct PlatThread {
     _opaque: u8,
 }
 
-pub type PlatThreadMain = unsafe extern "C" fn(parameter: *mut c_void) -> u32;
+pub type PlatThreadMain = unsafe fn(parameter: *mut c_void) -> u32;
 
 fn event_handle(event: *mut PlatEvent) -> HANDLE {
     event.cast()

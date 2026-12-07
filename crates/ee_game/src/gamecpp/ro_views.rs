@@ -662,11 +662,9 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
 pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, bounds: *mut EeGameCppTileBounds) {
-    // SAFETY: the function's contract
-    let out = unsafe { &mut *bounds };
+    let out = &mut *bounds;
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    // SAFETY: the effect's head
-    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x as i32, y as i32, b.as_mut_ptr()) } {
+    if ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x as i32, y as i32, b.as_mut_ptr()) {
         fx_put_bounds(out, &b);
     }
 }
@@ -677,10 +675,8 @@ pub unsafe fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, boun
 /// `record` is the effect's record, `bounds` its caller's rectangle.
 pub unsafe fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: *mut EeGameCppTileBounds) {
     let mut b = [0i32; 4];
-    // SAFETY: the function's contract
-    if ee_gfx_storm_bounds(unsafe { &*record.cast::<EeGfxEffectRecord>() }, &mut b) {
-        // SAFETY: as above
-        fx_put_bounds(unsafe { &mut *bounds }, &b);
+    if ee_gfx_storm_bounds(&*record.cast::<EeGfxEffectRecord>(), &mut b) {
+        fx_put_bounds(&mut *bounds, &b);
     }
 }
 

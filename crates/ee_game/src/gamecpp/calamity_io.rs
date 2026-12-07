@@ -25,66 +25,68 @@ const ERROR_OK: i32 = 0;
 const ERROR_FAILED: i32 = 9;
 
 /// The I/O context of one calamity's Load or Save.
-struct CalamityIo {
+struct CalamityIoCtx {
     calamity: P,
     file: Pf,
     loading: bool,
 }
 
-/// The calamity record's I/O (ee_sim calamity_record.rs `EE_CALAMITY_IO_*`): the numbers through the FSFile overload
-/// the original called, the members by part.
-unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) -> i32 {
-    let io = &*(ctx as *const CalamityIo);
-    let (c, f, l) = (io.calamity, io.file, io.loading);
-    let file = f.0 as *mut c_void;
-    match op {
-        EE_CALAMITY_IO_READ_ULONG => f.read_ulong(&mut *(value as *mut u32)) as i32,
-        EE_CALAMITY_IO_READ_LONG => f.read_long(&mut *(value as *mut i32)) as i32,
-        EE_CALAMITY_IO_READ_FLOAT => f.read_f32(&mut *(value as *mut f32)) as i32,
-        EE_CALAMITY_IO_READ_BOOL => f.read_bool(&mut *(value as *mut bool)) as i32,
-        EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)) as i32,
-        EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const i32)) as i32,
-        EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as i32,
-        EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as i32,
-        EE_CALAMITY_IO_RECTANGLE => {
-            let r = &mut crate::gamecpp::records::cal_links(c).mRectangle;
-            if l {
-                ee_ge_rect_load(r, file)
-            } else {
-                ee_ge_rect_save(r, file)
+impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
+    fn io(&mut self, op: u32, value: *mut c_void) -> i32 {
+        let (c, f, l) = (self.calamity, self.file, self.loading);
+        let file = f.0 as *mut c_void;
+        // SAFETY: `calamity_record::{load, save}` passes a valid pointer matching `op`'s type (or null for parts).
+        unsafe {
+            match op {
+                EE_CALAMITY_IO_READ_ULONG => f.read_ulong(&mut *(value as *mut u32)) as i32,
+                EE_CALAMITY_IO_READ_LONG => f.read_long(&mut *(value as *mut i32)) as i32,
+                EE_CALAMITY_IO_READ_FLOAT => f.read_f32(&mut *(value as *mut f32)) as i32,
+                EE_CALAMITY_IO_READ_BOOL => f.read_bool(&mut *(value as *mut bool)) as i32,
+                EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)) as i32,
+                EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const i32)) as i32,
+                EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as i32,
+                EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as i32,
+                EE_CALAMITY_IO_RECTANGLE => {
+                    let r = &mut crate::gamecpp::records::cal_links(c).mRectangle;
+                    if l {
+                        ee_ge_rect_load(r, file)
+                    } else {
+                        ee_ge_rect_save(r, file)
+                    }
+                }
+                EE_CALAMITY_IO_TARGET_LOCATION => {
+                    point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
+                }
+                EE_CALAMITY_IO_SHAKE_LOCATION => {
+                    point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
+                }
+                EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
+                EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
+                EE_CALAMITY_IO_TARGET_ID => {
+                    *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mTargetUnit as P);
+                    ERROR_OK
+                }
+                EE_CALAMITY_IO_CASTER_ID => {
+                    *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mCasterUnit as P);
+                    ERROR_OK
+                }
+                EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
+                EE_CALAMITY_IO_TILE_Y => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, true),
+                EE_CALAMITY_IO_EFFECT_HANDLE => {
+                    // `Read`/`Write` of the handle's 32-bit value
+                    let handle = &mut crate::gamecpp::records::cal_links(c).mEffectHandle;
+                    if l {
+                        let mut v = handle.mValue;
+                        let r = f.read_ulong(&mut v) as i32;
+                        handle.mValue = v;
+                        r
+                    } else {
+                        f.write_ulong(handle.mValue) as i32
+                    }
+                }
+                _ => ERROR_FAILED,
             }
         }
-        EE_CALAMITY_IO_TARGET_LOCATION => {
-            point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
-        }
-        EE_CALAMITY_IO_SHAKE_LOCATION => {
-            point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
-        }
-        EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
-        EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
-        EE_CALAMITY_IO_TARGET_ID => {
-            *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mTargetUnit as P);
-            ERROR_OK
-        }
-        EE_CALAMITY_IO_CASTER_ID => {
-            *(value as *mut u32) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mCasterUnit as P);
-            ERROR_OK
-        }
-        EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
-        EE_CALAMITY_IO_TILE_Y => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, true),
-        EE_CALAMITY_IO_EFFECT_HANDLE => {
-            // `Read`/`Write` of the handle's 32-bit value
-            let handle = &mut crate::gamecpp::records::cal_links(c).mEffectHandle;
-            if l {
-                let mut v = handle.mValue as u32;
-                let r = f.read_ulong(&mut v) as i32;
-                handle.mValue = v as u32;
-                r
-            } else {
-                f.write_ulong(handle.mValue as u32) as i32
-            }
-        }
-        _ => ERROR_FAILED,
     }
 }
 
@@ -137,17 +139,16 @@ fn effect_generations(c: P, f: Pf, loading: bool) -> i32 {
 /// `calamity` and `file` are live.
 pub unsafe fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mut c_void, loading: bool) -> i32 {
     let c = calamity as P;
-    let mut io = CalamityIo { calamity: c, file: Pf(file as P), loading };
-    let ffi = EeCalamityIoFfi { ctx: core::ptr::from_mut(&mut io).cast(), call: Some(calamity_io_call) };
+    let mut io = CalamityIoCtx { calamity: c, file: Pf(file as P), loading };
     let fields = crate::gamecpp::records::cal_fields(c);
     if loading {
         let mut f = *fields;
-        let result = ee_sim::tech::calamity_record::load_ffi(&mut f, ffi);
+        let result = ee_sim::tech::calamity_record::load(&mut io, &mut f);
         *fields = f;
         result
     } else {
         let f = *fields;
-        ee_sim::tech::calamity_record::save_ffi(&f, ffi)
+        ee_sim::tech::calamity_record::save(&mut io, &f)
     }
 }
 
@@ -318,8 +319,8 @@ mod tests {
 
     #[test]
     fn an_unknown_calamity_io_op_fails_without_a_host_call() {
-        let mut io = CalamityIo { calamity: 0, file: Pf(0), loading: true };
-        let r = unsafe { calamity_io_call(core::ptr::from_mut(&mut io).cast(), 0xffff, std::ptr::null_mut()) };
+        let mut io = CalamityIoCtx { calamity: 0, file: Pf(0), loading: true };
+        let r = io.io(0xffff, std::ptr::null_mut());
         assert_eq!(r, ERROR_FAILED);
     }
 }

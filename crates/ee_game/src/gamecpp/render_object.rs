@@ -756,8 +756,7 @@ fn apply_lighting(kind: EeGfxLighting) {
 /// # Safety
 /// `location` is a readable point (three floats).
 pub unsafe fn ee_gamecpp_ro_fog_factor(location: *const f32, fog: u32) -> f32 {
-    // SAFETY: the function's contract
-    let p = unsafe { *(location as *const Ge3DPoint) };
+    let p = *(location as *const Ge3DPoint);
     super::picker::fog_factor(p, fog as u32)
 }
 
@@ -774,16 +773,13 @@ pub fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
 /// # Safety
 /// The pointers are valid (`point` three floats).
 pub unsafe fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
-    // SAFETY: the frame's viewport, the function's contract
-    unsafe {
-        let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(
-            &*super::rast::frame_viewport(),
-            orthographic(),
-            *(point as *const Ge3DPoint),
-        );
-        *x = out.x;
-        *y = out.y;
-    }
+    let out = ee_render::gfx::ffi::ee_gfx_units_screen_point(
+        &*super::rast::frame_viewport(),
+        orthographic(),
+        *(point as *const Ge3DPoint),
+    );
+    *x = out.x;
+    *y = out.y;
 }
 
 /// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped

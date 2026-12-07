@@ -80,10 +80,10 @@ pub fn construct(pointer: &mut Pointer, priority: i32) {
     verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
     let mut raw: *mut ee_base::ts::EeTsThread = core::ptr::null_mut();
     let param = core::ptr::from_mut(pointer) as usize;
-    let r = ee_base::ts::SCHEDULER.create_thread_into(
+    let r = ee_base::ts::SCHEDULER.create_rust_thread_into(
         &ee_base::ts::PlatHost,
         &mut raw,
-        Some(ffi::ee_rts_mouse_pointer_main),
+        ffi::ee_rts_mouse_pointer_main,
         param as *mut c_void,
         0,
         false,
@@ -275,7 +275,7 @@ mod ffi {
     ///
     /// # Safety
     /// `pointer` is the live object.
-    pub unsafe extern "C" fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> u32 {
+    pub unsafe fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> u32 {
         // SAFETY: `pointer` is the live `Pointer` passed by `construct`
         main_loop(unsafe { &*(pointer as *const Pointer) })
     }

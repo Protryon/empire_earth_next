@@ -111,35 +111,32 @@ fn alloc(message_type: u8) -> usize {
 pub unsafe fn new_from(data: *mut u8) -> usize {
     let m = alloc(0xff);
     verify(!data.is_null(), c"inPayloadPointer != NULL");
-    // SAFETY: `data` holds a received message of an engine type; `bytes` has `size` writable bytes
-    unsafe {
-        let t = *data.add(1);
-        Native.set_type(m, t);
-        let size = ee_netmsg_ne_type(t).record_size as usize + 1;
-        let bytes = Native.bytes_new(size);
-        core::ptr::write_bytes(bytes, 0, size);
-        Native.set_record_bytes(m, bytes);
-        let mut slots = empty_slots();
-        let (mut parts, mut class) = (Vec::new(), 0u32);
-        let n = codec_slots(&mut Native, m, &mut slots, &mut class, &mut parts, None);
-        ee_sim::netmsg::ffi::ee_netmsg_import(class, data, slots.as_mut_ptr(), n);
-        let t = Native.message_type(m);
-        for (i, slot) in slots.iter().enumerate().take(n).skip(4) {
-            let f = field(t, i as u32 - 4);
-            let at = data.wrapping_add(slot.offset as usize);
-            if f.kind == EE_NETMSG_NE_FIELD_STRING {
-                Native.string_import(m, f.offset, at);
-            } else if f.kind == EE_NETMSG_NE_FIELD_INPUTS {
-                let mut each = |input_data: *const u8| -> u32 {
-                    let input = Native.message_from_memory(input_data);
-                    if input == 0 {
-                        return 0;
-                    }
-                    Native.inputs_push(m, input);
-                    Native.message_export_size(input)
-                };
-                ee_sim::netmsg::ffi::ee_netmsg_inputs_import(at, &mut each);
-            }
+    let t = *data.add(1);
+    Native.set_type(m, t);
+    let size = ee_netmsg_ne_type(t).record_size as usize + 1;
+    let bytes = Native.bytes_new(size);
+    core::ptr::write_bytes(bytes, 0, size);
+    Native.set_record_bytes(m, bytes);
+    let mut slots = empty_slots();
+    let (mut parts, mut class) = (Vec::new(), 0u32);
+    let n = codec_slots(&mut Native, m, &mut slots, &mut class, &mut parts, None);
+    ee_sim::netmsg::ffi::ee_netmsg_import(class, data, slots.as_mut_ptr(), n);
+    let t = Native.message_type(m);
+    for (i, slot) in slots.iter().enumerate().take(n).skip(4) {
+        let f = field(t, i as u32 - 4);
+        let at = data.wrapping_add(slot.offset as usize);
+        if f.kind == EE_NETMSG_NE_FIELD_STRING {
+            Native.string_import(m, f.offset, at);
+        } else if f.kind == EE_NETMSG_NE_FIELD_INPUTS {
+            let mut each = |input_data: *const u8| -> u32 {
+                let input = Native.message_from_memory(input_data);
+                if input == 0 {
+                    return 0;
+                }
+                Native.inputs_push(m, input);
+                Native.message_export_size(input)
+            };
+            ee_sim::netmsg::ffi::ee_netmsg_inputs_import(at, &mut each);
         }
     }
     m
@@ -168,8 +165,7 @@ pub(super) fn alloc_and_fill(message_type: u8, values: &[i64]) -> usize {
 /// `m` is a record [`alloc`] made, not used again.
 pub unsafe fn free(m: usize) {
     destruct(&mut Native, m);
-    // SAFETY: the caller's contract
-    let mut r = unsafe { Box::from_raw(m as *mut EeNeRecordObj) };
+    let mut r = Box::from_raw(m as *mut EeNeRecordObj);
     for s in r.strings.iter_mut() {
         s.free();
     }
@@ -550,7 +546,7 @@ pub fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: &mut *mut u8, ou
 /// # Safety
 /// `data` holds a received message.
 pub unsafe fn build<C: RecordCpp>(c: &mut C, data: *mut u8) -> usize {
-    if ee_netmsg_ne_type(unsafe { *data.add(1) }).class_id != u32::MAX {
+    if ee_netmsg_ne_type(*data.add(1)).class_id != u32::MAX {
         return c.record_new(data);
     }
     verify_at(false, 227, c"\"Undefined message type\" == NULL");
@@ -566,8 +562,8 @@ mod ffi {
     ///
     /// # Safety
     /// `data` holds a received message.
-    pub unsafe extern "C" fn ee_ne_record_build(data: *mut u8) -> *mut c_void {
-        unsafe { build(&mut Ffi, data) as *mut c_void }
+    pub unsafe fn ee_ne_record_build(data: *mut u8) -> *mut c_void {
+        build(&mut Ffi, data) as *mut c_void
     }
 }
 

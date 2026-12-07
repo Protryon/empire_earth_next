@@ -134,19 +134,11 @@ fn texts_read_paused_multiplayer_client_and_editor() {
 fn button_rects_scale_proportionally() {
     let r1 = button_rect(&BUTTONS[0], Size::new(800.0, 600.0));
     let r2 = button_rect(&BUTTONS[0], Size::new(1600.0, 1200.0));
-    assert!((r2.x - r1.x * 2.0).abs() < 1e-3);
-    assert!((r2.y - r1.y * 2.0).abs() < 1e-3);
-    assert!((r2.width - r1.width * 2.0).abs() < 1e-3);
-    assert!((r2.height - r1.height * 2.0).abs() < 1e-3);
-    assert_eq!(
-        button_rect(&BUTTONS[10], SIZE),
-        Rectangle {
-            x: 0.3755 * 1024.0,
-            y: 0.1018 * 768.0,
-            width: (0.6245 - 0.3755) * 1024.0,
-            height: (0.1469 - 0.1018) * 768.0
-        }
-    );
+    assert!((r2.x - r1.x * 2.0).abs() <= 2.0);
+    assert!((r2.y - r1.y * 2.0).abs() <= 2.0);
+    assert!((r2.width - r1.width * 2.0).abs() <= 2.0);
+    assert!((r2.height - r1.height * 2.0).abs() <= 2.0);
+    assert_eq!(button_rect(&BUTTONS[10], SIZE), Rectangle { x: 384.0, y: 78.0, width: 256.0, height: 36.0 });
 }
 
 // ---- Level 2: Interaction

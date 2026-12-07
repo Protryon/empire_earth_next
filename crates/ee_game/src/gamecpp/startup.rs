@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use crate::gamecpp::pobj;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
@@ -351,9 +351,8 @@ pub fn ee_gamecpp_startup_network_settings() {
     let s = Owned::new(O::StrNew, O::StrFree);
     for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
         if h(O::ResString, s.0, &[id]) == KESE_OK {
-            // SAFETY: the string's text, read before the next C++ call
-            let text = unsafe { CStr::from_ptr(hp(O::EntryStrData, s.0, &[]) as *const c_char) };
-            let value = startup_strtoul(text.to_bytes()) as i32;
+            let text = super::wstr::obj(s.0).bytes();
+            let value = startup_strtoul(text) as i32;
             use super::globals as g;
             match k {
                 0 => g::set!(gAOCRomanChecksum, value),
@@ -1033,8 +1032,6 @@ fn load_table(k: usize, load: Load, line: i64) {
     let r = match load {
         Load::Host(op) => h(op, file, &[]),
         Load::Rust(load) => i64::from(load(file as *mut c_void)),
-        // SAFETY: the table's open file
-        Load::UnsafeRust(load) => i64::from(unsafe { load(file as *mut c_void) }),
     };
     verify(r == KESE_OK, line + 3);
     h(O::FxFileSpecDelete, file, &[]);
@@ -1045,7 +1042,6 @@ fn load_table(k: usize, load: Load, line: i64) {
 enum Load {
     Host(O),
     Rust(fn(*mut c_void) -> i32),
-    UnsafeRust(unsafe fn(*mut c_void) -> i32),
 }
 use Load::Host;
 
@@ -1078,10 +1074,10 @@ fn load_civilizations(file: *mut c_void) -> i32 {
 const TABLES_1: [(Load, i64); 10] = [
     (Host(O::DbLoadStartingResources), 909),
     (Host(O::DbLoadUnitBehavior), 917),
-    (Load::UnsafeRust(crate::preload_media::ee_preload_load_sounds), 925),
-    (Load::UnsafeRust(crate::preload_media::ee_preload_load_graphic_objects), 933),
-    (Host(O::DbLoadGfxEffects), 941),
-    (Load::UnsafeRust(crate::preload_media::ee_preload_load_music), 949),
+    (Load::Rust(crate::preload_media::load_sounds_file), 925),
+    (Load::Rust(crate::preload_media::load_graphic_objects_file), 933),
+    (Load::Rust(crate::preload_media::load_effects_file), 941),
+    (Load::Rust(crate::preload_media::load_music_file), 949),
     (Host(O::DbLoadWorld), 962),
     (Host(O::DbLoadFamily), 970),
     (Load::Rust(super::db_media::ee_gamecpp_db_button_load), 978),

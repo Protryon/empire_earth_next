@@ -32,21 +32,21 @@ const BUTTONS: [Button; 6] = [
         label: 7058,
         help: 8583,
         event: EE_SCREENS_SP_RANDOM_MAP,
-        rect: [550.0, 102.0, 950.0, 185.0],
+        rect: [550.0, 102.0, 950.0, 186.0],
     },
     Button {
         key: "campaign",
         label: 7056,
         help: 8584,
         event: EE_SCREENS_SP_CAMPAIGN,
-        rect: [550.0, 205.0, 950.0, 288.0],
+        rect: [550.0, 205.0, 950.0, 289.0],
     },
     Button {
         key: "scenario",
         label: 7082,
         help: 8586,
         event: EE_SCREENS_SP_CIV_CAMPAIGN,
-        rect: [550.0, 308.0, 950.0, 391.0],
+        rect: [550.0, 308.0, 950.0, 392.0],
     },
     Button {
         key: "load_game",
@@ -60,9 +60,9 @@ const BUTTONS: [Button; 6] = [
         label: 7062,
         help: 8587,
         event: EE_SCREENS_PC_LEARNING,
-        rect: [550.0, 515.0, 950.0, 598.0],
+        rect: [550.0, 514.0, 950.0, 598.0],
     },
-    Button { key: "back", label: 7061, help: 8576, event: EE_SCREENS_SP_MAIN_MENU, rect: [550.0, 618.0, 950.0, 701.0] },
+    Button { key: "back", label: 7061, help: 8576, event: EE_SCREENS_SP_MAIN_MENU, rect: [550.0, 617.0, 950.0, 701.0] },
 ];
 
 /// String ids for the non-button labels (`single_player_menu_title`, `sp_player_name_label`).
@@ -192,12 +192,12 @@ impl SinglePlayer {
             .content_fit(iced_core::ContentFit::Fill)
             .into()];
 
-        // Title (`single_player_menu_title`)
-        let title_rect = theme::scale_rect([312.0, 20.0, 712.0, 63.0], size);
+        // Title (`single_player_menu_title`, `times_new_roman36_bold`)
+        let title_rect = theme::scale_rect([312.0, 20.0, 712.0, 64.0], size);
         let title = container(
             text(self.texts.title.clone())
-                .size(34.0 * sy)
-                .font(theme::sans(iced_core::font::Weight::Bold))
+                .size(36.0 * sy)
+                .font(theme::serif(iced_core::font::Weight::Bold))
                 .color(TITLE_COLOR),
         )
         .center_x(Length::Fill)
@@ -223,7 +223,7 @@ impl SinglePlayer {
         }
 
         // Player Name label (`sp_player_name_label`, control 7)
-        let label_rect = theme::scale_rect([220.0, 125.0, 519.0, 144.0], size);
+        let label_rect = theme::scale_rect([220.0, 125.0, 520.0, 145.0], size);
         let name_label = text(self.texts.player_name_label.clone())
             .size(14.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Bold))
@@ -237,7 +237,7 @@ impl SinglePlayer {
         ));
 
         // Player Name edit box (`sp_player_name_edit_box`, control 8)
-        let edit_rect = theme::scale_rect([220.0, 145.0, 519.0, 170.0], size);
+        let edit_rect = theme::scale_rect([220.0, 145.0, 520.0, 171.0], size);
         let edit = text_input("", &self.player_name)
             .on_input(Message::PlayerNameChanged)
             .font(theme::sans(iced_core::font::Weight::Normal))
@@ -245,13 +245,13 @@ impl SinglePlayer {
             .padding([3.0 * sy, 4.0 * sx])
             .width(Length::Fill)
             .style(|_theme, status| {
-                let border_color = match status {
-                    text_input::Status::Focused { .. } => Color::from_rgb8(0, 0, 255),
-                    _ => Color::from_rgb8(80, 80, 80),
+                let (border_color, border_width) = match status {
+                    text_input::Status::Focused { .. } => (Color::from_rgb8(0, 0, 255), 1.0),
+                    _ => (Color::BLACK, 0.0),
                 };
                 text_input::Style {
                     background: Color::BLACK.into(),
-                    border: Border { color: border_color, width: 1.0, radius: 0.0.into() },
+                    border: Border { color: border_color, width: border_width, radius: 0.0.into() },
                     icon: Color::WHITE,
                     placeholder: Color::from_rgb8(160, 160, 160),
                     value: Color::WHITE,

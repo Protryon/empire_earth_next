@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 218
+- **Total `extern "C" fn` definitions:** 175
 - **(a) Foreign callbacks (keep):** 13
-- **(b) Rust-only seams (burn down):** 205
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 74
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_gui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 131
+- **(b) Rust-only seams (burn down):** 162
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 32
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_gui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 130
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -34,46 +34,18 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Active core crates
 
-#### `ee_game` (48)
+#### `ee_game` (20)
 
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_game/src/fixture/ffi.rs` | `ee_fixture_lobby_work` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/app_direct_ops.rs` | `build_ee_msg` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/calamity_io.rs` | `calamity_io_call` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/db_media.rs` | `lock_enter` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/db_media.rs` | `lock_leave` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/db_media.rs` | `lock_sleep` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/game_actions_cpp_host.rs` | `ga_delete` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/music_io.rs` | `ee_gamecpp_music_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
 | `ee_game/src/gamecpp/server_direct.rs` | `cancel_game_callback` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/window_pump.rs` | `native_hook` | Rust `PlatWindowSetNativeMessageHook` callback (called from Rust `ee_base::plat_sdl`) |
-| `ee_game/src/lle/netrecord.rs` | `ee_ne_record_build` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/preload.rs` | `load_game_error_done` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload.rs` | `ee_preload_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/preload_media.rs` | `effect_free` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `music_free` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `song_deref` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `graphic_load_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `graphic_unload_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `rust_lock_enter` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `rust_lock_leave` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `lock_sleep` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `sound_load_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `sound_unload_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `music_load_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `music_unload_step` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload_media.rs` | `music_draw` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/rts/graphics.rs` | `ee_rtsgcpp_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/rts/mouse_pointer.rs` | `ee_rts_mouse_pointer_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/rts/physics.rs` | `ee_rts_physics_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/sim_driver/ffi.rs` | `ee_sim_driver_after_tick` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_front.rs` | `on_game_password` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_front.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_front.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_front.rs` | `front_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `free_rust_simple_action` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `pack_shift_host` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `won_gui_ref` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `img_text_browse` | former C++ callback / host seam (only called by Rust) |
@@ -87,12 +59,11 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/won_glue.rs` | `sink` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `sound_host` | former C++ callback / host seam (only called by Rust) |
 
-#### `ee_base` (15)
+#### `ee_base` (10)
 
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_base/src/codec/ffi.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
-| `ee_base/src/fs/path_obj.rs` | `delete` | former C++ callback / host seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatMbsNInc` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatUtf8Decode` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatCp1252ByteOf` | former C++ `Plat*` seam (only called by Rust) |
@@ -101,30 +72,12 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_base/src/plat_sdl/exports.rs` | `PlatCursorShow` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_sdl/exports.rs` | `PlatClipboardSetText` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_sdl/exports.rs` | `PlatClipboardGetText` | former C++ `Plat*` seam (only called by Rust) |
-| `ee_base/src/plat_sys/thread.rs` | `mark_started` | `#[cfg(test)]` `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_base/src/plat_sys/thread.rs` | `return_argument` | `#[cfg(test)]` `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_base/src/plat_sys/thread.rs` | `second_init` | `#[cfg(test)]` `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
 | `ee_base/src/ts/golden.rs` | `thread_function` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_base/src/ts/mod.rs` | `ee_ts_thread_main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
 
-#### `ee_data` (8)
-
-| File | Function | Note |
-| --- | --- | --- |
-| `ee_data/src/media.rs` | `enter` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `leave` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `sleep` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `ok` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `fail` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `after` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `unload` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-| `ee_data/src/media.rs` | `keep` | Rust-only media loader / lock callback (`#[cfg(test)]`) |
-
-#### `ee_sim` (2)
+#### `ee_sim` (1)
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_sim/src/netmsg/ne_records.rs` | `build_one` | former C++ callback / host seam (only called by Rust) |
 | `ee_sim/src/units/player_rest.rs` | `ee_player_set_game_result` | former C++ callback / host seam (only called by Rust) |
 
 #### `ee_net` (1)

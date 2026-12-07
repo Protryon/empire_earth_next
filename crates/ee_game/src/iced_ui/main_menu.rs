@@ -28,7 +28,7 @@ const BUTTONS: [Button; 5] = [
         label: 30200,
         help: 8550,
         event: EE_SCREENS_MAIN_SINGLE_PLAYER,
-        rect: [312.0, 225.0, 712.0, 308.0],
+        rect: [312.0, 225.0, 712.0, 309.0],
     },
     Button {
         key: "multiplayer",
@@ -42,16 +42,16 @@ const BUTTONS: [Button; 5] = [
         label: 7108,
         help: 8553,
         event: EE_SCREENS_EDITORS_OPEN,
-        rect: [312.0, 432.0, 712.0, 515.0],
+        rect: [312.0, 431.0, 712.0, 515.0],
     },
     Button {
         key: "game_settings",
         label: 7060,
         help: 8552,
         event: EE_SCREENS_MAIN_GAME_SETTINGS,
-        rect: [312.0, 535.0, 712.0, 618.0],
+        rect: [312.0, 534.0, 712.0, 618.0],
     },
-    Button { key: "exit", label: 30203, help: 8599, event: EE_SCREENS_MAIN_EXIT, rect: [312.0, 638.0, 712.0, 721.0] },
+    Button { key: "exit", label: 30203, help: 8599, event: EE_SCREENS_MAIN_EXIT, rect: [312.0, 637.0, 712.0, 721.0] },
 ];
 /// The copyright notice's string (`main_menu_copyright_notice_label`).
 const COPYRIGHT: u32 = 7209;
@@ -176,7 +176,7 @@ impl MainMenu {
             Length::Shrink,
         ));
         layers.push(theme::place(
-            container(small(&self.texts.copyright, 10.0, iced_core::font::Weight::Normal)).center_x(Length::Fill),
+            container(small(&self.texts.copyright, 9.0, iced_core::font::Weight::Normal)).center_x(Length::Fill),
             0.0,
             755.0 * sy,
             Length::Fill,

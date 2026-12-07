@@ -576,18 +576,19 @@ pub struct SettingsScreen {
     help: Option<String>,
 }
 
-// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`).
-pub(crate) const RECT_TAB_PANEL: [f32; 4] = [219.2, 9.0, 805.8, 55.1];
-pub(crate) const RECT_MAIN_PANEL: [f32; 4] = [150.1, 65.1, 878.9, 720.9];
-pub(crate) const RECT_VIDEO_SUBPANEL: [f32; 4] = [240.2, 452.6, 783.8, 709.9];
+// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
+// converted with inclusive `ee_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
+pub(crate) const RECT_TAB_PANEL: [f32; 4] = [219.0, 9.0, 806.0, 56.0];
+pub(crate) const RECT_MAIN_PANEL: [f32; 4] = [150.0, 65.0, 879.0, 721.0];
+pub(crate) const RECT_VIDEO_SUBPANEL: [f32; 4] = [240.0, 452.0, 784.0, 710.0];
 
-pub(crate) const RECT_VIDEO_TAB: [f32; 4] = [229.2, 20.0, 417.4, 45.1];
-pub(crate) const RECT_AUDIO_TAB: [f32; 4] = [418.4, 20.0, 605.6, 45.1];
-pub(crate) const RECT_INTERFACE_TAB: [f32; 4] = [606.6, 20.0, 794.8, 45.1];
+pub(crate) const RECT_VIDEO_TAB: [f32; 4] = [229.0, 20.0, 418.0, 46.0];
+pub(crate) const RECT_AUDIO_TAB: [f32; 4] = [418.0, 20.0, 606.0, 46.0];
+pub(crate) const RECT_INTERFACE_TAB: [f32; 4] = [606.0, 20.0, 795.0, 46.0];
 
-pub(crate) const RECT_OK: [f32; 4] = [20.0, 731.0, 249.2, 761.0];
-pub(crate) const RECT_RESTORE: [f32; 4] = [398.4, 731.0, 624.6, 761.0];
-pub(crate) const RECT_CANCEL: [f32; 4] = [774.8, 731.0, 1004.0, 761.0];
+pub(crate) const RECT_OK: [f32; 4] = [20.0, 730.0, 250.0, 761.0];
+pub(crate) const RECT_RESTORE: [f32; 4] = [398.0, 730.0, 625.0, 761.0];
+pub(crate) const RECT_CANCEL: [f32; 4] = [774.0, 730.0, 1004.0, 761.0];
 
 impl SettingsScreen {
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
@@ -850,18 +851,18 @@ impl SettingsScreen {
         // Scaled skins
         let mut tab_skin = self.assets.controls.radio.clone();
         tab_skin.text_size = 18.0 * sy;
-        tab_skin.icon_size = 20.0 * sy;
-        tab_skin.gap = 6.0 * sx;
+        tab_skin.icon_size = 25.0 * sy;
+        tab_skin.gap = 2.0 * sx;
 
         let mut radio_skin = self.assets.controls.radio.clone();
         radio_skin.text_size = 14.0 * sy;
-        radio_skin.icon_size = 17.0 * sy;
-        radio_skin.gap = 4.0 * sx;
+        radio_skin.icon_size = 19.0 * sy;
+        radio_skin.gap = 2.0 * sx;
 
         let mut check_skin = self.assets.controls.checkbox.clone();
         check_skin.text_size = 14.0 * sy;
-        check_skin.icon_size = 17.0 * sy;
-        check_skin.gap = 4.0 * sx;
+        check_skin.icon_size = 19.0 * sy;
+        check_skin.gap = 2.0 * sx;
 
         let mut combo_skin = self.assets.controls.combo.clone();
         combo_skin.text_size = 13.0 * sy;
@@ -920,16 +921,9 @@ impl SettingsScreen {
             RECT_RESTORE,
         ));
 
-        // Hover tooltip banner
-        if let Some(help) = &self.help {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
-        }
+        // Form 5 (`game_settings_screen`) has no bottom tooltip strip (`mUseToolTips=1`, 1000ms delay);
+        // keep `self.help` tracked for hover state without overlapping the bottom action buttons.
+        let _ = &self.help;
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
@@ -960,7 +954,7 @@ impl SettingsScreen {
         // Video Settings title (idx 0)
         layers.push(place(
             title_label(&self.texts.video_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.1, 1004.0, 104.1],
+            [20.0, 70.0, 1004.0, 105.0],
         ));
 
         // Port display combo boxes (hidden in-game for 112..=114)
@@ -975,7 +969,7 @@ impl SettingsScreen {
                 )
                 .on_hover(hover(&self.texts.help_window_mode))
                 .into(),
-                [253.2, 122.9, 472.5, 142.1],
+                [253.0, 123.0, 472.0, 142.0],
             ));
             layers.push(place(
                 SkinnedCombo::new(
@@ -987,7 +981,7 @@ impl SettingsScreen {
                 )
                 .on_hover(hover(&self.texts.help_ui_scale))
                 .into(),
-                [253.2, 165.1, 472.5, 184.3],
+                [253.0, 165.0, 472.0, 184.0],
             ));
             layers.push(place(
                 SkinnedCombo::new(
@@ -999,7 +993,7 @@ impl SettingsScreen {
                 )
                 .on_hover(hover(&self.texts.help_render_res))
                 .into(),
-                [253.2, 207.4, 472.5, 226.6],
+                [253.0, 207.0, 472.0, 226.0],
             ));
         }
         layers.push(place(
@@ -1012,7 +1006,7 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_texture_res))
             .into(),
-            [253.2, 249.6, 472.5, 268.8],
+            [253.0, 249.0, 472.0, 268.0],
         ));
         layers.push(place(
             SkinnedCombo::new(
@@ -1024,7 +1018,7 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_frame_rate))
             .into(),
-            [553.0, 122.9, 772.1, 142.1],
+            [552.0, 123.0, 771.0, 142.0],
         ));
         layers.push(place(
             SkinnedCombo::new(
@@ -1036,7 +1030,7 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_filtering))
             .into(),
-            [553.0, 165.1, 772.1, 184.3],
+            [552.0, 165.0, 771.0, 184.0],
         ));
         layers.push(place(
             SkinnedCombo::new(
@@ -1048,13 +1042,13 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_brightness))
             .into(),
-            [553.0, 207.4, 772.1, 226.6],
+            [552.0, 207.0, 771.0, 226.0],
         ));
 
         // Graphics Options section (idx 11, 13, 123)
         layers.push(place(
             title_label(&self.texts.graphics_options_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 302.4, 1004.0, 336.4],
+            [20.0, 302.0, 1004.0, 337.0],
         ));
         if self.state.show_blood_visible {
             layers.push(place(
@@ -1062,7 +1056,7 @@ impl SettingsScreen {
                     .on_press(Message::ShowBlood(!self.state.show_blood))
                     .on_hover(hover(&self.texts.help_show_blood))
                     .into(),
-                [590.6, 341.4, 799.8, 360.5],
+                [590.0, 341.0, 800.0, 361.0],
             ));
         }
         layers.push(place(
@@ -1075,44 +1069,44 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_quality))
             .into(),
-            [320.5, 376.3, 539.6, 395.5],
+            [320.0, 376.0, 539.0, 395.0],
         ));
 
         // Inner detail box: Model Detail (idx 74..=77)
         layers.push(place(
             title_label(&self.texts.model_detail, 16.0, false, alignment::Horizontal::Left),
-            [320.3, 465.6, 539.5, 488.6],
+            [320.0, 465.0, 540.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
-            ("model_high", &self.texts.high, DetailLevel::High, 490.6, 509.7),
-            ("model_med", &self.texts.medium, DetailLevel::Medium, 520.7, 539.7),
-            ("model_low", &self.texts.low, DetailLevel::Low, 550.7, 569.7),
+            ("model_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
+            ("model_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
+            ("model_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.model_detail == lvl)
                     .on_press(Message::ModelDetail(lvl))
                     .on_hover(hover(&self.texts.help_model_detail))
                     .into(),
-                [320.3, y0, 499.5, y1],
+                [320.0, y0, 500.0, y1],
             ));
         }
 
         // Effect Detail (idx 78..=81)
         layers.push(place(
             title_label(&self.texts.effect_detail, 16.0, false, alignment::Horizontal::Left),
-            [590.6, 465.6, 779.8, 488.6],
+            [590.0, 465.0, 780.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
-            ("effect_high", &self.texts.high, DetailLevel::High, 490.6, 509.7),
-            ("effect_med", &self.texts.medium, DetailLevel::Medium, 520.7, 539.7),
-            ("effect_low", &self.texts.low, DetailLevel::Low, 550.7, 569.7),
+            ("effect_high", &self.texts.high, DetailLevel::High, 490.0, 510.0),
+            ("effect_med", &self.texts.medium, DetailLevel::Medium, 520.0, 540.0),
+            ("effect_low", &self.texts.low, DetailLevel::Low, 550.0, 570.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.effect_detail == lvl)
                     .on_press(Message::EffectDetail(lvl))
                     .on_hover(hover(&self.texts.help_effect_detail))
                     .into(),
-                [590.6, y0, 779.8, y1],
+                [590.0, y0, 780.0, y1],
             ));
         }
 
@@ -1122,14 +1116,14 @@ impl SettingsScreen {
                 .on_press(Message::Shadows(!self.state.shadows))
                 .on_hover(hover(&self.texts.help_shadows))
                 .into(),
-            [590.6, 590.8, 779.8, 609.8],
+            [590.0, 590.0, 780.0, 610.0],
         ));
         layers.push(place(
             SkinnedToggle::new(check_skin.clone(), "clouds", &self.texts.clouds, self.state.clouds)
                 .on_press(Message::Clouds(!self.state.clouds))
                 .on_hover(hover(&self.texts.help_clouds))
                 .into(),
-            [590.6, 620.8, 779.8, 639.8],
+            [590.0, 620.0, 780.0, 640.0],
         ));
         layers.push(place(
             SkinnedToggle::new(
@@ -1141,7 +1135,7 @@ impl SettingsScreen {
             .on_press(Message::BattlefieldAmbients(!self.state.battlefield_ambients))
             .on_hover(hover(&self.texts.help_ambients))
             .into(),
-            [590.6, 650.8, 779.8, 669.9],
+            [590.0, 650.0, 780.0, 670.0],
         ));
     }
 
@@ -1173,11 +1167,11 @@ impl SettingsScreen {
         // Music Settings (idx 23..=32)
         layers.push(place(
             label(&self.texts.audio_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.1, 1004.0, 104.1],
+            [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
             label(&self.texts.music_volume, 15.0, true, alignment::Horizontal::Center),
-            [253.2, 120.2, 472.5, 139.2],
+            [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1189,43 +1183,43 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_music_vol))
             .into(),
-            [253.2, 140.2, 472.5, 159.2],
+            [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
             label(&self.texts.min, 12.0, false, alignment::Horizontal::Left),
-            [253.2, 164.2, 361.4, 183.2],
+            [253.0, 164.0, 362.0, 184.0],
         ));
         layers.push(place(
             label(&self.texts.max, 12.0, false, alignment::Horizontal::Right),
-            [362.4, 164.2, 473.5, 183.2],
+            [362.0, 164.0, 474.0, 184.0],
         ));
 
         layers.push(place(
             label(&self.texts.music_quality, 15.0, true, alignment::Horizontal::Left),
-            [552.5, 120.2, 774.8, 139.2],
+            [552.0, 120.0, 775.0, 140.0],
         ));
         for (key, lbl, q, y0, y1) in [
-            ("music_high", &self.texts.high, MusicQuality::High, 140.2, 159.2),
-            ("music_low", &self.texts.low, MusicQuality::Low, 170.2, 189.2),
-            ("music_off", &self.texts.off, MusicQuality::Off, 200.3, 219.3),
+            ("music_high", &self.texts.high, MusicQuality::High, 140.0, 160.0),
+            ("music_low", &self.texts.low, MusicQuality::Low, 170.0, 190.0),
+            ("music_off", &self.texts.off, MusicQuality::Off, 200.0, 220.0),
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, lbl, self.state.music_quality == q)
                     .on_press(Message::MusicQuality(q))
                     .on_hover(hover(&self.texts.help_music_qual))
                     .into(),
-                [552.5, y0, 771.8, y1],
+                [552.0, y0, 772.0, y1],
             ));
         }
 
         // Sound Effects Settings (idx 33..=43, 65, 66, 119..=122)
         layers.push(place(
             label(&self.texts.sound_fx_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 245.3, 1004.0, 279.4],
+            [20.0, 245.0, 1004.0, 280.0],
         ));
         layers.push(place(
             label(&self.texts.sound_volume, 15.0, true, alignment::Horizontal::Center),
-            [253.2, 290.4, 472.5, 309.4],
+            [253.0, 290.0, 473.0, 310.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1237,15 +1231,15 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_sound_vol))
             .into(),
-            [253.2, 310.4, 472.5, 329.4],
+            [253.0, 310.0, 473.0, 330.0],
         ));
         layers.push(place(
             label(&self.texts.min, 12.0, false, alignment::Horizontal::Left),
-            [253.2, 334.4, 361.4, 353.5],
+            [253.0, 334.0, 362.0, 354.0],
         ));
         layers.push(place(
             label(&self.texts.max, 12.0, false, alignment::Horizontal::Right),
-            [362.4, 334.4, 473.5, 353.5],
+            [362.0, 334.0, 474.0, 354.0],
         ));
 
         let test_btn_skin = theme::flat_button_skin(0.4, 14.0 * sy);
@@ -1254,12 +1248,12 @@ impl SettingsScreen {
                 .on_press(Message::TestSound)
                 .on_hover(hover(&self.texts.help_test_sound))
                 .into(),
-            [263.3, 378.5, 462.5, 402.5],
+            [263.0, 378.0, 463.0, 403.0],
         ));
 
         layers.push(place(
             label(&self.texts.master_volume, 15.0, true, alignment::Horizontal::Center),
-            [253.2, 430.1, 472.5, 448.9],
+            [253.0, 430.0, 473.0, 449.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1271,34 +1265,34 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_master_vol))
             .into(),
-            [253.2, 450.8, 472.5, 469.6],
+            [253.0, 450.0, 473.0, 470.0],
         ));
 
         layers.push(place(
             label(&self.texts.max_sounds, 15.0, true, alignment::Horizontal::Center),
-            [532.5, 290.4, 791.8, 309.4],
+            [532.0, 290.0, 792.0, 310.0],
         ));
         layers.push(place(
             SkinnedSlider::new(slider_skin.clone(), "max_sounds", 0..=200, self.state.max_sounds, Message::MaxSounds)
                 .on_hover(hover(&self.texts.help_max_sounds))
                 .into(),
-            [552.5, 310.4, 771.8, 329.4],
+            [552.0, 310.0, 772.0, 330.0],
         ));
         layers.push(place(
             label(&self.texts.best, 12.0, false, alignment::Horizontal::Left),
-            [552.5, 332.4, 661.6, 351.5],
+            [552.0, 332.0, 662.0, 352.0],
         ));
         layers.push(place(
             label(&self.texts.performance, 12.0, false, alignment::Horizontal::Left),
-            [552.5, 352.5, 661.6, 371.5],
+            [552.0, 352.0, 662.0, 372.0],
         ));
         layers.push(place(
             label(&self.texts.best, 12.0, false, alignment::Horizontal::Right),
-            [662.6, 332.4, 771.8, 351.5],
+            [662.0, 332.0, 772.0, 352.0],
         ));
         layers.push(place(
             label(&self.texts.audio_tab, 12.0, false, alignment::Horizontal::Right),
-            [662.6, 352.5, 771.8, 371.5],
+            [662.0, 352.0, 772.0, 372.0],
         ));
 
         layers.push(place(
@@ -1311,7 +1305,7 @@ impl SettingsScreen {
             .on_press(Message::AmbientSounds(!self.state.ambient_sounds))
             .on_hover(hover(&self.texts.help_ambient_sounds))
             .into(),
-            [552.5, 383.5, 771.8, 402.5],
+            [552.0, 383.0, 772.0, 403.0],
         ));
         layers.push(place(
             SkinnedToggle::new(
@@ -1323,7 +1317,7 @@ impl SettingsScreen {
             .on_press(Message::MuteInBackground(!self.state.mute_in_background))
             .on_hover(hover(&self.texts.help_mute_bg))
             .into(),
-            [553.0, 410.9, 772.1, 429.7],
+            [552.0, 410.0, 772.0, 430.0],
         ));
         layers.push(place(
             SkinnedCombo::new(
@@ -1335,7 +1329,7 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_output_device))
             .into(),
-            [553.0, 450.8, 772.1, 470.0],
+            [552.0, 450.0, 771.0, 469.0],
         ));
     }
 
@@ -1376,11 +1370,11 @@ impl SettingsScreen {
         // Interface Settings (idx 47..=64, 118)
         layers.push(place(
             label(&self.texts.interface_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.1, 1004.0, 104.1],
+            [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
             label(&self.texts.side_scroll, 15.0, true, alignment::Horizontal::Center),
-            [253.2, 120.2, 472.5, 139.2],
+            [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1392,20 +1386,20 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_side_scroll))
             .into(),
-            [253.2, 140.2, 472.5, 159.2],
+            [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
             label(&self.texts.slow, 12.0, false, alignment::Horizontal::Left),
-            [254.2, 164.2, 362.4, 183.2],
+            [254.0, 164.0, 363.0, 184.0],
         ));
         layers.push(place(
             label(&self.texts.fast, 12.0, false, alignment::Horizontal::Right),
-            [363.4, 164.2, 474.5, 183.2],
+            [363.0, 164.0, 475.0, 184.0],
         ));
 
         layers.push(place(
             label(&self.texts.grab_scroll, 15.0, true, alignment::Horizontal::Center),
-            [253.2, 190.2, 472.5, 209.3],
+            [253.0, 190.0, 473.0, 210.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1417,15 +1411,15 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_grab_scroll))
             .into(),
-            [253.2, 210.3, 472.5, 229.3],
+            [253.0, 210.0, 473.0, 230.0],
         ));
         layers.push(place(
             label(&self.texts.slow, 12.0, false, alignment::Horizontal::Left),
-            [254.2, 234.3, 363.4, 253.3],
+            [254.0, 234.0, 364.0, 254.0],
         ));
         layers.push(place(
             label(&self.texts.fast, 12.0, false, alignment::Horizontal::Right),
-            [364.4, 234.3, 474.5, 253.3],
+            [364.0, 234.0, 475.0, 254.0],
         ));
 
         layers.push(place(
@@ -1438,12 +1432,12 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_zoom_out))
             .into(),
-            [253.2, 261.1, 472.5, 280.3],
+            [253.0, 261.0, 472.0, 280.0],
         ));
 
         layers.push(place(
             label(&self.texts.mouse_sensitivity, 15.0, true, alignment::Horizontal::Center),
-            [552.5, 120.2, 771.8, 139.2],
+            [552.0, 120.0, 772.0, 140.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1455,44 +1449,44 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_mouse_sens))
             .into(),
-            [552.5, 140.2, 771.8, 159.2],
+            [552.0, 140.0, 772.0, 160.0],
         ));
         layers.push(place(
             label(&self.texts.low, 12.0, false, alignment::Horizontal::Left),
-            [553.5, 164.2, 661.6, 183.2],
+            [553.0, 164.0, 662.0, 184.0],
         ));
         layers.push(place(
             label(&self.texts.high, 12.0, false, alignment::Horizontal::Right),
-            [662.6, 164.2, 773.8, 183.2],
+            [662.0, 164.0, 774.0, 184.0],
         ));
 
         layers.push(place(
             label(&self.texts.mouse_orientation, 15.0, true, alignment::Horizontal::Left),
-            [552.5, 190.2, 771.8, 209.3],
+            [552.0, 190.0, 772.0, 210.0],
         ));
         layers.push(place(
             SkinnedToggle::new(radio_skin.clone(), "right_handed", &self.texts.right_handed, self.state.right_handed)
                 .on_press(Message::RightHanded(true))
                 .on_hover(hover(&self.texts.help_mouse_orient))
                 .into(),
-            [552.5, 210.3, 771.8, 229.3],
+            [552.0, 210.0, 772.0, 230.0],
         ));
         layers.push(place(
             SkinnedToggle::new(radio_skin.clone(), "left_handed", &self.texts.left_handed, !self.state.right_handed)
                 .on_press(Message::RightHanded(false))
                 .on_hover(hover(&self.texts.help_mouse_orient))
                 .into(),
-            [552.5, 240.3, 771.8, 259.3],
+            [552.0, 240.0, 772.0, 260.0],
         ));
 
         // Save Options (idx 89..=95)
         layers.push(place(
             label(&self.texts.save_options_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 290.4, 1004.0, 324.4],
+            [20.0, 290.0, 1004.0, 325.0],
         ));
         layers.push(place(
             label(&self.texts.autosave_freq, 15.0, true, alignment::Horizontal::Center),
-            [402.4, 340.4, 621.6, 359.5],
+            [402.0, 340.0, 622.0, 360.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1504,18 +1498,18 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_autosave_freq))
             .into(),
-            [402.4, 360.5, 621.6, 379.5],
+            [402.0, 360.0, 622.0, 380.0],
         ));
         let freq_text = if self.state.autosave_minutes == 0 {
             self.texts.off_number.clone()
         } else {
             self.state.autosave_minutes.to_string()
         };
-        layers.push(place(num_box(freq_text), [625.6, 360.5, 674.7, 379.5]));
+        layers.push(place(num_box(freq_text), [625.0, 360.0, 675.0, 380.0]));
 
         layers.push(place(
             label(&self.texts.autosaves_to_keep, 15.0, true, alignment::Horizontal::Center),
-            [402.4, 400.5, 621.6, 419.5],
+            [402.0, 400.0, 622.0, 420.0],
         ));
         layers.push(place(
             SkinnedSlider::new(
@@ -1527,9 +1521,9 @@ impl SettingsScreen {
             )
             .on_hover(hover(&self.texts.help_autosave_keep))
             .into(),
-            [402.4, 420.5, 621.6, 439.6],
+            [402.0, 420.0, 622.0, 440.0],
         ));
-        layers.push(place(num_box(self.state.autosave_count.to_string()), [625.6, 420.5, 674.7, 439.6]));
+        layers.push(place(num_box(self.state.autosave_count.to_string()), [625.0, 420.0, 675.0, 440.0]));
     }
 }
 

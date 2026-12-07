@@ -363,10 +363,10 @@ fn texts_read_populates_strings_and_initial_state_without_mutating_host() {
 
 #[test]
 fn panel_and_button_rects_scale_with_screen() {
-    assert_eq!(theme::scale_rect(RECT_OK, SIZE), Rectangle { x: 20.0, y: 731.0, width: 229.2, height: 30.0 });
+    assert_eq!(theme::scale_rect(RECT_OK, SIZE), Rectangle { x: 20.0, y: 730.0, width: 230.0, height: 31.0 });
     let wide = theme::scale_rect(RECT_CANCEL, Size::new(1366.0, 768.0));
-    assert!((wide.x - 774.8 * 1366.0 / 1024.0).abs() < 1e-2);
-    assert_eq!(wide.height, 30.0);
+    assert!((wide.x - 774.0 * 1366.0 / 1024.0).abs() < 1e-2);
+    assert_eq!(wide.height, 31.0);
 }
 
 // ---- Level 2: Headless interaction & probe

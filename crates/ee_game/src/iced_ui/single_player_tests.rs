@@ -101,10 +101,10 @@ fn texts_come_from_the_host_in_the_games_language() {
 
 #[test]
 fn the_buttons_scale_with_the_screen() {
-    assert_eq!(button_rect(&BUTTONS[0], SIZE), Rectangle { x: 550.0, y: 102.0, width: 400.0, height: 83.0 });
+    assert_eq!(button_rect(&BUTTONS[0], SIZE), Rectangle { x: 550.0, y: 102.0, width: 400.0, height: 84.0 });
     let wide = button_rect(&BUTTONS[5], Size::new(1366.0, 768.0));
     assert!((wide.x - 550.0 * 1366.0 / 1024.0).abs() < 1e-3 && (wide.width - 400.0 * 1366.0 / 1024.0).abs() < 1e-3);
-    assert_eq!((wide.y, wide.height), (618.0, 83.0));
+    assert_eq!((wide.y, wide.height), (617.0, 84.0));
     let small = button_rect(&BUTTONS[3], Size::new(800.0, 600.0));
     assert!((small.y - 411.0 * 600.0 / 768.0).abs() < 1e-3);
 }

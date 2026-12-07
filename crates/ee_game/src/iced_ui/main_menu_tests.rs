@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::screens::menus::event_for_control;
-use iced_core::{Point, Rectangle, Settings, Theme};
+use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
 type Cpu = iced_tiny_skia::Renderer;
@@ -95,13 +95,14 @@ fn texts_come_from_the_host_in_the_games_language() {
 
 #[test]
 fn the_buttons_scale_with_the_menu() {
-    assert_eq!(button_rect(&BUTTONS[0], SIZE), Rectangle { x: 312.0, y: 225.0, width: 400.0, height: 83.0 });
+    let first = button_rect(&BUTTONS[0], SIZE);
+    assert_eq!(first, Rectangle { x: 312.0, y: 225.0, width: 400.0, height: 84.0 });
     // a wide menu: the toolkit's fraction offsets stretch the buttons with the width
     let wide = button_rect(&BUTTONS[4], Size::new(1366.0, 768.0));
     assert!((wide.x - 312.0 * 1366.0 / 1024.0).abs() < 1e-3 && (wide.width - 400.0 * 1366.0 / 1024.0).abs() < 1e-3);
-    assert_eq!((wide.y, wide.height), (638.0, 83.0));
+    assert_eq!((wide.y, wide.height), (637.0, 84.0));
     let small = button_rect(&BUTTONS[2], Size::new(800.0, 600.0));
-    assert!((small.y - 432.0 * 600.0 / 768.0).abs() < 1e-3);
+    assert!((small.y - 431.0 * 600.0 / 768.0).abs() < 1e-3);
 }
 
 // ---- interaction

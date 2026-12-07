@@ -203,7 +203,7 @@ pub trait GraphicsPlat {
     fn event_free(&mut self, event: *mut c_void);
     fn event_set(&mut self, event: *mut c_void);
     fn event_wait(&mut self, event: *mut c_void);
-    fn thread_new(&mut self, parameter: usize) -> (i32, *mut c_void);
+    fn thread_new(&mut self, slot: &mut *mut super::EeCxxTsThread, parameter: usize) -> i32;
     fn thread_free(&mut self, thread: *mut c_void);
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
@@ -403,8 +403,8 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     f.mMessageQueueDone = core::ptr::null_mut();
     vol_write(&mut f.mLockMode, 0);
     surface_chain(c, graphics, surface);
-    let (r, thread) = p.thread_new(graphics);
-    f.mThread = thread.cast();
+    let r = p.thread_new(&mut f.mThread, graphics);
+    let thread = f.mThread.cast();
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
     let r = p.thread_set_priority(thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
@@ -770,17 +770,17 @@ impl GraphicsPlat for Plat {
     fn event_wait(&mut self, event: *mut c_void) {
         Self::event(event).wait(&ee_base::ts::PlatHost, u32::MAX);
     }
-    fn thread_new(&mut self, parameter: usize) -> (i32, *mut c_void) {
-        let mut slot: *mut ee_base::ts::EeTsThread = core::ptr::null_mut();
-        let r = ee_base::ts::SCHEDULER.create_thread_into(
+    fn thread_new(&mut self, slot: &mut *mut super::EeCxxTsThread, parameter: usize) -> i32 {
+        // SAFETY: `slot` is `&mut f.mThread`, written before the OS thread starts
+        let out = unsafe { &mut *(core::ptr::from_mut(slot) as *mut *mut ee_base::ts::EeTsThread) };
+        ee_base::ts::SCHEDULER.create_rust_thread_into(
             &ee_base::ts::PlatHost,
-            &mut slot,
-            Some(ee_rtsgcpp_main),
+            out,
+            ee_rtsgcpp_main,
             parameter as *mut c_void,
             0,
             false,
-        );
-        (r, slot.cast())
+        )
     }
     fn thread_free(&mut self, thread: *mut c_void) {
         ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
@@ -847,7 +847,7 @@ extern "system" {
 #[cfg(not(test))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
-pub unsafe extern "C" fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
+pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
     main_start(&mut Ffi, &mut Plat, graphics as usize);
     while main_pass(&mut Ffi, &mut Plat, graphics as usize) {
         #[cfg(windows)]
