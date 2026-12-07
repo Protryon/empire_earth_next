@@ -245,7 +245,8 @@ pub unsafe fn map_delete(map: *mut c_void) {
     crate::rts::map::ee_rts_map_destruct(map);
     let mesh = crate::rts::map::map_ref(map as usize).terrain_mesh_handle() as *mut c_void;
     terrain_mesh_delete(mesh);
-    let _ = crate::sim_world::with_world_mut(|w| w.take_map());
+    // the map itself, not whichever was installed last (a game state's and a world's live at once)
+    let _ = crate::sim_world::with_world_mut(|w| w.remove_map(map as u64));
 }
 
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)

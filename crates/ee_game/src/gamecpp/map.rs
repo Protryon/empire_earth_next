@@ -666,7 +666,7 @@ fn map_register_terrain_sets(m: P) {
             set.push(k);
             k = k.wrapping_add(1);
         }
-        id = super::rast::terrain_of_mut(m).register_color_set(&set);
+        id = super::rast::terrain_of_mut(m).register_color_set(&set).0;
         super::records::terrain_type(kind).mColorSetID = id as i32;
     }
     let count = db_media::terrain_color_count();
@@ -873,7 +873,7 @@ impl MapHost for MapIoHost {
         self.field().is_space_tile(x, y)
     }
     fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        self.field().set_color_set(x, y, set)
+        self.field().set_color_set(x, y, ee_sim::terrain::ColorSetId(set))
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         self.field().set_water_color_set(x, y)
