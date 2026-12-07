@@ -81,7 +81,7 @@ pub fn answer(player: u64, op: i32, io: &mut EeUnitsPlayerIo) -> Option<i64> {
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    crate::units::goal_obj::with_world_read(|t| {
+    crate::units::rec::with_read(|t| {
         // `&gWorld` (registered with the layout)
         let w = WorldView::global(t)?;
         let me = crate::units::rec::player_view(t, player)?;

@@ -61,11 +61,9 @@ fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, 
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
 pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(pl) = w.player_id_of_addr(p as usize).and_then(|id| w.player_mut(id)) {
-            let caps = &mut pl.saved.mResourceCaps;
-            caps[index as usize] = caps[index as usize].wrapping_add(amount);
-        }
+    crate::units::rec::with_player_mut(p, |pl| {
+        let caps = &mut pl.saved.mResourceCaps;
+        caps[index as usize] = caps[index as usize].wrapping_add(amount);
     });
     #[cfg(not(test))]
     (crate::host::game().ee_game_log_income)(p, index, amount);
@@ -73,11 +71,9 @@ pub fn own_add_resource(p: u64, index: i32, amount: i32) {
 
 /// `EEPlayer::TakeResource`.
 pub fn own_take_resource(p: u64, index: i32, amount: i32) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(pl) = w.player_id_of_addr(p as usize).and_then(|id| w.player_mut(id)) {
-            let caps = &mut pl.saved.mResourceCaps;
-            caps[index as usize] = caps[index as usize].wrapping_sub(amount);
-        }
+    crate::units::rec::with_player_mut(p, |pl| {
+        let caps = &mut pl.saved.mResourceCaps;
+        caps[index as usize] = caps[index as usize].wrapping_sub(amount);
     });
 }
 

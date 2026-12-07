@@ -169,10 +169,7 @@ fn section(t: &WorldRead, world: Option<&crate::World>, unit: u64, index: u32) -
         EE_UNITS_UNIT_SAVE_SECTION_BOUNDED_PATH_TILES => Section::Tiles(u.bounded_path_tiles()),
         EE_UNITS_UNIT_SAVE_SECTION_CONTACTS => {
             let (count, handles) = match world {
-                Some(w) => w
-                    .units()
-                    .get_by_handle(unit)
-                    .map_or((0, Vec::new()), |e| (e.contacts().len() as u64, e.contacts().to_vec())),
+                Some(w) => u.contacts_in(w),
                 None => u.contacts(),
             };
             Section::Contacts(count, ids(handles)?)

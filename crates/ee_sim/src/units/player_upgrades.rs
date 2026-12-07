@@ -140,11 +140,8 @@ pub fn save(op: i32, p: u64, index: u32, io: &mut EeUnitsPlayerSaveIo) -> Option
 
 /// Unit `u`'s player's upgrade of its class (`u->GetPlayer()->mUnitClassUpgrades[u->GetUnitClass()->mUnitType]`).
 fn unit_upgrade(u: u64) -> Option<u64> {
-    let (player, ty) = crate::world::game_hooks::with_world(|w| {
-        let unit = w.units().get_by_handle(u)?;
-        let cls = w.unit_classes().by_handle(unit.unit.mUnitClass as u64)?;
-        Some((unit.rts.mPlayer as u64, cls.fields.mUnitType as usize))
-    })?;
+    let (player, ty) =
+        crate::units::rec::with_unit_class(u, |unit, cls| (unit.rts.mPlayer as u64, cls.fields.mUnitType as usize))?;
     Some(at(player, ty))
 }
 
@@ -155,8 +152,7 @@ pub fn eum(op: i32, unit: u64, a: u64) -> Option<i64> {
     match op {
         EE_UNITS_EUM_UPGRADE_MAX_HIT_POINTS => {
             let upgrade = unit_upgrade(a)?;
-            // SAFETY: the player's live upgrade (the C++ statement dereferenced it)
-            Some(unsafe { (*(upgrade as usize as *const crate::world::UnitClassUpgrade)).fields.mMaxHitPoints } as i64)
+            crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mMaxHitPoints as i64)
         }
         EE_UNITS_EUM_SET_STATS => {
             let upgrade = unit_upgrade(unit)?;
@@ -176,13 +172,12 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     if op != EE_UNITS_UCS_LAUNCH_SPEED && op != EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED {
         return None;
     }
-    let (player, ty) = crate::world::game_hooks::with_world(|w| {
-        let u = w.units().get_by_handle(unit)?;
-        let cls = w.unit_classes().by_handle(u.complex.mLauncherClass as u64)?;
-        Some((u.rts.mPlayer as u64, cls.fields.mUnitType as usize))
-    })?;
-    let upgrade = at(player, ty) as usize;
-    // SAFETY: the player's live upgrade (as above)
-    f[0] = unsafe { (*(upgrade as *const crate::world::UnitClassUpgrade)).fields.mLaunchSpeed };
+    let (player, ty) = crate::units::rec::with_unit_class_by(
+        unit,
+        |u| u.complex.mLauncherClass as u64,
+        |u, cls| (u.rts.mPlayer as u64, cls.fields.mUnitType as usize),
+    )?;
+    let upgrade = at(player, ty);
+    f[0] = crate::units::rec::with_stats(upgrade, |s| s.upgrade().fields.mLaunchSpeed)?;
     Some(0)
 }

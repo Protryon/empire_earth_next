@@ -606,13 +606,25 @@ impl Store {
         Some((crate::ids::SavedUnitId::new(record.id), record.object))
     }
 
+    fn sync_saved_id(
+        units: &mut crate::world::unit::Units,
+        saved: crate::ids::SavedUnitId,
+        object: u64,
+        register: bool,
+    ) {
+        if let Some(uid) = units.id_of_handle(object) {
+            if register {
+                units.register_saved_id(saved, uid);
+            } else {
+                units.unregister_saved_id(saved, uid);
+            }
+        }
+    }
+
     /// [`insert`](Self::insert) operating directly on `w`.
     pub fn insert_in(&mut self, w: &mut crate::World, record: EeUnitRecord) {
         if let Some((saved, object)) = self.insert_record(record) {
-            let units = w.units_mut();
-            if let Some(uid) = units.id_of_handle(object) {
-                units.register_saved_id(saved, uid);
-            }
+            Self::sync_saved_id(w.units_mut(), saved, object, true);
         }
     }
 
@@ -620,11 +632,7 @@ impl Store {
     /// record made of it).
     pub fn insert(&mut self, record: EeUnitRecord) {
         if let Some((saved, object)) = self.insert_record(record) {
-            crate::units::rec::with_units_mut(|units| {
-                if let Some(uid) = units.id_of_handle(object) {
-                    units.register_saved_id(saved, uid);
-                }
-            });
+            crate::units::rec::with_units_mut(|units| Self::sync_saved_id(units, saved, object, true));
         }
     }
 
@@ -644,10 +652,7 @@ impl Store {
     pub fn remove_in(&mut self, w: &mut crate::World, id: u32, object: u64) -> bool {
         let (removed, saved) = self.remove_record(id, object);
         if let Some(saved) = saved {
-            let units = w.units_mut();
-            if let Some(uid) = units.id_of_handle(object) {
-                units.unregister_saved_id(saved, uid);
-            }
+            Self::sync_saved_id(w.units_mut(), saved, object, false);
         }
         removed
     }
@@ -657,11 +662,7 @@ impl Store {
     pub fn remove(&mut self, id: u32, object: u64) -> bool {
         let (removed, saved) = self.remove_record(id, object);
         if let Some(saved) = saved {
-            crate::units::rec::with_units_mut(|units| {
-                if let Some(uid) = units.id_of_handle(object) {
-                    units.unregister_saved_id(saved, uid);
-                }
-            });
+            crate::units::rec::with_units_mut(|units| Self::sync_saved_id(units, saved, object, false));
         }
         removed
     }
@@ -697,9 +698,7 @@ impl Store {
         if !gone.is_empty() {
             let units = w.units_mut();
             for r in &gone {
-                if let Some(uid) = units.id_of_handle(r.object) {
-                    units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
-                }
+                Self::sync_saved_id(units, crate::ids::SavedUnitId::new(r.id), r.object, false);
             }
         }
         removed
@@ -711,9 +710,7 @@ impl Store {
         if !gone.is_empty() {
             crate::units::rec::with_units_mut(|units| {
                 for r in &gone {
-                    if let Some(uid) = units.id_of_handle(r.object) {
-                        units.unregister_saved_id(crate::ids::SavedUnitId::new(r.id), uid);
-                    }
+                    Self::sync_saved_id(units, crate::ids::SavedUnitId::new(r.id), r.object, false);
                 }
             });
         }
@@ -734,9 +731,7 @@ impl Store {
         if !gone.is_empty() {
             let units = w.units_mut();
             for (id, object) in gone {
-                if let Some(uid) = units.id_of_handle(object) {
-                    units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
-                }
+                Self::sync_saved_id(units, crate::ids::SavedUnitId::new(id), object, false);
             }
         }
     }
@@ -747,9 +742,7 @@ impl Store {
         if !gone.is_empty() {
             crate::units::rec::with_units_mut(|units| {
                 for (id, object) in gone {
-                    if let Some(uid) = units.id_of_handle(object) {
-                        units.unregister_saved_id(crate::ids::SavedUnitId::new(id), uid);
-                    }
+                    Self::sync_saved_id(units, crate::ids::SavedUnitId::new(id), object, false);
                 }
             });
         }
