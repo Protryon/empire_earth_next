@@ -236,26 +236,34 @@ def trigger(g, form, control, then_form, what):
     return st
 
 
-def menu_trigger(g, control, then_form, what):
-    """A main menu button: the iced screen's (iclick, when the menu is drawn by iced: config ui_iced.main_menu) or the
-    toolkit form's (click). The iced buttons are listed in the form's control order (iced_ui/main_menu.rs)."""
-    st = g.wait(lambda s: s['form'] == MAIN, 'main menu', 60)
+def menu_trigger(g, control, then_form, what, form=MAIN, iced_key=None):
+    """A menu button: the iced screen's (iclick, when the form is drawn by iced: config ui_iced.*) or the
+    toolkit form's (click). When iced_key is given, looks up the probed widget by key; otherwise uses control."""
+    st = g.wait(lambda s: s['form'] == form, f'form {form}', 60)
     end = time.monotonic() + 3   # an iced screen lists its widgets after its first frame
     while not st['iced'] and time.monotonic() < end:
         time.sleep(0.25)
         st = g.state()
     if not st['iced']:
-        return trigger(g, MAIN, control, then_form, what)
-    key = st['iced'][control]['key']
-    seq = g.command(f'iclick {MAIN} {control}')
+        return trigger(g, form, control, then_form, what)
+    if iced_key is not None:
+        match = [idx for idx, w in st['iced'].items() if w['key'] == iced_key]
+        if not match:
+            raise RuntimeError(f'{what}: no iced widget with key {iced_key!r} on form {form}: {st["iced"]}')
+        iced_idx = match[0]
+        key = iced_key
+    else:
+        iced_idx = control
+        key = st['iced'][control]['key']
+    seq = g.command(f'iclick {form} {iced_idx}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] == then_form, what, 60)
     end = time.monotonic() + 5
     while g.verdict(seq) is None and time.monotonic() < end:
         time.sleep(0.1)
     verdict = g.verdict(seq)
     if verdict != 'iced-clicked':
-        raise RuntimeError(f'{what}: the fixture says {verdict!r} for iclick {MAIN} {control} ({key})')
-    g.note(f'UI {what}: iced main menu {key} -> form {then_form}')
+        raise RuntimeError(f'{what}: the fixture says {verdict!r} for iclick {form} {iced_idx} ({key})')
+    g.note(f'UI {what}: iced form {form} {key} -> form {then_form}')
     return st
 
 
@@ -409,7 +417,7 @@ def tour(g, a, summary):
         milestone(g, results, 'settings-closed', MAIN)
     menu_trigger(g, 0, SINGLE, 'single player')
     milestone(g, results, 'single-player', SINGLE)
-    trigger(g, SINGLE, 1, LOBBY, 'random map setup')
+    menu_trigger(g, 1, LOBBY, 'random map setup', form=SINGLE, iced_key='random_map')
     milestone(g, results, 'random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
     if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)

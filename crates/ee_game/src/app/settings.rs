@@ -119,6 +119,8 @@ pub struct EeAppSettingsFields {
     pub mAudioDevice: [c_char; 128],
     /// port: the main menu drawn by iced (config.yaml `ui_iced: main_menu`; docs/progress/iced-migration-plan.md)
     pub mIcedMainMenu: bool,
+    /// port: the single player menu drawn by iced (config.yaml `ui_iced: single_player`)
+    pub mIcedSinglePlayer: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -213,6 +215,7 @@ impl Default for EeAppSettingsFields {
             mGameLog: 1,
             mAudioDevice: [0; 128],
             mIcedMainMenu: false,
+            mIcedSinglePlayer: false,
         }
     }
 }
@@ -382,6 +385,7 @@ fn setting_rows() -> Vec<Row> {
         row("audio", "max_sounds", Percent, s!(mMaxNumberOfSounds), 0, ANY_MAXIMUM, true),
         flag("audio", "mute_in_background", s!(mMuteInBackground)),
         flag("ui_iced", "main_menu", s!(mIcedMainMenu)),
+        flag("ui_iced", "single_player", s!(mIcedSinglePlayer)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
