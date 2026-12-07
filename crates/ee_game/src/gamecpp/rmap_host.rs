@@ -63,7 +63,7 @@ fn startup(directory: bool) -> *const EeFsString {
 
 fn push_bytes(sink: i64, bytes: &[u8]) {
     // SAFETY: `sink` is the live `EeRmapScriptBytes` of `object.rs::text`
-    unsafe { (*(sink as *mut EeRmapScriptBytes)).push(bytes) };
+    super::records::at_head_mut::<EeRmapScriptBytes>(sink as usize, 0).push(bytes);
 }
 
 fn push_ustring_obj(sink: i64, s: &EeUStringObj) {

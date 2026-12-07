@@ -91,14 +91,11 @@ fn list_slot(m: P) -> *mut *mut Vec<u8> {
 
 #[allow(clippy::mut_from_ref)]
 fn list_mut<'a>(m: P) -> &'a mut Vec<u8> {
-    // SAFETY: a live record's list: made on first use, freed by its destructor (ee_gamecpp_mrecord_list_free)
-    unsafe {
-        let slot = list_slot(m);
-        if (*slot).is_null() {
-            *slot = Box::into_raw(Box::default());
-        }
-        &mut **slot
+    let slot = super::records::ref_mut(list_slot(m));
+    if (*slot).is_null() {
+        *slot = Box::into_raw(Box::default());
     }
+    super::records::ref_mut(*slot)
 }
 
 /// The list's bytes and their count (NULL and 0 when empty: `mList.empty() ? NULL : &mList[0]`).
@@ -242,7 +239,7 @@ pub(crate) fn fill_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32
             break;
         }
         // SAFETY: an offset inside the record
-        let mut slot = EeNetMsgSlot { data: unsafe { rec.add(f.offset as usize) }, size: f.size, count: 0, offset: 0 };
+        let mut slot = EeNetMsgSlot { data: rec.wrapping_add(f.offset as usize), size: f.size, count: 0, offset: 0 };
         if f.kind == EE_NETMSG_RECORD_FIELD_STRING {
             let (data, size) = c_text(super::wstr::obj(string(m)).string() as P);
             slot = EeNetMsgSlot { data, size, count: 0, offset: 0 };
@@ -262,24 +259,21 @@ pub(crate) fn fill_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1), `ExecuteMessage` (2): the
 /// type's body (ee_netmsg bodies.rs) over the record and its list (was EEMessage.cpp's EENetMsgExecute).
 pub fn execute(m: P, framing: u8) {
-    let fast = fast_id(m);
+    let fast = *super::records::ref_of(fast_id(m));
     let (list, len) = list_bytes(m);
-    // SAFETY: a live game record: its selection id, record and list
-    unsafe {
-        let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| super::msg_host::netmsg_host(op, call);
-        let rec = &mut *record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>();
-        let list_slice = if len == 0 { &[] } else { core::slice::from_raw_parts(list, len) };
-        ee_sim::netmsg::bodies::ee_netmsg_execute(
-            host,
-            m as u64,
-            message_type(m),
-            crate::lle::nemsg::originating_slot(m),
-            *fast,
-            rec,
-            list_slice,
-            framing,
-        )
-    }
+    let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| super::msg_host::netmsg_host(op, call);
+    let rec = super::records::ref_mut(record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>());
+    let list_slice = super::slice_from_raw(list, len);
+    ee_sim::netmsg::bodies::ee_netmsg_execute(
+        host,
+        m as u64,
+        message_type(m),
+        crate::lle::nemsg::originating_slot(m),
+        fast,
+        rec,
+        list_slice,
+        framing,
+    )
 }
 
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
@@ -315,7 +309,7 @@ fn field_at(m: P, index: u32, size: usize) -> *mut u8 {
     let f = ee_netmsg_record_member(message_type(m), index);
     verify(f.kind != EE_NETMSG_RECORD_FIELD_NONE && f.size as usize == size, 143);
     // SAFETY: an offset inside the record's bytes
-    unsafe { record(m).add(f.offset as usize) }
+    record(m).wrapping_add(f.offset as usize)
 }
 
 /// EEMRecord::Field.
@@ -325,7 +319,7 @@ pub fn ee_gamecpp_mrecord_field(message: *const c_void, index: u32, size: usize)
 
 fn get_u32(m: P, index: u32) -> u32 {
     // SAFETY: a 4-byte member of the record
-    unsafe { std::ptr::read_unaligned(field_at(m, index, 4) as *const u32) }
+    super::read_unaligned(field_at(m, index, 4) as *const u32)
 }
 
 /// A sender's value as the member's integer, float and bool (an integer truncated, a float's integer part).
@@ -373,17 +367,14 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
                 if sz != 0 {
                     let list = list_mut(m);
                     for k in 0..v.list_count {
-                        // SAFETY: the sender's list element of `sz` bytes
-                        list.extend_from_slice(unsafe {
-                            std::slice::from_raw_parts(v.list.add(k * v.list_element), sz)
-                        });
+                        list.extend_from_slice(super::slice_from_raw(v.list.wrapping_add(k * v.list_element), sz));
                     }
                 }
             }
             _ => {
                 if let Some(b) = member_bytes(f.kind, f.size as usize, v) {
                     // SAFETY: the member's bytes in the record
-                    unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), to, b.len()) };
+                    super::copy_nonoverlapping(b.as_ptr(), to, b.len());
                 }
             }
         }
@@ -515,7 +506,7 @@ pub fn set_wait_id(m: P, id: u32) {
     if rules.wait_field != 0 {
         let to = field_at(m, rules.wait_field as u32, 4);
         // SAFETY: a 4-byte member of the record
-        unsafe { std::ptr::write_unaligned(to as *mut u32, id) };
+        super::write_unaligned(to as *mut u32, id);
     }
 }
 

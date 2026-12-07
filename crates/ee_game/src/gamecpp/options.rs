@@ -201,15 +201,12 @@ pub(crate) fn construct_in_place(o: P) {
 
 /// `~EEGameOptions()` of options [`construct_in_place`] made: the lock freed, then the strings in reverse order.
 pub(crate) fn destruct_in_place(o: P) {
-    // SAFETY: the live options' lock and strings, not used after
-    unsafe {
-        let lock = *((o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock);
-        if !lock.is_null() {
-            Box::from_raw(lock).destroy(&ee_base::ts::PlatHost);
-        }
-        for s in strings_of(o).rev() {
-            (*s).free();
-        }
+    let lock = *super::records::at_head_mut::<*mut ee_base::ts::EeTsLock>(o, gobj::OPT_LOCK);
+    if !lock.is_null() {
+        super::take_boxed::<ee_base::ts::EeTsLock>(lock as P).destroy(&ee_base::ts::PlatHost);
+    }
+    for s in strings_of(o).rev() {
+        super::wstr::free_wide(super::records::ref_mut(s));
     }
 }
 
@@ -267,8 +264,8 @@ pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
     let l = limits(false);
     let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
     // SAFETY: gGamePreferences.mSettings' plain members (gDifficultyLevel is its computer players' level)
-    let difficulty =
-        unsafe { (*(settings as *const crate::app::settings::EeAppSettingsFields)).mComputerPlayerDifficultyLevel };
+    let difficulty = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings as P, 0)
+        .mComputerPlayerDifficultyLevel;
     game_options::set_defaults(fields(o), &l, difficulty as u32);
     first_generator(o);
     for op in STRINGS {
@@ -280,13 +277,12 @@ pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
 }
 
 /// `GetMapDimensions`: the map's width and height in tiles for the map size (0 x 0 for an unknown size).
-pub unsafe fn ee_gamecpp_options_map_dimensions(options: *mut c_void, width: *mut i32, height: *mut i32) {
+pub fn ee_gamecpp_options_map_dimensions(options: *mut c_void) -> (i32, i32) {
     let size = fields(options as P).mMapSize;
     let rules = option_rules();
     let sizes = &rules.map_sizes;
     let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles as i32 } else { 0 };
-    *width = tiles;
-    *height = tiles;
+    (tiles, tiles)
 }
 
 /// `GetCampaignMapName`: the campaign scenario's map name when the options name a campaign with a checksum and a

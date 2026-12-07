@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
 
-use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
+use super::{h, hf, hp, pa, ptr, O, P};
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
@@ -348,7 +348,7 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
 /// EELoadNetworkSettings: the five campaign checksums from string resources 0x32..0x34, 0x37, 0x36 (a missing
 /// string keeps the value).
 pub fn ee_gamecpp_startup_network_settings() {
-    let s = Owned::new(O::StrNew, O::StrFree);
+    let s = super::OwnedPtr::new(super::str_new(), super::str_free);
     for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
         if super::wstr::resource(s.0, id as i32 as i64) == KESE_OK {
             let text = super::wstr::obj(s.0).bytes();
@@ -394,9 +394,9 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds() {
-            h(O::WindowHide, 0, &[]);
-            let message = Owned::new(O::StrNew, O::StrFree);
-            let title = Owned::new(O::StrNew, O::StrFree);
+            super::window_os_op(0);
+            let message = super::OwnedPtr::new(super::str_new(), super::str_free);
+            let title = super::OwnedPtr::new(super::str_new(), super::str_free);
             super::wstr::resource(message.0, IDS_REQUIRES_SOUND as i32 as i64);
             super::wstr::resource(title.0, IDS_CANT_RUN as i32 as i64);
             h(O::MessageShowError, title.0, &[pa(message.0)]);
@@ -418,8 +418,8 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and every UI font; the graphics shutdown registered.
 pub fn ee_gamecpp_startup_graphics() {
-    let resource_name = Owned::new(O::StrNew, O::StrFree);
-    let font_name = Owned::new(O::UStrNew, O::UStrFree);
+    let resource_name = super::OwnedPtr::new(super::str_new(), super::str_free);
+    let font_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
     h(O::NewTextureManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
     h(O::NewModelManager, 0, &[]);
@@ -484,7 +484,7 @@ fn shutdown_persistents(_: bool) {
             break;
         }
         // SAFETY: live persistent object registered via FSPersistentList
-        unsafe { super::persistent::ee_gamecpp_persistent_delete(p) };
+        super::persistent::delete_handle(p as P);
     }
 }
 
@@ -530,12 +530,12 @@ pub fn ee_gamecpp_startup_set_data_paths() {
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
 /// present) and the civilization path made, replacing the previous ones.
 pub fn ee_gamecpp_startup_data_paths() {
-    let archive = Owned::new(O::ArchiveNew, O::ArchiveDelete);
-    let archive_file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
-    let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
+    let archive = super::OwnedPtr::new(super::archive_new(), super::archive_delete);
+    let archive_file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     let data = ee_base::fs::path_obj::path_object_new() as P;
     let civilizations = ee_base::fs::path_obj::path_object_new() as P;
-    h(O::FileSpecSetVolumeStartup, archive_file.0, &[]);
+    super::set_volume_startup(archive_file.0);
     set_startup_folder(archive_file.0, 0);
     {
         let mut name = b"data".to_vec();
@@ -547,10 +547,10 @@ pub fn ee_gamecpp_startup_data_paths() {
         super::archive_set(archive.0, archive_file.0);
         h(O::FsPathAddArchive, data, &[pa(archive.0)]);
     }
-    h(O::FileSpecSetVolumeStartup, directory.0, &[]);
+    super::set_volume_startup(directory.0);
     set_startup_folder(directory.0, 0);
     super::path_add_directory(data, directory.0);
-    h(O::FileSpecSetVolumeStartup, directory.0, &[]);
+    super::set_volume_startup(directory.0);
     super::set_directory_startup(directory.0, b"Users\\default\\Civilizations\\");
     super::path_add_directory(civilizations, directory.0);
     if crate::gamecpp::globals::have!(gDataPath) {
@@ -594,7 +594,7 @@ fn set_game_view(input: GeRectangle) {
     } else {
         r = input;
     }
-    h(O::ViewportSetViewRectangle, 0, &[cptr(&r)]);
+    super::viewport_set_view_rect(&r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
     crate::gamecpp::globals::set!(gCameraFollowing, false);
@@ -664,13 +664,15 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     h(O::WindowResize, 0, &[width as i64, height as i64]);
     let mut origin = [0f32; 2];
     h(O::WindowClientOrigin, 0, &[ptr(&mut origin)]);
-    let end =
-        [origin[0] + h(O::RuWindowWidth, 0, &[]) as u32 as f32, origin[1] + h(O::WindowHeight, 0, &[]) as u32 as f32];
+    let end = [
+        origin[0] + super::gfxops_direct::window_size(false) as f32,
+        origin[1] + super::gfxops_direct::window_size(true) as f32,
+    ];
     if !super::rast::rast_on(screen as u32).primary_surface().is_null() {
-        h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
+        super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
     }
     if !super::rast::rast_on(screen as u32).secondary_surface().is_null() {
-        h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
+        super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     }
     h(O::ScreenMode, 0, &[screen, index as i64, ptr(&mut mode)]);
     let msg =
@@ -682,7 +684,7 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
 pub fn ee_gamecpp_startup_stop_sounds() {
     if crate::gamecpp::globals::have!(gMusicManager) {
         // SAFETY: live music manager global
-        unsafe { super::music_io::ee_musiccpp_request_stop(super::globals::get!(gMusicManager)) };
+        super::music_io::request_stop(super::globals::get!(gMusicManager));
     }
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
@@ -698,7 +700,7 @@ pub fn ee_gamecpp_startup_clear_game() {
     super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
-        h(O::CommDeleteDetached, 0, &[]);
+        super::comm_delete(true);
     }
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     crate::gamecpp::app_direct::world_write_lock(w, true);
@@ -720,7 +722,7 @@ pub fn ee_gamecpp_startup_part2() {
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
 pub fn ee_gamecpp_startup_menu_screen() {
     let screen = screen();
-    h(O::WindowRaise, 0, &[]);
+    super::window_os_op(1);
     ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
     ee_base::input::system::ee_input_keyboard_resume_now(ee_base::input::system::system_keyboard());
     let r = super::rast::rast_on(screen as u32);
@@ -786,7 +788,7 @@ pub unsafe fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_v
 /// interface deleted.
 pub fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
-    h(O::CommDelete, 0, &[]);
+    super::comm_delete(false);
     let won = crate::gamecpp::globals::get!(gWonNet);
     crate::gamecpp::globals::set!(gWonNet, core::ptr::null_mut());
     // SAFETY: gWonNet's object (or NULL), no longer reachable
@@ -805,11 +807,11 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
         ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast());
         crate::physics::ee_physics_delete(physics);
     }
-    h(O::PreloadShutdown, 0, &[]);
+    super::preload_shutdown();
     h(O::PreloadDelete, 0, &[]);
     #[cfg(not(test))]
     crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
-    h(O::GfxDelete, 0, &[]);
+    super::gfx_delete();
     crate::rts::mouse_pointer::shutdown();
     crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
@@ -825,7 +827,7 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     h(O::WindowClientOrigin, 0, &[ptr(&mut origin)]);
     let screen = screen();
     let window_end = |o: &[f32; 2]| {
-        [o[0] + h(O::RuWindowWidth, 0, &[]) as u32 as f32, o[1] + h(O::WindowHeight, 0, &[]) as u32 as f32]
+        [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
     };
     let old_end = window_end(&origin);
     let precision = fp::ee_util_fp_precision();
@@ -837,8 +839,8 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     }
     mouse_release_current();
     if super::rast::rast().is_activated() {
-        h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
-        h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
+        super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end));
+        super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
         h(O::ScreenReleaseWindow, 0, &[]);
         super::effect_host::ee_gamecpp_fx_batch_delete();
         super::rast::rast().deactivate();
@@ -871,9 +873,9 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     set_game_view(START_VIEW);
     render_states(screen, false);
     let end = window_end(&origin);
-    h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
+    super::rast_clear(false, screen as u32, &window_rect(&origin, &end));
     let end = window_end(&origin);
-    h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
+    super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     h(O::MouseSetWindowBounds, 0, &[]);
     mouse_load_current_screen();
     // SAFETY: live `gTextureManager`
@@ -947,11 +949,11 @@ pub fn ee_gamecpp_startup_display() -> bool {
     const OTHER_DEPTH: i32 = if cfg!(feature = "test_profile") { 32 } else { 16 };
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
     let s = crate::gamecpp::records::settings();
-    if !valid(s.mGameBitDepth) || (s.mGameBitDepth == 32 && h(O::Screen32BitDevice, 0, &[]) == 0) {
+    if !valid(s.mGameBitDepth) || (s.mGameBitDepth == 32 && !super::screen_flag(5, true)) {
         s.mGameBitDepth = OTHER_DEPTH;
     }
     let s = crate::gamecpp::records::settings();
-    if !valid(s.mTextureBitDepth) || (s.mTextureBitDepth == 32 && h(O::Screen32BitTexture, 0, &[]) == 0) {
+    if !valid(s.mTextureBitDepth) || (s.mTextureBitDepth == 32 && !super::screen_flag(6, true)) {
         s.mTextureBitDepth = OTHER_DEPTH;
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
@@ -996,7 +998,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         }
         let r = hf(O::CreateGameWindow, 0, &[ww as u32 as i64, wh as u32 as i64, 1], &origin);
         if r == KESE_OK {
-            h(O::WindowSetFixedSize, 0, &[]);
+            super::window_os_op(2);
         }
         r
     } else {
@@ -1005,7 +1007,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
     };
     verify(r == KESE_OK, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
-    h(O::WindowTextInputStart, 0, &[]);
+    super::window_os_op(3);
     let r = h(O::ScreenCapture, 0, &[]);
     verify(r == KESE_OK, 3527);
     ORIGINAL_VIDEO_MODE.store(h(O::ScreenCurrentModeIndex, 0, &[]), Ordering::Relaxed);
@@ -1123,7 +1125,7 @@ fn load_table(k: usize, load: fn(*mut c_void) -> i32, line: i64) {
     verify(file != 0, line + 1);
     let r = i64::from(load(file as *mut c_void));
     verify(r == KESE_OK, line + 3);
-    h(O::FxFileSpecDelete, file, &[]);
+    super::file_spec_delete(file);
 }
 
 /// `EEDbLoadList(inFile, inList)`: loads a fixed-record database list into `ee_data`.
@@ -1365,8 +1367,8 @@ pub fn ee_gamecpp_startup_database() {
     verify(effects != 0, 0x3e6);
     let r = i64::from(ee_sim::scenario::event::ee_scenario_ev_load(events as *mut c_void, effects as *mut c_void));
     verify(r == KESE_OK, 0x3e8);
-    h(O::FxFileSpecDelete, events, &[]);
-    h(O::FxFileSpecDelete, effects, &[]);
+    super::file_spec_delete(events);
+    super::file_spec_delete(effects);
     for (load, line) in TABLES_2 {
         load_table(k, load, line);
         k += 1;
@@ -1379,11 +1381,11 @@ pub fn ee_gamecpp_startup_database() {
     }
     let r = crate::gamecpp::sim_calls::ui_initialize();
     verify(r == KESE_OK, 0x47a);
-    let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
+    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
     for (k, volume) in [(1usize, true), (2, true), (3, false), (4, false), (5, false)] {
         if volume {
-            h(O::FileSpecSetVolumeStartup, directory.0, &[]);
+            super::set_volume_startup(directory.0);
         }
         set_startup_folder(directory.0, k);
         let spec = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(directory.0, 0);
@@ -1391,7 +1393,7 @@ pub fn ee_gamecpp_startup_database() {
             spec.create_directory();
         }
     }
-    let user = Owned::new(O::StrNew, O::StrFree);
+    let user = super::OwnedPtr::new(super::str_new(), super::str_free);
     let r = super::wstr::resource(user.0, IDS_CIVILIZATIONS as i32 as i64);
     verify(r == KESE_OK, 0x4a8);
     {
@@ -1409,13 +1411,12 @@ pub fn ee_gamecpp_startup_database() {
     verify(r == KESE_OK, 0x4b3);
     verify(file != 0, 0x4b4);
     super::ambient_io::game_load(file as P);
-    h(O::FxFileSpecDelete, file, &[]);
+    super::file_spec_delete(file);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize;
     if alarm != 0 {
-        h(
-            O::FxSoundObjectLoad,
+        super::media_load(
             crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize,
-            &[],
+            true,
         );
     }
     h(O::GfxEffectsSortMedia, 0, &[]);
@@ -1453,7 +1454,7 @@ pub fn ee_gamecpp_startup_game_objects() {
     let r = mouse_load_current_screen();
     verify(r == KESE_OK, 0x4f2);
     h(O::MouseSetWindowBounds, 0, &[]);
-    hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
+    super::mouse_set_position_xy(512.0, 384.0);
     super::records::at_head_mut::<crate::rts::mouse::EeRtsMouseFields>(super::globals::get!(gMouse) as P, 0)
         .mSensitivity = super::global_objects::with_pref(|p| p.mMouseSensitivity);
     super::records::g_mouse_rts().mPointer = 0;
@@ -1486,8 +1487,8 @@ pub fn ee_gamecpp_startup_game_objects() {
 pub fn ee_gamecpp_startup_delete_game_objects() {
     ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
     super::app_direct::continents_shutdown();
-    h(O::DeleteCheatCodes, 0, &[]);
-    h(O::DeleteArtificialIntelligence, 0, &[]);
+    super::delete_cheat_codes();
+    super::delete_artificial_intelligence();
     super::delete_ui_manager();
     mouse_release_current();
     super::mouse_delete();
@@ -1523,7 +1524,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::gamecpp::sim_calls::release_unit_classes();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
-        h(O::FxSoundObjectUnload, crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, &[]);
+        super::media_load(crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, false);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
@@ -1597,7 +1598,7 @@ pub unsafe fn ee_gamecpp_startup_load_sound(
             }
         }
     } else {
-        let other = Owned::new(O::UStrNew, O::UStrFree);
+        let other = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
         for ext in [b".wav" as &[u8], b".mp3"] {
             if ext == b".mp3" && !none(s) {
                 break;

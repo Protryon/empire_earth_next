@@ -43,7 +43,7 @@ use super::effect_host::{
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
 use super::persistent::Pf;
-use super::{cptr, h, hf, O, P};
+use super::{h, hf, O, P};
 
 // ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout): the C++ fills it (EEEffectHost.cpp's
 // EEGfxObjectLayoutRegister, every member's place as its compiler put it)
@@ -60,16 +60,16 @@ fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
 fn graphic_effect_reference(e: u64) {
-    h(O::FwGeffRef, e as P, &[]);
+    super::reference_counted(e as P);
 }
 fn graphic_effect_release(e: u64) {
-    h(O::FwGeffDeref, e as P, &[]);
+    super::release_counted(e as P);
 }
 fn graphic_effect_load(e: u64, on_demand: bool) {
-    h(O::FwGeffLoad, e as P, &[on_demand as i64]);
+    crate::preload_media::effect_load(e as P, on_demand);
 }
 fn graphic_effect_unload(e: u64) {
-    h(O::FwGeffUnload, e as P, &[]);
+    crate::preload_media::effect_unload(e as P);
 }
 fn graphic_effect_media(e: u64) -> u64 {
     crate::preload_media::effect_media_of(e as P) as u64
@@ -81,17 +81,17 @@ fn graphic_effect_count() -> u32 {
     ee_render::gfx::geffect_table::ee_gfx_geffect_count()
 }
 fn model_reference(m: u64) {
-    h(O::FxModelReference, m as P, &[]);
+    super::reference_counted(m as P);
 }
 fn model_release(m: u64) {
     // SAFETY: live GEModel
     unsafe { ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(m as usize)) }
 }
 fn media_load(o: u64) -> i32 {
-    h(O::FwMediaLoad, o as P, &[]) as i32
+    super::media_load(o as P, true)
 }
 fn media_unload(o: u64) {
-    h(O::FwMediaUnload, o as P, &[]);
+    super::media_load(o as P, false);
 }
 fn unit_damaged(u: u64) {
     let (cls, cx) = super::records::with_units(|units| {
@@ -169,7 +169,8 @@ fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 /// The unit handle of an answer's effect.
 fn ask_effect_unit(ask: P) -> u64 {
     // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
-    unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit }
+    let effect = super::records::at_head_mut::<EeGfxEffectAsk>(ask as P, 0).effect;
+    super::records::ref_of(effect).unit
 }
 
 /// The complex unit of an effect's unit handle within an already-held `Units` borrow.
@@ -319,10 +320,10 @@ fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)))))
 }
 fn memory_file_rewind(context: *mut c_void) {
-    h(O::FwMemoryRewind, context as P, &[]);
+    super::cpp_file_rewind(context as P);
 }
 fn memory_file_free(context: *mut c_void) {
-    h(O::FwMemoryDelete, context as P, &[]);
+    super::file_spec_delete(context as P);
 }
 
 // the markers' effect calls: the manager answers them itself (ffi_manager.rs replaces these; the C++ passed NULL)
@@ -428,10 +429,16 @@ fn file_is_open(context: *mut c_void) -> bool {
     Pf(context as P).is_open()
 }
 fn file_read_u32(context: *mut c_void, v: *mut u32) -> i32 {
-    h(O::FwReadU32, context as P, &[v as usize as i64]) as i32
+    let mut buf = [0u8; 4];
+    let r = super::cpp_file_read_bytes(context as P, &mut buf);
+    super::write_unaligned(v, u32::from_ne_bytes(buf));
+    r
 }
 fn file_read_i32(context: *mut c_void, v: *mut i32) -> i32 {
-    h(O::FwReadI32, context as P, &[v as usize as i64]) as i32
+    let mut buf = [0u8; 4];
+    let r = super::cpp_file_read_bytes(context as P, &mut buf);
+    super::write_unaligned(v, i32::from_ne_bytes(buf));
+    r
 }
 fn file_read_f32(context: *mut c_void, v: *mut f32) -> i32 {
     Pf(context as P).read_f32(v) as i32
@@ -440,10 +447,10 @@ fn file_read_bool(context: *mut c_void, v: *mut bool) -> i32 {
     Pf(context as P).read_bool(v) as i32
 }
 fn file_write_u32(context: *mut c_void, v: u32) -> i32 {
-    h(O::FwWriteU32, context as P, &[cptr(&v)]) as i32
+    super::cpp_file_write_bytes(context as P, &v.to_ne_bytes())
 }
 fn file_write_i32(context: *mut c_void, v: i32) -> i32 {
-    h(O::FwWriteI32, context as P, &[cptr(&v)]) as i32
+    super::cpp_file_write_bytes(context as P, &v.to_ne_bytes())
 }
 fn file_write_f32(context: *mut c_void, v: f32) -> i32 {
     Pf(context as P).write_f32(v) as i32
@@ -467,18 +474,26 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
     }
 }
 
-/// EEEffectManager::Load: the manager's effects from the file.
-pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+fn manager_io(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
     let f = file(file_);
     // SAFETY: a live manager and the file's view for the call
-    unsafe { ee_gfx_manager_load(m, &f, major as u32, minor as u32) as i32 }
+    unsafe {
+        if save {
+            ee_gfx_manager_save(m, &f, major as u32, minor as u32) as i32
+        } else {
+            ee_gfx_manager_load(m, &f, major as u32, minor as u32) as i32
+        }
+    }
+}
+
+/// EEEffectManager::Load: the manager's effects from the file.
+pub fn ee_gamecpp_fw_load(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
+    manager_io(m, file_, major, minor, false)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
 pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32) -> i32 {
-    let f = file(file_);
-    // SAFETY: as ee_gamecpp_fw_load
-    unsafe { ee_gfx_manager_save(m, &f, major as u32, minor as u32) as i32 }
+    manager_io(m, file_, major, minor, true)
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
@@ -607,7 +622,7 @@ pub fn ee_gamecpp_fw_weather(
         Vec::new()
     } else {
         // SAFETY: the caller's count of coordinate pairs
-        tile_pairs(unsafe { std::slice::from_raw_parts(tiles, 2 * count) })
+        tile_pairs(super::slice_from_raw(tiles, 2 * count))
     };
     let a = EeGfxEffectArgs {
         tiles: if pairs.is_empty() { std::ptr::null() } else { pairs.as_ptr() },
@@ -649,7 +664,7 @@ mod tests {
     #[test]
     fn set_local_hides_the_effect_from_the_save() {
         // SAFETY: a zeroed record is a valid plain record
-        let mut r: EeGfxEffectRecord = unsafe { std::mem::zeroed() };
+        let mut r: EeGfxEffectRecord = super::super::mem_zeroed();
         r.saved = true;
         ee_gamecpp_fw_set_local(&mut r, 3);
         assert!(!r.saved && r.local_only);

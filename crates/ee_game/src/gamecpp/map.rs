@@ -15,7 +15,7 @@ use std::ffi::c_void;
 use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_register_texture_set_out, EeGeTerrainMesh, EeGeTmVal};
+use ee_render::ge::tmobj::{ee_ge_tm_register_texture_set_out, EeGeTerrainMesh, EeGeTmVal};
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
@@ -280,7 +280,7 @@ struct MeshRef(*mut EeGeTerrainMesh);
 impl MeshRef {
     fn get(self, val: EeGeTmVal) -> u32 {
         // SAFETY: live terrain mesh
-        unsafe { ee_ge_tm_get(self.0, val) }
+        super::rast::mesh_get(self.0, val) as u32
     }
 }
 
@@ -731,12 +731,10 @@ pub fn ee_gamecpp_map_save_terrain_type(
     let m = map as P;
     let t = db_media::terrain_get(texture_set_id(m, x as u32, y as u32) as i32);
     let kind = if t != 0 { crate::gamecpp::records::terrain(t).mTerrainType as i64 } else { 0 };
-    // SAFETY: the save context's member and the caller's io
-    unsafe {
-        *terrain = t;
-        (*io).b = (t != 0) as u8;
-        (*io).i = kind;
-    }
+    *super::records::ref_mut(terrain) = t;
+    let io_ref = super::records::ref_mut(io);
+    io_ref.b = (t != 0) as u8;
+    io_ref.i = kind;
     0
 }
 

@@ -38,14 +38,14 @@ fn tree_bytes(r: &mut TbRecord, tree: P) {
 fn node_bytes(r: &mut TbRecord, node: P) {
     let tree = ob::tree_of(node);
     // SAFETY: the node's, its data's and its tree's live records (NULL ones allowed)
-    let bytes = unsafe {
-        capture_node(
-            &*node_fields(node),
-            node_data(node).as_ref(),
-            tree_fields(tree).as_ref(),
-            ee_tech_epoch_count() as i32,
-        )
-    };
+    let nd = node_data(node);
+    let tf = tree_fields(tree);
+    let bytes = capture_node(
+        super::records::ref_of(node_fields(node)),
+        if nd.is_null() { None } else { Some(super::records::ref_of(nd)) },
+        if tf.is_null() { None } else { Some(super::records::ref_of(tf)) },
+        ee_tech_epoch_count() as i32,
+    );
     r.bytes(&bytes);
 }
 

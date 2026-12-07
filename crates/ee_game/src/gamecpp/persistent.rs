@@ -76,7 +76,7 @@ impl Pf {
     /// `Read(char*, length, read)`: the result and the count read
     pub fn read_chars(self, out: *mut u8, len: u32) -> (i64, u32) {
         // SAFETY: `out` is valid for `len` bytes (the callers' contract)
-        let (r, n) = self.f().read_text(unsafe { std::slice::from_raw_parts_mut(out, len as usize) });
+        let (r, n) = self.f().read_text(super::slice_from_raw_mut(out, len as usize));
         (r as i64, n)
     }
     /// `Write(const unsigned long&)` (4 bytes)
@@ -216,21 +216,26 @@ pub fn checksum_object(p: P) -> P {
 }
 
 /// The delete op of the object a template chunk of tag `tag` holds.
-fn object_delete_op(tag: i64) -> Option<O> {
-    Some(match tag {
-        PS_TAG_MAP => O::StDeleteMap,
-        PS_TAG_SCENARIO => O::StDeleteScenario,
-        PS_TAG_EFFECTS => O::StDeleteEffects,
-        PS_TAG_ENVIRONMENT => O::StDeleteEnvironment,
-        _ => return None,
-    })
+fn delete_object_for_tag(tag: i64, object: P) {
+    match tag {
+        PS_TAG_MAP => {
+            h(O::StDeleteMap, object, &[]);
+        }
+        PS_TAG_SCENARIO => {
+            h(O::StDeleteScenario, object, &[]);
+        }
+        PS_TAG_EFFECTS => {
+            h(O::StDeleteEffects, object, &[]);
+        }
+        PS_TAG_ENVIRONMENT => super::delete_environment(object),
+        _ => {}
+    }
 }
 
 fn new_object_for_tag(tag: i64) -> P {
     match tag {
-        // SAFETY: layout is registered before default persistent creation
-        PS_TAG_MAP => unsafe { super::map_more::map_new_empty() as P },
-        PS_TAG_SCENARIO => super::hp(O::StNewScenarioManager, 0, &[]),
+        PS_TAG_MAP => super::map_more::map_new_empty() as P,
+        PS_TAG_SCENARIO => super::new_scenario_manager(),
         PS_TAG_EFFECTS => Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as P,
         PS_TAG_ENVIRONMENT => super::hp(O::StNewEnvironmentManager, 0, &[]),
         _ => 0,
@@ -256,7 +261,7 @@ pub fn register_prototype(tag: i64) {
         _ => new_multiplayer(),
     };
     // SAFETY: newly allocated persistent prototype
-    unsafe { register_persistent(p as *mut c_void) };
+    register_persistent(p as *mut c_void);
 }
 
 const _: () = assert!(
@@ -325,7 +330,7 @@ pub fn chunk_unown(p: P) {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-pub unsafe fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
+pub fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
     let tag = ee_gamecpp_persistent_tag(p) as i64;
     (match tag {
         _ if p.is_null() => 0,
@@ -344,11 +349,8 @@ pub unsafe fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_voi
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
-///
-/// # Safety
-/// `p` is a live seed chunk; `file` a live C++ `FSFile*`.
-unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-    let chunk = &mut *(p as *mut SeedChunk);
+fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
+    let chunk = super::records::at_head_mut::<SeedChunk>(p as P, 0);
     let mut bytes = (chunk.value as u32).to_le_bytes();
     let f = Pf(file as P);
     let (r, n) = if save {
@@ -366,10 +368,7 @@ unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
 }
 
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
-///
-/// # Safety
-/// `p` is NULL or a live `EEPersistent`; `file` a live C++ `FSFile*`.
-unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save: bool) -> i32 {
+fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save: bool) -> i32 {
     use super::fx_world::{ee_gamecpp_fw_load, ee_gamecpp_fw_save};
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
@@ -383,8 +382,10 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
         PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
-        PS_TAG_CAMERA if save => ee_ge_3d_point_save(&(*(p as *const CameraChunk)).value, file),
-        PS_TAG_CAMERA => ee_ge_3d_point_load(&mut (*(p as *mut CameraChunk)).value, file),
+        PS_TAG_CAMERA if save => {
+            ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file)
+        }
+        PS_TAG_CAMERA => ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file),
         PS_TAG_MAP if save => ee_gamecpp_mx_save(object(p), file, major, minor),
         PS_TAG_MAP => ee_gamecpp_mx_load(object(p), file, major, minor),
         PS_TAG_SCENARIO if save => ee_scenario_en_manager_save(object(p), file, major, minor),
@@ -410,31 +411,43 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
 /// # Safety
 /// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
 /// call.
-pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
-    let tag = ee_gamecpp_persistent_tag(p) as i64;
+/// Deletes a persistent object handle.
+pub(crate) fn delete_handle(p: P) {
+    if p == 0 {
+        return;
+    }
+    let tag = ee_gamecpp_persistent_tag(p as *mut c_void) as i64;
     match tag {
-        _ if p.is_null() => {}
         PS_TAG_CHECKSUM => {
-            let chunk = Box::from_raw(p as *mut ChecksumChunk);
+            let chunk = super::take_boxed::<ChecksumChunk>(p);
             if !chunk.rust.is_null() {
-                drop(Box::from_raw(chunk.rust));
+                drop(super::take_boxed::<ee_base::error::checksum::EeErrorChecksum>(chunk.rust as P));
             }
         }
-        PS_TAG_SEED => drop(Box::from_raw(p as *mut SeedChunk)),
-        PS_TAG_CAMERA => drop(Box::from_raw(p as *mut CameraChunk)),
+        PS_TAG_SEED => drop(super::take_boxed::<SeedChunk>(p)),
+        PS_TAG_CAMERA => drop(super::take_boxed::<CameraChunk>(p)),
         PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
             // `~EEPTPRestorable`: the object deleted when the chunk owns it
-            let chunk = Box::from_raw(p as *mut ObjectChunk);
-            if let (true, Some(delete)) = (chunk.owned && !chunk.object.is_null(), object_delete_op(tag)) {
-                h(delete, chunk.object as P, &[]);
+            let chunk = super::take_boxed::<ObjectChunk>(p);
+            if chunk.owned && !chunk.object.is_null() {
+                delete_object_for_tag(tag, chunk.object as P);
             }
         }
-        PS_TAG_PLAYERS => super::persist_parts::delete_players(p as P),
-        PS_TAG_WORLD => drop(Box::from_raw(p as *mut WorldChunk)),
-        PS_TAG_MULTIPLAYER => drop(Box::from_raw(p as *mut i32)),
-        PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p as P),
+        PS_TAG_PLAYERS => super::persist_parts::delete_players(p),
+        PS_TAG_WORLD => drop(super::take_boxed::<WorldChunk>(p)),
+        PS_TAG_MULTIPLAYER => drop(super::take_boxed::<i32>(p)),
+        PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p),
         _ => {}
     }
+}
+
+/// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
+///
+/// # Safety
+/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or `persist_parts.rs`); it is gone after the
+/// call.
+pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
+    delete_handle(p as P);
 }
 
 // ------------------------------------------------------------------------- the memory files Rust makes
@@ -496,30 +509,36 @@ impl MemFile {
     ///
     /// # Safety
     /// `p` came from [`MemFile::into_raw`] and is not used again.
-    pub unsafe fn free(p: P) {
+    pub(crate) fn free_handle(p: P) {
         if p == 0 {
             return;
         }
         let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
-            *Box::from_raw(p as *mut EeFsMemFileObj);
-        ee_base::fs::ffi::ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
-        temporary_file_name.free();
+            *super::take_boxed::<EeFsMemFileObj>(p);
+        // SAFETY: live memfile state owned by `p`
+        unsafe { ee_base::fs::ffi::ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name) };
+        super::wstr::free_fs_str(&mut temporary_file_name);
         drop(ee_base::fs::spec::TempSpec(spec));
+    }
+
+    /// Frees a `MemFile` handle returned by [`MemFile::into_raw`].
+    ///
+    /// # Safety
+    /// `p` is 0 or a live `MemFile` handle not used after the call.
+    pub unsafe fn free(p: P) {
+        Self::free_handle(p);
     }
 }
 
 impl Drop for MemFile {
     fn drop(&mut self) {
         // SAFETY: made by `new`, freed once
-        unsafe { MemFile::free(self.0) };
+        MemFile::free_handle(self.0);
     }
 }
 
 /// `FSPersistentList::RegisterPersistent(p)` in pure Rust (registers the Rust `EeFsCppCalls` table first).
-///
-/// # Safety
-/// `p` is a live persistent object prototype from `persistent.rs`.
-pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
+fn register_persistent(p: *mut c_void) -> i32 {
     use ee_base::fs::cppobj::{ee_fs_cpp_register, ee_fs_persistent_register_object, EeFsCppCalls};
     use ee_base::fs::EeFsMemFile;
 
@@ -544,7 +563,8 @@ pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
         delete: ee_gamecpp_persistent_delete,
     };
     ee_fs_cpp_register(&CALLS);
-    ee_fs_persistent_register_object(p)
+    // SAFETY: `p` is a live persistent object prototype from `persistent.rs`.
+    unsafe { ee_fs_persistent_register_object(p) }
 }
 
 #[cfg(test)]

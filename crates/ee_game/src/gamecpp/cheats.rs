@@ -19,7 +19,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{Owned, O, P};
+use super::P;
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
@@ -54,11 +54,6 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
     }
 }
 
-/// The C++ string's bytes.
-fn text(s: &Owned) -> Vec<u8> {
-    super::wstr::bytes(s.0)
-}
-
 /// `RTSPlayer::KillUnit(unit, false)`.
 fn player_kill_unit(pl: P, u: P) {
     #[cfg(not(test))]
@@ -91,7 +86,7 @@ pub(crate) fn multiplayer_session() -> bool {
 /// `upgrade->mImprovement.GetLevel(j)`.
 pub(crate) fn upgrade_level(upgrade: P, j: usize) -> i32 {
     // SAFETY: a live upgrade's sixteen levels
-    unsafe { (*(upgrade as *const ee_sim::world::UnitClassUpgrade)).levels()[j] }
+    super::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(upgrade, 0).levels()[j]
 }
 
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).
@@ -209,12 +204,9 @@ fn action(action: CheatAction, player: u32) {
             }
             let c = cf(cx);
             // the flag's byte as the C++ compared it (a bool other than 0 or 1)
-            let commandable = std::ptr::addr_of_mut!(c.mIsCommandable) as *mut u8;
-            // SAFETY: the record's byte
-            unsafe {
-                if c.mFlightTime == 0 && *commandable != 0 && *commandable != 1 {
-                    *commandable = 1;
-                }
+            let commandable = super::records::at_head_mut::<u8>(std::ptr::addr_of_mut!(c.mIsCommandable) as P, 0);
+            if c.mFlightTime == 0 && *commandable != 0 && *commandable != 1 {
+                *commandable = 1;
             }
             if c.mFlightTime != stats(u).mFlightTime {
                 c.mFlightTime = stats(u).mFlightTime;
@@ -258,9 +250,9 @@ struct Host;
 
 impl CheatHost for Host {
     fn string(&mut self, id: u32) -> Vec<u8> {
-        let s = Owned::new(O::StrNew, O::StrFree);
+        let s = super::OwnedPtr::new(super::str_new(), super::str_free);
         super::wstr::resource(s.0, id as i32 as i64);
-        text(&s)
+        super::wstr::bytes(s.0).to_vec()
     }
     fn multiplayer(&mut self) -> bool {
         multiplayer_session()
@@ -309,8 +301,8 @@ pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
 ///
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
-pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: i32, player: i32, parameter: i32) {
-    (*cheats).apply(&mut Host, code, player, parameter);
+pub fn ee_gamecpp_cheats_apply(cheats: &EeAppCheats, code: i32, player: i32, parameter: i32) {
+    cheats.apply(&mut Host, code, player, parameter);
 }
 
 /// `ParseCheatCode(text)`: `code` and (when the line ends in a number) `parameter`.
@@ -347,8 +339,7 @@ impl CheatSweepHost for SweepHost {
     }
 
     fn apply(&mut self, cheat: CheatCall) {
-        // SAFETY: live game cheats
-        unsafe { ee_gamecpp_cheats_apply(game_cheats(), cheat.code, cheat.player, cheat.parameter) };
+        ee_gamecpp_cheats_apply(super::records::ref_of(game_cheats()), cheat.code, cheat.player, cheat.parameter);
     }
 
     fn set_enabled(&mut self, on: bool) -> bool {
@@ -397,9 +388,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "no C++")]
-    fn the_host_is_the_cpp() {
-        Host.string(1);
+    fn host_string_reads_rust_resource_table() {
+        assert!(!Host.string(1).is_empty());
     }
 
     #[test]

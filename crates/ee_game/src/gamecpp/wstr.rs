@@ -96,10 +96,7 @@ impl WStr {
 impl Drop for WStr {
     fn drop(&mut self) {
         // SAFETY: the handle and record this made, not used again
-        unsafe {
-            let mut handle = Box::from_raw(self.0 as *mut EeUWideStringObj);
-            handle.free();
-        }
+        super::str_free(self.0);
     }
 }
 
@@ -153,10 +150,7 @@ pub(crate) mod narrow {
     impl Drop for NStr {
         fn drop(&mut self) {
             // SAFETY: the handle and record this made, not used again
-            unsafe {
-                let mut handle = Box::from_raw(self.0 as *mut EeUStringObj);
-                handle.free();
-            }
+            super::super::ustr_free(self.0);
         }
     }
 

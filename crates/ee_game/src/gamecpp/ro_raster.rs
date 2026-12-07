@@ -26,8 +26,7 @@ fn lighting(kind: EeGfxLighting) {
     ee_gamecpp_ro_lighting(kind as u32);
 }
 fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
-    // SAFETY: the caller's point (three floats)
-    unsafe { ee_gamecpp_ro_fog_factor(location as *const f32, fog) }
+    ee_gamecpp_ro_fog_factor(*super::records::ref_of(location), fog)
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
     hf(O::RrModelDraw, model as P, &[], &[opacity]) as i32
@@ -39,12 +38,12 @@ fn camera_yaw() -> f32 {
     super::ro_views::snapshot().camera_yaw
 }
 fn screen_point(point: *const Ge3DPoint, x: *mut f32, y: *mut f32) {
-    // SAFETY: the caller's point and outputs
-    unsafe { ee_gamecpp_ro_screen_point(point as *const f32, x, y) }
+    let (sx, sy) = ee_gamecpp_ro_screen_point(*super::records::ref_of(point));
+    *super::records::ref_mut(x) = sx;
+    *super::records::ref_mut(y) = sy;
 }
 fn draw_text(x: f32, y: f32, text: *const u8, color: EeGfxColor) {
-    // SAFETY: the caller's NUL-terminated text
-    unsafe { ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue) }
+    ee_gamecpp_ro_draw_text(x, y, text, color.red, color.green, color.blue)
 }
 fn create_model(polygons: u32, vertices: u32, sub_models: u32, name: *const u8, flags: u32) -> EeGfxModel {
     let a = [polygons as i64, vertices as i64, sub_models as i64, name as usize as i64, flags as i64];
@@ -64,14 +63,13 @@ fn store_mesh(
     h(O::FxStoreMesh, model as P, &a);
 }
 fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxModel {
-    // SAFETY: the caller's name and load
-    unsafe { ee_gamecpp_ro_load_texture(name, load as *const c_void) }
+    ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
 }
 fn draw_sky(model: EeGfxModel, sorted: bool) -> i32 {
     h(O::RrDrawSky, model as P, &[sorted as i64]) as i32
 }
 fn texture_32bit() -> bool {
-    h(O::RrTexture32, 0, &[]) != 0
+    super::screen_flag(6, false)
 }
 fn bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
     ee_gamecpp_ru_bar_set(which, rect, colors);
@@ -80,8 +78,7 @@ fn bar_draw(which: u32) -> i32 {
     h(O::RrBarDraw, 0, &[which as i64]) as i32
 }
 fn screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
-    // SAFETY: the caller's lines
-    unsafe { ee_gamecpp_ru_screen_lines(lines, count, start_u, end_u) }
+    ee_gamecpp_ru_screen_lines(super::slice_from_raw(lines, count as usize), start_u, end_u)
 }
 #[allow(clippy::too_many_arguments)]
 fn label(
@@ -94,12 +91,11 @@ fn label(
     strip: *const GeRectangle,
     bottom: f32,
 ) {
-    // SAFETY: the caller's text and rectangles
-    unsafe { ee_gamecpp_ru_label(text, x, y, color, font, view, strip, bottom) }
+    ee_gamecpp_ru_label(text, x, y, color, font, view, strip, bottom)
 }
 fn camera_inverse() -> GeTransformation {
-    // SAFETY: the main viewport's camera inverse
-    *super::records::at_head_mut::<GeTransformation>(hp(O::PkMainCameraInverse, 0, &[]), 0)
+    super::records::at_head_mut::<ee_render::ge::viewport::GeViewport>(super::rast::frame_viewport() as P, 0)
+        .camera_inverse
 }
 fn camera_pitch() -> f32 {
     super::ro_views::snapshot().camera_pitch

@@ -6,10 +6,10 @@ use std::ffi::{c_void, CStr, CString};
 
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
 use ee_base::fs::CppFile;
-use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
+use ee_base::time::{ee_time_get, EeTimeOfDay};
 use ee_base::ustring::ee_ustring_startup_path;
 
-use super::{h, Owned, O, P};
+use super::P;
 
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
 pub fn saved_games_log_start(t: &EeTimeOfDay) -> String {
@@ -52,7 +52,7 @@ fn puts(log: P, text: &[u8]) {
 
 /// A spec at the start-up volume and `directory` under the start-up directory.
 fn at(spec: P, directory: &CStr) {
-    h(O::FileSpecSetVolumeStartup, spec, &[]);
+    super::set_volume_startup(spec);
     super::spec_set_startup_dir(spec, directory.to_bytes());
 }
 
@@ -126,15 +126,13 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
 pub fn ee_gamecpp_update_saved_games() {
     super::world_write_lock(true);
     super::startup::create_plane_models();
-    h(O::EntryDeleteCommunicationsKeep, 0, &[]);
-    h(O::EntryNewServer, 0, &[]);
+    super::comm_delete(false);
+    super::entry_new_server();
     ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
-    let mut time = EeTimeOfDay { mMonth: 0, mDay: 0, mYear: 0, mHour: 0, mMinute: 0, mSecond: 0 };
-    // SAFETY: a local the call fills
-    unsafe { ee_time_of_day(&mut time) };
-    let log = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
-    let search = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
-    let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
+    let time = super::time_of_day();
+    let log = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let search = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
+    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     at(log.0, c"");
     super::spec_set_file(log.0, c"saved game conversion.log".as_ptr());
     super::spec_delete(log.0);

@@ -31,7 +31,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
-use super::{cptr, h, pa, ptr, Owned, O, P};
+use super::{cptr, pa, ptr, P};
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -240,7 +240,7 @@ fn get<T: Copy>(m: P, i: i64) -> T {
     let at =
         super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, i as u32, std::mem::size_of::<T>()) as *const T;
     // SAFETY: the record's bytes of the member (its size verified by the C++)
-    unsafe { at.read_unaligned() }
+    super::read_unaligned(at)
 }
 
 fn get_bool(m: P, i: i64) -> bool {
@@ -318,7 +318,6 @@ mod units_sys {
 
     pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
-    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
@@ -416,7 +415,7 @@ fn civ_upgrades(m: P) -> Vec<u32> {
     let mut v = vec![0u32; size / std::mem::size_of::<u32>()];
     if !v.is_empty() {
         // SAFETY: the record's list bytes, at least v's
-        unsafe { std::ptr::copy_nonoverlapping(bytes, v.as_mut_ptr().cast::<u8>(), v.len() * 4) };
+        super::copy_nonoverlapping(bytes, v.as_mut_ptr().cast::<u8>(), v.len() * 4);
     }
     v
 }
@@ -510,19 +509,16 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 Ffi.civf_strings_clear();
                 Ffi.civf_text_clear();
                 Ffi.civf_refuse_format();
-                // SAFETY: the scratch string and text records are live
-                unsafe {
-                    let format = (*scratch(S::kScratchCFFormat)).as_bytes().to_vec();
-                    let names = [
-                        wstr::bytes(crate::gamecpp::player_name(self.player)),
-                        wstr::bytes(self.name),
-                        wstr::bytes(crate::gamecpp::player_name(current())),
-                    ];
-                    use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-                    let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
-                    let text = c_format(&format, &args);
-                    (*scratch(S::kScratchCFText)).assign_bytes(&text);
-                }
+                let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+                let names = [
+                    wstr::bytes(crate::gamecpp::player_name(self.player)),
+                    wstr::bytes(self.name),
+                    wstr::bytes(crate::gamecpp::player_name(current())),
+                ];
+                use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
+                let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
+                let text = c_format(&format, &args);
+                super::records::ref_mut(scratch(S::kScratchCFText)).assign_bytes(&text);
                 Ffi.civf_chat_type();
                 Ffi.civf_chat();
                 Ffi.civf_random();
@@ -556,18 +552,14 @@ fn immediate_cargo_unload(m: P) {
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
         ) {
-            // SAFETY: the live transport class (GetUnloadFailedTextID)
-            text = unsafe {
-                units_sys::ee_units_uck_dispatch(
-                    ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
-                    unit_class(transport) as *mut c_void,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    std::ptr::null_mut(),
-                )
-            } as i32;
+            text = super::uck_dispatch(
+                ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
+                unit_class(transport),
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+            ) as i32;
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
@@ -772,11 +764,17 @@ fn saved_group_select(m: P) {
                 let stats = ee_sim::ids::StatsHandle::opt_raw(uf(unit).mStats);
                 // SAFETY: the unit's live upgrade: its eight media members from mButton
                 // (EEUnitClassUpgrade::Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1))
-                let sound = unsafe {
+                let sound = {
                     let slots = std::ptr::addr_of_mut!(
-                        (*(stats as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
-                    ) as *mut *mut c_void;
-                    *slots.add(ee_sim::units::upgrade_media::sound_slot(true, -1))
+                        super::records::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                            stats, 0
+                        )
+                        .mButton
+                    ) as P;
+                    *super::records::at_head_mut::<*mut c_void>(
+                        slots,
+                        ee_sim::units::upgrade_media::sound_slot(true, -1) * core::mem::size_of::<*mut c_void>(),
+                    )
                 };
                 super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
             }
@@ -836,9 +834,7 @@ pub fn msg_start_loading(m: P) {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
         // SAFETY: the record's member 2 (an int32)
-        unsafe {
-            (super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32).write_unaligned(seed)
-        };
+        super::write_unaligned(super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32, seed);
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
@@ -1002,17 +998,17 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
         }
         EE_NETMSG_WACT_OPTIONS_LOCK => {
             if i[1] != 0 {
-                h(O::EntryOptionsWriteLock, 0, &[]);
+                super::entry_options_write_lock(true);
             } else {
-                h(O::EntryOptionsWriteUnlock, 0, &[]);
+                super::entry_options_write_lock(false);
                 md::ui_lobby_update_options();
             }
         }
         EE_NETMSG_WACT_PLAYER_INFO => {
             // lobby slot i1's field i2 (6 a computer's engine) set to i3, the ping f0
-            let slot = Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete);
+            let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = i[3] as u32;
-            h(O::EntryOptionsWriteLock, 0, &[]);
+            super::entry_options_write_lock(true);
             super::opt_player_assign(slot.0, md::lobby_slot(i[1]));
             // SAFETY: the slot's plain members
             let s = crate::gamecpp::records::opt_player_mut(slot.0);
@@ -1033,7 +1029,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
                 _ => {}
             }
             super::opt_player_assign(md::lobby_slot(i[1]), slot.0);
-            h(O::EntryOptionsWriteUnlock, 0, &[]);
+            super::entry_options_write_lock(false);
             md::ui_lobby_update_player(i[1], i[2]);
         }
         EE_NETMSG_WACT_POST_CHAT => {
@@ -1055,7 +1051,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
         EE_NETMSG_WACT_TIMER_EXPIRED => {
             let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
             md::ui_post_event(event);
-            h(O::EntryDereferenceEvent, event, &[]);
+            super::release_counted(event);
         }
         EE_NETMSG_WACT_START_GAME => {
             // every human has shown the main screen: the start at the offset time
@@ -1087,19 +1083,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             let server = super::globals::get!(gCommunications) as *mut c_void;
             let none = core::ptr::null();
             // SAFETY: the live server, no join request
-            unsafe {
-                super::session_objs::ee_gamecpp_session(
-                    server,
-                    true,
-                    EE_NETMSG_SESS_DO_SLOT_INFO,
-                    0,
-                    0,
-                    0,
-                    0,
-                    none,
-                    none,
-                )
-            };
+            super::session_objs::session_call(server, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0, none, none);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
@@ -1444,11 +1428,8 @@ pub fn msg_player_act(i: &[i64], pl: P) {
             }
         }
         EE_NETMSG_PACT_CHEAT => {
-            let cheats = super::cheats::game_cheats();
-            // SAFETY: the game's cheats
-            unsafe {
-                super::cheats::ee_gamecpp_cheats_apply(cheats, i[1] as i32, prts(pl).mPlayerID as i32, i[2] as i32)
-            };
+            let cheats = super::records::ref_of(super::cheats::game_cheats());
+            super::cheats::ee_gamecpp_cheats_apply(cheats, i[1] as i32, prts(pl).mPlayerID as i32, i[2] as i32);
         }
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as u32,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,

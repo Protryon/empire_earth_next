@@ -70,15 +70,12 @@ pub fn get_text(m: P, wide: bool) -> Vec<u8> {
 
 fn ensure_string(m: P, wide: bool) {
     use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
-    // SAFETY: the member's record slot, written by its owner
-    unsafe {
-        if wide {
-            if wstr::state(m).is_null() {
-                *(m as *mut EeUWideStringObj) = EeUWideStringObj::new();
-            }
-        } else if narrow::state(m).is_null() {
-            *(m as *mut EeUStringObj) = EeUStringObj::new();
+    if wide {
+        if wstr::state(m).is_null() {
+            *super::records::at_head_mut::<EeUWideStringObj>(m, 0) = EeUWideStringObj::new();
         }
+    } else if narrow::state(m).is_null() {
+        *super::records::at_head_mut::<EeUStringObj>(m, 0) = EeUStringObj::new();
     }
 }
 
@@ -342,7 +339,7 @@ pub fn ee_gamecpp_prefs_save_options(prefs: *mut c_void) -> i32 {
 /// `SetLastGameOptions`: a new random-map game's options (load type 0) kept as the last ones, then the save.
 pub fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options: *const c_void) {
     // SAFETY: the options' plain members (the base)
-    let load_type = unsafe { (*(options as P as *const EeAppOptionsFields)).mLoadType };
+    let load_type = super::records::at_head_mut::<EeAppOptionsFields>(options as P, 0).mLoadType;
     if load_type == 0 {
         let last = prefs as P + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
         super::options::ee_gamecpp_options_assign(last as *mut c_void, options);

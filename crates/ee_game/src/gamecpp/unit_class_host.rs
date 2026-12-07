@@ -50,30 +50,33 @@ mod sys {
     pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
 }
 
-unsafe fn uc_ref<'a>(cls: *mut c_void) -> &'a UnitClass {
-    &*(cls as *const UnitClass)
+fn uc_ref<'a>(cls: *mut c_void) -> &'a UnitClass {
+    rec::at_head_mut(cls as usize, 0)
 }
 
-unsafe fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
-    &mut *(cls as *mut UnitClass)
+fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
+    rec::at_head_mut(cls as usize, 0)
 }
 
-unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
+fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
-        let cls = rec::class_handle((*upg).links.mUnitClass);
+        let upg = rec::ref_mut(upg);
+        let cls = rec::class_handle(upg.links.mUnitClass);
         let cls_fields = rec::uc(cls);
         let cls_links = rec::uc_links(cls);
         let proj = rec::class_handle(cls_links.mProjectileClass);
         let proj_fields = if proj == 0 { None } else { Some(rec::uc(proj)) };
+        let imps =
+            if cls_links.mImprovements.is_null() { None } else { Some(rec::ref_of(cls_links.mImprovements.as_ptr())) };
         sys::ee_units_improve_change_level_records(
             cls_fields,
-            cls_links.mImprovements.as_ptr().as_ref(),
-            &mut (*upg).fields,
+            imps,
+            &mut upg.fields,
             cls_fields,
             proj_fields,
-            &mut (*upg).levels,
-            &mut (*upg).total_cost,
+            &mut upg.levels,
+            &mut upg.total_cost,
             imp,
             delta,
         );

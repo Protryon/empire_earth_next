@@ -32,7 +32,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView};
 
 use super::persistent::{Pf, PF_BEYOND_END, PF_OK};
-use super::{h, O, P};
+use super::P;
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -200,13 +200,24 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
         // SAFETY: the context lives for the call; the host answers its operations
         ee_units_world_load_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
     }
-    // SAFETY: the live file (the chat log's; the tests have no screens)
-    #[cfg(not(test))]
-    unsafe {
-        crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void)
-    };
+    chat_log_io(file, false);
     main_form_io(file, major, minor, false)
 }
+
+#[cfg(not(test))]
+fn chat_log_io(file: Pf, save: bool) {
+    // SAFETY: the live file (the chat log's; the tests have no screens)
+    unsafe {
+        if save {
+            crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void);
+        } else {
+            crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void);
+        }
+    }
+}
+
+#[cfg(test)]
+fn chat_log_io(_file: Pf, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (screens hud_more_ffi.rs).
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
@@ -254,11 +265,7 @@ pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *m
         // SAFETY: as Load's
         ee_units_world_save_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
     }
-    // SAFETY: the live file (the chat log's; the tests have no screens)
-    #[cfg(not(test))]
-    unsafe {
-        crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void)
-    };
+    chat_log_io(file, true);
     main_form_io(file, major, minor, true)
 }
 
@@ -490,7 +497,7 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             0
         }
         EE_UNITS_WORLD_DEBUG => {
-            h(O::DuDebugOut, 0, &[io.list as usize as i64]);
+            super::debug_out_cstr(io.list as usize as i64);
             0
         }
         EE_UNITS_WORLD_UNIT_ID => unit_id(u) as i64,
@@ -655,7 +662,7 @@ fn io_list<'a>(io: &EeUnitsWorldIo, len: usize) -> &'a [u64] {
         &[]
     } else {
         // SAFETY: `io.list` holds at least `len` elements for the host call
-        unsafe { core::slice::from_raw_parts(io.list, len) }
+        super::slice_from_raw(io.list, len)
     }
 }
 

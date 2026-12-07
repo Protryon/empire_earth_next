@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{hf, pa, ptr, O, P};
+use super::{pa, ptr, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -70,12 +70,11 @@ pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32
 /// Populates `checksum_handle` (a `*mut *mut EeErrorChecksum`) with `gWorld.Checksum` + UI random seed.
 pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
-    // SAFETY: live `gWorld` and checksum handle
-    unsafe {
+    {
         crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
         let seed = super::records::user_interface().mRandomSeed;
-        let c = *(checksum_handle as *const *mut ee_base::error::checksum::EeErrorChecksum);
-        (*c).add(b"EEWorld", seed);
+        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(checksum_handle, 0);
+        super::records::ref_mut(c).add(b"EEWorld", seed);
     }
     #[cfg(test)]
     let _ = checksum_handle;
@@ -261,11 +260,9 @@ pub fn ee_gamecpp_enumerate_display_devices() {
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
 fn parameters(sound: P, location: P) -> [f32; 3] {
-    let mut out = [0f32; 3];
     let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-    // the falloff: the graphic sounds' 4 (was EEGameUtilities.cpp's kGraphicSoundFalloff)
-    hf(O::FxComputeSound, 0, &[pa(location), ptr(&mut out[0]), ptr(&mut out[1]), ptr(&mut out[2])], &[volume, 4.0]);
-    out
+    let pt = *super::records::at_head_mut::<[f32; 3]>(location, 0);
+    super::compute_sound(volume, pt)
 }
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
@@ -345,14 +342,11 @@ pub fn by_depth(p: Ge3DPoint, depth: f32) -> Ge3DPoint {
 
 /// `EEGetCameraPoint`: a world point in camera space, divided by its depth, and the depth.
 pub fn ee_gamecpp_camera_point(point: *const c_void, out: *mut c_void, depth: *mut f32) {
-    // SAFETY: live frame viewport and caller's GE3DPoint / float pointers
-    unsafe {
-        let vp = &*super::rast::frame_viewport();
-        let camera = vp.camera_inverse.apply_point(*(point as *const Ge3DPoint));
-        let (normalized, d) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
-        *(out as *mut Ge3DPoint) = by_depth(normalized, d);
-        *depth = d;
-    }
+    let vp = super::records::ref_of(super::rast::frame_viewport());
+    let camera = vp.camera_inverse.apply_point(*super::records::at_head_mut::<Ge3DPoint>(point as P, 0));
+    let (normalized, d) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
+    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = by_depth(normalized, d);
+    *super::records::ref_mut(depth) = d;
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
@@ -371,34 +365,27 @@ pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
 pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
     let u = unit as P;
-    // SAFETY: `location` is a caller `Ge3DPoint` and `flare` is a live `EEEffect*`
-    unsafe {
-        let mut at = *(location as *const Ge3DPoint);
-        let graphic = if u == 0 {
-            let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
-            at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
-            graphic
+    let mut at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
+    let graphic = if u == 0 {
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
+        graphic
+    } else {
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
+            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
         } else {
-            let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
-            if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-                crate::gamecpp::gameops_direct::un_position(
-                    crate::gamecpp::records::complex_of(u),
-                    &[ptr(&mut at)],
-                    &[],
-                );
-            } else {
-                crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
-            }
-            graphic
-        };
-        let mut handle: u32 = 0;
-        crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
-        let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-        let record = *(flare as *const *mut _);
-        let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-        let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
-        super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
-    }
+            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
+        }
+        graphic
+    };
+    let mut handle: u32 = 0;
+    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
+    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
+    let record = *super::records::at_head_mut(flare, 0);
+    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
+    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
+    super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
 }
 
 /// `gWorld.mMap`.
@@ -459,11 +446,8 @@ pub fn ee_gamecpp_point_unit_or_tile(
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
     let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
-    // SAFETY: the caller's out pointers
-    unsafe {
-        *tile = t as *mut c_void;
-        *(out as *mut Ge3DPoint) = Ge3DPoint::new(px, py, pz);
-    }
+    *super::records::ref_mut(tile) = t as *mut c_void;
+    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = Ge3DPoint::new(px, py, pz);
     false
 }
 

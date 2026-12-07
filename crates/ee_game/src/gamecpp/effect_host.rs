@@ -44,7 +44,7 @@ use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use super::{cptr, h, hf, hp, pa, position, ptr, set_position, O, P};
+use super::{cptr, h, hp, pa, position, ptr, set_position, O, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -134,7 +134,14 @@ fn ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(at: &Ge3DPoint, object: P, sound: u64, frame: u32, start: bool) -> u64 {
-    h(O::FxPlayAnimationSound, 0, &[cptr(at), pa(object), sound as i64, frame as i64, start as i64]) as u64
+    super::utilities::ee_gamecpp_play_animation_sound(
+        (at as *const Ge3DPoint).cast(),
+        core::ptr::with_exposed_provenance_mut(object),
+        0,
+        core::ptr::with_exposed_provenance_mut(sound as usize),
+        frame as u32,
+        start,
+    ) as u64
 }
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -168,10 +175,8 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
         return;
     }
     let r = rec(e);
-    let (at, radius) = (position(&r.transformation), r.bounding_radius);
-    let mut out = [0f32; 3];
-    let [o0, o1, o2] = &mut out;
-    hf(O::FxComputeSound, 0, &[cptr(&at), ptr(o0), ptr(o1), ptr(o2)], &[1.0, radius * 5.0]);
+    let at = position(&r.transformation);
+    let out = super::compute_sound(1.0, [at.x, at.y, at.z]);
     let (mut v, pan, pitch) = (out[0], out[1], out[2]);
     v *= volume;
     if rec(e).storm.elapsed < EE_GFX_RAIN_FADE_TIME {
@@ -336,41 +341,26 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     h(O::FxSurfaceLoadPng, surface, &[pa(file)]);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
     if file != 0 {
-        h(O::FxFileSpecDelete, file, &[]);
+        super::file_spec_delete(file);
     }
-    h(O::FxSurfaceLock, surface, &[]);
+    super::gfxops_direct::surface_lock(surface, true);
     let pixels = super::surface_memory(surface) as *const u32;
     let row = (super::surface_bytes_per_row(surface) as i32 / 4) as usize;
     let img_side = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
-    // SAFETY: the locked image (19 rows) and the arrays of their counts
-    let (image_slice, heights_slice, points_slice) = unsafe {
-        let image = if pixels.is_null() || row < img_side {
-            &[][..]
-        } else {
-            std::slice::from_raw_parts(pixels, row * (img_side - 1) + img_side)
-        };
-        let hs = if count == 0 || heights.is_null() {
-            &mut [][..]
-        } else {
-            std::slice::from_raw_parts_mut(heights, count as usize)
-        };
-        let ps = if count == 0 || points.is_null() {
-            &mut [][..]
-        } else {
-            std::slice::from_raw_parts_mut(points, count as usize)
-        };
-        (image, hs, ps)
-    };
+    let image_slice =
+        if row < img_side { &[][..] } else { super::slice_from_raw(pixels, row * (img_side - 1) + img_side) };
+    let heights_slice = super::slice_from_raw_mut(heights, count as usize);
+    let points_slice = super::slice_from_raw_mut(points, count as usize);
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
-    h(O::FxSurfaceUnlock, surface, &[]);
+    super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
     let model = hp(O::FxCreateVolcanoModel, 0, &[sizes.polygons as i64, sizes.vertices as i64]);
     head(e).volcano_model = model as u64;
-    h(O::FxModelReference, model, &[]);
-    h(O::FxMaterialPolygonStart, model, &[]);
-    h(O::FxMaterialPolygonLength, model, &[sizes.polygons as i64]);
-    h(O::FxMaterialVertexStart, model, &[]);
-    h(O::FxMaterialVertexLength, model, &[sizes.vertices as i64]);
+    super::reference_counted(model);
+    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::PolygonStart, 0);
+    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::PolygonLength, sizes.polygons as u32);
+    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::VertexStart, 0);
+    super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::VertexLength, sizes.vertices as u32);
     let terrain = EeGfxVolcanoTerrain {
         context: std::ptr::null_mut(),
         z: volcano_z,
@@ -620,9 +610,8 @@ pub fn ee_gamecpp_fx_ground_at(_: *mut c_void, at: Ge3DPoint) -> EeGfx2DPoint {
 
 /// The glow's area: the visible terrain's bottom left and size, the unit's tile.
 pub fn ee_gamecpp_fx_glow_area(ask: *mut c_void) -> EeGfxGlowArea {
-    let (mut x, mut y, mut w, mut ht): (u32, u32, u32, u32) = (0, 0, 0, 0);
-    h(O::FxVisibleBottomLeft, 0, &[ptr(&mut x), ptr(&mut y)]);
-    h(O::FxVisibleDimensions, 0, &[ptr(&mut w), ptr(&mut ht)]);
+    let (x, y) = super::gfxops_direct::visible_rect(false);
+    let (w, ht) = super::gfxops_direct::visible_rect(true);
     let unit = head(eff(ask)).unit as P;
     let (tile_x, tile_y) = with_unit(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32));
     EeGfxGlowArea { x: x as u32, y: y as u32, width: w as u32, height: ht as u32, tile_x, tile_y }
@@ -879,14 +868,14 @@ pub fn ee_gamecpp_fx_sound_release(node: u64) {
 pub fn ee_gamecpp_fx_sound_object_unload(id: u32) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize;
     if sound != 0 {
-        h(O::FxSoundObjectUnload, sound, &[]);
+        super::media_load(sound, false);
     }
 }
 
 pub fn ee_gamecpp_fx_sound_object_load(id: u32) {
     let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize;
     if sound != 0 {
-        h(O::FxSoundObjectLoad, sound, &[]);
+        super::media_load(sound, true);
     }
 }
 
@@ -943,10 +932,9 @@ pub fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
 
 /// An `FSMemoryFile`'s bytes and length.
 pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *const u8 {
-    let mut length: u32 = 0;
-    h(O::FxMemoryLength, file as P, &[ptr(&mut length)]);
-    *super::records::at_head_mut(len as P, 0) = length as u32;
-    hp(O::FxMemoryData, file as P, &[]) as *const u8
+    let length = super::mem_file_length(file as P);
+    *super::records::at_head_mut(len as P, 0) = length;
+    super::mem_file_data(file as P)
 }
 
 // ---- the quad batches' arrays (EEEffect.cpp's 0x4e8db8, 0x4e8da8, 0x4e8df0; were EEGraphics.cpp's sEffectVertices,

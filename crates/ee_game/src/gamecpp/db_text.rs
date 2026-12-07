@@ -17,7 +17,7 @@ use ee_data::content::{text_extension, Content};
 use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
 
-use ee_base::fs::path_obj::{delete_found_file, new_memory_file, path_find_file_status};
+use ee_base::fs::path_obj::{new_memory_file, path_find_file_status};
 use ee_base::fs::CppFile;
 
 use super::P;
@@ -61,7 +61,7 @@ pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
 /// `file->Read(bytes, length, read)` into the buffer's first `length` bytes.
 pub(crate) fn file_read(file: P, bytes: *mut u8, length: u32, read: &mut u32) -> i64 {
     // SAFETY: the buffer holds `length` bytes (the callers' contract)
-    let buf = if length == 0 { &mut [] } else { unsafe { std::slice::from_raw_parts_mut(bytes, length as usize) } };
+    let buf = super::slice_from_raw_mut(bytes, length as usize);
     let (status, got) = CppFile(file as *mut _).as_file_mut().read_bytes(buf);
     if let Some(n) = got {
         *read = n;
@@ -72,7 +72,7 @@ pub(crate) fn file_read(file: P, bytes: *mut u8, length: u32, read: &mut u32) ->
 /// `FSDeleteFile(file)` of a file a path found (a memory file too).
 pub(crate) fn file_delete(file: P) {
     // SAFETY: a live file the caller owns (a path was made before it)
-    unsafe { delete_found_file(file as *mut c_void) }
+    ee_base::fs::path_obj::delete_found_file_handle(file);
 }
 
 /// A path's file: the `FSFileSpec*` it found, or 0.

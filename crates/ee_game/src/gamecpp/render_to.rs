@@ -135,11 +135,12 @@ pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
     #[cfg(not(test))]
-    // SAFETY: the live graphics object and its event
-    unsafe {
-        let result = crate::rts::graphics::post(g, 0x50a, 0, 0);
+    {
+        // SAFETY: live graphics object
+        let result = unsafe { crate::rts::graphics::post(g, 0x50a, 0, 0) };
         if result == 0 {
-            ee_base::ts::ee_ts_event_wait((*record(g)).mMessageQueueDone.cast(), u32::MAX);
+            super::ts_event(super::records::ref_of(record(g)).mMessageQueueDone as usize)
+                .wait(&ee_base::ts::PlatHost, u32::MAX);
         }
         result
     }
@@ -191,7 +192,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             source.right = RT_CAPTURE_SCALE * RT_CAPTURE_RIGHT;
             source.top = RT_CAPTURE_SCALE * RT_CAPTURE_TOP;
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
-            h(O::ViewportSetViewRectangle, 0, &[cptr(&source)]);
+            super::viewport_set_view_rect(&source);
         }
         super::global_objects::with_pref(|p| p.mB5D6 = true);
         rast().set_projection_mode(0);
@@ -258,7 +259,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let tile_width_f = tile_width as f32;
         source.right = tile_width_f;
         source.left = 0.0;
-        h(O::ViewportSetViewRectangle, 0, &[cptr(&source)]);
+        super::viewport_set_view_rect(&source);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
         let front = super::rast::world_terrain().planes()[0];
@@ -351,8 +352,8 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             }
         }
 
-        h(O::ViewportSetViewRectangle, 0, &[cptr(&saved_view)]);
-        h(O::RtSetViewportOrthoRectangle, 0, &[cptr(&saved_orthographic)]);
+        super::viewport_set_view_rect(&saved_view);
+        super::gfxops_direct::set_viewport_ortho_rect(&saved_orthographic);
         super::global_objects::with_pref(|p| p.mB5D6 = saved_orthographic_view);
         rast().set_projection_mode(1);
         set_zoom(the_zoom);
