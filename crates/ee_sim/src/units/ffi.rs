@@ -93,7 +93,7 @@ pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
     // is the old world's (shadowed) unit, as `ee_units_resolve` answers: the new one under the id is not theirs
     if WORLD_CLEARING.load(std::sync::atomic::Ordering::Relaxed) {
         if let Some(&(_, u)) = shadowed().iter().find(|&&(i, _)| i == id) {
-            return u as *mut c_void;
+            return core::ptr::with_exposed_provenance_mut(u);
         }
     }
     let live = REGISTRY.resolve(id);
