@@ -161,6 +161,11 @@ pub struct EeAppSettingsFields {
     pub mIcedChatInput: bool,
     /// port: the splash / loading screen drawn by iced (config.yaml `ui_iced: splash`)
     pub mIcedSplash: bool,
+    /// port: the scenario editor sub-dialogs (Map/Players/Areas/Instructions/Groups/Tech) drawn by iced
+    /// (config.yaml `ui_iced: editor_subscreens`)
+    pub mIcedEditorSubscreens: bool,
+    /// port: the campaign editor screen (form 24) drawn by iced (config.yaml `ui_iced: campaign_editor`)
+    pub mIcedCampaignEditor: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -276,6 +281,8 @@ impl Default for EeAppSettingsFields {
             mIcedCivChoice: false,
             mIcedChatInput: false,
             mIcedSplash: false,
+            mIcedEditorSubscreens: false,
+            mIcedCampaignEditor: false,
         }
     }
 }
@@ -466,6 +473,8 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "civ_choice", s!(mIcedCivChoice)),
         flag("ui_iced", "chat_input", s!(mIcedChatInput)),
         flag("ui_iced", "splash", s!(mIcedSplash)),
+        flag("ui_iced", "editor_subscreens", s!(mIcedEditorSubscreens)),
+        flag("ui_iced", "campaign_editor", s!(mIcedCampaignEditor)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),
