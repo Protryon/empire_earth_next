@@ -243,7 +243,7 @@ pub fn delete() {
     let pointer = current();
     crate::gamecpp::globals::set!(gMousePointer, core::ptr::null_mut());
     // SAFETY: the object create made, its thread ended
-    let mut boxed = unsafe { Box::from_raw(pointer) };
+    let mut boxed = crate::gamecpp::take_boxed::<Pointer>(pointer as usize);
     destruct(&mut boxed);
 }
 

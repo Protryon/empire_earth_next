@@ -264,7 +264,7 @@ fn dump_players(o: &mut Out) {
                 if point != 0 {
                     s.push_str(&format!(
                         "{}@{},{} ",
-                        lu(gc::h(gc::O::RoUnitId, point, &[])),
+                        lu(gc::unit_id(point)),
                         ld(crate::gamecpp::records::rts(point).mTileX as i64),
                         ld(crate::gamecpp::records::rts(point).mTileY as i64)
                     ));
@@ -283,7 +283,7 @@ fn dump_players(o: &mut Out) {
         let mut s = format!("PLAYERUNITS {i}:");
         let mut u = gc::pobj(p).mFirstUnit.raw();
         while u != 0 {
-            s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
+            s.push_str(&format!(" {}", lu(gc::unit_id(u))));
             u = crate::gamecpp::records::unit_next(u);
         }
         s.push('\n');
@@ -314,7 +314,7 @@ fn unit_id(u: usize) -> u32 {
     if u == 0 {
         0
     } else {
-        gc::h(gc::O::RoUnitId, u, &[]) as u32
+        gc::unit_id(u) as u32
     }
 }
 
@@ -322,14 +322,14 @@ fn dump_unit(o: &mut Out, u: usize) {
     let player = h(O::DmUnitPlayerId, u, &[]);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
-        lu(gc::h(gc::O::RoUnitId, u, &[])),
+        lu(gc::unit_id(u)),
         ld(unit_type_raw(u)),
         ld(player),
         hexf(gc::records::with_unit(u, |un| un.unit.mHitPoints) as f64),
         ld(crate::gamecpp::records::rts(u).mTileX as i64),
         ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
-    let c = gc::h(gc::O::FxDynComplex, u, &[]) as usize;
+    let c = gc::complex_cast(u);
     // SAFETY (the unit records here): the live unit's (complex unit's) Rust record, read under the world lock
     let x = crate::gamecpp::records::complex_of(c);
     if x == 0 {
@@ -419,7 +419,7 @@ fn dump_unit(o: &mut Out, u: usize) {
     s.push_str("\n  raw "); // the unit's bytes (pointers differ by run; build/clang/layout.json names offsets)
     s.push_str(&raw(c, h(O::DmCxSize, 0, &[]) as usize));
     s.push('\n');
-    let id = lu(gc::h(gc::O::RoUnitId, u, &[]));
+    let id = lu(gc::unit_id(u));
     o.push(&s);
     for q in 0..i64::from(queues) {
         // each goal's own out-of-synch dump

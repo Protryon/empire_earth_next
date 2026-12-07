@@ -66,13 +66,14 @@ pub fn first_non_finite() -> Option<String> {
 }
 
 fn unit(s: &mut Scan, u: usize) {
-    let c = gc::h(gc::O::FxDynComplex, u, &[]) as usize;
+    let c = gc::complex_cast(u);
     let x = crate::gamecpp::records::complex_of(c);
     if x == 0 {
         return;
     }
-    let id = gc::h(gc::O::RoUnitId, u, &[]) as u32;
-    let r = gc::records::cx(x);
+    let id = gc::unit_id(u) as u32;
+    // SAFETY: as above: the complex unit's record
+    let r = crate::gamecpp::records::cx(x);
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [
         ("mHeight", r.mHeight),

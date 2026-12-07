@@ -150,7 +150,7 @@ fn new_storm(storm_type: i32, manager: P) -> P {
 fn delete_storm(s: P) {
     storm_release(s);
     // SAFETY: made by new_storm, not used after
-    drop(unsafe { Box::from_raw(s as *mut Storm) });
+    drop(super::take_boxed::<Storm>(s));
 }
 
 fn is_rain(storm_type: i32) -> bool {
@@ -939,7 +939,7 @@ pub fn ee_gamecpp_env_delete_storms(manager: *mut c_void) {
     let f = ef(m);
     if f.mStorms != 0 {
         // SAFETY: made by list, not used after
-        drop(unsafe { Box::from_raw(f.mStorms as *mut Vec<P>) });
+        drop(super::take_boxed::<Vec<P>>(f.mStorms as usize));
         f.mStorms = 0;
     }
 }

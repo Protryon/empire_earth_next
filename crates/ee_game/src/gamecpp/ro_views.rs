@@ -72,8 +72,9 @@ pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((super::pobj(player).mSelectedGroup.raw() != 0
-            && hp(O::GuGroupFirstUnit, super::pobj(player).mSelectedGroup.raw(), &[]) != 0)
-            || hp(O::GuCurrentViewedUnit, 0, &[]) != 0);
+            && super::group_unit(super::pobj(player).mSelectedGroup.raw(), 0) != 0)
+            || super::pobj(super::records::world_current_player(super::records::g_world())).mSelectedViewedUnit.raw()
+                != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
 
@@ -221,8 +222,8 @@ pub fn ee_gamecpp_gs_render_scene() {
             let source = u.source as P;
             units.push(EeGfxUnitShadow {
                 transformation: u.transformation,
-                model: hp(O::GsShadowModel, source, &[]) as *mut c_void,
-                texture: hp(O::GsShadowTexture, source, &[]) as *mut c_void,
+                model: ee_render::gfx::effect_reads::Gobj(source).shadow_model() as *mut c_void,
+                texture: ee_render::gfx::effect_reads::Gobj(source).shadow_texture() as *mut c_void,
                 category: u.category as i32,
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
@@ -272,21 +273,27 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     // SAFETY: gU4E9220, current player record, world mesh, and map tile_runs are live under the frame lock
-    let runs = unsafe {
+    let (runs, mesh) = unsafe {
         *(hp(O::RoFogColor, 0, &[]) as *mut EeGfxColor) = out.fog;
         super::render_object::set_cloud_offset(out.cloud_offset);
         super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
         let all_seen = (*crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
-        (*world_mesh().cast_mut()).update_fog_of_war(world_terrain(), all_seen);
-        crate::rts::map::map_ref(super::map::world_map())
+        let mesh = &mut *world_mesh().cast_mut();
+        mesh.update_fog_of_war(world_terrain(), all_seen);
+        let runs = crate::rts::map::map_ref(super::map::world_map())
             .tile_runs
             .as_slice()
             .iter()
             .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
-            .collect()
+            .collect();
+        (runs, &*mesh)
     };
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
+    #[cfg(not(test))]
+    te_terrain_frame(&frame, mesh);
+    #[cfg(test)]
+    let _ = mesh;
 }
 
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
@@ -308,7 +315,8 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         if r.classic(Pass::Sky) || r.frame_mut().is_none() {
             return;
         }
-        let load = TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear };
+        let load =
+            TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         if frame.space_map {
             stars = r.textures_mut().named(STAR_TEXTURE_NAME, load, || sky_texture_png(STAR_TEXTURE_NAME));
@@ -318,6 +326,121 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         let meshes = sky_meshes(frame, cloud, stars);
         if let Some(f) = r.frame_mut() {
             f.sky = Some(SkyDraw::new(meshes));
+        }
+    });
+}
+
+/// The new renderer's terrain this frame (render.engine wgpu, docs/progress/renderer-simplification-plan.md
+/// R3.2), after the classic frame start planned, lit and moved it: the chunks of the map's points under the visible
+/// window that are new or changed, the window's fog of war and ripple, the visible plan's polygons material by
+/// material with their textures.
+#[cfg(not(test))]
+fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
+    use ee_render::ge::tmobj::MeshPoints;
+    use ee_render::renderer::terrain::{
+        corners_by_material, highlight_corners, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints,
+        TerrainSampler,
+    };
+    use ee_render::renderer::{textures::TextureLoad, Pass};
+    if ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
+        return;
+    }
+    let terrain = world_terrain();
+    // the materials' textures by name, with their loads (read outside the renderer)
+    let map: Vec<(Option<(String, TextureLoad)>, u32)> = mesh
+        .material_map_in_order()
+        .into_iter()
+        .map(|(texture, index)| {
+            let named = (texture != 0).then(|| super::db_media::texture_facts(texture, true)).and_then(|f| {
+                let load = TextureLoad { drop_levels: f.drop, mip_maps: f.mip_maps, opaque: f.no_alpha };
+                f.name.map(|name| (name, load))
+            });
+            (named, index)
+        })
+        .collect();
+    // the editor's brush and the map's coloured rectangles: (rectangle, colour, opacity), back to front
+    let highlights: Vec<([i32; 4], [f32; 3], f32)> = {
+        let s = snapshot();
+        let brush =
+            s.brush_shown.then_some((s.brush_tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
+        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect()
+    };
+    let sampler = TerrainSampler::for_settings(
+        frame.media.trilinear,
+        super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
+    );
+    ee_render::gx::ffi::with_renderer(|r| {
+        let (ripple, time) = r.terrain_ripple();
+        let points = MeshPoints::new(mesh, terrain);
+        let size = points.size();
+        let plan = mesh.plan();
+        let mut draw = TerrainDraw { points: size, sampler, ..TerrainDraw::default() };
+        match plan_window(plan, size) {
+            None => draw.empty_view = true,
+            Some(window) => {
+                let resolved: Vec<_> = map
+                    .iter()
+                    .map(|(named, index)| {
+                        let texture = named
+                            .as_ref()
+                            .and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name)));
+                        (texture, *index)
+                    })
+                    .collect();
+                let order = material_order(&resolved, terrain.is_space_map());
+                draw.chunks = r.terrain_chunks(&points, window);
+                draw.window = mesh.terrain_window(terrain, window, ripple, time);
+                (draw.corners, draw.draws) = corners_by_material(&plan_polygons(plan), &order, &draw.window);
+                let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
+                let bounds = (
+                    x0,
+                    y0,
+                    plan.tile_width.wrapping_add(x0).wrapping_add(1),
+                    plan.tile_height.wrapping_add(y0).wrapping_add(1),
+                );
+                let visible = |x: u32, y: u32| mesh.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)).is_some();
+                for &(rect, color, opacity) in &highlights {
+                    draw.highlights.extend(highlight_corners(rect, color, opacity, bounds, visible, |x, y| {
+                        terrain.is_valid_tile(x, y)
+                    }));
+                }
+            }
+        }
+        if let Some(f) = r.frame_mut() {
+            f.terrain = Some(draw);
+        }
+    });
+}
+
+/// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the
+/// next; None: none gathered, the last stay).
+pub(crate) fn te_terrain_lights(lights: Option<ee_render::renderer::terrain::TerrainLights>) {
+    #[cfg(not(test))]
+    if let Some(lights) = lights {
+        ee_render::gx::ffi::with_renderer(|r| r.set_terrain_lights(lights));
+    }
+    #[cfg(test)]
+    let _ = lights;
+}
+
+/// The water's ripple and clock as `TransformToCamera` left them, to the new renderer's terrain (the underwater
+/// points' heights).
+pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f32)) {
+    #[cfg(not(test))]
+    ee_render::gx::ffi::with_renderer(|r| r.set_terrain_ripple(ripple));
+    #[cfg(test)]
+    let _ = ripple;
+}
+
+/// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
+#[cfg(not(test))]
+pub fn te_place_terrain() {
+    let viewport = *super::rast::frame_viewport_mut();
+    let orthographic = orthographic();
+    let fog = super::render_object::scene_fog();
+    ee_render::gx::ffi::with_renderer(|r| {
+        if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
+            ee_render::renderer::terrain::place_terrain(t, &viewport, orthographic, fog);
         }
     });
 }
@@ -367,6 +490,10 @@ pub(crate) fn area_effect_texture() -> usize {
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
 fn te_draw(_: *mut c_void) {
+    // the new renderer's terrain is drawn here, between the classic sky's and highlights' draws (render.engine wgpu)
+    if !terrain_classic() {
+        return;
+    }
     let (mesh, terrain) = {
         let s = snapshot();
         (s.mesh(), s.terrain())
@@ -374,8 +501,23 @@ fn te_draw(_: *mut c_void) {
     rast().draw_terrain(mesh, terrain, orthographic());
 }
 
+/// Whether the classic path draws the terrain (else the new renderer drew it now).
+#[cfg(not(test))]
+fn terrain_classic() -> bool {
+    crate::rts::frame::classic(ee_render::renderer::Pass::Terrain)
+}
+#[cfg(test)]
+fn terrain_classic() -> bool {
+    true
+}
+
 /// The editor's brush highlight and the map's coloured rectangles (the snapshot's).
 fn te_highlights(_: *mut c_void, opacity: f32) {
+    // the new renderer's terrain pass drew them with the terrain (render.engine wgpu)
+    #[cfg(not(test))]
+    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
+        return;
+    }
     let (r, ortho) = (rast(), orthographic());
     // (copied out: the draws run without the snapshot's lock)
     let (mesh, terrain, brush, colored) = {
@@ -500,7 +642,7 @@ pub(crate) fn snapshot() -> MutexGuard<'static, Snapshot> {
 
 /// `gOrthographicView`.
 fn orthographic() -> bool {
-    h(O::RoOrthographic, 0, &[]) != 0
+    super::orthographic()
 }
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
@@ -529,26 +671,23 @@ pub fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
     if map != 0 {
-        // SAFETY: the world's live `Map` and its colored-rectangles critical section
-        unsafe {
-            let m = crate::rts::map::map_mut(map);
-            if !m.colored_rectangles.is_empty() {
-                let lock = m.colored_rectangles_lock_handle() as *const ee_base::ts::EeTsSection;
-                ee_base::ts::ee_ts_section_enter(lock);
-                for i in (0..m.colored_rectangles.len()).rev() {
-                    let c = m.colored_rectangles[i];
-                    if c.mOpacity != 0.0 {
-                        colored.push(c);
-                    } else {
-                        m.colored_rectangles.remove(i);
-                    }
+        let m = crate::rts::map::map_mut(map);
+        if !m.colored_rectangles.is_empty() {
+            let lock = super::ts_section(m.colored_rectangles_lock_handle());
+            lock.enter(&ee_base::ts::PlatHost);
+            for i in (0..m.colored_rectangles.len()).rev() {
+                let c = m.colored_rectangles[i];
+                if c.mOpacity != 0.0 {
+                    colored.push(c);
+                } else {
+                    m.colored_rectangles.remove(i);
                 }
-                ee_base::ts::ee_ts_section_leave(lock);
             }
+            lock.leave(&ee_base::ts::PlatHost);
         }
     }
     let mut brush = None;
-    if h(O::SnEditorPresent, 0, &[]) != 0 {
+    if !super::records::ui_manager().mScenarioEditorForm.is_null() {
         let mut r = GeRectangle::default();
         h(O::SnBrushRectangle, 0, &[ptr(&mut r)]);
         if h(O::SnBrushHighlightShown, 0, &[]) != 0 {
@@ -637,9 +776,9 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.yaw = yaw;
     f.world_transformation = super::records::g_rts().mTransformation;
     f.flags = (if crate::gamecpp::globals::get!(gFreeCamera) { 1 } else { 0 })
-        | (if h(O::RoOrthographic, 0, &[]) != 0 { 2 } else { 0 })
+        | (if super::orthographic() { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });
-    f.picked = if picked_unit != 0 { h(O::RoUnitId, picked_unit, &[]) as i32 } else { -1 };
+    f.picked = if picked_unit != 0 { super::unit_id(picked_unit) as i32 } else { -1 };
     f.world_key = super::render_object::ee_gamecpp_ro_world_key();
     f.fighting = fighting;
     f.unit_count = unit_count;

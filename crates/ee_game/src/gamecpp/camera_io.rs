@@ -21,7 +21,7 @@ use crate::app::camera::{
 use crate::app::camera_ffi::{ee_app_camera_unit, set_unit};
 
 use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{h, hd, ptr, O, P};
+use super::{ptr, P};
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
@@ -307,10 +307,6 @@ pub fn switches(free: bool, far_rear: bool, cinematic: bool, orthographic: bool,
     .fold(0, |bits, &(on, bit)| if on { bits | bit } else { bits })
 }
 
-fn on(op: O) -> bool {
-    h(op, 0, &[]) != 0
-}
-
 /// Direct Rust [`CameraHost`] implementation for the world's `EECameraControl`.
 pub(crate) struct CameraIoHost;
 
@@ -419,7 +415,7 @@ impl CameraHost for CameraIoHost {
             crate::gamecpp::globals::get!(gFreeCamera),
             super::records::settings().mB5C6, // gFarRearClipping
             super::records::g_fields().mInCinematic,
-            on(O::RoOrthographic),
+            super::orthographic(),
             !super::records::g_rts().mMap.is_null(),
         )
     }
@@ -461,8 +457,8 @@ impl CameraHost for CameraIoHost {
         hit.then_some(point)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = hd(O::MpViewXCenter, 0, &[], &[]);
-        let y = hd(O::MpViewYCenter, 0, &[], &[]);
+        let x = super::rast::game_viewport_ref().x_center;
+        let y = super::rast::game_viewport_ref().y_center;
         let z = super::rast::game_viewport_ref().half_height;
         (x, y, z)
     }
@@ -471,7 +467,7 @@ impl CameraHost for CameraIoHost {
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        hd(O::MpViewFrontClip, 0, &[], &[])
+        super::rast::game_viewport_ref().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
         let viewport = super::records::at_head_mut(super::rast::game_viewport() as P, 0);

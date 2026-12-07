@@ -185,7 +185,7 @@ pub fn destruct<G: MiniMapGe>(g: &mut G, m: &mut EeRtsMiniMapFields) {
     g.surf_dereference(m.mUnitSurface as usize);
     if !m.mBattleFlags.is_null() {
         // SAFETY: the battle-flag grid allocated by `construct`
-        drop(unsafe { Box::from_raw(m.mBattleFlags.cast::<[u8; FLAGS_BYTES]>()) });
+        drop(crate::gamecpp::take_boxed::<[u8; FLAGS_BYTES]>(m.mBattleFlags as usize));
         m.mBattleFlags = core::ptr::null_mut();
     }
 }
@@ -278,7 +278,7 @@ pub(crate) mod ffi {
         }
         fn section_free(&mut self, section: *mut c_void) {
             // SAFETY: a section the constructor made
-            unsafe { ee_base::ts::ee_ts_section_free(section.cast()) }
+            crate::gamecpp::ts_section_free(section as usize)
         }
     }
 

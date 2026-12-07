@@ -283,7 +283,7 @@ fn rng_draw(r: &ee_base::random::EeURandom) {
         return;
     }
     let stepping = crate::gamecpp::globals::get!(gPhysicsSteppingUnit) as usize;
-    let unit = if stepping != 0 { gc::h(gc::O::RoUnitId, stepping, &[]) as u64 } else { 0 };
+    let unit = if stepping != 0 { gc::unit_id(stepping) as u64 } else { 0 };
     let mut line = rng_line(trace.lines, rng_hook::seed(r), ms, unit, &callers());
     if cfg!(windows) {
         line.insert(line.len() - 1, char::from(13u8)); // the C++'s text-mode FILE wrote CR LF

@@ -262,7 +262,7 @@ pub(crate) fn player_tree_delete(tree: usize) {
     }
     ee_gamecpp_tech_tree_free(tree as *mut c_void);
     // SAFETY: the contract: the record player_tree_new boxed
-    drop(unsafe { Box::from_raw(tree as *mut EeTechTreeFields) });
+    drop(crate::gamecpp::take_boxed::<EeTechTreeFields>(tree));
 }
 
 /// `&gTechTree`, the database's tree (its storage is ee_game's, constructed by the C++ at start; was EETechTree.cpp's

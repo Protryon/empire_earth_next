@@ -1095,7 +1095,7 @@ pub fn form_state(out: &mut Vec<String>) {
         if u == 0 {
             units += "null";
         } else {
-            units += &(gc::h(gc::O::RoUnitId, u, &[]) as u32).to_string();
+            units += &(gc::unit_id(u) as u32).to_string();
             // SAFETY: the editor's selected unit's record
             units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
         }

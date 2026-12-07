@@ -87,8 +87,6 @@ pub struct LightData {
     pub direction: [f32; 3],
 }
 
-const LIGHT_DIRECTIONAL: u32 = 3;
-
 /// The per-point reads, the mode changes and the device light queries.
 pub trait TerrainHost: DrawHost {
     fn mesh_z(&mut self, mesh: Handle, x: u32, y: u32) -> f32;
@@ -555,35 +553,25 @@ pub fn draw_terrain_highlight(
     result
 }
 
-fn clamp_color(c: [f32; 3]) -> [f32; 3] {
-    [clamp_unit(c[0]), clamp_unit(c[1]), clamp_unit(c[2])]
+/// `Light`'s gathering: the computed ambient and the device's directional lights in use with a colour.
+pub fn terrain_lights(h: &mut impl TerrainHost, ambient: [f32; 3]) -> crate::renderer::terrain::TerrainLights {
+    let device: Vec<_> = (0..8).filter_map(|i| h.light(i)).map(|l| (l.light_type, l.diffuse, l.direction)).collect();
+    crate::renderer::terrain::TerrainLights::gather(ambient, device)
 }
 
 /// `Light`: ambient plus each active directional light, normalised, times the vertex colour, for the visible terrain
-/// and water vertices. `lights` is what `DrawHost` gathered; `Light` is split so its math tests without a device.
-pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: [f32; 3]) {
+/// and water vertices (the arithmetic is the new renderer's too: `renderer::terrain::TerrainLights`); the lights
+/// gathered (None with no visible tile row: nothing was gathered).
+pub fn light_terrain(
+    h: &mut impl TerrainHost,
+    mesh: &TerrainMeshView,
+    ambient: [f32; 3],
+) -> Option<crate::renderer::terrain::TerrainLights> {
     if mesh.visible_tile_rows == 0 {
-        return;
+        return None;
     }
-    let mut lights: Vec<([f32; 3], [f32; 3])> = Vec::with_capacity(8);
-    for i in 0..8 {
-        let Some(l) = h.light(i) else { continue };
-        if l.light_type != LIGHT_DIRECTIONAL || (l.diffuse[0] == 0.0 && l.diffuse[1] == 0.0 && l.diffuse[2] == 0.0) {
-            continue;
-        }
-        lights.push((l.diffuse, [-l.direction[0], -l.direction[1], -l.direction[2]]));
-    }
-    let mut water_light = ambient;
-    for (color, direction) in &lights {
-        let intensity = direction[2];
-        if !(intensity > 0.0) {
-            continue;
-        }
-        water_light[0] = color[0] * intensity + water_light[0];
-        water_light[1] = color[1] * intensity + water_light[1];
-        water_light[2] = color[2] * intensity + water_light[2];
-    }
-    let water_light = clamp_color(water_light);
+    let lights = terrain_lights(h, ambient);
+    let water_light = lights.water_light();
     let end_x = mesh.width.wrapping_add(mesh.start_x).wrapping_add(2);
     let end_y = mesh.height.wrapping_add(mesh.start_y).wrapping_add(2);
     let mut y = mesh.start_y;
@@ -597,23 +585,11 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
                 continue;
             }
             let normal = h.mesh_normal(mesh.mesh, x, y);
-            let mut terrain_light = ambient;
-            for (color, direction) in &lights {
-                let intensity = normal[2] * direction[2] + normal[1] * direction[1] + normal[0] * direction[0];
-                if !(intensity > 0.0) {
-                    continue;
-                }
-                terrain_light[0] = color[0] * intensity + terrain_light[0];
-                terrain_light[1] = color[1] * intensity + terrain_light[1];
-                terrain_light[2] = color[2] * intensity + terrain_light[2];
-            }
-            let terrain_light = clamp_color(terrain_light);
             let color = h.mesh_vertex_color(mesh.mesh, x, y);
             let idx = column * VISIBLE_POINTS + row;
             // SAFETY: visible cell is inside the `VISIBLE_POINTS x VISIBLE_POINTS` render-vertex grid
             unsafe {
-                (*mesh.terrain_vertices.add(idx)).color =
-                    [color[0] * terrain_light[0], color[1] * terrain_light[1], color[2] * terrain_light[2]];
+                (*mesh.terrain_vertices.add(idx)).color = lights.lit(normal, color);
             }
             if visible_at(mesh.water_visible, column, row) {
                 let water = h.mesh_water_color(mesh.mesh, x, y);
@@ -627,6 +603,7 @@ pub fn light_terrain(h: &mut impl TerrainHost, mesh: &TerrainMeshView, ambient: 
         }
         y += 1;
     }
+    Some(lights)
 }
 
 /// The ripple tunables (`mWaterRipple0..2`).

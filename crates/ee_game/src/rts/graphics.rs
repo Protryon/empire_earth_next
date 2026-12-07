@@ -759,7 +759,7 @@ impl GraphicsPlat for Plat {
     }
     fn event_free(&mut self, event: *mut c_void) {
         // SAFETY: an event the constructor made
-        unsafe { ee_base::ts::ee_ts_event_free(event.cast()) }
+        crate::gamecpp::ts_event_free(event as usize)
     }
     fn event_set(&mut self, event: *mut c_void) {
         Self::event(event).set(&ee_base::ts::PlatHost);

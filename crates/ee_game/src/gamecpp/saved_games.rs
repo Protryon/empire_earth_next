@@ -124,7 +124,7 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
 
 /// EEUpdateSavedGames: under the world's write lock, with the plane models made and a local server started.
 pub fn ee_gamecpp_update_saved_games() {
-    h(O::WorldWriteLock, 0, &[]);
+    super::world_write_lock(true);
     super::startup::create_plane_models();
     h(O::EntryDeleteCommunicationsKeep, 0, &[]);
     h(O::EntryNewServer, 0, &[]);
@@ -146,7 +146,7 @@ pub fn ee_gamecpp_update_saved_games() {
         puts(log.0, b"Conversion completed!\n");
         crate::gamecpp::gameops_direct::file_close(log.0, &[], &[]);
     }
-    h(O::WorldWriteUnlock, 0, &[]);
+    super::world_write_lock(false);
 }
 
 #[cfg(test)]

@@ -1384,9 +1384,9 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
         0x502 => set!(r, mTimeOfDayRuns, !get!(r, mTimeOfDayRuns)),
         0x503 => {
             set!(r, mTimeOfDayRuns, false);
-            gc::h(gc::O::WorldWriteLock, 0, &[]);
+            gc::world_write_lock(true);
             crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
-            gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+            gc::world_write_lock(false);
         }
         0x508 => {
             if h0(O::ScenarioCanShowDialog) != 0 {
@@ -1413,10 +1413,10 @@ fn idle(p: P) {
     if !crate::gamecpp::globals::get!(gFreeCamera) {
         return;
     }
-    gc::h(gc::O::WorldWriteLock, 0, &[]);
+    gc::world_write_lock(true);
     drain_input(p);
     flush_world(p);
-    gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+    gc::world_write_lock(false);
 }
 
 /// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least

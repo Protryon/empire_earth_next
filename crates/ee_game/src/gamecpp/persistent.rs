@@ -40,7 +40,7 @@ impl Pf {
     }
     fn mut_ref<'a, T>(v: *mut T) -> &'a mut T {
         // SAFETY: `v` is a valid value (the callers' contract)
-        unsafe { &mut *v }
+        super::records::at_head_mut(v as usize, 0)
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: *mut u32) -> i64 {
@@ -215,15 +215,26 @@ pub fn checksum_object(p: P) -> P {
     p + std::mem::offset_of!(ChecksumChunk, rust)
 }
 
-/// The C++ class of the object a template chunk of tag `tag` holds: its new and delete (Empire Earth.cpp).
-fn object_ops(tag: i64) -> Option<(O, O)> {
+/// The delete op of the object a template chunk of tag `tag` holds.
+fn object_delete_op(tag: i64) -> Option<O> {
     Some(match tag {
-        PS_TAG_MAP => (O::StNewEmptyMap, O::StDeleteMap),
-        PS_TAG_SCENARIO => (O::StNewScenarioManager, O::StDeleteScenario),
-        PS_TAG_EFFECTS => (O::StNewEffectManager, O::StDeleteEffects),
-        PS_TAG_ENVIRONMENT => (O::StNewEnvironmentManager, O::StDeleteEnvironment),
+        PS_TAG_MAP => O::StDeleteMap,
+        PS_TAG_SCENARIO => O::StDeleteScenario,
+        PS_TAG_EFFECTS => O::StDeleteEffects,
+        PS_TAG_ENVIRONMENT => O::StDeleteEnvironment,
         _ => return None,
     })
+}
+
+fn new_object_for_tag(tag: i64) -> P {
+    match tag {
+        // SAFETY: layout is registered before default persistent creation
+        PS_TAG_MAP => unsafe { super::map_more::map_new_empty() as P },
+        PS_TAG_SCENARIO => super::hp(O::StNewScenarioManager, 0, &[]),
+        PS_TAG_EFFECTS => Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as P,
+        PS_TAG_ENVIRONMENT => super::hp(O::StNewEnvironmentManager, 0, &[]),
+        _ => 0,
+    }
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
@@ -321,10 +332,9 @@ pub unsafe fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_voi
         PS_TAG_CHECKSUM => new_checksum(true),
         PS_TAG_SEED => new_seed(0),
         PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
-        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => match object_ops(tag) {
-            Some((make, _)) => new_object_chunk(tag, super::hp(make, 0, &[])),
-            None => 0,
-        },
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
+            new_object_chunk(tag, new_object_for_tag(tag))
+        }
         PS_TAG_PLAYERS => super::persist_parts::new_players(false),
         PS_TAG_WORLD => new_world(false),
         PS_TAG_MULTIPLAYER => new_multiplayer(),
@@ -415,7 +425,7 @@ pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
         PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
             // `~EEPTPRestorable`: the object deleted when the chunk owns it
             let chunk = Box::from_raw(p as *mut ObjectChunk);
-            if let (true, Some((_, delete))) = (chunk.owned && !chunk.object.is_null(), object_ops(tag)) {
+            if let (true, Some(delete)) = (chunk.owned && !chunk.object.is_null(), object_delete_op(tag)) {
                 h(delete, chunk.object as P, &[]);
             }
         }

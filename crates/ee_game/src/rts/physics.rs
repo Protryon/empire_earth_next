@@ -194,10 +194,10 @@ pub(crate) mod rust {
     }
     /// `EEPhysics::Lock`, `Unlock`: the world's write lock
     pub fn lock(_physics: usize) {
-        crate::gamecpp::h(crate::gamecpp::O::WorldWriteLock, 0, &[]);
+        crate::gamecpp::world_write_lock(true);
     }
     pub fn unlock(_physics: usize) {
-        crate::gamecpp::h(crate::gamecpp::O::WorldWriteUnlock, 0, &[]);
+        crate::gamecpp::world_write_lock(false);
     }
     pub fn idle(physics: usize) {
         crate::physics::ee_physics_idle(physics as *mut c_void)
@@ -753,7 +753,7 @@ impl PhysicsPlat for Plat {
     }
     fn event_free(&mut self, event: *mut c_void) {
         // SAFETY: an event the constructor made
-        unsafe { ee_base::ts::ee_ts_event_free(event.cast()) }
+        crate::gamecpp::ts_event_free(event as usize)
     }
     fn event_set(&mut self, event: *mut c_void) {
         Self::event(event).set(&ee_base::ts::PlatHost);
@@ -775,7 +775,7 @@ impl PhysicsPlat for Plat {
     }
     fn section_free(&mut self, section: *mut c_void) {
         // SAFETY: the constructor's section
-        unsafe { ee_base::ts::ee_ts_section_free(section.cast()) }
+        crate::gamecpp::ts_section_free(section as usize)
     }
     fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32 {
         let out = crate::gamecpp::records::at_head_mut(core::ptr::from_mut(slot) as usize, 0);

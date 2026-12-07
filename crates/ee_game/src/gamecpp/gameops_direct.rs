@@ -674,7 +674,7 @@ mod imp {
     /// A pointer argument as the C++ cast it.
     fn at<'a, T>(x: i64) -> &'a mut T {
         // SAFETY: the caller's live object of that type (the C++ case dereferenced the same pointer)
-        unsafe { &mut *(core::ptr::with_exposed_provenance_mut::<T>(x as usize)) }
+        super::super::records::at_head_mut(x as usize, 0)
     }
 
     fn b(x: i64) -> bool {
@@ -795,11 +795,6 @@ mod imp {
     pub(crate) fn counted(op: O, p: P) -> Option<i64> {
         match op {
             O::EntryDereferenceEvent | O::FwGeffDeref => super::super::release_counted(p),
-            // a model's own Dereference (its manager's count)
-            O::FwModelDeref => {
-                // SAFETY: live GEModel
-                unsafe { ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize)) }
-            }
             _ => return None,
         }
         Some(0)
@@ -1817,7 +1812,10 @@ mod imp {
     pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        ee_units_off_map_info(unsafe { &mut *super::super::pobj(p).mLists.cast() }, a[0] as u64) as i64
+        ee_units_off_map_info(
+            super::super::records::at_head_mut(super::super::pobj(p).mLists.as_ptr() as usize, 0),
+            a[0] as u64,
+        ) as i64
     }
 
     /// `OffMapSetReason`.
@@ -2337,7 +2335,7 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
-        CppFile(v(p)).read_u32(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize) }) as i64
+        CppFile(v(p)).read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
     }
 
     /// `CxEffectHeight`.

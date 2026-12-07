@@ -251,7 +251,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
             0xfe
         };
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-        let id = crate::gamecpp::h(crate::gamecpp::O::RoPlayerId, player, &[]);
+        let id = crate::gamecpp::player_id(player);
         let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageStartLoadingResponse as u8,

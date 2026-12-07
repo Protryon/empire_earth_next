@@ -408,7 +408,7 @@ pub fn volcano_boulders() -> Vec<u32> {
         let mut u = if p != 0 { gc::pobj(p).mFirstUnit.raw() } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
-                out.push(gc::h(gc::O::RoUnitId, u, &[]) as u32);
+                out.push(gc::unit_id(u) as u32);
             }
             u = crate::gamecpp::records::unit_next(u);
         }
@@ -696,7 +696,7 @@ fn missile_sweep() {
                     &[
                         (crate::gamecpp::records::rts(a).mTileX as i64),
                         (crate::gamecpp::records::rts(a).mTileY as i64),
-                        gc::h(gc::O::RoPlayerId, owner, &[]),
+                        gc::player_id(owner),
                         a as i64,
                     ],
                 ) as usize;

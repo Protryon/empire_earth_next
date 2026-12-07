@@ -12,7 +12,7 @@ use ee_sim::units::player_stats::{
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
-use super::{global_objects as gobj, h, Owned, O, P};
+use super::{global_objects as gobj, Owned, O, P};
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: i32) -> String {
@@ -70,7 +70,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: i32) -> StatsRecord {
             (*statistics).mEndTime,
         )
     };
-    let id = h(O::RoPlayerId, pl, &[]) as u32;
+    let id = super::player_id(pl) as u32;
     let options = super::records::world_options_ptr(w);
     let mut name = get_text(crate::gamecpp::player_name(pl), true);
     name.extend_from_slice(world_stats_suffix(o.suffix).as_bytes());
@@ -184,7 +184,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     let host = EeAppStatsHost { random, set, cap, set_cap };
     // SAFETY: each player's statistics pointer is distinct and live through the call
     let mut stats: Vec<&mut ee_sim::units::player_stats::EeUnitsPlayerStats> =
-        players.iter().map(|p| unsafe { &mut *p.stats }).collect();
+        players.iter().map(|p| super::records::at_head_mut(p.stats as usize, 0)).collect();
     let (order, current, scenario_after) = record_world_statistics(&stats_world, &players, &mut stats, &host);
     let mut records: Vec<StatsRecord> = order.iter().map(|o| record_of(w, o, end_time)).collect();
     let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32, record_flags(w));

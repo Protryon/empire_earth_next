@@ -224,7 +224,7 @@ fn graphic_delete(object: P) {
 fn effect_free(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: allocated by `effect_new`
-        unsafe { drop(Box::from_raw(p as *mut EeGameGraphicEffect)) };
+        drop(crate::gamecpp::take_boxed::<EeGameGraphicEffect>(p as usize));
     }
 }
 
@@ -857,7 +857,7 @@ pub fn load_sounds(file: P) -> i32 {
         |_| {
             sound.set(sound_new());
             // SAFETY: the new sound's own handle; the caller's open file
-            unsafe { ee_ustring_load_file(sound_obj(sound.get()).members.mName.us(), file as *mut c_void) };
+            crate::gamecpp::ustring_load_file(sound_obj(sound.get()).members.mName.us(), file);
         },
         |index, record| {
             ee_data::tables::ee_data_sound_from_record(record, &mut sound_obj(sound.get()).fields);
@@ -917,8 +917,7 @@ pub fn load_graphic_objects(file: P) -> i32 {
             }
         },
     );
-    // SAFETY: its own handle
-    unsafe { name.free() };
+    crate::gamecpp::wstr::free_narrow(&mut name);
     result
 }
 

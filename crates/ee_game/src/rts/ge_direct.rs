@@ -287,7 +287,7 @@ fn g_mouse() -> usize {
 /// The frame's one surface call: a surface's `Dereference()` (UReferenceCounter's).
 fn surface_release(surface: *mut c_void) {
     // SAFETY: a counted surface the frame held a reference to
-    unsafe { ee_base::util::refcount::release(surface) }
+    crate::gamecpp::release_counted(surface as usize)
 }
 static MOUSE_SURFACES: EeGfxMouseSurfaces = EeGfxMouseSurfaces { dereference: surface_release };
 

@@ -269,7 +269,7 @@ impl RecordCpp for Native {
         let f = record_mut(record);
         if !f.player_inputs.is_null() {
             // SAFETY: a live record's member: the list freed once
-            drop(unsafe { Box::from_raw(f.player_inputs as *mut Vec<usize>) });
+            drop(crate::gamecpp::take_boxed::<Vec<usize>>(f.player_inputs as usize));
             f.player_inputs = core::ptr::null_mut();
         }
     }

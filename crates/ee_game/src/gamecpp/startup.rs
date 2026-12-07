@@ -429,8 +429,7 @@ pub fn ee_gamecpp_startup_graphics() {
     // kPixelFormatZPrefer16
     let r = h(O::RastActivateScreen, 0, &[0, PIXEL_FORMAT_Z_PREFER_16]);
     verify(r == KESE_OK, 1346);
-    // SAFETY: a constant rectangle
-    unsafe { ee_gamecpp_startup_game_view(&START_VIEW) };
+    set_game_view(START_VIEW);
     render_states(screen(), true);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
@@ -439,7 +438,8 @@ pub fn ee_gamecpp_startup_graphics() {
         if f as usize != family {
             family = f as usize;
             super::wstr::resource(resource_name.0, FONT_FAMILY_NAMES[family] as i32 as i64);
-            h(O::UStrFromW, font_name.0, &[pa(resource_name.0)]);
+            super::records::at_head_mut::<ee_base::ustring::EeUStringObj>(font_name.0, 0)
+                .assign_bytes(super::wstr::obj(resource_name.0).bytes());
         }
         let font = hp(O::FontCreate, font_name.0, &[bold as i64, size]) as *mut c_void;
         // SAFETY: the font global's storage, written on the start-up thread as the C++ did
@@ -537,17 +537,22 @@ pub fn ee_gamecpp_startup_data_paths() {
     let civilizations = ee_base::fs::path_obj::path_object_new() as P;
     h(O::FileSpecSetVolumeStartup, archive_file.0, &[]);
     set_startup_folder(archive_file.0, 0);
-    h(O::FileSpecSetArchiveName, archive_file.0, &[]);
+    {
+        let mut name = b"data".to_vec();
+        let ext = super::wstr::narrow::obj(core::ptr::addr_of!(super::global_objects::gU530B88) as P).bytes();
+        name.extend_from_slice(ext);
+        super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(archive_file.0, 0).file.assign_bytes(&name);
+    }
     if h(O::DataArchivePresent, 0, &[]) != 0 {
-        h(O::ArchiveSet, archive.0, &[pa(archive_file.0)]);
+        super::archive_set(archive.0, archive_file.0);
         h(O::FsPathAddArchive, data, &[pa(archive.0)]);
     }
     h(O::FileSpecSetVolumeStartup, directory.0, &[]);
     set_startup_folder(directory.0, 0);
-    h(O::FsPathAddDirectory, data, &[pa(directory.0)]);
+    super::path_add_directory(data, directory.0);
     h(O::FileSpecSetVolumeStartup, directory.0, &[]);
-    h(O::FileSpecSetCivilizationDir, directory.0, &[]);
-    h(O::FsPathAddDirectory, civilizations, &[pa(directory.0)]);
+    super::set_directory_startup(directory.0, b"Users\\default\\Civilizations\\");
+    super::path_add_directory(civilizations, directory.0);
     if crate::gamecpp::globals::have!(gDataPath) {
         release_data_path(false);
     }
@@ -570,7 +575,10 @@ pub(crate) fn release_data_path(civ: bool) {
 /// # Safety
 /// `rectangle` is the caller's rectangle.
 pub unsafe fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
-    let input = *rectangle;
+    set_game_view(*rectangle);
+}
+
+fn set_game_view(input: GeRectangle) {
     let mut r = GeRectangle::default();
     if !crate::gamecpp::globals::get!(gFreeCamera) {
         let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
@@ -579,7 +587,10 @@ pub unsafe fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
         let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
         r.top = input.top * GAME_VIEW_SCALE_Y * height;
         r.bottom = input.bottom * GAME_VIEW_SCALE_Y * height;
-        h(O::RectRoundToNearest, 0, &[ptr(&mut r)]);
+        r.left = r.left.round_ties_even();
+        r.top = r.top.round_ties_even();
+        r.right = r.right.round_ties_even();
+        r.bottom = r.bottom.round_ties_even();
     } else {
         r = input;
     }
@@ -662,13 +673,16 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
     }
     h(O::ScreenMode, 0, &[screen, index as i64, ptr(&mut mode)]);
-    h(O::DebugVideoModeChanged, 0, &[cptr(&mode)]);
+    let msg =
+        format!("!::EESetVideoMode: Video mode changed to {}x{}x{} at {}Hz.\n", mode[0], mode[1], mode[2], mode[3]);
+    ee_base::error::debug_out(msg.as_bytes());
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn ee_gamecpp_startup_stop_sounds() {
     if crate::gamecpp::globals::have!(gMusicManager) {
-        h(O::MusicStop, 0, &[]);
+        // SAFETY: live music manager global
+        unsafe { super::music_io::ee_musiccpp_request_stop(super::globals::get!(gMusicManager)) };
     }
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
@@ -680,7 +694,7 @@ pub fn ee_gamecpp_startup_stop_sounds() {
 pub fn ee_gamecpp_startup_clear_game() {
     pause_graphics();
     stop_physics_timer();
-    h(O::GraphicsReleaseScene, 0, &[]);
+    super::graphics_release_scene();
     super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
@@ -791,10 +805,11 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
         ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast());
         crate::physics::ee_physics_delete(physics);
     }
-    for (shutdown, delete) in [(O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)] {
-        h(shutdown, 0, &[]);
-        h(delete, 0, &[]);
-    }
+    h(O::PreloadShutdown, 0, &[]);
+    h(O::PreloadDelete, 0, &[]);
+    #[cfg(not(test))]
+    crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
+    h(O::GfxDelete, 0, &[]);
     crate::rts::mouse_pointer::shutdown();
     crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
@@ -844,12 +859,16 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     let r = h(O::RastActivateScreen, 0, &[full_screen as i64, format]);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
-        h(O::GfxSetSecondarySurface, 0, &[]);
+        #[cfg(not(test))]
+        {
+            let sid = super::global_objects::with_pref(|p| p.mScreenID as u32);
+            let surf = super::rast::rast_on(sid).secondary_surface();
+            crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
+        }
     }
     super::camera_io::set_zoom(1.0);
     super::camera_io::set_changed();
-    // SAFETY: a constant rectangle
-    unsafe { ee_gamecpp_startup_game_view(&START_VIEW) };
+    set_game_view(START_VIEW);
     render_states(screen, false);
     let end = window_end(&origin);
     h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
@@ -1027,10 +1046,21 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
-    let folder = Owned::new(O::StrNew, O::StrFree);
-    h(O::StrFormatMusicFolder, folder.0, &[]);
-    let text = super::wstr::obj(folder.0).bytes();
-    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64;
+    let mut path = super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
+        ee_base::ustring::ee_ustring_startup_path(false) as P,
+        0,
+    )
+    .bytes()
+    .to_vec();
+    path.extend_from_slice(
+        super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
+            ee_base::ustring::ee_ustring_startup_path(true) as P,
+            0,
+        )
+        .bytes(),
+    );
+    path.extend_from_slice(b"Data\\Music\\");
+    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);
     let sm = ee_audio::sound::managerobj::ee_sound_manager_new(
         super::globals::get!(gDataPath) as usize,
@@ -1356,16 +1386,23 @@ pub fn ee_gamecpp_startup_database() {
             h(O::FileSpecSetVolumeStartup, directory.0, &[]);
         }
         set_startup_folder(directory.0, k);
-        if h(O::FileSpecIsDirectory, directory.0, &[]) == 0 {
-            h(O::FileSpecCreateDirectory, directory.0, &[]);
+        let spec = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(directory.0, 0);
+        if !spec.is_directory() {
+            spec.create_directory();
         }
     }
     let user = Owned::new(O::StrNew, O::StrFree);
     let r = super::wstr::resource(user.0, IDS_CIVILIZATIONS as i32 as i64);
     verify(r == KESE_OK, 0x4a8);
-    h(O::FileSpecSetUserCivilizationsDir, directory.0, &[pa(user.0)]);
-    if h(O::FileSpecIsDirectory, directory.0, &[]) == 0 {
-        h(O::FileSpecCreateDirectory, directory.0, &[]);
+    {
+        let mut tail = b"Users\\default\\".to_vec();
+        tail.extend_from_slice(&super::wstr::bytes(user.0));
+        tail.push(b'\\');
+        super::set_directory_startup(directory.0, &tail);
+    }
+    let spec = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(directory.0, 0);
+    if !spec.is_directory() {
+        spec.create_directory();
     }
     let mut file: P = 0;
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
@@ -1411,13 +1448,14 @@ pub fn ee_gamecpp_startup_game_objects() {
         ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32,
     );
     ee_sim::units::pm_flight::ee_units_pm_set_trample_min(trample.mFloatValue);
-    h(O::NewMouse, 0, &[]);
+    super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = mouse_load_current_screen();
     verify(r == KESE_OK, 0x4f2);
     h(O::MouseSetWindowBounds, 0, &[]);
     hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
-    h(O::MouseSetSensitivityPref, 0, &[]);
+    super::records::at_head_mut::<crate::rts::mouse::EeRtsMouseFields>(super::globals::get!(gMouse) as P, 0)
+        .mSensitivity = super::global_objects::with_pref(|p| p.mMouseSensitivity);
     super::records::g_mouse_rts().mPointer = 0;
     crate::gamecpp::sim_calls::create_unit_classes();
     crate::tech_tree::objects::tree_walk(
@@ -1426,7 +1464,7 @@ pub fn ee_gamecpp_startup_game_objects() {
         0,
         0,
     );
-    h(O::NewUIManager, 0, &[]);
+    super::new_ui_manager();
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     ee_ui::lle_manager::ee_ui_mouse_set_left_handed(!super::global_objects::with_pref(|p| {
         p.mRightHandMouseOrientation
@@ -1450,9 +1488,9 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
     super::app_direct::continents_shutdown();
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);
-    h(O::DeleteUIManager, 0, &[]);
+    super::delete_ui_manager();
     mouse_release_current();
-    h(O::DeleteMouse, 0, &[]);
+    super::mouse_delete();
     super::world::clear_g_world();
     if crate::gamecpp::globals::have!(gMiniMap) {
         h(O::MiniMapDelete, 0, &[]);
