@@ -310,7 +310,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 crate::units::goal_calls::ee_units_goal_new_io(4, true, op, owner, b, null_mut()) as usize as i64
             }
             EE_UNITS_UAI_ATTACK_GOAL => {
-                let goal = with_unit(a, |u| u.complex.mGoalState as usize).unwrap_or(0);
+                let goal =
+                    with_unit(a, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize).unwrap_or(0);
                 goal_of_kind(goal, 2) as i64
             }
             EE_UNITS_UAI_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(b).target as i64,
@@ -393,7 +394,7 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
 fn goal_state_call(unit: u64, op: i32) -> i64 {
-    let goal = with_unit(unit, |u| u.complex.mGoalState as u64).unwrap_or(0);
+    let goal = with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
     crate::units::goal_obj::invoke(goal, op, (unit, 0))
 }
 
@@ -637,7 +638,8 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                 0
             }
             EE_UNITS_UPD_X_ATTACK_GOAL => {
-                let goal = with_unit(unit, |u| u.complex.mGoalState as usize).unwrap_or(0);
+                let goal = with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize)
+                    .unwrap_or(0);
                 goal_of_kind(goal, 2) as i64
             }
             EE_UNITS_UPD_X_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(a as u64).target as i64,

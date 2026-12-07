@@ -174,9 +174,13 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
-                let active_group = read_unit(a, |u| u.complex.mActiveGroup).unwrap_or(null_mut());
+                let active_group = read_unit(a, |u| u.complex.mActiveGroup).flatten();
                 let at = [io.f[0], io.f[1], io.f[2]];
-                crate::units::group_host::ee_units_group_tell(active_group.cast(), a as usize as *mut _, &at);
+                crate::units::group_host::ee_units_group_tell(
+                    p(active_group.map_or(0, crate::ids::GroupId::to_raw)).cast(),
+                    a as usize as *mut _,
+                    &at,
+                );
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_DEREFERENCE => {

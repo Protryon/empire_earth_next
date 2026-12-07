@@ -297,7 +297,7 @@ impl TrHost for ClsGame {
     fn unit(&mut self, obj: u64) -> tr::TrUnit {
         let uu = self.0.unit(obj);
         let (tile, class, cx) = crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
-            ([u.rts.mTileX, u.rts.mTileY], cls.map(|c| c.fields).unwrap_or_default(), u.complex)
+            ([u.rts.mTileX, u.rts.mTileY], cls.map(|c| c.fields).unwrap_or_default(), u.complex.clone())
         })
         .unwrap_or_default();
         tr::TrUnit { uu, tile, class, cx }
@@ -1029,7 +1029,7 @@ impl CondHost for ClsGame {
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
         let uu = self.0.unit(obj);
         let (cx, unit, class) = crate::units::host_fwd::with_unit_and_class(obj, |_, u, cls| {
-            (u.complex, u.unit, cls.map(|c| c.fields).unwrap_or_default())
+            (u.complex.clone(), u.unit, cls.map(|c| c.fields).unwrap_or_default())
         })
         .unwrap_or_default();
         cond::CondUnit { uu, cx, unit, class }

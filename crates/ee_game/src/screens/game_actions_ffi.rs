@@ -720,7 +720,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                 0
             }
             EE_SCREENS_GAH_CAM_MOVE_TO => {
-                let cx = un(p).mComplexUnit as usize;
+                let cx = crate::gamecpp::records::complex_of(p);
                 let off = ee_base::records::Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
                 crate::gamecpp::scenario_host::camera_move_to(cx, off, false, 0.0, cx, off, false, 0.0, 0.0, 0.0);
                 0
@@ -787,7 +787,7 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
             }
             _ => match (op, field) {
                 (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_ANIMAL_ON_MAP) => {
-                    let cx = if i[1] != 0 { p } else { un(p).mComplexUnit as usize };
+                    let cx = if i[1] != 0 { p } else { crate::gamecpp::records::complex_of(p) };
                     sys::ee_cp_is_animal_on_map(cx as u64) as i64
                 }
                 (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => {

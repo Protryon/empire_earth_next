@@ -333,10 +333,12 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 0
             }
             EE_UNITS_EU_SELECTED => {
-                let complex = with_unit(unit, |u| u.unit.mComplexUnit).unwrap_or(null_mut());
+                let complex = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                });
                 i64::from(crate::units::group_host::ee_units_group_contains(
                     (*objects(owner(unit))).mSelectedGroup.cast(),
-                    complex.cast(),
+                    p(complex),
                 ))
             }
             EE_UNITS_EU_REMOVE_OFF_MAP => {
@@ -367,11 +369,15 @@ pub(crate) fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> 
                 0
             }
             EE_UNITS_EU_HAS_UNDER_ATTACK => {
-                let complex = with_unit(unit, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
+                let complex = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                });
                 i64::from(find_action(complex, ACTION_UNDER_ATTACK) != 0)
             }
             EE_UNITS_EU_ACTION_CHANGED => {
-                let complex = with_unit(unit, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
+                let complex = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                });
                 crate::units::uck_kinds::game::ee_units_uck_call(
                     EE_UNITS_UCK_DO_ACTION_CHANGED,
                     p(class(complex)),
@@ -755,7 +761,9 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_TRANSPORT_DOMAINS => i64::from((*class_fields(unit)).mDomains),
             EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE => i64::from((*class_fields(unit)).mUnloadRange.to_bits()),
             EE_UNITS_CU_TRANSPORT_HAS_ROOM => {
-                let complex_a = with_unit(a, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
+                let complex_a = crate::units::rec::with_units(|units| {
+                    units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                });
                 i64::from(crate::units::ucn_noted::ee_units_ucn_has_room(transport_class(unit), unit, complex_a))
             }
             // the effects (world effects.rs)
@@ -1075,7 +1083,8 @@ pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 
             EE_UNITS_CU_DUMP_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n"),
             EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n"),
             EE_UNITS_CU_DUMP_GOAL_STATE => {
-                let goal = with_unit(unit, |u| u.complex.mGoalState as usize).unwrap_or(0);
+                let goal = with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize)
+                    .unwrap_or(0);
                 let kind = crate::units::goal_obj::goal_kind_at(goal);
                 put(a, &format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32))
             }

@@ -238,7 +238,7 @@ pub(crate) mod game {
             });
             let tile = (cx.mCollisionTile.mX, cx.mCollisionTile.mY);
             append(t, &describe_text(action.as_deref(), cx.mCollisionState, tile, cx.mVelocity));
-            if !cx.mGoalState.is_null() {
+            if cx.mGoalState.is_some() {
                 Game.cu(EE_UNITS_CU_DESCRIBE_GOAL, u, t, 0, 0, &mut [0.0; 4]);
             }
         }

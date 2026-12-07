@@ -17,7 +17,7 @@
 
 use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
-use crate::ids::UnitId;
+use crate::ids::{GoalId, GroupId, PatrolGroupId, UnitId};
 use crate::units::obj_fields::EeCxxPlayer;
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
@@ -27,8 +27,8 @@ pub struct EeUnitsRtsUnitFields {
     /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
     pub mTileNode: *mut EeCxxRtsUnitLink,
     /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
-    pub mNext: *mut EeCxxRtsUnit,
-    pub mPrevious: *mut EeCxxRtsUnit,
+    pub mNext: Option<UnitId>,
+    pub mPrevious: Option<UnitId>,
     /// +0x14 its tile (0: not selectable by the hot keys)
     pub mTile: *mut EeCxxRtsTile,
     /// +0x18 its owner
@@ -62,8 +62,8 @@ impl Default for EeUnitsRtsUnitFields {
     fn default() -> Self {
         Self {
             mTileNode: std::ptr::null_mut(),
-            mNext: std::ptr::null_mut(),
-            mPrevious: std::ptr::null_mut(),
+            mNext: None,
+            mPrevious: None,
             mTile: std::ptr::null_mut(),
             mPlayer: std::ptr::null_mut(),
             mTileX: 0,
@@ -95,16 +95,15 @@ pub struct EeUnitsUnitFields {
     pub mHiddenFlags: u8,
     /// +0x2c (the unit store reads it: EEUnitStore.h)
     pub mUnitClass: *mut EeCxxUnitClass,
-    /// +0x30: the complex unit this unit belongs to (the calamities read its hit points, transformation and goals
-    /// through it); the unit store reads it
-    pub mComplexUnit: *mut EeCxxComplexUnit,
+    /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
+    pub mComplexUnit: Option<UnitId>,
     /// +0x34 (provisional name)
     pub mStats: *mut EeCxxUnitClassUpgrade,
 }
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), pointer members, collision tile, effect handles, points, orientations,
 /// color, patrol group, and owned arrays.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
     pub mHeight: f32,
     pub mInitialContactHeading: f32,
@@ -224,7 +223,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x1c0 provisional name (drop object: the dropped class)
     pub mLauncherClass: *mut EeCxxUnitClass,
     /// +0x1c8 provisional name (0x5e407 and the teleport calamity call into it; the unit store reads it)
-    pub mActiveGroup: *mut EeCxxActiveGroup,
+    pub mActiveGroup: Option<GroupId>,
     /// +0x1cc: the unit carrying this one (None: selectable by the aircraft hot key; the fire and plague
     /// functors walk the chain to the outermost carrier)
     pub mPreviousPart: Option<UnitId>,
@@ -244,10 +243,10 @@ pub struct EeUnitsComplexUnitFields {
     pub mCommand: *mut EeCxxUnitAction,
     /// +0x1ec: a goal (EECPASGUHero::CheckCondition tests its mKind == 0xb; EECPASGUProphet::CanStillCast casts it
     /// to EEUnitGoal)
-    pub mActiveGoal: *mut EeCxxUnitGoal,
+    pub mActiveGoal: Option<GoalId>,
     /// +0x1f0: the unit's goal (EEMAddPatrolPoint casts it to EEUGPatrol; mKind 0xb: not to be cloaked); the unit
     /// store reads it
-    pub mGoalState: *mut EeCxxUnitGoal,
+    pub mGoalState: Option<GoalId>,
     /// +0x1f4
     pub mLastResource: Option<UnitId>,
     /// +0x1f8 (SetGatheredResource: referenced, its +0x2b tested)
@@ -257,13 +256,13 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x200 the unit's herd (EEHerd AddUnit 0xa1b45 sets it, RemoveUnit 0xa3749 clears it; the unit store reads
     /// it)
     pub mHerd: *mut EeCxxHerd,
-    /// +0x204 (ResizeTurretAngles: delete[], new float[n] zeroed)
-    pub mTurretAngles: *mut f32,
+    /// +0x204 (ResizeTurretAngles: owned Vec<f32> of turret angles)
+    pub mTurretAngles: Vec<f32>,
     /// +0x208 the unit's behaviour (EEUnitAI 0x22d9b5 reads its mB09; EEUIFMGMainGroup compares it with
     /// EEUnitBehavior::sTable[i])
     pub mBehavior: *mut EeCxxUnitBehavior,
     /// +0x20c
-    pub mBlockingUnit: *mut EeCxxRtsUnit,
+    pub mBlockingUnit: Option<UnitId>,
     /// +0x25c
     pub mSound: *mut EeCxxSoundInstance,
     /// the tile of the last collision (-10000: none; units round 12, with the handles below)
@@ -290,7 +289,7 @@ pub struct EeUnitsComplexUnitFields {
     /// +0x1ac (1, 1, 1; saved)
     pub mColor: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
-    pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
+    pub mPatrolGroup: Option<PatrolGroupId>,
     // ---- units round 18: the containers, Rust-owned arrays (were `std::vector`s and `std::deque`s; unit_arrays.rs
     // grows, erases and frees them; the constructor zeroes them, the destructor frees them)
     /// +0x06c the cargo
@@ -444,7 +443,7 @@ impl Default for EeUnitsUnitFields {
             mResourceAmount: 0,
             mHiddenFlags: 0,
             mUnitClass: std::ptr::null_mut(),
-            mComplexUnit: std::ptr::null_mut(),
+            mComplexUnit: None,
             mStats: std::ptr::null_mut(),
         }
     }
@@ -560,7 +559,7 @@ impl Default for EeUnitsComplexUnitFields {
             mOrbitals: std::ptr::null_mut(),
             mWheels: std::ptr::null_mut(),
             mLauncherClass: std::ptr::null_mut(),
-            mActiveGroup: std::ptr::null_mut(),
+            mActiveGroup: None,
             mPreviousPart: None,
             mNextPart: None,
             mHomeBase: None,
@@ -569,15 +568,15 @@ impl Default for EeUnitsComplexUnitFields {
             mOwner: None,
             mHolder: None,
             mCommand: std::ptr::null_mut(),
-            mActiveGoal: std::ptr::null_mut(),
-            mGoalState: std::ptr::null_mut(),
+            mActiveGoal: None,
+            mGoalState: None,
             mLastResource: None,
             mGatheredResource: None,
             mMine: None,
             mHerd: std::ptr::null_mut(),
-            mTurretAngles: std::ptr::null_mut(),
+            mTurretAngles: Vec::new(),
             mBehavior: std::ptr::null_mut(),
-            mBlockingUnit: std::ptr::null_mut(),
+            mBlockingUnit: None,
             mSound: std::ptr::null_mut(),
             mCollisionTile: EeUnitsTilePoint::default(),
             mConversionEffect: EeUnitsEffectHandle::default(),
@@ -590,7 +589,7 @@ impl Default for EeUnitsComplexUnitFields {
             mAngularVelocity: GeOrientation::default(),
             mOrientation: GeOrientation::default(),
             mColor: GeColor::default(),
-            mPatrolGroup: std::ptr::null_mut(),
+            mPatrolGroup: None,
             mCargo: EeUnitsComplexUnitArray::default(),
             mBuildQueue: EeUnitsProductionArray::default(),
             mHeldUnits: EeUnitsComplexUnitArray::default(),

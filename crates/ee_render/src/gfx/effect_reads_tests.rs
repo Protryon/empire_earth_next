@@ -220,7 +220,7 @@ fn world(kind: i32) -> World {
     u1.rts.mTileX = 4;
     u1.rts.mTileY = 6;
     let (id0, h0) = sim_world.units_mut().insert(u0, true);
-    sim_world.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = ptr(h0 as usize);
+    sim_world.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = Some(id0);
     let (_, h1) = sim_world.units_mut().insert(u1, true);
     let unit_handles = vec![h0, h1];
     GRAPHIC.with(|g| g.set(addr(&*graphic) as u64));

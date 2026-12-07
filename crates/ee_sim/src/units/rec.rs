@@ -57,6 +57,15 @@ pub(crate) fn unit_handle(id: Option<crate::ids::UnitId>) -> u64 {
     with_units(|units| units.handle_of(id).unwrap_or(0))
 }
 
+/// Resolves `handle`'s `mComplexUnit` to its transitional `u64` handle (`0` when `None` or absent) in one arena lock.
+#[inline]
+pub(crate) fn complex_handle(handle: u64) -> u64 {
+    if handle == 0 {
+        return 0;
+    }
+    with_units(|units| units.get_by_handle(handle).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit)))
+}
+
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {

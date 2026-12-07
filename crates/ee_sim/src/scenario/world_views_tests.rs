@@ -15,8 +15,8 @@ struct Look<'f> {
 impl Lookups for Look<'_> {
     fn unit(&self, id: i64) -> u64 {
         match id as u32 {
-            0x0100_0001 => addr(&*self.f.tree) as u64,
-            0x0100_0002 => addr(&*self.f.soldier) as u64,
+            0x0100_0001 => self.f.tree_addr as u64,
+            0x0100_0002 => self.f.soldier_addr as u64,
             _ => 0,
         }
     }
@@ -61,24 +61,14 @@ const TREE: i64 = 0x0100_0001;
 
 /// Registers a live container unit matching `f.tree` in the global `World::units()` arena so `UnitView::container()`
 /// resolves `f.soldier.complex.mContainer` through the real `UnitId` path; removes it on drop.
-struct ArenaContainerGuard(crate::ids::UnitId);
+struct ArenaContainerGuard;
 
 impl ArenaContainerGuard {
     fn install(f: &mut Fixture) -> Self {
-        let mut tree = Box::new(crate::world::unit::Unit::new(false));
-        tree.rts = f.tree.rts;
-        tree.unit = f.tree.unit;
-        let id = crate::world::game_hooks::with_world_mut(|w| w.units_mut().insert(tree, false).0);
-        f.soldier.complex.mContainer = Some(id);
-        Self(id)
-    }
-}
-
-impl Drop for ArenaContainerGuard {
-    fn drop(&mut self) {
         crate::world::game_hooks::with_world_mut(|w| {
-            w.units_mut().remove(self.0);
+            w.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = Some(f.tree_id);
         });
+        Self
     }
 }
 
@@ -144,22 +134,22 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
     let k = |op, a0: usize| ask(&f, 0, op, [a0 as i64, 0, 0, 0, 0, 0]);
     assert_eq!(k(EE_SCENARIO_WK_PLAYER, 1), Some(addr(&*f.player) as i64));
     assert_eq!(k(EE_SCENARIO_WK_PLAYER_ID, addr(&*f.player)), Some(1));
-    assert_eq!(k(EE_SCENARIO_WK_FIRST_UNIT, addr(&*f.player)), Some(addr(&*f.tree) as i64));
-    assert_eq!(k(EE_SCENARIO_WK_NEXT_UNIT, addr(&*f.tree)), Some(addr(&*f.soldier) as i64));
-    assert_eq!(k(EE_SCENARIO_WK_UNIT_CLASS, addr(&*f.soldier)), Some(addr(&*f.class) as i64));
-    assert_eq!(k(EE_SCENARIO_WK_UNIT_COMPLEX, addr(&*f.tree)), Some(0));
+    assert_eq!(k(EE_SCENARIO_WK_FIRST_UNIT, addr(&*f.player)), Some(f.tree_addr as i64));
+    assert_eq!(k(EE_SCENARIO_WK_NEXT_UNIT, f.tree_addr), Some(f.soldier_addr as i64));
+    assert_eq!(k(EE_SCENARIO_WK_UNIT_CLASS, f.soldier_addr), Some(addr(&*f.class) as i64));
+    assert_eq!(k(EE_SCENARIO_WK_UNIT_COMPLEX, f.tree_addr), Some(0));
     assert_eq!(k(EE_SCENARIO_WK_CLASS_FIELDS, addr(&*f.class)), Some(addr(&f.class.fields) as i64));
     assert_eq!(k(EE_SCENARIO_WK_UPGRADE_FIELDS, addr(&*f.stats)), Some(addr(&f.stats.fields) as i64));
     assert_eq!(k(EE_SCENARIO_WORLD_CURRENT_PLAYER, 0), Some(1));
     assert_eq!(k(EE_SCENARIO_WC_MAP_SIZE, 0), Some(2));
-    assert_eq!(k(EE_SCENARIO_WY_UNIT_ID, addr(&*f.soldier)), Some(SOLDIER));
+    assert_eq!(k(EE_SCENARIO_WY_UNIT_ID, f.soldier_addr), Some(SOLDIER));
     assert_eq!(k(EE_SCENARIO_WORLD_AREA_CENTER, 4), Some(5));
 }
 
 #[test]
 fn the_unit_change_reads_the_context_s_unit() {
     let f = fixture();
-    let soldier = addr(&*f.soldier);
+    let soldier = f.soldier_addr;
     let cu = |unit, field| ask(&f, unit, EE_SCENARIO_WORLD_CU_VALUE, [field, 0, 0, 0, 0, 0]);
     assert_eq!(cu(soldier, EE_SCENARIO_CU_EXISTS), Some(1));
     assert_eq!(cu(0, EE_SCENARIO_CU_EXISTS), Some(0));
@@ -201,7 +191,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
 fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
     let _guard = with_fixture_world(&f);
-    let (player, tree, soldier) = (addr(&*f.player) as i64, addr(&*f.tree) as i64, addr(&*f.soldier) as i64);
+    let (player, tree, soldier) = (addr(&*f.player) as i64, f.tree_addr as i64, f.soldier_addr as i64);
     let ev = |op, a0, a1| event(op, &[a0, a1, 0, 0]);
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER, 1, 0), Some(player));
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER_ID, player, 0), Some(1));
@@ -234,10 +224,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
 
 #[test]
 fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
-    let mut f = fixture();
-    let soldier = addr(&*f.soldier) as i64;
+    let f = fixture();
+    let soldier = f.soldier_addr as i64;
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(0));
-    f.soldier.complex.mIsLocked = true;
+    crate::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
+    });
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(1));
     let graphic = ee_data::tables::EeDataGraphicEffectFields { mKind: -7, ..Default::default() };
     let g = &graphic as *const ee_data::tables::EeDataGraphicEffectFields as i64;

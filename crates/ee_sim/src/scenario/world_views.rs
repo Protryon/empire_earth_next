@@ -64,8 +64,8 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Resolves a unit's complex unit `(handle, UnitId)` from its [`crate::ids::UnitId`] against `w`.
 #[cfg(not(test))]
 pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(u64, crate::ids::UnitId)> {
-    let ch = w.units().get(id)?.unit.mComplexUnit as usize as u64;
-    let cid = unit_id_in(w, ch)?;
+    let cid = w.units().get(id)?.unit.mComplexUnit?;
+    let ch = w.units().handle_of(cid)?;
     Some((ch, cid))
 }
 

@@ -143,47 +143,9 @@ pub unsafe fn ee_units_cu_arrays_free(unit: *mut std::ffi::c_void) {
     free(&mut (*unit.cast::<super::unit::Unit>()).complex);
 }
 
-/// A unit's turret angles (`mTurretAngles`; units round 22: were the C++'s `new float[n]` and `delete[]`): `n`
-/// zeroed floats after a word that holds `n`, so that [`turret_angles_free`] knows the size. Never null (C++'s
-/// `new float[0]` was not either).
-pub fn turret_angles_new(n: usize) -> *mut f32 {
-    let mut words = vec![0u64; 1 + n.div_ceil(2)].into_boxed_slice();
-    words[0] = n as u64;
-    let base = Box::into_raw(words).cast::<u64>();
-    // SAFETY: the data follow the header word inside the allocation
-    unsafe { base.add(1).cast::<f32>() }
-}
-
-/// Frees angles of [`turret_angles_new`] (null: nothing, as `delete[] NULL`).
-///
-/// # Safety
-/// `angles` is null or [`turret_angles_new`]'s, not freed yet.
-pub unsafe fn turret_angles_free(angles: *mut f32) {
-    if angles.is_null() {
-        return;
-    }
-    let base = angles.cast::<u64>().sub(1);
-    let words = 1 + (*base as usize).div_ceil(2);
-    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, words)));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn turret_angles_are_zeroed_and_freed() {
-        // SAFETY: each allocation holds `n` zeroed floats and is freed once; null is a no-op
-        unsafe {
-            for n in [0usize, 1, 2, 5] {
-                let a = turret_angles_new(n);
-                assert!(!a.is_null());
-                assert!((0..n).all(|i| *a.add(i) == 0.0));
-                turret_angles_free(a);
-            }
-            turret_angles_free(std::ptr::null_mut());
-        }
-    }
 
     #[test]
     fn grows_erases_and_frees() {

@@ -917,11 +917,7 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
         let a = u.complex.mAngularVelocity;
         let p = u.complex.mInitialContactLocation;
         let o = u.complex.mOrientation;
-        let blocker = if u.complex.mBlockingUnit.is_null() {
-            0xffff_fffe
-        } else {
-            crate::units::rec::unit_in(w, u.complex.mBlockingUnit as u64).map_or(0xffff_fffe, |b| b.rts.mUnitID)
-        };
+        let blocker = u.complex.mBlockingUnit.and_then(|id| w.units().get(id)).map_or(0xffff_fffe, |b| b.rts.mUnitID);
         let (rts, fields, c) = (&u.rts, &u.unit, &u.complex);
         let floats = [
             c.mVelocity,

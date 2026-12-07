@@ -1434,7 +1434,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::UnIsFoundation => {
-                let cx = rec::un(p).mComplexUnit as usize;
+                let cx = rec::complex_of(p);
                 i64::from(cx != 0 && rec::cx(cx).mIsFoundation)
             }
             O::MusicStart => {

@@ -363,7 +363,7 @@ impl TableHost<'_> {
     fn group_op(&mut self, code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         match code {
             EE_COMBAT_G_TELL_GROUP => {
-                let grouped = crate::combat::world_views::read_unit(unit, |u| !u.complex.mActiveGroup.is_null())?;
+                let grouped = crate::combat::world_views::read_unit(unit, |u| u.complex.mActiveGroup.is_some())?;
                 if !grouped {
                     return Some(0);
                 }

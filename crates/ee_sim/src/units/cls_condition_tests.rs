@@ -80,7 +80,7 @@ impl CondHost for Mock {
                 stats_attack: u.stats_attack,
                 ..Default::default()
             },
-            cx: *u.cx,
+            cx: (*u.cx).clone(),
             unit: *u.unit,
             class: *u.class,
         }

@@ -348,7 +348,7 @@ fn dump_unit(o: &mut Out, u: usize) {
     );
     let c = gc::h(gc::O::FxDynComplex, u, &[]) as usize;
     // SAFETY (the unit records here): the live unit's (complex unit's) Rust record, read under the world lock
-    let x = if c != 0 { (unsafe { (*unit_fields(c)).mComplexUnit }) as usize } else { 0 };
+    let x = crate::gamecpp::records::complex_of(c);
     if x == 0 {
         s.push_str("\n  rawu "); // a simple unit's bytes (layout.json "EEUnit")
         s.push_str(&raw(u, h(O::DmUnitSize, 0, &[]) as usize));
@@ -362,7 +362,7 @@ fn dump_unit(o: &mut Out, u: usize) {
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",
         lu(unsafe { (*r).mTimesUpdated } as i64),
         ld(h(O::DmCxCommand, x, &[])),
-        i64::from(!unsafe { (*r).mActiveGroup }.is_null()),
+        i64::from(unsafe { (*r).mActiveGroup }.is_some()),
         f(O::DmCxLocX, x, &[]),
         f(O::DmCxLocY, x, &[]),
         f(O::DmCxLocZ, x, &[]),
@@ -373,7 +373,7 @@ fn dump_unit(o: &mut Out, u: usize) {
         i64::from(unsafe { (*r).mIsPathDone }),
         i64::from(unsafe { (*r).mHasArrived }),
         hexf(f64::from(crate::gamecpp::records::cx(x).mVelocity)),
-        unit_id(unsafe { (*r).mBlockingUnit } as usize)
+        unit_id(crate::gamecpp::records::unit_handle_opt(unsafe { (*r).mBlockingUnit }))
     ));
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",

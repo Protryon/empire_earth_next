@@ -850,7 +850,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_get_complex(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rec::un(p).mComplexUnit as i64
+        rec::complex_of(p) as i64
     }
 
     /// `UnPlayer`.
@@ -2495,7 +2495,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        let group = rec::cx(p).mActiveGroup as usize as u64;
+        let group = rec::cx(p).mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
         let gf = (group != 0)
             .then(|| {
                 crate::sim_world::with_world(|w| {

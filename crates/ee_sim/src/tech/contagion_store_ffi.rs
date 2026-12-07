@@ -22,7 +22,7 @@ pub fn unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> ContagionUnit
     match world.units().get(id) {
         Some(u) => ContagionUnit {
             alive: u.unit.mHitPoints > 0,
-            complex: u.unit.mComplexUnit as usize as u64,
+            complex: world.units().handle_of_opt(u.unit.mComplexUnit),
             id: u.rts.mUnitID,
             player: u.rts.mPlayer as usize as u64,
         },

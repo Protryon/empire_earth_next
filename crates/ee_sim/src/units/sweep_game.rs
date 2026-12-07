@@ -112,7 +112,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
                 0
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {
-                let cx = crate::units::rec::with_unit(a, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
+                let cx = crate::units::rec::complex_handle(a);
                 crate::units::cu_body::game::ee_units_cu_body(
                     crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT,
                     p(cx),

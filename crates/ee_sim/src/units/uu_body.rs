@@ -1473,7 +1473,7 @@ pub mod game {
                     EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
                         crate::units::uu_search::game::find_new_target_screened(
                             &crate::units::uu_search::TargetScreen::NearOld { target: a, range: 25.0 },
-                            (*rec::complex(b)).mActiveGoal as u64,
+                            (*rec::complex(b)).mActiveGoal.map_or(0, crate::ids::GoalId::to_raw),
                             b,
                             c as i32,
                             d as i32,

@@ -395,11 +395,7 @@ mod game {
                 [m[0][3], m[1][3], m[2][3]]
             });
             let to = crate::cp::unit_id_in(w, other).and_then(|id| units.get(id)).map_or(Err((0, 0)), |o| {
-                let complex_h = o.unit.mComplexUnit as usize as u64;
-                if let Some(c) = (complex_h != 0)
-                    .then(|| crate::cp::unit_id_in(w, complex_h).and_then(|cid| units.get(cid)))
-                    .flatten()
-                {
+                if let Some(c) = o.unit.mComplexUnit.and_then(|cid| units.get(cid)) {
                     let m = c.physical_model.location.m;
                     Ok([m[0][3], m[1][3], m[2][3]])
                 } else {

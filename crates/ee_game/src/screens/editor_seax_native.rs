@@ -176,7 +176,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             SEP_PITCHES => uc(uc_at(i(0) as usize)).mPitchesWithTerrain as isize,
-            HAS_COMPLEX => !un(p).mComplexUnit.is_null() as isize,
+            HAS_COMPLEX => un(p).mComplexUnit.is_some() as isize,
             TURNS => (uc(un(p).mUnitClass as usize).mAngularAcceleration > 0.0) as isize,
             SEU_PATH_POINT | EE_SCREENS_SEAX_UNIT_PATH_POINT => {
                 (uc(un(p).mUnitClass as usize).mUnitType == PATH_POINT) as isize
@@ -285,7 +285,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
                 let which = (op == EE_SCREENS_SEAX_UNIT_CLOAKED) as u32;
-                sys::ee_units_cloak_chain(un(p).mComplexUnit as u64, which, true);
+                sys::ee_units_cloak_chain(crate::gamecpp::records::complex_of(p) as u64, which, true);
                 0
             }
             EE_SCREENS_SEAX_UNIT_UPDATE_TILE => {
@@ -293,17 +293,29 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_UNIT_SET_BUILT => {
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, un(p).mComplexUnit.cast(), 1, 0, 1);
+                sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, crate::gamecpp::records::complex_ptr(p), 1, 0, 1);
                 0
             }
             EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
                 let animation = i(0) as i32 as i64;
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, un(p).mComplexUnit.cast(), animation, -1, 0);
+                sys::ee_units_cu_body(
+                    EE_UNITS_CU_DO_SET_ANIMATION,
+                    crate::gamecpp::records::complex_ptr(p),
+                    animation,
+                    -1,
+                    0,
+                );
                 0
             }
             EE_SCREENS_SEAX_UNIT_POWERED => (stats(un(p).mStats as usize).mPower > 0) as isize,
             EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT | EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX => {
-                sys::ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, pv, un(q).mComplexUnit as i64, 0, 0);
+                sys::ee_units_cu_body(
+                    EE_UNITS_CU_DO_LOAD_CARGO,
+                    pv,
+                    crate::gamecpp::records::complex_of(q) as i64,
+                    0,
+                    0,
+                );
                 0
             }
             EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => un(p).mUnitClass as isize,
@@ -408,7 +420,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
             EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
             EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
-                (land(un(p).mUnitClass as usize) && cx(un(p).mComplexUnit as usize).mIsBuilt) as isize
+                (land(un(p).mUnitClass as usize) && cx(crate::gamecpp::records::complex_of(p)).mIsBuilt) as isize
             }
             EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
                 let class = un(p).mUnitClass as usize;
@@ -471,7 +483,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             SEP_LEVEL => {
                 let u = crate::rts::units::ee_rts_unit_resolve(i(0) as u32) as usize;
-                let cls = un(un(u).mComplexUnit as usize).mUnitClass as u64;
+                let cls = un(crate::gamecpp::records::complex_of(u)).mUnitClass as u64;
                 let m = crate::rts::map::map_ref(map() as usize).terrain_mesh_handle() as u64;
                 sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, f);
                 0

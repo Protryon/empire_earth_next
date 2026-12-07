@@ -95,16 +95,12 @@ pub(crate) fn with_unit_and_class<R>(
     })
 }
 
-/// Runs `f` on `unit`'s complex unit (`unit` itself when `mComplexUnit == unit`, else `mComplexUnit`).
+/// Runs `f` on `unit`'s complex unit (`mComplexUnit`).
 pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
     crate::units::rec::with_units(|units| {
         let u = units.get_by_handle(unit)?;
-        let cx = u.unit.mComplexUnit as u64;
-        if cx == unit {
-            Some(f(u))
-        } else {
-            units.get_by_handle(cx).map(f)
-        }
+        let cid = u.unit.mComplexUnit?;
+        units.get(cid).map(f)
     })
 }
 
@@ -412,7 +408,7 @@ pub(crate) fn set_unit_frame(unit: u64, frame: u32) {
 pub(crate) fn unit_model(unit: u64) -> u64 {
     // SAFETY: the caller's contract
     unsafe {
-        let complex = (*uf(unit)).mComplexUnit as u64;
+        let complex = crate::units::rec::complex_handle(unit);
         if complex != 0 && (*cx(complex)).mIsFoundation {
             crate::units::uu_body::game::ee_units_ub_body(
                 crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
@@ -445,10 +441,8 @@ pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
 /// `EEUnit::GetPosition`: a complex unit's physical location, else tile center at tile height.
 pub(crate) fn unit_position(unit: u64) -> [f32; 3] {
     with_unit_and_class(unit, |w, u, _| {
-        let complex = u.unit.mComplexUnit as u64;
-        if complex != 0 {
-            let cu = if complex == unit { Some(u) } else { w.units().get_by_handle(complex) };
-            cu.map_or([0.0; 3], |cu| {
+        if let Some(cid) = u.unit.mComplexUnit {
+            w.units().get(cid).map_or([0.0; 3], |cu| {
                 let m = &cu.physical_model.location.m;
                 [m[0][3], m[1][3], m[2][3]]
             })
@@ -726,7 +720,7 @@ pub(crate) fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQ
 
 /// `GetGoal()`: the unit's `mGoalState`
 fn state(unit: u64) -> u64 {
-    with_unit(unit, |u| u.complex.mGoalState as usize as u64).unwrap_or(0)
+    with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0)
 }
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -1335,7 +1329,9 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CU_DUMP_GROUP => {
-                let action = crate::units::group_obj::fields_of((*cx(unit)).mActiveGroup as usize as u64).mAction;
+                let action =
+                    crate::units::group_obj::fields_of((*cx(unit)).mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+                        .mAction;
                 let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
                 crate::units::cu_fwd_view::put(a, &text)
             }
@@ -1566,7 +1562,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CUM_HAS_MODEL => i64::from(
-                !(*uf(a)).mComplexUnit.is_null()
+                (*uf(a)).mComplexUnit.is_some()
                     && !(crate::host::game().ee_units_gobj_main_model)(p(unit_model(a))).is_null(),
             ),
             EE_UNITS_CUM_TOP_POINT_OF => {
@@ -1578,7 +1574,8 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CUM_APPLY_OF => {
-                let loc = ee_base::math::types::GeTransformation { m: unit_transform((*uf(a)).mComplexUnit as u64) };
+                let loc =
+                    ee_base::math::types::GeTransformation { m: unit_transform(crate::units::rec::complex_handle(a)) };
                 let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]));
                 CUM_POINT.with(|cell| cell.set([pt.x, pt.y, pt.z]));
                 0
@@ -1599,7 +1596,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
 pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
-        let complex = (*uf(unit)).mComplexUnit as u64;
+        let complex = crate::units::rec::complex_handle(unit);
         Some(match op {
             // the attacked unit's player's event at its tile, from (b, c)
             crate::units::eu_hit::EE_UNITS_EU_ADD_ATTACK_EVENT => {
@@ -2440,7 +2437,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
         let player_of = |u: u64| (*rts(u)).mPlayer as u64;
-        let complex_of = |u: u64| (*uf(u)).mComplexUnit as u64;
+        let complex_of = |u: u64| crate::units::rec::complex_handle(u);
         let group = |player: u64, i: i64| {
             (*crate::units::player_objects::objects_of(player)).mGroups[i as usize] as *mut c_void as *mut _
         };
@@ -2780,7 +2777,9 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
             EE_UNITS_UB_CALAMITY_GOAL => goal_cast(state(a), K::kGoalCastCalamity) as i64,
             EE_UNITS_UB_GATHER_GOAL => goal_cast(a, K::kGoalGather) as i64,
-            EE_UNITS_UB_LOAD_ATTACK_GOAL => goal_cast((*cx(a)).mActiveGoal as u64, K::kGoalAttackUnit) as i64,
+            EE_UNITS_UB_LOAD_ATTACK_GOAL => {
+                goal_cast((*cx(a)).mActiveGoal.map_or(0, crate::ids::GoalId::to_raw), K::kGoalAttackUnit) as i64
+            }
             EE_UNITS_UB_GATHER_RESOURCE => goal_call(rg::EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
             EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
             EE_UNITS_UB_CALAMITY_TYPE => {
@@ -2860,7 +2859,7 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
     use crate::units::uu_search::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
-        let complex_of = |u: u64| (*uf(u)).mComplexUnit as u64;
+        let complex_of = |u: u64| crate::units::rec::complex_handle(u);
         let stats = |u: u64| &*crate::units::rec::stats(u);
         Some(match op {
             // `gWorld.mMap->mUnitRegions`
@@ -3220,11 +3219,11 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
                 ) != 0,
             ),
             8 => {
-                out[0] = unit_scale((*uf(unit)).mComplexUnit as u64);
+                out[0] = unit_scale(crate::units::rec::complex_handle(unit));
                 0
             }
             9 => {
-                let m = unit_transform((*uf(unit)).mComplexUnit as u64);
+                let m = unit_transform(crate::units::rec::complex_handle(unit));
                 let res = ee_base::math::types::GeTransformation { m }.apply_point(ee_base::math::types::Ge3DPoint {
                     x: out[0],
                     y: out[1],
@@ -3272,7 +3271,7 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
             12 => i32::from(crate::astar::cm_io::path_area(unit).id),
             // spot 13030: wall model box top at its frame
             13030 => {
-                let cxu = (*uf(unit)).mComplexUnit as u64;
+                let cxu = crate::units::rec::complex_handle(unit);
                 let gm = (crate::host::game().ee_units_gobj_model)(p(unit_model(unit)), (*cx(cxu)).mAnimation as usize);
                 let mut pt = [0.0f32; 3];
                 (crate::host::game().ee_units_gemod_box_top)(gm, unit_frame(cxu), &mut pt);
@@ -3346,7 +3345,7 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> O
                 0
             }
             EE_UNITS_LF_TURRET_ANGLE => {
-                f[0] = *(*cx(a)).mTurretAngles.add(c as usize);
+                f[0] = (&(*cx(a)).mTurretAngles)[c as usize];
                 0
             }
             EE_UNITS_LF_STATS_SCALE => {

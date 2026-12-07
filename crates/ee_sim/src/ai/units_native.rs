@@ -59,7 +59,10 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
         EE_AI_UNITS_HOST_GATHER_GOAL | EE_AI_UNITS_HOST_MOVES | EE_AI_UNITS_HOST_GATE_WALL => {
             let (uid, goal) = crate::ai::ai_world(|w| {
                 let uid = crate::ai::unit_id_in(w, a as u64);
-                let goal = uid.and_then(|id| w.units().get(id)).map_or(0usize, |u| u.complex.mGoalState as usize);
+                let goal = uid
+                    .and_then(|id| w.units().get(id))
+                    .and_then(|u| u.complex.mGoalState)
+                    .map_or(0usize, |g| g.to_raw() as usize);
                 (uid, goal)
             });
             match op {

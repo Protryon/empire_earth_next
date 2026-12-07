@@ -25,7 +25,7 @@ fn long(v: i64) -> i64 {
 
 /// `mComplexUnit`
 fn complex_of(unit: u64) -> u64 {
-    crate::units::rec::with_unit(unit, |u| u.unit.mComplexUnit as u64).unwrap_or(0)
+    crate::units::rec::complex_handle(unit)
 }
 
 /// `class->FindAction(key) != NULL`
@@ -174,7 +174,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 ) != 0,
             ),
             // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
-            EE_UNITS_UH_LOAD_GOAL => (*crate::units::rec::complex(id()?)).mActiveGoal as usize as i64,
+            EE_UNITS_UH_LOAD_GOAL => {
+                (*crate::units::rec::complex(id()?)).mActiveGoal.map_or(0, crate::ids::GoalId::to_raw) as i64
+            }
             // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
             EE_UNITS_UH_TOWN_PATROL_GROUP => (*crate::astar::objects::town_fields_ptr(b)).mPatrolGroup as usize as i64,
             EE_UNITS_UH_ADD_PATROL_GROUP => {
@@ -191,9 +193,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             EE_UNITS_UH_PATROL_GOAL | EE_UNITS_UH_LOAD_GATHER_GOAL => {
                 let cx = &*crate::units::rec::complex(id()?);
                 let (goal, kind) = if op == EE_UNITS_UH_PATROL_GOAL {
-                    (cx.mGoalState as usize, 9)
+                    (cx.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize, 9)
                 } else {
-                    (cx.mActiveGoal as usize, 6)
+                    (cx.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw) as usize, 6)
                 };
                 if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
                     goal as i64
@@ -286,7 +288,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 if (*crate::units::rec::class(unit)).mTileSize <= 1 {
                     0
                 } else {
-                    let complex = (*crate::units::rec::unit(id()?)).mComplexUnit as usize as i64;
+                    let complex = crate::units::rec::complex_handle(id()?) as i64;
                     let w = crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
                     i64::from(crate::units::unit_calls::game::ee_units_unit_call(w, p(unit), complex, 0, 0, 0) == 0)
                 }

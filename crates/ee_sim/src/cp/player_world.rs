@@ -243,9 +243,9 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                                 u.unit.mStats as usize as u64,
                             )
                         }),
-                        EE_CP_PLAYER_GROUP_REMOVE => {
-                            UnitRead::Group(u.map_or(0, |u| u.complex.mActiveGroup as usize as u64))
-                        }
+                        EE_CP_PLAYER_GROUP_REMOVE => UnitRead::Group(
+                            u.and_then(|u| u.complex.mActiveGroup).map_or(0, crate::ids::GroupId::to_raw),
+                        ),
                         EE_CP_PLAYER_UNIT_OBSOLETE => u.map_or(UnitRead::NotFound, |u| {
                             UnitRead::Obsolete(u.rts.mPlayer as usize as u64, u.unit.mUnitClass as usize as u64)
                         }),

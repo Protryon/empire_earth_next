@@ -400,7 +400,7 @@ pub(crate) fn create(m: *mut EeGfxEffectManager, args: &EeGfxEffectArgs, out_han
         let check = |u: u64| {
             crate::gfx::effect_reads::resolve_unit_id_in(units, u)
                 .and_then(|id| units.get(id))
-                .map(|e| !e.unit.mComplexUnit.is_null())
+                .map(|e| e.unit.mComplexUnit.is_some())
         };
         (check(args.unit), check(args.to_unit))
     });

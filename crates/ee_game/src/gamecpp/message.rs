@@ -165,7 +165,8 @@ fn viewed_unit(pl: P) -> u64 {
 
 /// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
 fn patrol_group(u: P) -> u64 {
-    crate::gamecpp::records::try_with_unit(u, |v| v.complex.mPatrolGroup as u64).unwrap_or(0)
+    crate::gamecpp::records::try_with_unit(u, |v| v.complex.mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw))
+        .unwrap_or(0)
 }
 
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
@@ -273,7 +274,7 @@ pub(super) fn num_players() -> u32 {
 }
 
 fn complex(u: P) -> P {
-    crate::gamecpp::records::un(u).mComplexUnit as P
+    crate::gamecpp::records::complex_of(u)
 }
 
 /// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.

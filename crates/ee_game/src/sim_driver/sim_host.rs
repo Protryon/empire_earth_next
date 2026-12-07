@@ -353,7 +353,7 @@ fn first_building(player: u32) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
     let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
     while u != 0 {
-        if !crate::gamecpp::records::un(u).mComplexUnit.is_null()
+        if crate::gamecpp::records::un(u).mComplexUnit.is_some()
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
             && h(O::UnitIsBuilding, u, &[]) != 0
         {
@@ -606,7 +606,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 { gc::pobj(player).mFirstUnit as usize } else { 0 };
     while u != 0 {
-        let c = crate::gamecpp::records::un(u).mComplexUnit as usize;
+        let c = crate::gamecpp::records::complex_of(u);
         if c != 0
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as i32 > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()
@@ -766,7 +766,7 @@ fn missile_sweep() {
                 let mut t = 0;
                 while t < 120
                     && (crate::gamecpp::records::rts(m).mTileX as i64) as i32 != -10000
-                    && !unsafe { (*cx_fields(m)).mGoalState }.is_null()
+                    && unsafe { (*cx_fields(m)).mGoalState }.is_some()
                 {
                     h(O::ClassStep, class, &[m as i64]);
                     let tick = physics_record().mTickTimeMs;

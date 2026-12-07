@@ -95,7 +95,7 @@ pub(crate) mod game {
         // SAFETY: the caller's contract: a live unit with a class and stats, and a live `UWideString`
         unsafe {
             let (r, u) = (&*rec::rts(unit), &*rec::unit(unit));
-            let complex = !u.mComplexUnit.is_null();
+            let complex = u.mComplexUnit.is_some();
             let has_resource = Game.eum(EE_UNITS_EUM_HAS_RESOURCE, unit, 0, 0, 0) != 0;
             let class_name = if long && !complex {
                 let name = Game.eum(EE_UNITS_EUM_CLASS_NAME, unit, 0, 0, 0) as usize as *const std::ffi::c_char;

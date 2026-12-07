@@ -141,7 +141,7 @@ impl MoveHost for ClsGame {
         crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
     }
     fn cx(&mut self, obj: u64) -> crate::world::unit_fields::EeUnitsComplexUnitFields {
-        crate::units::rec::with_unit(obj, |u| u.complex).unwrap_or_default()
+        crate::units::rec::with_unit(obj, |u| u.complex.clone()).unwrap_or_default()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
         crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));

@@ -236,7 +236,7 @@ fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> 
             EE_UNITS_DOPS_READ_CONVERSION_EFFECT => f.read_u32(&mut (*cx).mConversionEffect.mValue) as i32,
             EE_UNITS_DOPS_READ_HEAL_EFFECT => f.read_u32(&mut (*cx).mHealEffect.mValue) as i32,
             // ---- the loads (unit_load.rs)
-            EE_UNITS_UNIT_LOAD_TURRET_ANGLE => f.read_f32(&mut *(*cx).mTurretAngles.add(index as usize)) as i32,
+            EE_UNITS_UNIT_LOAD_TURRET_ANGLE => f.read_f32(&mut (&mut (*cx).mTurretAngles)[index as usize]) as i32,
             EE_UNITS_UNIT_LOAD_PART => match index {
                 EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START => {
                     (crate::host::game().ee_ge_3d_point_load)((&raw mut (*cx).mProjectileStart).cast(), file)

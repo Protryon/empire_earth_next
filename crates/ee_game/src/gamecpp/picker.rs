@@ -257,7 +257,7 @@ fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUnit {
         let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
         let ou = units.get(oid).expect("live outer unit");
         (
-            !u.unit.mComplexUnit.is_null(),
+            u.unit.mComplexUnit.is_some(),
             u.unit.mUnitClass as usize,
             u.unit.mHitPoints > 0,
             u.rts.mPlayer as *const c_void,

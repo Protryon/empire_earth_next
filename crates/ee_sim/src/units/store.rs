@@ -343,24 +343,16 @@ const CRUSADER_LAST: u64 = 0x2e9;
 /// group, the container, the herd), read from its `unit_fields` and `complex_fields` records.
 fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
-    let object = r.object as usize;
     if r.unit_fields != 0 {
         let p = r.unit_fields as usize as *const EeUnitsUnitFields;
         let class = member!(p, mUnitClass) as usize;
         refresh_class(r, class);
         r.stats = member!(p, mStats) as usize as u64;
-        let complex = member!(p, mComplexUnit) as usize;
-        r.complex = if complex == 0 {
-            EE_UNIT_COMPLEX_NONE
-        } else if complex == object {
-            EE_UNIT_COMPLEX_SELF
-        } else {
-            EE_UNIT_COMPLEX_OTHER
-        };
+        r.complex = if member!(p, mComplexUnit).is_some() { EE_UNIT_COMPLEX_SELF } else { EE_UNIT_COMPLEX_NONE };
     }
     if r.complex_fields != 0 {
         let p = r.complex_fields as usize as *const EeUnitsComplexUnitFields;
-        let goal = member!(p, mGoalState) as usize;
+        let goal = member!(p, mGoalState).map_or(0, crate::ids::GoalId::to_raw) as usize;
         if goal == 0 {
             r.goal_kind = -1;
             r.goal_id = 0;
@@ -376,7 +368,7 @@ fn refresh_pointers(r: &mut EeUnitRecord, action_type_offset: Option<u64>) {
                 i64::from(unsafe { std::ptr::read_volatile((cmd + off as usize) as *const u32) })
             }
         };
-        r.active_group = u8::from(!member!(p, mActiveGroup).is_null());
+        r.active_group = u8::from(member!(p, mActiveGroup).is_some());
         r.herd = u8::from(!member!(p, mHerd).is_null());
         r.container = u8::from(member!(p, mContainer).is_some());
     }
@@ -1374,15 +1366,15 @@ mod tests {
         let base = 0x1000usize;
         let mut unit = Box::new(EeUnitsUnitFields {
             mUnitClass: std::ptr::with_exposed_provenance_mut(class.as_handle() as usize),
-            mComplexUnit: std::ptr::with_exposed_provenance_mut(base),
+            mComplexUnit: Some(crate::ids::UnitId::from_parts(1, 1)),
             mStats: std::ptr::with_exposed_provenance_mut(0x5000),
             ..Default::default()
         });
         let mut cx = Box::new(EeUnitsComplexUnitFields {
-            mActiveGroup: std::ptr::with_exposed_provenance_mut(0x40),
+            mActiveGroup: Some(crate::ids::GroupId::from_parts(1, 1)),
             mContainer: None,
             mCommand: std::ptr::with_exposed_provenance_mut(std::ptr::addr_of!(action) as usize),
-            mGoalState: std::ptr::with_exposed_provenance_mut(goal as usize),
+            mGoalState: crate::ids::GoalId::from_raw(goal),
             mHerd: std::ptr::with_exposed_provenance_mut(0x80),
             ..Default::default()
         });
@@ -1401,14 +1393,14 @@ mod tests {
         assert_eq!((r.goal_kind, r.goal_id, r.command), (11, 0x1234, 5000));
         assert_eq!((r.active_group, r.container, r.herd), (1, 0, 1));
         assert_eq!(r.stats, 0x5000);
-        // no class, no goal, no command, another complex unit
+        // no class, no goal, no command, no complex unit
         unit.mUnitClass = std::ptr::null_mut();
-        unit.mComplexUnit = std::ptr::with_exposed_provenance_mut(0x99);
+        unit.mComplexUnit = None;
         cx.mCommand = std::ptr::null_mut();
-        cx.mGoalState = std::ptr::null_mut();
+        cx.mGoalState = None;
         refresh_pointers(&mut r, Some(0));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
-        assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_OTHER, -1, 0, 0));
+        assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);
     }
 }

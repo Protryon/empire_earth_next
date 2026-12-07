@@ -756,7 +756,7 @@ pub(crate) mod hosts {
                     let class = records::un(c.unit).mUnitClass as P;
                     (*records::uc_fields(class)).mUnitType as i32
                 }
-                EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => (records::un(c.unit).mComplexUnit as P != 0) as i32,
+                EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => records::un(c.unit).mComplexUnit.is_some() as i32,
                 _ => 0,
             }
         }

@@ -73,13 +73,10 @@ pub struct Facts {
 pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<UnitFacts> {
     let units = world.units();
     let u = units.get(id)?;
-    let complex_h = u.unit.mComplexUnit as usize as u64;
-    let complex = crate::scenario::world_views::unit_id_in(world, complex_h).and_then(|cid| units.get(cid)).map(|c| {
-        ComplexFacts {
-            hit_points: c.unit.mHitPoints as i64,
-            tinted: c.complex.mIsTinted,
-            power: c.complex.mPower as i64,
-        }
+    let complex = u.unit.mComplexUnit.and_then(|cid| units.get(cid)).map(|c| ComplexFacts {
+        hit_points: c.unit.mHitPoints as i64,
+        tinted: c.complex.mIsTinted,
+        power: c.complex.mPower as i64,
     });
     Some(UnitFacts { hit_points: u.unit.mHitPoints as i64, complex })
 }

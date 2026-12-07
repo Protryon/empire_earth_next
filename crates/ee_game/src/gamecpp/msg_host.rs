@@ -106,7 +106,7 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_IS_PACKED => cf(u).mIsPacked as i64,
         EE_NETMSG_UNIT_FLIGHT_TIME => cf(u).mFlightTime as i64,
         EE_NETMSG_UNIT_CAN_CHANGE_BEHAVIOR => class().mCanChangeBehavior as i64,
-        EE_NETMSG_UNIT_COMPLEX => uf(u).mComplexUnit as P as i64,
+        EE_NETMSG_UNIT_COMPLEX => crate::gamecpp::records::complex_of(u) as i64,
         EE_NETMSG_UNIT_PAID_FOR => cf(u).mIsPaidFor as i64,
         EE_NETMSG_UNIT_BUILT => cf(u).mIsBuilt as i64,
         EE_NETMSG_UNIT_DOMAINS => class().mDomains as i64,

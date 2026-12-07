@@ -95,8 +95,10 @@ fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 fn unit_damaged(u: u64) {
-    let (cls, cx) =
-        super::records::with_unit(u as P, |unit| (unit.unit.mUnitClass as u64, unit.unit.mComplexUnit as u64));
+    let (cls, cx) = super::records::with_units(|units| {
+        let unit = units.get_by_handle(u).expect("live unit");
+        (unit.unit.mUnitClass as u64, units.handle_of_opt(unit.unit.mComplexUnit))
+    });
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 fn loading_saved_game() -> bool {
@@ -170,7 +172,7 @@ fn ask_effect_unit(ask: P) -> u64 {
 /// The complex unit of an effect's unit handle within an already-held `Units` borrow.
 fn unit_complex_in(units: &ee_sim::world::unit::Units, unit: u64) -> u64 {
     let uid = super::records::unit_id_in(units, unit).expect("live effect unit");
-    units.get(uid).expect("live effect unit").unit.mComplexUnit as u64
+    units.handle_of_opt(units.get(uid).expect("live effect unit").unit.mComplexUnit)
 }
 
 /// The complex unit of an answer's effect's unit.

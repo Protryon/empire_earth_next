@@ -573,7 +573,7 @@ pub fn ee_units_unit_save(f: EeUnitsUnitSaveFn<'_>, unit_handle: u64, depth: i32
     // the views answer the plain reads once the layout is registered (unit_save_views.rs)
     let view_unit = if crate::world::game_hooks::is_installed() { unit_handle } else { 0 };
     let (rts_val, unit_val, complex_val) = crate::units::rec::with_unit(unit_handle, |u| {
-        (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then_some(u.complex))
+        (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then(|| u.complex.clone()))
     })
     .expect("live unit");
     if view_unit == 0 {

@@ -35,7 +35,7 @@ use ee_base::math::transform::RotationOrder;
 
 use crate::app::camera::EeAppCameraKey;
 use crate::gamecpp::calamity_objects as cal;
-use crate::gamecpp::records::{g_fields, g_player, g_rts, g_world, un};
+use crate::gamecpp::records::{g_fields, g_player, g_rts, g_world};
 
 /// The answer to world operation `op` (arguments `a`; `ctx` its context: an effect run's `EESMEffectRun*` for the
 /// run's statements), None for the C++ host's.
@@ -45,7 +45,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
     let run = || unsafe { &mut *((ctx as usize + size_of::<EeScenarioHostContext>()) as *mut EeScenarioRunState) };
     // `gWorld.GetUnit((unsigned long)id)`, its complex unit, and the unit or NULL for a negative id
     let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32 as u32) as usize;
-    let complex = |id: i64| un(unit(id)).mComplexUnit as *mut c_void;
+    let complex = |id: i64| crate::gamecpp::records::complex_ptr(unit(id));
     let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) } as *mut c_void;
     // `USingleton<EECalamityManager>::GetInstance()`: handed over by the classes' load at start-up (as
     // calamity_hosts.rs reads it)
