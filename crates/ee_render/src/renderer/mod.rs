@@ -10,7 +10,8 @@
 //!   classic path into the same targets and the game stays playable at every step.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template).
 //!   Ported (R3): [`sky`] (the dome or the star boxes, the clouds), [`terrain`] (the map's points in chunks, the fog
-//!   of war as a texture, the visible plan's polygons; the pass in [`terrain_pass`]).
+//!   of war as a texture, the visible plan's polygons; the pass in [`terrain_pass`]), [`water`] (the plan's water
+//!   polygons over the terrain's window: the wave and the fog of war; drawn by the terrain pass's water draw).
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, chunks), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
@@ -28,6 +29,7 @@ pub mod targets;
 pub mod terrain;
 pub mod terrain_pass;
 pub mod textures;
+pub mod water;
 
 #[cfg(test)]
 mod sky_tests;
@@ -37,6 +39,8 @@ mod terrain_tests;
 mod test_gpu;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod water_tests;
 
 pub use engine::Engine;
 pub use frame::FrameDesc;
@@ -143,6 +147,9 @@ impl Renderer {
                 let Some(t) = frame.terrain.as_ref() else { return 0 };
                 self.terrain_drawn = true;
                 self.terrain.draw(t, &mut self.textures, targets)
+            }
+            Pass::Water => {
+                frame.terrain.as_ref().map_or(0, |t| self.terrain.draw_water(t, &mut self.textures, targets))
             }
             _ => 0,
         }

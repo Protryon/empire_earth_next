@@ -95,7 +95,7 @@ pub fn pass(kind: u8, which: u32) {
             }
             GROUND_SHADOWS => classic(Pass::Shadows),
             UNITS => classic(Pass::Models),
-            WATER => classic(Pass::Water),
+            // the water at its place in the classic scene (ro_views water_classic), before the effects' water pass
             USER_INTERFACE => classic(Pass::World2d),
             _ => true,
         };
