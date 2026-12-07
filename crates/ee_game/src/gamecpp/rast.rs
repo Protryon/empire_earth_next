@@ -13,11 +13,7 @@ use ee_render::dx7::draw_ffi::{
     ee_dx7r_draw_grid_lines, ee_dx7r_draw_terrain, ee_dx7r_draw_terrain_grid, ee_dx7r_draw_terrain_highlight,
     ee_dx7r_draw_water, ee_dx7r_light_terrain, ee_dx7r_transform_to_camera,
 };
-use ee_render::dx7::rastobj::{
-    ee_dx7r_card_flag, ee_dx7r_clear, ee_dx7r_deactivate, ee_dx7r_set, ee_dx7r_set_blending, ee_dx7r_set_color,
-    ee_dx7r_set_culling, ee_dx7r_set_float, ee_dx7r_set_fog_range, ee_dx7r_set_viewport, ee_dx7r_show_scene,
-    ee_dx7r_video_memory, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
-};
+use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_show_scene, ee_dx7r_video_memory, EeDx7Rasterizer};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
     ee_ge_rast_get, ee_ge_rast_ripple_values, ee_ge_rast_screen, ee_ge_rast_screen_set, ee_ge_rast_set, EeGeRastColor,
@@ -100,6 +96,10 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
 }
 
 impl Rast {
+    fn dx7_mut<'a>(self) -> &'a mut EeDx7Rasterizer {
+        // SAFETY: the live rasterizer's DX7 object, on the graphics thread
+        unsafe { &mut *self.dx7 }
+    }
     fn screen_state_mut<'a>(self) -> &'a mut EeGeRastScreen {
         // SAFETY: the live rasterizer's screen record (read before the next state call)
         unsafe { &mut *ee_ge_rast_screen(self.ge, self.screen) }
@@ -111,19 +111,9 @@ impl Rast {
         // SAFETY: the live rasterizer
         unsafe { ee_ge_rast_screen_set(self.ge, self.screen, state, value) }
     }
-    fn set_float(self, ambient: bool, value: f32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set_float(self.dx7, ambient, value, self.screen) }
-    }
     fn get_val(self, val: EeGeRastVal) -> isize {
         // SAFETY: the live rasterizer
         unsafe { ee_ge_rast_get(self.ge, val) }
-    }
-    fn clear(self, rectangle: &GeRectangle, color: Option<&EeGeRastColor>, z: f32) {
-        let r = rectangle as *const GeRectangle as *const [f32; 4];
-        let c = color.map_or(std::ptr::null(), std::ptr::from_ref);
-        // SAFETY: the live rasterizer; a GERectangle is four floats
-        unsafe { ee_dx7r_clear(self.dx7, r, c, z, self.screen) };
     }
     /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
     pub(crate) fn primary_surface(self) -> *mut c_void {
@@ -134,18 +124,9 @@ impl Rast {
     pub(crate) fn secondary_surface(self) -> *mut c_void {
         self.screen_state().secondary_surface
     }
-    fn set(self, which: EeDx7RastSet, value: u32) {
-        // SAFETY: the live rasterizer, on the graphics thread
-        unsafe { ee_dx7r_set(self.dx7, which, value as u32, self.screen) }
-    }
-    fn set_color(self, which: EeDx7RastColor, rgb: &[f32]) {
-        let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
-        // SAFETY: the live rasterizer; the colour outlives the call
-        unsafe { ee_dx7r_set_color(self.dx7, which, &color, self.screen) }
-    }
     /// `SetFog`.
     pub(crate) fn set_fog(self, state: u32) {
-        self.set(EeDx7RastSet::Fog, state)
+        self.dx7_mut().set_fog(state, self.screen);
     }
     /// `GetFog`.
     pub(crate) fn fog(self) -> u32 {
@@ -153,12 +134,12 @@ impl Rast {
     }
     /// `SetFogColor(GEColor(rgb))`.
     pub(crate) fn set_fog_color(self, rgb: &[f32]) {
-        self.set_color(EeDx7RastColor::Fog, rgb)
+        let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
+        self.dx7_mut().set_fog_color(&color, self.screen);
     }
     /// `SetFogRange`.
     pub(crate) fn set_fog_range(self, start: f32, end: f32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set_fog_range(self.dx7, start, end, self.screen) }
+        self.dx7_mut().set_fog_range(start, end, self.screen);
     }
     /// `SetFogType` (only recorded in the screen's state).
     pub(crate) fn set_fog_type(self, kind: u32) {
@@ -170,15 +151,16 @@ impl Rast {
     }
     /// `SetAmbientColor(GEColor(rgb))`.
     pub(crate) fn set_ambient_color(self, rgb: &[f32]) {
-        self.set_color(EeDx7RastColor::Ambient, rgb)
+        let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
+        self.dx7_mut().set_ambient(Some(&color), 0.0, self.screen);
     }
     /// `SetAmbientIntensity`.
     pub(crate) fn set_ambient_intensity(self, intensity: f32) {
-        self.set_float(true, intensity)
+        self.dx7_mut().set_ambient(None, intensity, self.screen);
     }
     /// `SetAlphaTestingRefValue`.
     pub(crate) fn set_alpha_ref(self, value: f32) {
-        self.set_float(false, value)
+        self.dx7_mut().set_alpha_testing_ref_value(value, self.screen);
     }
     /// `GetAlphaTestingRefValue`.
     pub(crate) fn alpha_ref(self) -> f32 {
@@ -191,35 +173,35 @@ impl Rast {
     }
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
-        self.set(EeDx7RastSet::Lighting, state)
+        self.dx7_mut().set_lighting(state, self.screen);
     }
     /// `SetColorKeying`.
     pub(crate) fn set_color_keying(self, state: u32) {
-        self.set(EeDx7RastSet::ColorKeying, state)
+        self.dx7_mut().set_color_keying(state, self.screen);
     }
     /// `SetShading`.
     pub(crate) fn set_shading(self, state: u32) {
-        self.set(EeDx7RastSet::Shading, state)
+        self.dx7_mut().set_shading(state, self.screen);
     }
     /// `SetSpecular`.
     pub(crate) fn set_specular(self, state: u32) {
-        self.set(EeDx7RastSet::Specular, state)
+        self.dx7_mut().set_specular(state, self.screen);
     }
     /// `SetDithering`.
     pub(crate) fn set_dithering(self, state: u32) {
-        self.set(EeDx7RastSet::Dithering, state)
+        self.dx7_mut().set_dithering(state, self.screen);
     }
     /// `SetAntiAliasing`.
     pub(crate) fn set_anti_aliasing(self, state: u32) {
-        self.set(EeDx7RastSet::AntiAliasing, state)
+        self.dx7_mut().set_anti_aliasing(state, self.screen);
     }
     /// `SetAlphaTesting`.
     pub(crate) fn set_alpha_testing(self, state: u32) {
-        self.set(EeDx7RastSet::AlphaTesting, state)
+        self.dx7_mut().set_alpha_testing(state, self.screen);
     }
     /// `SetAlphaTestingCompareState`.
     pub(crate) fn set_alpha_compare(self, compare: u32) {
-        self.set(EeDx7RastSet::AlphaTestingCompareState, compare)
+        self.dx7_mut().set_alpha_testing_compare_state(compare, self.screen);
     }
     /// `SetWaitForVSync` (only recorded in the screen's state).
     pub(crate) fn set_wait_for_vsync(self, state: bool) {
@@ -284,39 +266,37 @@ impl Rast {
     }
     /// `SetShadingColorSource`.
     pub(crate) fn set_shading_color_source(self, source: u32) {
-        self.set(EeDx7RastSet::ShadingColorSource, source)
+        self.dx7_mut().set_shading_color_source(source, self.screen);
     }
     /// `SetZBuffer`.
     pub(crate) fn set_z_buffer(self, mode: u32) {
-        self.set(EeDx7RastSet::ZBuffer, mode)
+        self.dx7_mut().set_z_buffer(mode, self.screen);
     }
     /// `SetZCompare`.
     pub(crate) fn set_z_compare(self, compare: u32) {
-        self.set(EeDx7RastSet::ZCompare, compare)
+        self.dx7_mut().set_z_compare(compare, self.screen);
     }
     /// `SetCulling` (every screen's).
     pub(crate) fn set_culling(self, mode: u32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set_culling(self.dx7, mode as u32) }
+        self.dx7_mut().set_culling(mode);
     }
     /// `SetBlending`.
     pub(crate) fn set_blending(self, source: u32, destination: u32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_set_blending(self.dx7, source as u32, destination as u32, self.screen) }
+        self.dx7_mut().set_blending(source, destination, self.screen);
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {
-        self.clear(rectangle, None, z);
+        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
+        self.dx7_mut().clear_z(r, z, self.screen);
     }
     /// `Clear(GEColor(0, 0, 0), rectangle)`.
     pub(crate) fn clear_black(self, rectangle: &GeRectangle) {
-        let black = EeGeRastColor { red: 0.0, green: 0.0, blue: 0.0 };
-        self.clear(rectangle, Some(&black), 0.0);
+        let r = [rectangle.bottom, rectangle.left, rectangle.right, rectangle.top];
+        self.dx7_mut().clear(r, [0.0, 0.0, 0.0], self.screen);
     }
     /// `GetDirtyRectangleSupport`.
     pub(crate) fn dirty_rectangle_support(self) -> bool {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_card_flag(self.dx7, self.screen, true) }
+        self.dx7_mut().card_flags(self.screen).0
     }
     /// `Light(mesh)`: the visible terrain's vertices lit.
     pub(crate) fn light_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField) {
@@ -413,8 +393,7 @@ impl Rast {
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
-        // SAFETY: the live rasterizer and viewport
-        unsafe { ee_dx7r_set_viewport(self.dx7, viewport.cast(), self.screen) }
+        self.dx7_mut().set_viewport(viewport_ref(viewport), self.screen);
     }
     /// `GetLighting(screen)`, `GetZBuffer(screen)`, `GetZCompare(screen)`.
     #[cfg_attr(test, allow(dead_code))]

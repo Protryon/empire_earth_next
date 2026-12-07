@@ -56,8 +56,7 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
 /// `lines` holds `count` (at most 64) lines.
 pub unsafe fn ee_gamecpp_ru_screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
     for i in 0..count as usize {
-        // SAFETY: the function's contract
-        let line = unsafe { &*lines.add(i) };
+        let line = &*lines.add(i);
         hf(O::RuLineCoordinates, 0, &[i as i64], &[start_u, end_u]);
         h(O::RuLineColor, 0, &[i as i64, cptr(&line.color)]);
         h(O::RuLineStart, 0, &[i as i64, cptr(&line.start)]);
@@ -92,8 +91,7 @@ pub unsafe fn ee_gamecpp_ru_label(
     } else if font == 1 {
         h(O::RuTextFont12, label.0, &[]);
     }
-    // SAFETY: the function's contract
-    let text = unsafe { CStr::from_ptr(text as *const std::ffi::c_char) };
+    let text = CStr::from_ptr(text as *const std::ffi::c_char);
     h(O::RoTextSetText, label.0, &[text.as_ptr() as usize as i64]);
     hf(O::RoTextSetLocation, label.0, &[], &[x, y]);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);

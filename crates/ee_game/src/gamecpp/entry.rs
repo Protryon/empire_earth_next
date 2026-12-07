@@ -16,7 +16,7 @@ use ee_base::fs::CppFile;
 use ee_base::ustring::{ee_ustring_startup_path, nested_tokenize, tokenize, EeUStringObj};
 
 use super::global_objects as gobj;
-use super::{h, pa, wstr, Owned, O, P};
+use super::{h, wstr, Owned, O, P};
 
 /// `kErrorOK` / `keseOK`.
 const ENTRY_OK: i64 = 0;
@@ -227,11 +227,12 @@ unsafe fn build_ee_msg(memory: *mut u8) -> *mut c_void {
 fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
     set_network_folder(file, folder);
     let mut text = EeUStringObj::from_bytes(pattern);
-    // SAFETY: a live FSFileSpec and UString of this call
-    let sum = unsafe { ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(&text).cast(), 0) };
-    // SAFETY: owned local `EeUStringObj`
-    unsafe { text.free() };
-    sum
+    // SAFETY: a live FSFileSpec and owned local UString of this call
+    unsafe {
+        let sum = ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(&text).cast(), 0);
+        text.free();
+        sum
+    }
 }
 
 /// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
@@ -391,30 +392,29 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
     }
     push_main_menu();
     let event = super::server_direct::new_screen_event(crate::screens::menus::EE_SCREENS_MAIN_MULTI_PLAYER);
-    // SAFETY: live UI event and main menu form
-    unsafe {
+    // SAFETY: live UI event, main menu form, and newly allocated `EeARustObj`
+    let action = unsafe {
         let main_menu = ee_ui::direct::form_by_id(ee_ui::direct::manager_of(core::ptr::null_mut()), 12);
         ee_ui::eventobj::ee_ui_event_process(
             (event + 16) as *mut ee_ui::eventobj::EeUiEventFields,
             main_menu,
             core::ptr::null_mut(),
         );
-    }
-    h(O::EntryDereferenceEvent, event, &[]);
-    #[cfg(not(test))]
-    let action = {
-        let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
-            as *mut super::game_actions_cpp_host::EeARustObj;
-        // SAFETY: newly allocated `EeARustObj`
-        unsafe {
+        h(O::EntryDereferenceEvent, event, &[]);
+        #[cfg(not(test))]
+        {
+            let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
+                as *mut super::game_actions_cpp_host::EeARustObj;
             (*act).fields.mJoinMode = kind as i32;
             (*act).player_name.assign_bytes(player_c.to_bytes());
             (*act).game_name.assign_bytes(other_c.to_bytes());
+            act as usize
         }
-        act as usize
+        #[cfg(test)]
+        {
+            0usize
+        }
     };
-    #[cfg(test)]
-    let action: P = 0;
     h(O::EntryPostAction, action, &[]);
     h(O::EntryDereferenceAction, action, &[]);
 }
@@ -427,26 +427,25 @@ fn load_game(name: &[u8]) {
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
     let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
-    // SAFETY: live `gDataPath` and local `EeFsString`
-    let opened = unsafe {
+    // SAFETY: live `gDataPath`, local `EeFsString`, and found `EeFsSpec`
+    let (opened, file_bytes) = unsafe {
         let mut fs_name = EeFsString::from_bytes(&full);
         let path =
             ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(super::globals::get!(gDataPath) as usize);
         let mut dir = TempSpec::startup();
         let r = (*path).find_file(&fs_name, &mut file_ptr, &mut dir.0) as i64;
         fs_name.free();
-        r
+        let bytes = if r == ENTRY_OK { (*file_ptr).file.bytes().to_vec() } else { Vec::new() };
+        (r, bytes)
     };
     let file = file_ptr as P;
     if opened == ENTRY_OK {
         h(O::EntryOptionsWriteLock, 0, &[]);
         super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
         super::records::lobby_options().mLoadType = 2;
-        // SAFETY: live `EeFsSpec` returned by `find_file`
-        let file_bytes = unsafe { (*file_ptr).file.bytes() };
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
-        wstr::assign(map_type, file_bytes);
+        wstr::assign(map_type, &file_bytes);
         h(O::EntryOptionsWriteUnlock, 0, &[]);
         h(O::FxFileSpecDelete, file, &[]);
         super::records::g_state_options().mIsMultiplayer = false;
@@ -582,6 +581,31 @@ fn panic_line(line: &str) {
     }
 }
 
+#[repr(C)]
+struct ResourceFileObj {
+    module: *mut std::ffi::c_void,
+    language: u16,
+    owns_module: bool,
+}
+
+/// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
+fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
+    let lang = ee_base::util::strings::ee_util_resource_strings_language();
+    let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
+    let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
+    super::globals::set!(gResource, ptr);
+    i64::from(!ptr.is_null())
+}
+
+/// Frees the global `gResource` (`ResourceFileObj`) if present.
+pub(crate) fn delete_resource() {
+    let ptr = super::globals::get!(gResource);
+    if !ptr.is_null() {
+        // SAFETY: allocated by `new_resource` above
+        unsafe { drop(Box::from_raw(ptr as *mut ResourceFileObj)) };
+    }
+}
+
 /// EERun: the game's run from its entry point (`ee-aoc` / `ee-sim`): the Rust library's start, the fixture's switches,
 /// the single instance, the window system, the engine's initialisation, the splash screen around the start-up, the
 /// menus, the threads, the command line and the user interface's run, then the shutdown. 1 when the window system
@@ -591,17 +615,6 @@ fn panic_line(line: &str) {
 /// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
 /// such load.
 pub fn run(command_line: &str) -> i32 {
-    #[cfg(all(windows, feature = "test_profile"))]
-    // SAFETY: a terminated name; a missing DLL is no error
-    unsafe {
-        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
-    }
-    #[cfg(windows)]
-    // SAFETY: GetModuleHandleW(null) returns the current exe's HINSTANCE.
-    let instance: *mut std::ffi::c_void =
-        unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(core::ptr::null()) };
-    #[cfg(not(windows))]
-    let instance: *mut std::ffi::c_void = std::ptr::null_mut();
     let command_line = CString::new(command_line).unwrap_or_default();
     let command_line = command_line.as_ptr();
 
@@ -611,6 +624,13 @@ pub fn run(command_line: &str) -> i32 {
     // SAFETY: `command_line` is a NUL-terminated C string that stays alive for the duration of `run`; `instance` is
     // the current module handle on Windows or null on POSIX.
     unsafe {
+        #[cfg(all(windows, feature = "test_profile"))]
+        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+        #[cfg(windows)]
+        let instance: *mut std::ffi::c_void =
+            windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(core::ptr::null());
+        #[cfg(not(windows))]
+        let instance: *mut std::ffi::c_void = std::ptr::null_mut();
         #[cfg(not(test))]
         {
             // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
@@ -644,8 +664,13 @@ pub fn run(command_line: &str) -> i32 {
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             PlatPathEnterDataRoot();
-            h(O::RunFsInitialize, 0, &[]);
-            let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
+            let empty = ee_base::ustring::OwnedUString::with_capacity(0);
+            ee_base::fs::spec::ee_fs_initialize(
+                &empty,
+                &mut *ee_base::ustring::ee_ustring_startup_path(false),
+                &mut *ee_base::ustring::ee_ustring_startup_path(true),
+            );
+            let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
             let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
@@ -671,16 +696,25 @@ pub fn run(command_line: &str) -> i32 {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }
                 if ee_gamecpp_entry_parse_command_line(command_line) {
-                    initialized = h(O::RunUserInterface, 0, &[pa(command_line as P)]) == ENTRY_OK;
+                    #[cfg(not(test))]
+                    {
+                        initialized =
+                            crate::screens::ui_game_ffi::ee_screens_ui_run(super::globals::get!(gUserInterface)) as i64
+                                == ENTRY_OK;
+                    }
+                    #[cfg(test)]
+                    {
+                        initialized = false;
+                    }
                     super::startup::ee_gamecpp_startup_clear_game();
                     ee_base::util::system::ee_util_shutdown(initialized, false);
-                    h(O::DataPathDereference, 0, &[]);
-                    h(O::CivPathDereference, 0, &[]);
+                    super::startup::release_data_path(false);
+                    super::startup::release_data_path(true);
                 }
             } else {
                 ee_base::util::system::ee_util_shutdown(initialized, false);
-                h(O::DataPathDereference, 0, &[]);
-                h(O::CivPathDereference, 0, &[]);
+                super::startup::release_data_path(false);
+                super::startup::release_data_path(true);
             }
             com_uninitialize();
             PlatWindowSystemStop();

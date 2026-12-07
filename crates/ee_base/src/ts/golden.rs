@@ -173,7 +173,7 @@ impl Host for Recorded<'_> {
 fn pump() -> bool {
     unreachable!("the recorded host answers the pump")
 }
-unsafe extern "C" fn thread_function(param: *mut c_void) -> u32 {
+unsafe fn thread_function(param: *mut c_void) -> u32 {
     RECORDED.with(|r| (*r.get()).line(format!("fn {}", param as usize)));
     (param as usize as u32).wrapping_mul(3).wrapping_add(1)
 }
@@ -295,7 +295,7 @@ impl Objects {
             "rw.count" => r.line(format!("= {}", self.locks[i].as_ref().unwrap().read_count())),
             "th.new" => {
                 let (t, result) =
-                    self.sch.create_thread(r, Some(thread_function), p(16 * (i as i64 + 1)), n(2) as u32, n(3) != 0);
+                    self.sch.create_rust_thread(r, thread_function, p(16 * (i as i64 + 1)), n(2) as u32, n(3) != 0);
                 self.threads[i] = self.sch.lookup(t);
                 r.line(format!("= {result}"));
                 self.dump_thread(r, i);

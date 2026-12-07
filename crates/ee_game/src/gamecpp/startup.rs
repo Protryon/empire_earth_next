@@ -535,13 +535,20 @@ pub fn ee_gamecpp_startup_data_paths() {
     h(O::FileSpecSetCivilizationDir, directory.0, &[]);
     h(O::FsPathAddDirectory, civilizations, &[pa(directory.0)]);
     if crate::gamecpp::globals::have!(gDataPath) {
-        h(O::DataPathDereference, 0, &[]);
+        release_data_path(false);
     }
     if crate::gamecpp::globals::have!(gCivilizationDataPath) {
-        h(O::CivPathDereference, 0, &[]);
+        release_data_path(true);
     }
     h(O::SetCivPath, civilizations, &[]);
     h(O::SetDataPath, data, &[]);
+}
+
+/// Releases `gDataPath` (`civ == false`) or `gCivilizationDataPath` (`civ == true`).
+pub(crate) fn release_data_path(civ: bool) {
+    let p = if civ { super::globals::get!(gCivilizationDataPath) } else { super::globals::get!(gDataPath) } as usize;
+    // SAFETY: live `FSPath*` global
+    unsafe { ee_render::ge::cppobj::release(p) };
 }
 
 /// EESetGameViewRectangle: the viewport set to the rectangle (in 1600x1200 layout units, scaled to the window and
@@ -550,8 +557,7 @@ pub fn ee_gamecpp_startup_data_paths() {
 /// # Safety
 /// `rectangle` is the caller's rectangle.
 pub unsafe fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
-    // SAFETY: the caller's rectangle
-    let input = unsafe { *rectangle };
+    let input = *rectangle;
     let mut r = GeRectangle::default();
     if !crate::gamecpp::globals::get!(gFreeCamera) {
         let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
@@ -704,12 +710,16 @@ pub fn ee_gamecpp_startup_menu_screen() {
 /// EEGraphicsShutdown: the models, textures and fonts released, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
 pub fn ee_gamecpp_startup_graphics_shutdown() {
-    h(O::ModelsRemoveAll, 0, &[]);
-    for &texture in super::render_object::CLIFF_TEXTURES.lock().unwrap().iter() {
-        // SAFETY: a texture the cliff textures referenced
-        unsafe { ee_base::util::refcount::release(texture as *mut std::ffi::c_void) };
+    // SAFETY: live model and texture managers + cliff texture refs
+    unsafe {
+        let mm = *(super::globals::get!(gModelManager) as *const *mut ee_render::ge::manobj::EeGeModelManager);
+        ee_render::ge::manobj::ee_ge_modman_remove_all(mm);
+        for &texture in super::render_object::CLIFF_TEXTURES.lock().unwrap().iter() {
+            ee_base::util::refcount::release(texture as *mut std::ffi::c_void);
+        }
+        let tm = *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+        ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
     }
-    h(O::TexturesRemoveAll, 0, &[]);
     h(O::ScreenSetMode, 0, &[screen(), ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed)]);
     h(O::ScreenReleaseWindow, 0, &[]);
     for k in font_release_order() {
@@ -734,17 +744,14 @@ const THREAD_MESSAGE_QUIT: u32 = 0x401;
 /// # Safety
 /// `thread` is the object's live TSThread, `done` its TSEvent (the Thread System's records).
 pub unsafe fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_void) {
-    // SAFETY: the caller's live thread and event
-    unsafe {
-        ee_base::ts::ee_ts_thread_post(
-            thread.cast(),
-            THREAD_MESSAGE_QUIT,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            true,
-        );
-        ee_base::ts::ee_ts_event_wait(done.cast(), ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
-    }
+    ee_base::ts::ee_ts_thread_post(
+        thread.cast(),
+        THREAD_MESSAGE_QUIT,
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        true,
+    );
+    ee_base::ts::ee_ts_event_wait(done.cast(), ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
 }
 
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
@@ -765,11 +772,12 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     // the physics: its thread quit, then the object freed (gPhysics NULL first)
     let physics = crate::gamecpp::globals::get!(gPhysics);
     let rts = crate::gamecpp::records::physics_rts(physics as P);
-    // SAFETY: the live physics' thread and event
-    unsafe { ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast()) };
     crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
-    // SAFETY: gPhysics' object, no longer reachable
-    unsafe { crate::physics::ee_physics_delete(physics) };
+    // SAFETY: live physics thread/event, then gPhysics no longer reachable
+    unsafe {
+        ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast());
+        crate::physics::ee_physics_delete(physics);
+    }
     for (shutdown, delete) in [(O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)] {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
@@ -836,7 +844,11 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &end))]);
     h(O::MouseSetWindowBounds, 0, &[]);
     h(O::MouseLoad, 0, &[]);
-    let r = h(O::TexturesRefreshAll, 0, &[]);
+    // SAFETY: live `gTextureManager`
+    let r = unsafe {
+        let tm = *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+        ee_render::ge::texobj::ee_ge_texman_refresh_all(tm) as i64
+    };
     verify(r == KESE_OK, 3070);
     super::db_media::ee_gamecpp_db_button_reload();
     if crate::gamecpp::globals::get!(sIconsLoaded) {
@@ -982,22 +994,31 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
     verify(r == KESE_OK, 0x770);
     let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_use(conductor));
     verify(r == KESE_OK, 0x772);
-    let r = h(O::ConductorSetChannelGroups, 0, &[8]);
+    let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(conductor);
+    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, 8) as i64;
     verify(r == KESE_OK, 0x775);
     if (crate::gamecpp::records::settings().mMusicEnabled as i64) != 0 {
-        let r = h(O::ConductorSetState, 0, &[1]);
+        let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, 1) as i64;
         verify(r == KESE_OK || r == 2, 0x77a);
     } else {
-        let r = h(O::ConductorSetState, 0, &[0]);
+        let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, 0) as i64;
         verify(r == KESE_OK, 0x77f);
     }
-    h(O::ConductorSetReverb, 0, &[((crate::gamecpp::records::settings().mReverbEnabled as i64) != 0) as i64]);
-    h(O::ConductorSetVolumePref, 0, &[]);
-    h(O::ConductorSetIntensity0, 0, &[]);
+    ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(
+        c,
+        ((crate::gamecpp::records::settings().mReverbEnabled as i64) != 0) as u32,
+    );
+    ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(
+        c,
+        super::global_objects::with_pref(|p| p.mMusicVolume),
+    );
+    ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
     let folder = Owned::new(O::StrNew, O::StrFree);
     h(O::StrFormatMusicFolder, folder.0, &[]);
-    let r = h(O::ConductorSetMusicFolder, folder.0, &[]);
+    // SAFETY: `folder` is a live `UWideString`
+    let text = unsafe { (*core::ptr::with_exposed_provenance::<ee_base::ustring::EeUWideStringObj>(folder.0)).bytes() };
+    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64;
     verify(r == KESE_OK, 0x7a4);
     h(O::NewSoundManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
@@ -1254,7 +1275,7 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
 /// deleted, the pools freed.
 pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     super::app_direct::path_manager_call(3);
-    h(O::TileReleaseUnitListPool, 0, &[]);
+    crate::rts::tile::release_unit_list_pool();
     super::app_direct::doppelgangers_release();
     // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
     // SAFETY: no unit (the pool's own walk)
@@ -1292,7 +1313,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     ee_data::tables::ee_data_ai_targeting_unload();
     super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
-    h(O::TerrainTypesUnload, 0, &[]);
+    ee_data_list_clear(EeDataList::TerrainTypes);
     super::db_media::ee_gamecpp_db_cliff_unload();
     ee_data_list_clear(EeDataList::Upgrades);
     ee_data_list_clear(EeDataList::UnitBehaviors);
@@ -1303,7 +1324,7 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
     super::calamity_objects::calamity_manager_destroy();
-    h(O::DeleteResource, 0, &[]);
+    super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool();
     h(O::NodePoolDumpStats, 0, &[]);
     crate::gamecpp::calamity_objects::calamity_manager_forget();
@@ -1348,15 +1369,11 @@ pub unsafe fn ee_gamecpp_startup_load_sound(
                 break;
             }
             h(O::UStrWithExtension, other.0, &[pa(name), ext]);
-            // SAFETY: our own outputs
-            unsafe { ee_gamecpp_startup_load_sound(other.0 as *const c_void, kind, &mut s, &mut i, flag) };
+            ee_gamecpp_startup_load_sound(other.0 as *const c_void, kind, &mut s, &mut i, flag);
         }
     }
-    // SAFETY: the caller's outputs
-    unsafe {
-        *sample = s;
-        *instance = i;
-    }
+    *sample = s;
+    *instance = i;
 }
 
 #[cfg(test)]

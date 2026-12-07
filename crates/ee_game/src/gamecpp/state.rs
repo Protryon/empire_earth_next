@@ -642,11 +642,12 @@ fn create_new(st: P, opt: P, l: &Locals) {
     let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as u32 };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (i32, i32) = (0, 0);
-    // SAFETY: the live options; our outputs
-    unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
     let terrain = super::globals::get!(gDefaultTerrain);
-    // SAFETY: allocates a new map with the state's dimensions and player count
-    tail(st).mMap = unsafe { super::map_more::map_new(width, height, player_count(st), terrain) }.cast();
+    // SAFETY: live options and map allocation with the state's dimensions and player count
+    unsafe {
+        super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height);
+        tail(st).mMap = super::map_more::map_new(width, height, player_count(st), terrain).cast();
+    }
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = hp(O::StNewScenarioManager, 0, &[]) as *mut _;

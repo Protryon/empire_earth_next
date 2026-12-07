@@ -59,8 +59,9 @@ fn mini<'a>(mm: P) -> &'a mut EeRtsMiniMapFields {
     unsafe { &mut *(mm as *mut EeRtsMiniMapFields) }
 }
 
-fn rust(mm: P) -> *mut EeAppMiniMap {
-    mini(mm).mRust
+fn rust<'a>(mm: P) -> &'a mut EeAppMiniMap {
+    // SAFETY: live mini map's Rust half
+    unsafe { &mut *mini(mm).mRust }
 }
 
 /// A mini map lock entered (`Enter`) or left.
@@ -96,14 +97,25 @@ fn pack_table_color(idx: i32, table_col: u32) -> u16 {
     ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as u16
 }
 
-fn pack_player_shade(pl: P) -> u16 {
+fn pack_player_color_kind(pl: P, shade: bool) -> u16 {
     // SAFETY: live player's objects record
-    pack_a4r4g4b4(unsafe { (*ee_sim::units::player_objects::objects_of(pl as u64)).mShadeColor })
+    let c = unsafe {
+        let o = &*ee_sim::units::player_objects::objects_of(pl as u64);
+        if shade {
+            o.mShadeColor
+        } else {
+            o.mColor
+        }
+    };
+    pack_a4r4g4b4(c)
+}
+
+fn pack_player_shade(pl: P) -> u16 {
+    pack_player_color_kind(pl, true)
 }
 
 fn pack_player_color(pl: P) -> u16 {
-    // SAFETY: live player's objects record
-    pack_a4r4g4b4(unsafe { (*ee_sim::units::player_objects::objects_of(pl as u64)).mColor })
+    pack_player_color_kind(pl, false)
 }
 
 #[cfg(not(test))]
@@ -278,7 +290,7 @@ static LIGHT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
 #[cfg_attr(test, allow(dead_code))] // its callers, app_direct_ops, are not in the test build
 pub(crate) unsafe fn free_rust(p: *mut EeAppMiniMap) {
     if !p.is_null() {
-        drop(unsafe { Box::from_raw(p) });
+        drop(Box::from_raw(p));
     }
 }
 
@@ -286,8 +298,7 @@ pub(crate) unsafe fn free_rust(p: *mut EeAppMiniMap) {
 /// 5 RemoveDoppelganger, 6 MoveUnit).
 fn call(mm: P, what: u32, item: Option<&EeAppMiniMapItem>, x: i32, y: i32, x2: i32, y2: i32) {
     let mut h = MiniMapIoHost::new();
-    // SAFETY: the mini map's Rust half; host does not alias it
-    let m = unsafe { &mut *rust(mm) };
+    let m = rust(mm);
     match what {
         0 | 1 => m.count_cell(&mut h, x, y, what == 1),
         2 => m.redraw_cell(&mut h, x, y),
@@ -376,7 +387,7 @@ pub fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
             let per_row = (ee_dx7sf_bytes_per_row(unit_sf) as i32) >> 1;
             mini(m).mPixels = pixels;
             mini(m).mPixelsPerRow = per_row;
-            let r = &mut *rust(m);
+            let r = rust(m);
             r.pixels = pixels;
             r.pitch = per_row;
         }
@@ -399,15 +410,12 @@ pub fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
     mm_.mCellToMap = t.cell_to_map;
     mm_.mL12178 = t.pixel_width as i32;
     mm_.mL1217C = t.pixel_height as i32;
-    // SAFETY: the mini map's Rust half and its transformations
-    unsafe {
-        let r = &mut *mm_.mRust;
-        r.map_to_pixel = mm_.mMapToPixel;
-        r.pixel_to_map = mm_.mPixelToMap;
-        r.map_to_cell = mm_.mMapToCell;
-        r.pixel_width = mm_.mL12178;
-        r.pixel_height = mm_.mL1217C;
-    }
+    let r = rust(m);
+    r.map_to_pixel = mm_.mMapToPixel;
+    r.pixel_to_map = mm_.mPixelToMap;
+    r.map_to_cell = mm_.mMapToCell;
+    r.pixel_width = mm_.mL12178;
+    r.pixel_height = mm_.mL1217C;
     #[cfg(not(test))]
     crate::screens::mini_map_calls::ffi::ee_screens_mm_update(m);
     ee_gamecpp_minimap_lock_unit_layer(mm);
@@ -444,8 +452,7 @@ pub fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
         units[i] = pack_player_color(crate::gamecpp::records::g_player(i));
         colors[i] = pack_player_shade(crate::gamecpp::records::g_player(i));
     }
-    // SAFETY: the mini map's Rust half
-    unsafe { (*rust(mm as P)).recolor(&units, &colors) };
+    rust(mm as P).recolor(&units, &colors);
 }
 
 /// Refresh: the camera's view trapezoid on the mini map (ee_gfx minimap.rs).
@@ -516,8 +523,7 @@ pub fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
 pub fn ee_gamecpp_minimap_redraw_rect(mm: *mut c_void, left: i32, right: i32, bottom: i32, top: i32) {
     let m = mm as P;
     section(mini(m).mTerrainCriticalSection, true);
-    // SAFETY: the mini map's Rust half
-    let r = unsafe { (*rust(m)).pixel_rect(left, right, bottom, top) };
+    let r = rust(m).pixel_rect(left, right, bottom, top);
     ee_gamecpp_minimap_redraw_pixels(mm, r[0], r[1], r[2], r[3]);
     mini(m).mB12184 = true;
     section(mini(m).mTerrainCriticalSection, false);
@@ -539,7 +545,7 @@ pub fn ee_gamecpp_minimap_redraw_pixels(mm: *mut c_void, left: i32, right: i32, 
             let pitch = (ee_dx7sf_bytes_per_row(sf) as u32) >> 1;
             if top > bottom && right > left {
                 let slice = std::slice::from_raw_parts_mut(bits, pitch as usize * top as usize);
-                (*rust(m)).redraw_pixels(&mut host, light, slice, pitch as usize, left, right, bottom, top);
+                rust(m).redraw_pixels(&mut host, light, slice, pitch as usize, left, right, bottom, top);
             }
             ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch); // MMPX (TEST ONLY)
             ee_dx7sf_unlock(sf);

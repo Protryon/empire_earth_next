@@ -575,27 +575,22 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
                     fill(io, n, u);
                 }
             } else {
-                // SAFETY: the list holds the unit
-                tile.set_unit_at(io.b as usize, unsafe { *io.list });
+                tile.set_unit_at(io.b as usize, io_list(io, 1)[0]);
             }
             tile.units().len() as i64
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
-            let table = if map != 0 {
-                // SAFETY: live `Map`
-                unsafe { crate::rts::map::map_ref(map).unit_regions_handle() }
-            } else {
-                0
-            } as *mut EeCombatUnitRegions;
-            if op == EE_UNITS_WORLD_REGION_RESTORE {
-                // SAFETY: the list holds `cap` ids
-                let ids: Vec<u32> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as u32).collect();
-                // SAFETY: the map's table (or null)
-                return regions_restore(unsafe { table.as_mut() }, io.a as u32, &ids) as i64;
-            }
-            // SAFETY: as above
-            let order = regions_order(unsafe { table.as_ref() });
+            // SAFETY: live `Map` and its region table (or null)
+            let order = unsafe {
+                let table = if map != 0 { crate::rts::map::map_ref(map).unit_regions_handle() } else { 0 }
+                    as *mut EeCombatUnitRegions;
+                if op == EE_UNITS_WORLD_REGION_RESTORE {
+                    let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&x| x as u32).collect();
+                    return regions_restore(table.as_mut(), io.a as u32, &ids) as i64;
+                }
+                regions_order(table.as_ref())
+            };
             for (k, &v) in order.iter().enumerate() {
                 fill(io, k, v as u64);
             }
@@ -638,12 +633,13 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     }
     if op == EE_UNITS_WORLD_STEP_SET {
         // the references UpdateActiveUnits keeps: the ops below
-        // SAFETY: the list holds `cap` units
-        let ids: Vec<u32> = (0..io.cap)
-            .map(|i| unsafe {
-                crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P))
-            })
-            .collect();
+        // SAFETY: each element in `io_list` is a live unit handle
+        let ids: Vec<u32> = unsafe {
+            io_list(io, io.cap)
+                .iter()
+                .map(|&u| crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(u as P)))
+                .collect()
+        };
         active_set_list(which, &ids);
     } else if op == EE_UNITS_WORLD_STEP_DROP {
         crate::gamecpp::unit_dereference(cx);
@@ -661,19 +657,28 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     0
 }
 
+fn io_list<'a>(io: &EeUnitsWorldIo, len: usize) -> &'a [u64] {
+    if len == 0 {
+        &[]
+    } else {
+        // SAFETY: `io.list` holds at least `len` elements for the host call
+        unsafe { core::slice::from_raw_parts(io.list, len) }
+    }
+}
+
 fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let pl = player(io.a as u64);
     if op == EE_UNITS_WORLD_PLAYER_UNIT {
         return if pl != 0 { player_unit(pl, io.b as u32) as i64 } else { 0 };
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
-        // SAFETY: the list holds the unit
-        unsafe { (*ee_sim::units::player_objects::buckets_of(pl).add(io.b as usize)).first = *io.list as usize };
+        let first = io_list(io, 1)[0] as usize;
+        // SAFETY: live player bucket array
+        unsafe { (*ee_sim::units::player_objects::buckets_of(pl).add(io.b as usize)).first = first };
         return 0;
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_LIST {
-        // SAFETY: the list holds `cap` units
-        let order: Vec<P> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as P).collect();
+        let order: Vec<P> = io_list(io, io.cap).iter().map(|&x| x as P).collect();
         let n = order.len();
         crate::gamecpp::records::with_units_mut(|units| {
             let ids: Vec<Option<ee_sim::ids::UnitId>> = order.iter().map(|&h| units.id_of_handle(h as u64)).collect();

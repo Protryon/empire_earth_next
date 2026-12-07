@@ -203,11 +203,8 @@ pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
 
 /// `player->IsAlly(other)`: the same player, or not its enemy.
 pub(crate) fn player_is_ally(player: P, other: P) -> bool {
-    // SAFETY: live players' records
-    unsafe {
-        other == player
-            || (*super::records::pl_saved(player)).mEnemies[(*super::records::pl_rts(other)).mPlayerID as usize] == 0
-    }
+    other == player
+        || super::records::pl_saved_mut(player).mEnemies[super::records::pl_rts_mut(other).mPlayerID as usize] == 0
 }
 
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
@@ -467,18 +464,18 @@ pub fn ee_gamecpp_map_screen_line(at: *const Ge2DPoint, out: *mut Ge3DLine) {
 /// EEMap::GetTileAt: the tile under a screen point and its coordinates (in orthographic view, where the ray meets z 0).
 pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i32, y: *mut i32) -> *mut c_void {
     let m = map as P;
-    // SAFETY: the caller's point
-    let line = screen_line(unsafe { *at });
-    if super::global_objects::with_pref(|p| p.mB5D6) {
-        let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
-        // SAFETY: the caller's coordinates
-        unsafe { (*x, *y) = super::rast::terrain_of(m).closest_tile_to_point(point) };
-    } else {
-        // SAFETY: as above
-        unsafe { (*x, *y) = super::rast::terrain_of(m).closest_tile_to_line(&line) };
-    }
-    // SAFETY: the caller's coordinates
-    let (tx, ty) = unsafe { (*x, *y) };
+    // SAFETY: `at`, `x`, and `y` are valid caller pointers
+    let (tx, ty) = unsafe {
+        let line = screen_line(*at);
+        let (tx, ty) = if super::global_objects::with_pref(|p| p.mB5D6) {
+            let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
+            super::rast::terrain_of(m).closest_tile_to_point(point)
+        } else {
+            super::rast::terrain_of(m).closest_tile_to_line(&line)
+        };
+        (*x, *y) = (tx, ty);
+        (tx, ty)
+    };
     super::map::map_tile(m, tx as i64, ty as i64) as *mut c_void
 }
 
@@ -631,23 +628,20 @@ fn map_register_terrain_sets(m: P) {
     let terrains = db_media::terrains_len();
     for i in 0..terrains {
         let terrain = db_media::terrain_get(i as i32);
-        if terrain != 0 {
+        let textures = if terrain != 0 {
             let tf = crate::gamecpp::records::terrain(terrain);
-            let textures = ee_render::ge::game_hosts::tset_make(
-                tf.mColumns as u32,
-                tf.mRows as u32,
-                tf.mTextureTileCoverage as u32,
-            );
-            // SAFETY: the map's mesh and the new texture set
-            unsafe { ee_ge_tm_register_texture_set_out(mesh(m), textures, &mut id) };
-            if tf.mIsWater {
+            ee_render::ge::game_hosts::tset_make(tf.mColumns as u32, tf.mRows as u32, tf.mTextureTileCoverage as u32)
+        } else {
+            std::ptr::null_mut()
+        };
+        // SAFETY: the map's mesh and the new texture set (or null)
+        unsafe { ee_ge_tm_register_texture_set_out(mesh(m), textures, &mut id) };
+        if terrain != 0 {
+            if crate::gamecpp::records::terrain(terrain).mIsWater {
                 water_set = id;
             }
             db_media::ee_gamecpp_db_terrain_attach(terrain as *mut c_void, textures);
             db_media::terrain_set_texture_set_id(terrain, id as i32);
-        } else {
-            // SAFETY: the map's mesh
-            unsafe { ee_ge_tm_register_texture_set_out(mesh(m), std::ptr::null_mut(), &mut id) };
         }
     }
     let types = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as u32;

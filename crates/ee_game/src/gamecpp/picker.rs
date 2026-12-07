@@ -342,8 +342,7 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
     let p = if n > 0 { hp(O::PzPlanesData, planes.0, &[]) as *const Ge3DPlane } else { std::ptr::null() };
     let models = ee_ge_physical_table();
     let out = std::ptr::addr_of_mut!(ids) as *mut c_void;
-    // SAFETY: the picker's entries under its lock, the planes, the vector above
-    unsafe { ee_gfx_pick_box(&host, models, e, n, p, all, player, kind as u32, out) };
+    ee_gfx_pick_box(&host, models, e, n, p, all, player, kind as u32, out);
     h(O::PkUnlock, picker, &[]);
     ids
 }
