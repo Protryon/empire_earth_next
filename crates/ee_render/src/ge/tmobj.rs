@@ -14,11 +14,11 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon};
+use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon, TextureOrder};
 use crate::ge::terrain_volume;
 use crate::ge::terrain_water::{self, WATER_GRID};
 use crate::ge::viewport::GeViewport;
@@ -214,6 +214,13 @@ pub struct EeGeTerrainMesh {
     water_animation_period: u32,
     visible_poly_count: u32,
     num_visible_tiles: u32,
+    /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not address
+    /// ([`TextureOrder::Ranked`]), so a tile's base layer and the materials' draw order are the same every run.
+    pinned_texture_order: bool,
+    /// The ranks of the last frame (empty unless pinned).
+    texture_ranks: HashMap<usize, u32>,
+    /// The last frame's plan (the new renderer's terrain reads it: renderer::terrain).
+    plan: terrain_visible::VisiblePlan,
 }
 
 /// `sWaterLastTime`: the last water step's time, shared by every mesh as the original's file static (a u32; or
@@ -307,6 +314,9 @@ impl EeGeTerrainMesh {
             water_animation_period: 80,
             visible_poly_count: 0,
             num_visible_tiles: 0,
+            pinned_texture_order: !cfg!(test) && std::env::var_os("EE_SIM_CAPTURE").is_some(),
+            texture_ranks: HashMap::new(),
+            plan: terrain_visible::VisiblePlan::default(),
         }))
     }
 
@@ -520,6 +530,12 @@ impl EeGeTerrainMesh {
             .map(|(tex, &(width, height, coverage))| GeTextureSetView { textures: tex, width, height, coverage })
             .collect();
         let m = tm(p);
+        m.texture_ranks = if m.pinned_texture_order {
+            terrain_visible::texture_ranks(&sets, &m.space_cliff_textures)
+        } else {
+            HashMap::new()
+        };
+        let order = if m.pinned_texture_order { TextureOrder::Ranked(&m.texture_ranks) } else { TextureOrder::Address };
         let edges = terrain.edges();
         let input = GeVisibleInput {
             view: terrain.view(),
@@ -532,6 +548,7 @@ impl EeGeTerrainMesh {
             space_cliff_textures: &m.space_cliff_textures,
             water_texture_indices: m.a.water_texture_indices.as_flattened(),
             side: SIDE as u32,
+            order,
         };
         let plan = terrain_visible::update_visible_terrain(&input, &*viewport, orthographic);
         m.a.terrain_visible.as_flattened_mut().copy_from_slice(&plan.terrain_visible[..SIDE * SIDE]);
@@ -601,6 +618,18 @@ impl EeGeTerrainMesh {
             material.strips.resize(n, std::ptr::null_mut());
             material.indices.resize(n, std::ptr::null_mut());
         }
+        m.plan = plan;
+    }
+
+    /// The last frame's visible plan.
+    pub fn plan(&self) -> &terrain_visible::VisiblePlan {
+        &self.plan
+    }
+
+    /// The fog of war's visibility of the visible window's terrain point `[a][b]` (None: not a visible point).
+    pub fn point_visibility(&self, a: u32, b: u32) -> Option<f32> {
+        let (a, b) = (a as usize, b as usize);
+        (a < SIDE && b < SIDE && self.a.terrain_visible[a][b] != 0).then(|| self.a.terrain_vertices[a][b].visibility)
     }
 
     /// A planned polygon into a polygon of the arrays: its corners as pointers, its alphas, and its texture
@@ -625,6 +654,17 @@ impl EeGeTerrainMesh {
             }
         }
         out
+    }
+
+    /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by address, or by
+    /// rank when the order is pinned.
+    pub fn material_map_in_order(&self) -> Vec<(usize, u32)> {
+        let mut entries: Vec<(usize, u32)> = self.terrain_map.iter().map(|(&t, &i)| (t, i)).collect();
+        if self.pinned_texture_order {
+            let order = TextureOrder::Ranked(&self.texture_ranks);
+            entries.sort_by_key(|&(texture, _)| (order.key(texture), texture));
+        }
+        entries
     }
 
     fn materials(&mut self, water: bool) -> &mut Vec<Material> {
@@ -833,12 +873,12 @@ pub unsafe fn ee_ge_tm_material_map(
     indices: *mut u32,
     capacity: usize,
 ) -> usize {
-    let map = &(*p).terrain_map;
-    for (k, (&texture, &index)) in map.iter().take(capacity).enumerate() {
+    let entries = (*p).material_map_in_order();
+    for (k, &(texture, index)) in entries.iter().take(capacity).enumerate() {
         *textures.add(k) = texture as *mut c_void;
         *indices.add(k) = index;
     }
-    map.len()
+    entries.len()
 }
 
 /// The skirt vertices (`cliff` false: `GetEdgeRenderVertices`) or the cliff vertices, as pointers.
@@ -874,3 +914,67 @@ mod tests;
 #[cfg(test)]
 #[path = "tmobj_golden.rs"]
 mod golden;
+
+/// The map's points as the new renderer's terrain reads them (`renderer::terrain`): the terrain's heights and
+/// normals, the mesh's colour table.
+pub struct MeshPoints<'a> {
+    mesh: &'a EeGeTerrainMesh,
+    terrain: &'a TerrainField,
+    size: (u32, u32),
+}
+
+impl<'a> MeshPoints<'a> {
+    pub fn new(mesh: &'a EeGeTerrainMesh, terrain: &'a TerrainField) -> Self {
+        let rows = &terrain.view().point_rows;
+        let width = rows.iter().map(|r| r.start + r.count).max().unwrap_or(0);
+        MeshPoints { mesh, terrain, size: (width, rows.len() as u32) }
+    }
+}
+
+impl crate::renderer::terrain::TerrainPoints for MeshPoints<'_> {
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn point(&self, x: u32, y: u32) -> Option<crate::renderer::terrain::PointFacts> {
+        let view = self.terrain.view();
+        let row = view.point_rows.get(y as usize)?;
+        if x.wrapping_sub(row.start) >= row.count {
+            return None;
+        }
+        let p = view.point(x, y);
+        let n = p.normal?;
+        Some(crate::renderer::terrain::PointFacts {
+            z: p.z,
+            normal: [n.x, n.y, n.z],
+            color: self.mesh.vertex_color(self.terrain, x, y),
+        })
+    }
+}
+
+impl EeGeTerrainMesh {
+    /// The new renderer's window over the last frame's visible points (`rect`): each point's fog of war visibility
+    /// (0 where it is not a visible point) and, under water, its height with the water's ripple at the water clock
+    /// `time` (as `TransformToCamera` moves it).
+    pub fn terrain_window(
+        &self,
+        terrain: &TerrainField,
+        rect: crate::renderer::terrain::PointRect,
+        ripple: crate::renderer::terrain::Ripple,
+        time: f32,
+    ) -> crate::renderer::terrain::WindowUpload {
+        use crate::renderer::terrain::{terrain_ripple, window_texel};
+        let (x0, y0) = (self.plan.bottom_left_x, self.plan.bottom_left_y);
+        let mut texels = Vec::with_capacity((rect.w * rect.h) as usize);
+        for y in rect.y..rect.y + rect.h {
+            for x in rect.x..rect.x + rect.w {
+                let texel = match self.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)) {
+                    Some(v) => window_texel(v, terrain_ripple((x, y), terrain.z(x, y), time, ripple)),
+                    None => window_texel(0.0, None),
+                };
+                texels.push(texel);
+            }
+        }
+        crate::renderer::terrain::WindowUpload { rect, texels }
+    }
+}

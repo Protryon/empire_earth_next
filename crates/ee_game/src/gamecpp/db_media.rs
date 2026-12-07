@@ -310,6 +310,33 @@ fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription)
     unsafe { ee_ge_texman_load(texture_manager(), name, description) as P }
 }
 
+/// What a texture of the manager was loaded as: its MIP levels to drop, whether it has a MIP chain, and with
+/// `full` whether its surface has no alpha and the name the manager holds it by (else false and None).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) struct TextureFacts {
+    pub(crate) drop: u32,
+    pub(crate) mip_maps: bool,
+    pub(crate) no_alpha: bool,
+    pub(crate) name: Option<String>,
+}
+
+pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
+    // SAFETY: a live texture of the live manager
+    unsafe {
+        let t = tex(texture);
+        TextureFacts {
+            drop: ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
+            mip_maps: ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
+            no_alpha: full && ee_ge_tex_get(t, EeGeTexVal::NoAlpha) != 0,
+            name: if full {
+                (*texture_manager()).name_of(texture).map(|n| String::from_utf8_lossy(n).into_owned())
+            } else {
+                None
+            },
+        }
+    }
+}
+
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
     super::records::settings().mTextureBitDepth as u32
@@ -907,7 +934,7 @@ fn button_texture(texture: P, surface_height: bool) -> EeDataButtonTexture {
     EeDataButtonTexture {
         width: tex_size(texture, false),
         height: tex_size(texture, true),
-        drop: tex_get(texture, EeGeTexVal::NumMipLevelsToDrop) as u32,
+        drop: texture_facts(texture, false).drop,
         surface_height: if surface_height { tex_size(texture, true) } else { 0 },
     }
 }

@@ -26,7 +26,7 @@ use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, Sk
 use crate::renderer::textures::TextureId;
 
 /// `kHighlightOpacity` (0x441418): the editor brush's highlight.
-const HIGHLIGHT_OPACITY: f32 = 0.5;
+pub const HIGHLIGHT_OPACITY: f32 = 0.5;
 /// `kEEROTerrainStarU` (0x441428): the star texture's repeat.
 const STAR_U: f32 = 6.0;
 /// `kSkyRearClipping` (0x441b94): the rear clipping distance while the sky is drawn.

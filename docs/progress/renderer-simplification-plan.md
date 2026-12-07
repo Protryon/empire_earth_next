@@ -238,3 +238,30 @@ original's look. Each is a small change on the new renderer.
   not yet pinned; R3.2 must pin it), the volcano's particles (1.4%), the later ages' ambients (<1.5%). Not yet seen
   in a scene: the star boxes (no space map in set `core`), the textures' trilinear path (the test profile's
   setting is bilinear).
+- 2026-12-07, lane `r1-renderer`, R3.2: the terrain. First the last classic noise pinned (TEST ONLY): a tile's base
+  layer was its lowest texture address and the materials were drawn in address order (allocation order, differing
+  run to run); under `EE_SIM_CAPTURE` (the scenes' switch, as the fractal seed) the plan orders textures by their
+  first appearance over the texture sets (`terrain_visible::TextureOrder`). **The noise floor now** (two classic
+  runs): every terrain shot 0.0000% (forest, island, overview, home-later, the editor's painted tiles: were up to
+  3.7%); left: the volcano's particles (stone-volcano-later 0.05-0.9%), the later ages' ambients (middle-home-near
+  0.02%), and the camera's zoom not settling before a shot (a whole shot at another zoom, flagged unsteady:
+  industrial-home-near once in classic, three stone shots once in a wgpu run while two runs shared the machine;
+  a harness issue, rerun the session).
+  `renderer::terrain` + `terrain_pass`: the map's points (height, lit colour) in 64 x 64 chunks of a points texture,
+  uploaded when first seen and when their texels change (`PointCache`: the editor's raises and paints, new lights);
+  the fog of war's visibility and the underwater ripple of the visible window as a texture the vertex shader reads at
+  each corner (the classic fog is per vertex: Gouraud, kept); the visible plan's polygons (`ge/terrain_visible.rs`,
+  kept by the mesh) material by material in the classic map's order; the editor's brush and the map's coloured
+  rectangles (highlights, no depth test). Lighting (`TerrainLights`, now the classic `Light`'s own arithmetic), the
+  linear vertex fog over the camera's y, alpha blending for colour and alpha, depth LESS_EQUAL with writes, the
+  terrain textures' sampling (clamped, linear, MIP bias -1, GX's filtering setting: MIP linear and anisotropy 8 at
+  2) and MIP levels made by the classic's filtered copy. `Pass::Terrain` is ported: it is drawn at its place in the
+  classic `RenderScene` (te_draw), between the sky and the grid. **Reference report classic vs wgpu** (core): every
+  terrain and editor shot within 0.003% (max channel 1-2 on most: the per-corner byte rounding on the GPU); the
+  differences: a few pixels where a building's base or a unit's feet meet the ground (stone-home-mid/later-mid
+  0.0028%, home-far 0.0003%, map-home-later, map-forest 0.0003%: the terrain's depth is computed on the GPU from
+  world points, the classic's from CPU camera-space points, so ties with the models' depth resolve differently),
+  editor-hills 0.0002% (the same at a slope). Not yet on the new path: the editor's grid (`mGridMode`) and the map's
+  grid runs (lines textured with the area-effect texture), still classic after the new terrain; the polygons are
+  still the visible plan's per frame (the next step: each chunk's tile layers resident, drawn per visible chunk);
+  water (R3.3).
