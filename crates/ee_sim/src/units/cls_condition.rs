@@ -171,7 +171,7 @@ pub struct EeUnitsCondIo {
 }
 
 /// Safe unit snapshot for condition evaluation.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct CondUnit {
     pub uu: EeUnitsUuUnit,
     pub cx: crate::units::unit_fields::EeUnitsComplexUnitFields,

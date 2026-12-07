@@ -483,7 +483,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             if c.goal >= 0 {
                 let goal = ee_sim::units::goal_obj::goal_new(c.goal as u8, false);
                 w.goals.push(goal);
-                u.complex.mActiveGoal = ptr(goal as usize);
+                u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
             }
             if c.command >= 0 {
                 w.commands.push(Box::new(FCommand { kind: c.command as u32 }));
@@ -506,8 +506,9 @@ fn build(g: &Golden, f: &KFrame) -> World {
             let len = l.len();
             let prev_id = if c.previous >= 0 { Some(w.unit_ids[w.by_id[&(c.previous as u32)]]) } else { None };
             let next_id = if c.next >= 0 { Some(w.unit_ids[w.by_id[&(c.next as u32)]]) } else { None };
-            let u = w.sim_world.units_mut().get_mut(w.unit_ids[i]).unwrap();
-            u.unit.mComplexUnit = ptr(handles[i]);
+            let uid = w.unit_ids[i];
+            let u = w.sim_world.units_mut().get_mut(uid).unwrap();
+            u.unit.mComplexUnit = Some(uid);
             u.complex.mPreviousPart = prev_id;
             u.complex.mNextPart = next_id;
             u.complex.mCargo =

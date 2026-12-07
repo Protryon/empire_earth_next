@@ -374,7 +374,7 @@ mod tests {
 
     impl StatusHost for Mock {
         fn cx(&mut self, _obj: u64) -> EeUnitsComplexUnitFields {
-            *self.cx
+            (*self.cx).clone()
         }
         fn edit_cx(&mut self, _obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
             f(&mut self.cx);

@@ -51,7 +51,7 @@ fn player(u: u64) -> usize {
 
 /// `unit->mComplexUnit`.
 fn complex(u: u64) -> u64 {
-    with_unit(u, |unit| unit.unit.mComplexUnit as usize as u64).unwrap_or(0)
+    crate::units::rec::complex_handle(u)
 }
 
 /// `ee_units_sr_host`'s record cases (`unit` the searching complex unit, `a` the other object).
@@ -67,7 +67,9 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_SR_DISABLED => with_unit(a, |u| i64::from(u.complex.mIsDisabled)).unwrap_or(0),
         EE_UNITS_SR_CLASS => with_unit(a, |u| u.unit.mUnitClass as usize as i64).unwrap_or(0),
         EE_UNITS_SR_LAUNCHER => with_unit(a, |u| i64::from(!u.complex.mLauncherClass.is_null())).unwrap_or(0),
-        EE_UNITS_SR_GOAL_STATE => with_unit(a, |u| u.complex.mGoalState as usize as i64).unwrap_or(0),
+        EE_UNITS_SR_GOAL_STATE => {
+            with_unit(a, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64).unwrap_or(0)
+        }
         EE_UNITS_SR_COMPLEX => complex(a) as i64,
         EE_UNITS_SR_UNIT_ID => with_unit(a, |u| u.rts.mUnitID as i64).unwrap_or(0),
         EE_UNITS_SR_MIN_RANGE => {
@@ -198,7 +200,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             with_unit_mut(a, |u| u.complex.mHeight = f32::from_bits(c as u32));
             0
         }
-        EE_UNITS_UB_GOAL_STATE => with_unit(a, |u| u.complex.mGoalState as usize as i64).unwrap_or(0),
+        EE_UNITS_UB_GOAL_STATE => {
+            with_unit(a, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64).unwrap_or(0)
+        }
         EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS => {
             sf(a as usize).mMaxHitPoints = c as i32;
             0
@@ -528,7 +532,9 @@ pub(crate) mod views {
                 EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(t)?.loading_saved_game()),
                 EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
                 EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit as i64))?,
-                EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_unit(a as u64, |u| u.rts.mNext as usize as i64)?,
+                EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_units(|units| {
+                    units.get_by_handle(a as u64).map(|u| units.handle_of_opt(u.rts.mNext) as i64)
+                })?,
                 EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| u.rts.mTileNode as usize as i64)?,
                 EE_UNITS_UB_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
                 EE_UNITS_UB_COMMAND => i64::from(unit_view(t, a as u64)?.command_type()),

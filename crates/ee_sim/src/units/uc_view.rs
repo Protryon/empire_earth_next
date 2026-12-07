@@ -154,13 +154,6 @@ impl<'t> Ctx<'t> {
     }
 }
 
-/// Accesses turret angle `idx` of a live complex unit.
-fn with_turret_angle<R>(u: &UnitView<'_>, idx: usize, f: impl FnOnce(&mut f32) -> R) -> R {
-    let angles: *mut f32 = u.complex_fields().mTurretAngles;
-    // SAFETY: the unit's turret angle `idx` (one per turret part)
-    f(unsafe { &mut *angles.add(idx) })
-}
-
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (an `EeUnitsAtc*`).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
     let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
@@ -461,7 +454,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_CLASS_OF => o()?.class().map_or(0, |k| k.handle() as i64),
         EE_UNITS_UC_TURRET_ANGLE => {
-            f[0] = with_turret_angle(&u()?, b as usize, |a| *a);
+            f[0] = u()?.complex_fields().mTurretAngles[b as usize];
             0
         }
         EE_UNITS_UC_DEATH_CLASS => obj(cls()?.links().mDeathClass),
@@ -560,7 +553,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_TURRET_ANGLE => {
-            with_turret_angle(&u()?, b as usize, |a| *a = f[0]);
+            crate::units::rec::with_unit_mut(unit, |u| u.complex.mTurretAngles[b as usize] = f[0])?;
             0
         }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {

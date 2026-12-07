@@ -250,7 +250,9 @@ impl UuHost for Game {
         })
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
-        let Some((cls, cx)) = with_unit(container, |u| (u.unit.mUnitClass as u64, u.unit.mComplexUnit as u64)) else {
+        let Some((cls, cx)) = crate::units::rec::with_units(|units| {
+            units.get_by_handle(container).map(|u| (u.unit.mUnitClass as u64, units.handle_of_opt(u.unit.mComplexUnit)))
+        }) else {
             return 0;
         };
         crate::units::uc_rest::game::call(
@@ -525,7 +527,7 @@ impl uu_world_ops::UuOps for Ops {
     fn spot(&mut self, which: i32, unit: u64, _x: i32, _y: i32, out: &mut [f32; 6]) -> i32 {
         match which {
             4 => with_unit(unit, |u| u.unit.mHitPoints).unwrap_or(0),
-            5 => with_unit(unit, |u| i32::from(!u.unit.mComplexUnit.is_null())).unwrap_or(0),
+            5 => with_unit(unit, |u| i32::from(u.unit.mComplexUnit.is_some())).unwrap_or(0),
             _ => {
                 if let Some(v) = crate::units::uu_cases::spot(which, unit) {
                     return v;

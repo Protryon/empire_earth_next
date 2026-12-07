@@ -163,9 +163,8 @@ pub(crate) fn resolve(id: u32) -> u64 {
 #[cfg(not(test))]
 pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
     let planned = crate::units::rec::with_units(|units| {
-        let field_of = |u: u64, f: fn(&crate::world::Unit) -> u64| units.get_by_handle(u).map_or(0, f);
-        let complex_of = |u: u64| field_of(u, |unit| unit.unit.mComplexUnit as u64);
-        let player_of = |u: u64| field_of(u, |unit| unit.rts.mPlayer as u64);
+        let complex_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| units.handle_of_opt(unit.unit.mComplexUnit));
+        let player_of = |u: u64| units.get_by_handle(u).map_or(0, |unit| unit.rts.mPlayer as u64);
         plan(spec, &resolve, &complex_of, &player_of)
     });
     match planned {
@@ -184,7 +183,9 @@ pub fn clone(goal: u64) -> u64 {
 #[cfg(not(test))]
 pub fn set_transport(goal: u64, unit: u32) {
     let handle = resolve(unit);
-    let complex = crate::units::rec::with_unit(handle, |u| u.unit.mComplexUnit as u64).unwrap_or(0);
+    let complex = crate::units::rec::with_units(|units| {
+        units.get_by_handle(handle).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+    });
     crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (complex, 0));
 }
 

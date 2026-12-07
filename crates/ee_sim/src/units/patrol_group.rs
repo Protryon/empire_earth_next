@@ -633,7 +633,7 @@ impl PatrolGroupHost for Ffi {
                 std::ptr::null_mut(),
             )
         } as u64;
-        let unit = with_unit_or(created, |u| u.unit.mComplexUnit as u64);
+        let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit
     }
@@ -645,7 +645,7 @@ impl PatrolGroupHost for Ffi {
         );
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
-        with_unit_or(unit, |u| u.complex.mPatrolGroup as u64)
+        with_unit_or(unit, |u| u.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw))
     }
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {

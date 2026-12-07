@@ -585,7 +585,9 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         }
         Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
         Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
-        Op::FxUnitPatrolGroup => gc::records::cx(c.h as usize).mPatrolGroup as i64,
+        Op::FxUnitPatrolGroup => {
+            gc::records::cx(c.h as usize).mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
+        }
         Op::FxTownPatrolGroup => gc::records::town(c.h as usize).mPatrolGroup as i64,
         Op::FxPhysicsValue => {
             let physics = gc::globals::get!(gPhysics) as usize;

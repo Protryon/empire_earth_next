@@ -771,14 +771,10 @@ pub mod game {
                 .into_iter()
                 .map(|(node, node_id)| {
                     let nid = node_id.or_else(|| crate::cp::unit_id_in(w, node));
-                    let owner = nid.and_then(|id| units.get(id)).map_or(0, |u| u.unit.mComplexUnit as usize as u64);
-                    let owner_holder = if owner != 0 {
-                        crate::cp::unit_id_in(w, owner)
-                            .and_then(|oid| units.get(oid))
-                            .map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
-                    } else {
-                        0
-                    };
+                    let owner_id = nid.and_then(|id| units.get(id)).and_then(|u| u.unit.mComplexUnit);
+                    let owner = units.handle_of_opt(owner_id);
+                    let owner_holder =
+                        owner_id.and_then(|oid| units.get(oid)).map_or(0, |u| units.handle_of_opt(u.complex.mHolder));
                     (node, owner, owner_holder)
                 })
                 .collect();

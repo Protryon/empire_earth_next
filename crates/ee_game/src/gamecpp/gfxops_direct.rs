@@ -369,7 +369,7 @@ mod imp {
 
     /// `unit->mComplexUnit`.
     fn complex(unit: P) -> P {
-        rec::with_unit(unit, |u| u.unit.mComplexUnit as P)
+        rec::complex_of(unit)
     }
 
     /// `unit->GetUnitClass()`'s record.
@@ -438,8 +438,8 @@ mod imp {
                 O::RoUnitIsObstacle => class_of(p).mIsObstacle as i64,
                 O::RoUnitComplexIsFoundation => rec::with_unit(complex(p), |u| u.complex.mIsFoundation as i64),
                 O::RoUnitNextPart => rec::with_units(|units| {
-                    let cx = units.get_by_handle(p as u64)?.unit.mComplexUnit as u64;
-                    let next = units.get_by_handle(cx)?.complex.mNextPart;
+                    let cx_id = units.get_by_handle(p as u64)?.unit.mComplexUnit?;
+                    let next = units.get(cx_id)?.complex.mNextPart;
                     Some(units.handle_of_opt(next) as i64)
                 })
                 .unwrap_or(0),
@@ -1288,8 +1288,7 @@ mod imp {
                             ) == 0
                             {
                                 input.turret = 1;
-                                let angles = rec::cx(p).mTurretAngles as *const f32;
-                                input.yaw = *angles.add(part as usize);
+                                input.yaw = rec::cx(p).mTurretAngles[part as usize];
                             }
                         } else {
                             input.kind = EE_COMBAT_WEAPON_KIND_POINT;

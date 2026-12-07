@@ -88,7 +88,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut, with_units};
 
 fn unit_complex(u: P) -> P {
-    with_unit(u, |unit| unit.unit.mComplexUnit as P)
+    crate::gamecpp::records::complex_of(u)
 }
 
 fn unit_class(u: P) -> P {
@@ -541,7 +541,7 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i32, ty: i32
         }
         return if h(O::FxGoalForcedMove, goal, &[]) != 0 { EeGfxConfirmGoal::Forced } else { EeGfxConfirmGoal::Move };
     }
-    let active = with_unit(cx, |unit| unit.complex.mActiveGoal as usize);
+    let active = with_unit(cx, |unit| unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize);
     if active != 0 && (ee_sim::units::goal_obj::goal_kind_at(active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {

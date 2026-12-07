@@ -399,7 +399,9 @@ pub unsafe extern "C" fn base_host_op(context: *mut c_void, op: i32, a: u64, b: 
             0
         }
         EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH => {
-            let active = crate::units::rec::with_unit(a, |u| u.complex.mActiveGoal as u64).unwrap_or(0);
+            let active =
+                crate::units::rec::with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
+                    .unwrap_or(0);
             if active != 0 {
                 goal_set_path_attempts(active, 0);
                 invoke(active, EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (0, 0));

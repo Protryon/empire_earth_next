@@ -157,13 +157,11 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     let (unbuilt, target_id, home_base_id) = crate::ai::ai_world(|w| {
         let units = w.units();
         let target_u = (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
-        let unbuilt = check_stalled && {
-            let c = target_u.map_or(0, |v| v.unit.mComplexUnit as usize as u64);
-            (c != 0)
-                .then(|| crate::ai::unit_id_in(w, c).and_then(|id| units.get(id)))
-                .flatten()
-                .is_some_and(|cu| !cu.complex.mIsBuilt)
-        };
+        let unbuilt = check_stalled
+            && target_u
+                .and_then(|v| v.unit.mComplexUnit)
+                .and_then(|cid| units.get(cid))
+                .is_some_and(|cu| !cu.complex.mIsBuilt);
         let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
         let home_base_id = crate::ai::unit_id_in(w, home_base)
             .and_then(|id| units.get(id))

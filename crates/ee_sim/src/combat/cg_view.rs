@@ -172,8 +172,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_FIRING_HIGH => i64::from(u()?.complex_fields().mIsFiringHigh),
             EE_UNITS_CG_TURRET_ANGLE => {
-                let angles: *mut f32 = u()?.complex_fields().mTurretAngles;
-                f[0] = *angles.add(c as usize);
+                f[0] = u()?.complex_fields().mTurretAngles[c as usize];
                 0
             }
             EE_UNITS_CG_LOCATION => {

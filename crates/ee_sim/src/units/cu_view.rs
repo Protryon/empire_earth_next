@@ -125,11 +125,13 @@ fn part_angle<T>(part: *mut T) -> *mut f32 {
 
 thread_local! {
     /// RepairPointers' new turret angles (the C++'s `sRepairTurrets`)
-    static REPAIR_TURRETS: std::cell::Cell<*mut f32> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+    static REPAIR_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// `SetGraphic`'s scratch turret angles while resizing `mTurretAngles`
+    static SCRATCH_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+use crate::ids::{GoalId, PatrolGroupId};
 use crate::units::rec::{with_unit, with_unit_mut};
-use crate::world::unit_arrays::{turret_angles_free, turret_angles_new};
 
 /// A unit object's records, by its handle.
 #[derive(Clone, Copy)]
@@ -191,7 +193,7 @@ impl U {
     }
     /// `mNext`
     fn next_unit(self) -> u64 {
-        with_unit(self.0, |u| u.rts.mNext as u64).unwrap_or(0)
+        rec::with_units(|units| units.get_by_handle(self.0).map_or(0, |u| units.handle_of_opt(u.rts.mNext)))
     }
     /// `mPhysicalModel.frame`
     fn frame(self) -> u32 {
@@ -210,7 +212,7 @@ impl U {
     }
     /// `mComplexUnit`
     fn complex(self) -> U {
-        U(with_unit(self.0, |u| u.unit.mComplexUnit as u64).unwrap_or(0))
+        U(rec::with_units(|units| units.get_by_handle(self.0).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))))
     }
     /// `mCargo.size()`
     fn cargo_len(self) -> u64 {
@@ -239,7 +241,7 @@ impl U {
     }
     /// `mGoalState` (0: none) and its `mKind`
     fn goal_kind(self) -> Option<u8> {
-        let goal = with_unit(self.0, |u| u.complex.mGoalState as u64).unwrap_or(0);
+        let goal = with_unit(self.0, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0);
         (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
@@ -574,11 +576,11 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_CLEAR_GOAL_STATE => {
-                (*u.cx()).mGoalState = std::ptr::null_mut();
+                (*u.cx()).mGoalState = None;
                 0
             }
             EE_UNITS_CU_CLEAR_ACTIVE_GOAL => {
-                (*u.cx()).mActiveGoal = std::ptr::null_mut();
+                (*u.cx()).mActiveGoal = None;
                 0
             }
             EE_UNITS_CU_CURRENT_RESEARCH => long((*u.cx()).mCurrentResearch),
@@ -591,13 +593,13 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 (*u.cx()).mSound = std::ptr::null_mut();
                 0
             }
-            EE_UNITS_CU_PATROL_GROUP => (*u.cx()).mPatrolGroup as usize as i64,
+            EE_UNITS_CU_PATROL_GROUP => (*u.cx()).mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             EE_UNITS_CU_CLEAR_PATROL_GROUP => {
-                (*u.cx()).mPatrolGroup = std::ptr::null_mut();
+                (*u.cx()).mPatrolGroup = None;
                 0
             }
             EE_UNITS_CU_SET_PATROL_GROUP_FIELD => {
-                (*u.cx()).mPatrolGroup = pm(a);
+                (*u.cx()).mPatrolGroup = PatrolGroupId::from_raw(a);
                 0
             }
             EE_UNITS_CU_CLEAR_PREVIOUS_PART => {
@@ -755,7 +757,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_TURRET_ANGLES_ASSIGN => {
-                (*u.cx()).mTurretAngles = pm::<f32>(a);
+                (*u.cx()).mTurretAngles = SCRATCH_TURRETS.with_borrow_mut(std::mem::take);
                 0
             }
             EE_UNITS_CU_ORBITALS_ASSIGN => {
@@ -767,7 +769,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
-            EE_UNITS_CU_HAS_GOAL_STATE => i64::from(!(*u.cx()).mGoalState.is_null()),
+            EE_UNITS_CU_HAS_GOAL_STATE => i64::from((*u.cx()).mGoalState.is_some()),
             EE_UNITS_CU_GOAL_KIND => i64::from(u.goal_kind()?),
             EE_UNITS_CU_CLEAR_SHIFT_QUEUED => {
                 (*u.cx()).mHasShiftQueuedBuild = false;
@@ -778,26 +780,33 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_CLEAR_TURRET_ANGLES | EE_UNITS_CUM_TURRETS_NULL => {
-                (*u.cx()).mTurretAngles = std::ptr::null_mut();
+                (*u.cx()).mTurretAngles.clear();
                 0
             }
-            // units round 22: the turret angles are Rust's allocations (world unit_arrays.rs)
             EE_UNITS_CUM_TURRETS_DELETE | EE_UNITS_CU_DELETE_TURRET_ANGLES => {
-                turret_angles_free((*u.cx()).mTurretAngles);
+                (*u.cx()).mTurretAngles.clear();
                 0
             }
             EE_UNITS_CUM_TURRETS_NEW => {
-                (*u.cx()).mTurretAngles = turret_angles_new(b as u32 as usize);
+                (*u.cx()).mTurretAngles = vec![0.0; b as u32 as usize];
                 0
             }
-            EE_UNITS_CU_SCRATCH_ANGLES_NEW => turret_angles_new(b as usize) as usize as i64,
+            EE_UNITS_CU_SCRATCH_ANGLES_NEW => {
+                SCRATCH_TURRETS.with_borrow_mut(|v| {
+                    v.clear();
+                    v.resize(b as usize, 0.0);
+                });
+                0
+            }
             EE_UNITS_CU_SCRATCH_ANGLE_COPY => {
                 let keep = (b as u32) < (c as u32);
-                *pm::<f32>(a).add(b as usize) = if keep { *(*u.cx()).mTurretAngles.add(b as usize) } else { 0.0 };
+                let cx = &*u.cx();
+                let val = if keep { cx.mTurretAngles.get(b as usize).copied().unwrap_or(0.0) } else { 0.0 };
+                SCRATCH_TURRETS.with_borrow_mut(|v| v[b as usize] = val);
                 0
             }
             EE_UNITS_CUM_TURRET_ZERO => {
-                *(*u.cx()).mTurretAngles.add(b as u32 as usize) = 0.0;
+                (&mut (*u.cx()).mTurretAngles)[b as u32 as usize] = 0.0;
                 0
             }
             EE_UNITS_CU_SET_ORBITAL_COUNT | EE_UNITS_CU_SET_NUM_ORBITALS => {
@@ -926,9 +935,9 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_IS_DELETABLE => i64::from(flag!(u.cx(), mIsDeletable)),
-            EE_UNITS_CU_BLOCKING_UNIT => h((*u.cx()).mBlockingUnit),
+            EE_UNITS_CU_BLOCKING_UNIT => uh((*u.cx()).mBlockingUnit),
             EE_UNITS_CU_SET_BLOCKING_FIELD => {
-                (*u.cx()).mBlockingUnit = a as usize as _;
+                (*u.cx()).mBlockingUnit = rec::unit_id(a);
                 0
             }
             EE_UNITS_CU_LAST_RESOURCE => uh((*u.cx()).mLastResource),
@@ -958,17 +967,17 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 match b {
                     EE_UNITS_CU_FIELD_LAUNCHER_CLASS => (*cx).mLauncherClass = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_OWNER => (*cx).mOwner = None,
-                    EE_UNITS_CU_FIELD_ACTIVE_GROUP => (*cx).mActiveGroup = std::ptr::null_mut(),
+                    EE_UNITS_CU_FIELD_ACTIVE_GROUP => (*cx).mActiveGroup = None,
                     EE_UNITS_CU_FIELD_PREVIOUS_PART => (*cx).mPreviousPart = None,
                     EE_UNITS_CU_FIELD_NEXT_PART => (*cx).mNextPart = None,
                     EE_UNITS_CU_FIELD_HOME_BASE => (*cx).mHomeBase = None,
                     EE_UNITS_CU_FIELD_CONTAINER => (*cx).mContainer = None,
                     EE_UNITS_CU_FIELD_SOUND => (*cx).mSound = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_ACTIVE_GOAL => (*cx).mActiveGoal = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_GOAL_STATE => (*cx).mGoalState = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_BLOCKING_UNIT => (*cx).mBlockingUnit = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_PATROL_GROUP => (*cx).mPatrolGroup = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_TURRET_ANGLES => (*cx).mTurretAngles = std::ptr::null_mut(),
+                    EE_UNITS_CU_FIELD_ACTIVE_GOAL => (*cx).mActiveGoal = None,
+                    EE_UNITS_CU_FIELD_GOAL_STATE => (*cx).mGoalState = None,
+                    EE_UNITS_CU_FIELD_BLOCKING_UNIT => (*cx).mBlockingUnit = None,
+                    EE_UNITS_CU_FIELD_PATROL_GROUP => (*cx).mPatrolGroup = None,
+                    EE_UNITS_CU_FIELD_TURRET_ANGLES => (*cx).mTurretAngles.clear(),
                     EE_UNITS_CU_FIELD_ORBITALS => (*cx).mOrbitals = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_WHEELS => (*cx).mWheels = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_GATHERED_RESOURCE => (*cx).mGatheredResource = None,
@@ -990,11 +999,11 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 0
             }
             EE_UNITS_CU_PATROL_REMOVE => {
-                crate::units::patrol_group::game_remove((*u.cx()).mPatrolGroup as u64, unit);
+                crate::units::patrol_group::game_remove((*u.cx()).mPatrolGroup.map_or(0, PatrolGroupId::to_raw), unit);
                 0
             }
             EE_UNITS_CU_PATROL_DEREFERENCE => {
-                crate::units::patrol_group::game_dereference((*u.cx()).mPatrolGroup as u64);
+                crate::units::patrol_group::game_dereference((*u.cx()).mPatrolGroup.map_or(0, PatrolGroupId::to_raw));
                 0
             }
             EE_UNITS_CU_PATROL_REFERENCE => {
@@ -1411,9 +1420,9 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             EE_UNITS_CUM_UNIT_ID => long((*u.rts()).mUnitID as i32),
             // through the unit's mComplexUnit (GetChecksum's, the dump's)
             EE_UNITS_CU_TIMES_UPDATED => ulong((*u.complex().cx()).mTimesUpdated),
-            EE_UNITS_CU_HAS_ACTIVE_GROUP => i64::from(!(*u.complex().cx()).mActiveGroup.is_null()),
-            EE_UNITS_CU_NO_ACTIVE_GROUP => i64::from((*u.complex().cx()).mActiveGroup.is_null()),
-            EE_UNITS_CU_HAS_GOAL_STATE_NOW => i64::from(!(*u.complex().cx()).mGoalState.is_null()),
+            EE_UNITS_CU_HAS_ACTIVE_GROUP => i64::from((*u.complex().cx()).mActiveGroup.is_some()),
+            EE_UNITS_CU_NO_ACTIVE_GROUP => i64::from((*u.complex().cx()).mActiveGroup.is_none()),
+            EE_UNITS_CU_HAS_GOAL_STATE_NOW => i64::from((*u.complex().cx()).mGoalState.is_some()),
             EE_UNITS_CU_COMMAND_OR_ZERO => u.complex().command_type(),
             EE_UNITS_CU_CHECKSUM_LOCATION => bits(u.complex().location(match b {
                 0 => 0,
@@ -1580,7 +1589,7 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             EE_UNITS_CU_PAIRS_SIZE => *pc::<usize>(a).add(1) as i64,
             EE_UNITS_CU_PAIR_UNIT => *(*pc::<*const u64>(a)).add(2 * b as usize + (c != 0) as usize) as i64,
             EE_UNITS_CU_COPY_TURRET_ANGLE => {
-                *(*u.cx()).mTurretAngles.add(b as usize) = *(*o.cx()).mTurretAngles.add(b as usize);
+                (&mut (*u.cx()).mTurretAngles)[b as usize] = (&(*o.cx()).mTurretAngles)[b as usize];
                 0
             }
             // the class upgrade `a`'s
@@ -1907,7 +1916,7 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             0
         }
         EE_UNITS_EUM_HIT_POINTS_OF => with_unit(a, |u| long(u.unit.mHitPoints)).unwrap_or(0),
-        EE_UNITS_EUM_HAS_COMPLEX => i64::from(with_unit(unit, |u| !u.unit.mComplexUnit.is_null()).unwrap_or(false)),
+        EE_UNITS_EUM_HAS_COMPLEX => i64::from(with_unit(unit, |u| u.unit.mComplexUnit.is_some()).unwrap_or(false)),
         EE_UNITS_EUM_COPY_RESOURCE_TYPE => {
             let rt = with_unit(a, |u| u.unit.mResourceType).unwrap_or(0);
             with_unit_mut(unit, |u| u.unit.mResourceType = rt);
@@ -1938,7 +1947,13 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             0
         }
         EE_UNITS_EUM_SET_COMPLEX_SELF => {
-            with_unit_mut(unit, |u| u.unit.mComplexUnit = unit as usize as _);
+            rec::with_units_mut(|units| {
+                if let Some(id) = units.id_of_handle(unit) {
+                    if let Some(u) = units.get_mut(id) {
+                        u.unit.mComplexUnit = Some(id);
+                    }
+                }
+            });
             0
         }
         EE_UNITS_EUM_CLEAR_CLASS => {
@@ -1946,7 +1961,7 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             0
         }
         EE_UNITS_EUM_CLEAR_COMPLEX => {
-            with_unit_mut(unit, |u| u.unit.mComplexUnit = std::ptr::null_mut());
+            with_unit_mut(unit, |u| u.unit.mComplexUnit = None);
             0
         }
         EE_UNITS_EUM_CLEAR_HIDDEN => {
@@ -2037,7 +2052,7 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
                 f[0] = (*id().stats()).mMaxVelocity;
                 0
             }
-            EE_UNITS_UH_GOAL_STATE => h((*id().cx()).mGoalState),
+            EE_UNITS_UH_GOAL_STATE => (*id().cx()).mGoalState.map_or(0, GoalId::to_raw) as i64,
             EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UH_HAS_TILE_NODE => i64::from(o.tile_node() != 0),
             EE_UNITS_UH_STATS_CREATION_SOUND => {
@@ -2099,7 +2114,7 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
             EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong((*u.cx()).mNextTriggerTime),
             EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
             EE_UNITS_AI_H_COMMAND => h((*u.cx()).mCommand),
-            EE_UNITS_AI_H_HAS_GOAL => i64::from(!(*u.cx()).mGoalState.is_null()),
+            EE_UNITS_AI_H_HAS_GOAL => i64::from((*u.cx()).mGoalState.is_some()),
             EE_UNITS_AI_H_ACTION_TYPE => i64::from((*pc::<crate::units::script::Action>(a)).kind),
             EE_UNITS_AI_H_SET_COMMAND => {
                 (*u.cx()).mCommand = a as usize as _;
@@ -2366,7 +2381,10 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
         Some(match code {
             // units round 16: the goal's start time (its head record)
             EE_UNITS_ACT_GOAL_START_TIME => {
-                crate::units::goal_obj::goal_set_start_time((*u.cx()).mGoalState as u64, game_time() as u32);
+                crate::units::goal_obj::goal_set_start_time(
+                    (*u.cx()).mGoalState.map_or(0, GoalId::to_raw),
+                    game_time() as u32,
+                );
                 0
             }
             EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
@@ -2564,8 +2582,8 @@ pub(crate) fn cond_host_view(
                 io.p = *addr_of!((*crate::units::rec::complex(a)).mInitialContactLocation).cast::<[f32; 3]>();
                 0
             }
-            EE_UNITS_UAI_GOAL_STATE => h((*u.cx()).mGoalState),
-            EE_UNITS_UAI_ACTIVE_GOAL => h((*u.cx()).mActiveGoal),
+            EE_UNITS_UAI_GOAL_STATE => (*u.cx()).mGoalState.map_or(0, GoalId::to_raw) as i64,
+            EE_UNITS_UAI_ACTIVE_GOAL => (*u.cx()).mActiveGoal.map_or(0, GoalId::to_raw) as i64,
             EE_UNITS_UAI_ATTACK_OF => {
                 io.f = (*o.stats()).mAttack;
                 0
@@ -2580,7 +2598,7 @@ pub(crate) fn cond_host_view(
             }
             EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
             EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
-            EE_UNITS_UAI_HAS_BLOCKING => i64::from(!(*u.cx()).mBlockingUnit.is_null()),
+            EE_UNITS_UAI_HAS_BLOCKING => i64::from((*u.cx()).mBlockingUnit.is_some()),
             EE_UNITS_UAI_IS_MELEE => i64::from(flag!(u.class(), mIsMelee)),
             EE_UNITS_UAI_VELOCITY => {
                 io.f = (*u.cx()).mVelocity;
@@ -2730,7 +2748,7 @@ pub(crate) fn dop_view(
             EE_UNITS_DOP_PLAYER_PATROL_GROUP => crate::units::player_body::game::ee_units_player_body(
                 p(u.player()),
                 crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
-                saved_id((*u.cx()).mPatrolGroup) as u64,
+                u64::from(pending_ref(unit, |r| r.patrol_group)),
                 0,
                 0,
                 0.0,
@@ -2957,7 +2975,7 @@ pub(crate) fn dop_view(
             }
             EE_UNITS_DOP_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, unit, b as i32 as i64, 0, 0),
             EE_UNITS_DOP_SET_PATROL_GROUP => {
-                (*u.cx()).mPatrolGroup = pm(a);
+                (*u.cx()).mPatrolGroup = PatrolGroupId::from_raw(a);
                 0
             }
             EE_UNITS_DOP_SET_CURRENT_RESEARCH => {
@@ -3045,10 +3063,10 @@ pub(crate) fn dop_view(
                 (*u.cx()).mCurrentPhysicsAction = b as i32 as u32;
                 0
             }
-            EE_UNITS_DOP_PATROL_IS_UNSET => i64::from((*u.cx()).mPatrolGroup as usize == usize::MAX),
-            EE_UNITS_DOP_PATROL_GROUP => (*u.cx()).mPatrolGroup as usize as i64,
+            EE_UNITS_DOP_PATROL_IS_UNSET => i64::from(pending_ref(unit, |p| p.patrol_group) == u32::MAX),
+            EE_UNITS_DOP_PATROL_GROUP => (*u.cx()).mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             EE_UNITS_DOP_PATROL_REFERENCE => {
-                crate::units::patrol_group::reference((*u.cx()).mPatrolGroup as u64);
+                crate::units::patrol_group::reference((*u.cx()).mPatrolGroup.map_or(0, PatrolGroupId::to_raw));
                 0
             }
             EE_UNITS_DOP_PREVIOUS_PART_ID => i64::from(pending_ref(unit, |p| p.previous_part)),
@@ -3074,8 +3092,8 @@ pub(crate) fn dop_view(
             EE_UNITS_DOP_BUILD_QUEUE_COUNT => u.queue_len() as i64,
             EE_UNITS_DOP_BUILD_QUEUE_TECH => long(u.queue_entry(b as u64).mTechnology),
             EE_UNITS_DOP_NUM_TURRET_ANGLES => long((*u.cx()).mNumTurretAngles),
-            EE_UNITS_DOP_TURRET_ANGLE => bits(*(*u.cx()).mTurretAngles.add(b as usize)),
-            EE_UNITS_DOP_HAS_TURRET_ANGLES => i64::from(!(*u.cx()).mTurretAngles.is_null()),
+            EE_UNITS_DOP_TURRET_ANGLE => bits((&(*u.cx()).mTurretAngles)[b as usize]),
+            EE_UNITS_DOP_HAS_TURRET_ANGLES => i64::from(!(*u.cx()).mTurretAngles.is_empty()),
             // units round 22: RepairPointers' new angles (were the C++'s sRepairTurrets, new float[] and delete[])
             // units round 22 (were the C++ host's): a build goal's technology, the behaviours' table (ee_data's)
             EE_UNITS_DOP_BUILD_TECH => {
@@ -3091,24 +3109,26 @@ pub(crate) fn dop_view(
                 ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, 5) as usize as i64
             }
             EE_UNITS_DOP_SCRATCH_TURRETS_NEW => {
-                let angles = if b == 0 { std::ptr::null_mut() } else { turret_angles_new(b as usize) };
-                REPAIR_TURRETS.with(|r| r.set(angles));
+                REPAIR_TURRETS.with_borrow_mut(|v| {
+                    v.clear();
+                    v.resize(b as usize, 0.0);
+                });
                 0
             }
             EE_UNITS_DOP_SCRATCH_TURRET_SET => {
-                *REPAIR_TURRETS.with(|r| r.get()).add(b as usize) = f32::from_bits(c as u32);
+                REPAIR_TURRETS.with_borrow_mut(|v| v[b as usize] = f32::from_bits(c as u32));
                 0
             }
             EE_UNITS_DOP_TURRETS_DELETE => {
-                turret_angles_free((*u.cx()).mTurretAngles);
+                (*u.cx()).mTurretAngles.clear();
                 0
             }
             EE_UNITS_DOP_TURRETS_ASSIGN => {
-                (*u.cx()).mTurretAngles = REPAIR_TURRETS.with(|r| r.get());
+                (*u.cx()).mTurretAngles = REPAIR_TURRETS.with_borrow_mut(std::mem::take);
                 0
             }
             EE_UNITS_DOP_SET_TURRET_ANGLE => {
-                *(*u.cx()).mTurretAngles.add(b as usize) = f32::from_bits(c as u32);
+                (&mut (*u.cx()).mTurretAngles)[b as usize] = f32::from_bits(c as u32);
                 0
             }
             EE_UNITS_DOP_HIT_POINTS => long((*u.uf()).mHitPoints),
@@ -3315,7 +3335,7 @@ pub(crate) fn save_view(
     // SAFETY: the caller's contract: each statement reads or writes a member of the live unit, as its C++ did
     unsafe {
         match op {
-            EE_UNITS_DOPS_TURRET_ANGLE => io.f = *(*u.cx()).mTurretAngles.add(index as usize),
+            EE_UNITS_DOPS_TURRET_ANGLE => io.f = (&(*u.cx()).mTurretAngles)[index as usize],
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT => io.i = goals::unit_queues(unit).len() as i64,
             EE_UNITS_DOPS_HAS_HERD => io.i = i64::from(!(*u.cx()).mHerd.is_null()),
             // units round 18: the citizen queue and the ignored targets are Rust-owned arrays
@@ -3377,10 +3397,10 @@ pub(crate) fn save_view(
                 body(EE_UNITS_CU_DO_START_ACTION, unit, io.i as u32 as i32 as i64, 0, 0);
             }
             EE_UNITS_UNIT_LOAD_GET if index == EE_UNITS_UNIT_LOAD_GET_TURRET_COUNT => {
-                io.i = if (*u.cx()).mTurretAngles.is_null() { 0 } else { long((*u.cx()).mNumTurretAngles) }
+                io.i = if (*u.cx()).mTurretAngles.is_empty() { 0 } else { long((*u.cx()).mNumTurretAngles) }
             }
             EE_UNITS_UNIT_LOAD_GET if index == EE_UNITS_UNIT_LOAD_GET_TURRET_ANGLE => {
-                io.f = *(*u.cx()).mTurretAngles.add(io.i as usize)
+                io.f = (&(*u.cx()).mTurretAngles)[io.i as usize]
             }
             _ => return None,
         }

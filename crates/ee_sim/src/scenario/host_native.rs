@@ -60,7 +60,7 @@ use crate::scenario::world_views::{
 };
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
-    unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| u.unit.mComplexUnit as usize as u64)
+    unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
 }
 
 fn read_unit<R: Default>(h: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> R {
@@ -72,7 +72,7 @@ fn read_complex<R: Default>(h: u64, f: impl FnOnce(u64, &crate::world::unit::Uni
 }
 
 fn complex_of(h: u64) -> u64 {
-    read_unit(h, |u| u.unit.mComplexUnit as usize as u64)
+    read_world(|w| complex_in(w, h))
 }
 
 fn player_of(h: u64) -> u64 {
@@ -230,8 +230,11 @@ pub unsafe fn world(
                 // the effect run's single statements (world_compose.rs; units by id, players by index)
                 EE_SCENARIO_WX_DETACH => {
                     let u = unit(a[0]);
-                    let (pl, c) =
-                        read_unit(u, |unit| (unit.rts.mPlayer as usize as u64, unit.unit.mComplexUnit as usize as u64));
+                    let (pl, c) = read_world(|w| {
+                        unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
+                            (unit.rts.mPlayer as usize as u64, w.units().handle_of_opt(unit.unit.mComplexUnit))
+                        })
+                    });
                     sys::detach_unit(pl, c);
                     0
                 }
@@ -754,7 +757,9 @@ pub unsafe fn world(
                             0,
                         ),
                         EE_SCENARIO_WX_GOAL_PATROL_POINT => {
-                            let (c, patrol) = read_complex(unit(a[0]), |c, u| (c, u.complex.mPatrolGroup as u64));
+                            let (c, patrol) = read_complex(unit(a[0]), |c, u| {
+                                (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
+                            });
                             gc::ee_units_goal_new_io(9, true, EE_UNITS_GOAL_NEW_PATROL, patrol, c, io)
                         }
                         EE_SCENARIO_WX_GOAL_PATROL_NEW => {
@@ -873,7 +878,9 @@ pub unsafe fn world(
                         crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport
                     } as u8;
                     let goal = read_complex(unit(a[0]), |_, u| {
-                        u.complex.mGoalState.cast::<crate::units::goal_obj::EeUnitsGoalBase>()
+                        core::ptr::without_provenance_mut::<crate::units::goal_obj::EeUnitsGoalBase>(
+                            u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize,
+                        )
                     });
                     run_state().mGoal =
                         if !goal.is_null() && crate::units::goal_obj::goal_kind_at(goal as usize) == kind {
@@ -1117,8 +1124,10 @@ pub unsafe fn world(
                 // the transport's class's FilterLoadable (NULL for a class of another kind, as the C++ cast's)
                 EE_SCENARIO_WX_FILTER_LOADABLE => {
                     let u = unit(a[0]);
-                    let (cls, transport) = read_unit(u, |unit| {
-                        (unit.unit.mUnitClass as usize as u64, unit.unit.mComplexUnit as usize as u64)
+                    let (cls, transport) = read_world(|w| {
+                        unit_id_in(w, u).and_then(|id| w.units().get(id)).map_or((0, 0), |unit| {
+                            (unit.unit.mUnitClass as usize as u64, w.units().handle_of_opt(unit.unit.mComplexUnit))
+                        })
                     });
                     let class = class_of_kind(cls, crate::units::kinds::EE_CLASS_KIND_TRANSPORT);
                     let lists = run_state().lists();

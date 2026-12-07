@@ -337,11 +337,7 @@ pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) 
     } else {
         let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(
-                crate::gamecpp::records::un(u).mComplexUnit as P,
-                &[ptr(&mut at)],
-                &[],
-            );
+            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
         } else {
             crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }

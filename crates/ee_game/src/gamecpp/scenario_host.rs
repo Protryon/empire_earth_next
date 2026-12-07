@@ -694,7 +694,7 @@ pub(crate) unsafe fn world_cu(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
         return crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a[0] as i32, a[1] as i32) as i64;
     }
     let unit = (*ctx).unit as usize;
-    let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as usize } else { 0 };
+    let complex = crate::gamecpp::records::complex_of(unit);
     #[cfg(not(test))]
     match a[0] {
         EE_SCENARIO_CU_HIT_POINTS => {
@@ -889,7 +889,7 @@ pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
     let head = &mut *(run as *mut EeScenarioRunHead);
     let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
     let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) };
-    let cx_of = |id: i64| crate::gamecpp::records::un(unit(id)).mComplexUnit as usize;
+    let cx_of = |id: i64| crate::gamecpp::records::complex_of(unit(id));
     let player = |idx: i64| g_player(idx as usize);
     let tech_of = |idx: i64| (*ee_sim::units::player_objects::objects_of(player(idx) as u64)).mTechnologies;
     let effect_tech = || (*(head.ctx.effect as *const ee_sim::scenario::fields::EeScenarioEffectFields)).mTechnology;
@@ -1487,7 +1487,7 @@ pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
             #[cfg(not(test))]
             {
                 let head = head();
-                let cx = crate::gamecpp::records::un(head.ctx.unit as usize).mComplexUnit as usize as u64;
+                let cx = crate::gamecpp::records::complex_of(head.ctx.unit as usize) as u64;
                 let empty: [*const c_void; 3] = [core::ptr::null(); 3];
                 let goal = sys::ee_units_goal_new_load(
                     ee_sim::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
@@ -1519,8 +1519,8 @@ pub(crate) unsafe fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i
             #[cfg(not(test))]
             {
                 let grp = (*ee_sim::units::player_objects::objects_of(a[0] as usize as u64)).mActiveGroup;
-                let cx = crate::gamecpp::records::un(a[1] as usize).mComplexUnit;
-                i64::from(sys::ee_units_group_contains(grp.cast(), cx.cast()))
+                let cx = crate::gamecpp::records::complex_ptr(a[1] as usize);
+                i64::from(sys::ee_units_group_contains(grp.cast(), cx))
             }
             #[cfg(test)]
             0

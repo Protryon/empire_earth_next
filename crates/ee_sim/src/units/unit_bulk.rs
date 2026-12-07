@@ -351,12 +351,12 @@ pub unsafe fn ee_units_complex_copy(
 ) {
     // SAFETY: the caller's contract; the copies are made from a value of the other record
     unsafe {
-        let other = *other;
+        let other = &*other;
         let cx = &mut *cx;
         match block {
-            0 => copy_first(cx, &other, &*input),
-            1 => copy_second(cx, &other),
-            _ => copy_third(cx, &other),
+            0 => copy_first(cx, other, &*input),
+            1 => copy_second(cx, other),
+            _ => copy_third(cx, other),
         }
     }
 }

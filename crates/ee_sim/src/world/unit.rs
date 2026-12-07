@@ -65,6 +65,7 @@ pub struct PendingComplexUnitRefs {
     pub mine: u32,
     pub holder: u32,
     pub last_resource: u32,
+    pub patrol_group: u32,
 }
 
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].

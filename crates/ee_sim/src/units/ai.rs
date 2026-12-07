@@ -383,7 +383,8 @@ pub mod game {
                     EE_UNITS_AI_H_GOAL_ACTION => return self.1 as i64,
                     // `theUnit->mGoalState->IsActive(&action)` (goal_calls.rs)
                     EE_UNITS_AI_H_GOAL_ACTIVE => {
-                        let goal = (*crate::units::rec::complex(unit)).mGoalState as usize as *const _;
+                        let goal = (*crate::units::rec::complex(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw)
+                            as usize as *const _;
                         return i64::from(crate::units::goal_calls::ee_units_goal_is_active(goal, &mut self.1));
                     }
                     // `(long)theUnit->mUnitClass->EvaluateCondition(theUnit, (unsigned long)trigger)`

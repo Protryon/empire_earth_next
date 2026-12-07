@@ -147,14 +147,14 @@ mod tests {
         assert_eq!(tile(map, -1, 0), 0);
         let t0 = tile(map, 0, 0);
         assert_eq!(t0, f.tile_array[0]);
-        assert_eq!(tile_state(t0), (1, 0.0, Some(addr(&*f.tree))));
+        assert_eq!(tile_state(t0), (1, 0.0, Some(f.tree_addr)));
         assert_eq!(tile_state(tile(map, 1, 1)), (3, 1.0, None));
         let k = addr(&*f.class);
         let c = class_of(k);
         assert_eq!((c.is_wall, c.tile_size, c.enabled), (true, 0, false));
-        let soldier = unit(addr(&*f.soldier));
-        assert_eq!((soldier.complex, soldier.class, soldier.player), (addr(&*f.soldier), k, addr(&*f.player)));
-        let tree = unit(addr(&*f.tree));
+        let soldier = unit(f.soldier_addr);
+        assert_eq!((soldier.complex, soldier.class, soldier.player), (f.soldier_addr, k, addr(&*f.player)));
+        let tree = unit(f.tree_addr);
         assert_eq!((tree.complex, tree.resource_type, tree.resource_amount, tree.paid_for), (0, 2, 300, false));
         let p = addr(&*f.player);
         assert_eq!((player_id(p), player_enemy(p, 2), player_enemy(p, 3)), (1, 1, 0));

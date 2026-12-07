@@ -29,7 +29,7 @@ fn fields(_: P) -> *mut EeAppCameraFields {
 /// centre just above the terrain.
 pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
     let u = unit as P;
-    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
+    let cx = crate::gamecpp::records::complex_of(u);
     if cx != 0 {
         let scale = hd(O::RrPhysicalScale, cx, &[], &[]);
         let mut offset = Ge3DPoint::default();

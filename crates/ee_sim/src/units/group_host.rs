@@ -284,7 +284,7 @@ impl GroupHost for GameGroups {
         crate::units::cu_fwd_view::release_unit_ref(unit);
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
-        edit_unit(unit, |u| u.complex.mActiveGroup = std::ptr::without_provenance_mut(group as usize));
+        edit_unit(unit, |u| u.complex.mActiveGroup = crate::ids::GroupId::from_raw(group));
     }
     fn world_unit(&mut self, id: i64) -> u64 {
         crate::world::game_hooks::world_unit(id as i32 as u32)

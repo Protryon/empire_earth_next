@@ -226,7 +226,7 @@ unsafe fn as_complex(p: *mut c_void, is_complex: i64) -> usize {
     if is_complex != 0 {
         p as usize
     } else if !p.is_null() {
-        rec::un(p as usize).mComplexUnit as usize
+        rec::complex_of(p as usize)
     } else {
         0
     }

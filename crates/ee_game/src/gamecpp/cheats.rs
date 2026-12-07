@@ -105,7 +105,7 @@ fn c_line(line: &[u8]) -> CString {
 fn kill(pl: P, all: bool) {
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     each_unit(pl, |u| {
-        let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
+        let cx = crate::gamecpp::records::complex_of(u);
         if !all && pobj(current).mViewedUnit as P == u {
             return;
         }
@@ -184,7 +184,7 @@ fn action(action: CheatAction, player: u32) {
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
-            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
+            let cx = crate::gamecpp::records::complex_of(u);
             if uf(u).mHitPoints > 0 && cx != 0 && cf(cx).mPowerRegenTimer > 0 && cf(cx).mPower != stats(u).mPower {
                 cf(cx).mPower = stats(u).mPower;
             }
@@ -203,7 +203,7 @@ fn action(action: CheatAction, player: u32) {
         }),
         CheatAction::Refuel => each_unit(pl, |u| {
             // living aircraft refuelled; grounded ones commandable again
-            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
+            let cx = crate::gamecpp::records::complex_of(u);
             if !(uf(u).mHitPoints > 0) || cx == 0 || !(stats(u).mFlightTime > 0) {
                 return;
             }

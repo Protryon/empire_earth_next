@@ -144,7 +144,7 @@ impl MoveHost for Mock {
         if obj == 0 {
             return EeUnitsComplexUnitFields::default();
         }
-        *self.u(obj).cx
+        (*self.u(obj).cx).clone()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
         if obj != 0 {

@@ -56,7 +56,11 @@ fn read_unit<R: Default>(u: i64, f: impl FnOnce(&crate::world::unit::Unit) -> R)
 
 /// Unit `u`'s `mComplexUnit` (0: none).
 fn complex_of(u: i64) -> i64 {
-    read_unit(u, |unit| unit.unit.mComplexUnit as usize as i64)
+    crate::scenario::world_views::read_world(|w| {
+        crate::scenario::world_views::unit_id_in(w, u as u64)
+            .and_then(|id| w.units().get(id))
+            .map_or(0, |unit| w.units().handle_of_opt(unit.unit.mComplexUnit) as i64)
+    })
 }
 
 /// `EEPlayerClassStats(player, class)`: the player's upgrade of class `class` (0 past the classes or without one).

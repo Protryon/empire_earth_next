@@ -66,7 +66,7 @@ fn class_of(unit: usize) -> usize {
 }
 /// `unit->mComplexUnit` (`GetComplexUnit()`).
 fn complex_of(unit: usize) -> usize {
-    r::un(unit).mComplexUnit as usize
+    r::complex_of(unit)
 }
 /// `unit->mUnitID` as a message value (an `unsigned long`).
 fn id_of(unit: usize) -> V {

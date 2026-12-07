@@ -565,13 +565,13 @@ pub fn ee_units_goal_queues_tick(unit: u64) {
 
 fn set_goal_state(unit: u64, goal: u64) {
     crate::units::rec::with_unit_mut(unit, |u| {
-        u.complex.mGoalState = goal as usize as *mut _;
+        u.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
     });
 }
 
 fn set_active_goal(unit: u64, goal: u64) {
     crate::units::rec::with_unit_mut(unit, |u| {
-        u.complex.mActiveGoal = goal as usize as *mut _;
+        u.complex.mActiveGoal = crate::ids::GoalId::from_raw(goal);
     });
 }
 
@@ -711,7 +711,8 @@ pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
 /// the main queue and the next goal starts when it suits the unit (every next one with `start_all`, else the first
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
-    let current = crate::units::rec::with_unit(unit, |u| u.complex.mGoalState as u64).unwrap_or(0);
+    let current =
+        crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
     if is_auto_waypoint(current) && with_queue(unit, 0, |_| ()).is_some() {
         loop {
             pop_delete_unit_queue(unit, 0, true, w);

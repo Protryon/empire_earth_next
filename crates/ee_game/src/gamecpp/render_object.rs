@@ -854,7 +854,7 @@ impl FillHost for GameFill {
         color(c)
     }
     fn side_part(&mut self, unit: u64) -> bool {
-        super::records::gate_is_side_part(super::records::un(unit as P).mComplexUnit as P)
+        super::records::gate_is_side_part(super::records::complex_of(unit as P))
     }
     fn land_building(&mut self, class: u64) -> bool {
         crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
@@ -865,22 +865,18 @@ impl FillHost for GameFill {
         [p.x, p.y, p.z]
     }
     fn group_contains(&mut self, player: u64, unit: u64) -> bool {
-        crate::gamecpp::sim_calls::selected_contains(
-            player as P,
-            crate::gamecpp::records::un(unit as P).mComplexUnit as P,
-        )
+        crate::gamecpp::sim_calls::selected_contains(player as P, crate::gamecpp::records::complex_of(unit as P))
     }
     fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
         let ru = list_unit(out);
-        let complex = crate::gamecpp::records::un(unit as P).mComplexUnit as usize;
+        let complex = crate::gamecpp::records::complex_of(unit as P);
         let cx = crate::gamecpp::records::cx(complex);
         let object = Gobj(ru.head.source as usize);
         let turrets = Gobj(crate::gamecpp::gameops_direct::un_get_model(complex, &[], &[]) as usize).num_parts();
         ru.turret_angles.resize(turrets, 0.0);
         ru.turret_models.resize(turrets, 0);
         for i in 0..turrets {
-            // SAFETY: the complex unit's turret angles (one a part)
-            ru.turret_angles[i] = unsafe { *cx.mTurretAngles.add(i) };
+            ru.turret_angles[i] = cx.mTurretAngles[i];
             ru.turret_models[i] = object.turret_model(i);
         }
         let orbitals = cx.mNumOrbitals as usize;
@@ -938,7 +934,7 @@ impl FillHost for GameFill {
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
         let unit = unit as P;
         let mut morale = EeGfxFillMorale::default();
-        let list = &super::records::cx(super::records::un(unit).mComplexUnit as P).mAffectingAreaEffects;
+        let list = &super::records::cx(super::records::complex_of(unit)).mAffectingAreaEffects;
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
         for i in 0..list.mCount {
@@ -1334,7 +1330,7 @@ fn drawn_first(ask: *mut c_void) -> bool {
 fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    let cx = super::records::un(unit).mComplexUnit as usize;
+    let cx = super::records::complex_of(unit);
     // SAFETY: the complex unit's physical model; the game's viewport
     unsafe {
         let pm = &(*(cx as *const ee_sim::world::unit::Unit)).physical_model;
@@ -1499,7 +1495,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             let mut node = super::map::tile_first_node(tile);
             while node != 0 {
                 let mut unit = hp(O::RoNodeUnit, node, &[]);
-                if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                if crate::gamecpp::records::un(unit).mComplexUnit.is_some() {
                     unit = crate::gamecpp::records::with_units(|units| {
                         crate::gamecpp::records::outer_part_in(units, unit)
                     });
@@ -1509,7 +1505,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         && !super::picker::ee_gamecpp_picker_contains(picker(), unit as *mut c_void)
                     {
                         if h(O::RoUnitIsTree, unit, &[]) == 0 {
-                            if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                            if crate::gamecpp::records::un(unit).mComplexUnit.is_some() {
                                 count += 1.0;
                             }
                             let idx = unit_count();
@@ -1529,7 +1525,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             set_object_count(idx + 1);
                         }
                     }
-                    unit = if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                    unit = if crate::gamecpp::records::un(unit).mComplexUnit.is_some() {
                         hp(O::RoUnitNextPart, unit, &[])
                     } else {
                         0
@@ -1667,7 +1663,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                 key.add(h(O::RoUnitId, unit, &[]) as u32);
                 key.add((crate::gamecpp::records::un(unit).mHitPoints as i64) as u32);
                 key.add((crate::gamecpp::records::un(unit).mResourceAmount as i64) as u32);
-                let complex = crate::gamecpp::records::un(unit).mComplexUnit as P;
+                let complex = crate::gamecpp::records::complex_of(unit);
                 if complex != 0 {
                     // SAFETY: the complex unit's physical model's location (sixteen floats)
                     let location = unsafe { *(hp(O::RoComplexLocation, complex, &[]) as *const GeTransformation) };

@@ -114,7 +114,7 @@ fn enemy(pl: P, other: u32) -> u32 {
 }
 
 fn complex(u: P) -> P {
-    crate::gamecpp::records::un(u).mComplexUnit as P
+    crate::gamecpp::records::complex_of(u)
 }
 
 fn unit_class(u: P) -> P {

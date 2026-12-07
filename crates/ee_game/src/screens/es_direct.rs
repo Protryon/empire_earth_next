@@ -2161,7 +2161,7 @@ pub fn cem_password(o: EeScreensShimOut) {
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex() -> bool {
     let unit = ptr_slot(S::kScratchDsuUnit);
-    crate::gamecpp::records::with_unit(unit, |u| !u.unit.mComplexUnit.is_null())
+    crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit.is_some())
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.

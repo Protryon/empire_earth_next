@@ -652,8 +652,9 @@ pub mod game {
                         return 0;
                     }
                     EE_UNITS_DM_IS_FOUNDATION => {
-                        let complex =
-                            crate::units::rec::with_unit(a, |u| u.unit.mComplexUnit as usize as u64).unwrap_or(0);
+                        let complex = crate::units::rec::with_units(|units| {
+                            units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                        });
                         return crate::units::cu_fwd_view::is_foundation(complex);
                     }
                     EE_UNITS_DM_DG_REFERENCE => {

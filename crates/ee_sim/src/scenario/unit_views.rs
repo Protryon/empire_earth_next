@@ -158,7 +158,7 @@ pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<
                         Some(if op == EE_SCENARIO_READ_UNIT_TILE {
                             pack(u.rts.mTileX as i64, u.rts.mTileY as i64)
                         } else {
-                            (!u.unit.mComplexUnit.is_null()) as i64
+                            u.unit.mComplexUnit.is_some() as i64
                         })
                     }
                 }

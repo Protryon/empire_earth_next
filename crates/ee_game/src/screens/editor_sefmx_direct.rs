@@ -545,7 +545,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
             }
             EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
-                let cx = crate::gamecpp::records::with_unit(p[0] as _, |u| u.unit.mComplexUnit as usize);
+                let cx = crate::gamecpp::records::complex_of(p[0] as usize);
                 let n = crate::gamecpp::records::with_unit(cx, |c| {
                     if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
                         c.complex.mCargoRoom as i64

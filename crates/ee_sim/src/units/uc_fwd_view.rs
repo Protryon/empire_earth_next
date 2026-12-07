@@ -140,7 +140,7 @@ pub(crate) fn create_unit_at(class: u64, creator: u64, m: u64, player: i64, foun
 ///
 /// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
 pub(crate) fn complex_of(unit: i64) -> i64 {
-    crate::units::rec::with_unit(unit as u64, |u| u.unit.mComplexUnit as usize as i64).unwrap_or(0)
+    crate::units::rec::complex_handle(unit as u64) as i64
 }
 
 /// The class's `mCategory` (as `FindResourceOfKind` passes it: 32 bits).

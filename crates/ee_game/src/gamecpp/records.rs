@@ -265,11 +265,9 @@ pub fn outer_part_with_id_in(
     id: ee_sim::ids::UnitId,
     unit: P,
 ) -> (P, ee_sim::ids::UnitId) {
-    let carrier = units.get(id).map_or(0, |u| u.unit.mComplexUnit as u64);
-    if carrier == 0 {
+    let Some(mut cur_id) = units.get(id).and_then(|u| u.unit.mComplexUnit) else {
         return (unit, id);
-    }
-    let mut cur_id = unit_id_in(units, carrier).expect("live carrier");
+    };
     while let Some(prev_id) = units.get(cur_id).expect("live carrier").complex.mPreviousPart {
         cur_id = prev_id;
     }
@@ -285,6 +283,19 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
     with_units(|units| units.handle_of(id).unwrap_or(0) as P)
 }
 
+/// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
+pub fn complex_of(u: P) -> P {
+    if u == 0 {
+        return 0;
+    }
+    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| units.handle_of_opt(unit.unit.mComplexUnit) as P))
+}
+
+/// `u->mComplexUnit` as an opaque pointer (`null` when `u == 0` or not a complex unit).
+pub fn complex_ptr(u: P) -> *mut core::ffi::c_void {
+    core::ptr::with_exposed_provenance_mut(complex_of(u))
+}
+
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
 pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
     let Some(id) = unit_id_in(units, unit as u64) else {
@@ -297,15 +308,14 @@ pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
 pub fn unit_complex_class(unit: P) -> P {
     with_units(|units| {
         let uid = unit_id_in(units, unit as u64).expect("live unit");
-        let complex = units.get(uid).expect("live unit").unit.mComplexUnit as u64;
-        let cid = unit_id_in(units, complex).expect("live complex unit");
+        let cid = units.get(uid).expect("live unit").unit.mComplexUnit.expect("live complex unit");
         units.get(cid).expect("live complex unit").unit.mUnitClass as P
     })
 }
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
 pub fn unit_next(u: P) -> P {
-    with_unit(u, |unit| unit.rts.mNext as P)
+    with_units(|units| units.get_by_handle(u as u64).map_or(0, |unit| units.handle_of_opt(unit.rts.mNext) as P))
 }
 
 /// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.

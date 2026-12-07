@@ -285,7 +285,7 @@ pub(crate) fn conversion_cost(unit: u64) -> i64 {
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
-        let state = || (*cx(unit)).mGoalState as u64;
+        let state = || (*cx(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw);
         let other = a;
         Some(match op {
             // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
@@ -532,7 +532,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UCP_PROTECTED_OF => {
-                i64::from(crate::units::host_fwd::is_protected((*uf(other)).mComplexUnit as u64))
+                i64::from(crate::units::host_fwd::is_protected(crate::units::rec::complex_handle(other)))
             }
             EE_UNITS_UCP_TILE_SEEN => {
                 let player = (*rts(unit)).mPlayer as u64;
@@ -554,7 +554,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UCB_ENERGY_WALL => {
                 crate::units::uu_body::game::ee_units_ub_body(
                     crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
-                    (*uf(a)).mComplexUnit as u64,
+                    crate::units::rec::complex_handle(a),
                     0,
                     1,
                     0,
@@ -798,7 +798,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UC_START_GOAL_ACTION => {
                 use crate::units::cu_body::{game::ee_units_cu_body, EE_UNITS_CU_DO_START_ACTION};
-                let action = call(EE_UNITS_GOAL_START_ACTION, (*cx(other)).mGoalState as u64, 0, 0) as i32;
+                let action = call(
+                    EE_UNITS_GOAL_START_ACTION,
+                    (*cx(other)).mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+                    0,
+                    0,
+                ) as i32;
                 ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(other), action as i64, 0, 0);
                 0
             }
@@ -1160,7 +1165,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCA_POSITION | EE_UNITS_UCB_POSITION_OF => {
                 let of = match op {
                     EE_UNITS_UC_POSITION => a,
-                    EE_UNITS_UCB_POSITION_OF => (*uf(a)).mComplexUnit as u64,
+                    EE_UNITS_UCB_POSITION_OF => crate::units::rec::complex_handle(a),
                     _ => unit,
                 };
                 f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));
@@ -1225,7 +1230,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32) as i32 as i64
             }
             EE_UNITS_UCB_SET_LOCATION_OF => {
-                let of = (*uf(a)).mComplexUnit as u64;
+                let of = crate::units::rec::complex_handle(a);
                 crate::units::u12a_small::game::cu_set_location(of, f[0], f[1], f[2], true);
                 0
             }
@@ -1451,7 +1456,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     Some(&mut cam_out),
                 );
                 let cam = [cam_out[0], cam_out[1], cam_out[2]];
-                let cxu = (*uf(a)).mComplexUnit as u64;
+                let cxu = crate::units::rec::complex_handle(a);
                 let loc = crate::units::host_fwd::unit_transform(cxu);
                 crate::units::uu_ffi::doppler_pitch_unnoted(*v, (*cx(cxu)).mVelocity, &loc, cam, &mut *pitch);
                 0
@@ -1629,7 +1634,7 @@ pub(crate) fn cls(
 
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
-        let state = || (*cx(a)).mGoalState as u64;
+        let state = || (*cx(a)).mGoalState.map_or(0, crate::ids::GoalId::to_raw);
         Some(match op {
             // the world's map and mesh (ee_game gamecpp unit_map.rs; sim round 1)
             crate::units::cls_host::EE_UNITS_CLS_IS_SPACE_MAP => crate::units::host_fwd::is_space_map(),
@@ -1684,7 +1689,7 @@ pub(crate) fn cls(
             EE_UNITS_CLS_MV_GATHER_GOAL => cast(b, K::kGoalGather) as i64,
             EE_UNITS_CLS_MV_GATHER_RESOURCE => call(EE_UNITS_GOAL_GATHER_FIELDS, b, 0, 0),
             // `GetAttackTarget()->GetComplexUnit()`
-            EE_UNITS_CLS_MV_ATTACK_TARGET => (*uf(attack_of(b).target)).mComplexUnit as i64,
+            EE_UNITS_CLS_MV_ATTACK_TARGET => crate::units::rec::complex_handle(attack_of(b).target) as i64,
             EE_UNITS_CLS_MV_AVOIDS_ENEMIES => {
                 i64::from(crate::units::player_kind::avoids_enemies((*rts(a)).mPlayer as u64, a))
             }
@@ -1846,7 +1851,7 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
                 0
             }
             EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
-                (*uf(attack_of((*cx(unit)).mGoalState as u64).target)).mHitPoints as i32
+                (*uf(attack_of((*cx(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw)).target)).mHitPoints as i32
             }
             EE_COMBAT_SHOT_UPDATE_ROTTING => {
                 use crate::units::ucp_people::{game::ee_units_ucp_call, EE_UNITS_UCP_DO_ROTTING_TIME};
@@ -1886,7 +1891,10 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
                 0
             }
             EE_COMBAT_SHOT_CREATE_CALAMITY => {
-                let target = attack_of((*cx((*uf(unit)).mComplexUnit as u64)).mGoalState as u64).target;
+                let target = attack_of(
+                    (*cx(crate::units::rec::complex_handle(unit))).mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+                )
+                .target;
                 let tid = (*rts(target)).mUnitID as u32;
                 let pid = crate::units::host_fwd::player_id_of((*rts(unit)).mPlayer as u64);
                 (crate::host::game().ee_units_g_calamity_create)(2, 0x18, u32::MAX, tid, 0, 0, pid);
@@ -1920,9 +1928,12 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 i64::from(!class.is_null())
             }
             EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
-                attack_of((*cx((*uf(unit)).mComplexUnit as u64)).mGoalState as u64).target as i64
+                attack_of(
+                    (*cx(crate::units::rec::complex_handle(unit))).mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+                )
+                .target as i64
             }
-            EE_COMBAT_SHOT_X_ATTACK_GOAL => (*cx(unit)).mGoalState as i64,
+            EE_COMBAT_SHOT_X_ATTACK_GOAL => (*cx(unit)).mGoalState.map_or(0, crate::ids::GoalId::to_raw) as i64,
             EE_COMBAT_SHOT_X_SET_CONTAINS => {
                 i64::from(crate::app::unit_sets::ee_unit_set_contains(ptr_ref(a), b as u32 as u32))
             }

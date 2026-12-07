@@ -880,7 +880,7 @@ pub mod game {
                 .unwrap_or((0, 0))
         }
         fn complex_of(&mut self, u: u64) -> u64 {
-            crate::units::rec::with_unit(u, |v| v.unit.mComplexUnit as u64).unwrap_or(0)
+            crate::units::rec::complex_handle(u)
         }
         fn location_z(&mut self, u: u64) -> f32 {
             crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)

@@ -158,7 +158,7 @@ fn effect_handle<'a>(c: P) -> &'a mut u32 {
 }
 
 fn complex(u: P) -> P {
-    crate::gamecpp::records::un(u).mComplexUnit as P
+    crate::gamecpp::records::complex_of(u)
 }
 
 fn unit_player(u: P) -> P {
@@ -765,7 +765,7 @@ fn teleport_to(kl: P, caster_unit: P, x: i32, y: i32) -> bool {
     let cx = complex(caster_unit);
     let Some(t) = find_placement(kl, cx, x as u32, y as u32) else { return false };
     set_transformation(cx, &t);
-    let group = crate::gamecpp::records::cx(cx).mActiveGroup as P;
+    let group = crate::gamecpp::records::cx(cx).mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw) as P;
     if group != 0 {
         let at = position(&t);
         crate::gamecpp::gameops_direct::group_tell(group, &[pa(cx), cptr(&at)], &[]);
@@ -941,7 +941,7 @@ fn launch_meteor(kl: P, c: P) {
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
 /// topped up to the cost first.
 fn cloak_unit(c: P, cx: P) {
-    let goal = crate::gamecpp::records::cx(cx).mGoalState as usize;
+    let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     if !(uf(cx).mHitPoints > 0)
         || (goal != 0 && (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {

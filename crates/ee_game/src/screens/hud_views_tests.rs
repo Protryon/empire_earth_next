@@ -93,7 +93,7 @@ fn hud_reads_over_the_views() {
         },
         false,
     );
-    sim_world.units_mut().get_mut(citizen_id).unwrap().unit.mComplexUnit = citizen_h as usize as *mut _;
+    sim_world.units_mut().get_mut(citizen_id).unwrap().unit.mComplexUnit = Some(citizen_id);
     let (_, airport_h) = sim_world.units_mut().insert(
         {
             let mut u = Box::new(Unit::new(false));
@@ -258,21 +258,24 @@ fn hud_reads_over_the_views() {
         let cv = UnitView::of_id(&t, container_id).expect("arena container view");
         assert_eq!(cv.location(), [4.0, 6.0, 0.0]);
     }
-    let (_, dead_h) = sim_world.units_mut().insert(
-        {
-            let mut u = Box::new(Unit::new(false));
-            u.rts.mObjectKind.mValue = 1;
-            u.rts.mUnitID = 88;
-            u
-        },
-        false,
-    );
+    let dead_id = ee_sim::world::game_hooks::with_world_mut(|w| {
+        let (id, _) = w.units_mut().insert(
+            {
+                let mut u = Box::new(Unit::new(false));
+                u.rts.mObjectKind.mValue = 1;
+                u.rts.mUnitID = 88;
+                u
+            },
+            false,
+        );
+        id
+    });
     let action = Box::new(5u32);
     {
         let citizen = sim_world.units_mut().get_mut(citizen_id).unwrap();
-        citizen.rts.mNext = dead_h as usize as *mut _;
+        citizen.rts.mNext = Some(dead_id);
         citizen.rts.mTile = 0x40 as *mut _;
-        citizen.complex.mGoalState = goal as usize as *mut _;
+        citizen.complex.mGoalState = ee_sim::ids::GoalId::from_raw(goal);
         citizen.complex.mCommand = addr(&*action) as *mut _;
         citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;
@@ -311,6 +314,7 @@ fn hud_reads_over_the_views() {
     ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.units_mut().remove(container_id);
+        w.units_mut().remove(dead_id);
     });
     drop((selection, cargo_list, queue));
 }

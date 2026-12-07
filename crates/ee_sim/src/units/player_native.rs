@@ -697,7 +697,7 @@ use crate::cp::town_world::game::ee_cp_town_is_town_unit as g_cp_town_is_town_un
 
 /// Unit `u`'s `mComplexUnit` (an `EEUnit*`'s).
 fn complex_of(u: u64) -> u64 {
-    crate::units::rec::with_unit(u, |u| u.unit.mComplexUnit as usize as u64).unwrap_or(0)
+    crate::units::rec::complex_handle(u)
 }
 
 /// `NULL` as the Rust exports' pointer arguments.
@@ -1163,7 +1163,10 @@ pub unsafe fn player(
             // unit a[0]'s goal if it is a patrol (EEPatrolGoalCast), goal a[0]'s patrol group, and its set to group a[1]
             // (the goals are Rust objects: goal_obj.rs)
             crate::units::player_split_more::EE_UNITS_PLAYER_X_PATROL_GOAL => {
-                let goal = crate::units::rec::with_unit(a0 as u64, |u| u.complex.mGoalState as usize).unwrap_or(0);
+                let goal = crate::units::rec::with_unit(a0 as u64, |u| {
+                    u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize
+                })
+                .unwrap_or(0);
                 let patrol = goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == 9; // kGoalPatrol
                 return Some(if patrol { goal as i64 } else { 0 });
             }

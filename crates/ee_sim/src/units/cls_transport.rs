@@ -56,7 +56,7 @@ pub mod k {
 use k::*;
 
 /// Safe unit snapshot for transport queries.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct TrUnit {
     pub uu: EeUnitsUuUnit,
     pub tile: Tile,
@@ -150,7 +150,7 @@ impl Cls {
 }
 
 /// A unit's reads: its safe snapshot.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Un(pub TrUnit);
 
 impl Un {

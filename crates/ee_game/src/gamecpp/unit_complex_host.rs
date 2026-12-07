@@ -260,7 +260,8 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
             0
         }
         EE_UNITS_CU_DESCRIBE_GOAL => {
-            let goal = rec::cx(u).mGoalState as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
+            let goal = rec::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize
+                as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
             crate::gamecpp::unit_ai_host::ee_gamecpp_goal_debug_line(
                 goal,
                 core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),

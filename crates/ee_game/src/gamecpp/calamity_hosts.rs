@@ -32,7 +32,7 @@ pub fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
 
 /// EE_CONTAGION_WORLD_MARK: the calamity's class flags set on (`set`) or cleared from the unit's complex unit.
 pub fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) -> i64 {
-    let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
+    let cx = crate::gamecpp::records::complex_of(unit as P);
     let class = crate::gamecpp::records::cal_links(calamity as P).mClass as P;
     // SAFETY: the calamity's live class's record (`mClass->mClassFlags`)
     let flags = unsafe { (*crate::gamecpp::records::kl_fields(class)).mClassFlags };
@@ -75,7 +75,7 @@ pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i
 
 /// EE_CONTAGION_WORLD_IMMUNE: the unit is immune (its effect 3 played on it, CONT's record first).
 pub fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
-    let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
+    let cx = crate::gamecpp::records::complex_of(unit as P);
     let mut effect: P = 0;
     if crate::gamecpp::gameops_direct::cx_get_effect(cx, &[3, ptr(&mut effect)], &[]) == 0 {
         return 0;

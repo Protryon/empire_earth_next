@@ -381,8 +381,7 @@ pub fn physical(c: &UnitView<'_>) -> Physical {
 
 /// `mTurretAngles[i]` of the complex unit `c`.
 pub fn turret_angle(c: &UnitView<'_>, i: usize) -> f32 {
-    // SAFETY: a live complex unit's angles (`mNumTurretAngles` of them)
-    unsafe { *c.complex_fields().mTurretAngles.add(i) }
+    c.complex_fields().mTurretAngles[i]
 }
 
 pub(crate) fn animation(c: &UnitView<'_>) -> usize {

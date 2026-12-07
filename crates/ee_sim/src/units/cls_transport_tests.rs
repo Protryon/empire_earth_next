@@ -98,7 +98,7 @@ impl TrHost for Mock {
             uu: EeUnitsUuUnit { obj, player: u.player, location: u.location, ..Default::default() },
             tile: [u.rts.mTileX as i32, u.rts.mTileY as i32],
             class: *u.class,
-            cx: *u.cx,
+            cx: (*u.cx).clone(),
         }
     }
     fn class(&mut self, _class: u64) -> EeUnitsUnitClassFields {

@@ -1554,18 +1554,21 @@ pub(crate) fn sh_editor_selected(_control: usize, index: u32) -> usize {
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {
-    let cx = r::un(unit).mComplexUnit as *const ee_sim::world::unit::Unit;
-    // SAFETY: live complex unit's `physical_model.location` and plain scratch slot
+    let loc = r::with_units(|units| {
+        let cid = units.get_by_handle(unit as u64).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
+        units.get(cid).expect("live complex unit").physical_model.location
+    });
+    // SAFETY: plain scratch slot
     unsafe {
-        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = (*cx).physical_model.location;
+        *plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation) = loc;
     }
 }
 
 pub(crate) fn sh_tr_to_unit(unit: usize) {
-    let cx = r::un(unit).mComplexUnit;
+    let cx = r::complex_ptr(unit);
     let tr = plain::<ee_base::math::types::GeTransformation>(S::kScratchShTransformation);
     // SAFETY: live complex unit and transformation
-    unsafe { ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx.cast(), tr.cast(), true) };
+    unsafe { ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx, tr.cast(), true) };
 }
 
 const SH_KEYS: [u32; 3] = [
@@ -1762,7 +1765,7 @@ pub(crate) fn upx_editor_unit(_call: usize, _a: i64, _b: i64) -> i64 {
 
 pub(crate) fn up_editor_complex(_call: usize) -> usize {
     let u = editor_first_selected_unit();
-    r::un(u).mComplexUnit as usize
+    r::complex_of(u)
 }
 
 pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
@@ -2007,11 +2010,14 @@ pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::E
 }
 
 pub(crate) fn cur_t_place(ctx: usize, x: f32, y: f32, z: f32, aim: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let cx = r::un(cursor_read(ctx).target as usize).mComplexUnit as *const ee_sim::world::unit::Unit;
-    // SAFETY: live complex unit's `physical_model.location` and caller's 3-float out buffer
+    let target = cursor_read(ctx).target as u64;
+    let loc = r::with_units(|units| {
+        let cid = units.get_by_handle(target).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
+        units.get(cid).expect("live complex unit").physical_model.location
+    });
+    let p = loc.apply_point(Ge3DPoint { x, y, z });
+    // SAFETY: caller's 3-float out buffer
     unsafe {
-        let loc = (*cx).physical_model.location;
-        let p = loc.apply_point(Ge3DPoint { x, y, z });
         *aim.0 = p.x;
         *aim.0.add(1) = p.y;
         *aim.0.add(2) = p.z;
@@ -2040,11 +2046,11 @@ pub(crate) fn cur_can_gather(ctx: usize, flags: u32) -> bool {
 pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
     let cr = cursor_read(ctx);
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
-    let target_cx = r::un(cr.target as usize).mComplexUnit;
+    let target_cx = r::complex_ptr(cr.target as usize);
     // SAFETY: live selected group, target complex unit, and scratch bool slot
     unsafe {
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32);
-        sys::ee_units_ucp_can_convert(u, target_cx.cast(), plain::<bool>(S::kScratchCurShielded))
+        sys::ee_units_ucp_can_convert(u, target_cx, plain::<bool>(S::kScratchCurShielded))
     }
 }
 
@@ -2058,7 +2064,7 @@ pub(crate) fn cur_seen(ctx: usize) -> bool {
 
 pub(crate) fn cur_can_heal(ctx: usize) -> bool {
     let cr = cursor_read(ctx);
-    let target_cx = r::un(cr.target as usize).mComplexUnit as usize as u64;
+    let target_cx = r::complex_of(cr.target as usize) as u64;
     sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0
 }
 
@@ -2067,7 +2073,7 @@ pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     // SAFETY: live selected group and target unit
     let u = { ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize };
-    let cx = r::un(u).mComplexUnit as usize;
+    let cx = r::complex_of(u);
     let tc = r::un(cr.target as usize).mUnitClass as usize;
     can_attack_class(cx, tc)
 }
@@ -2078,7 +2084,7 @@ pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
     // SAFETY: live selected group, cargo entry, and target unit
     unsafe {
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize;
-        let cx = r::un(u).mComplexUnit as usize;
+        let cx = r::complex_of(u);
         let cargo_u = *r::cx(cx).mCargo.mData.add(cargo as usize) as usize;
         let tc = r::un(cr.target as usize).mUnitClass as usize;
         can_attack_class(cargo_u, tc)
@@ -2128,13 +2134,13 @@ pub(crate) fn mf_first_selected(call: usize) -> bool {
 }
 
 pub(crate) fn first_distance_squared(call: usize, x: f32, y: f32, z: f32) -> f32 {
-    let cx = r::un(fc(call).o.mFirst as usize).mComplexUnit;
+    let cx = r::complex_ptr(fc(call).o.mFirst as usize);
     // SAFETY: live complex unit
     {
         sys::ee_units_uc_rest_f(
             ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D,
             core::ptr::null_mut(),
-            cx.cast(),
+            cx,
             0,
             x,
             y,
@@ -2632,8 +2638,8 @@ pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
         let sg = (*ee_sim::units::player_objects::objects_of(pl as u64)).mSelectedGroup as usize;
         let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
         let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
-        let picked_cx = r::un(fc(call).o.mPicked as usize).mComplexUnit;
-        sys::ee_units_ucp_can_convert(u, picked_cx.cast(), plain::<bool>(S::kScratchMFInRange))
+        let picked_cx = r::complex_ptr(fc(call).o.mPicked as usize);
+        sys::ee_units_ucp_can_convert(u, picked_cx, plain::<bool>(S::kScratchMFInRange))
     }
 }
 
@@ -2644,8 +2650,8 @@ pub(crate) fn md_order_at_picked(call: usize, x: f32, y: f32) {
 
 pub(crate) fn md_order_at_complex(call: usize, x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
-    let cx = r::un(fc(call).o.mPicked as usize).mComplexUnit;
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), cx.cast());
+    let cx = r::complex_ptr(fc(call).o.mPicked as usize);
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), cx);
 }
 
 pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
@@ -2834,8 +2840,8 @@ pub(crate) fn mg_box_hide(group: usize) {
 
 pub(crate) fn mg_box_queued(group: usize, unit: usize) {
     let box_ = mg_head(group).m_status_box;
-    let cx = r::un(unit).mComplexUnit;
-    with_box_call(box_, core::ptr::null_mut(), cx.cast(), |c| {
+    let cx = r::complex_ptr(unit);
+    with_box_call(box_, core::ptr::null_mut(), cx, |c| {
         crate::screens::status_box_ffi::ee_screens_status_box_update_queued(c);
     });
 }
@@ -2874,7 +2880,7 @@ pub(crate) fn mg_box_pair(group: usize, index: u32) {
 }
 
 pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool {
-    let cx = r::un(unit).mComplexUnit as usize;
+    let cx = r::complex_of(unit);
     let cur = r::cx(cx).mBehavior.cast();
     cur == ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, behavior as usize)
 }
@@ -3090,7 +3096,7 @@ pub(crate) fn sb_bar_bitmap(bar: usize, bitmap: usize) {
 }
 
 pub(crate) fn sbt_conversion_cost(unit: usize) -> i64 {
-    let cx = r::un(unit).mComplexUnit as usize;
+    let cx = r::complex_of(unit);
     let base = ee_data::tables::ee_data_world_entry(
         ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32,
     )

@@ -323,11 +323,6 @@ fn as_pointer<T>(v: u32) -> *mut T {
     std::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-/// `USavedPointer<T>(theValue)`: the id's low 32 bits, signed, sign-extended (the none id is `(T*)-1`).
-fn saved_pointer<T>(v: u32) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(v as i32 as isize as usize)
-}
-
 /// Resolves the launcher class pointer for `EE_UNITS_UNIT_LOAD_SET_LAUNCHER_CLASS` before borrowing `Units`.
 fn resolve_launcher_class(v: u32) -> usize {
     if v == 0 || v == u32::MAX {
@@ -361,7 +356,8 @@ fn load_set_unit(u: &mut crate::world::unit::Unit, index: u32, io: &EeUnitsUnitS
             u.complex.mLauncherClass = std::ptr::with_exposed_provenance_mut(launcher_class);
         }
         EE_UNITS_UNIT_LOAD_SET_PATROL_GROUP => {
-            u.complex.mPatrolGroup = saved_pointer(v);
+            u.complex.mPatrolGroup = None;
+            u.pending_load_refs_mut().patrol_group = v;
         }
         EE_UNITS_UNIT_LOAD_SET_PREVIOUS_PART => {
             u.complex.mPreviousPart = None;

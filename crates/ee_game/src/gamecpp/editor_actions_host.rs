@@ -223,7 +223,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let u = sep_unit(iv(0));
             let val = *(t as *const GeTransformation);
-            let cx = rec::with_unit(u, |unit| unit.unit.mComplexUnit as usize);
+            let cx = rec::complex_of(u);
             let (in_store, unit_id) = rec::with_unit_mut(cx, |unit| {
                 unit.physical_model.location = val;
                 (unit.rts.mInUnitStore, unit.rts.mUnitID as u32)
@@ -455,10 +455,15 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            let (cx, stats) =
-                rec::with_unit(p as usize, |unit| (unit.unit.mComplexUnit as usize, unit.unit.mStats as usize));
+            let (cx_id, stats) = rec::with_unit(p as usize, |unit| (unit.unit.mComplexUnit, unit.unit.mStats as usize));
             let stats_pow = rec::stats(stats).mPower;
-            rec::with_unit_mut(cx, |unit| unit.complex.mPower = stats_pow);
+            if let Some(cid) = cx_id {
+                rec::with_units_mut(|units| {
+                    if let Some(unit) = units.get_mut(cid) {
+                        unit.complex.mPower = stats_pow;
+                    }
+                });
+            }
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
@@ -475,8 +480,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {
-            let cx = rec::with_unit(p as usize, |unit| unit.unit.mComplexUnit as usize);
-            let loc = rec::with_unit(cx, |unit| unit.physical_model.location);
+            let loc = rec::with_units(|units| {
+                let cid = units.get_by_handle(p as u64).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
+                units.get(cid).expect("live complex unit").physical_model.location
+            });
             SEAX.with(|s| s.borrow_mut().t = loc);
             0
         }
@@ -490,10 +497,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_T_APPLY => {
             #[cfg(not(test))]
             {
-                let cx = rec::with_unit(p as usize, |unit| unit.unit.mComplexUnit);
+                let cx = rec::complex_ptr(p as usize);
                 let tr = SEAX.with(|s| s.borrow().t);
                 ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
-                    cx.cast(),
+                    cx,
                     core::ptr::from_ref(&tr).cast(),
                     true,
                 );
