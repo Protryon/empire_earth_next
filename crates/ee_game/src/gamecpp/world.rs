@@ -167,13 +167,13 @@ pub(super) fn set_ui_seed(seed: i32) {
 /// A map's `mSize` (`RTSMap`'s record).
 fn map_size(m: P) -> i32 {
     // SAFETY: the live map's record
-    unsafe { (*super::map::map_rts(m)).mSize }
+    super::map::rts(m).mSize
 }
 
 /// A map's `mU19561C` (the players its visibility words are for).
 fn map_players(m: P) -> i64 {
     // SAFETY: as map_size
-    unsafe { (*super::map::map_rts(m)).mU19561C as i64 }
+    super::map::rts(m).mU19561C as i64
 }
 
 fn complex(u: P) -> P {
@@ -427,7 +427,13 @@ fn world_clear(w: P) {
     if crate::gamecpp::globals::have!(gUIManager) && hp(O::UiEditorForm, 0, &[]) != 0 {
         h(O::UiEditorClearSelection, 0, &[]);
     }
-    if h(O::WCampaignNameLength, w, &[]) > 0 && options(w).mCampaignChecksum > 0 && !wf(w).mLoadingSavedGame {
+    if super::wstr::len(
+        w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
+            + super::global_objects::OPT_CAMPAIGN_NAME,
+    ) > 0
+        && options(w).mCampaignChecksum > 0
+        && !wf(w).mLoadingSavedGame
+    {
         super::startup::ee_gamecpp_startup_data_paths();
     }
     world_unload_media(w);
@@ -488,7 +494,7 @@ fn world_clear(w: P) {
     wf(w).mInfluenceTable = core::ptr::null_mut();
     wf(w).mLagStatus = 0;
     if crate::gamecpp::globals::have!(gSoundManager) {
-        h(O::SoundSetMuted, 0, &[0]);
+        ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
     }
     if crate::gamecpp::globals::have!(gWonNet) {
         crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
@@ -810,7 +816,10 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // SAFETY: the state's lock, made by its constructor
     unsafe { ee_base::ts::ee_ts_lock_read(sf(st).mLock as *const ee_base::ts::EeTsLock) };
     crate::screens::ui_objects::ui_set_load_progress(0.5);
-    h(O::WCopyGameOptions, w, &[]);
+    super::options::ee_gamecpp_options_assign(
+        super::records::world_options_ptr(w) as *mut c_void,
+        super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
+    );
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
     set_ui_seed(sf(st).mRandomSeed);
     h(O::WSetMap, w, &[pa(sf(st).mMap as P)]);
@@ -911,7 +920,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     progress(23);
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, true);
     if loaded {
-        h(O::ReportGameLoaded, st, &[]);
+        let checksum = st + super::global_objects::STATE_CHECKSUM;
+        super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.".as_ptr(), false, checksum as *mut c_void);
     } else {
         super::utilities::ee_gamecpp_report_load_failure(c"Game initialized.".as_ptr(), false, std::ptr::null_mut());
     }
@@ -994,7 +1004,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // SAFETY: as above
     unsafe { ee_base::ts::ee_ts_lock_read_unlock(sf(st).mLock as *const ee_base::ts::EeTsLock) };
     h(O::MusicSetIntensity, 0, &[1]);
-    h(O::MusicStart, 0, &[]);
+    #[cfg(not(test))]
+    super::music_io::request_start(super::globals::get!(gMusicManager));
     super::ambient_io::game_set_enabled_by_preference();
     super::ambient_io::game_restart();
     h(O::GraphicsReleaseScene, 0, &[]);
@@ -1028,7 +1039,13 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             h(O::WOptionsPlayerColorFix, w, &[i as i64]);
         }
     }
-    if h(O::LobbyCampaignNameLength, 0, &[]) > 0 && lobby_options().mCampaignChecksum > 0 {
+    if super::wstr::len(
+        super::records::g_world()
+            + core::mem::offset_of!(super::global_objects::WorldM, mLobbyOptions)
+            + super::global_objects::OPT_CAMPAIGN_NAME,
+    ) > 0
+        && lobby_options().mCampaignChecksum > 0
+    {
         h(O::CampaignRestoreCivilization, progress_obj, &[pa(st)]);
     }
     let civ_name = hp(O::StrNew, 0, &[]);
@@ -1504,7 +1521,8 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 || crate::gamecpp::gameops_direct::un_tile_node(at, &[], &[]) as usize == 0
                 || tile_prev(at) == 0)
         {
-            h(O::LogAfterGone, at, &[]);
+            let id = rts(at).mUnitID;
+            eprintln!("EE-UNITLIST: placement after a unit no longer in the list (id {id:08x}), from the head");
             at = 0;
         }
         let x = rts(u).mTileX;

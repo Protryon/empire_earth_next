@@ -452,10 +452,6 @@ fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStrin
     // SAFETY: the global's storage holds the constructed UString's handle
     unsafe { &*(raw as *const ee_base::ustring::EeUStringObj) }
 }
-/// `gMousePointerThreadName` (a UString global: its text).
-pub fn pointer_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gMousePointerThreadName).cast()).string()
-}
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {
     global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).string()

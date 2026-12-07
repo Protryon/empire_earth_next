@@ -11,6 +11,9 @@ use ee_render::ge::modobj::{ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal
 use ee_render::gfx::effect_reads::layout as gfx;
 use ee_render::gfx::tags::ee_gfx_tags_find;
 
+use super::records::at_head_mut;
+use super::P;
+
 #[repr(C)]
 struct StdVec<T> {
     first: *mut T,
@@ -27,38 +30,34 @@ struct EeTurretPart {
 
 /// `EEGraphicObject::mModels[anim]`.
 pub fn ee_units_gobj_model(gobj: u64, anim: usize) -> u64 {
-    // SAFETY: gobj_models offset from EeGfxLayout
-    unsafe { *((gobj as usize + gfx().gobj_models as usize) as *const *mut c_void).add(anim) as usize as u64 }
+    let base = gobj as usize + gfx().gobj_models as usize + anim * core::mem::size_of::<usize>();
+    *at_head_mut::<usize>(base as P, 0) as u64
 }
 
 /// `EEGraphicObject::mModel`.
 pub fn ee_units_gobj_main_model(gobj: u64) -> u64 {
-    // SAFETY: gobj_model offset from EeGfxLayout
-    unsafe { *((gobj as usize + gfx().gobj_model as usize) as *const *mut c_void) as usize as u64 }
+    *at_head_mut::<usize>(gobj as P, gfx().gobj_model as usize) as u64
 }
 
 /// `EEGraphicObject::mSounds1[anim]` (`!second`) / `mSounds2[anim]` (`second`).
 pub fn ee_units_gobj_sound(gobj: u64, second: bool, anim: usize) -> u64 {
     let off = if !second { gfx().gobj_sounds1 } else { gfx().gobj_sounds2 };
-    // SAFETY: gobj_sounds1/2 offset from EeGfxLayout
-    unsafe { *((gobj as usize + off as usize) as *const *mut c_void).add(anim) as usize as u64 }
+    let base = gobj as usize + off as usize + anim * core::mem::size_of::<usize>();
+    *at_head_mut::<usize>(base as P, 0) as u64
 }
 
 /// `EEGraphicObject::mTagPoints[anim]`.
 pub fn ee_units_gobj_tag_points(gobj: u64, anim: usize) -> u64 {
-    // SAFETY: gobj_tag_points offset from EeGfxLayout
-    unsafe { *((gobj as usize + gfx().gobj_tag_points as usize) as *const *mut c_void).add(anim) as usize as u64 }
+    let base = gobj as usize + gfx().gobj_tag_points as usize + anim * core::mem::size_of::<usize>();
+    *at_head_mut::<usize>(base as P, 0) as u64
 }
 
 /// `EEGraphicObject::GetTagPoints(part, kind)`: `ee_gfx_tags_find(mTags, mModels[part], kind)`.
-pub fn ee_units_gobj_find_tags(gobj: u64, part: u8, kind: i32) -> u64 {
-    // SAFETY: gobj_tags and gobj_models offsets from EeGfxLayout
-    unsafe {
-        let tags =
-            *((gobj as usize + gfx().gobj_tags as usize) as *const *const ee_render::gfx::tags::EeGfxGraphicTags);
-        let model = core::ptr::with_exposed_provenance_mut(ee_units_gobj_model(gobj, part as usize) as usize);
-        ee_gfx_tags_find(tags, model, kind) as usize as u64
-    }
+pub fn ee_units_gobj_find_tags(gobj: u64, part: u8, tag_type: i32) -> u64 {
+    let tags = *at_head_mut::<*const ee_render::gfx::tags::EeGfxGraphicTags>(gobj as P, gfx().gobj_tags as usize);
+    let model = core::ptr::with_exposed_provenance_mut(ee_units_gobj_model(gobj, part as usize) as usize);
+    // SAFETY: live `EeGfxGraphicTags` and `GEModel`
+    unsafe { ee_gfx_tags_find(tags, model, tag_type) as usize as u64 }
 }
 
 /// Reads an opaque `EeGfxTagList*` (op 0: len, op 1: point ptr at `index`) or `EeGfxTagPoint*` (op 2: `(mModel, mIndex)`).
@@ -66,45 +65,38 @@ pub fn ee_units_tag_op(op: u8, handle: u64, index: usize) -> (u64, usize) {
     if handle == 0 {
         return (0, 0);
     }
-    let ptr = core::ptr::with_exposed_provenance::<c_void>(handle as usize);
-    // SAFETY: caller guarantees `handle` is a live `EeGfxTagList` or `EeGfxTagPoint`
-    unsafe {
-        match op {
-            0 => (0, (*(ptr.cast::<ee_render::gfx::tags::EeGfxTagList>())).len()),
-            1 => {
-                let p = (*(ptr.cast::<ee_render::gfx::tags::EeGfxTagList>()))
-                    .points()
-                    .get(index)
-                    .map_or(0, |r| std::ptr::from_ref(r) as usize as u64);
-                (p, 0)
-            }
-            2 => {
-                let tag = &*(ptr.cast::<ee_render::gfx::tags::EeGfxTagPoint>());
-                (tag.mModel as usize as u64, tag.mIndex as usize)
-            }
-            _ => (0, 0),
+    match op {
+        0 => (0, at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(handle as P, 0).len()),
+        1 => {
+            let p = at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(handle as P, 0)
+                .points()
+                .get(index)
+                .map_or(0, |r| std::ptr::from_ref(r) as usize as u64);
+            (p, 0)
         }
+        2 => {
+            let tag = at_head_mut::<ee_render::gfx::tags::EeGfxTagPoint>(handle as P, 0);
+            (tag.mModel as usize as u64, tag.mIndex as usize)
+        }
+        _ => (0, 0),
     }
 }
 
 /// `EEGraphicObject::mTopPoint` (`top`) / `mDefaultPoint` (`!top`).
 pub fn ee_units_gobj_point(gobj: u64, top: bool) -> [f32; 3] {
     let off = if top { gfx().gobj_top_point } else { gfx().gobj_default_point };
-    // SAFETY: gobj_top_point/gobj_default_point offset from EeGfxLayout
-    unsafe { *((gobj as usize + off as usize) as *const [f32; 3]) }
+    *at_head_mut::<[f32; 3]>(gobj as P, off as usize)
 }
 
 /// `EEGraphicObject::mTurretParts.size()` (`which == 0`) / `mOrbitals.size()` (`which == 1`).
 pub fn ee_units_gobj_vec_len(gobj: u64, which: i32) -> usize {
     let off = if which == 0 { gfx().gobj_turret_parts } else { gfx().gobj_orbitals };
-    // SAFETY: MSVC std::vector<T*> layout {first, last, end}
-    unsafe {
-        let v = &*((gobj as usize + off as usize) as *const StdVec<*mut c_void>);
-        if v.first.is_null() {
-            0
-        } else {
-            v.last.offset_from(v.first) as usize
-        }
+    let v = at_head_mut::<StdVec<*mut c_void>>(gobj as P, off as usize);
+    if v.first.is_null() {
+        0
+    } else {
+        // SAFETY: MSVC std::vector<T*> layout {first, last, end}
+        unsafe { v.last.offset_from(v.first) as usize }
     }
 }
 
@@ -155,22 +147,19 @@ pub fn ee_units_gemod_internal_transform(model: u64, frame: u32) -> [[f32; 4]; 4
     }
 }
 
+fn mod_get(model: u64, val: EeGeModVal) -> isize {
+    // SAFETY: live GEModel
+    unsafe { ee_ge_mod_get(cppobj::counted::<EeGeModel>(model as usize), val) }
+}
+
 /// `GEModel::GetParentModel()`.
 pub fn ee_units_gemod_parent(model: u64) -> u64 {
-    // SAFETY: live GEModel
-    unsafe {
-        let r = cppobj::counted::<EeGeModel>(model as usize);
-        ee_ge_mod_get(r, EeGeModVal::Parent) as u64
-    }
+    mod_get(model, EeGeModVal::Parent) as u64
 }
 
 /// `GEModel::GetFrameCount()`.
 pub fn ee_units_gemod_frame_count(model: u64) -> u32 {
-    // SAFETY: live GEModel
-    unsafe {
-        let r = cppobj::counted::<EeGeModel>(model as usize);
-        ee_ge_mod_get(r, EeGeModVal::FrameCount) as u32
-    }
+    mod_get(model, EeGeModVal::FrameCount) as u32
 }
 
 /// `GEModel::GetTagPoint(idx, frame)`.

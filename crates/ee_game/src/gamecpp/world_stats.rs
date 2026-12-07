@@ -34,7 +34,7 @@ fn set(slot: u32, series: i32, value: i32) {
 
 fn cap(slot: u32, resource: u32) -> i32 {
     // SAFETY: the world's player `slot`'s record
-    unsafe { (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] }
+    super::records::saved(super::records::g_player(slot as usize)).mResourceCaps[resource as usize]
 }
 
 fn set_cap(slot: u32, resource: u32, value: i32) {
@@ -107,7 +107,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     let w = world;
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
-    let fields = unsafe { *super::records::opt_fields(options) };
+    let fields = *super::records::opt_mut(options);
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;

@@ -382,7 +382,7 @@ pub(crate) fn trade_price(pl: P, resource: i32, buy: u8) -> i64 {
     use ee_data::world_constants::EEWorldConstant::{kWorldTradeRateFoodWood, kWorldTradeRateStoneIron};
     let entry = |c: ee_data::world_constants::EEWorldConstant| ee_data::tables::ee_data_world_entry(c as u32);
     // SAFETY: the live player's saved record
-    let trade = unsafe { (*records::pl_saved(pl)).mResourceTrade[(resource - 2) as usize] };
+    let trade = records::saved(pl).mResourceTrade[(resource - 2) as usize];
     let rate = match resource {
         2 => entry(kWorldTradeRateFoodWood).mFloatValue,
         3 => entry(kWorldTradeRateFoodWood).mFloatValue2,

@@ -147,13 +147,11 @@ struct ClientObject {
 }
 
 fn server_object<'a>(server: P) -> &'a mut ServerObject {
-    // SAFETY: a live EEServer (the callers'): its head and the three lock pointers
-    unsafe { &mut *(server as *mut ServerObject) }
+    super::records::at_head_mut(server, 0)
 }
 
 fn client_object<'a>(client: P) -> &'a mut ClientObject {
-    // SAFETY: a live EEClient: its head and the lock pointer
-    unsafe { &mut *(client as *mut ClientObject) }
+    super::records::at_head_mut(client, 0)
 }
 
 /// The server's `mSearchForSlotLock`.
@@ -380,8 +378,7 @@ pub struct Frame {
 
 /// The frame the session host was handed.
 pub fn with_frame<R>(f: P, op: impl FnOnce(&mut Frame) -> R) -> R {
-    // SAFETY: the live frame of the current ee_gamecpp_session call (the host's context)
-    op(unsafe { &mut *(f as *mut Frame) })
+    op(super::records::at_head_mut(f, 0))
 }
 
 /// A frame's register: 0, 1, or the join request's player (EE_NETMSG_SESS_R_IN).
@@ -397,10 +394,8 @@ pub fn register(f: P, r: i64) -> P {
 
 /// A lobby slot player's plain members.
 ///
-/// # Safety
-/// `player` is a live EEGameOptionsPlayer; no C++ call while the reference is held.
-unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
-    &mut *crate::gamecpp::records::opt_player_fields(player)
+fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
+    crate::gamecpp::records::opt_player_mut(player)
 }
 
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,
@@ -410,8 +405,7 @@ pub fn take_connection_request(server: P, request: P) {
     let player = Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete);
     wstr::assign_from(sd::player_name_of(player.0), sd::record_string(request, 2));
     let citizens = citizens_default();
-    // SAFETY: the new player's plain members
-    unsafe {
+    {
         let r = fields(player.0);
         r.mTeam = 0;
         r.mType = 1;
@@ -460,8 +454,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
 /// local flag and the transfer id as a new player has them), then the slot's line refreshed.
 pub fn send_full_player_information(server: P, options: P) {
     let player = Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete);
-    // SAFETY: two live players' plain members, no C++ call while held
-    let slot = unsafe {
+    let slot = {
         let from = *fields(options);
         let to = fields(player.0);
         to.mType = from.mType;
@@ -510,7 +503,7 @@ pub unsafe fn ee_gamecpp_server_refuse(server: *mut c_void, player: *mut c_void)
 pub fn send_ping_stat(server: P, player: i64, ping: f32) {
     super::msg_direct::lobby_read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
-    let kind = unsafe { (*sd::lobby_player_fields(player)).mType };
+    let kind = super::records::opt_player_mut(player as P).mType;
     if kind == 1 || kind == 2 {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
