@@ -17,8 +17,12 @@
 //! or a frame).
 
 pub mod campaign;
+pub mod campaign_scenario;
+pub mod chat_input;
 pub mod chat_log;
 pub mod civ_builder;
+pub mod civ_choice;
+pub mod custom_campaign;
 pub mod diplomacy;
 pub mod file_picker;
 pub mod game_tools;
@@ -31,6 +35,7 @@ pub mod save_game;
 pub mod scenario_intro;
 pub mod settings;
 pub mod single_player;
+pub mod splash;
 pub mod theme;
 
 use std::cell::RefCell;
@@ -84,6 +89,16 @@ pub const FORM_GAME_TOOLS: u32 = 9;
 pub const FORM_SCENARIO_INTRO: u32 = scenario_intro::FORM_SCENARIO_INTRO;
 /// The in-game diplomacy & tribute dialog (`dbuiforms.csv`, `diplomacy_screen`).
 pub const FORM_DIPLOMACY: u32 = diplomacy::FORM_DIPLOMACY;
+/// The custom campaign picker dialog (`dbuiforms.csv`, `choose_custom_campaign_form`).
+pub const FORM_CUSTOM_CAMPAIGN: u32 = custom_campaign::FORM_CUSTOM_CAMPAIGN;
+/// The campaign scenario select screen (`dbuiforms.csv`, `campaign_scenario_select_form`).
+pub const FORM_CAMPAIGN_SCENARIO: u32 = campaign_scenario::FORM_CAMPAIGN_SCENARIO;
+/// The predefined civilization choice screen (`dbuiforms.csv`, `predefined_civ_form`).
+pub const FORM_CIV_CHOICE: u32 = civ_choice::FORM_CIV_CHOICE;
+/// The in-game chat input popup dialog (`dbuiforms.csv`, `chat_in_game_pop_up_dialog`).
+pub const FORM_CHAT_INPUT: u32 = chat_input::FORM_CHAT_INPUT;
+/// The splash / loading screen (`dbuiforms.csv`, `splash_screen`).
+pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,10 +122,15 @@ pub enum ScreenId {
     GameTools,
     ScenarioIntro,
     Diplomacy,
+    CustomCampaign,
+    CampaignScenario,
+    CivChoice,
+    ChatInput,
+    Splash,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 19] = [
+const ALL_SCREENS: [ScreenId; 24] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -130,6 +150,11 @@ const ALL_SCREENS: [ScreenId; 19] = [
     ScreenId::GameTools,
     ScreenId::ScenarioIntro,
     ScreenId::Diplomacy,
+    ScreenId::CustomCampaign,
+    ScreenId::CampaignScenario,
+    ScreenId::CivChoice,
+    ScreenId::ChatInput,
+    ScreenId::Splash,
 ];
 
 impl ScreenId {
@@ -154,6 +179,11 @@ impl ScreenId {
             ScreenId::GameTools => FORM_GAME_TOOLS,
             ScreenId::ScenarioIntro => FORM_SCENARIO_INTRO,
             ScreenId::Diplomacy => FORM_DIPLOMACY,
+            ScreenId::CustomCampaign => FORM_CUSTOM_CAMPAIGN,
+            ScreenId::CampaignScenario => FORM_CAMPAIGN_SCENARIO,
+            ScreenId::CivChoice => FORM_CIV_CHOICE,
+            ScreenId::ChatInput => FORM_CHAT_INPUT,
+            ScreenId::Splash => FORM_SPLASH,
         }
     }
 
@@ -178,6 +208,11 @@ impl ScreenId {
             FORM_GAME_TOOLS => Some(ScreenId::GameTools),
             FORM_SCENARIO_INTRO => Some(ScreenId::ScenarioIntro),
             FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
+            FORM_CUSTOM_CAMPAIGN => Some(ScreenId::CustomCampaign),
+            FORM_CAMPAIGN_SCENARIO => Some(ScreenId::CampaignScenario),
+            FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
+            FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
+            FORM_SPLASH => Some(ScreenId::Splash),
             _ => None,
         }
     }
@@ -205,6 +240,11 @@ impl ScreenId {
             ScreenId::GameTools => &FAILED_GAME_TOOLS,
             ScreenId::ScenarioIntro => &FAILED_SCENARIO_INTRO,
             ScreenId::Diplomacy => &FAILED_DIPLOMACY,
+            ScreenId::CustomCampaign => &FAILED_CUSTOM_CAMPAIGN,
+            ScreenId::CampaignScenario => &FAILED_CAMPAIGN_SCENARIO,
+            ScreenId::CivChoice => &FAILED_CIV_CHOICE,
+            ScreenId::ChatInput => &FAILED_CHAT_INPUT,
+            ScreenId::Splash => &FAILED_SPLASH,
         }
     }
 
@@ -232,6 +272,11 @@ impl ScreenId {
             ScreenId::GameTools => s.mIcedGameTools,
             ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
             ScreenId::Diplomacy => s.mIcedDiplomacy,
+            ScreenId::CustomCampaign => s.mIcedCustomCampaign,
+            ScreenId::CampaignScenario => s.mIcedCampaignScenario,
+            ScreenId::CivChoice => s.mIcedCivChoice,
+            ScreenId::ChatInput => s.mIcedChatInput,
+            ScreenId::Splash => s.mIcedSplash,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -257,6 +302,11 @@ impl ScreenId {
             ScreenId::GameTools => "game tools menu",
             ScreenId::ScenarioIntro => "scenario intro dialog",
             ScreenId::Diplomacy => "diplomacy dialog",
+            ScreenId::CustomCampaign => "custom campaign picker",
+            ScreenId::CampaignScenario => "campaign scenario select",
+            ScreenId::CivChoice => "civilization choice screen",
+            ScreenId::ChatInput => "in-game chat input dialog",
+            ScreenId::Splash => "splash loading screen",
         }
     }
 }
@@ -280,6 +330,11 @@ static FAILED_SAVE_GAME: AtomicBool = AtomicBool::new(false);
 static FAILED_GAME_TOOLS: AtomicBool = AtomicBool::new(false);
 static FAILED_SCENARIO_INTRO: AtomicBool = AtomicBool::new(false);
 static FAILED_DIPLOMACY: AtomicBool = AtomicBool::new(false);
+static FAILED_CUSTOM_CAMPAIGN: AtomicBool = AtomicBool::new(false);
+static FAILED_CAMPAIGN_SCENARIO: AtomicBool = AtomicBool::new(false);
+static FAILED_CIV_CHOICE: AtomicBool = AtomicBool::new(false);
+static FAILED_CHAT_INPUT: AtomicBool = AtomicBool::new(false);
+static FAILED_SPLASH: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -299,6 +354,11 @@ enum OpenedTexts {
     GameTools(game_tools::Texts),
     ScenarioIntro(scenario_intro::Snapshot),
     Diplomacy(Box<diplomacy::Snapshot>),
+    CustomCampaign(custom_campaign::Snapshot),
+    CampaignScenario(Box<campaign_scenario::Snapshot>),
+    CivChoice(civ_choice::Snapshot),
+    ChatInput(chat_input::Snapshot),
+    Splash(splash::Snapshot),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -319,6 +379,11 @@ enum ScreenMessage {
     GameTools(game_tools::Message),
     ScenarioIntro(scenario_intro::Message),
     Diplomacy(diplomacy::Message),
+    CustomCampaign(custom_campaign::Message),
+    CampaignScenario(campaign_scenario::Message),
+    CivChoice(civ_choice::Message),
+    ChatInput(chat_input::Message),
+    Splash(splash::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -340,6 +405,10 @@ enum ScreenAction {
     Hud(hud::Action),
     ScenarioIntroEvent(u32),
     Diplomacy(diplomacy::Action),
+    CustomCampaign(custom_campaign::Action),
+    CampaignScenario(campaign_scenario::Action),
+    CivChoice(civ_choice::Action),
+    ChatInput(chat_input::Action),
 }
 
 /// What the threads hand each other.
@@ -383,6 +452,22 @@ struct Mailbox {
     /// last diplomacy snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_diplomacy: Option<diplomacy::Snapshot>,
+    /// to the custom campaign picker: live description refreshes after selection change
+    updated_custom_campaign: Option<custom_campaign::Snapshot>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_custom_campaign: Option<custom_campaign::Snapshot>,
+    /// to the campaign scenario select screen: live description/list refreshes
+    updated_campaign_scenario: Option<Box<campaign_scenario::Snapshot>>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_campaign_scenario: Option<campaign_scenario::Snapshot>,
+    /// to the civ choice screen: live stats refreshes after async civ load
+    updated_civ_choice: Option<civ_choice::Snapshot>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_civ_choice: Option<civ_choice::Snapshot>,
+    /// to the splash screen: live progress bar and multiplayer row updates
+    updated_splash: Option<splash::Snapshot>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_splash: Option<splash::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -413,6 +498,11 @@ enum Screen {
     GameTools(game_tools::GameTools),
     ScenarioIntro(Box<scenario_intro::ScenarioIntroDialog>),
     Diplomacy(Box<diplomacy::DiplomacyDialog>),
+    CustomCampaign(Box<custom_campaign::CustomCampaignDialog>),
+    CampaignScenario(Box<campaign_scenario::CampaignScenarioScreen>),
+    CivChoice(Box<civ_choice::CivChoiceScreen>),
+    ChatInput(Box<chat_input::ChatInputDialog>),
+    Splash(Box<splash::SplashScreen>),
 }
 
 impl Screen {
@@ -436,6 +526,11 @@ impl Screen {
             Screen::GameTools(_) => ScreenId::GameTools,
             Screen::ScenarioIntro(_) => ScreenId::ScenarioIntro,
             Screen::Diplomacy(_) => ScreenId::Diplomacy,
+            Screen::CustomCampaign(_) => ScreenId::CustomCampaign,
+            Screen::CampaignScenario(_) => ScreenId::CampaignScenario,
+            Screen::CivChoice(_) => ScreenId::CivChoice,
+            Screen::ChatInput(_) => ScreenId::ChatInput,
+            Screen::Splash(_) => ScreenId::Splash,
         }
     }
 
@@ -456,6 +551,11 @@ impl Screen {
             Screen::GameTools(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::GameTools),
             Screen::ScenarioIntro(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::ScenarioIntro),
             Screen::Diplomacy(d) => d.view::<ee_iced::Renderer>(size).map(ScreenMessage::Diplomacy),
+            Screen::CustomCampaign(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CustomCampaign),
+            Screen::CampaignScenario(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignScenario),
+            Screen::CivChoice(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivChoice),
+            Screen::ChatInput(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatInput),
+            Screen::Splash(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Splash),
         }
     }
 
@@ -534,6 +634,22 @@ impl Screen {
             (Screen::Diplomacy(d), ScreenMessage::Diplomacy(msg)) => {
                 d.update(msg).map(ScreenAction::Diplomacy).into_iter().collect()
             }
+            (Screen::CustomCampaign(c), ScreenMessage::CustomCampaign(msg)) => {
+                c.update(msg).map(ScreenAction::CustomCampaign).into_iter().collect()
+            }
+            (Screen::CampaignScenario(c), ScreenMessage::CampaignScenario(msg)) => {
+                c.update(msg).map(ScreenAction::CampaignScenario).into_iter().collect()
+            }
+            (Screen::CivChoice(c), ScreenMessage::CivChoice(msg)) => {
+                c.update(msg).map(ScreenAction::CivChoice).into_iter().collect()
+            }
+            (Screen::ChatInput(c), ScreenMessage::ChatInput(msg)) => {
+                c.update(msg).into_iter().map(ScreenAction::ChatInput).collect()
+            }
+            (Screen::Splash(s), ScreenMessage::Splash(msg)) => {
+                s.update(msg);
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -558,6 +674,11 @@ struct Runtime {
     game_tools_assets: Option<game_tools::Assets>,
     scenario_intro_assets: Option<scenario_intro::Assets>,
     diplomacy_assets: Option<diplomacy::Assets>,
+    custom_campaign_assets: Option<custom_campaign::Assets>,
+    campaign_scenario_assets: Option<campaign_scenario::Assets>,
+    civ_choice_assets: Option<civ_choice::Assets>,
+    chat_input_assets: Option<chat_input::Assets>,
+    splash_assets: Option<splash::Assets>,
     active: Option<Screen>,
 }
 
@@ -581,6 +702,11 @@ impl Runtime {
             game_tools_assets: None,
             scenario_intro_assets: None,
             diplomacy_assets: None,
+            custom_campaign_assets: None,
+            campaign_scenario_assets: None,
+            civ_choice_assets: None,
+            chat_input_assets: None,
+            splash_assets: None,
             active: None,
         }
     }
@@ -843,6 +969,89 @@ impl Runtime {
                 self.active = Some(Screen::Diplomacy(Box::new(diplomacy::DiplomacyDialog::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::CustomCampaign(snap) => {
+                if let Some(Screen::CustomCampaign(c)) = self.active.as_mut() {
+                    c.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.custom_campaign_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = custom_campaign::Assets::load().map_err(|e| (ScreenId::CustomCampaign, e))?;
+                        self.custom_campaign_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active =
+                    Some(Screen::CustomCampaign(Box::new(custom_campaign::CustomCampaignDialog::new(assets, snap))));
+                Ok(())
+            }
+            OpenedTexts::CampaignScenario(snap) => {
+                if let Some(Screen::CampaignScenario(c)) = self.active.as_mut() {
+                    c.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.campaign_scenario_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = campaign_scenario::Assets::load().map_err(|e| (ScreenId::CampaignScenario, e))?;
+                        self.campaign_scenario_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::CampaignScenario(Box::new(campaign_scenario::CampaignScenarioScreen::new(
+                    assets, *snap,
+                ))));
+                Ok(())
+            }
+            OpenedTexts::CivChoice(snap) => {
+                if let Some(Screen::CivChoice(c)) = self.active.as_mut() {
+                    c.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.civ_choice_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = civ_choice::Assets::load().map_err(|e| (ScreenId::CivChoice, e))?;
+                        self.civ_choice_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::CivChoice(Box::new(civ_choice::CivChoiceScreen::new(assets, snap))));
+                Ok(())
+            }
+            OpenedTexts::ChatInput(snap) => {
+                if let Some(Screen::ChatInput(c)) = self.active.as_mut() {
+                    c.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.chat_input_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = chat_input::Assets::load().map_err(|e| (ScreenId::ChatInput, e))?;
+                        self.chat_input_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::ChatInput(Box::new(chat_input::ChatInputDialog::new(assets, snap))));
+                Ok(())
+            }
+            OpenedTexts::Splash(snap) => {
+                if let Some(Screen::Splash(s)) = self.active.as_mut() {
+                    s.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.splash_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = splash::Assets::load().map_err(|e| (ScreenId::Splash, e))?;
+                        self.splash_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::Splash(Box::new(splash::SplashScreen::new(assets, snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -889,6 +1098,10 @@ pub fn pump_begin() {
         let mut last_hud = None;
         let mut last_save = None;
         let mut last_dip = None;
+        let mut last_cc = None;
+        let mut last_cs = None;
+        let mut last_civ_choice = None;
+        let mut last_splash = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -937,6 +1150,27 @@ pub fn pump_begin() {
                 last_dip = Some(snap.clone());
                 OpenedTexts::Diplomacy(Box::new(snap))
             }
+            ScreenId::CustomCampaign => {
+                let snap = custom_campaign::Snapshot::read(&mut host);
+                last_cc = Some(snap.clone());
+                OpenedTexts::CustomCampaign(snap)
+            }
+            ScreenId::CampaignScenario => {
+                let snap = campaign_scenario::Snapshot::read(&mut host);
+                last_cs = Some(snap.clone());
+                OpenedTexts::CampaignScenario(Box::new(snap))
+            }
+            ScreenId::CivChoice => {
+                let snap = read_civ_choice_snapshot(form);
+                last_civ_choice = Some(snap.clone());
+                OpenedTexts::CivChoice(snap)
+            }
+            ScreenId::ChatInput => OpenedTexts::ChatInput(chat_input::Snapshot::read(&mut host)),
+            ScreenId::Splash => {
+                let snap = read_splash_snapshot(form);
+                last_splash = Some(snap.clone());
+                OpenedTexts::Splash(snap)
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -956,6 +1190,14 @@ pub fn pump_begin() {
             m.last_save_game = last_save;
             m.updated_diplomacy = None;
             m.last_diplomacy = last_dip;
+            m.updated_custom_campaign = None;
+            m.last_custom_campaign = last_cc;
+            m.updated_campaign_scenario = None;
+            m.last_campaign_scenario = last_cs;
+            m.updated_civ_choice = None;
+            m.last_civ_choice = last_civ_choice;
+            m.updated_splash = None;
+            m.last_splash = last_splash;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1012,6 +1254,40 @@ pub fn pump_begin() {
             if m.last_diplomacy.as_ref() != Some(&snap) {
                 m.last_diplomacy = Some(snap.clone());
                 m.updated_diplomacy = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::CustomCampaign {
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = custom_campaign::Snapshot::read(&mut host);
+        mailbox(|m| {
+            if m.last_custom_campaign.as_ref() != Some(&snap) {
+                m.last_custom_campaign = Some(snap.clone());
+                m.updated_custom_campaign = Some(snap);
+            }
+        });
+    } else if screen == ScreenId::CampaignScenario {
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = campaign_scenario::Snapshot::read(&mut host);
+        mailbox(|m| {
+            if m.last_campaign_scenario.as_ref() != Some(&snap) {
+                m.last_campaign_scenario = Some(snap.clone());
+                m.updated_campaign_scenario = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::CivChoice {
+        let snap = read_civ_choice_snapshot(form);
+        mailbox(|m| {
+            if m.last_civ_choice.as_ref() != Some(&snap) {
+                m.last_civ_choice = Some(snap.clone());
+                m.updated_civ_choice = Some(snap);
+            }
+        });
+    } else if screen == ScreenId::Splash {
+        let snap = read_splash_snapshot(form);
+        mailbox(|m| {
+            if m.last_splash.as_ref() != Some(&snap) {
+                m.last_splash = Some(snap.clone());
+                m.updated_splash = Some(snap);
             }
         });
     }
@@ -1105,6 +1381,82 @@ pub fn pump_begin() {
                 diplomacy::Action::Event(event) => {
                     let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                     crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                }
+            },
+            ScreenAction::CustomCampaign(act) => match act {
+                custom_campaign::Action::SelectCampaign(line) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.op(
+                        file_picker::OP_FORM_LIST_SELECT,
+                        FORM_CUSTOM_CAMPAIGN,
+                        custom_campaign::CTL_CAMPAIGN_LIST,
+                        line,
+                        0,
+                    );
+                    crate::screens::custom_campaign::dispatch(&mut host, custom_campaign::EVENT_SELECT);
+                }
+                custom_campaign::Action::Event(event) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::custom_campaign::dispatch(&mut host, event);
+                }
+            },
+            ScreenAction::CampaignScenario(act) => match act {
+                campaign_scenario::Action::SelectScenario(line) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.op(
+                        file_picker::OP_FORM_LIST_SELECT,
+                        FORM_CAMPAIGN_SCENARIO,
+                        campaign_scenario::CTL_SCENARIO_LIST,
+                        line,
+                        0,
+                    );
+                    crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_SELECT_SCENARIO);
+                }
+                campaign_scenario::Action::SelectDifficulty(level) => {
+                    use crate::screens::settings_form::SettingsHost;
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.combo_select(campaign_scenario::CTL_DIFFICULTY_COMBO, level);
+                    crate::screens::scenario_screens_ffi::dispatch(&mut host, campaign_scenario::EVENT_DIFFICULTY);
+                }
+                campaign_scenario::Action::Event(event) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
+                }
+            },
+            ScreenAction::CivChoice(act) => match act {
+                civ_choice::Action::SelectCiv(line) => {
+                    use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_L_SELECT};
+                    let h = &mut crate::screens::civ_whole_ffi::Host;
+                    let list = crate::screens::civ_whole::upgrade_list(
+                        h,
+                        FORM_CIV_CHOICE as i64,
+                        civ_choice::CTL_CIV_LIST as i64,
+                    );
+                    if list != 0 {
+                        h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
+                    }
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
+                }
+                civ_choice::Action::Event(event) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::civ_choice_ffi::dispatch(&mut host, event);
+                }
+            },
+            ScreenAction::ChatInput(act) => match act {
+                chat_input::Action::SetEditText(text) => {
+                    use crate::screens::menus::MenuHost;
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
+                }
+                chat_input::Action::SelectRecipient { control, event } => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    host.op(crate::screens::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0);
+                    crate::screens::chat_ffi::dispatch(&mut host, event);
+                }
+                chat_input::Action::Event(event) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::chat_ffi::dispatch(&mut host, event);
                 }
             },
         }
@@ -1358,6 +1710,103 @@ fn dispatch_hud_action(form: Cpp, action: hud::Action) {
     }
 }
 
+#[cfg(not(test))]
+struct LiveCivChoiceHost(Cpp);
+
+#[cfg(not(test))]
+impl civ_choice::CivChoiceUiHost for LiveCivChoiceHost {
+    fn string(&mut self, id: u32) -> String {
+        use crate::screens::civ_whole::Cb;
+        let (_, bytes) = crate::screens::civ_whole_ffi::Host.string(id as i64);
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn civ_list(&mut self) -> (Vec<String>, Option<usize>) {
+        let h = &mut crate::screens::civ_whole_ffi::Host;
+        let list = crate::screens::civ_whole::upgrade_list(h, FORM_CIV_CHOICE as i64, civ_choice::CTL_CIV_LIST as i64);
+        if list == 0 {
+            return (Vec::new(), None);
+        }
+        let lines = crate::screens::civ_list::lines(h, list)
+            .into_iter()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .collect();
+        let selected = crate::screens::civ_list::current_selection(h, list).map(|s| s as usize);
+        (lines, selected)
+    }
+
+    fn stats_list(&mut self) -> Vec<String> {
+        let h = &mut crate::screens::civ_whole_ffi::Host;
+        let list =
+            crate::screens::civ_whole::upgrade_list(h, FORM_CIV_CHOICE as i64, civ_choice::CTL_STATS_LIST as i64);
+        if list == 0 {
+            return Vec::new();
+        }
+        crate::screens::civ_list::lines(h, list).into_iter().map(|b| String::from_utf8_lossy(&b).into_owned()).collect()
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+
+    fn label_text(&mut self, control: u32) -> String {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+    }
+}
+
+#[cfg(not(test))]
+fn read_civ_choice_snapshot(form: Cpp) -> civ_choice::Snapshot {
+    civ_choice::Snapshot::read(&mut LiveCivChoiceHost(form))
+}
+
+#[cfg(not(test))]
+struct LiveSplashHost(Cpp);
+
+#[cfg(not(test))]
+impl splash::SplashUiHost for LiveSplashHost {
+    fn label_text(&mut self, control: u32) -> String {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    }
+
+    fn status_bar(&mut self, control: u32) -> (i32, i32) {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return (0, 100);
+        }
+        let mut f = [0.0f32; 4];
+        let cur = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
+            .unwrap_or(0) as i32;
+        let max =
+            direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(100) as i32;
+        (cur, max)
+    }
+}
+
+#[cfg(not(test))]
+fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
+    splash::Snapshot::read(&mut LiveSplashHost(form))
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -1413,19 +1862,35 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap, updated_fp, updated_civ, updated_hud, updated_save, updated_dip) =
-        mailbox(|m| {
-            (
-                std::mem::take(&mut m.events),
-                m.opened.take(),
-                m.updated_random_map.take(),
-                m.updated_file_picker.take(),
-                m.updated_civ_builder.take(),
-                m.updated_hud.take(),
-                m.updated_save_game.take(),
-                m.updated_diplomacy.take(),
-            )
-        });
+    let (
+        events,
+        opened,
+        updated_rmap,
+        updated_fp,
+        updated_civ,
+        updated_hud,
+        updated_save,
+        updated_dip,
+        updated_cc,
+        updated_cs,
+        updated_civ_choice,
+        updated_splash,
+    ) = mailbox(|m| {
+        (
+            std::mem::take(&mut m.events),
+            m.opened.take(),
+            m.updated_random_map.take(),
+            m.updated_file_picker.take(),
+            m.updated_civ_builder.take(),
+            m.updated_hud.take(),
+            m.updated_save_game.take(),
+            m.updated_diplomacy.take(),
+            m.updated_custom_campaign.take(),
+            m.updated_campaign_scenario.take(),
+            m.updated_civ_choice.take(),
+            m.updated_splash.take(),
+        )
+    });
     RUNTIME.with_borrow_mut(|slot| {
         let rt = slot.get_or_insert_with(Runtime::new);
         if let Some(texts) = opened {
@@ -1466,6 +1931,26 @@ pub fn draw_frame() {
         if let Some(snap) = updated_dip {
             if let Some(Screen::Diplomacy(d)) = rt.active.as_mut() {
                 d.set_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_cc {
+            if let Some(Screen::CustomCampaign(c)) = rt.active.as_mut() {
+                c.set_snapshot(snap);
+            }
+        }
+        if let Some(snap) = updated_cs {
+            if let Some(Screen::CampaignScenario(c)) = rt.active.as_mut() {
+                c.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_civ_choice {
+            if let Some(Screen::CivChoice(c)) = rt.active.as_mut() {
+                c.set_snapshot(snap);
+            }
+        }
+        if let Some(snap) = updated_splash {
+            if let Some(Screen::Splash(s)) = rt.active.as_mut() {
+                s.set_snapshot(snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -1558,6 +2043,11 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
         assert_eq!(ScreenId::from_form(FORM_SCENARIO_INTRO), Some(ScreenId::ScenarioIntro));
         assert_eq!(ScreenId::from_form(FORM_DIPLOMACY), Some(ScreenId::Diplomacy));
+        assert_eq!(ScreenId::from_form(FORM_CUSTOM_CAMPAIGN), Some(ScreenId::CustomCampaign));
+        assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_SCENARIO), Some(ScreenId::CampaignScenario));
+        assert_eq!(ScreenId::from_form(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
+        assert_eq!(ScreenId::from_form(FORM_CHAT_INPUT), Some(ScreenId::ChatInput));
+        assert_eq!(ScreenId::from_form(FORM_SPLASH), Some(ScreenId::Splash));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -1579,5 +2069,10 @@ mod tests {
         assert_eq!(ScreenId::GameTools.form_id(), FORM_GAME_TOOLS);
         assert_eq!(ScreenId::ScenarioIntro.form_id(), FORM_SCENARIO_INTRO);
         assert_eq!(ScreenId::Diplomacy.form_id(), FORM_DIPLOMACY);
+        assert_eq!(ScreenId::CustomCampaign.form_id(), FORM_CUSTOM_CAMPAIGN);
+        assert_eq!(ScreenId::CampaignScenario.form_id(), FORM_CAMPAIGN_SCENARIO);
+        assert_eq!(ScreenId::CivChoice.form_id(), FORM_CIV_CHOICE);
+        assert_eq!(ScreenId::ChatInput.form_id(), FORM_CHAT_INPUT);
+        assert_eq!(ScreenId::Splash.form_id(), FORM_SPLASH);
     }
 }
