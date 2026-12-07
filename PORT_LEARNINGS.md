@@ -46534,3 +46534,18 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `TIME`, `CACHE_ENTRY`, `ENTRY_GET`, `ENTRY_SET`, `CACHE_UPDATE`, `RECV_SKIP`, `RECV_BINARY`,
   `RECV_MODIFY_TIME`, `HTTP_PROXY`) with no non-test callers; removing them in C2.7 keeps `hostop.rs` /
   `hostsock.rs` / `hostnative.rs` aligned with the active op set.
+
+## The editor's Return to Editor and its game view (fix-editor-reload, 2026-12-07)
+
+- **A player id names whichever player holds the world's slot, and a reload has two.** `ReloadSavedGame` loads the
+  save into the game state while the old world is still up, then clears the world and installs the loaded players.
+  `World::stage_player` leaves an occupied slot alone, so during the load a loaded unit's `mPlayer` (a `PlayerId`)
+  resolves to the old world's player. `Init`'s `mStats = mPlayer->mUnitClassUpgrades[type]` took the old player's
+  upgrade, freed by the clear; the start of game's `LoadMedia` read a model pointer out of freed memory (pixel
+  bytes, `ee_units_gobj_model`). The original's `mPlayer` was the pointer `Init` was given: SET_STATS now takes that
+  player (`a`), not the id's. A value cached from a player during a load must come from the player object in hand,
+  not from the id (the units' `SHADOWED` and the maps' `Vec<Box<Map>>` are the same two-generations problem).
+- **A dissolved FFI seam can carry a conversion.** `ee_dx7r_clear` turned a `GERectangle` (bottom, left, right, top)
+  into the rasterizer's left, top, right, bottom, and `ee_dx7r_card_flag(.., true)` picked the second card flag
+  (dirty rectangles). Calling the methods directly dropped both: nothing in the scenario editor's view was cleared
+  or drawn (the tour still passed). Read the wrapper's body before inlining its callee.
