@@ -886,10 +886,10 @@ impl FillHost for GameFill {
         list_unit(out).set_name(&super::wstr::bytes(hp(O::RoStatsName, unit as P, &[])));
     }
     fn select(&mut self, out: *mut EeGfxFillUnit) {
-        super::ro_lists::select_unit(out as usize);
+        super::ro_lists::select_unit(std::ptr::from_mut(list_unit(out)) as usize);
     }
     fn point_at(&mut self, out: *mut EeGfxFillUnit) {
-        super::ro_lists::set_selected_unit(out as usize);
+        super::ro_lists::set_selected_unit(std::ptr::from_mut(list_unit(out)) as usize);
     }
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
         let player = player as P;
@@ -900,7 +900,7 @@ impl FillHost for GameFill {
         } else {
             super::player_name(player)
         };
-        super::ro_lists::set_label(out as usize, &super::wstr::bytes(name));
+        super::ro_lists::set_label(std::ptr::from_mut(list_unit(out)) as usize, &super::wstr::bytes(name));
     }
     #[cfg_attr(test, allow(unused_mut, unused_variables))]
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
@@ -992,10 +992,13 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     } else if info.ambient {
         super::ambient_io::game_count_tree(unit);
     }
-    let head = out as *mut EeGfxFillUnit;
     let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
-    // SAFETY: the render unit's head
-    unsafe { (*head).source = source as u64 };
+    // SAFETY: `out` is a live pooled `EeGfxListUnit`
+    let head = unsafe {
+        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
+        (*head).source = source as u64;
+        head
+    };
     h(O::GobjLoadMedia, source, &[]);
     let frame = fill_frame(info);
     // SAFETY: the graphics thread under the world's read lock; `unit` is live, `head` the render unit's head
@@ -1134,7 +1137,6 @@ fn fill_doppelganger_object(d: P, out: P, x: i32, y: i32, info: &FrameInfo) {
 /// ground), the class's orientation flag and the model; the render unit's fields, the ground height (0 over water) and
 /// the build progress scale.
 fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameInfo) {
-    let head = out as *mut EeGfxFillUnit;
     let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::unit_class(unit);
     let scale = dop::scale(d);
@@ -1162,15 +1164,17 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
     let foundation = crate::gamecpp::records::dop::is_foundation(d);
     let shadow_scale = if !foundation { hd(O::RoClassShadowScale, class, &[], &[]) } else { 0.0 };
     let ff4 = hd(O::RoClassF170, class, &[], &[]);
-    // SAFETY: the render unit's head
-    unsafe {
+    // SAFETY: `out` is a live pooled `EeGfxListUnit`
+    let head = unsafe {
+        let head = &raw mut (*(out as *mut EeGfxListUnit)).head;
         (*head).info = class as u64;
         (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as i32;
         (*head).unit_class_index = h(O::RoClassUnitType, class, &[]) as u32;
         (*head).l118 = (crate::gamecpp::records::uc(class).mFamily as i64) as i32;
         (*head).shadow_scale = shadow_scale;
         (*head).ff4 = ff4;
-    }
+        head
+    };
     list_unit(head).set_name(&[]);
     let player_color = player_color(dop::player(d));
     let source = dop::model(d);
@@ -1475,7 +1479,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             let out = unit_at(idx as usize) as P;
                             // SAFETY: the render unit's head
                             let translucent =
-                                unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxFillUnit)).opacity });
+                                unit_opacity(unit, unsafe { &mut (*(out as *mut EeGfxListUnit)).head.opacity });
                             fill_unit(unit, out, translucent as i64, &mut info);
                             set_unit_count(idx + 1);
                         } else {
@@ -1532,9 +1536,11 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // with the same lookup (a pure one: the player's id table); the doppelgangers' render units keep the id their pool
     // slot had, as before
     for i in 0..unit_count() {
-        let head = unit_at(i as usize) as *mut EeGfxFillUnit;
         // SAFETY: the render unit's head
-        let (class_index, id) = unsafe { ((*head).unit_class_index, (*head).unit_id) };
+        let (head, class_index, id) = unsafe {
+            let head = &raw mut (*unit_at(i as usize)).head;
+            (head, (*head).unit_class_index, (*head).unit_id)
+        };
         let second = class_index == RO_TYPE_ROBOTIC_FARM && {
             let live = hp(O::RoWorldUnit, 0, &[id as i64]);
             live == 0 || h(O::RoUnitHitPointsIsOne, live, &[]) != 0
