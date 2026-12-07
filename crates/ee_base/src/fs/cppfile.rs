@@ -60,6 +60,7 @@ impl FsFileMut<'_> {
         match self {
             FsFileMut::Mem(o) => {
                 let (result, got) = o.state_mut().expect("live memory file state").read(out);
+                #[allow(clippy::unnecessary_cast)]
                 (result, got.map(|n| n as u32))
             }
             FsFileMut::Spec(s) => {
@@ -82,6 +83,7 @@ impl FsFileMut<'_> {
         match self {
             FsFileMut::Mem(o) => {
                 let (result, wrote) = o.state_mut().expect("live memory file state").write(data);
+                #[allow(clippy::unnecessary_cast)]
                 (result, wrote as u32)
             }
             FsFileMut::Spec(s) => s.write_bytes(data),
