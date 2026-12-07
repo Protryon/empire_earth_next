@@ -346,25 +346,22 @@ pub fn ee_app_won_lobby_state(which: i32) -> bool {
 pub mod entry {
     use super::*;
     use core::ffi::c_int;
-    use ee_base::plat_sys::thread::imp as plat;
     use ee_won_gui::platwm::{self as wm, PlatWmRef};
     use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
 
-    /// `gEELobbyCriticalSection` (the platform's recursive mutex, made at its first use).
-    fn mutex() -> *mut plat::PlatMutex {
-        static MUTEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        // SAFETY: a new mutex, kept for the process
-        *MUTEX.get_or_init(|| unsafe { plat::PlatMutexCreate() } as usize) as *mut plat::PlatMutex
+    /// `gEELobbyCriticalSection` (a recursive critical section, made at its first use).
+    fn section() -> &'static ee_base::ts::EeTsSection {
+        static SECTION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let raw = *SECTION.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize);
+        crate::gamecpp::records::at_head_mut(raw, 0)
     }
     /// `EELobbyLock()`: the lobby's lock (shared with the renderer).
     pub fn lobby_lock() {
-        // SAFETY: the process's mutex
-        unsafe { plat::PlatMutexLock(mutex()) };
+        section().enter(&ee_base::ts::PlatHost);
     }
     /// `EELobbyUnlock()`.
     pub fn lobby_unlock() {
-        // SAFETY: the process's mutex, entered by this thread
-        unsafe { plat::PlatMutexUnlock(mutex()) };
+        section().leave(&ee_base::ts::PlatHost);
     }
     /// `EELobbyIsShown()`.
     pub fn lobby_shown() -> bool {
@@ -1545,11 +1542,7 @@ mod tests {
         assert_eq!(field(Op::PlayerSetColor, 5, &out), Some(0));
         assert_eq!(field(Op::PlayerSetIsReady, 7, &out), Some(0));
         assert_eq!(field(Op::PlayerType, 0, &out), Some(0));
-        // SAFETY: the test's own record, no other reference live
-        let r = crate::gamecpp::records::at_head_mut::<ee_sim::app::options_fields::EeAppOptionsPlayerFields>(
-            pl.get() as usize,
-            0,
-        );
+        let r: &EeAppOptionsPlayerFields = crate::gamecpp::records::at_head_mut(at as usize, 0);
         assert_eq!((r.mColor, r.mIsReady), (5, true));
     }
 

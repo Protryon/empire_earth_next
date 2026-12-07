@@ -162,12 +162,10 @@ pub struct EeGameMusicObject {
 }
 
 fn graphic_obj<'a>(object: P) -> &'a mut EeGameGraphicObject {
-    // SAFETY: a live graphic object allocated by `graphic_new`
     crate::gamecpp::records::at_head_mut(object, 0)
 }
 
 fn music_obj<'a>(song: P) -> &'a mut EeGameMusicObject {
-    // SAFETY: a live song allocated by `music_new`
     crate::gamecpp::records::at_head_mut(song, 0)
 }
 
@@ -461,7 +459,6 @@ pub struct EeGameSound {
 }
 
 pub(crate) fn sound_obj<'a>(sound: P) -> &'a mut EeGameSound {
-    // SAFETY: a live sound (one of this module's allocations)
     crate::gamecpp::records::at_head_mut(sound, 0)
 }
 
@@ -614,8 +611,7 @@ pub fn link_effects(effects: &[P], links: &[EeDataGraphicEffectLinks]) {
         if effect == 0 {
             continue;
         }
-        // SAFETY: a live `EeGameGraphicEffect`
-        let eff = crate::gamecpp::records::at_head_mut::<EeGameGraphicEffect>(effect, 0);
+        let eff: &mut EeGameGraphicEffect = crate::gamecpp::records::at_head_mut(effect, 0);
         let at = |idx: u32| effects.get(idx as usize).copied().unwrap_or(0) as *mut c_void;
         eff.mLinkedEffect1 = at(link.linked[0]);
         eff.mLinkedEffect2 = at(link.linked[1]);
@@ -1084,8 +1080,7 @@ struct MusicUnload {
 }
 
 fn music_unload_step(context: *mut c_void) -> i32 {
-    // SAFETY: `music_unload_score`'s local
-    let unload = crate::gamecpp::records::at_head_mut::<MusicUnload>(context as usize, 0);
+    let unload: &mut MusicUnload = crate::gamecpp::records::at_head_mut(context as usize, 0);
     let m = music_obj(unload.song);
     // SAFETY: live conductor
     let score_id = m.mScoreID;
@@ -1216,8 +1211,7 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
 pub(crate) fn media_load_inner(media: P, load: bool) -> i32 {
     use core::mem::offset_of;
     let media_ptr = media as *mut c_void;
-    // SAFETY: the caller's live object: its kind first
-    let kind = *crate::gamecpp::records::at_head_mut::<usize>(media_ptr as usize, 0);
+    let kind: usize = *crate::gamecpp::records::at_head_mut(media, 0);
     match kind {
         EE_MEDIA_KIND_SOUND if load => sound_load_media(media),
         EE_MEDIA_KIND_SOUND => sound_unload_media(media),

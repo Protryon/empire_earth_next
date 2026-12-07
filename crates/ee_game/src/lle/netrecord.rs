@@ -175,8 +175,7 @@ pub unsafe fn free(m: usize) {
 pub struct Native;
 
 fn record_mut<'a>(record: usize) -> &'a mut EeNeRecordObj {
-    // SAFETY: a live engine record
-    crate::gamecpp::records::at_head_mut::<EeNeRecordObj>(record, 0)
+    crate::gamecpp::records::at_head_mut(record, 0)
 }
 
 #[allow(clippy::mut_from_ref)]
@@ -185,8 +184,7 @@ fn inputs<'a>(record: usize) -> &'a mut Vec<usize> {
     if f.player_inputs.is_null() {
         f.player_inputs = Box::into_raw(Box::<Vec<usize>>::default()).cast();
     }
-    // SAFETY: a live record's list: made on first use, freed by the destructor
-    crate::gamecpp::records::at_head_mut::<Vec<usize>>(f.player_inputs as usize, 0)
+    crate::gamecpp::records::at_head_mut(f.player_inputs as usize, 0)
 }
 
 /// `mRecord`, the fixed members' block.
@@ -224,10 +222,8 @@ impl RecordCpp for Native {
         super::nemsg::bytes_delete(bytes)
     }
     fn header_slots(&mut self, record: usize, slots: *mut EeNetMsgSlot) {
-        // SAFETY: the header's four bytes; room for four slots
-        let (header, out) = unsafe {
-            (&mut *((record + super::nemsg::TYPE_AT) as *mut [u8; 4]), &mut *(slots as *mut [EeNetMsgSlot; 4]))
-        };
+        let header: &mut [u8; 4] = crate::gamecpp::records::at_head_mut(record, super::nemsg::TYPE_AT);
+        let out: &mut [EeNetMsgSlot; 4] = crate::gamecpp::records::at_head_mut(slots as usize, 0);
         ee_sim::netmsg::ne_records::ee_netmsg_header_slots(header, out);
     }
     fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
@@ -284,8 +280,11 @@ impl RecordCpp for Native {
         super::nemsg::release(message)
     }
     fn message_export(&mut self, message: usize, data: *mut *mut u8, size: *mut u32) {
-        // SAFETY: the caller's outs
-        unsafe { super::nemsg::export(message, &mut *data, &mut *size) }
+        super::nemsg::export(
+            message,
+            crate::gamecpp::records::at_head_mut(data as usize, 0),
+            crate::gamecpp::records::at_head_mut(size as usize, 0),
+        )
     }
     fn message_export_size(&mut self, message: usize) -> u32 {
         super::nemsg::export_size(message)

@@ -778,9 +778,7 @@ impl PhysicsPlat for Plat {
         crate::gamecpp::ts_section_free(section as usize)
     }
     fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32 {
-        // SAFETY: `slot` is the physics object's `mThread`, written before the OS thread starts
-        let out =
-            crate::gamecpp::records::at_head_mut::<*mut ee_base::ts::EeTsThread>(core::ptr::from_mut(slot) as usize, 0);
+        let out = crate::gamecpp::records::at_head_mut(core::ptr::from_mut(slot) as usize, 0);
         ee_base::ts::SCHEDULER.create_rust_thread_into(
             &ee_base::ts::PlatHost,
             out,
@@ -884,11 +882,8 @@ pub fn physics_destruct(physics: usize) {
 }
 
 /// `RTSPhysics::Main` (the thread's function).
-///
-/// # Safety
-/// `physics` is the live `RTSPhysics*`.
 #[cfg(not(test))]
-pub unsafe fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
+pub fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
     main_loop(&mut Ffi, &mut Plat, physics as usize)
 }
 

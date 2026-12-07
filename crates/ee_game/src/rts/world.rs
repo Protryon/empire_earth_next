@@ -99,7 +99,6 @@ const PLAYERS: usize = 17;
 
 /// The world's record (`RTSWorld`'s first base).
 fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
-    // SAFETY: the C++ object's record, used before the next C++ call
     crate::gamecpp::records::at_head_mut(c.fields(world) as usize, 0)
 }
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
