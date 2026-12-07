@@ -45,6 +45,7 @@ pub(crate) mod lobbypopup;
 pub mod lobbyprv;
 pub mod lobbyrun;
 pub(crate) mod lobbyscreens;
+pub mod lobbystrings;
 pub mod lobbytext;
 pub(crate) mod logics;
 pub(crate) mod model;
