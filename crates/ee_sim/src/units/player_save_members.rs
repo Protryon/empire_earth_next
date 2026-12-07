@@ -62,7 +62,7 @@ pub unsafe fn ee_units_statistics_file(
             (*s).mName.with_record_mut(|rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file)).unwrap_or(0)
         };
         if r != 0 {
-            r as i32
+            r
         } else if save {
             crate::units::player_stats::save(&*(*s).mStats.as_ptr(), (*s).mEndTime, |op, io| {
                 file_primitive(file, op, 0, io)

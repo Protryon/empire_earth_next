@@ -206,7 +206,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
             if a[0] == 1 {
                 p.saved.mEnemies.get(a[1] as usize).map_or(0, |&v| v as u64) as i64
             } else {
-                i64::from(p.rts.mPlayerID as u32)
+                p.rts.mPlayerID as i64
             }
         });
     }
