@@ -119,9 +119,11 @@ pub mod game {
     const FAMILY_ANIMAL: u32 = 0x11;
     const FAMILY_FISH: u32 = 0x12;
 
-    /// Whether unit `id` is a placed animal or fish of a known animal type.
-    fn is_animal_on_map(id: crate::ids::UnitId) -> bool {
+    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
+    /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
+    pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
         let Some((tile_x, tile_y, family, unit_type)) = crate::cp::cp_world(|w| {
+            let id = crate::cp::unit_id_in(w, unit)?;
             let u = w.units().get(id)?;
             let cls = w.class(u.unit.mUnitClass?)?;
             Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mFamily, cls.fields.mUnitType as i32))
@@ -132,13 +134,6 @@ pub mod game {
             && (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIND, unit_type as i64 as u64) != 0
             && tile_x != -10000
             && tile_y != -10000
-    }
-
-    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
-    /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
-    pub fn ee_cp_is_animal_on_map(unit: u64) -> bool {
-        let Some(id) = crate::cp::unit_id_of(unit) else { return false };
-        is_animal_on_map(id)
     }
 
     /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
@@ -266,7 +261,8 @@ pub mod game {
                         .map_or(0, |tile| tile.handle() as i64);
                 }
                 EE_CP_HERD_RELEASE_HELD => {
-                    let holder = crate::units::rec::with_units(|units| {
+                    let holder = with_sim_world(|w| {
+                        let units = w.units();
                         units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
                     });
                     crate::units::cu_body::game::ee_units_cu_body(
@@ -528,8 +524,9 @@ pub mod game {
         })
     }
 
-    fn take_complex_ptr(id: crate::ids::UnitId, last_attacker: bool) -> u64 {
+    fn take_complex_ptr(handle: u64, last_attacker: bool) -> u64 {
         crate::cp::cp_world_mut(|w| {
+            let Some(id) = crate::cp::unit_id_in(w, handle) else { return 0 };
             let taken = {
                 let Some(u) = w.units_mut().get_mut(id) else { return 0 };
                 if last_attacker {
@@ -556,7 +553,7 @@ pub mod game {
             }
             EE_CP_HERD_STAND => i64::from(stand(herd, a, io)),
             EE_CP_HERD_CLEAR_ATTACKER => {
-                let attacker = crate::cp::unit_id_of(a).map_or(0, |id| take_complex_ptr(id, true));
+                let attacker = take_complex_ptr(a, true);
                 if attacker != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, attacker, 0);
                 }
@@ -564,7 +561,7 @@ pub mod game {
             }
             EE_CP_HERD_RELEASE_HOLDER => {
                 cpp0(herd, EE_CP_HERD_RELEASE_HELD, a, 0);
-                let holder = crate::cp::unit_id_of(a).map_or(0, |id| take_complex_ptr(id, false));
+                let holder = take_complex_ptr(a, false);
                 if holder != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, holder, 0);
                 }

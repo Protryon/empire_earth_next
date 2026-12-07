@@ -320,18 +320,14 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
 /// effect).
 fn shot_class(class: u64) -> Option<u32> {
-    with_read(|t| {
-        // SAFETY: the call's live class
-        let k = unsafe { ClassView::of(t, class) }?;
-        let l = k.links();
-        let uses: bool = k.unit_class().fields.mUsesAmmunition;
+    crate::combat::world_views::read_class(class, |k| {
+        let l = &k.links;
+        let uses: bool = k.fields.mUsesAmmunition;
         let has = |b: bool, flag: u32| if b { flag } else { 0 };
-        Some(
-            has(l.mProjectileClass.is_some(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
-                | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
-                | has(!l.mMuzzleFlashEffect.is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
-                | has(!l.mShotEffect.is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT),
-        )
+        has(l.mProjectileClass.is_some(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
+            | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
+            | has(!l.mMuzzleFlashEffect.is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
+            | has(!l.mShotEffect.is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT)
     })
 }
 
@@ -415,7 +411,8 @@ pub(crate) unsafe fn world_context(
                 u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), other as i64, 0, 0) != 0)
             }
             EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
-                let r = crate::units::rec::with_units(|units| {
+                let r = crate::combat::world_views::read_world(|w| {
+                    let units = w.units();
                     units.get_by_handle(object).map_or(0, |u| units.handle_of_opt(u.complex.mLastAttacker))
                 });
                 crate::units::cu_fwd_view::unit_dereference(r);
@@ -486,10 +483,9 @@ pub(crate) unsafe fn world_context(
 pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
     let rules = &crate::tech::civ::rules().combat;
     Some(match code {
-        EE_COMBAT_W_HC_SHOT_EFFECT => {
-            // SAFETY: the call's live class
-            u64::from(unsafe { !(*ptr_of::<crate::world::UnitClass>(class)).links.mShotEffect.is_null() })
-        }
+        EE_COMBAT_W_HC_SHOT_EFFECT => u64::from(
+            crate::combat::world_views::read_class(class, |c| !c.links.mShotEffect.is_null()).unwrap_or(false),
+        ),
         // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
         EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as i32 as i64 as u64,
         EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as i32 as i64 as u64,

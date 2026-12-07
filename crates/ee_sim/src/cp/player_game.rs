@@ -364,9 +364,14 @@ fn with_complex_mut_id(id: crate::ids::UnitId, f: impl FnOnce(&mut EeUnitsComple
 }
 
 fn with_complex_mut(unit: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
-    if let Some(id) = crate::cp::unit_id_of(unit) {
-        with_complex_mut_id(id, f);
-    }
+    crate::cp::cp_world_mut(|w| {
+        let Some(id) = crate::cp::unit_id_in(w, unit) else { return };
+        if let Some(u) = w.units_mut().get_mut(id) {
+            if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                f(&mut u.complex);
+            }
+        }
+    });
 }
 
 fn land_building_id(id: crate::ids::UnitId) -> bool {
@@ -1542,36 +1547,32 @@ pub unsafe fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i
         let f = cp.fields();
         let favorites = (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType);
         let history = f.lists().history.clone();
-        world_after_load(Box::new(move || {
-            crate::cp::cp_world_mut(|w| {
-                let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
-                let Some(p) = w.player_mut(pid) else { return };
-                if (std::ptr::from_ref(p) as usize as u64) != player {
-                    return;
-                }
-                let Some(cp) = p.computer_mut() else { return };
-                let f = &mut cp.fields;
-                (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType) = favorites;
-                f.lists_mut().history = history;
-            });
+        world_after_load(Box::new(move |w| {
+            let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
+            let Some(p) = w.player_mut(pid) else { return };
+            if (std::ptr::from_ref(p) as usize as u64) != player {
+                return;
+            }
+            let Some(cp) = p.computer_mut() else { return };
+            let f = &mut cp.fields;
+            (f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType) = favorites;
+            f.lists_mut().history = history;
         }));
     }
     if loaded.running {
-        world_after_load(Box::new(move || {
-            crate::cp::cp_world_mut(|w| {
-                let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
-                let Some(p) = w.player_mut(pid) else { return };
-                if (std::ptr::from_ref(p) as usize as u64) != player {
-                    return;
-                }
-                let Some(cp) = p.computer_mut() else { return };
-                let f = &mut cp.fields;
-                f.mPopulationCap = loaded.population_cap as _;
-                f.mIsEnableTimeSet = loaded.enable_time_set;
-                f.mRegroupPending = loaded.regroup_pending;
-                f.mNextPopulationTime = loaded.next_population_time as _;
-                f.mLastDamagedTime = loaded.last_damaged_time as _;
-            });
+        world_after_load(Box::new(move |w| {
+            let Some(pid) = crate::ids::PlayerId::new(id as u8) else { return };
+            let Some(p) = w.player_mut(pid) else { return };
+            if (std::ptr::from_ref(p) as usize as u64) != player {
+                return;
+            }
+            let Some(cp) = p.computer_mut() else { return };
+            let f = &mut cp.fields;
+            f.mPopulationCap = loaded.population_cap as _;
+            f.mIsEnableTimeSet = loaded.enable_time_set;
+            f.mRegroupPending = loaded.regroup_pending;
+            f.mNextPopulationTime = loaded.next_population_time as _;
+            f.mLastDamagedTime = loaded.last_damaged_time as _;
         }));
     }
     r
@@ -1586,16 +1587,14 @@ pub enum LoadedCpBlock {
 }
 
 /// Applies loaded danger zones to live computer players on the first tick after load.
-pub fn apply_loaded_zones(zones: Vec<Vec<EeCpDangerZone>>) {
-    crate::cp::cp_world_mut(|w| {
-        for (p, z) in zones.into_iter().enumerate() {
-            if let Some(pid) = crate::ids::PlayerId::from_index(p) {
-                if let Some(cp) = w.computer_player_mut(pid) {
-                    cp.fields.lists_mut().zones = z;
-                }
+pub fn apply_loaded_zones(w: &mut crate::World, zones: Vec<Vec<EeCpDangerZone>>) {
+    for (p, z) in zones.into_iter().enumerate() {
+        if let Some(pid) = crate::ids::PlayerId::from_index(p) {
+            if let Some(cp) = w.computer_player_mut(pid) {
+                cp.fields.lists_mut().zones = z;
             }
         }
-    });
+    }
 }
 
 /// Computer-player experiment timers and resource-state save/load block.
@@ -1654,9 +1653,9 @@ fn computer_player_at(id: u32) -> u64 {
     })
 }
 
-/// `EEAfterLoad(f)`: the game's first after-load list (ee_game physics.rs)
-fn world_after_load(f: Box<dyn FnOnce() + Send>) {
-    crate::world::game_hooks::after_load(f);
+/// `EEAfterLoad(f)` with `&mut World`: the game's first after-load list (ee_game physics.rs)
+fn world_after_load(f: Box<dyn FnOnce(&mut crate::World) + Send>) {
+    crate::world::game_hooks::after_load_world(f);
 }
 
 /// The world's computer player `id` (its `EEPlayer*`; 0: none or past the players).

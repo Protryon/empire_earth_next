@@ -867,6 +867,7 @@ const WIND_DRIFT: f32 = 0.005;
 enum Fixup {
     Cpp(P, P),
     Rust(Box<dyn FnOnce() + Send>),
+    World(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
 }
 
 /// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
@@ -890,6 +891,12 @@ pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
     queue_fixup(false, Fixup::Rust(fixup));
 }
 
+/// Queues a Rust fixup receiving `&mut World` (ee_sim's `game_hooks::after_load_world`: EEAfterLoad's list).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn after_load_world_rust(fixup: Box<dyn FnOnce(&mut ee_sim::World) + Send>) {
+    queue_fixup(false, Fixup::World(fixup));
+}
+
 /// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
 /// after the first list (R5b.4: as a fixup ordered them). A Rust fixup is freed when it ran (its captures: only
 /// memory).
@@ -908,6 +915,7 @@ fn run_after_load() {
                     h(O::FixupRun, run, &[data as i64]);
                 }
                 Fixup::Rust(f) => f(),
+                Fixup::World(f) => crate::sim_world::with_world_mut(f),
             }
         }
         if !last {

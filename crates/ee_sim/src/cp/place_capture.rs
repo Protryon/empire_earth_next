@@ -97,14 +97,12 @@ fn with_placement_parts<R>(placement: u64, f: impl FnOnce([i32; 2], &EeCpPlaceme
     unsafe { f([(*o).town[0] as i32, (*o).town[1] as i32], &(*o).rust) }
 }
 
-/// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
-fn player_ref<'a>(player: u64) -> Option<&'a Player> {
+/// Reads a live player by stable address through the `cp` world boundary.
+fn with_player<R>(player: u64, f: impl FnOnce(&Player) -> R) -> Option<R> {
     if player == 0 {
-        None
-    } else {
-        // SAFETY: `player` is a live `Player` for the duration of the capture call
-        Some(unsafe { &*std::ptr::with_exposed_provenance::<Player>(player as usize) })
+        return None;
     }
+    crate::cp::cp_world(|w| w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map(f))
 }
 
 impl EeCpPlaceScope {
@@ -126,14 +124,18 @@ impl EeCpPlaceScope {
     }
     /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
     fn player_state(&mut self) {
-        let Some(cp) = player_ref(self.player).and_then(Player::computer) else { return };
-        let h = fields_hash(&cp.fields);
+        let Some((h, lists, placement)) = with_player(self.player, |p| {
+            let cp = p.computer()?;
+            Some((fields_hash(&cp.fields), lists_digest(cp.fields.lists()), cp.objects.mPlacement as u64))
+        })
+        .flatten() else {
+            return;
+        };
         self.word(h as u32);
         self.word((h >> 32) as u32);
-        for w in lists_digest(cp.fields.lists()) {
+        for w in lists {
             self.word(w);
         }
-        let placement = cp.objects.mPlacement as u64;
         if placement != 0 {
             with_placement_parts(placement, |town, _| {
                 self.word(town[0] as u32);
@@ -156,7 +158,7 @@ pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceSc
     if !enter(events, active, thread) {
         return None;
     }
-    let player_id = player_ref(player).map_or(0xffff_ffff, Player::raw_id);
+    let player_id = with_player(player, Player::raw_id).unwrap_or(0xffff_ffff);
     Some(EeCpPlaceScope { player, events, method, player_id, words: Vec::new() })
 }
 
@@ -187,8 +189,11 @@ impl EeCpPlaceScope {
 
     /// Every resource centre of the computer player `player`: their count and FNV-1a 64.
     pub fn record_centers(&mut self, player: u64) {
-        let Some(cp) = player_ref(player).and_then(Player::computer) else { return };
-        for w in centers_digest(cp.fields.lists()) {
+        let Some(digest) = with_player(player, |p| p.computer().map(|cp| centers_digest(cp.fields.lists()))).flatten()
+        else {
+            return;
+        };
+        for w in digest {
             self.word(w);
         }
     }

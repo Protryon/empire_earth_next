@@ -65,7 +65,7 @@ struct ArenaContainerGuard;
 
 impl ArenaContainerGuard {
     fn install(f: &mut Fixture) -> Self {
-        crate::world::game_hooks::with_world_mut(|w| {
+        crate::scenario::world_views::write_world(|w| {
             w.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = Some(f.tree_id);
         });
         Self
@@ -227,7 +227,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     let f = fixture();
     let soldier = f.soldier_addr as i64;
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(0));
-    crate::world::game_hooks::with_world_mut(|w| {
+    crate::scenario::world_views::write_world(|w| {
         w.units_mut().get_mut(f.soldier_id).unwrap().complex.mIsLocked = true;
     });
     assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(1));
