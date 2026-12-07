@@ -1180,8 +1180,17 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         "  result {}",
         x::form_call(x::editor(), crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
     ));
-    let path = ht(O::StartupPath, 0, 0) + "ScenarioTriggers.txt";
-    let Ok(bytes) = std::fs::read(&path) else {
+    let game_path = ht(O::StartupPath, 0, 0) + "ScenarioTriggers.txt";
+    #[cfg(unix)]
+    let native_path = {
+        use std::os::unix::ffi::OsStringExt;
+        ee_base::plat_core::path::resolve_path(game_path.as_bytes())
+            .map(|bytes| std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+            .unwrap_or_else(|| std::path::PathBuf::from(&game_path))
+    };
+    #[cfg(not(unix))]
+    let native_path = std::path::PathBuf::from(&game_path);
+    let Ok(bytes) = std::fs::read(&native_path) else {
         out.push("  no report".into());
         return;
     };

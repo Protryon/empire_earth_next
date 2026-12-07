@@ -224,6 +224,174 @@ pub struct UnitEntry {
     pub pooled: bool,
     /// Serialized/network unit id registered in `Units::by_saved_id`, if any.
     pub saved_id: Option<SavedUnitId>,
+    /// `(chunk_index, slot_index)` in `Units::contact_loc_pool` for pooled complex units.
+    pool_slot: Option<(usize, usize)>,
+}
+
+#[derive(Debug)]
+struct ContactLocChunk {
+    contact_locs: Vec<Ge3DPoint>,
+    free: Vec<u32>,
+}
+
+impl ContactLocChunk {
+    fn new(size: u32) -> Self {
+        let len = size as usize;
+        Self { contact_locs: vec![Ge3DPoint::default(); len], free: (0..size).collect() }
+    }
+
+    #[inline]
+    fn count_free(&self) -> usize {
+        self.free.len()
+    }
+
+    #[inline]
+    fn count_used(&self) -> usize {
+        self.contact_locs.len() - self.free.len()
+    }
+
+    #[inline]
+    fn alloc(&mut self) -> Option<(usize, Ge3DPoint)> {
+        let index = self.free.pop()? as usize;
+        Some((index, self.contact_locs[index]))
+    }
+
+    #[inline]
+    fn free(&mut self, index: usize, loc: Ge3DPoint) {
+        self.contact_locs[index] = loc;
+        self.free.push(index as u32);
+    }
+}
+
+/// Multi-chunk free-slot tracker mirroring `UMemoryPool<EEComplexUnit>` (`SetSize`, `AddChunk`,
+/// `New`, `Delete`, `Release`) so recycled `mInitialContactLocation` values match C++ slot reuse
+/// across chunk boundaries (verified by `PMST` capture).
+#[derive(Debug)]
+struct ContactLocPool {
+    chunks: Option<Vec<Option<ContactLocChunk>>>,
+    current: Option<usize>,
+    last: Option<isize>,
+    chunk_size: u32,
+    max_chunks: u32,
+    chunk_count: u32,
+}
+
+impl Default for ContactLocPool {
+    fn default() -> Self {
+        Self { chunks: None, current: None, last: None, chunk_size: 250, max_chunks: 1, chunk_count: 0 }
+    }
+}
+
+impl ContactLocPool {
+    fn chunk(&self, i: usize) -> &ContactLocChunk {
+        self.chunks.as_ref().and_then(|c| c[i].as_ref()).expect("a set chunk")
+    }
+
+    fn chunk_mut(&mut self, i: usize) -> &mut ContactLocChunk {
+        self.chunks.as_mut().and_then(|c| c[i].as_mut()).expect("a set chunk")
+    }
+
+    /// The chunks `New` scans: those before `mLastChunk`.
+    fn scanned(&self) -> usize {
+        match (self.chunks.is_some(), self.last) {
+            (true, Some(l)) if l > 0 => l as usize,
+            _ => 0,
+        }
+    }
+
+    fn release(&mut self) {
+        self.chunks = None;
+        self.last = None;
+        self.chunk_count = 0;
+        self.current = None;
+    }
+
+    fn set_size(&mut self, chunk_size: u32, max_chunks: u32) -> bool {
+        let mut ok = self.chunks.is_none();
+        if !ok {
+            ok = (0..self.chunk_count as usize).all(|i| self.chunk(i).count_used() == 0);
+            if ok {
+                self.release();
+            }
+        }
+        if ok {
+            let chunk_count = 1u32.min(max_chunks);
+            self.chunk_size = chunk_size;
+            self.max_chunks = max_chunks;
+            self.chunk_count = chunk_count;
+            let mut chunks: Vec<Option<ContactLocChunk>> = (0..max_chunks).map(|_| None).collect();
+            for slot in chunks.iter_mut().take(chunk_count as usize) {
+                *slot = Some(ContactLocChunk::new(chunk_size));
+            }
+            self.current = if chunks.first().is_some_and(Option::is_some) { Some(0) } else { None };
+            self.chunks = Some(chunks);
+            self.last = Some(chunk_count as isize - 1);
+        }
+        ok
+    }
+
+    fn add_chunk(&mut self) -> bool {
+        if self.chunk_count >= self.max_chunks {
+            return false;
+        }
+        let i = self.chunk_count as usize;
+        if self.chunks.is_some() {
+            let chunk = ContactLocChunk::new(self.chunk_size);
+            if let Some(chunks) = &mut self.chunks {
+                chunks[i] = Some(chunk);
+            }
+            self.current = Some(i);
+            self.last = Some(i as isize);
+            self.chunk_count += 1;
+        } else {
+            self.set_size(self.chunk_size, self.max_chunks);
+        }
+        true
+    }
+
+    fn alloc(&mut self) -> (Option<(usize, usize)>, Ge3DPoint) {
+        let mut add = self.chunks.is_none();
+        if !add && self.current.is_none() {
+            add = true;
+            for i in 0..self.scanned() {
+                if self.chunk(i).count_free() != 0 {
+                    self.current = Some(i);
+                    add = false;
+                    break;
+                }
+            }
+        }
+        if add {
+            self.add_chunk();
+        }
+        if let Some(c) = self.current {
+            if let Some((slot, loc)) = self.chunk_mut(c).alloc() {
+                if self.chunk(c).count_free() == 0 {
+                    self.current = None;
+                }
+                return (Some((c, slot)), loc);
+            }
+            self.current = None;
+        } else {
+            for i in 0..self.scanned() {
+                if self.chunk(i).count_free() > 0 {
+                    if let Some((slot, loc)) = self.chunk_mut(i).alloc() {
+                        self.current = if self.chunk(i).count_free() > 0 { Some(i) } else { None };
+                        return (Some((i, slot)), loc);
+                    }
+                }
+            }
+        }
+        (None, Ge3DPoint::default())
+    }
+
+    fn free(&mut self, slot: (usize, usize), loc: Ge3DPoint) {
+        let (chunk_idx, elem_idx) = slot;
+        if self.chunks.is_some() && chunk_idx < self.chunk_count as usize && elem_idx < self.chunk_size as usize {
+            self.current = Some(chunk_idx);
+            self.chunk_mut(chunk_idx).free(elem_idx, loc);
+        }
+    }
 }
 
 impl UnitEntry {
@@ -241,10 +409,9 @@ pub struct Units {
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
     by_addr: BTreeMap<u64, UnitId>,
-    /// LIFO stack of `mInitialContactLocation` from released pooled complex units, preserving
-    /// `UMemoryPool<EEComplexUnit>` slot reuse for fields `EEComplexUnit::Reset` leaves untouched
-    /// (verified by `PMST` capture).
-    recycled_contact_loc: Vec<Ge3DPoint>,
+    /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
+    /// for fields `EEComplexUnit::Reset` leaves untouched (verified by `PMST` capture).
+    contact_loc_pool: ContactLocPool,
 }
 
 impl Units {
@@ -260,17 +427,26 @@ impl Units {
         }
     }
 
+    /// Configures the complex-unit pool chunk size and max chunk count (`EEComplexUnit::SetPoolSize`),
+    /// preallocating the initial chunk when the arena is empty.
+    pub fn set_pool_size(&mut self, chunk_size: u32, max_chunks: u32) -> bool {
+        self.preallocate(chunk_size as usize);
+        self.contact_loc_pool.set_size(chunk_size, max_chunks)
+    }
+
     /// Inserts an owned `Box<Unit>` into the arena with `life = UnitLife::Live` and `holders = 1`.
     /// Returns its generational [`UnitId`] and stable transitional `u64` handle.
     pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
         unit.reference_count = 1;
-        if pooled && unit.is_complex_alloc() {
-            if let Some(loc) = self.recycled_contact_loc.pop() {
-                unit.complex.mInitialContactLocation = loc;
-            }
-        }
+        let pool_slot = if pooled && unit.is_complex_alloc() {
+            let (slot, loc) = self.contact_loc_pool.alloc();
+            unit.complex.mInitialContactLocation = loc;
+            slot
+        } else {
+            None
+        };
         let handle = unit.as_handle();
-        let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None };
+        let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
         self.by_addr.insert(handle, id);
         (id, handle)
@@ -389,8 +565,8 @@ impl Units {
     /// Removes and returns the entry for `id`, cleaning up `by_addr` and `by_saved_id`.
     pub fn remove(&mut self, id: UnitId) -> Option<UnitEntry> {
         let entry = self.arena.remove(id)?;
-        if entry.pooled && entry.unit.is_complex_alloc() {
-            self.recycled_contact_loc.push(entry.unit.complex.mInitialContactLocation);
+        if let Some(slot) = entry.pool_slot {
+            self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
         let handle = entry.handle();
         if self.by_addr.get(&handle) == Some(&id) {
@@ -520,7 +696,7 @@ impl Units {
         self.by_saved_id.clear();
         self.by_addr.clear();
         self.arena.clear();
-        self.recycled_contact_loc.clear();
+        self.contact_loc_pool.release();
         out
     }
 }
@@ -735,5 +911,44 @@ mod tests {
         units.drain_all();
         let (f, _) = units.insert(Box::new(Unit::new(true)), true);
         assert_eq!(units.get(f).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+    }
+
+    #[test]
+    fn pooled_complex_units_match_multichunk_pool_semantics() {
+        let mut units = Units::new();
+        assert!(units.set_pool_size(2, 3));
+
+        // Fill chunk 0 (2 slots).
+        let (u0, _) = units.insert(Box::new(Unit::new(true)), true);
+        let (u1, _) = units.insert(Box::new(Unit::new(true)), true);
+        let p0 = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
+        units.get_mut(u0).unwrap().complex.mInitialContactLocation = p0;
+
+        // 3rd unit allocates chunk 1 (last = 1, 1 free slot left in chunk 1).
+        let (u2, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(u2).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+
+        // Free u0 in chunk 0: sets current = Some(0), so next alloc reuses u0's slot and clears current.
+        units.remove(u0);
+        let (u3, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(u3).unwrap().complex.mInitialContactLocation, p0);
+
+        // Next alloc scans 0..last (only chunk 0, which is full) and allocates chunk 2 rather than chunk 1.
+        let (u4, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(u4).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+
+        // Deleting u2 in chunk 1 switches current back to chunk 1, so next alloc reuses u2's slot.
+        let p2 = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
+        units.get_mut(u2).unwrap().complex.mInitialContactLocation = p2;
+        units.remove(u2);
+        let (u5, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(u5).unwrap().complex.mInitialContactLocation, p2);
+
+        // Next alloc takes chunk 1's remaining unused slot (default contact location).
+        let (u6, _) = units.insert(Box::new(Unit::new(true)), true);
+        assert_eq!(units.get(u6).unwrap().complex.mInitialContactLocation, Ge3DPoint::default());
+
+        // Pool is now at max_chunks (3) with chunk 2 having 1 slot left; keep u1, u3, u4, u5, u6 live.
+        let _ = (u1, u3, u4, u5, u6);
     }
 }

@@ -489,8 +489,18 @@ impl Driver {
         format!("EE-SIM save {k}")
     }
 
+    fn game_path_to_native(path: &str) -> String {
+        #[cfg(unix)]
+        {
+            if let Some(bytes) = ee_base::plat_core::path::resolve_path(path.as_bytes()) {
+                return String::from_utf8_lossy(&bytes).into_owned();
+            }
+        }
+        path.to_owned()
+    }
+
     fn save_path(&self, name: &str) -> String {
-        format!("data\\Saved Games\\{name}{}", self.game.extension(0))
+        Self::game_path_to_native(&format!("data\\Saved Games\\{name}{}", self.game.extension(0)))
     }
 
     /// --assert-finite, or a debug build (MODERNIZATION_PLAN G3).
@@ -919,6 +929,11 @@ impl Driver {
     }
 
     fn copy_file(from: &str, to: &str) -> bool {
+        if let Some(parent) = std::path::Path::new(to).parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
         std::fs::copy(from, to).is_ok()
     }
 
@@ -956,7 +971,7 @@ impl Driver {
     /// selected on the Play Scenario screen, Load, Start.
     fn scenario_from_lobby(&self) {
         let scenario = self.opt().scenario.clone();
-        let staged = format!("data\\Scenarios\\{SCENARIO_NAME}{}", self.game.extension(1));
+        let staged = Self::game_path_to_native(&format!("data\\Scenarios\\{SCENARIO_NAME}{}", self.game.extension(1)));
         let _ = std::fs::remove_file(&staged);
         if !Self::copy_file(&scenario, &staged) {
             self.fail(&format!("--scenario: cannot copy {scenario} to {staged}"));

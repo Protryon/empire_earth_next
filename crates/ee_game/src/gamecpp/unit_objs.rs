@@ -131,7 +131,7 @@ mod runtime {
         }
     }
 
-    pub(crate) unsafe fn complex_pool_op(op: i32, unit: *mut c_void, a: u64, b: i64, _c: i64) -> i64 {
+    pub(crate) unsafe fn complex_pool_op(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
         use ee_sim::units::cu_cargo::EE_UNITS_CU_CONTACT_ADD_HEAD;
         use ee_sim::units::cu_life::*;
         use ee_sim::units::cu_small::*;
@@ -146,8 +146,7 @@ mod runtime {
             }
             EE_UNITS_CU_T_NODE_POOL_SET_SIZE | EE_UNITS_CU_T_NODE_POOL_DUMP_STATS | EE_UNITS_CU_T_POOL_DUMP_STATS => 0,
             EE_UNITS_CU_T_POOL_SET_SIZE => crate::gamecpp::records::with_units_mut(|units| {
-                units.preallocate(b.max(0) as usize);
-                1
+                i64::from(units.set_pool_size(b.max(0) as u32, c.max(0) as u32))
             }),
             EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_CLEAR | EE_UNITS_CU_CONTACTS_REMOVE => {
                 crate::gamecpp::records::with_units_mut(|units| {
