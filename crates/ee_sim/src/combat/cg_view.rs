@@ -226,17 +226,13 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
         EE_COMBAT_Q_CONTACT_X => o()?.contact_location()[0].to_bits(),
         EE_COMBAT_Q_CONTACT_Y => o()?.contact_location()[1].to_bits(),
         EE_COMBAT_Q_CONTACT_Z => o()?.contact_location()[2].to_bits(),
-        EE_COMBAT_Q_PROJECTILE_CATEGORY | EE_COMBAT_Q_TARGETS_ENEMIES => {
-            // SAFETY: simulation-thread read of the live projectile class / complex unit behaviour
-            unsafe {
-                if code == EE_COMBAT_Q_PROJECTILE_CATEGORY {
-                    let class = o()?.class()?;
-                    ClassView::of(t, class.projectile_class_handle()).map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
-                } else {
-                    let behavior = crate::world::unit_fields::behavior_ptr(read_unit(object, |u| u.complex.mBehavior)?);
-                    u32::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*behavior).mCanTargetEnemies)))
-                }
-            }
+        EE_COMBAT_Q_PROJECTILE_CATEGORY => {
+            let class = o()?.class()?;
+            ClassView::of(t, class.projectile_class_handle()).map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
+        }
+        EE_COMBAT_Q_TARGETS_ENEMIES => {
+            let b = crate::world::unit_fields::behavior_fields(read_unit(object, |u| u.complex.mBehavior)?)?;
+            u32::from(b.mCanTargetEnemies)
         }
         EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!o()?.class()?.links().mImpactSparksEffect.is_null()),
         _ => return None,
@@ -513,9 +509,12 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             // target (units round 14)
             EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
                 let node = read_unit(object, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode))?;
-                let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
-                // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
-                unsafe { *ptr_of::<usize>((node + slot) as u64) as u64 }
+                let (next, prev) = crate::units::rec::tile_node_links(node as u64);
+                if code == EE_COMBAT_H_TILE_NEXT {
+                    next
+                } else {
+                    prev
+                }
             }
             crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
                 crate::combat::goal_attack::ee_combat_attack_of(o()?.active_goal_handle()).target

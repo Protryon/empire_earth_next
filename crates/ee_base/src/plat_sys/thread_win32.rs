@@ -56,12 +56,15 @@ pub fn current_thread_id() -> u32 {
     unsafe { GetCurrentThreadId() }
 }
 
-pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
-    let mutex = try_box(std::mem::zeroed::<PlatMutex>());
-    if !mutex.is_null() {
-        InitializeCriticalSection(&raw mut (*mutex).section);
+pub fn mutex_create() -> *mut PlatMutex {
+    // SAFETY: zeroed `CRITICAL_SECTION` initialized before use.
+    unsafe {
+        let mutex = try_box(std::mem::zeroed::<PlatMutex>());
+        if !mutex.is_null() {
+            InitializeCriticalSection(&raw mut (*mutex).section);
+        }
+        mutex
     }
-    mutex
 }
 
 pub unsafe fn PlatMutexDestroy(mutex: *mut PlatMutex) {
@@ -80,8 +83,8 @@ pub unsafe fn PlatMutexUnlock(mutex: *mut PlatMutex) {
     LeaveCriticalSection(&raw mut (*mutex).section);
 }
 
-pub unsafe fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
-    (TryEnterCriticalSection(&raw mut (*mutex).section) != 0) as i32
+pub unsafe fn mutex_try_lock(mutex: *mut PlatMutex) -> bool {
+    TryEnterCriticalSection(&raw mut (*mutex).section) != 0
 }
 
 pub fn event_create(manual_reset: bool, initially_set: bool) -> *mut PlatEvent {

@@ -12,21 +12,33 @@
 //! done event the thread sets as it ends. Priorities are kept and applied as a nice value where the system allows it.
 
 use crate::plat_sys::constants::*;
-use crate::plat_sys::cstr::try_box;
 use crate::plat_sys::last_error::{
-    self, set as set_last_error, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
-    ERROR_NOT_SUPPORTED,
+    self, set as set_last_error, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::ptr::{addr_of_mut, null_mut, with_exposed_provenance_mut, without_provenance_mut};
+use std::ptr::{null_mut, with_exposed_provenance_mut, without_provenance_mut};
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
+/// Opaque recursive mutex handle (backed by `MUTEXES`).
 pub struct PlatMutex {
-    mutex: libc::pthread_mutex_t,
+    _opaque: u8,
 }
+
+struct RecMutex {
+    state: Mutex<(Option<ThreadId>, u32)>,
+    cv: Condvar,
+}
+
+struct MutexTable {
+    next_id: usize,
+    slots: BTreeMap<usize, Arc<RecMutex>>,
+}
+
+static MUTEXES: Mutex<MutexTable> = Mutex::new(MutexTable { next_id: 1, slots: BTreeMap::new() });
 
 pub type PlatThreadMain = fn(parameter: *mut c_void) -> u32;
 
@@ -35,62 +47,92 @@ pub fn PlatGetLastError() -> u32 {
 }
 
 pub fn current_thread_id() -> u32 {
-    #[cfg(target_os = "linux")]
-    {
-        // SAFETY: `SYS_gettid` takes no pointers.
-        unsafe { libc::syscall(libc::SYS_gettid) as u32 }
-    }
-    #[cfg(target_vendor = "apple")]
-    {
-        let mut id = 0u64;
-        // SAFETY: `id` is a valid local `u64`.
-        unsafe { libc::pthread_threadid_np(libc::pthread_self(), &mut id) };
-        id as u32
-    }
-    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-    {
-        // SAFETY: `pthread_self` takes no pointers.
-        unsafe { libc::pthread_self() as usize as u32 }
+    // SAFETY: thread-id syscalls take no shared pointers (local `id` on Apple).
+    unsafe {
+        #[cfg(target_os = "linux")]
+        {
+            libc::syscall(libc::SYS_gettid) as u32
+        }
+        #[cfg(target_vendor = "apple")]
+        {
+            let mut id = 0u64;
+            libc::pthread_threadid_np(libc::pthread_self(), &mut id);
+            id as u32
+        }
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+        {
+            libc::pthread_self() as usize as u32
+        }
     }
 }
 
-pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
-    let mutex = try_box(std::mem::zeroed::<PlatMutex>());
-    if mutex.is_null() {
-        set_last_error(ERROR_NOT_ENOUGH_MEMORY);
-        return null_mut();
+pub fn mutex_create() -> *mut PlatMutex {
+    let mut table = MUTEXES.lock().unwrap_or_else(|e| e.into_inner());
+    let id = table.next_id;
+    table.next_id = id.wrapping_add(1).max(1);
+    table.slots.insert(id, Arc::new(RecMutex { state: Mutex::new((None, 0)), cv: Condvar::new() }));
+    without_provenance_mut(id)
+}
+
+pub fn mutex_destroy(mutex: *mut PlatMutex) {
+    let id = mutex as usize;
+    if id != 0 {
+        MUTEXES.lock().unwrap_or_else(|e| e.into_inner()).slots.remove(&id);
     }
-    let mut attributes: libc::pthread_mutexattr_t = std::mem::zeroed();
-    libc::pthread_mutexattr_init(&mut attributes);
-    libc::pthread_mutexattr_settype(&mut attributes, libc::PTHREAD_MUTEX_RECURSIVE);
-    let error = libc::pthread_mutex_init(addr_of_mut!((*mutex).mutex), &attributes);
-    libc::pthread_mutexattr_destroy(&mut attributes);
-    if error != 0 {
-        drop(Box::from_raw(mutex));
-        set_last_error(last_error::from_errno(error));
-        return null_mut();
-    }
-    mutex
 }
 
 pub unsafe fn PlatMutexDestroy(mutex: *mut PlatMutex) {
-    if mutex.is_null() {
-        return;
+    mutex_destroy(mutex);
+}
+
+fn mutex_get(mutex: *mut PlatMutex) -> Option<Arc<RecMutex>> {
+    let id = mutex as usize;
+    (id != 0).then(|| MUTEXES.lock().unwrap_or_else(|e| e.into_inner()).slots.get(&id).cloned()).flatten()
+}
+
+pub fn mutex_lock(mutex: *mut PlatMutex) {
+    let Some(m) = mutex_get(mutex) else { return };
+    let me = std::thread::current().id();
+    let mut s = m.state.lock().unwrap_or_else(|e| e.into_inner());
+    while s.0.is_some() && s.0 != Some(me) {
+        s = m.cv.wait(s).unwrap_or_else(|e| e.into_inner());
     }
-    libc::pthread_mutex_destroy(addr_of_mut!((*mutex).mutex));
-    drop(Box::from_raw(mutex));
+    s.0 = Some(me);
+    s.1 += 1;
 }
 
 pub unsafe fn PlatMutexLock(mutex: *mut PlatMutex) {
-    libc::pthread_mutex_lock(addr_of_mut!((*mutex).mutex));
+    mutex_lock(mutex);
+}
+
+pub fn mutex_unlock(mutex: *mut PlatMutex) {
+    let Some(m) = mutex_get(mutex) else { return };
+    let me = std::thread::current().id();
+    let mut s = m.state.lock().unwrap_or_else(|e| e.into_inner());
+    if s.0 == Some(me) && s.1 > 0 {
+        s.1 -= 1;
+        if s.1 == 0 {
+            s.0 = None;
+            m.cv.notify_one();
+        }
+    }
 }
 
 pub unsafe fn PlatMutexUnlock(mutex: *mut PlatMutex) {
-    libc::pthread_mutex_unlock(addr_of_mut!((*mutex).mutex));
+    mutex_unlock(mutex);
 }
 
-pub unsafe fn PlatMutexTryLock(mutex: *mut PlatMutex) -> i32 {
-    (libc::pthread_mutex_trylock(addr_of_mut!((*mutex).mutex)) == 0) as i32
+pub fn mutex_try_lock(mutex: *mut PlatMutex) -> bool {
+    let Some(m) = mutex_get(mutex) else { return false };
+    let me = std::thread::current().id();
+    let mut s = m.state.lock().unwrap_or_else(|e| e.into_inner());
+    if s.0.is_none() || s.0 == Some(me) {
+        s.0 = Some(me);
+        s.1 += 1;
+        true
+    } else {
+        false
+    }
 }
 
 // ---- events
@@ -300,26 +342,26 @@ pub fn nice_of(priority: i32) -> i32 {
 
 /// Applies a PLAT_PRIORITY_* value to the calling thread, as far as the system lets an unprivileged process.
 fn apply_priority(priority: i32) {
-    #[cfg(target_vendor = "apple")]
-    {
-        use libc::qos_class_t::*;
-        let class = if priority >= PLAT_PRIORITY_HIGHEST {
-            QOS_CLASS_USER_INTERACTIVE
-        } else if priority >= PLAT_PRIORITY_NORMAL {
-            QOS_CLASS_USER_INITIATED
-        } else if priority >= PLAT_PRIORITY_LOWEST {
-            QOS_CLASS_UTILITY
-        } else {
-            QOS_CLASS_BACKGROUND
-        };
-        // SAFETY: setting the calling thread's QoS class has no pointer invariants.
-        unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
-    }
-    #[cfg(target_os = "linux")]
-    {
-        // a per-thread nice value: lowering always works, raising above the start value needs privileges (ignored)
-        // SAFETY: `SYS_gettid` and `setpriority` on the calling thread's tid have no pointer invariants.
-        unsafe {
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    // SAFETY: setting the calling thread's QoS/nice has no pointer invariants.
+    unsafe {
+        #[cfg(target_vendor = "apple")]
+        {
+            use libc::qos_class_t::*;
+            let class = if priority >= PLAT_PRIORITY_HIGHEST {
+                QOS_CLASS_USER_INTERACTIVE
+            } else if priority >= PLAT_PRIORITY_NORMAL {
+                QOS_CLASS_USER_INITIATED
+            } else if priority >= PLAT_PRIORITY_LOWEST {
+                QOS_CLASS_UTILITY
+            } else {
+                QOS_CLASS_BACKGROUND
+            };
+            libc::pthread_set_qos_class_self_np(class, 0);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // a per-thread nice value: lowering always works, raising above the start value needs privileges (ignored)
             libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, nice_of(priority));
         }
     }

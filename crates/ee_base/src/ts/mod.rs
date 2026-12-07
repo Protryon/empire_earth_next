@@ -12,6 +12,7 @@
 //! trace in the golden (`golden_ts.txt`, from `tests/thread/ts_golden.cpp`; `golden.rs` replays it).
 
 #[cfg(test)]
+#[path = "golden_tests.rs"]
 mod golden;
 pub mod held;
 
@@ -96,7 +97,7 @@ impl Host for PlatHost {
         crate::error::verify("crates/ee_base/src/ts/mod.rs", line, expression);
     }
     fn mutex_create(&self) -> *mut c_void {
-        unsafe { sys::PlatMutexCreate().cast() }
+        sys::mutex_create().cast()
     }
     fn mutex_destroy(&self, mutex: *mut c_void) {
         unsafe { sys::PlatMutexDestroy(mutex.cast()) }
@@ -107,8 +108,9 @@ impl Host for PlatHost {
     fn mutex_unlock(&self, mutex: *mut c_void) {
         unsafe { sys::PlatMutexUnlock(mutex.cast()) }
     }
+    #[allow(unused_unsafe)]
     fn mutex_try_lock(&self, mutex: *mut c_void) -> bool {
-        unsafe { sys::PlatMutexTryLock(mutex.cast()) != 0 }
+        unsafe { sys::mutex_try_lock(mutex.cast()) }
     }
     fn event_create(&self, manual: bool, set: bool) -> *mut c_void {
         sys::event_create(manual, set).cast()

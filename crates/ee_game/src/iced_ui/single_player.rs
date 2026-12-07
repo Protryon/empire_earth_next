@@ -123,6 +123,12 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// The pictures the overlay uploads before the screen's first frame (the full-screen background: iced_wgpu
+    /// would upload it on a worker and draw nothing in its place for a few frames).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        vec![self.background.clone()]
+    }
+
     /// Pictures for unit tests (the retail textures are not in git).
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
@@ -150,6 +156,11 @@ fn button_rect(b: &Button, size: Size) -> Rectangle {
 }
 
 impl SinglePlayer {
+    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.preload_images()
+    }
+
     pub fn new(assets: Assets, texts: Texts) -> SinglePlayer {
         let player_name = texts.player_name.clone();
         SinglePlayer { assets, texts, player_name, help: None }

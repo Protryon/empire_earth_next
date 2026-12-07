@@ -421,10 +421,11 @@ impl PathSearch {
             if self.view != 0 {
                 call(raw, EE_PATH_VIEW_FREE, &[self.view], &[]);
             }
-            let mut cb = std::mem::MaybeUninit::<EeAStarViewCallbacks>::uninit();
-            self.view = call(raw, EE_PATH_VIEW_NEW, &[0, map, cb.as_mut_ptr() as u64], &[]) as u64;
-            // SAFETY: the host wrote the callbacks
-            self.view_cb = Some(unsafe { cb.assume_init() });
+            let (view, io) = ask(raw, EE_PATH_VIEW_NEW, &[0, map], &[]);
+            self.view = view as u64;
+            if let crate::astar::pm::PathPayload::ViewCallbacks(cb) = io.payload {
+                self.view_cb = cb.map(|b| *b);
+            }
         }
         self.goal_map = map;
     }
@@ -434,16 +435,20 @@ impl PathSearch {
     fn prepare(&mut self, raw: &mut Raw) {
         let g = self.goal();
         if !g.unit.is_null() {
-            let unit_tiles = ptr::from_mut(&mut self.unit_tiles) as usize as u64;
-            call(raw, EE_PATH_UNIT_TILES, &[g.unit as u64, unit_tiles], &[]);
+            let (_, io) = ask(raw, EE_PATH_UNIT_TILES, &[g.unit as u64], &[]);
+            if let crate::astar::pm::PathPayload::Tiles(tiles) = io.payload {
+                self.unit_tiles.extend(tiles);
+            }
             self.blocked.clear();
-            let blocked = ptr::from_mut(&mut self.blocked) as usize as u64;
-            call(
+            let (_, io) = ask(
                 raw,
                 EE_PATH_BLOCKED_TILES,
-                &[g.unit as u64, blocked],
+                &[g.unit as u64],
                 &[g.goal.x.into(), g.goal.y.into(), i64::from(g.is_bounded)],
             );
+            if let crate::astar::pm::PathPayload::Tiles(tiles) = io.payload {
+                self.blocked.extend(tiles);
+            }
         }
         for p in self.blocked.iter().rev() {
             note(EV_MARK_TILE, p.x, p.y, 0, 0, 0, 0);
@@ -692,18 +697,6 @@ fn tile(i: &[i64], at: usize) -> EePoint {
     EePoint { x: i[at] as i32, y: i[at + 1] as i32 }
 }
 
-/// Appends points to a point list of pm_bounded.rs (`Vec<EePathPoint>`).
-fn points_out(list: u64, points: &[EePathPoint]) {
-    // SAFETY: the list is the caller's live `Vec<EePathPoint>`
-    unsafe { (*ptr::with_exposed_provenance_mut::<Vec<EePathPoint>>(list as usize)).extend_from_slice(points) };
-}
-
-/// Appends tiles to a tile list of the bounded search's caller (pm_entry.rs: a `Vec<EePoint>`).
-fn tiles_out(vector: u64, tiles: &[EePoint]) {
-    // SAFETY: the list is the caller's live `Vec<EePoint>`
-    unsafe { (*ptr::with_exposed_provenance_mut::<Vec<EePoint>>(vector as usize)).extend_from_slice(tiles) };
-}
-
 /// The machine operations of the path manager's host, answered over the Rust searches (`None`: not one of them).
 /// `bounded` is the manager's bounded machine handle (`mBoundedMachine`, 0 for none).
 pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw) -> Option<i64> {
@@ -737,8 +730,7 @@ pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw)
             i64::from(g.flags[ACCEPT_NEAREST]) | (i64::from(g.flags[TOOK_NEAREST]) << 1)
         }),
         EE_PATH_TM_POINTS => {
-            let points = with_search(h[0], |s| s.points());
-            points_out(h[1], &points);
+            io.payload = crate::astar::pm::PathPayload::Points(with_search(h[0], |s| s.points()));
             0
         }
         EE_PATH_PM_RESET => with_search(h[0], |s| {
@@ -776,24 +768,15 @@ pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw)
             0
         }),
         EE_PATH_PM_SAVE => with_search(h[0], |s| {
-            // SAFETY: caller's live save record and lists
-            let (out, lists) = unsafe {
-                (
-                    &mut *ptr::with_exposed_provenance_mut::<EePathSavedMachine>(h[1] as usize),
-                    &mut *ptr::with_exposed_provenance_mut::<EePathSavedLists>(h[2] as usize),
-                )
-            };
-            i64::from(s.save(out, lists))
+            let mut out = EePathSavedMachine::default();
+            let mut lists = EePathSavedLists::default();
+            let ok = s.save(&mut out, &mut lists);
+            io.payload = crate::astar::pm::PathPayload::SavedMachine(Box::new((out, lists)));
+            i64::from(ok)
         }),
-        EE_PATH_PM_LOAD => with_search(h[0], |s| {
-            // SAFETY: caller's live saved record and lists
-            let (rec, lists) = unsafe {
-                (
-                    &*ptr::with_exposed_provenance::<EePathSavedMachine>(h[1] as usize),
-                    &*ptr::with_exposed_provenance::<EePathSavedLists>(h[2] as usize),
-                )
-            };
-            i64::from(s.load(raw, rec, lists, h[3]))
+        EE_PATH_PM_LOAD => with_search(h[0], |s| match &io.payload {
+            crate::astar::pm::PathPayload::SavedMachine(b) => i64::from(s.load(raw, &b.0, &b.1, h[3])),
+            _ => 0,
         }),
         EE_PATH_BOUNDED_FREE => {
             let bh = bounded.swap(0, Ordering::Relaxed);
@@ -864,11 +847,8 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
         EE_PATH_BM_RESET => s.reset(raw),
         EE_PATH_BM_PATH => {
             let path = s.path();
-            tiles_out(h[1], &path);
-            if h[2] != 0 {
-                let visited = s.visited();
-                tiles_out(h[2], &visited);
-            }
+            let visited = if h[2] != 0 { s.visited() } else { Vec::new() };
+            io.payload = crate::astar::pm::PathPayload::TilePair(path, visited);
         }
         EE_PATH_BM_BOUNDED_START => {
             s.cancel();
@@ -897,8 +877,7 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
             return i64::from(!s.goal().flags[FAILED]);
         }
         EE_PATH_BM_GOAL_POINTS => {
-            let points = s.points();
-            points_out(h[1], &points);
+            io.payload = crate::astar::pm::PathPayload::Points(s.points());
         }
         _ => {}
     }
@@ -1011,7 +990,7 @@ mod tests {
                 cb.are_passable = are_passable;
                 cb.crowd_cost = crowd_cost;
                 cb.is_wide = is_wide;
-                unsafe { *core::ptr::with_exposed_provenance_mut::<EeAStarViewCallbacks>(io.h[2] as usize) = cb };
+                io.payload = crate::astar::pm::PathPayload::ViewCallbacks(Some(Box::new(cb)));
                 fake.views += 1;
                 0x7000
             }
@@ -1029,7 +1008,7 @@ mod tests {
                 0
             }
             EE_PATH_BLOCKED_TILES => {
-                tiles_out(io.h[1], &fake.blocked);
+                io.payload = crate::astar::pm::PathPayload::Tiles(fake.blocked.clone());
                 0
             }
             EE_PATH_UNIT_TILES => 0,

@@ -20,7 +20,7 @@ struct Context {
     file: *mut c_void,
     major: u32,
     minor: u32,
-    spare: *mut crate::units::goals::EeUnitsGoalQueue,
+    spare: Option<crate::units::goals::EeUnitsGoalQueue>,
 }
 
 thread_local! {
@@ -48,8 +48,8 @@ pub unsafe fn ee_units_unit_file(
 ) -> i32 {
     let u = unit as usize as u64;
     let is_complex = depth >= 2;
-    let spare = if load && is_complex { crate::units::goals::ee_units_gq_new(u) } else { std::ptr::null_mut() };
-    let ctx = Context { unit: u, file, major, minor, spare };
+    let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
+    let mut ctx = Context { unit: u, file, major, minor, spare };
     let input = EeUnitsUnitSaveIn {
         major: major as u32,
         minor: minor as u32,
@@ -64,23 +64,22 @@ pub unsafe fn ee_units_unit_file(
                 io,
             );
         }
-        statement(&ctx, op, index, io)
+        statement(&mut ctx, op, index, io)
     };
     let r = if load {
         ee_units_unit_load(&mut op_fn, u, depth, &input)
     } else {
         ee_units_unit_save(&mut op_fn, u, depth, &input)
     };
-    if !spare.is_null() {
-        // SAFETY: the queue made above
-        unsafe { crate::units::goals::ee_units_gq_free(spare) };
+    if let Some(mut spare) = ctx.spare {
+        spare.clear_owned(&mut crate::units::goals::Goals);
     }
     r as i32
 }
 
 /// One statement of [`operation`] (its switch).
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
-fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
+fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
     let file = ctx.file;
     let mut f = CppFile(file);
     let unit = ctx.unit;
@@ -231,11 +230,12 @@ fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> 
                 0
             }
             EE_UNITS_DOPS_GOAL_QUEUE_LOAD => {
-                let q = crate::units::goals::unit_queues(unit)[index as usize];
+                let q = &mut *crate::units::goals::unit_queues(unit)[index as usize];
                 crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor)
             }
             EE_UNITS_DOPS_SPARE_QUEUE_LOAD => {
-                crate::units::goals::ee_units_gq_load_file(ctx.spare, file, ctx.major, ctx.minor)
+                let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
+                crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor)
             }
             EE_UNITS_DOPS_READ_CONVERSION_EFFECT => f.read_u32(&mut (*cx).mConversionEffect.mValue) as i32,
             EE_UNITS_DOPS_READ_HEAL_EFFECT => f.read_u32(&mut (*cx).mHealEffect.mValue) as i32,

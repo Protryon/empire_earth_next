@@ -1230,8 +1230,7 @@ pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d
             return Some(isize::from(me == UI_THREAD.load(std::sync::atomic::Ordering::Relaxed)));
         }
         O::ClosePopup => return parts(window).and_then(|_| wm(EeWonWmCall::EndPopup, 0, 0)).map(z),
-        // SAFETY: no arguments
-        O::Modifiers if manager().is_some() => return Some(unsafe { plat::PlatModifiers() } as isize),
+        O::Modifiers if manager().is_some() => return Some(plat::PlatModifiers() as isize),
         // SAFETY: `window` the live platform window, `b` two ints (the op's contract)
         O::ClientSize if manager().is_some() => {
             unsafe { plat::PlatWindowGetClientSize(window as *mut _, b as *mut i32, (b as *mut i32).add(1)) };

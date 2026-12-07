@@ -168,12 +168,7 @@ impl AgHost for AgGame {
         })
     }
     fn regions_size(&mut self) -> i32 {
-        let regions = crate::units::host_fwd::with_map(|m| {
-            std::ptr::with_exposed_provenance::<crate::combat::regions::EeCombatUnitRegions>(m.unit_regions_handle())
-        })
-        .unwrap_or(std::ptr::null());
-        // SAFETY: the map's unit regions (`ee_combat_regions_size(gWorld.mMap->mUnitRegions)`)
-        unsafe { &*regions }.size()
+        crate::units::uu_host::with_regions(|r| r.size()).unwrap_or(0)
     }
     fn cap_factor(&mut self) -> f32 {
         ee_data::tables::ee_data_world_entry(

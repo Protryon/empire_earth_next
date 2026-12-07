@@ -204,7 +204,7 @@ pub trait AtcHost {
 pub struct AtcRef(pub *mut EeUnitsAtc);
 
 impl AtcRef {
-    fn with<R>(self, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> R {
+    pub(crate) fn with<R>(self, f: impl FnOnce(&mut EeUnitsAtc) -> R) -> R {
         // SAFETY: the C++ object's state, alive for the call; the borrow ends inside `f`, before any host call
         f(unsafe { &mut *self.0 })
     }

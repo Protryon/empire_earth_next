@@ -67,7 +67,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn ally(&mut self, player: i64, other: i64, add: bool) {
         self.h.ask(EE_UNITS_PLAYER_ALLY, &[player, other, i64::from(add)]);
     }
-    fn stance(&self, id: usize) -> u32 {
+    fn stance(&mut self, id: usize) -> u32 {
         self.saved_ref(|s| s.mEnemies.get(id).copied().unwrap_or(0))
     }
     fn set_stance(&mut self, id: usize, stance: u32) {
