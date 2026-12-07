@@ -17,6 +17,7 @@
 //! or a frame).
 
 pub mod main_menu;
+pub mod settings;
 pub mod single_player;
 pub mod theme;
 
@@ -37,22 +38,26 @@ use iced_core::{Event, Point, Size};
 pub const FORM_MAIN_MENU: u32 = 12;
 /// The single player menu's form (`dbuiforms.csv`, `single_player_menu`).
 pub const FORM_SINGLE_PLAYER: u32 = 6;
+/// The game settings screen's form (`dbuiforms.csv`, `game_settings_screen`).
+pub const FORM_SETTINGS: u32 = 5;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenId {
     MainMenu,
     SinglePlayer,
+    Settings,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 2] = [ScreenId::MainMenu, ScreenId::SinglePlayer];
+const ALL_SCREENS: [ScreenId; 3] = [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::Settings];
 
 impl ScreenId {
     pub const fn form_id(self) -> u32 {
         match self {
             ScreenId::MainMenu => FORM_MAIN_MENU,
             ScreenId::SinglePlayer => FORM_SINGLE_PLAYER,
+            ScreenId::Settings => FORM_SETTINGS,
         }
     }
 
@@ -60,6 +65,7 @@ impl ScreenId {
         match id {
             FORM_MAIN_MENU => Some(ScreenId::MainMenu),
             FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
+            FORM_SETTINGS => Some(ScreenId::Settings),
             _ => None,
         }
     }
@@ -68,6 +74,7 @@ impl ScreenId {
         match self {
             ScreenId::MainMenu => &FAILED_MAIN_MENU,
             ScreenId::SinglePlayer => &FAILED_SINGLE_PLAYER,
+            ScreenId::Settings => &FAILED_SETTINGS,
         }
     }
 
@@ -81,6 +88,7 @@ impl ScreenId {
         let flag = match self {
             ScreenId::MainMenu => s.mIcedMainMenu,
             ScreenId::SinglePlayer => s.mIcedSinglePlayer,
+            ScreenId::Settings => s.mIcedSettings,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -89,6 +97,7 @@ impl ScreenId {
         match self {
             ScreenId::MainMenu => "main menu",
             ScreenId::SinglePlayer => "single player menu",
+            ScreenId::Settings => "game settings screen",
         }
     }
 }
@@ -98,12 +107,14 @@ static ACTIVE: AtomicU32 = AtomicU32::new(0);
 /// Per-screen asset load failure flags: if a screen's pictures fail to load, the toolkit draws it again.
 static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
+static FAILED_SETTINGS: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
 enum OpenedTexts {
     MainMenu(main_menu::Texts),
     SinglePlayer(single_player::Texts),
+    Settings(Box<settings::Texts>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -111,6 +122,7 @@ enum OpenedTexts {
 enum ScreenMessage {
     MainMenu(main_menu::Message),
     SinglePlayer(single_player::Message),
+    Settings(settings::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -119,6 +131,7 @@ enum ScreenMessage {
 enum ScreenAction {
     Event(u32),
     SetEditText { control: u32, text: String },
+    Settings(settings::Action),
 }
 
 /// What the threads hand each other.
@@ -145,6 +158,7 @@ fn mailbox<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {
 enum Screen {
     MainMenu(main_menu::MainMenu),
     SinglePlayer(single_player::SinglePlayer),
+    Settings(Box<settings::SettingsScreen>),
 }
 
 impl Screen {
@@ -152,6 +166,7 @@ impl Screen {
         match self {
             Screen::MainMenu(_) => ScreenId::MainMenu,
             Screen::SinglePlayer(_) => ScreenId::SinglePlayer,
+            Screen::Settings(_) => ScreenId::Settings,
         }
     }
 
@@ -159,17 +174,27 @@ impl Screen {
         match self {
             Screen::MainMenu(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::MainMenu),
             Screen::SinglePlayer(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::SinglePlayer),
+            Screen::Settings(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::Settings),
         }
     }
 
-    fn update(&mut self, message: ScreenMessage) -> Option<ScreenAction> {
+    fn update(&mut self, message: ScreenMessage) -> Vec<ScreenAction> {
         match (self, message) {
-            (Screen::MainMenu(m), ScreenMessage::MainMenu(msg)) => m.update(msg).map(ScreenAction::Event),
-            (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(msg)) => s.update(msg).map(|a| match a {
-                single_player::Action::Event(ev) => ScreenAction::Event(ev),
-                single_player::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
-            }),
-            _ => None,
+            (Screen::MainMenu(m), ScreenMessage::MainMenu(msg)) => {
+                m.update(msg).map(ScreenAction::Event).into_iter().collect()
+            }
+            (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(msg)) => s
+                .update(msg)
+                .map(|a| match a {
+                    single_player::Action::Event(ev) => ScreenAction::Event(ev),
+                    single_player::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
+                })
+                .into_iter()
+                .collect(),
+            (Screen::Settings(s), ScreenMessage::Settings(msg)) => {
+                s.update(msg).into_iter().map(ScreenAction::Settings).collect()
+            }
+            _ => Vec::new(),
         }
     }
 }
@@ -180,6 +205,7 @@ struct Runtime {
     fonts_loaded: bool,
     main_menu_assets: Option<main_menu::Assets>,
     single_player_assets: Option<single_player::Assets>,
+    settings_assets: Option<settings::Assets>,
     active: Option<Screen>,
 }
 
@@ -190,6 +216,7 @@ impl Runtime {
             fonts_loaded: false,
             main_menu_assets: None,
             single_player_assets: None,
+            settings_assets: None,
             active: None,
         }
     }
@@ -239,6 +266,22 @@ impl Runtime {
                 self.active = Some(Screen::SinglePlayer(single_player::SinglePlayer::new(assets, t)));
                 Ok(())
             }
+            OpenedTexts::Settings(t) => {
+                if let Some(Screen::Settings(s)) = self.active.as_mut() {
+                    s.set_texts(*t);
+                    return Ok(());
+                }
+                let assets = match self.settings_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = settings::Assets::load().map_err(|e| (ScreenId::Settings, e))?;
+                        self.settings_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::Settings(Box::new(settings::SettingsScreen::new(assets, *t))));
+                Ok(())
+            }
         }
     }
 }
@@ -282,6 +325,10 @@ pub fn pump_begin() {
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
+            ScreenId::Settings => OpenedTexts::Settings(Box::new(settings::Texts::read(
+                &mut host,
+                crate::screens::settings_form_ffi::is_in_game(),
+            ))),
         };
         mailbox(|m| {
             m.events.clear();
@@ -303,6 +350,22 @@ pub fn pump_begin() {
             ScreenAction::SetEditText { control, text } => {
                 use crate::screens::menus::MenuHost;
                 host.set_edit_text(control, text.as_bytes());
+            }
+            ScreenAction::Settings(act) => {
+                use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_MASTER_VOLUME};
+                match act {
+                    settings::Action::Event(event) => {
+                        crate::screens::settings_form_ffi::dispatch(&mut host, event);
+                    }
+                    settings::Action::SetCheckbox { control, checked } => host.set_checkbox(control, checked),
+                    settings::Action::CheckRadio { control } => host.check_radio(control),
+                    settings::Action::SetRange { control, value } => host.set_range(control, value),
+                    settings::Action::ComboSelect { control, line } => host.combo_select(control, line),
+                    settings::Action::SetSoundVolume(v) => {
+                        let vol = v as u32 as f32 * 0.01f32;
+                        host.call_with(EE_SCREENS_GAME_MASTER_VOLUME, vol.to_bits(), 0);
+                    }
+                }
             }
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
@@ -361,7 +424,7 @@ pub fn draw_frame() {
             };
             messages = rt.overlay.frame(&target, Point::new(pointer.x, pointer.y), |size| screen.view(size));
         });
-        let sent: Vec<ScreenAction> = messages.into_iter().filter_map(|m| screen.update(m)).collect();
+        let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let probed = rt.overlay.probed().to_vec();
         mailbox(|m| {
             m.outbox.extend(sent);
@@ -407,9 +470,11 @@ mod tests {
     fn screen_ids_round_trip_with_form_ids() {
         assert_eq!(ScreenId::from_form(FORM_MAIN_MENU), Some(ScreenId::MainMenu));
         assert_eq!(ScreenId::from_form(FORM_SINGLE_PLAYER), Some(ScreenId::SinglePlayer));
+        assert_eq!(ScreenId::from_form(FORM_SETTINGS), Some(ScreenId::Settings));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
         assert_eq!(ScreenId::SinglePlayer.form_id(), FORM_SINGLE_PLAYER);
+        assert_eq!(ScreenId::Settings.form_id(), FORM_SETTINGS);
     }
 }

@@ -121,6 +121,8 @@ pub struct EeAppSettingsFields {
     pub mIcedMainMenu: bool,
     /// port: the single player menu drawn by iced (config.yaml `ui_iced: single_player`)
     pub mIcedSinglePlayer: bool,
+    /// port: the game settings screen drawn by iced (config.yaml `ui_iced: settings`)
+    pub mIcedSettings: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -216,6 +218,7 @@ impl Default for EeAppSettingsFields {
             mAudioDevice: [0; 128],
             mIcedMainMenu: false,
             mIcedSinglePlayer: false,
+            mIcedSettings: false,
         }
     }
 }
@@ -386,6 +389,7 @@ fn setting_rows() -> Vec<Row> {
         flag("audio", "mute_in_background", s!(mMuteInBackground)),
         flag("ui_iced", "main_menu", s!(mIcedMainMenu)),
         flag("ui_iced", "single_player", s!(mIcedSinglePlayer)),
+        flag("ui_iced", "settings", s!(mIcedSettings)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

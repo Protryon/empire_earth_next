@@ -12,11 +12,16 @@
 //!
 //! Screens (their state, view and messages) live in `ee_game`; this crate knows nothing of the game.
 
+pub mod controls;
 pub mod events;
 pub mod overlay;
 pub mod probe;
 pub mod skin;
 
+pub use controls::{
+    ComboSkin, FlatButton, FlatButtonSkin, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle,
+    SliderSkin, ToggleSkin,
+};
 pub use overlay::{Overlay, Target};
 pub use probe::Probed;
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
