@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn stats_are_read_in_place() {
         let c = class();
-        let mut u = crate::world::UnitClassUpgrade::new(std::ptr::null_mut());
+        let mut u = crate::world::UnitClassUpgrade::new(None);
         init(&mut u.fields, &c);
         u.fields.mRange = 4.5;
         let object = &*u as *const crate::world::UnitClassUpgrade as u64;

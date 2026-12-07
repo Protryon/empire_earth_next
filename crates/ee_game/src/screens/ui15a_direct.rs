@@ -1774,7 +1774,7 @@ pub(crate) fn upx_text_name(call: usize, a: i64, _b: i64) {
     let btn = unsafe { (*c).o.mButton as usize };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
     let stats = r::un(a as usize).mStats as usize;
-    let uc = r::stats_links(stats).mUnitClass as usize;
+    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live class fields and upgrade call string handle
     unsafe {
         ee_sim::units::improve::ee_units_improvement_name(r::uc(uc), attr, assign_wide_rec, (*c).text.rec.cast());
@@ -1787,7 +1787,7 @@ pub(crate) fn upx_text_gain(call: usize, a: i64, b: i64) {
     let btn = unsafe { (*c).o.mButton as usize };
     let attr = with_rec!(btn, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |f| f.mAttribute);
     let stats = r::un(a as usize).mStats as usize;
-    let uc = r::stats_links(stats).mUnitClass as usize;
+    let uc = r::class_handle(r::stats_links(stats).mUnitClass);
     // SAFETY: live unit class, upgrade table, stats, levels, and call text
     unsafe {
         let levels = (*(stats as *const ee_sim::world::UnitClassUpgrade)).levels().as_ptr();
@@ -1901,7 +1901,7 @@ pub(crate) fn pt_unit_building(p: usize) -> bool {
 pub(crate) fn pt_name_improvement(p: usize) {
     let u = pt_unit(p);
     let stats = r::un(u).mStats as usize;
-    let stats_uc = r::stats_links(stats).mUnitClass as usize;
+    let stats_uc = r::class_handle(r::stats_links(stats).mUnitClass);
     let uc = r::unit_class(u);
     let player = r::unit_player(u);
     // SAFETY: live unit, player, queued improvement table, and scratch string

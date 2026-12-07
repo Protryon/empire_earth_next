@@ -67,12 +67,10 @@ fn player_color(player: P) -> [f32; 3] {
 /// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
 /// 0 for a class without one.
 fn scaffolding_model(class: P, player: usize) -> P {
-    let scaffolding = super::records::uc_links(class).mScaffoldingClass as P;
-    if scaffolding == 0 {
+    let Some(scaffolding) = super::records::uc_links(class).mScaffoldingClass else {
         return 0;
-    }
-    let upgrade =
-        super::records::player_upgrade(super::records::g_player(player), super::records::uc(scaffolding).mUnitType);
+    };
+    let upgrade = super::records::player_upgrade(super::records::g_player(player), u32::from(scaffolding.raw()));
     super::records::stats_links(upgrade).mModel as P
 }
 

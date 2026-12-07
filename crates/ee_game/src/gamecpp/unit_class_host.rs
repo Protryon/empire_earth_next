@@ -62,10 +62,10 @@ unsafe fn uc_mut<'a>(cls: *mut c_void) -> &'a mut UnitClass {
 unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
-        let cls = (*upg).links.mUnitClass as usize;
+        let cls = rec::class_handle((*upg).links.mUnitClass);
         let cls_fields = rec::uc(cls) as *const _;
         let cls_links = rec::uc_links(cls);
-        let proj = cls_links.mProjectileClass as usize;
+        let proj = rec::class_handle(cls_links.mProjectileClass);
         let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
         sys::ee_units_improve_change_level_records(
             cls_fields,
@@ -589,7 +589,8 @@ pub unsafe fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut 
             0
         }
         5 => {
-            let raw = Box::into_raw(UnitClassUpgrade::new(value.cast()));
+            let cls_id = ee_sim::world::unit_class::class_id_of_handle(value as usize as u64);
+            let raw = Box::into_raw(UnitClassUpgrade::new(cls_id));
             #[cfg(not(test))]
             sys::ee_units_uc_rest(
                 ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,

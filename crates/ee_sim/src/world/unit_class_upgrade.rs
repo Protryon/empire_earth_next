@@ -8,10 +8,10 @@ use std::mem::offset_of;
 
 use ee_base::ustring::EeUWideStringObj;
 
+use crate::ids::ClassId;
 use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
 use crate::world::heads::UnitClassUpgradeHead;
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
-use crate::world::unit_fields::EeCxxUnitClass;
 
 /// Per-player upgraded stats for a unit class (`EEUnitClassUpgrade`).
 ///
@@ -35,7 +35,7 @@ const _: () = {
 
 impl UnitClassUpgrade {
     /// Allocates a fresh `UnitClassUpgrade` for `unit_class` with all improvement levels at 1.
-    pub fn new(unit_class: *mut EeCxxUnitClass) -> Box<Self> {
+    pub fn new(unit_class: Option<ClassId>) -> Box<Self> {
         let links = EeUnitsUnitClassUpgradeLinks { mUnitClass: unit_class, ..Default::default() };
         Box::new(Self {
             links,
@@ -53,9 +53,15 @@ impl UnitClassUpgrade {
         stats_from_fields(&self.fields)
     }
 
+    /// Typed class id of the owning `UnitClass` (`mUnitClass`).
+    #[inline]
+    pub fn class_id(&self) -> Option<ClassId> {
+        self.links.mUnitClass
+    }
+
     /// Handle of the owning `UnitClass` (`mUnitClass`).
     pub fn class_handle(&self) -> u64 {
-        self.links.mUnitClass as usize as u64
+        crate::world::unit_class::class_id_to_handle(self.links.mUnitClass)
     }
 
     /// Handle of `mButton` (`EEButtonObject*`, 0: none).
@@ -98,7 +104,7 @@ mod tests {
 
     #[test]
     fn upgrade_allocates_initializes_levels_and_drops_cleanly() {
-        let mut upg = UnitClassUpgrade::new(std::ptr::null_mut());
+        let mut upg = UnitClassUpgrade::new(None);
         assert_eq!(upg.levels, [1; 16]);
         assert_eq!(upg.total_cost, 0);
         assert!(!upg.name.rec.is_null());

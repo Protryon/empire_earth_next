@@ -111,9 +111,12 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_BUILT => cf(u).mIsBuilt as i64,
         EE_NETMSG_UNIT_DOMAINS => class().mDomains as i64,
         EE_NETMSG_UNIT_CAN_DELETE => (cu(ee_sim::units::cu_world::EE_UNITS_CU_DO_CAN_DELETE, u, 0) != 0) as i64,
-        EE_NETMSG_UNIT_PACKED_CLASS => class_links(crate::gamecpp::records::unit_class(u)).mPackedClass as P as i64,
+        EE_NETMSG_UNIT_PACKED_CLASS => {
+            crate::gamecpp::records::class_handle(class_links(crate::gamecpp::records::unit_class(u)).mPackedClass)
+                as i64
+        }
         EE_NETMSG_UNIT_DEATH_SPAWN => {
-            !class_links(crate::gamecpp::records::unit_class(u)).mDeathSpawnClass.is_null() as i64
+            class_links(crate::gamecpp::records::unit_class(u)).mDeathSpawnClass.is_some() as i64
         }
         EE_NETMSG_UNIT_TILE_X => rts(u).mTileX as i64,
         EE_NETMSG_UNIT_TILE_Y => rts(u).mTileY as i64,

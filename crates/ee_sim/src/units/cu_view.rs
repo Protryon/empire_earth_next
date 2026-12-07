@@ -1498,9 +1498,11 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP
             )),
             EE_UNITS_CU_AIR_TRAFFIC_TYPE => long((*u.class()).mAirTrafficType),
-            EE_UNITS_CU_HAS_DEATH_SPAWN => i64::from(!(*u.links()).mDeathSpawnClass.is_null()),
-            EE_UNITS_CU_HAS_REMAINS => i64::from(!(*u.links()).mRemainsClass.is_null()),
-            EE_UNITS_CU_PROJECTILE_CLASS => h((*u.links()).mProjectileClass),
+            EE_UNITS_CU_HAS_DEATH_SPAWN => i64::from((*u.links()).mDeathSpawnClass.is_some()),
+            EE_UNITS_CU_HAS_REMAINS => i64::from((*u.links()).mRemainsClass.is_some()),
+            EE_UNITS_CU_PROJECTILE_CLASS => {
+                crate::world::unit_class::class_id_to_handle((*u.links()).mProjectileClass) as i64
+            }
             EE_UNITS_CU_CLASS_BEHAVIOR => h((*u.links()).mBehavior),
             EE_UNITS_CU_IS_PROJECTILE => i64::from(flag!(u.class(), mIsProjectile)),
             EE_UNITS_CU_GARRISON_CAPACITY => long((*u.class()).mGarrisonCapacity),
@@ -2413,7 +2415,7 @@ pub(crate) unsafe fn upd_read_view(ctx: *mut std::ffi::c_void, code: i32) -> Opt
             EE_UNITS_ACT_R_BLOOD_STAIN => i64::from(!(*u.links()).mBloodStainEffect.is_null()),
             EE_UNITS_ACT_R_HOME_BASE => i64::from((*u.cx()).mHomeBase.is_some()),
             EE_UNITS_ACT_R_BOMBER => {
-                let projectile = links.mProjectileClass as u64;
+                let projectile = crate::world::unit_class::class_id_to_handle(links.mProjectileClass);
                 i64::from(
                     projectile != 0
                         && (*at::<crate::world::UnitClass>(projectile, 0)).fields.mCategory == CU_VIEW_CATEGORY_BOMB,

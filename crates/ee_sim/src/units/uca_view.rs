@@ -32,7 +32,7 @@ fn set_f(f: &mut [f32; 4], v: f32) -> i64 {
 pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let u = || x.u();
     Some(match op {
-        EE_UNITS_UCA_HAS_PROJECTILE => i64::from(!u()?.class()?.links().mProjectileClass.is_null()),
+        EE_UNITS_UCA_HAS_PROJECTILE => i64::from(u()?.class()?.links().mProjectileClass.is_some()),
         EE_UNITS_UCA_LOCATION_OF => {
             let at = x.o()?.location();
             f[..3].copy_from_slice(&at);

@@ -102,7 +102,7 @@ fn ids_from_pointer_members() {
 fn queries_and_fallbacks() {
     let mut world = crate::World::new();
     let (u_id, u_handle) = insert_unit(&mut world, 5, 2);
-    let mut stats = UnitClassUpgrade::new(std::ptr::null_mut());
+    let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 250;
     stats.fields.mPower = 12;
     {

@@ -327,7 +327,7 @@ fn shot_class(class: u64) -> Option<u32> {
         let uses: bool = k.unit_class().fields.mUsesAmmunition;
         let has = |b: bool, flag: u32| if b { flag } else { 0 };
         Some(
-            has(!l.mProjectileClass.is_null(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
+            has(l.mProjectileClass.is_some(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
                 | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
                 | has(!l.mMuzzleFlashEffect.is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
                 | has(!l.mShotEffect.is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT),
