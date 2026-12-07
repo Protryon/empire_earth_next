@@ -154,7 +154,7 @@ class Game(fixture_driver.Game):
 
     def __init__(self, a, out, label=None):
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
-        for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_CONFIG',
+        for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
                      'EE_DATA_ROOT'):
             env.pop(name, None)   # only this run's switches
         if a.time_factor:
@@ -163,6 +163,10 @@ class Game(fixture_driver.Game):
             env['EE_TEST_SEED'] = str(a.seed)
         if a.no_render:
             env['EE_GX_NULL3D'] = str(a.render_key_ms)
+        if getattr(a, 'exercise', None) == 'scenes':
+            # the reference scenes: the terrain's colour fractal seeded with 1, not the clock (ge/tmobj.rs: set but
+            # empty, EE_SIM_CAPTURE opens no capture file)
+            env['EE_SIM_CAPTURE'] = ''
         if not WINDOWS:
             env['EE_DATA_ROOT'] = str(STAGE)
         super().__init__(out, [str(STAGE / EXE)], env, cwd=str(STAGE), deadline=time.monotonic() + a.timeout)
