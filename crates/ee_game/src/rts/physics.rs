@@ -419,14 +419,14 @@ pub unsafe fn construct<C: PhysicsCpp, P: PhysicsPlat>(
 /// `physics` is the C++ object being destroyed.
 pub unsafe fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize) {
     p.timer_stop(c.timer(physics));
-    unsafe {
+    let lock = unsafe {
         p.event_free(*c.created_slot(physics));
         p.event_free(*c.done_slot(physics));
         p.event_free(*c.start_slot(physics));
         p.event_free(*c.tick_slot(physics));
         p.thread_free(*c.thread_slot(physics));
-    }
-    let lock = unsafe { *c.lock_slot(physics) };
+        *c.lock_slot(physics)
+    };
     p.section_enter(lock);
     while c.messages_size(physics) > 0 {
         let m = c.messages_front(physics);

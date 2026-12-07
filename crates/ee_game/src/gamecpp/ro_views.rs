@@ -536,7 +536,7 @@ pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
         }
         let slot = ShimFfi.slot(mouse as usize, 10 + i as u32);
         // SAFETY: the live mouse's pointer slot and the game screen
-        result = unsafe { load_pointer(&mut ShimFfi, name, screen as usize, slot) };
+        result = load_pointer(&mut ShimFfi, name, screen as usize, unsafe { &mut *slot });
     }
     if result == 0 {
         // SAFETY: the live mouse and the game screen

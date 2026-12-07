@@ -139,7 +139,6 @@ static SCENE_INITIALISED: AtomicBool = AtomicBool::new(false);
 static SCENE_BITMAP: AtomicUsize = AtomicUsize::new(0);
 
 /// `gRenderEnvironment` (ee/EERenderLists.h `EERenderEnvironment`), member for member.
-#[repr(C)]
 struct RenderEnv {
     direction: [f32; 3],
     terrain_ambient_color: [f32; 3],
@@ -165,7 +164,6 @@ struct RenderEnv {
 }
 
 /// `EERenderFrameInfo` (ee/EERenderLists.h), member for member: FillRenderLists' frame state.
-#[repr(C)]
 struct FrameInfo {
     picked_unit: P,
     yaw: f32,
@@ -198,11 +196,8 @@ fn world() -> P {
 
 /// `gRenderEnvironment` (0x528ce0; its ctor 0x111722): the graphics thread's lighting and sky state, Rust's since
 /// round 10 (no C++ reads it).
-struct RenderEnvCell(std::cell::UnsafeCell<RenderEnv>);
-// SAFETY: the graphics thread's (the C++ global's access, unchanged)
-unsafe impl Sync for RenderEnvCell {}
 const RO_WHITE: [f32; 3] = [1.0, 1.0, 1.0];
-static RENDER_ENV: RenderEnvCell = RenderEnvCell(std::cell::UnsafeCell::new(RenderEnv {
+static RENDER_ENV: Mutex<RenderEnv> = Mutex::new(RenderEnv {
     direction: [0.0; 3],
     terrain_ambient_color: RO_WHITE,
     terrain_light_color: RO_WHITE,
@@ -224,28 +219,25 @@ static RENDER_ENV: RenderEnvCell = RenderEnvCell(std::cell::UnsafeCell::new(Rend
     show_hidden_units: 1,
     b8c: false,
     time_of_day_changed: true,
-}));
+});
 
-fn env() -> *mut RenderEnv {
-    RENDER_ENV.0.get()
+fn with_env<R>(f: impl FnOnce(&mut RenderEnv) -> R) -> R {
+    f(&mut RENDER_ENV.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// `gRenderEnvironment.mCameraYaw` (the units' scene).
 pub fn camera_yaw() -> f32 {
-    // SAFETY: gRenderEnvironment
-    unsafe { (*env()).camera_yaw }
+    with_env(|e| e.camera_yaw)
 }
 
 /// `gRenderEnvironment.mTimeOfDay` and `mCloudOffset` (the terrain's frame).
 pub fn time_of_day_and_cloud_offset() -> (f32, f32) {
-    // SAFETY: gRenderEnvironment
-    unsafe { ((*env()).time_of_day, (*env()).cloud_offset) }
+    with_env(|e| (e.time_of_day, e.cloud_offset))
 }
 
 /// `gRenderEnvironment.mCloudOffset = offset` (the terrain's frame).
 pub fn set_cloud_offset(offset: f32) {
-    // SAFETY: gRenderEnvironment
-    unsafe { (*env()).cloud_offset = offset };
+    with_env(|e| e.cloud_offset = offset);
 }
 
 /// A C++ bool global by its address op.
@@ -312,21 +304,19 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     }
     hf(O::RoLightAttenuation0, 0, &[], &[1.0]);
     hf(O::RoLightAttenuation1, 0, &[], &[0.0]);
-    // SAFETY: gRenderEnvironment
-    unsafe { (*env()).time_of_day = -100.0 };
+    with_env(|e| e.time_of_day = -100.0);
     h(O::RoLightStyle, 0, &[1]);
     hf(O::RoLightAttenuation2, 0, &[], &[0.0]);
-    // SAFETY: gU4E9338's three floats
-    unsafe { *(hp(O::RoAmbientColor, 0, &[]) as *mut [f32; 3]) = [0.663, 0.784, 1.0] };
-    // the key frames and the fill lights: ee_gfx scene.rs
-    // SAFETY: the C++'s fade state, not otherwise borrowed during the call
-    unsafe { scene::reset(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade)) };
+    // SAFETY: gU4E9338's three floats, the fade state, and the effects' render queues
+    unsafe {
+        *(hp(O::RoAmbientColor, 0, &[]) as *mut [f32; 3]) = [0.663, 0.784, 1.0];
+        scene::reset(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade));
+        ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(false);
+    }
     super::globals::set!(gB529066, false);
     super::globals::set!(gCameraFollowing, false);
     super::globals::set!(gB529068, false);
     super::globals::set!(gF4BE374, 1.0);
-    // SAFETY: the effects' render queues (ee_gfx effect_obj.rs)
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(false) };
     with_pools(|p| {
         for u in p.units.iter_mut() {
             u.health_bars.resize(1, 0.0);
@@ -428,21 +418,21 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let now = now();
     let elapsed = now.wrapping_sub(last) as f32;
     *SCENE_LAST.lock().unwrap() = Some(now);
-    let e = env();
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
     let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
     let grid = super::globals::get!(gU4E9330);
     let zoom = super::globals::get!(gF4BE374);
-    // SAFETY: gRenderEnvironment (no C++ call between the reads and the writes)
-    let (grid_next, step) = unsafe {
-        (*e).wind_speed = wind;
+    let grid_next = with_env(|e| {
+        e.wind_speed = wind;
         let mut clocks =
-            EeGfxSceneClocks { grid_phase: grid, water_phase: (*e).water_phase, cloud_offset: (*e).cloud_offset };
-        scene::step_clocks(&mut clocks, elapsed, (*e).wind_speed);
-        (*e).water_phase = clocks.water_phase;
-        (*e).cloud_offset = clocks.cloud_offset;
-        (clocks.grid_phase, scene::step(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), elapsed, zoom))
-    };
+            EeGfxSceneClocks { grid_phase: grid, water_phase: e.water_phase, cloud_offset: e.cloud_offset };
+        scene::step_clocks(&mut clocks, elapsed, e.wind_speed);
+        e.water_phase = clocks.water_phase;
+        e.cloud_offset = clocks.cloud_offset;
+        clocks.grid_phase
+    });
+    // SAFETY: the fade state
+    let step = unsafe { scene::step(&mut *(hp(O::RoSceneFade, 0, &[]) as *mut EeGfxSceneFade), elapsed, zoom) };
     super::globals::set!(gU4E9330, grid_next);
     let height = (super::records::settings().mGameWindowHeight as i64) as i32 as f32;
     let width = (super::records::settings().mGameWindowWidth as i64) as i32 as f32;
@@ -482,14 +472,13 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
-    // SAFETY: gRenderEnvironment
-    let changed = unsafe {
-        (*e).camera_yaw = um::um_arctan2(-direction.x, direction.y);
-        (*e).direction = wind_direction;
-        (*e).sea_level = 0.0;
-        (*e).b8c = false;
-        (*e).time_of_day != time_of_day
-    };
+    let changed = with_env(|e| {
+        e.camera_yaw = um::um_arctan2(-direction.x, direction.y);
+        e.direction = wind_direction;
+        e.sea_level = 0.0;
+        e.b8c = false;
+        e.time_of_day != time_of_day
+    });
     if changed {
         // SAFETY: gU4E9338, the world's sun and moon directions
         let (ambient, sun, moon) = unsafe {
@@ -505,36 +494,34 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         tables.sun = sun;
         tables.moon = moon;
         let light = scene::daylight(&tables, time_of_day);
-        // SAFETY: gU4E9210, gRenderEnvironment
-        unsafe {
-            *(hp(O::RoSunDirection, 0, &[]) as *mut GeVector) = light.direction;
-            (*e).time_of_day = time_of_day;
-            (*e).time_of_day_changed = true;
+        // SAFETY: gU4E9210
+        unsafe { *(hp(O::RoSunDirection, 0, &[]) as *mut GeVector) = light.direction };
+        with_env(|e| {
+            e.time_of_day = time_of_day;
+            e.time_of_day_changed = true;
             let blend = rgb(light.light);
             let prelit = rgb(light.prelit);
-            (*e).terrain_light_color = blend;
-            (*e).unit_light_color = blend;
-            (*e).terrain_ambient_color = ambient;
-            (*e).unit_ambient_color = ambient;
-            (*e).terrain_light_intensity = light.light_intensity;
-            (*e).unit_light_intensity = light.light_intensity;
-            (*e).terrain_ambient_intensity = light.ambient_intensity;
-            (*e).unit_ambient_intensity = light.unit_ambient_intensity;
-            (*e).prelit_color = prelit;
-            (*e).dim_prelit_color = rgb(light.dim_prelit);
-            (*e).color54 = prelit;
-        }
+            e.terrain_light_color = blend;
+            e.unit_light_color = blend;
+            e.terrain_ambient_color = ambient;
+            e.unit_ambient_color = ambient;
+            e.terrain_light_intensity = light.light_intensity;
+            e.unit_light_intensity = light.light_intensity;
+            e.terrain_ambient_intensity = light.ambient_intensity;
+            e.unit_ambient_intensity = light.unit_ambient_intensity;
+            e.prelit_color = prelit;
+            e.dim_prelit_color = rgb(light.dim_prelit);
+            e.color54 = prelit;
+        });
     } else {
-        // SAFETY: gRenderEnvironment
-        unsafe { (*e).time_of_day_changed = false };
+        with_env(|e| e.time_of_day_changed = false);
     }
     if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
         apply_lighting(EeGfxLighting::Terrain);
         rast().light_terrain(world_mesh());
     }
     let hidden = h(O::RoHiddenUnitsMode, 0, &[]) as i32;
-    // SAFETY: gRenderEnvironment
-    unsafe { (*e).show_hidden_units = hidden };
+    with_env(|e| e.show_hidden_units = hidden);
     super::globals::set!(gB529066, true);
 }
 
@@ -674,33 +661,34 @@ pub fn ee_gamecpp_ro_lighting(kind: u32) {
 }
 
 fn apply_lighting(kind: EeGfxLighting) {
-    let e = env();
-    // SAFETY: the fade's light level, gU4E9220, gU4E9210, gRenderEnvironment (read before any call)
-    let input = unsafe {
-        let fog = *(hp(O::RoFogColor, 0, &[]) as *const [f32; 3]);
-        let sun = *(hp(O::RoSunDirection, 0, &[]) as *const GeVector);
-        let fade = (*(hp(O::RoSceneFade, 0, &[]) as *const EeGfxSceneFade)).light_fade;
-        EeGfxLightingInputs {
-            light_fade: fade,
-            fog_color: color(fog),
-            orthographic: h(O::RoOrthographic, 0, &[]) != 0,
-            unit_lighting: h(O::RoUnitLighting, 0, &[]) != 0,
-            rear_clipping: rear_clipping(game_viewport()),
-            zoom_lock: hd(O::RoZoomLock, 0, &[], &[]),
-            prelit: color((*e).prelit_color),
-            dim_prelit: color((*e).dim_prelit_color),
-            cloud: color((*e).color54),
-            terrain_ambient: color((*e).terrain_ambient_color),
-            terrain_light: color((*e).terrain_light_color),
-            unit_ambient: color((*e).unit_ambient_color),
-            unit_light: color((*e).unit_light_color),
-            terrain_ambient_intensity: (*e).terrain_ambient_intensity,
-            terrain_light_intensity: (*e).terrain_light_intensity,
-            unit_ambient_intensity: (*e).unit_ambient_intensity,
-            unit_light_intensity: (*e).unit_light_intensity,
-            sun,
-        }
+    // SAFETY: the fade's light level, gU4E9220, gU4E9210 (read before any call)
+    let (fog, sun, fade) = unsafe {
+        (
+            *(hp(O::RoFogColor, 0, &[]) as *const [f32; 3]),
+            *(hp(O::RoSunDirection, 0, &[]) as *const GeVector),
+            (*(hp(O::RoSceneFade, 0, &[]) as *const EeGfxSceneFade)).light_fade,
+        )
     };
+    let input = with_env(|e| EeGfxLightingInputs {
+        light_fade: fade,
+        fog_color: color(fog),
+        orthographic: h(O::RoOrthographic, 0, &[]) != 0,
+        unit_lighting: h(O::RoUnitLighting, 0, &[]) != 0,
+        rear_clipping: rear_clipping(game_viewport()),
+        zoom_lock: hd(O::RoZoomLock, 0, &[], &[]),
+        prelit: color(e.prelit_color),
+        dim_prelit: color(e.dim_prelit_color),
+        cloud: color(e.color54),
+        terrain_ambient: color(e.terrain_ambient_color),
+        terrain_light: color(e.terrain_light_color),
+        unit_ambient: color(e.unit_ambient_color),
+        unit_light: color(e.unit_light_color),
+        terrain_ambient_intensity: e.terrain_ambient_intensity,
+        terrain_light_intensity: e.terrain_light_intensity,
+        unit_ambient_intensity: e.unit_ambient_intensity,
+        unit_light_intensity: e.unit_light_intensity,
+        sun,
+    });
     let ops = lighting(kind, &input);
     let r = rast();
     for op in ops.as_slice() {
@@ -962,8 +950,7 @@ fn ground_z(point: [f32; 3]) -> f32 {
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
 fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
     let (picked, picked_count) = with_pools(|p| (p.picked.as_ptr(), p.picked.len()));
-    // SAFETY: gRenderEnvironment
-    let sea_level = unsafe { (*env()).sea_level };
+    let sea_level = with_env(|e| e.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
@@ -984,9 +971,8 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
 fn unit_opacity(unit: P, opacity: *mut f32) -> bool {
-    // SAFETY: gRenderEnvironment
-    let show_hidden = unsafe { (*env()).show_hidden_units };
-    super::ro_raster::unit_opacity(unit, show_hidden as i32, opacity)
+    let show_hidden = with_env(|e| e.show_hidden_units);
+    super::ro_raster::unit_opacity(unit, show_hidden, opacity)
 }
 
 /// A render map's insert: the units' (`objects` false) or the map objects' map `k` (0..2) by texture.
@@ -1025,12 +1011,12 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         draw_ground_circle(&location, crate::gamecpp::records::stats(stats).mRange, 2);
     }
     // SAFETY: the render unit's head (the fill is done)
-    let (source2, opacity, animation) = unsafe { ((*head).source2 as P, (*head).opacity, (*head).animation) };
+    let (source2, opacity, animation, transformation) =
+        unsafe { ((*head).source2 as P, (*head).opacity, (*head).animation, (*head).transformation) };
     if source2 != 0 {
         h(O::GobjLoadMedia, source2, &[]);
     }
-    // SAFETY: as above
-    picker_add(unit, unsafe { &(*head).transformation }, opacity);
+    picker_add(unit, &transformation, opacity);
     insert(false, map, hp(O::RoGobjTexture, source, &[animation as i64]), out);
     if complex != 0 && h(O::RoComplexIsFoundation, complex, &[]) == 0 {
         insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
@@ -1231,8 +1217,7 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
         (*head).animation = animation;
         (*head).command_type = 0;
     }
-    // SAFETY: as above
-    picker_add(unit, unsafe { &(*head).transformation }, 1.0);
+    picker_add(unit, &t, 1.0);
     insert(false, map, hp(O::RoGobjTexture, source, &[0]), out);
     insert(false, 2, hp(O::RoGobjShadowTexture, source, &[]), out);
     set_unit_count(unit_count() + 1);
@@ -1241,7 +1226,6 @@ fn fill_doppelganger_unit(d: P, out: P, map: i64, x: i32, y: i32, info: &FrameIn
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
-    let head: *mut EeGfxFillUnit = &mut record.unit.head;
     h(O::RoGhostLock, 0, &[]);
     if super::globals::get!(gGhostUnitsChanged) {
         for i in 0..ee_sim::app::ghosts::count() {
@@ -1252,8 +1236,7 @@ fn fill_ghost_records() {
                 crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType,
             );
             let source = super::records::stats_links(upgrade).mModel.raw();
-            // SAFETY: the record's unit head
-            unsafe { (*head).source = source as u64 };
+            record.unit.head.source = source as u64;
             h(O::GobjLoadMedia, source, &[]);
             let class = hp(O::RoGhostClass, ghost, &[]);
             let player_color = player_color(g.mPlayer as P);
@@ -1267,24 +1250,21 @@ fn fill_ghost_records() {
                 t.m[2][3] += hd(O::RoSpaceStationHeight, 0, &[], &[]);
             }
             let frame = (crate::gamecpp::records::ghost(ghost).mFrame as i64) as u32;
-            // SAFETY: as above
-            unsafe {
-                (*head).fraction = 0.0;
-                (*head).current_frame = frame;
-                (*head).next_frame = frame;
-                (*head).animation = (crate::gamecpp::records::ghost(ghost).mAnimation as i64) as i32;
-                (*head).source2 = 0;
-                (*head).is_fogged = false;
-                (*head).scale = super::records::stats(upgrade).mScale;
-                (*head).can_place = (crate::gamecpp::records::ghost(ghost).mCanPlace as i64) != 0;
-                (*head).grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
-                (*head).player_color = player_color;
-                (*head).info = class as u64;
-                (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as i32;
-                (*head).is_tinted = false;
-                (*head).has_sub_model_offset = false;
-                (*head).transformation = t;
-            }
+            record.unit.head.fraction = 0.0;
+            record.unit.head.current_frame = frame;
+            record.unit.head.next_frame = frame;
+            record.unit.head.animation = (crate::gamecpp::records::ghost(ghost).mAnimation as i64) as i32;
+            record.unit.head.source2 = 0;
+            record.unit.head.is_fogged = false;
+            record.unit.head.scale = super::records::stats(upgrade).mScale;
+            record.unit.head.can_place = (crate::gamecpp::records::ghost(ghost).mCanPlace as i64) != 0;
+            record.unit.head.grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
+            record.unit.head.player_color = player_color;
+            record.unit.head.info = class as u64;
+            record.unit.head.category = (crate::gamecpp::records::uc(class).mCategory as i64) as i32;
+            record.unit.head.is_tinted = false;
+            record.unit.head.has_sub_model_offset = false;
+            record.unit.head.transformation = t;
             let g = crate::gamecpp::records::ghost(ghost);
             (record.tile_x, record.tile_y) = (g.mTileX, g.mTileY);
             for (x, row) in g.mFootprint.iter().enumerate() {
@@ -1336,8 +1316,7 @@ fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
-    // SAFETY: gRenderEnvironment
-    let yaw = unsafe { (*env()).camera_yaw };
+    let yaw = camera_yaw();
     let t = placed(yaw, x, y, z);
     let model = hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]);
     let stats = super::records::with_unit(unit, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));

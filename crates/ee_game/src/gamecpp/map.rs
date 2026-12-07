@@ -164,9 +164,13 @@ pub(crate) fn map_rts_tile(m: P, i: i64) -> P {
     map_mut(m).tile_by_grid_index(i as usize).map_or(0, |t| t.as_handle() as P)
 }
 
-pub(crate) fn tile_height(t: P) -> f32 {
+fn tile_ref<'a>(t: P) -> &'a ee_sim::world::Tile {
     // SAFETY: a live `Tile`
-    unsafe { (*(t as *const ee_sim::world::Tile)).height() }
+    unsafe { &*(t as *const ee_sim::world::Tile) }
+}
+
+pub(crate) fn tile_height(t: P) -> f32 {
+    tile_ref(t).height()
 }
 
 pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
@@ -186,24 +190,27 @@ pub(crate) fn tile_first_node(t: P) -> P {
     if t == 0 {
         return 0;
     }
-    // SAFETY: a live `Tile`
-    unsafe { ee_sim::world::map::tile_cursor::first(&*(t as *const ee_sim::world::Tile)) as P }
+    ee_sim::world::map::tile_cursor::first(tile_ref(t)) as P
 }
 
 /// `tile->mTerrainType`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn tile_terrain_type(t: P) -> i32 {
-    // SAFETY: a live `Tile`
-    unsafe { (*(t as *const ee_sim::world::Tile)).terrain_type() as i32 }
+    tile_ref(t).terrain_type() as i32
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn player_vis(player: P) -> (usize, bool) {
+    // SAFETY: a live player's record
+    let r = unsafe { &*super::records::pl_rts(player) };
+    (r.mPlayerID as usize, r.mSeesAll)
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
-    // SAFETY: a live player's record
-    let (id, sees_all) =
-        unsafe { ((*super::records::pl_rts(player)).mPlayerID, (*super::records::pl_rts(player)).mSeesAll) };
-    tile_visibility(t, id as usize) > 0 || sees_all
+    let (id, sees_all) = player_vis(player);
+    tile_visibility(t, id) > 0 || sees_all
 }
 
 /// `player->IsAlly(other)`: the same player, or not its enemy.
@@ -217,10 +224,8 @@ pub(crate) fn player_is_ally(player: P, other: P) -> bool {
 
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
 pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
-    // SAFETY: a live player's record
-    let (id, sees_all) =
-        unsafe { ((*super::records::pl_rts(player)).mPlayerID, (*super::records::pl_rts(player)).mSeesAll) };
-    tile_visibility(t, id as usize) > 1 || sees_all
+    let (id, sees_all) = player_vis(player);
+    tile_visibility(t, id) > 1 || sees_all
 }
 
 /// `tile->mDoppelgangers`: the doppelgangers seen on the tile.
@@ -228,19 +233,18 @@ pub(crate) fn tile_doppelgangers<'a>(t: P) -> &'a [P] {
     if t == 0 {
         return &[];
     }
-    // SAFETY: a live `Tile` (its elements live while the world is read)
-    unsafe { (*(t as *const ee_sim::world::Tile)).doppelgangers() }
+    tile_ref(t).doppelgangers()
 }
 
 /// Reserves `count` zeroed tiles with cleared per-tile visibility words on `Map`.
 #[cfg(not(test))]
-pub(crate) unsafe fn map_new_tiles(m: P, count: usize) {
+pub(crate) fn map_new_tiles(m: P, count: usize) {
     map_mut(m).reserve_tiles(count);
 }
 
 /// Clears every tile's unit list and drops the tile buffer on `Map`.
 #[cfg(not(test))]
-pub(crate) unsafe fn map_delete_tiles(m: P) {
+pub(crate) fn map_delete_tiles(m: P) {
     map_mut(m).clear_tiles();
 }
 
@@ -276,12 +280,6 @@ pub(crate) fn mesh_ground_point(mesh: *const EeGeTerrainMesh, at: &Ge3DPoint) ->
         }
     };
     Ge3DPoint { x: at.x, y: at.y, z }
-}
-
-/// `EEMap::GetGroundPoint(point, out)` for the C++ (`mesh` the map's `mTerrainMesh.GetRust()`; `out` may be `point`).
-pub unsafe fn ee_gamecpp_map_ground_point(mesh: *const c_void, point: *const Ge3DPoint, out: *mut Ge3DPoint) {
-    // SAFETY: the caller's mesh and points
-    unsafe { *out = mesh_ground_point(mesh.cast(), &*point) }
 }
 
 /// The map's ground point under `at`.
