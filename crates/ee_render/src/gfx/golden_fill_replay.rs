@@ -423,7 +423,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         w.classes.push(h);
     }
     for k in &g.stats {
-        let mut s = FStats::new(std::ptr::null_mut());
+        let mut s = FStats::new(None);
         s.fields.mScale = k.scale;
         s.fields.mRange = k.range;
         s.fields.mMaxHitPoints = k.max;

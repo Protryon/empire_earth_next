@@ -45,7 +45,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 }
                 i32::from(crate::units::goal_obj::goal_kind_at(goal as usize))
             }
-            EE_COMBAT_SHOT_R_REMAINS => null(k()?.links().mRemainsClass.cast()),
+            EE_COMBAT_SHOT_R_REMAINS => i32::from(k()?.links().mRemainsClass.is_some()),
             EE_COMBAT_SHOT_R_IS_PROJECTILE => i32::from(k()?.unit_class().fields.mIsProjectile),
             EE_COMBAT_SHOT_R_POPULATION_COST => u()?.class()?.unit_class().fields.mWeight as i32,
             EE_COMBAT_SHOT_R_PHYSICS_MODEL => null(k()?.links().mPhysicsModel.cast()),

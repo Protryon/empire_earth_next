@@ -134,7 +134,7 @@ pub(crate) fn dump_textures_and_models(file: P) {
 
 /// `upgrade->GetUnitClass()->mUnitType`.
 pub(crate) fn upgrade_unit_type(upgrade: P) -> i64 {
-    rec::uc(rec::stats_links(upgrade).mUnitClass as P).mUnitType as i64
+    rec::stats_links(upgrade).mUnitClass.map_or(0, |id| i64::from(id.raw()))
 }
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.

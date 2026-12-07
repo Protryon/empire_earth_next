@@ -169,7 +169,7 @@ fn world(kind: i32) -> World {
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
     class.fields.mIsLandBuildingClass = true;
-    let mut stats = FStats::new(std::ptr::null_mut());
+    let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
     let mut player = Box::new(FPlayer::default());

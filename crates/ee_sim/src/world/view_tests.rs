@@ -172,7 +172,7 @@ pub(crate) fn fixture() -> Fixture {
         tree_addr: tree_h as usize,
         soldier_addr: soldier_h as usize,
         class,
-        stats: UnitClassUpgrade::new(std::ptr::null_mut()),
+        stats: UnitClassUpgrade::new(None),
         goal,
         action: Box::new(5000),
         map_addr,
@@ -551,7 +551,8 @@ fn group_and_stats_links() {
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = fake(g as usize);
     let class = UnitClass::new();
-    let mut s = UnitClassUpgrade::new(addr(&*class) as *mut _);
+    let _classes_guard = crate::world::unit_class::with_test_class_handles(&[addr(&*class)]);
+    let mut s = UnitClassUpgrade::new(Some(crate::ids::ClassId::new(0)));
     s.links.mButton = fake(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);

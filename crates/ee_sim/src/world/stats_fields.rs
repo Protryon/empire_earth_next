@@ -6,9 +6,9 @@
 
 #![allow(non_snake_case)]
 
+use crate::ids::ClassId;
 use crate::units::obj_fields::EeCxxGraphicObject;
 use crate::world::unit_class_fields::{EeCxxButtonObject, EeCxxSoundObject};
-use crate::world::unit_fields::EeCxxUnitClass;
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,7 +74,7 @@ pub struct EeUnitsUnitClassUpgradeFields {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsUnitClassUpgradeLinks {
     /// the constructor's argument (`Init` reads the class)
-    pub mUnitClass: *mut EeCxxUnitClass,
+    pub mUnitClass: Option<ClassId>,
     /// the unit's portrait button
     pub mButton: *mut EeCxxButtonObject,
     /// `EEUnit::GetModel`'s
@@ -89,7 +89,7 @@ pub struct EeUnitsUnitClassUpgradeLinks {
 impl Default for EeUnitsUnitClassUpgradeLinks {
     fn default() -> Self {
         Self {
-            mUnitClass: std::ptr::null_mut(),
+            mUnitClass: None,
             mButton: std::ptr::null_mut(),
             mModel: std::ptr::null_mut(),
             mCreationSound: std::ptr::null_mut(),
@@ -113,5 +113,6 @@ mod links_tests {
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mSelectionSounds) + 2 * p, 9 * p);
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mButton), p);
         assert!(EeUnitsUnitClassUpgradeLinks::default().mModel.is_null());
+        assert!(EeUnitsUnitClassUpgradeLinks::default().mUnitClass.is_none());
     }
 }

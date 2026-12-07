@@ -2663,11 +2663,13 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 )
             }
             EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS => {
-                let cls = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
-                    a,
-                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
-                ))
-                .mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle(
+                    (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                        a,
+                        std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
+                    ))
+                    .mUnitClass,
+                );
                 (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     cls,
                     std::mem::offset_of!(crate::world::UnitClass, fields),
@@ -3408,16 +3410,20 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> O
                 0
             }
             EE_UNITS_LF_PROJECTILE_ACCELERATION => {
-                let cls = (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
-                    a,
-                    std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
-                ))
-                .mUnitClass as u64;
-                let proj = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
-                    cls,
-                    std::mem::offset_of!(crate::world::UnitClass, links),
-                ))
-                .mProjectileClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle(
+                    (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                        a,
+                        std::mem::offset_of!(crate::world::UnitClassUpgrade, links),
+                    ))
+                    .mUnitClass,
+                );
+                let proj = crate::world::unit_class::class_id_to_handle(
+                    (*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                        cls,
+                        std::mem::offset_of!(crate::world::UnitClass, links),
+                    ))
+                    .mProjectileClass,
+                );
                 f[0] = (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
                     proj,
                     std::mem::offset_of!(crate::world::UnitClass, fields),

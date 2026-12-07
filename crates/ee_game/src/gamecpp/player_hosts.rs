@@ -329,9 +329,7 @@ pub(crate) mod hosts {
             EE_UNITS_PLAYER_FOUNDATION => return h(O::UnIsFoundation, a[0] as P, &[]),
             EE_UNITS_PLAYER_UPGRADE_HIT_POINTS => {
                 let up = upgrade(p, a[0] as usize);
-                let class = records::stats_links(up).mUnitClass as P;
-                // SAFETY: the upgrade's live class
-                let kind = unsafe { (*records::uc_fields(class)).mUnitType } as i64;
+                let kind = records::stats_links(up).mUnitClass.map_or(0, |id| i64::from(id.raw()));
                 crate::gamecpp::app_direct::upgrade_hit_points(up, kind, io.f[0], p);
             }
             EE_UNITS_PLAYER_CHANGE_LEVEL => {

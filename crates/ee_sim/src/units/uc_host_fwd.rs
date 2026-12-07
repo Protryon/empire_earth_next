@@ -476,13 +476,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))
             }
             EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
-                let death_cls = class_links(class)?.mDeathClass;
+                let death_cls = crate::world::unit_class::class_id_to_handle(class_links(class)?.mDeathClass);
                 let r = &*rts(unit);
                 let t = WorldRead::begin();
                 let p0_id = WorldView::global(&t)?.player(0)?.id() as i32 as i64;
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
                     crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                    death_cls.cast(),
+                    core::ptr::with_exposed_provenance_mut(death_cls as usize),
                     null_mut(),
                     0,
                     (r.mTileX as u32 as i64) | ((r.mTileY as u32 as u64 as i64) << 32),
@@ -1254,12 +1254,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             // the upgrade's button and range from its class (Init's)
             EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
                 let links = stats_links_mut(a);
-                let own = (*links).mUnitClass as u64;
+                let own = crate::world::unit_class::class_id_to_handle((*links).mUnitClass);
                 let own_links = class_links(own)?;
                 if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
                     (*links).mButton = own_links.mButton;
                 } else {
-                    let projectile = own_links.mProjectileClass as u64;
+                    let projectile = crate::world::unit_class::class_id_to_handle(own_links.mProjectileClass);
                     let range = (*class_fields_mut(own)).mRange;
                     crate::units::improve::ee_units_upgrade_set_range(
                         stats_fields_mut(a),
@@ -1375,7 +1375,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_UPGRADE_MODEL => {
-                let cls = (*stats_links_mut(a)).mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL,
@@ -1384,7 +1384,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
-                let cls = (*stats_links_mut(a)).mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_ACKNOWLEDGE + b as usize,
@@ -1393,7 +1393,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_UPGRADE_CREATION => {
-                let cls = (*stats_links_mut(a)).mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION,
@@ -1402,7 +1402,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_UPGRADE_DEATH => {
-                let cls = (*stats_links_mut(a)).mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH,
@@ -1411,7 +1411,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_UC_R_UPGRADE_SELECTION => {
-                let cls = (*stats_links_mut(a)).mUnitClass as u64;
+                let cls = crate::world::unit_class::class_id_to_handle((*stats_links_mut(a)).mUnitClass);
                 crate::units::host_fwd::upgrade_set_media(
                     a,
                     crate::units::upgrade_media::EE_UNITS_MEDIA_SELECTION + b as usize,

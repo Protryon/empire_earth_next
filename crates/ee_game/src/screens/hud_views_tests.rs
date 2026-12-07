@@ -26,6 +26,7 @@ fn hud_reads_over_the_views() {
     let enemy_id = ee_sim::ids::PlayerId::new(2).unwrap();
     let citizen_cid = ee_sim::ids::ClassId::new(10);
     let airport_cid = ee_sim::ids::ClassId::new(11);
+    let base_cid = ee_sim::ids::ClassId::new(12);
 
     let mut me = Box::new(ee_sim::world::Player::new());
     let mut enemy = Box::new(ee_sim::world::Player::new());
@@ -54,7 +55,7 @@ fn hud_reads_over_the_views() {
     let mut base_class = FakeClass::new();
     base_class.fields.mAttack = 9;
     base_class.fields.mRange = 1.5;
-    let mut stats = FakeStats::new(addr(&*base_class) as *mut _);
+    let mut stats = FakeStats::new(Some(base_cid));
     stats.links.mButton = 0xb00 as *mut _;
     stats.fields.mMaxHitPoints = 40;
     stats.fields.mAttack = 3.25;
@@ -75,6 +76,7 @@ fn hud_reads_over_the_views() {
         w.set_player(enemy_id, enemy);
         w.unit_classes_mut().insert(citizen_cid, citizen_class);
         w.unit_classes_mut().insert(airport_cid, airport_class);
+        w.unit_classes_mut().insert(base_cid, base_class);
         w.install_map(map);
     });
 

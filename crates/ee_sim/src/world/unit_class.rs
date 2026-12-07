@@ -140,7 +140,7 @@ impl UnitClass {
     /// Handle of `mProjectileClass` (0: none).
     #[inline]
     pub fn projectile_class_handle(&self) -> u64 {
-        self.links.mProjectileClass as usize as u64
+        class_id_to_handle(self.links.mProjectileClass)
     }
 
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
@@ -228,17 +228,17 @@ impl UnitClass {
         }
     }
 
-    /// Sets related class slot `k` (0..6) to `(target_id, target_handle)`.
-    pub fn set_related(&mut self, k: usize, target_id: Option<ClassId>, target_handle: u64) {
+    /// Sets related class slot `k` (0..6) to `target_id`.
+    pub fn set_related(&mut self, k: usize, target_id: Option<ClassId>) {
         if k < 6 {
             self.related_ids[k] = target_id;
-            *self.links.related_slot(k) = std::ptr::with_exposed_provenance_mut(target_handle as usize);
+            *self.links.related_slot(k) = target_id;
         }
     }
 
     /// Clears related class slot `k` (0..6).
     pub fn clear_related(&mut self, k: usize) {
-        self.set_related(k, None, 0);
+        self.set_related(k, None);
     }
 
     /// Releases the class's referenced graphic effects and clears AI script and related links.
@@ -457,6 +457,12 @@ pub fn class_handle_at(index: usize) -> Option<u64> {
         return val;
     }
     CLASS_HANDLES.read().unwrap_or_else(|e| e.into_inner()).get(index).copied().filter(|&p| p != 0).map(|p| p as u64)
+}
+
+/// Transitional reader: resolves an `Option<ClassId>` to its class handle (`0` if `None` or absent).
+#[inline]
+pub fn class_id_to_handle(id: Option<ClassId>) -> u64 {
+    id.and_then(|c| class_handle_at(c.index())).unwrap_or(0)
 }
 
 /// Transitional reader: looks up the [`ClassId`] of a registered class handle (`0` -> `None`).

@@ -298,10 +298,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_RECORD_CATEGORY => i64::from(row(a).mCategory),
         EE_UNITS_UC_RECORD_RELATED => i64::from(crate::world::unit_class_fields::record_related(row(a), b as usize)),
         EE_UNITS_UC_SET_RELATED => {
-            let to = ClassView::by_index(t, c as usize).map_or(0, |k| k.handle());
-            with_links_mut(&oc()?, |l| {
-                *l.related_slot(b as usize) = std::ptr::with_exposed_provenance_mut(to as usize)
-            });
+            let to = ClassView::by_index(t, c as usize).map(|k| k.unit_class().id());
+            with_links_mut(&oc()?, |l| *l.related_slot(b as usize) = to);
             0
         }
         // Heal's
@@ -416,7 +414,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_TICKS_DONE => ulong(physics_saved(&world()?)?.mNumTicksDone),
         EE_UNITS_UC_UNIT_ID => i64::from(u()?.id()),
         // CreateDeathUnit's
-        EE_UNITS_UC_DEATH_SPAWN_CLASS => obj(cls()?.links().mDeathSpawnClass),
+        EE_UNITS_UC_DEATH_SPAWN_CLASS => {
+            crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
+        }
         EE_UNITS_UC_CONTAINER => u()?.container_handle() as i64,
         EE_UNITS_UC_LOCATION => {
             let p = o()?.location();
@@ -433,7 +433,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_ATTACHED_EFFECT => obj(cls()?.links().mAttachedEffect),
         EE_UNITS_UC_CLASS_TILE_SIZE => oc()?.tile_size(),
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
-        EE_UNITS_UC_REMAINS_CLASS => obj(cls()?.links().mRemainsClass),
+        EE_UNITS_UC_REMAINS_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mRemainsClass) as i64,
         EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(u()?.player()?.id()),
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
         EE_UNITS_UC_CREATION_EFFECT => obj(cls()?.links().mCreationEffect),
@@ -457,7 +457,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = u()?.complex_fields().mTurretAngles[b as usize];
             0
         }
-        EE_UNITS_UC_DEATH_CLASS => obj(cls()?.links().mDeathClass),
+        EE_UNITS_UC_DEATH_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathClass) as i64,
         EE_UNITS_UC_UNIT_TILE => u()?.tile().map_or(0, |k| k.handle() as i64),
         EE_UNITS_UC_DEATH_EFFECT => obj(cls()?.links().mDeathEffect),
         EE_UNITS_UC_DEATH_SOUND => obj(u()?.stats()?.links().mDeathSound),
@@ -532,7 +532,9 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_CLASS_MODEL => obj(cls()?.links().mModel),
         EE_UNITS_UC_CLASS_BUTTON => obj(cls()?.links().mButton),
         EE_UNITS_UC_COMMAND => ulong(cls()?.unit_class().fields.mCommands[b as usize]),
-        EE_UNITS_UC_RELATED_CLASS => obj(with_links_mut(&cls()?, |l| *l.related_slot(b as usize))),
+        EE_UNITS_UC_RELATED_CLASS => {
+            crate::world::unit_class::class_id_to_handle(cls()?.links().related_class(b as usize)) as i64
+        }
         EE_UNITS_UC_CLASS_TYPE_FIELD => oc()?.unit_type() as i64,
         EE_UNITS_UC_EFFECT_AT => cls()?.effect_handle(b as usize) as i64,
         EE_UNITS_UC_CLEAR_AI_SCRIPT => {
@@ -565,7 +567,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             }
         }
         EE_UNITS_UC_CLEAR_RELATED => {
-            with_links_mut(&cls()?, |l| *l.related_slot(b as usize) = std::ptr::null_mut());
+            with_links_mut(&cls()?, |l| *l.related_slot(b as usize) = None);
             0
         }
         _ => return None,

@@ -1591,7 +1591,7 @@ mod tests {
 
     #[test]
     fn the_stats_reads_come_from_the_record() {
-        let mut stats = crate::world::UnitClassUpgrade::new(core::ptr::null_mut());
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mCanFireOverWalls = true;
         stats.fields.mGatherTimes[2] = 1234;
         let object = std::ptr::from_ref(&*stats) as u64;

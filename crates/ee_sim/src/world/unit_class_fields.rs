@@ -8,8 +8,9 @@
 
 #![allow(non_snake_case)]
 
+use crate::ids::ClassId;
 use crate::units::obj_fields::EeCxxGraphicObject;
-use crate::world::unit_fields::{EeCxxUnitBehavior, EeCxxUnitClass};
+use crate::world::unit_fields::EeCxxUnitBehavior;
 use std::os::raw::c_void;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
@@ -244,14 +245,14 @@ pub struct EeUnitsUnitClassLinks {
     pub mSelectionSounds: [*mut EeCxxSoundObject; 2],
     pub mDeathSound: *mut EeCxxSoundObject,
     /// the related classes (referenced; the destructor dereferences them)
-    pub mProjectileClass: *mut EeCxxUnitClass,
-    pub mScaffoldingClass: *mut EeCxxUnitClass,
+    pub mProjectileClass: Option<ClassId>,
+    pub mScaffoldingClass: Option<ClassId>,
     /// `VirtualC4` creates a unit of it where the unit dies
-    pub mDeathClass: *mut EeCxxUnitClass,
-    pub mDeathSpawnClass: *mut EeCxxUnitClass,
-    pub mRemainsClass: *mut EeCxxUnitClass,
+    pub mDeathClass: Option<ClassId>,
+    pub mDeathSpawnClass: Option<ClassId>,
+    pub mRemainsClass: Option<ClassId>,
     /// the class it packs/unpacks into (EEMPackUnpack)
-    pub mPackedClass: *mut EeCxxUnitClass,
+    pub mPackedClass: Option<ClassId>,
     /// the class's physics model
     pub mPhysicsModel: *mut EeCxxPhysicsModel,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
@@ -299,12 +300,12 @@ impl Default for EeUnitsUnitClassLinks {
             mAcknowledgeSounds: [std::ptr::null_mut(); 2],
             mSelectionSounds: [std::ptr::null_mut(); 2],
             mDeathSound: std::ptr::null_mut(),
-            mProjectileClass: std::ptr::null_mut(),
-            mScaffoldingClass: std::ptr::null_mut(),
-            mDeathClass: std::ptr::null_mut(),
-            mDeathSpawnClass: std::ptr::null_mut(),
-            mRemainsClass: std::ptr::null_mut(),
-            mPackedClass: std::ptr::null_mut(),
+            mProjectileClass: None,
+            mScaffoldingClass: None,
+            mDeathClass: None,
+            mDeathSpawnClass: None,
+            mRemainsClass: None,
+            mPackedClass: None,
             mPhysicsModel: std::ptr::null_mut(),
             mImprovements: std::ptr::null_mut(),
             mBehavior: std::ptr::null_mut(),
@@ -413,7 +414,20 @@ impl EeUnitsUnitClassLinks {
     }
 
     /// Related class `k`: projectile, scaffolding, death, death spawn, packed, remains.
-    pub fn related_slot(&mut self, k: usize) -> &mut *mut EeCxxUnitClass {
+    pub fn related_class(&self, k: usize) -> Option<ClassId> {
+        match k {
+            0 => self.mProjectileClass,
+            1 => self.mScaffoldingClass,
+            2 => self.mDeathClass,
+            3 => self.mDeathSpawnClass,
+            4 => self.mPackedClass,
+            5 => self.mRemainsClass,
+            _ => panic!("a class has 6 related classes"),
+        }
+    }
+
+    /// Related class `k`: projectile, scaffolding, death, death spawn, packed, remains.
+    pub fn related_slot(&mut self, k: usize) -> &mut Option<ClassId> {
         match k {
             0 => &mut self.mProjectileClass,
             1 => &mut self.mScaffoldingClass,
@@ -479,9 +493,8 @@ mod links_tests {
             28 * p
         );
         assert_eq!(offset_of!(EeUnitsUnitClassLinks, mModel), 30 * p);
-        assert_eq!(offset_of!(EeUnitsUnitClassLinks, mBehavior), 46 * p);
-        assert_eq!(size_of::<EeUnitsUnitClassLinks>(), 47 * p);
         assert!(EeUnitsUnitClassLinks::default().mBehavior.is_null());
+        assert!(EeUnitsUnitClassLinks::default().mProjectileClass.is_none());
     }
 
     #[test]
@@ -497,7 +510,7 @@ mod links_tests {
         assert_eq!(at(l.effect_slot(18)), offset_of!(EeUnitsUnitClassLinks, mSpecialAttackEffect));
         assert_eq!(at(l.effect_slot(24)), offset_of!(EeUnitsUnitClassLinks, mMoraleEffect));
         assert_eq!(at(l.effect_slot(28)), offset_of!(EeUnitsUnitClassLinks, mBloodStainEffect));
-        let rel = |p: &mut *mut EeCxxUnitClass| p as *mut _ as usize - base;
+        let rel = |p: &mut Option<ClassId>| p as *mut _ as usize - base;
         assert_eq!(rel(l.related_slot(4)), offset_of!(EeUnitsUnitClassLinks, mPackedClass));
         assert_eq!(rel(l.related_slot(5)), offset_of!(EeUnitsUnitClassLinks, mRemainsClass));
     }

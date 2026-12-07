@@ -2150,7 +2150,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let upg = cptr::<ee_sim::world::UnitClassUpgrade>(p as usize);
                 let count = (*upg).fields.mMediaCount;
                 if count > 0 {
-                    let cls = (*upg).links.mUnitClass as *const ee_sim::world::UnitClass;
+                    let cls = rec::class_handle((*upg).links.mUnitClass) as *const ee_sim::world::UnitClass;
                     let name = (*cls).name_str().as_bytes();
                     let file = (*(core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize))).stream as P;
                     let mut out = Vec::with_capacity(name.len() + 40);
