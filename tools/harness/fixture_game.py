@@ -84,13 +84,11 @@ EXE = 'EE-AOC.exe' if WINDOWS else 'ee-aoc'
 
 
 def default_exe():
-    if WINDOWS:
-        return ROOT / 'build' / 'clang-test' / 'exe' / 'EE-AOC.exe'
-    for d in ('rust-test', 'rust'):
-        p = ROOT / 'build' / d / 'release' / EXE
+    for d in ('game-test', 'game'):
+        p = ROOT / 'build' / d / EXE
         if p.exists():
             return p
-    return ROOT / 'build' / 'rust-test' / 'release' / EXE
+    return ROOT / 'build' / 'game-test' / EXE
 
 
 def use_slot(a):
@@ -970,7 +968,7 @@ def main():
         a.play_seconds = 0
     a.exe = a.exe.resolve()
     if not a.exe.exists():
-        ap.error(f'{a.exe} does not exist: python -I build.py --test-profile windowed-software')
+        ap.error(f'{a.exe} does not exist: python -I tools/build_game.py --test-profile')
     a.out_kind = 'fixture_game'
     use_slot(a)
     return 0 if run(a)['result'] == 'PASS' else 1
