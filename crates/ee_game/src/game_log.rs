@@ -269,7 +269,7 @@ fn open(l: &mut Log) {
         let engine = if ai != 0 {
             String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(core::ptr::with_exposed_provenance_mut::<
                 std::ffi::c_void,
-            >(ai as usize)))
+            >(ai)))
             .into_owned()
         } else {
             "-".to_string()
