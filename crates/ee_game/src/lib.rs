@@ -368,6 +368,7 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
+    // SAFETY: called once at startup before any game thread reads global objects
     unsafe {
         gamecpp::global_objects::init_globals();
     }
