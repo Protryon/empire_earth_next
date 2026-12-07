@@ -105,6 +105,10 @@ fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
 struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
+    fn texts(&mut self) -> won_internet::Texts {
+        won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+    }
+
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
         if ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2 {
             won_internet::ConnectionStatus::Authenticated
@@ -115,12 +119,13 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
+    // the announcements and the community news come from the WON servers (not wired yet: none)
     fn motd(&mut self) -> String {
-        String::from("Welcome to Empire Earth Online (WON.net).")
+        String::new()
     }
 
     fn server_news(&mut self) -> String {
-        String::from("All regions online.")
+        String::new()
     }
 
     fn username(&mut self) -> String {
@@ -135,12 +140,14 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         false
     }
 
+    // the terms of use and the credits are the servers' too (none yet: the screen shows the lobby's request to
+    // agree to the terms)
     fn tou_text(&mut self) -> String {
-        won_internet::DEFAULT_TOU_TEXT.to_owned()
+        String::new()
     }
 
     fn credits_text(&mut self) -> String {
-        won_internet::DEFAULT_CREDITS_TEXT.to_owned()
+        String::new()
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
@@ -167,6 +174,10 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
 struct LiveWonDialogsHost;
 
 impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
+    fn texts(&mut self) -> won_dialogs::Texts {
+        won_dialogs::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+    }
+
     fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
         None
     }
