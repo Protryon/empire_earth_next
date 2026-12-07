@@ -51,8 +51,13 @@ mod sys {
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
 }
 
-unsafe fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    (*rec::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
+fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
+    let u = rec::at_head_mut::<ee_sim::world::UnitClass>(rec::class_ptr(cls) as usize, 0).name_ustring();
+    if u.is_null() {
+        core::ptr::null()
+    } else {
+        rec::at_head_mut::<ee_base::ustring::EeUString>(u as usize, 0).string
+    }
 }
 
 thread_local! {
@@ -450,17 +455,14 @@ pub fn upgrade_host(op: i32) -> i32 {
     static DB_LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     static UPG_LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let lock = |cell: &std::sync::OnceLock<usize>| {
-        *cell.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize) as *const ee_base::ts::EeTsSection
+        crate::gamecpp::ts_section(*cell.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize))
     };
-    // SAFETY: static `OnceLock` sections created by `ee_ts_section_new`
-    unsafe {
-        match op {
-            EE_UNITS_UPGRADE_OP_DATABASE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&DB_LOCK)),
-            EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&DB_LOCK)),
-            EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&UPG_LOCK)),
-            EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&UPG_LOCK)),
-            _ => {}
-        }
+    match op {
+        EE_UNITS_UPGRADE_OP_DATABASE_ENTER => lock(&DB_LOCK).enter(&ee_base::ts::PlatHost),
+        EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => lock(&DB_LOCK).leave(&ee_base::ts::PlatHost),
+        EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => lock(&UPG_LOCK).enter(&ee_base::ts::PlatHost),
+        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => lock(&UPG_LOCK).leave(&ee_base::ts::PlatHost),
+        _ => {}
     }
     0
 }
@@ -508,9 +510,9 @@ pub fn rtsucpp_link_new() -> usize {
 ///
 /// # Safety
 /// `link` is 0 or a link `rtsucpp_link_new` made, freed once.
-pub unsafe fn rtsucpp_link_delete(link: usize) {
+pub fn rtsucpp_link_delete(link: usize) {
     if link != 0 {
-        drop(Box::from_raw(link as *mut RtsUnitLink));
+        drop(crate::gamecpp::take_boxed::<RtsUnitLink>(link));
     }
 }
 

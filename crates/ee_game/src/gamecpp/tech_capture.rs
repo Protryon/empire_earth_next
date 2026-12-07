@@ -28,7 +28,10 @@ const TC_NONE: i32 = 100000;
 /// The tree's bytes (EETechCaptureTree): its player index and epochs.
 fn tree_bytes(r: &mut TbRecord, tree: P) {
     // SAFETY: the tree's live record
-    r.bytes(&capture_tree(unsafe { &*tree_fields(tree) }, crate::tech_tree::load::player_index(tree)));
+    r.bytes(&capture_tree(
+        super::records::at_head_mut(tree_fields(tree) as usize, 0),
+        crate::tech_tree::load::player_index(tree),
+    ));
 }
 
 /// The node's bytes (EETechCaptureNode): its state and its tree's epochs.
@@ -182,7 +185,7 @@ pub(crate) fn tree_nodes_record(player: P) -> Vec<u8> {
             continue;
         }
         // SAFETY: the live node's record
-        let f = unsafe { *node_fields(node) };
+        let f = *crate::tech_tree::objects::nf(node);
         r.u32(
             f.mIsResearched as u32
                 | (f.mIsObsolete as u32) << 1

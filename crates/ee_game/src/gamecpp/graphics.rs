@@ -27,10 +27,7 @@ fn lock_mode(g: P) -> i32 {
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting 0, FrameDone 3).
 fn engine_pass(g: P, which: u32) {
     #[cfg(not(test))]
-    // SAFETY: the live graphics object
-    unsafe {
-        crate::rts::graphics::ee_rts_graphics_objects_pass(g as *mut c_void, which)
-    };
+    crate::rts::graphics::objects_pass_direct(g, which);
     #[cfg(test)]
     let _ = (g, which);
 }
@@ -38,8 +35,7 @@ fn engine_pass(g: P, which: u32) {
 /// A message posted to the graphics object's thread.
 fn post(g: P, message: u32) -> i32 {
     #[cfg(not(test))]
-    // SAFETY: the live graphics object
-    return unsafe { crate::rts::graphics::post(g as *mut c_void, message, 0, 0) };
+    return crate::rts::graphics::post_direct(g, message, (0, 0));
     #[cfg(test)]
     {
         let _ = (g, message);
@@ -51,19 +47,21 @@ fn post(g: P, message: u32) -> i32 {
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let g = g as P;
-    if crate::gamecpp::globals::have!(gUIManager) && h(O::UiCurrentFormPresent, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gUIManager)
+        && super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0) != 0
+    {
         if super::global_objects::with_pref(|p| p.mAntiAliasing) {
-            h(O::UiRedrawAll, 0, &[]);
+            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
         } else if !rast().dirty_rectangle_support() {
-            h(O::UiRedrawAll, 0, &[]);
+            super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
         }
     }
     let mode = lock_mode(g);
     if mode == 0 || mode == 1 {
-        h(O::UiLockForCopy, 0, &[]);
-        h(O::WorldReadLock, 0, &[]);
+        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
+        super::world_read_lock(true);
     } else {
-        h(O::WorldWriteLock, 0, &[]);
+        super::world_write_lock(true);
     }
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
@@ -71,10 +69,10 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     engine_pass(g, 0);
     let mode = lock_mode(g);
     if mode == 0 {
-        h(O::WorldReadUnlock, 0, &[]);
-        h(O::UiUnlockForCopy, 0, &[]);
+        super::world_read_lock(false);
+        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
     } else if mode == 2 {
-        h(O::WorldWriteUnlock, 0, &[]);
+        super::world_write_lock(false);
     }
 }
 
@@ -84,10 +82,10 @@ pub fn ee_gamecpp_gfx_frame_done(g: *mut c_void) {
     engine_pass(g, 3);
     let mode = lock_mode(g);
     if mode == 1 {
-        h(O::WorldReadUnlock, 0, &[]);
-        h(O::UiUnlockForCopy, 0, &[]);
+        super::world_read_lock(false);
+        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
     } else if mode == 3 {
-        h(O::WorldWriteUnlock, 0, &[]);
+        super::world_write_lock(false);
     }
 }
 
@@ -116,9 +114,9 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
         }
         0x50b => {
             if crate::gamecpp::globals::have!(gUIManager) {
-                h(O::UiLockForCopy, 0, &[]);
-                h(O::UiRedrawAll, 0, &[]);
-                h(O::UiUnlockForCopy, 0, &[]);
+                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 0);
+                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
+                super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::LockForCopy, 1);
             }
         }
         0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),
@@ -136,12 +134,7 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
                     }
                     _ => {
                         #[cfg(not(test))]
-                        crate::rts::graphics::ee_rts_graphics_handle_message(
-                            g as *mut c_void,
-                            message as u32,
-                            p1 as *mut c_void,
-                            p2 as *mut c_void,
-                        );
+                        crate::rts::graphics::handle_message_direct(g, message as u32, p1, p2);
                         #[cfg(test)]
                         let _ = (p1, p2);
                     }
@@ -155,14 +148,11 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
 fn mouse_frame(begin: bool) {
     #[cfg(not(test))]
     {
-        let mouse = super::globals::get!(gMouse);
-        // SAFETY: gMouse is set before the graphics thread runs
-        unsafe {
-            if begin {
-                crate::rts::mouse::ffi::ee_rts_mouse_begin_frame(mouse)
-            } else {
-                crate::rts::mouse::ffi::ee_rts_mouse_end_frame(mouse)
-            }
+        let mouse = super::globals::get!(gMouse) as usize;
+        if begin {
+            crate::rts::mouse::begin_frame_direct(mouse)
+        } else {
+            crate::rts::mouse::end_frame_direct(mouse)
         }
     }
     #[cfg(test)]
@@ -175,8 +165,7 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
     let g = g as P;
     let was_drawing = crate::rts::mouse_pointer::shown();
     #[cfg(not(test))]
-    // SAFETY: the live graphics object
-    let result = unsafe { crate::rts::graphics::engine_restore_surfaces(g as *mut c_void) };
+    let result = crate::rts::graphics::restore_surfaces_direct(g);
     #[cfg(test)]
     let result: i32 = 0;
     if result == 0 {
@@ -187,15 +176,15 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
         while crate::rts::mouse_pointer::shown() {
             ee_base::plat_core::time::PlatSleep(1);
         }
-        h(O::WorldWriteLock, 0, &[]);
-        h(O::UiRedrawAll, 0, &[]);
+        super::world_write_lock(true);
+        super::ui_manager_call(ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0);
         post(g, 0x50b);
         post(g, 0x50b);
         mouse_frame(true);
         #[cfg(not(test))]
         super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
         mouse_frame(false);
-        h(O::WorldWriteUnlock, 0, &[]);
+        super::world_write_lock(false);
         if was_drawing {
             crate::rts::mouse_pointer::post(0x404, core::ptr::null_mut());
         }

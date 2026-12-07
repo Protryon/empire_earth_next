@@ -213,7 +213,7 @@ fn client_init(c: P) {
 fn client_drop(c: P) {
     ee_net::net::ffi_client::ee_net_cl_stop_threads(super::net::net(c as *mut c_void).client);
     // SAFETY: the lock the constructor made, not used again
-    unsafe { ee_ts_section_free(client_object(c).fast) };
+    super::ts_section_free(client_object(c).fast as usize);
 }
 
 /// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).

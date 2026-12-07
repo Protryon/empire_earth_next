@@ -53,7 +53,7 @@ impl Drop for SoundM {
 
 fn head<'a>(m: P) -> &'a mut AmbientHead {
     // SAFETY: live `EEAmbientSoundManager`
-    unsafe { &mut *(m as *mut AmbientHead) }
+    super::records::at_head_mut(m, 0)
 }
 
 /// The manager's `mSounds` (was a `std::vector<EEAmbientSound>`): a Rust vector's parts (its pointer, length and
@@ -88,7 +88,7 @@ fn sound_at(m: P, i: u32) -> P {
 
 fn snd<'a>(s: P) -> &'a mut SoundM {
     // SAFETY: a live sound of the manager, used before the next call that could move the vector
-    unsafe { &mut *(s as *mut SoundM) }
+    super::records::at_head_mut(s, 0)
 }
 
 fn sound_manager() -> usize {
@@ -323,7 +323,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
         let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
         let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
         // SAFETY: a live town of the player
-        if ee_sim::astar::area_ops::ee_astar_area_hull_contains(unsafe { &*area }, point) {
+        if ee_sim::astar::area_ops::ee_astar_area_hull_contains(super::records::at_head_mut(area as usize, 0), point) {
             c.mNumAirRaiders += 1;
             break;
         }
@@ -408,7 +408,7 @@ pub fn game_set_enabled(enabled: bool) {
 /// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
 pub fn game_set_enabled_by_preference() {
     // SAFETY: the preference's place in gGamePreferences (a bool)
-    game_set_enabled(unsafe { *(super::global_objects::gAmbientSoundEnabled.0 as *const bool) });
+    game_set_enabled(*super::records::at_head_mut::<bool>(super::global_objects::gAmbientSoundEnabled.0 as usize, 0));
 }
 
 /// `gAmbientSoundManager.StopSounds()`.
