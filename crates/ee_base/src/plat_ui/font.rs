@@ -474,6 +474,11 @@ pub fn builtin_sans() -> [&'static [u8]; 2] {
     [K_SANS_REGULAR, K_SANS_BOLD]
 }
 
+/// The built-in Liberation Serif faces (regular, bold): the game's Times New Roman (the menus' titles), for the iced UI.
+pub fn builtin_serif() -> [&'static [u8]; 2] {
+    [K_SERIF_REGULAR, K_SERIF_BOLD]
+}
+
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
 /// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
 #[allow(non_snake_case)]

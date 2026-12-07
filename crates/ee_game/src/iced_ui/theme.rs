@@ -458,22 +458,14 @@ pub fn load_cjk_fallback_fonts(
     loaded
 }
 
-/// Loads the game's built-in Liberation Sans faces, Liberation Serif faces (if present in `fonts/`),
-/// and any discovered CJK fallback fonts into iced.
+/// The game's built-in faces (Liberation Sans and Serif, regular and bold: built into the binary, no file).
+fn builtin_faces() -> impl Iterator<Item = &'static [u8]> {
+    ee_base::plat_ui::font::builtin_sans().into_iter().chain(ee_base::plat_ui::font::builtin_serif())
+}
+
+/// Loads the game's built-in Liberation Sans and Serif faces and any discovered CJK fallback fonts into iced.
 pub fn load_runtime_fonts() {
-    for face in ee_base::plat_ui::font::builtin_sans() {
-        ee_iced::load_font(face);
-    }
-    for rel in [
-        "fonts/LiberationSerif-Regular.ttf",
-        "fonts/LiberationSerif-Bold.ttf",
-        "Data/Fonts/LiberationSerif-Regular.ttf",
-        "Data/Fonts/LiberationSerif-Bold.ttf",
-    ] {
-        if let Ok(bytes) = std::fs::read(rel) {
-            let _ = ee_iced::load_font_owned(bytes);
-        }
-    }
+    builtin_faces().for_each(ee_iced::load_font);
     let locale = {
         let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
         let os = ee_base::util::system::ee_util_os_language() as u32;
@@ -713,14 +705,15 @@ pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) 
         .into()
 }
 
-/// Loads the game's built-in fonts into iced's text system once (for headless unit tests).
+/// Loads the game's built-in fonts into iced's text system once, and only them (for headless unit tests: a face
+/// the tests name and did not load must not come from the machine's fonts, or the goldens would differ between
+/// machines).
 #[cfg(test)]
 pub(crate) fn load_test_fonts() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        for face in ee_base::plat_ui::font::builtin_sans() {
-            ee_iced::load_font(face);
-        }
+        builtin_faces().for_each(ee_iced::load_font);
+        ee_iced::forget_system_fonts();
     });
 }
 
