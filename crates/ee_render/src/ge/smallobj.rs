@@ -590,13 +590,12 @@ pub unsafe fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
 /// # Safety
 /// `p` is live; `utf8` is NUL-terminated.
 pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_char) {
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_free, ee_uwstring_init};
     let t = &mut *p;
-    let mut temp = std::mem::zeroed();
-    ee_uwstring_init(&mut temp);
-    ee_uwstring_assign_text(&mut temp, utf8);
-    ee_uwstring_assign(cppobj::wstr(t.text), &temp);
-    ee_uwstring_free(&mut temp);
+    let bytes = std::ffi::CStr::from_ptr(utf8).to_bytes();
+    let mut temp = ee_base::ustring::EeUWideString::new();
+    temp.assign_bytes(bytes);
+    cppobj::wstr(t.text).assign_from(&temp);
+    temp.free_buffer();
     compute_extent(t);
 }
 
@@ -606,12 +605,11 @@ pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_ch
 /// # Safety
 /// `p` is live; `text` is NUL-terminated.
 pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char) {
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_free, ee_uwstring_init_text};
     let t = &mut *p;
-    let mut temp = std::mem::zeroed();
-    ee_uwstring_init_text(&mut temp, text);
-    ee_uwstring_assign(cppobj::wstr(t.text), &temp);
-    ee_uwstring_free(&mut temp);
+    let bytes = std::ffi::CStr::from_ptr(text).to_bytes();
+    let mut temp = ee_base::ustring::EeUWideString::from_bytes(bytes);
+    cppobj::wstr(t.text).assign_from(&temp);
+    temp.free_buffer();
     compute_extent(t);
 }
 

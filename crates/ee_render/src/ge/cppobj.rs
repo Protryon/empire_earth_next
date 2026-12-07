@@ -177,12 +177,7 @@ pub unsafe fn str_assign(target: usize, source: usize) {
 /// # Safety
 /// `target` is a live `UString`.
 pub unsafe fn str_set_bytes(target: usize, bytes: &[u8]) {
-    let mut text = bytes.to_vec();
-    text.push(0);
-    let mut temp = EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 };
-    ee_base::ustring::ee_ustring_init_text(&mut temp, text.as_ptr().cast::<c_char>());
-    ee_base::ustring::ee_ustring_assign(ustr(target), &temp);
-    ee_base::ustring::ee_ustring_free(&mut temp);
+    ustr(target).assign_bytes(bytes);
 }
 
 /// `(const char*)*s`.
@@ -206,7 +201,7 @@ pub unsafe fn str_length(s: usize) -> u32 {
 /// # Safety
 /// `s` is a live `UString`.
 pub unsafe fn str_size_of(s: usize) -> u32 {
-    ee_base::ustring::ee_ustring_size_of(ustr(s))
+    ustr(s).size_of_record()
 }
 
 /// `*a == *b` (`UString::operator==`: `strcmp` of the texts is 0).
@@ -214,7 +209,7 @@ pub unsafe fn str_size_of(s: usize) -> u32 {
 /// # Safety
 /// Both are live `UString`s.
 pub unsafe fn str_equal(a: usize, b: usize) -> bool {
-    ee_base::ustring::ee_ustring_compare(str_text(a), str_text(b)) == 0
+    ustr(a).as_bytes() == ustr(b).as_bytes()
 }
 
 /// `&array[i]` of a `new UString[n]` array.
@@ -227,7 +222,9 @@ pub fn str_at(array: usize, i: usize) -> usize {
 /// # Safety
 /// Both are live `UWideString`s.
 pub unsafe fn wstr_assign(target: usize, source: usize) {
-    ee_base::ustring::ee_uwstring_assign(wstr(target), wstr(source))
+    if target != source {
+        wstr(target).assign_from(wstr(source));
+    }
 }
 
 /// `(const char*)*s` of a `UWideString`.
@@ -260,13 +257,11 @@ pub unsafe fn wstr_bytes(s: usize) -> u32 {
 /// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
 pub mod owned {
     use super::*;
-    use ee_base::ustring::{
-        ee_ustring_delete, ee_ustring_new, ee_ustring_new_copy, ee_uwstring_delete, ee_uwstring_new_characters,
-    };
+    use ee_base::ustring::ee_ustring_new_copy;
 
     /// `new UString`.
     pub fn str_new() -> usize {
-        Box::into_raw(Box::new(CppUString { rec: ee_ustring_new() })) as usize
+        Box::into_raw(Box::new(CppUString::new())) as usize
     }
 
     /// `new UString(*source)`.
@@ -286,13 +281,13 @@ pub mod owned {
         if s == 0 {
             return;
         }
-        let b = Box::from_raw(s as *mut CppUString);
-        ee_ustring_delete(b.rec);
+        let mut b = Box::from_raw(s as *mut CppUString);
+        b.free();
     }
 
     /// `new UWideString` (the default capacity).
     pub fn wstr_new_default() -> usize {
-        Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new() })) as usize
+        Box::into_raw(Box::new(CppUWideString::new())) as usize
     }
 
     /// `new UWideString(text)`.
@@ -300,12 +295,15 @@ pub mod owned {
     /// # Safety
     /// `text` is a C string.
     pub unsafe fn wstr_new_text(text: *const std::ffi::c_char) -> usize {
-        Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new_text(text) })) as usize
+        let bytes = std::ffi::CStr::from_ptr(text).to_bytes();
+        Box::into_raw(Box::new(CppUWideString::from_bytes(bytes))) as usize
     }
 
     /// `new UWideString(characters)`.
     pub fn wstr_new(characters: u32) -> usize {
-        Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
+        Box::into_raw(Box::new(CppUWideString {
+            rec: Box::into_raw(Box::new(EeUWideString::with_characters(characters))),
+        })) as usize
     }
 
     /// `delete s` of a string from [`wstr_new`] or [`wstr_new_default`] (NULL: nothing).
@@ -316,8 +314,8 @@ pub mod owned {
         if s == 0 {
             return;
         }
-        let b = Box::from_raw(s as *mut CppUWideString);
-        ee_uwstring_delete(b.rec);
+        let mut b = Box::from_raw(s as *mut CppUWideString);
+        b.free();
     }
 
     /// `new UString[n]`: `n` default strings in one allocation, after a word holding `n` (the C++ array cookie's
@@ -326,7 +324,7 @@ pub mod owned {
         let mut v: Vec<usize> = Vec::with_capacity(n + 1);
         v.push(n);
         for _ in 0..n {
-            v.push(ee_ustring_new() as usize);
+            v.push(CppUString::new().rec as usize);
         }
         let p = Box::into_raw(v.into_boxed_slice()).cast::<usize>();
         // SAFETY: the strings follow the count
@@ -346,7 +344,8 @@ pub mod owned {
         let b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1));
         // the strings destroyed last to first, as `delete[]`
         for &rec in b[1..].iter().rev() {
-            ee_ustring_delete(rec as *mut EeUString);
+            let mut s = CppUString { rec: rec as *mut EeUString };
+            s.free();
         }
     }
 
@@ -652,7 +651,7 @@ pub mod made {
             rasterizer_index: 0,
             dx7: core::ptr::null_mut(),
         }));
-        let mut u = CppUString { rec: ee_base::ustring::ee_ustring_new_text(name) };
+        let mut u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
         let dx7 = crate::dx7::scrobj::ee_dx7sc_new(
             host,
             s.cast(),
@@ -688,19 +687,12 @@ pub mod testing {
 
     /// `new UString` as the tests' hosts make it.
     pub fn new_ustring(text: &str) -> usize {
-        let mut bytes = text.as_bytes().to_vec();
-        bytes.push(0);
-        // SAFETY: NUL-terminated text
-        let s = Box::into_raw(Box::new(CppUString {
-            rec: unsafe { ee_base::ustring::ee_ustring_new_text(bytes.as_ptr().cast::<c_char>()) },
-        }));
-        s as usize
+        Box::into_raw(Box::new(CppUString::from_str_bytes(text))) as usize
     }
 
     /// `new UString` (the default capacity), as the tests' hosts make it.
     pub fn new_ustring_default() -> usize {
-        let s = Box::into_raw(Box::new(CppUString { rec: ee_base::ustring::ee_ustring_new() }));
-        s as usize
+        Box::into_raw(Box::new(CppUString::new())) as usize
     }
 
     /// `delete` of a string from [`new_ustring`] or [`new_ustring_default`].
@@ -717,7 +709,7 @@ pub mod testing {
         // one string at least: a `new UString[0]` is a distinct address too
         let mut v: Vec<CppUString> = Vec::with_capacity(n.max(1));
         for _ in 0..n.max(1) {
-            v.push(CppUString { rec: ee_base::ustring::ee_ustring_new() });
+            v.push(CppUString::new());
         }
         let b = v.into_boxed_slice();
         let len = b.len();
@@ -736,12 +728,9 @@ pub mod testing {
             let at = a.iter().position(|e| e.0 == p).expect("a string array of new_ustring_array");
             a.remove(at).1
         });
-        // SAFETY: the caller's contract
-        unsafe {
-            let mut b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len));
-            for s in b.iter_mut() {
-                s.free();
-            }
+        let mut b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len));
+        for s in b.iter_mut() {
+            s.free();
         }
     }
 
@@ -750,25 +739,21 @@ pub mod testing {
     /// # Safety
     /// `s` is a live string.
     pub unsafe fn text(s: usize) -> String {
-        let r = ustr(s);
-        String::from_utf8_lossy(std::slice::from_raw_parts(r.string.cast::<u8>(), r.length as usize)).into_owned()
+        String::from_utf8_lossy(ustr(s).text_bytes()).into_owned()
     }
 
     /// `new UWideString(capacity)` as the tests' hosts make it.
     pub fn new_uwstring(characters: u32) -> usize {
-        let s =
-            Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new_characters(characters) }));
-        s as usize
+        Box::into_raw(Box::new(CppUWideString {
+            rec: Box::into_raw(Box::new(EeUWideString::with_characters(characters))),
+        })) as usize
     }
 
     /// A `UWideString` holding `text`.
     pub fn new_uwstring_text(text: &str) -> usize {
-        let s = new_uwstring(0x100);
-        let mut bytes = text.as_bytes().to_vec();
-        bytes.push(0);
-        // SAFETY: a live record; NUL-terminated text
-        unsafe { ee_base::ustring::ee_uwstring_assign_text(wstr(s), bytes.as_ptr().cast::<c_char>()) };
-        s
+        let mut rec = EeUWideString::with_characters(0x100);
+        rec.assign_str(text);
+        Box::into_raw(Box::new(CppUWideString { rec: Box::into_raw(Box::new(rec)) })) as usize
     }
 
     /// `delete` of a string from [`new_uwstring`].
@@ -785,8 +770,7 @@ pub mod testing {
     /// # Safety
     /// `s` is a live string.
     pub unsafe fn wtext(s: usize) -> String {
-        let r = wstr(s);
-        String::from_utf8_lossy(std::slice::from_raw_parts(r.string.cast::<u8>(), r.byte_length as usize)).into_owned()
+        wstr(s).as_str_lossy().into_owned()
     }
 
     thread_local! {
@@ -803,8 +787,7 @@ pub mod testing {
     /// # Safety
     /// `cpp` is from [`new_counted`] and not used again.
     pub unsafe fn delete_counted(cpp: usize) {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(cpp as *mut CppCounted) });
+        drop(Box::from_raw(cpp as *mut CppCounted));
     }
 
     /// A C++-layout plain object (its Rust object alone).
@@ -817,8 +800,7 @@ pub mod testing {
     /// # Safety
     /// `cpp` is from [`new_plain`] and not used again.
     pub unsafe fn delete_plain(cpp: usize) {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(cpp as *mut *mut c_void) });
+        drop(Box::from_raw(cpp as *mut *mut c_void));
     }
 }
 
@@ -841,7 +823,7 @@ mod tests {
             assert_eq!(text(a), "gamma ray");
             assert_eq!(str_length(a), 9);
             assert_eq!(*str_text(a) as u8, b'g');
-            assert_eq!(str_size_of(a), ee_base::ustring::ee_ustring_size_of(ustr(a)));
+            assert_eq!(str_size_of(a), ustr(a).size_of_record());
             delete_ustring(a);
             delete_ustring(b);
         }
