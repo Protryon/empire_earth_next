@@ -42,6 +42,7 @@ pub mod settings;
 pub mod single_player;
 pub mod splash;
 pub mod theme;
+pub mod won_dialogs;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -114,6 +115,8 @@ pub const FORM_CAMPAIGN_EDITOR: u32 = campaign_editor::FORM_CAMPAIGN_EDITOR;
 pub const FORM_EDITOR_TRIGGERS: u32 = editor_triggers::FORM_EDITOR_TRIGGERS;
 /// The LAN lobby screen (`EEFormID::kFormMultiplayer` / `ee_won_lobby` LAN mode).
 pub const FORM_LAN_LOBBY: u32 = lan_lobby::FORM_LAN_LOBBY;
+/// The WON multiplayer dialogs overlay (`ui_iced.won_dialogs`).
+pub const FORM_WON_DIALOGS: u32 = won_dialogs::FORM_WON_DIALOGS;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,10 +150,11 @@ pub enum ScreenId {
     CampaignEditor,
     EditorTriggers,
     LanLobby,
+    WonDialogs,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 29] = [
+const ALL_SCREENS: [ScreenId; 30] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -180,6 +184,7 @@ const ALL_SCREENS: [ScreenId; 29] = [
     ScreenId::CampaignEditor,
     ScreenId::EditorTriggers,
     ScreenId::LanLobby,
+    ScreenId::WonDialogs,
 ];
 
 impl ScreenId {
@@ -214,6 +219,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::EditorTriggers => FORM_EDITOR_TRIGGERS,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
+            ScreenId::WonDialogs => FORM_WON_DIALOGS,
         }
     }
 
@@ -248,6 +254,7 @@ impl ScreenId {
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_EDITOR_TRIGGERS => Some(ScreenId::EditorTriggers),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
+            FORM_WON_DIALOGS => Some(ScreenId::WonDialogs),
             _ => None,
         }
     }
@@ -285,6 +292,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => &FAILED_CAMPAIGN_EDITOR,
             ScreenId::EditorTriggers => &FAILED_EDITOR_TRIGGERS,
             ScreenId::LanLobby => &FAILED_LAN_LOBBY,
+            ScreenId::WonDialogs => &FAILED_WON_DIALOGS,
         }
     }
 
@@ -322,6 +330,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => s.mIcedCampaignEditor,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             ScreenId::LanLobby => s.mIcedLanLobby,
+            ScreenId::WonDialogs => s.mIcedWonDialogs,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -357,6 +366,7 @@ impl ScreenId {
             ScreenId::CampaignEditor => "campaign editor",
             ScreenId::EditorTriggers => "scenario editor triggers dialog",
             ScreenId::LanLobby => "LAN lobby",
+            ScreenId::WonDialogs => "WON multiplayer dialogs",
         }
     }
 }
@@ -390,6 +400,7 @@ static FAILED_EDITOR_SUBSCREENS: AtomicBool = AtomicBool::new(false);
 static FAILED_CAMPAIGN_EDITOR: AtomicBool = AtomicBool::new(false);
 static FAILED_EDITOR_TRIGGERS: AtomicBool = AtomicBool::new(false);
 static FAILED_LAN_LOBBY: AtomicBool = AtomicBool::new(false);
+static FAILED_WON_DIALOGS: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -419,6 +430,7 @@ enum OpenedTexts {
     CampaignEditor(Box<campaign_editor::Snapshot>),
     EditorTriggers(Box<editor_triggers::Snapshot>),
     LanLobby(Box<lan_lobby::Snapshot>),
+    WonDialogs(Box<won_dialogs::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -449,6 +461,7 @@ enum ScreenMessage {
     CampaignEditor(campaign_editor::Message),
     EditorTriggers(editor_triggers::Message),
     LanLobby(lan_lobby::Message),
+    WonDialogs(won_dialogs::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -497,6 +510,7 @@ enum ScreenAction {
     CampaignEditor(campaign_editor::Action),
     EditorTriggers(editor_triggers::Action),
     LanLobby(lan_lobby::Action),
+    WonDialogs(won_dialogs::Action),
     /// Plays an explicit UI sound effect on the UI thread (non-blocking for the graphics thread).
     #[allow(dead_code)]
     PlaySound(&'static str),
@@ -521,6 +535,21 @@ impl ScreenAction {
                 | ScreenAction::CampaignScenario(campaign_scenario::Action::Event(_))
                 | ScreenAction::CivChoice(civ_choice::Action::Event(_))
                 | ScreenAction::ChatInput(chat_input::Action::Event(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::DirectConnect { .. })
+                | ScreenAction::WonDialogs(won_dialogs::Action::SetLanName(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::SetLanPort(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::SubmitPassword(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::AddFriend(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::SelectNetworkAdapter(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::SaveLobbyOptions(_))
+                | ScreenAction::WonDialogs(won_dialogs::Action::AbortLaunch)
+                | ScreenAction::WonDialogs(won_dialogs::Action::LeaveGame)
+                | ScreenAction::WonDialogs(won_dialogs::Action::LoadSavedGame { .. })
+                | ScreenAction::WonDialogs(won_dialogs::Action::DeleteSavedGame { .. })
+                | ScreenAction::WonDialogs(won_dialogs::Action::CancelStatus)
+                | ScreenAction::WonDialogs(won_dialogs::Action::ConfirmAccepted)
+                | ScreenAction::WonDialogs(won_dialogs::Action::RetryLobby)
+                | ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog)
         )
     }
 }
@@ -603,6 +632,10 @@ struct Mailbox {
     updated_lan_lobby: Option<Box<lan_lobby::Snapshot>>,
     #[cfg_attr(test, allow(dead_code))]
     last_lan_lobby: Option<lan_lobby::Snapshot>,
+    /// to the WON dialogs overlay: live dialog refreshes
+    updated_won_dialogs: Option<Box<won_dialogs::Snapshot>>,
+    #[cfg_attr(test, allow(dead_code))]
+    last_won_dialogs: Option<won_dialogs::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -643,6 +676,7 @@ enum Screen {
     CampaignEditor(Box<campaign_editor::CampaignEditorScreen>),
     EditorTriggers(Box<editor_triggers::EditorTriggersScreen>),
     LanLobby(Box<lan_lobby::LanLobbyScreen>),
+    WonDialogs(Box<won_dialogs::WonDialogsScreen>),
 }
 
 impl Screen {
@@ -676,6 +710,7 @@ impl Screen {
             Screen::CampaignEditor(_) => ScreenId::CampaignEditor,
             Screen::EditorTriggers(_) => ScreenId::EditorTriggers,
             Screen::LanLobby(_) => ScreenId::LanLobby,
+            Screen::WonDialogs(_) => ScreenId::WonDialogs,
         }
     }
 
@@ -706,6 +741,7 @@ impl Screen {
             Screen::CampaignEditor(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CampaignEditor),
             Screen::EditorTriggers(et) => et.view::<ee_iced::Renderer>(size).map(ScreenMessage::EditorTriggers),
             Screen::LanLobby(l) => l.view::<ee_iced::Renderer>(size).map(ScreenMessage::LanLobby),
+            Screen::WonDialogs(w) => w.view::<ee_iced::Renderer>(size).map(ScreenMessage::WonDialogs),
         }
     }
 
@@ -815,6 +851,9 @@ impl Screen {
             (Screen::LanLobby(l), ScreenMessage::LanLobby(msg)) => {
                 l.update(msg).into_iter().map(ScreenAction::LanLobby).collect()
             }
+            (Screen::WonDialogs(w), ScreenMessage::WonDialogs(msg)) => {
+                w.update(msg).into_iter().map(ScreenAction::WonDialogs).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -849,6 +888,7 @@ struct Runtime {
     campaign_editor_assets: Option<campaign_editor::Assets>,
     editor_triggers_assets: Option<editor_triggers::Assets>,
     lan_lobby_assets: Option<lan_lobby::Assets>,
+    won_dialogs_assets: Option<won_dialogs::Assets>,
     active: Option<Screen>,
 }
 
@@ -882,6 +922,7 @@ impl Runtime {
             campaign_editor_assets: None,
             editor_triggers_assets: None,
             lan_lobby_assets: None,
+            won_dialogs_assets: None,
             active: None,
         }
     }
@@ -1310,6 +1351,23 @@ impl Runtime {
                 self.active = Some(Screen::LanLobby(Box::new(lan_lobby::LanLobbyScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::WonDialogs(snap) => {
+                if let Some(Screen::WonDialogs(w)) = self.active.as_mut() {
+                    w.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.won_dialogs_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = won_dialogs::Assets::load().map_err(|e| (ScreenId::WonDialogs, e))?;
+                        self.won_dialogs_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active =
+                    Some(Screen::WonDialogs(Box::new(won_dialogs::WonDialogsScreen::from_snapshot(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -1341,7 +1399,7 @@ fn top_form() -> (Cpp, u32) {
 #[cfg(not(test))]
 pub fn pump_begin() {
     for screen in ALL_SCREENS {
-        if screen != ScreenId::EditorTriggers {
+        if !matches!(screen, ScreenId::EditorTriggers | ScreenId::WonDialogs) {
             ee_ui::iced_forms::set(screen.form_id(), screen.is_enabled());
         }
     }
@@ -1386,6 +1444,7 @@ pub fn pump_begin() {
         let mut last_camp_ed = None;
         let mut last_editor_triggers = None;
         let mut last_lan_lobby = None;
+        let mut last_won_dialogs = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -1480,6 +1539,11 @@ pub fn pump_begin() {
                 last_lan_lobby = Some(snap.clone());
                 OpenedTexts::LanLobby(Box::new(snap))
             }
+            ScreenId::WonDialogs => {
+                let snap = read_won_dialogs_snapshot().unwrap_or_default();
+                last_won_dialogs = Some(snap.clone());
+                OpenedTexts::WonDialogs(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -1517,6 +1581,8 @@ pub fn pump_begin() {
             m.last_editor_triggers = last_editor_triggers;
             m.updated_lan_lobby = None;
             m.last_lan_lobby = last_lan_lobby;
+            m.updated_won_dialogs = None;
+            m.last_won_dialogs = last_won_dialogs;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -1649,6 +1715,15 @@ pub fn pump_begin() {
                 m.updated_lan_lobby = Some(Box::new(snap));
             }
         });
+    } else if screen == ScreenId::WonDialogs {
+        if let Some(snap) = read_won_dialogs_snapshot() {
+            mailbox(|m| {
+                if m.last_won_dialogs.as_ref() != Some(&snap) {
+                    m.last_won_dialogs = Some(snap.clone());
+                    m.updated_won_dialogs = Some(Box::new(snap));
+                }
+            });
+        }
     }
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
@@ -1831,6 +1906,7 @@ pub fn pump_begin() {
             ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
             ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
             ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
+            ScreenAction::WonDialogs(act) => dispatch_won_dialogs_action(act),
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -2583,6 +2659,43 @@ fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
     }
 }
 
+#[cfg(not(test))]
+struct LiveWonDialogsHost;
+
+#[cfg(not(test))]
+impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
+    fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
+        None
+    }
+}
+
+#[cfg(not(test))]
+fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
+    won_dialogs::Snapshot::read(&mut LiveWonDialogsHost)
+}
+
+#[cfg(not(test))]
+fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
+    match action {
+        won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
+        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
+        won_dialogs::Action::DirectConnect { .. }
+        | won_dialogs::Action::DirectConnectSaveHistory(_)
+        | won_dialogs::Action::SetLanPort(_)
+        | won_dialogs::Action::SubmitPassword(_)
+        | won_dialogs::Action::AddFriend(_)
+        | won_dialogs::Action::SelectNetworkAdapter(_)
+        | won_dialogs::Action::SaveLobbyOptions(_)
+        | won_dialogs::Action::AbortLaunch
+        | won_dialogs::Action::LoadSavedGame { .. }
+        | won_dialogs::Action::DeleteSavedGame { .. }
+        | won_dialogs::Action::CancelStatus
+        | won_dialogs::Action::ConfirmAccepted
+        | won_dialogs::Action::RetryLobby
+        | won_dialogs::Action::DismissDialog => {}
+    }
+}
+
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
 pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     let active = ACTIVE.load(Ordering::SeqCst);
@@ -2656,6 +2769,7 @@ pub fn draw_frame() {
         updated_camp_ed,
         updated_editor_triggers,
         updated_lan_lobby,
+        updated_won_dialogs,
     ) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
@@ -2675,6 +2789,7 @@ pub fn draw_frame() {
             m.updated_campaign_editor.take(),
             m.updated_editor_triggers.take(),
             m.updated_lan_lobby.take(),
+            m.updated_won_dialogs.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -2762,6 +2877,11 @@ pub fn draw_frame() {
         if let Some(snap) = updated_lan_lobby {
             if let Some(Screen::LanLobby(l)) = rt.active.as_mut() {
                 l.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_won_dialogs {
+            if let Some(Screen::WonDialogs(w)) = rt.active.as_mut() {
+                w.set_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -2866,6 +2986,7 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CAMPAIGN_EDITOR), Some(ScreenId::CampaignEditor));
         assert_eq!(ScreenId::from_form(FORM_EDITOR_TRIGGERS), Some(ScreenId::EditorTriggers));
         assert_eq!(ScreenId::from_form(FORM_LAN_LOBBY), Some(ScreenId::LanLobby));
+        assert_eq!(ScreenId::from_form(FORM_WON_DIALOGS), Some(ScreenId::WonDialogs));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -2909,5 +3030,7 @@ mod tests {
         assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
         assert_eq!(ScreenId::EditorTriggers.form_id(), FORM_EDITOR_TRIGGERS);
         assert_eq!(ScreenId::LanLobby.form_id(), FORM_LAN_LOBBY);
+        assert_eq!(ScreenId::WonDialogs.form_id(), FORM_WON_DIALOGS);
+        assert!(ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog).plays_click_sound());
     }
 }
