@@ -149,6 +149,8 @@ pub struct EeAppSettingsFields {
     pub mIcedScenarioIntro: bool,
     /// port: the in-game diplomacy & tribute dialog drawn by iced (config.yaml `ui_iced: diplomacy`)
     pub mIcedDiplomacy: bool,
+    /// port: the scenario editor main shell drawn by iced (config.yaml `ui_iced: scenario_editor`)
+    pub mIcedScenarioEditor: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -258,6 +260,7 @@ impl Default for EeAppSettingsFields {
             mIcedGameTools: false,
             mIcedScenarioIntro: false,
             mIcedDiplomacy: false,
+            mIcedScenarioEditor: false,
         }
     }
 }
@@ -442,6 +445,7 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "game_tools", s!(mIcedGameTools)),
         flag("ui_iced", "scenario_intro", s!(mIcedScenarioIntro)),
         flag("ui_iced", "diplomacy", s!(mIcedDiplomacy)),
+        flag("ui_iced", "scenario_editor", s!(mIcedScenarioEditor)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

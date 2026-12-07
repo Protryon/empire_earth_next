@@ -378,7 +378,7 @@ pub mod save_load;
 pub(crate) mod save_load_ffi;
 pub mod scenario_editor;
 #[cfg(not(test))]
-mod scenario_editor_ffi;
+pub(crate) mod scenario_editor_ffi;
 pub mod scenario_screens;
 #[cfg(not(test))]
 pub(crate) mod scenario_screens_ffi;
