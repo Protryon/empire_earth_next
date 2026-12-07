@@ -390,6 +390,8 @@ mod imp {
         id
     }
 
+    // the event is the Win32 event HANDLE, handed to timeSetEvent as its callback slot; never dereferenced here
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn start_event(interval_ms: u32, periodic: bool, event: *mut PlatEvent) -> u32 {
         if let Some(scale) = crate::plat_core::sim_clock::scale() {
             let period = scale.real_nanoseconds(interval_ms.max(1));

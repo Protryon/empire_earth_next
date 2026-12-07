@@ -73,7 +73,7 @@ impl Host for SdlHost {
         }
     }
     fn mod_state(&self) -> u16 {
-        unsafe { SDL_GetModState() }
+        SDL_GetModState()
     }
     fn time_ms(&self) -> u32 {
         PlatTimeMilliseconds()
@@ -231,8 +231,8 @@ pub fn PlatWindowSystemStart() -> c_int {
 
 pub fn PlatWindowSystemStop() {
     PlatMessageSetHandler(None);
-    // SAFETY: SDL3 shutdown on the main UI thread.
-    unsafe { SDL_QuitSubSystem(INIT_VIDEO) };
+    // SDL3 shutdown on the main UI thread
+    SDL_QuitSubSystem(INIT_VIDEO);
 }
 
 pub fn PlatWindowLastError() -> *const c_char {
@@ -510,11 +510,11 @@ pub unsafe fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> 
     }
 }
 
-pub unsafe fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
+pub fn PlatKeyIsToggled(virtual_key: u32) -> c_int {
     keys::key_is_toggled(virtual_key, SDL_GetModState())
 }
 
-pub unsafe fn PlatModifiers() -> u32 {
+pub fn PlatModifiers() -> u32 {
     keys::modifiers_of(SDL_GetModState())
 }
 
@@ -556,25 +556,41 @@ pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
 }
 
 pub unsafe extern "C" fn PlatClipboardSetText(text: *const c_char) -> c_int {
-    let t = utf8_terminated(c_text::bytes(text));
-    c_int::from(SDL_SetClipboardText(t.as_ptr().cast()))
+    c_int::from(set_clipboard_text(&String::from_utf8_lossy(c_text::bytes(text))))
+}
+
+/// Puts `text` on the platform's clipboard; false when SDL refused it.
+pub fn set_clipboard_text(text: &str) -> bool {
+    let t = utf8_terminated(text.as_bytes());
+    // SAFETY: a NUL-terminated copy that lives across the call
+    unsafe { SDL_SetClipboardText(t.as_ptr().cast()) }
+}
+
+/// The platform clipboard's text (UTF-8, as the game's: decision D6), if it holds any.
+pub fn clipboard_text() -> Option<String> {
+    if !SDL_HasClipboardText() {
+        return None;
+    }
+    // SAFETY: SDL's own NUL-terminated copy, read then freed here
+    unsafe {
+        let text = SDL_GetClipboardText();
+        if text.is_null() {
+            return None;
+        }
+        let owned = String::from_utf8_lossy(CStr::from_ptr(text).to_bytes()).into_owned();
+        SDL_free(text.cast());
+        Some(owned)
+    }
 }
 
 pub unsafe extern "C" fn PlatClipboardGetText() -> *mut c_char {
-    if !SDL_HasClipboardText() {
-        return null_mut();
-    }
-    let text = SDL_GetClipboardText();
-    if text.is_null() {
-        return null_mut();
-    }
-    // SDL's clipboard text is UTF-8, as the game's (decision D6): a copy the caller frees
-    let bytes = c_terminated(CStr::from_ptr(text).to_bytes());
+    let Some(text) = clipboard_text() else { return null_mut() };
+    // a copy the caller frees
+    let bytes = c_terminated(text.as_bytes());
     let result = malloc(bytes.len()) as *mut u8;
     if !result.is_null() {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), result, bytes.len());
     }
-    SDL_free(text.cast());
     result.cast()
 }
 
