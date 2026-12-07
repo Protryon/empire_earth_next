@@ -66,8 +66,8 @@ extern "C" {
     pub fn SDL_WaitEventTimeout(event: *mut SdlEvent, timeout_ms: i32) -> bool;
     pub fn SDL_PushEvent(event: *mut SdlEvent) -> bool;
     pub fn SDL_GetGlobalMouseState(x: *mut f32, y: *mut f32) -> u32;
-    pub fn SDL_GetModState() -> u16;
     pub fn SDL_SetWindowRelativeMouseMode(window: *mut SdlWindow, enabled: bool) -> bool;
+    pub fn SDL_GetModState() -> u16;
     pub fn SDL_GetWindowPixelDensity(window: *mut SdlWindow) -> f32;
     pub fn SDL_WarpMouseInWindow(window: *mut SdlWindow, x: f32, y: f32);
     pub fn SDL_ShowCursor() -> bool;
