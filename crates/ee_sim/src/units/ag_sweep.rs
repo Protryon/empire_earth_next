@@ -384,7 +384,7 @@ fn goal_kind_id(goal: u64) -> (u8, u32) {
 #[cfg(not(test))]
 fn group_state(g: u64) -> (Vec<u64>, [f32; 17], bool) {
     let units = crate::units::group_obj::units(g as usize as crate::units::group_obj::G);
-    let f = crate::units::group_obj::fields_of(g);
+    let f = crate::units::group_obj::active_group_fields(g);
     (units, f.values(), f.mMovesTogether)
 }
 #[cfg(test)]

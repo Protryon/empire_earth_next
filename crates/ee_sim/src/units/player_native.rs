@@ -1044,11 +1044,12 @@ pub unsafe fn player(
                 ));
             }
             crate::units::player::EE_UNITS_PLAYER_SCALE_COST => {
-                return Some(if !(*objects(p)).mComputerPlayer.is_null() {
-                    (*crate::cp::fields::fields_of(p as u64)).scale_cost(a0 as i32) as i64
-                } else {
-                    a0
-                });
+                return Some(
+                    crate::units::host_fwd::with_player(p as u64, |pl| {
+                        pl.computer.as_deref().map_or(a0, |cp| cp.fields.scale_cost(a0 as i32) as i64)
+                    })
+                    .unwrap_or(a0),
+                );
             }
             crate::units::player::EE_UNITS_PLAYER_TAKE => {
                 if !(*objects(p)).mComputerPlayer.is_null() {

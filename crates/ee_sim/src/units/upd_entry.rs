@@ -119,8 +119,7 @@ mod game {
             crate::units::update::ee_units_update(kind, id, unit, host);
         }
         fn action_changed(&mut self, _world: &mut World, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost) {
-            // SAFETY: as above
-            unsafe { crate::units::actions::ee_units_action_changed(kind, id, unit, host) };
+            crate::units::actions::ee_units_action_changed(kind, id, unit, host);
         }
         fn note_action_begin(&mut self, id: u32) {
             crate::units::notes::ee_units_note_action_begin(id);

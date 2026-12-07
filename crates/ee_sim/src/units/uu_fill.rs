@@ -228,23 +228,9 @@ pub mod game {
     use crate::units::uu_line::game_host;
 
     /// `EEGetBallisticPitch` (`from`, `to` three floats; `angle` written)
-    ///
-    /// # Safety
-    /// The pointers are the caller's live points and float.
-    pub unsafe fn ee_units_lf_ballistic_pitch(
-        unit: u64,
-        stats: u64,
-        from: *const [f32; 3],
-        to: *const [f32; 3],
-        angle: *mut f32,
-    ) -> u8 {
-        // SAFETY: the caller's contract
-        let (reached, a) = unsafe {
-            let (reached, a) = ballistic_pitch(&mut game_host(), unit, stats, *from, *to);
-            *angle = a;
-            (reached, a)
-        };
-        let _ = a;
+    pub fn ee_units_lf_ballistic_pitch(unit: u64, stats: u64, from: [f32; 3], to: [f32; 3], angle: &mut f32) -> u8 {
+        let (reached, a) = ballistic_pitch(&mut game_host(), unit, stats, from, to);
+        *angle = a;
         u8::from(reached)
     }
 
@@ -254,13 +240,9 @@ pub mod game {
     }
 
     /// `EEApproachAttachPoint` (`point` three floats written)
-    ///
-    /// # Safety
-    /// `point` holds three floats.
-    pub unsafe fn ee_units_lf_attach_point(unit: u64, point: *mut [f32; 3]) -> u8 {
+    pub fn ee_units_lf_attach_point(unit: u64, point: &mut [f32; 3]) -> u8 {
         let (found, p) = approach_attach_point(&mut game_host(), unit);
-        // SAFETY: the caller's contract
-        unsafe { *point = p };
+        *point = p;
         u8::from(found)
     }
 }

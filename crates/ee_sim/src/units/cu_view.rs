@@ -284,8 +284,11 @@ impl P {
     fn saved(self) -> *mut EeUnitsPlayerSaved {
         crate::world::player_fields::saved_of(self.0)
     }
-    fn fields(self) -> *mut EeUnitsPlayerFields {
-        crate::world::player_fields::fields_of(self.0)
+    fn with_fields<R: Default>(self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
+        crate::units::rec::with_player_ref(self.0, |p| f(&p.fields)).unwrap_or_default()
+    }
+    fn with_fields_mut<R: Default>(self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
+        crate::units::rec::with_player_mut(self.0, |p| f(&mut p.fields)).unwrap_or_default()
     }
     /// `mComputerPlayer != NULL`
     fn has_computer(self) -> bool {
@@ -1065,11 +1068,16 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
                 i64::from(crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current_player()?))
             }
             EE_UNITS_CU_COMPLEX_RESET => {
-                crate::units::unit_bulk::ee_units_complex_reset(u.cx(), a as usize as _);
+                crate::units::unit_bulk::ee_units_complex_reset(&mut *u.cx(), &*(a as usize as *const _));
                 0
             }
             EE_UNITS_CU_COMPLEX_COPY => {
-                crate::units::unit_bulk::ee_units_complex_copy(b as u32, u.cx(), U(c as u64).cx(), a as usize as _);
+                crate::units::unit_bulk::ee_units_complex_copy(
+                    b as u32,
+                    &mut *u.cx(),
+                    &*U(c as u64).cx(),
+                    (a as usize as *const crate::units::unit_bulk::EeUnitsComplexCopyIn).as_ref(),
+                );
                 0
             }
             EE_UNITS_CU_S_NOT_CURRENT_PLAYER => i64::from(current_player()? != u.player()),
@@ -1676,14 +1684,14 @@ pub(crate) fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 
             EE_UNITS_CU_PLAYER_ID | EE_UNITS_CU_DUMP_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => {
                 ulong((*P(u.player()).rts()).mPlayerID)
             }
-            EE_UNITS_CU_HEROES_IN_PRODUCTION => long((*P(u.player()).fields()).mNumHeroesInProduction),
+            EE_UNITS_CU_HEROES_IN_PRODUCTION => long(P(u.player()).with_fields(|f| f.mNumHeroesInProduction)),
             EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => {
-                (*P(u.player()).fields()).mNumHeroesInProduction = b as i32;
+                P(u.player()).with_fields_mut(|f| f.mNumHeroesInProduction = b as i32);
                 0
             }
-            EE_UNITS_CU_HERO_LIMIT => long((*P(u.player()).fields()).mHeroLimit),
-            EE_UNITS_CU_JIT_MANUFACTURING => i64::from(flag!(P(u.player()).fields(), mJITManufacturing)),
-            EE_UNITS_CU_INSTANT_BUILD => i64::from(flag!(P(u.player()).fields(), mInstantBuild)),
+            EE_UNITS_CU_HERO_LIMIT => long(P(u.player()).with_fields(|f| f.mHeroLimit)),
+            EE_UNITS_CU_JIT_MANUFACTURING => i64::from(P(u.player()).with_fields(|f| f.mJITManufacturing)),
+            EE_UNITS_CU_INSTANT_BUILD => i64::from(P(u.player()).with_fields(|f| f.mInstantBuild)),
             _ => return None,
         }
     };
@@ -2280,7 +2288,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
     let v = unsafe {
         match op {
             EE_UNITS_US_FILL => {
-                crate::units::us_fill::game::ee_units_store_fill(out.cast(), a, b as u32, c);
+                crate::units::us_fill::game::ee_units_store_fill(&mut *out.cast(), a, b as u32, c);
                 0
             }
             EE_UNITS_US_CHAIN_FIRST => crate::world::game_hooks::world_units_first() as i64,
@@ -2916,7 +2924,7 @@ pub(crate) fn dop_view(
                     garrison_capacity: (*class).mGarrisonCapacity,
                     power: (*stats).mPower,
                 };
-                crate::units::unit_load::ee_units_unit_finish_fractions(u.cx(), &input);
+                crate::units::unit_load::finish_fractions(&mut *u.cx(), &input);
                 0
             }
             // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)

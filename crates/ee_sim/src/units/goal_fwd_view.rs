@@ -133,11 +133,10 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SCALED_COST => {
                 let player = rec::unit_player_handle(a);
                 let cost = (crate::host::game().ee_gamecpp_tech_obj_cost)(p(b), io.i[0] as u32 as i32, 0x20, 1.0);
-                if !(*crate::units::player_objects::objects_of(player)).mComputerPlayer.is_null() {
-                    (*crate::cp::fields::fields_of(player)).scale_cost(cost) as i64
-                } else {
-                    cost as i64
-                }
+                crate::units::host_fwd::with_player(player, |pl| {
+                    pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
+                })
+                .unwrap_or(cost) as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP => {
                 (*crate::units::player_objects::objects_of(a)).mActiveGroup.raw() as i64
@@ -210,8 +209,16 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (the tiles at `text`)
             EE_UNITS_GOAL_HOST_X_TRANSPORT_UNLOAD_TILES | EE_UNITS_GOAL_HOST_X_AIRPLANE_UNLOAD_TILES => {
-                let t = io.text as *mut [i32; 2];
-                crate::units::ucn_noted::ee_units_ucn_unload_tiles(class_of(a), a, t, t.add(1), t.add(2), t.add(3));
+                let t = &mut *(io.text as *mut [[i32; 2]; 4]);
+                let [dest, ref mut out_unload, ref mut out_first, ref mut out_tile] = *t;
+                crate::units::ucn_noted::ee_units_ucn_unload_tiles(
+                    class_of(a),
+                    a,
+                    dest,
+                    out_unload,
+                    out_first,
+                    out_tile,
+                );
                 0
             }
             EE_UNITS_GOAL_HOST_FIND_STORAGE => {
@@ -269,10 +276,9 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (the tiles at `text`)
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR => {
-                let t = io.text as *const [i32; 2];
+                let t = &*(io.text as *const [[i32; 2]; 3]);
                 let cargo = rec::unit_handle((&(*rec::complex(a)).mCargo)[0]);
-                let ok =
-                    crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t, t.add(1), t.add(2));
+                let ok = crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t[0], t[1], t[2]);
                 i64::from(ok)
             }
             rust_goal::EE_UNITS_GOAL_HOST_UNLOAD_AT => {
@@ -416,13 +422,9 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // container `b`'s transport class's `FindBoardingLocation(a, b, f[0..3], &f[3..6])`
             crate::units::goal_more::EE_UNITS_GOAL_HOST_X_BOARDING_FIND => {
                 let at = [io.f[0], io.f[1], io.f[2]];
-                crate::units::ucn_noted::ee_units_ucn_boarding_location(
-                    class_of(b),
-                    a,
-                    b,
-                    at.as_ptr(),
-                    io.f.as_mut_ptr().add(3),
-                );
+                let mut out = [io.f[3], io.f[4], io.f[5]];
+                crate::units::ucn_noted::ee_units_ucn_boarding_location(class_of(b), a, b, &at, &mut out);
+                io.f[3..6].copy_from_slice(&out);
                 0
             }
             crate::combat::goal_heal::EE_COMBAT_G_CAN_HEAL => {
@@ -486,7 +488,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             gm::EE_UNITS_GOAL_HOST_X_TILE_Y => GOAL_TILES.with_borrow(|t| t[io.i[0] as usize][1]) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS => {
                 let units = GOAL_COMPLEXES.with_borrow(Vec::clone);
-                let tiles = io.text as *mut [i32; 2];
+                let [ref mut out_transport, ref mut out_unit] = *(io.text as *mut [[i32; 2]; 2]);
                 let class = class_of(a);
                 let class =
                     if kinds::class_kinds_of((*rec::class(a)).mCategory as u32) & kinds::EE_CLASS_KIND_TRANSPORT != 0 {
@@ -494,9 +496,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                     } else {
                         0
                     };
-                with_units_vector(&units, |v| {
-                    crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(class, v, a, tiles, tiles.add(1))
-                });
+                crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(class, &units, a, out_transport, out_unit);
                 0
             }
             // `gWorld.mMap`'s `GetTile(i[0], i[1])`, `IsEdgeTile(i[0], i[1])`, `mL195614`, `mL195610`

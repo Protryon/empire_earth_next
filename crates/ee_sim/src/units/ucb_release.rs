@@ -964,13 +964,9 @@ pub(crate) mod game {
     }
 
     /// `EEGetWallPiecePart(index, flag)`.
-    ///
-    /// # Safety
-    /// `flag` is a live bool.
-    pub unsafe fn ee_units_ucb_wall_piece_part(index: i32, flag: *mut bool) -> i32 {
+    pub fn ee_units_ucb_wall_piece_part(index: i32, flag: &mut bool) -> i32 {
         let (part, corner) = wall_piece_part(i64::from(index));
-        // SAFETY: the caller's flag
-        unsafe { *flag = corner };
+        *flag = corner;
         part as i32
     }
 }

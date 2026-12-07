@@ -415,7 +415,7 @@ pub(crate) mod calls {
                     crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
                 }
                 EE_UNITS_UB_APPROACH_ATTACH_POINT => {
-                    i64::from(ee_units_lf_attach_point(a, ptr_mut::<[f32; 3]>(b)) != 0)
+                    i64::from(ee_units_lf_attach_point(a, &mut *ptr_mut::<[f32; 3]>(b)) != 0)
                 }
                 EE_UNITS_UB_BALLISTIC_PITCH => {
                     let st = with_unit(a, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
@@ -423,9 +423,9 @@ pub(crate) mod calls {
                         ee_units_lf_ballistic_pitch(
                             a,
                             st,
-                            ptr_ref::<[f32; 3]>(b),
-                            ptr_ref::<[f32; 3]>(c as u64),
-                            ptr_mut::<f32>(d as u64),
+                            *ptr_ref::<[f32; 3]>(b),
+                            *ptr_ref::<[f32; 3]>(c as u64),
+                            &mut *ptr_mut::<f32>(d as u64),
                         ) != 0,
                     )
                 }

@@ -534,8 +534,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
                         crate::units::rec::unit_handle(u.mOwner),
                         stats,
-                        ptr_ref::<[f32; 3]>(a),
-                        ptr_ref::<[f32; 3]>(b as u64),
+                        *ptr_ref::<[f32; 3]>(a),
+                        *ptr_ref::<[f32; 3]>(b as u64),
                         &mut f[0],
                     ) != 0,
                 )
@@ -1170,9 +1170,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_UCB_QUEUE_SHIFT_MODE => {
                 let owner = (*queue(unit, b as usize as i64)).unit;
-                i64::from(
-                    (*crate::world::player_fields::fields_of(crate::units::rec::unit_player_handle(owner))).mShiftMode,
-                )
+                let player = crate::units::rec::unit_player_handle(owner);
+                i64::from(crate::units::host_fwd::with_player(player, |pl| pl.fields.mShiftMode).unwrap_or(false))
             }
             EE_UNITS_UCB_REMOVE_KILLED => {
                 (crate::host::game().ee_rts_player_remove_killed_units)(p(a));
@@ -1823,7 +1822,7 @@ pub(crate) fn cls(
                 if let Some(r) = crate::astar::world_view::cm() {
                     for id in crate::astar::cm_queries::adjacent_ids(r, b as u16, false) {
                         crate::units::cls_host::ee_units_cls_push(
-                            io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
+                            &mut *io.list.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
                             i32::from(id),
                             0,
                         );
@@ -1843,13 +1842,8 @@ pub(crate) fn cls(
 /// As the host's: the live shot and class.
 extern "C" fn push_cls_tile(ctx: *mut c_void, x: i32, y: i32) {
     // SAFETY: valid EeUnitsClsListHandle from io.list
-    unsafe {
-        crate::units::cls_host::ee_units_cls_push(
-            ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>(),
-            x as i32,
-            y as i32,
-        );
-    }
+    let list = unsafe { &mut *ctx.cast::<crate::units::cls_host::EeUnitsClsListHandle>() };
+    crate::units::cls_host::ee_units_cls_push(list, x, y);
 }
 
 pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
