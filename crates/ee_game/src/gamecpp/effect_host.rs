@@ -37,7 +37,8 @@ use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfx
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_sim::app::capture::{
-    ee_app_capture_active, ee_app_capture_commit, ee_app_capture_exclusive, ee_app_capture_keeps, ee_app_capture_only,
+    commit as ee_app_capture_commit, ee_app_capture_active, ee_app_capture_exclusive, ee_app_capture_keeps,
+    ee_app_capture_only,
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
@@ -804,8 +805,13 @@ pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len:
         EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
         EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
         EeGfxCaptureOp::Commit => {
-            // SAFETY: the caller's bytes
-            unsafe { ee_app_capture_commit(tag, data, len as usize) };
+            let payload = if len == 0 || data.is_null() {
+                &[]
+            } else {
+                // SAFETY: the caller's bytes
+                unsafe { std::slice::from_raw_parts(data, len as usize) }
+            };
+            ee_app_capture_commit(tag, payload);
             0
         }
         EeGfxCaptureOp::Only => {

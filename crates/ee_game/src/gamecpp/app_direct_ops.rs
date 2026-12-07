@@ -1648,7 +1648,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let ptr = g::swap!(gCheatCodes, core::ptr::null_mut());
                 if !ptr.is_null() {
                     let inner = *(ptr as *mut *mut ee_sim::app::cheats::EeAppCheats);
-                    ee_sim::app::cheats_ffi::ee_app_cheats_free(inner);
+                    if !inner.is_null() {
+                        drop(Box::from_raw(inner));
+                    }
                     drop(Box::from_raw(ptr as *mut *mut ee_sim::app::cheats::EeAppCheats));
                 }
                 0

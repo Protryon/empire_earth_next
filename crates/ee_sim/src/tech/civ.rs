@@ -679,34 +679,20 @@ pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool
     purchased.iter().any(|&u| level_powers(rules, u & LEVEL_MASK).any(|p| p == id))
 }
 
-// ------------------------------------------------------------------------------------------------ the C ABI
+// ------------------------------------------------------------------------------------------------ the public API
 
-/// The bytes at `data` (none for a null pointer).
-///
 /// `EECivilizationManager::Load` over the table's bytes ([`CivTables::load`]).
-///
-/// # Safety
-/// `data` names `size` readable bytes or is null.
-pub unsafe fn ee_tech_civ_load(data: *const u8, size: usize, powers_cost: i32) -> i32 {
-    let bytes = if data.is_null() || size == 0 { &[] } else { std::slice::from_raw_parts(data, size) };
+pub fn ee_tech_civ_load(bytes: &[u8], powers_cost: i32) -> i32 {
     tables_mut().load(bytes, &rules(), powers_cost)
 }
 
 /// `LoadPremadeCivilizations` over the table's bytes.
-///
-/// # Safety
-/// As [`ee_tech_civ_load`].
-pub unsafe fn ee_tech_civ_load_premade(data: *const u8, size: usize) -> i32 {
-    let bytes = if data.is_null() || size == 0 { &[] } else { std::slice::from_raw_parts(data, size) };
+pub fn ee_tech_civ_load_premade(bytes: &[u8]) -> i32 {
     tables_mut().load_premade(bytes)
 }
 
 /// `EECivPowersManager::Load` over the table's bytes.
-///
-/// # Safety
-/// As [`ee_tech_civ_load`].
-pub unsafe fn ee_tech_civ_load_powers(data: *const u8, size: usize) -> i32 {
-    let bytes = if data.is_null() || size == 0 { &[] } else { std::slice::from_raw_parts(data, size) };
+pub fn ee_tech_civ_load_powers(bytes: &[u8]) -> i32 {
     tables_mut().load_powers(bytes)
 }
 
@@ -726,32 +712,17 @@ pub fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
-///
-/// # Safety
-/// `list` names `count` upgrades or is null.
-pub unsafe fn ee_tech_civ_count_in_category(
-    upgrade: EeTechCivUpgrade,
-    list: *const EeTechCivUpgrade,
-    count: usize,
-) -> i32 {
-    let list = if list.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(list, count) };
+pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCivUpgrade]) -> i32 {
     list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
 }
 
-/// `GetCategoryLevel`: false for an unknown category; the outputs may be null.
-///
-/// # Safety
-/// `value` and `bonus` are writable or null.
-pub unsafe fn ee_tech_civ_category_level(category: u32, index: u32, value: *mut f32, bonus: *mut f32) -> bool {
+/// `GetCategoryLevel`: false for an unknown category.
+pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
     let Some(level) = tables().category_level(category, index) else {
         return false;
     };
-    if !value.is_null() {
-        *value = level.mValue;
-    }
-    if !bonus.is_null() {
-        *bonus = level.mBonus;
-    }
+    *value = level.mValue;
+    *bonus = level.mBonus;
     true
 }
 
@@ -787,26 +758,16 @@ pub fn character_bytes(text: &[u8], characters: u32) -> Vec<c_char> {
     out
 }
 
-/// `MatchesPremadeCivilization` ([`CivTables::matches_premade`]): `file` the file's name (C string), `name` the
-/// civilization's name (C string, `characters` its `GetLength()`).
-///
-/// # Safety
-/// The strings are NUL-terminated or null; `upgrades` names `count` upgrades or is null; `name_id` is writable.
-pub unsafe fn ee_tech_civ_matches_premade(
-    file: *const c_char,
-    name: *const c_char,
+/// `MatchesPremadeCivilization` ([`CivTables::matches_premade`]): `file` the file's name, `name` the
+/// civilization's name (`characters` its `GetLength()`).
+pub fn ee_tech_civ_matches_premade(
+    file: &[u8],
+    name: &[u8],
     characters: u32,
-    upgrades: *const EeTechCivUpgrade,
-    count: usize,
-    name_id: *mut i32,
+    upgrades: &[EeTechCivUpgrade],
+    name_id: &mut i32,
 ) -> bool {
-    let file = if file.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(file).to_bytes() };
-    let characters = if name.is_null() {
-        Vec::new()
-    } else {
-        character_bytes(std::ffi::CStr::from_ptr(name).to_bytes(), characters)
-    };
-    let upgrades = if upgrades.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(upgrades, count) };
+    let characters = if name.is_empty() { Vec::new() } else { character_bytes(name, characters) };
     let (matches, id) = tables().matches_premade(file, &characters, upgrades);
     *name_id = id;
     matches
@@ -841,10 +802,6 @@ pub fn ee_tech_civ_power_record(id: i32) -> *mut EeTechCivPower {
 }
 
 /// `HasPower` over the player's purchased upgrades.
-///
-/// # Safety
-/// `purchased` names `count` upgrades or is null.
-pub unsafe fn ee_tech_civ_has_power(purchased: *const EeTechCivUpgrade, count: usize, id: i32) -> bool {
-    let purchased = if purchased.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(purchased, count) };
+pub fn ee_tech_civ_has_power(purchased: &[EeTechCivUpgrade], id: i32) -> bool {
     has_power(&rules(), purchased, id)
 }

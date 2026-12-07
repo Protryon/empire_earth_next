@@ -587,16 +587,8 @@ pub unsafe fn import<C: RecordCpp>(c: &mut C, record: usize, data: *mut u8) {
 
 /// The codec's inputs walk with a Rust closure.
 unsafe fn walk_inputs(data: *const u8, each: &mut dyn FnMut(*const u8) -> u32) {
-    unsafe extern "C" fn trampoline(context: *mut c_void, data: *const u8) -> u32 {
-        // SAFETY: the closure handed below
-        let f = unsafe { &mut *(context as *mut &mut dyn FnMut(*const u8) -> u32) };
-        f(data)
-    }
-    let mut each = each;
-    // SAFETY: the received list; the trampoline takes the closure
-    unsafe {
-        ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, trampoline, core::ptr::from_mut(&mut each).cast::<c_void>())
-    };
+    // SAFETY: the received list; the closure handles each input pointer
+    unsafe { ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, each) };
 }
 
 /// `BuildNEMessage`: a record for an engine type, else the verify (NULL).

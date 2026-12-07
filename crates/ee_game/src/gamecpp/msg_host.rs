@@ -249,7 +249,8 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
             world_record_fact(i[0], m as P).or_else(|| net_fact(i[0])).unwrap_or_else(|| fact(world_fact(i[0]), call))
         }
         EE_NETMSG_OP_DECISION => {
-            ee_netmsg_capture_decision(i[0] as u32, c.i.as_ptr().add(2), i[1] as u32);
+            let count = (i[1] as usize).min(c.i.len().saturating_sub(2));
+            ee_netmsg_capture_decision(i[0] as u32, &c.i[2..2 + count]);
             0
         }
         EE_NETMSG_OP_CHAT_TEXT => {

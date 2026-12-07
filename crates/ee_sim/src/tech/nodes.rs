@@ -1861,17 +1861,6 @@ pub fn assign(dst: &mut EeTechNodeFields, src: &EeTechNodeFields, epoch: bool) {
     }
 }
 
-/// [`assign`] over the records' pointers (a self-assignment does nothing).
-///
-/// # Safety
-/// Both are live records.
-pub unsafe fn ee_tech_node_assign(dst: *mut EeTechNodeFields, src: *const EeTechNodeFields, epoch: bool) {
-    if std::ptr::eq(dst, src) {
-        return;
-    }
-    assign(&mut *dst, &*src, epoch)
-}
-
 #[cfg(test)]
 #[path = "nodes_tests.rs"]
 mod tests;

@@ -249,13 +249,7 @@ fn build_engine(data: &[u8]) {
 }
 
 /// One item of the sweep: a game message (NMSW), an engine message (NMNE) or a packing record (NMCU) of its bytes.
-unsafe extern "C" fn sweep_item(kind: u8, data: *const u8, size: usize) {
-    let data = if size > 0 {
-        // SAFETY: the sweep's bytes for the call
-        unsafe { std::slice::from_raw_parts(data, size) }
-    } else {
-        &[]
-    };
+fn sweep_item(kind: u8, data: &[u8]) {
     if kind == EE_NETMSG_SWEEP_ITEM_GAME {
         SWEEPING.store(true, Ordering::Relaxed);
         let m = build_game(data);
@@ -275,8 +269,7 @@ pub fn ee_gamecpp_msgcap_sweep() {
     if !active() {
         return;
     }
-    // SAFETY: our item sink
-    unsafe { ee_netmsg_capture_sweep(sweep_item) };
+    ee_netmsg_capture_sweep(sweep_item);
 }
 
 #[cfg(test)]

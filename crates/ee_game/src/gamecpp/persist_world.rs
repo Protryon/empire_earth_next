@@ -18,7 +18,7 @@ use std::ptr::addr_of_mut;
 use ee_base::fs::CppFile;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
-use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
+use ee_sim::app::active_ffi::{active_list, active_set_list, ee_app_active_set};
 use ee_sim::astar::cm_file::ee_astar_cm_load_regions;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{load_part, save_part, SavedPart};
@@ -664,11 +664,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let which = io.a as u32;
     let cx = io.b as P;
     if op == EE_UNITS_WORLD_STEP_LIST {
-        // SAFETY: the lists' copies out
-        let n = unsafe { ee_app_active_list(which, std::ptr::null_mut(), 0) };
-        let mut ids = vec![0u32; n];
-        // SAFETY: as above
-        unsafe { ee_app_active_list(which, ids.as_mut_ptr(), ids.len()) };
+        let ids = active_list(which);
         for (i, &id) in ids.iter().enumerate() {
             let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
             fill(io, i, unit as u64);
@@ -683,8 +679,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
                 crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P))
             })
             .collect();
-        // SAFETY: the ids' copy in
-        unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
+        active_set_list(which, &ids);
     } else if op == EE_UNITS_WORLD_STEP_DROP {
         crate::gamecpp::unit_dereference(cx);
         if which == 0 {

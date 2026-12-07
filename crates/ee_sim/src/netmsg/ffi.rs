@@ -257,44 +257,30 @@ pub fn ee_netmsg_message_kind(message_type: u8) -> u8 {
     }
 }
 
-/// Builds one nested input from the bytes at `data`: its `ExportSize`, or 0 when no message has its type.
-pub type EeNetMsgBuildInput = unsafe extern "C" fn(context: *mut std::ffi::c_void, data: *const u8) -> u32;
-
 /// `NEMPlayerInput::ImportMessage`: reads the count byte at `data` and has `build` make each input in turn
 /// (`codec::walk_inputs`); returns the offset after the last input built.
 ///
 /// # Safety
-/// `data` holds a received inputs list; `build` is safe to call with `context` and a pointer into it.
-pub unsafe fn ee_netmsg_inputs_import(
-    data: *const u8,
-    build: EeNetMsgBuildInput,
-    context: *mut std::ffi::c_void,
-) -> u32 {
-    codec::walk_inputs(*data, |at| match build(context, data.add(at)) {
+/// `data` holds a received inputs list; `build` is safe to call with a pointer into it.
+pub unsafe fn ee_netmsg_inputs_import(data: *const u8, mut build: impl FnMut(*const u8) -> u32) -> u32 {
+    codec::walk_inputs(*data, |at| match build(data.add(at)) {
         0 => None,
         n => Some(n as usize),
     }) as u32
 }
 
-/// `CompressUnits`: packs `count` ids for `owner` into `out` (256 bytes); returns the byte count.
-///
-/// # Safety
-/// `ids` holds `count` values; `out` 256 bytes.
-pub unsafe fn ee_netmsg_compress_units(ids: *const u32, count: usize, owner: u32, out: *mut u8) -> u8 {
-    let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
-    units::compress(ids, owner, &mut *out.cast::<[u8; 256]>())
+/// `CompressUnits`: packs `ids` for `owner` into `out` (256 bytes); returns the byte count.
+pub fn ee_netmsg_compress_units(ids: &[u32], owner: u32, out: &mut [u8; 256]) -> u8 {
+    units::compress(ids, owner, out)
 }
 
-/// `DecompressUnits`: the ids of a buffer (256 bytes, `size` of them used) into `out` (room for `capacity`, at least
-/// `units::MAX_BUFFER`); returns how many.
-///
-/// # Safety
-/// `buffer` holds 256 bytes; `out` `capacity` values.
-pub unsafe fn ee_netmsg_decompress_units(buffer: *const u8, size: u8, out: *mut i32, capacity: usize) -> usize {
+/// `DecompressUnits`: the ids of a buffer (256 bytes, `size` of them used) into `out` (at most `out.len()`); returns
+/// the total decoded count.
+pub fn ee_netmsg_decompress_units(buffer: &[u8; 256], size: u8, out: &mut [i32]) -> usize {
     let mut ids = Vec::new();
-    units::decompress(&*buffer.cast::<[u8; 256]>(), size, &mut ids);
-    let n = ids.len().min(capacity);
-    std::ptr::copy_nonoverlapping(ids.as_ptr(), out, n);
+    units::decompress(buffer, size, &mut ids);
+    let n = ids.len().min(out.len());
+    out[..n].copy_from_slice(&ids[..n]);
     ids.len()
 }
 
@@ -427,16 +413,6 @@ mod tests {
         back[7] = slot(&mut sum2);
         back[8] = slot(&mut dump2);
 
-        // the walk over a C callback: sizes by type; an unknown type builds nothing
-        unsafe extern "C" fn build(context: *mut std::ffi::c_void, data: *const u8) -> u32 {
-            let seen = &mut *context.cast::<Vec<u8>>();
-            seen.push(*data.add(1));
-            match *data.add(1) {
-                0x3a => 4,
-                0x41 => 5,
-                _ => 0,
-            }
-        }
         let mut seen: Vec<u8> = Vec::new();
         // SAFETY: local buffers and callback live for the round trip
         let (out, end) = unsafe {
@@ -445,7 +421,15 @@ mod tests {
             let mut out = vec![0u8; n];
             assert_eq!(ee_netmsg_export(TICK, slots.as_ptr(), slots.len(), out.as_mut_ptr(), n) as usize, n);
             ee_netmsg_import(TICK, out.as_ptr(), back.as_mut_ptr(), back.len());
-            let end = ee_netmsg_inputs_import(out.as_ptr().add(12), build, std::ptr::from_mut(&mut seen).cast());
+            let end = ee_netmsg_inputs_import(out.as_ptr().add(12), |data| {
+                let kind = *data.add(1);
+                seen.push(kind);
+                match kind {
+                    0x3a => 4,
+                    0x41 => 5,
+                    _ => 0,
+                }
+            });
             (out, end)
         };
         assert_eq!(&out[..13], &[0, 0x26, 0xff, 3, 0x34, 0x12, 0, 0, 2, 8, 1, 0, 2]);
@@ -504,14 +488,11 @@ mod tests {
         let ids = [1u32, 0x205];
         let mut buf = [0u8; 256];
         let mut out = [0i32; units::MAX_BUFFER];
-        // SAFETY: local buffers
-        unsafe {
-            let n = ee_netmsg_compress_units(ids.as_ptr(), 2, 4, buf.as_mut_ptr());
-            assert_eq!(&buf[..n as usize], &[4, 1, 1, 0x41, 2, 5]);
-            let k = ee_netmsg_decompress_units(buf.as_ptr(), n, out.as_mut_ptr(), out.len());
-            assert_eq!(&out[..k], &[0x0400_0001, 0x0400_0205]);
-            assert_eq!(ee_netmsg_compress_units(std::ptr::null(), 0, 0, buf.as_mut_ptr()), 2);
-        }
+        let n = ee_netmsg_compress_units(&ids, 4, &mut buf);
+        assert_eq!(&buf[..n as usize], &[4, 1, 1, 0x41, 2, 5]);
+        let k = ee_netmsg_decompress_units(&buf, n, &mut out);
+        assert_eq!(&out[..k], &[0x0400_0001, 0x0400_0205]);
+        assert_eq!(ee_netmsg_compress_units(&[], 0, &mut buf), 2);
     }
 
     #[test]

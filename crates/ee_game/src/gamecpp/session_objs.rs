@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
 use ee_base::ustring::EeUWideStringObj;
-use ee_sim::app::teams_ffi::ee_app_teams_get;
+use ee_sim::app::teams_ffi;
 use ee_sim::netmsg::session::{
     ee_netmsg_session, EeNetSessCall, EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE,
     EE_NETMSG_SESS_DO_CONNECTION_LOST, EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE,
@@ -385,8 +385,9 @@ pub fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
 }
 
 /// The session host as ee_sim's host type.
-unsafe extern "C" fn session_host(op: u32, call: *mut EeNetSessCall) -> i64 {
-    ee_gamecpp_session_host(op, call as *mut c_void)
+fn session_host(op: u32, call: &mut EeNetSessCall) -> i64 {
+    // SAFETY: live call record passed by ee_netmsg_session
+    unsafe { ee_gamecpp_session_host(op, (call as *mut EeNetSessCall).cast()) }
 }
 
 /// EESession: the server's (`server`) or client's member `what` (EE_NETMSG_SESS_DO_*) over the session host, in a
@@ -652,8 +653,7 @@ pub unsafe fn ee_gamecpp_server_game_host(
             0
         }
         // ServerSlot28: the world has no teams
-        // SAFETY: a count only
-        S::ServerSlot28 => (unsafe { ee_app_teams_get(usize::MAX, std::ptr::null_mut(), 0) } == 0) as isize,
+        S::ServerSlot28 => (teams_ffi::count() == 0) as isize,
         S::IsMigrating => with_server_tail(s as P, |t| t.mIsMigrating) as isize,
         S::BeforeRemovingPlayers => 0,
         S::HandleReconnectWaitTimedOut => {

@@ -250,7 +250,7 @@ pub(crate) fn preload_post_class(load: bool, player: u32, class: u32) {
 pub(crate) fn voting_propose(edict: u16) {
     let voting = records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mVoting);
     // SAFETY: the world's live vote (its record at the member's address)
-    unsafe { ee_sim::app::voting::ee_app_voting_propose(voting as *mut ee_sim::app::voting::EeAppVoting, edict, 15) };
+    unsafe { ee_sim::app::voting::propose(&mut *(voting as *mut ee_sim::app::voting::EeAppVoting), edict, 15) };
 }
 
 /// `gWorld.mScenarioManager->mLastChatText = text` (a live UWideString).
