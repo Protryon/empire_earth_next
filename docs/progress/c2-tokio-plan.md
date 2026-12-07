@@ -235,3 +235,11 @@ next merge.
   eliminating `PlatSocketSelectEvent` and the POSIX poll thread from `ee_net`; `Host::collect_datagrams` replaces
   the busy-poll + 1 ms sleep LAN query loop in `query_games` with a real-time `tokio::time::timeout_at` +
   `UdpSocket::recv_from` window; server FIFO input order preserved; covered by `ee_net/tests/tokio_host.rs`).
+- 2026-12-07: **C2.6 landed** (`reqwest` 0.12 with `default-features = false`, `features = ["rustls-tls", "http2"]`
+  using `rustls` + `ring` added to workspace and `ee_net`; HTTP/HTTPS LLM transport moved out of `ee_sim` into
+  `ee_net::llm` (`#![forbid(unsafe_code)]`, 0 `unsafe`, running on `NetHandle` with real-time `tokio::time::timeout`
+  and no dedicated `"ee-ai-llm"` OS thread); `native-tls` and all socket/HTTP code removed from `ee_sim/Cargo.toml`
+  and `ee_sim/src/ai/llm.rs`, leaving pure-Rust prompt formatting, per-player slots, and deterministic
+  `drain_responses()` queue wired to `ee_net::llm` via `ee_sim::ai::llm::register_transport` in `ee_game`;
+  `ee_sim` has zero `tokio`/`reqwest`/`native-tls`/`openssl` dependencies; covered by `ee_net::llm::tests` local
+  `tokio::net::TcpListener` tests and `ee_sim::ai::llm::tests`).
