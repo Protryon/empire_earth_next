@@ -675,9 +675,13 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
         super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     }
     h(O::ScreenMode, 0, &[screen, index as i64, ptr(&mut mode)]);
-    let msg =
-        format!("!::EESetVideoMode: Video mode changed to {}x{}x{} at {}Hz.\n", mode[0], mode[1], mode[2], mode[3]);
-    ee_base::error::debug_out(msg.as_bytes());
+    ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
+}
+
+/// The log line for a mode `[width, height, refresh rate, bits, pixel format]`: width x height x bits at refresh.
+fn video_mode_changed_text(mode: &[u32; 5]) -> String {
+    let [width, height, refresh, bits, _] = *mode;
+    format!("!::EESetVideoMode: Video mode changed to {width}x{height}x{bits} at {refresh}Hz.\n")
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
@@ -1624,6 +1628,13 @@ pub unsafe fn ee_gamecpp_startup_load_sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_video_mode_line_is_size_by_bits_at_refresh() {
+        // wave 6 (4c8b3a8d4) printed mode[2] (the refresh rate) as the depth and mode[3] (the bits) as the Hz
+        let line = video_mode_changed_text(&[1024, 768, 60, 32, 0]);
+        assert_eq!(line, "!::EESetVideoMode: Video mode changed to 1024x768x32 at 60Hz.\n");
+    }
 
     #[test]
     fn the_physics_thread_quits_before_gphysics_goes() {
