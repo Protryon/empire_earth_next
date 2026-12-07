@@ -8,12 +8,12 @@
 use std::ffi::c_void;
 
 use ee_sim::tech::calamity_record::*;
-use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState};
+use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamityState};
 use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
 use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update};
 
-use super::calamity::{ee_gamecpp_calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
+use super::calamity::{calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save, ee_ge_rect_load, ee_ge_rect_save};
@@ -173,12 +173,7 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
     // SAFETY: the live calamity; the host lives through the run
     unsafe {
         let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-        let ctx = core::ptr::from_mut(&mut host).cast::<c_void>();
-        let call = |s: &mut EeCalamityState, c: &EeCalamityCall| {
-            let mut reply = EeCalamityReply::default();
-            ee_gamecpp_calamity_call(ctx, s, c, &mut reply);
-            reply
-        };
+        let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
         let r = match which {
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
@@ -238,24 +233,19 @@ pub(crate) mod world {
                 EE_CONTAGION_WORLD_MARK => ee_gamecpp_contagion_mark(a, b, c),
                 // the functor's steps by path (calamity_objects.rs)
                 EE_CONTAGION_WORLD_INFECT => {
-                    fo::ee_gamecpp_functor_infect(a as P as *mut c_void, b as P as *mut c_void, c as P as *mut c_void);
+                    fo::functor_infect(a as P, b as P, c as P);
                     0
                 }
                 EE_CONTAGION_WORLD_CURE => {
-                    fo::ee_gamecpp_functor_cure(a as P as *mut c_void, b as P as *mut c_void, c as P as *mut c_void);
+                    fo::functor_cure(a as P, b as P, c as P);
                     0
                 }
                 EE_CONTAGION_WORLD_APPLY => {
-                    fo::ee_gamecpp_functor_apply(
-                        a as P as *mut c_void,
-                        b as P as *mut c_void,
-                        x,
-                        c as P as *mut c_void,
-                    );
+                    fo::functor_apply(a as P, b as P, x, c as P);
                     0
                 }
                 EE_CONTAGION_WORLD_FUNCTOR_UPDATE => {
-                    fo::ee_gamecpp_functor_update(a as P as *mut c_void, x, c as P as *mut c_void);
+                    fo::functor_update(a as P, x, c as P);
                     0
                 }
                 EE_CONTAGION_WORLD_NEAR => {
@@ -279,10 +269,7 @@ pub(crate) mod world {
                         as P as i64
                 }
                 EE_CONTAGION_WORLD_CALAMITY_DUMP => {
-                    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_dump(
-                        pa as *mut c_void,
-                        ib as P as *mut c_void,
-                    );
+                    crate::gamecpp::calamity_objects::calamity_dump(pa, ib as P);
                     0
                 }
                 EE_CONTAGION_WORLD_TEXT => {

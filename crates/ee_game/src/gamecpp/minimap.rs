@@ -20,7 +20,8 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use crate::rts::minimap::EeRtsMiniMapFields;
-use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile, ee_ge_tm_vertex_color, EeGeTerrainMesh};
+use ee_render::ge::tmobj::EeGeTerrainMesh;
+use ee_sim::terrain::TerrainField;
 
 use super::{h, hp, pa, ptr, O, P};
 
@@ -62,12 +63,12 @@ fn section(lock: *mut crate::rts::EeCxxTsSection, enter: bool) {
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: a live unit class's record
-    unsafe { &*crate::gamecpp::records::uc_fields(uc) }
+    crate::gamecpp::records::uc(uc)
 }
 
 fn player_id(pl: P) -> u32 {
     // SAFETY: a live player's record
-    unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID }
+    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
@@ -144,6 +145,8 @@ fn unit_item(u: P) -> EeAppMiniMapItem {
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
 struct MiniMapIoHost {
+    /// the world's map (its terrain) and its terrain mesh (the colour table); 0 and null outside a game
+    map: usize,
     mesh: *mut EeGeTerrainMesh,
 }
 
@@ -151,7 +154,11 @@ impl MiniMapIoHost {
     fn new() -> Self {
         let map = super::map::world_map();
         let mesh = if map != 0 { super::rast::mesh_of(map).cast_mut() } else { std::ptr::null_mut() };
-        Self { mesh }
+        Self { map, mesh }
+    }
+
+    fn terrain(&self) -> &'static TerrainField {
+        super::rast::terrain_of(self.map)
     }
 }
 
@@ -170,7 +177,7 @@ impl MiniMapHost for MiniMapIoHost {
         let seen = h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
         let visible = !seen && h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
         // SAFETY: the player's record
-        let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(player)).mSeesAll };
+        let sees_all = crate::gamecpp::records::pl_rts_mut(player).mSeesAll;
         let all = sees_all || super::globals::get!(gFreeCamera);
         let visibility = super::map::tile_visibility(tile, player_id(player) as usize);
         Some(TileSight { seen, visible, all, visibility })
@@ -210,19 +217,20 @@ impl MiniMapHost for MiniMapIoHost {
         [c.red, c.green, c.blue]
     }
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, false) }
+        self.terrain().is_valid_point(x, y)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, true) }
+        self.terrain().is_valid_tile(x, y)
     }
     fn texture_set(&mut self, x: u32, y: u32) -> u32 {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as u32 }
+        self.terrain().tile(x, y).texture_set_id as u32
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
-        unsafe { *ee_ge_tm_vertex_color(self.mesh, x, y).cast::<[f32; 3]>() }
+        // SAFETY: the world's map's live mesh
+        unsafe { (*self.mesh).vertex_color(self.terrain(), x, y) }
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        unsafe { *(*ee_ge_tm_point(self.mesh, x, y)).normal }
+        *self.terrain().point(x, y).normal.expect("a quantized normal")
     }
 }
 
@@ -381,7 +389,7 @@ pub fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
 pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let m = mm as P;
     let viewport = super::rast::game_viewport() as *const GeViewport;
-    let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
+    let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
     let view = ee_gfx_minimap_view(unsafe { &*viewport }, orthographic, &mm_.mMapToPixel);

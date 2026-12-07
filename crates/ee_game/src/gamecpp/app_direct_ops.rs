@@ -23,11 +23,11 @@ use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_resize, ee_ge_win_size};
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, EeGeTexVal};
 use ee_render::ge::texture_ffi::ee_ge_pack_color_float;
 
-use super::db_media::{self, EeGameTerrain};
+use super::db_media;
 use super::global_objects as gobj;
 use super::globals as g;
 use super::records as rec;
-use super::{wstr, EeGameCpp as O, P};
+use super::{fwrite_bytes, wstr, EeGameCpp as O, PtrVec, P};
 use crate::rts::ge_direct as ge;
 use crate::rts::minimap::EeRtsMiniMapFields;
 use crate::screens::fs_direct;
@@ -62,7 +62,6 @@ mod sys {
     pub(crate) use ee_sim::netmsg::ne_records::ee_netmsg_register_builder;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
-    pub(crate) use ee_sim::units::dm_body::game::ee_units_dm_body;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     pub(crate) use ee_ui::lle_hosts::ee_ui_font_table_host;
@@ -114,13 +113,6 @@ fn ustring_global_bytes(g: *const c_void) -> &'static [u8] {
     wstr::narrow::obj(g as usize).bytes()
 }
 
-fn fwrite_bytes(file: P, bytes: &[u8]) {
-    if file != 0 && !bytes.is_empty() {
-        // SAFETY: live `FILE*`
-        unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE) };
-    }
-}
-
 fn tex_surface(tex: *mut c_void) -> P {
     // SAFETY: live `GETexture*`
     unsafe { ee_ge_tex_get(cppobj::counted(tex as usize), EeGeTexVal::Surface) as P }
@@ -155,104 +147,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
     // SAFETY: each arm mirrors the original C++ statement on live game objects
     unsafe {
         Some(match op {
-            // ---- EEMap.cpp (EECore9OpB2)
-            O::MpFileReadUlong => {
-                let mut v: u32 = 0;
-                let mut read: u32 = 0;
-                let r = cppfile::file_read(
-                    core::ptr::with_exposed_provenance_mut(p),
-                    core::ptr::from_mut(&mut v).cast(),
-                    4,
-                    &mut read,
-                ) as i64;
-                if r == 0 {
-                    *(core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize)) = v as u32;
-                }
-                r
-            }
-            O::MpDumpTitle => {
-                fwrite_bytes(
-                    p,
-                    b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
-                );
-                0
-            }
-            O::MpDumpTileTitle => {
-                let s = format!("Tile X({}), Y({})\n", a[0] as i32, a[1] as i32);
-                fwrite_bytes(p, s.as_bytes());
-                0
-            }
-            O::MpDumpNewLine => {
-                fwrite_bytes(p, b"\n");
-                0
-            }
-            O::MpTerrainTextureSet => {
-                let t = db_media::terrain_get(a[0] as i32);
-                (*(t as *const EeGameTerrain)).members.mTextureSetID as u32 as i64
-            }
-            O::MpTerrainTextureSetOf => (*(cptr::<EeGameTerrain>(p as usize))).members.mTextureSetID as u32 as i64,
-            O::MpTerrainAttach => {
-                db_media::ee_gamecpp_db_terrain_attach(
-                    core::ptr::with_exposed_provenance_mut(p),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                );
-                0
-            }
-            O::MpTerrainSetTextureSet => {
-                (*(ptr::<EeGameTerrain>(p as usize))).members.mTextureSetID = a[0] as u32 as i32;
-                0
-            }
-            O::MpTileVecData => {
-                let ptrs = p as *const *const i32;
-                let (begin, end) = (*ptrs, *ptrs.add(1));
-                if begin.is_null() || end <= begin {
-                    0
-                } else {
-                    begin as usize as i64
-                }
-            }
-            O::MpTileVecSize => {
-                let ptrs = p as *const *const [i32; 2];
-                let (begin, end) = (*ptrs, *ptrs.add(1));
-                if begin.is_null() || end <= begin {
-                    0
-                } else {
-                    end.offset_from(begin) as i64
-                }
-            }
             O::MpOrthographic => gobj::with_pref(|p| p.mB5D6) as i64,
-            O::MpDenormalizePerspective => {
-                let vp = &*super::rast::game_viewport();
-                let pt = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize));
-                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[1] as usize)) =
-                    vp.denormalize_perspective_point(pt, f[0]);
-                0
-            }
-            O::MpDenormalizeOrthographic => {
-                let vp = &*super::rast::game_viewport();
-                let pt = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[0] as usize));
-                *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[1] as usize)) =
-                    vp.denormalize_orthographic_point(pt);
-                0
-            }
-            O::MpLineDefine => {
-                let line = &mut *(core::ptr::with_exposed_provenance_mut::<Ge3DLine>(a[0] as usize));
-                let p0 = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[1] as usize));
-                let p1 = *(core::ptr::with_exposed_provenance::<Ge3DPoint>(a[2] as usize));
-                *line = Ge3DLine { start: p0, direction: GeVector::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z) };
-                0
-            }
-            O::MpLineSolveForZ => {
-                let line = &*(core::ptr::with_exposed_provenance::<Ge3DLine>(a[0] as usize));
-                match line.solve_for_z_point(f[0]) {
-                    Some((t, pt)) => {
-                        *(core::ptr::with_exposed_provenance_mut::<f32>(a[1] as usize)) = t;
-                        *(core::ptr::with_exposed_provenance_mut::<Ge3DPoint>(a[2] as usize)) = pt;
-                        1
-                    }
-                    None => 0,
-                }
-            }
             O::MmUnitLock => {
                 ee_dx7sf_lock(ge::sf(mm_fields(p).mUnitSurface as usize));
                 0
@@ -305,27 +200,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     db_media::terrain_color(a[0] as i32);
                 0
             }
-            O::TlImageSetTile => {
-                (*(ptr::<ee_sim::units::obj_fields::EeUnitsDopFields>(p as usize))).mTile =
-                    core::ptr::with_exposed_provenance_mut(a[0] as usize);
-                0
-            }
-            O::TlDumpImage => {
-                let s = format!("Doppelganger {} has unit id of {}\n", a[0] as u32, a[1] as u32);
-                fwrite_bytes(p, s.as_bytes());
-                0
-            }
-            O::TlWriteUlong => {
-                let v = a[0] as u32;
-                let mut written: u32 = 0;
-                cppfile::file_write(
-                    core::ptr::with_exposed_provenance_mut(p),
-                    core::ptr::from_ref(&v).cast(),
-                    4,
-                    &mut written,
-                ) as i64
-            }
-
             // ---- Empire Earth.cpp (EECommandLineOp)
             O::EntrySetPlayerName => {
                 wstr::assign(gobj::gPlayerName.0 as usize, cbytes(a[0]));
@@ -897,24 +771,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let mut c = [0.0f32; 3];
                 ee_data::tables::ee_data_player_color(a[0] as u32 as usize, 1, &mut c);
                 ee_ge_pack_color_float(2, c[0], c[1], c[2], 1.0) as i64
-            }
-            O::MpTypeCount => ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i64,
-            O::MpTypeGet => {
-                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, a[0] as u32 as usize)
-                    as usize as i64
-            }
-            O::MpTypeColorSet => {
-                let t = ee_data::tables::ee_data_list_get(
-                    ee_data::tables::EeDataList::TerrainTypes,
-                    a[0] as i32 as u32 as usize,
-                ) as *const ee_data::tables::EeDataTerrainTypeFields;
-                (*t).mColorSetID as i64
-            }
-            O::MpColorAt => {
-                let colors = ee_data::db_tables::terrain_colors();
-                let entry = colors.at(a[0] as u32 as usize) as *const db_media::EeGameTerrainColor;
-                *(core::ptr::with_exposed_provenance_mut::<ee_base::records::GeColor>(a[1] as usize)) = (*entry).mColor;
-                0
             }
             O::DkModelCenter => {
                 let model = (*(cptr::<ee_sim::world::unit::Unit>(p as usize))).physical_model.model as usize;
@@ -1546,11 +1402,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 false,
             ),
             O::DbLoadCalamity => {
-                let mgr = super::calamity_objects::calamity_manager_get_or_init() as *mut c_void;
-                super::calamity_objects::ee_gamecpp_calamity_load_classes(
-                    mgr,
-                    core::ptr::with_exposed_provenance_mut(p),
-                ) as i64
+                let mgr = super::calamity_objects::calamity_manager_get_or_init();
+                super::calamity_objects::calamity_load_classes(mgr, p) as i64
             }
             O::DbLoadUnitSet => {
                 ee_sim::app::unit_sets::ee_unit_sets_clear();
@@ -2042,13 +1895,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::TlLoadImage => sys::ee_units_dm_body(
-                ee_sim::units::dm_body::EE_UNITS_DM_DO_LOAD,
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
-                a[0],
-                a[1],
-                0,
-            ),
             // ---- Sim Round 6: remaining EeGameCpp ops from Empire Earth.cpp
             O::StChecksumReset => {
                 let c = *((p + gobj::STATE_CHECKSUM) as *const *mut ee_base::error::checksum::EeErrorChecksum);
@@ -2187,9 +2033,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_render::dx7::scrobj::ee_dx7sc_release(screen_dx7_at(sid), g::get!(gGameWindow));
                 0
             }
-            O::RegisterShutdownPersistents => {
-                ee_base::util::system::ee_util_register_shutdown(shutdown_persistents) as i64
-            }
+            O::RegisterShutdownPersistents => ee_base::util::system::register_shutdown_fn(shutdown_persistents) as i64,
             // ---- Sim Round 7: remaining EeGameCpp ops from Empire Earth.cpp
             O::StNewEnvironmentManager => {
                 let obj = Box::into_raw(Box::new(core::mem::zeroed::<ee_sim::records::EeEnvironmentFields>()));
@@ -2327,11 +2171,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_render::ge::game_hosts::ge_win_delete(win);
                 0
             }
-            O::MpNewTextureSet => {
-                let t = &*(cptr::<ee_data::tables::EeDataTerrainFields>(p as usize));
-                ee_render::ge::game_hosts::tset_make(t.mColumns as u32, t.mRows as u32, t.mTextureTileCoverage as u32)
-                    as usize as i64
-            }
             O::FontCreate => ee_ui::fonttableobj::ee_ui_font_tables(
                 ee_ui::fonttableobj::EeUiFontsCall::FindOrCreateFont,
                 p as isize,
@@ -2343,19 +2182,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntryNeInitialize => ee_net::net::ffi_protocol::ee_net_initialize() as i64,
             O::EntryRegisterEeMessages => {
                 sys::ee_netmsg_register_builder(0x41, 0xfd, Some(build_ee_msg));
-                0
-            }
-            O::MpTileVecNew => Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())) as usize as i64,
-            O::MpTileVecDelete => {
-                if p != 0 {
-                    drop(Box::from_raw(ptr::<PtrVec<[i32; 2]>>(p as usize)));
-                }
-                0
-            }
-            O::MpTileVecClear => {
-                if p != 0 {
-                    (*(ptr::<PtrVec<[i32; 2]>>(p as usize))).clear();
-                }
                 0
             }
             O::PlHotKeyRemove => {
@@ -2390,10 +2216,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     main_menu,
                     core::ptr::null_mut(),
                 );
-                0
-            }
-            O::TlEraseImage => {
-                (*(ptr::<ee_sim::world::Tile>(p as usize))).remove_doppelganger_at(a[0] as usize);
                 0
             }
             O::PlHotKeyAdd => {
@@ -2502,10 +2324,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 crate::campaign_host::campaign_delete(p);
                 0
             }
-            O::PersistRegister => {
-                super::persistent::register_persistent(core::ptr::with_exposed_provenance_mut(p));
-                0
-            }
             O::NewFsPath => path_obj::path_object_new() as usize as i64,
             O::NewGraphics => {
                 let sid = gobj::with_pref(|p| p.mScreenID as u32);
@@ -2538,14 +2356,6 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0,
                 0,
             ),
-            O::MpDeleteTiles => {
-                super::map::map_delete_tiles(p);
-                0
-            }
-            O::MpNewTiles => {
-                super::map::map_new_tiles(p, a[0] as usize);
-                0
-            }
             _ => return None,
         })
     }
@@ -2605,65 +2415,6 @@ unsafe extern "C" fn build_ee_msg(memory: *mut u8) -> *mut c_void {
 }
 
 /// Rust-owned `std::vector<T>`-layout buffer (`{ begin, end, cap_end }`), compatible with `{ begin, end }` readers.
-#[repr(C)]
-struct PtrVec<T> {
-    begin: *mut T,
-    end: *mut T,
-    cap_end: *mut T,
-}
-
-impl<T: Copy> PtrVec<T> {
-    fn new() -> Self {
-        Self { begin: core::ptr::null_mut(), end: core::ptr::null_mut(), cap_end: core::ptr::null_mut() }
-    }
-
-    unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
-        let mut v = if self.begin.is_null() {
-            Vec::new()
-        } else {
-            let len = self.end.offset_from(self.begin) as usize;
-            let cap = self.cap_end.offset_from(self.begin) as usize;
-            Vec::from_raw_parts(self.begin, len, cap)
-        };
-        let r = f(&mut v);
-        let mut v = core::mem::ManuallyDrop::new(v);
-        if v.capacity() == 0 {
-            self.begin = core::ptr::null_mut();
-            self.end = core::ptr::null_mut();
-            self.cap_end = core::ptr::null_mut();
-        } else {
-            self.begin = v.as_mut_ptr();
-            self.end = self.begin.add(v.len());
-            self.cap_end = self.begin.add(v.capacity());
-        }
-        r
-    }
-
-    unsafe fn clear(&mut self) {
-        self.with_vec(|v| v.clear());
-    }
-
-    unsafe fn assign(&mut self, src: &[T]) {
-        self.with_vec(|v| {
-            v.clear();
-            v.extend_from_slice(src);
-        });
-    }
-}
-
-impl<T> Drop for PtrVec<T> {
-    fn drop(&mut self) {
-        if !self.begin.is_null() {
-            // SAFETY: owned by `with_vec`
-            unsafe {
-                let len = self.end.offset_from(self.begin) as usize;
-                let cap = self.cap_end.offset_from(self.begin) as usize;
-                drop(Vec::from_raw_parts(self.begin, len, cap));
-            }
-        }
-    }
-}
-
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub fn ee_units_uu_host_tiles_new() -> u64 {
@@ -2782,7 +2533,7 @@ fn largest_continent(kind: i32) -> i64 {
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as i64
 }
 
-extern "C" fn shutdown_persistents(_: bool) {
+fn shutdown_persistents(_: bool) {
     loop {
         let p = ee_base::fs::persistent_list::ee_fs_persistent_take();
         if p.is_null() {

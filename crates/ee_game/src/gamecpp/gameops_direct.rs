@@ -600,7 +600,6 @@ mod imp {
 
     use crate::gamecpp::unit_class_host::uc_host as ee_units_uc_host;
     use ee_base::fs::{CppFile, FsFile};
-    use ee_render::ge::tmobj::ee_ge_tm_is_valid;
     use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     use ee_sim::app::unit_sets::ee_unit_sets_contains;
     use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
@@ -1917,27 +1916,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_ge_tm_is_valid(rast::world_mesh().cast(), l(a[0]) as u32, l(a[1]) as u32, true) as i64
-            }
-        }
+        rast::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
     }
 
     /// `MeshIsSpaceMap`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                (ee_render::ge::tmobj::ee_ge_tm_get(
-                    rast::world_mesh(),
-                    ee_render::ge::tmobj::EeGeTmVal::SpaceTileCount,
-                ) > 0) as i64
-            }
-        }
+        rast::world_terrain().is_space_map() as i64
     }
 
     /// `MapAreaOnMap`.
@@ -2434,17 +2420,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::mesh_z(rast::world_mesh(), f[0], f[1]))
+        f64::from(rast::world_terrain().mesh_z(f[0], f[1]))
     }
 
     /// `MeshGetZ`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            f64::from((*ee_render::ge::tmobj::ee_ge_tm_point(rast::world_mesh(), l(a[0]) as u32, l(a[1]) as u32)).z)
-        }
+        f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
     }
 
     /// `PhysGetRandom`.

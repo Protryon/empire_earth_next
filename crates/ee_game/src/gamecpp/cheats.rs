@@ -28,12 +28,12 @@ const EPOCH_PREHISTORIC: i32 = 0;
 
 fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: a live unit's record, used before the next C++ call
-    unsafe { &mut *crate::gamecpp::records::un_fields(u) }
+    crate::gamecpp::records::un(u)
 }
 
 fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
     // SAFETY: as uf
-    unsafe { &mut *crate::gamecpp::records::cx_fields(cx) }
+    crate::gamecpp::records::cx(cx)
 }
 
 fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
@@ -42,7 +42,7 @@ fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: the unit's class record, as uf
-    unsafe { &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::unit_class(u)) }
+    crate::gamecpp::records::uc(crate::gamecpp::records::unit_class(u))
 }
 
 /// The units of a player's list, each one's next read after the body ran.
@@ -165,7 +165,7 @@ fn action(action: CheatAction, player: u32) {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
-                crate::lle::nemsg::set_originating_slot(message, unsafe { (*super::records::pl_rts(pl)).mSlot });
+                crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
                 super::net::global().local_input(message as *mut c_void, 0xff);
             }
         }
@@ -222,7 +222,7 @@ fn action(action: CheatAction, player: u32) {
         }),
         CheatAction::ToggleInstantBuild => {
             // SAFETY: the player's record
-            let f = unsafe { &mut *crate::gamecpp::records::pl_fields(pl) };
+            let f = crate::gamecpp::records::pl_fields_mut(pl);
             f.mInstantBuild = !f.mInstantBuild;
         }
         CheatAction::EndGame { win } => {
@@ -239,7 +239,7 @@ fn action(action: CheatAction, player: u32) {
         }
         CheatAction::ClearResource(resource) => {
             // SAFETY: the player's record
-            let f = unsafe { &mut *crate::gamecpp::records::pl_saved(pl) };
+            let f = crate::gamecpp::records::saved(pl);
             f.mResourceCaps[resource as usize] = 0;
         }
     }
@@ -280,15 +280,9 @@ impl CheatHost for Host {
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
-        let (mut tx, mut ty): (i32, i32) = (0, 0);
         let map = super::map::world_map();
-        if map != 0 && {
-            // SAFETY: the live map's mesh; our outputs
-            unsafe {
-                ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(super::rast::mesh_of(map), &point, &mut tx, &mut ty)
-            };
-            super::map::map_tile(map, tx as i64, ty as i64) != 0
-        } {
+        let (tx, ty) = if map != 0 { super::rast::terrain_of(map).closest_tile_to_point(point) } else { (0, 0) };
+        if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64) != 0 } {
             camera_to(tx as f32, ty as f32);
         }
     }
@@ -297,7 +291,7 @@ impl CheatHost for Host {
         let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
             // SAFETY: the live unit's RTS record (at its head's offset)
-            let r = unsafe { &*super::records::un_rts(u) };
+            let r = &*super::records::un_rts_mut(u);
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }

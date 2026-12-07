@@ -62,7 +62,7 @@ static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
+    crate::gamecpp::records::state_mut(st)
 }
 
 fn major() -> i64 {
@@ -666,7 +666,7 @@ pub fn ee_gamecpp_ps_check_saved_options(
     let n_computers = computers.len() as u32;
     let n_lobby = lobby.len() as u32;
     // SAFETY: the current options' plain members
-    let load_type = unsafe { (*crate::gamecpp::records::opt_fields(current)).mLoadType };
+    let load_type = crate::gamecpp::records::opt_mut(current).mLoadType;
     if load_type == 1 {
         if n_humans != 1 || open != 15 {
             out.push(string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO));
@@ -698,7 +698,7 @@ pub fn ee_gamecpp_ps_check_saved_options(
 
 fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
     // SAFETY: an options' player slot's plain members
-    unsafe { &*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i])) }
+    &*crate::gamecpp::records::opt_player_mut(hp(O::OptPlayer, options, &[i]))
 }
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
@@ -1023,7 +1023,7 @@ fn restore_players(st: P, helper: P) -> i64 {
 
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
     // SAFETY: a live player's record
-    unsafe { &mut *crate::gamecpp::records::pl_rts(pl) }
+    crate::gamecpp::records::pl_rts_mut(pl)
 }
 
 /// `EELoadPersistent`: one chunk (by tag) read out of a saved game file without loading the rest; the read error.

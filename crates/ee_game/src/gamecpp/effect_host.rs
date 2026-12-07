@@ -102,7 +102,7 @@ fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
 
 fn player_id(pl: P) -> u32 {
     // SAFETY: a live player's record
-    unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID }
+    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
 }
 
 /// `GetPosition` of a unit.
@@ -230,8 +230,9 @@ fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
 fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
     let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
     let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
-    // SAFETY: the world's map's mesh (three floats at the colour)
-    unsafe { *(ee_render::ge::tmobj::ee_ge_tm_vertex_color(super::rast::world_mesh(), vx, vy) as *const EeGfxColor) }
+    // SAFETY: the world's map's mesh
+    let [red, green, blue] = unsafe { (*super::rast::world_mesh()).vertex_color(super::rast::world_terrain(), vx, vy) };
+    EeGfxColor { red, green, blue }
 }
 
 fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
@@ -448,7 +449,7 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
         d = hp(O::FxDoppelgangerGet, tile, &[pa(unit), player_id(current) as i64]);
     }
     // SAFETY: the current player's record
-    let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
+    let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
     if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
         return if crate::gamecpp::records::dop::is_built(d as P) { 1 } else { 0 };
     }
@@ -664,7 +665,7 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
     let group = pobj(pl).mSelectedGroup.raw();
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record
-    let shift_mode = unsafe { (*crate::gamecpp::records::pl_fields(pl)).mShiftMode };
+    let shift_mode = crate::gamecpp::records::pl_fields_mut(pl).mShiftMode;
     EeGfxGoalPlayer {
         late_epoch: crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl))
             >= FX_EPOCH_ATOMIC_WW2,

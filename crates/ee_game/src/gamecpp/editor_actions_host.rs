@@ -436,9 +436,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_CLOSEST_TILE => {
             let tr = *(t as *const GeTransformation);
             let pt = Ge3DPoint { x: tr.m[0][3], y: tr.m[1][3], z: tr.m[2][3] };
-            let (mut x, mut y) = (0 as i32, 0 as i32);
-            let mesh = crate::gamecpp::rast::mesh_of(rec::g_rts().mMap as P);
-            ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(mesh, &pt, &mut x, &mut y);
+            let (x, y) = crate::gamecpp::rast::terrain_of(rec::g_rts().mMap as P).closest_tile_to_point(pt);
             SEAX.with(|s| {
                 let mut b = s.borrow_mut();
                 b.longs[0] = x;

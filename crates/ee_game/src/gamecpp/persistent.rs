@@ -245,7 +245,8 @@ pub fn register_prototype(tag: i64) {
         PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => new_object_chunk(tag, 0),
         _ => new_multiplayer(),
     };
-    h(O::PersistRegister, p, &[]);
+    // SAFETY: newly allocated persistent prototype
+    unsafe { register_persistent(p as *mut c_void) };
 }
 
 const _: () = assert!(
@@ -390,8 +391,8 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
     // SAFETY: the function's contract; each kind's own record and body
     unsafe {
         match ee_gamecpp_persistent_tag(p) as i64 {
-            PS_TAG_CHECKSUM if save => ee_gamecpp_pc_save(p, file),
-            PS_TAG_CHECKSUM => ee_gamecpp_pc_load(p, file),
+            PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
+            PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
             PS_TAG_SEED => seed_io(p, file, save),
             PS_TAG_CAMERA if save => ee_ge_3d_point_save(&(*(p as *const CameraChunk)).value, file),
             PS_TAG_CAMERA => ee_ge_3d_point_load(&mut (*(p as *mut CameraChunk)).value, file),
@@ -407,10 +408,10 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
             PS_TAG_PLAYERS => ee_gamecpp_pph_load(p, major, minor, file),
             PS_TAG_WORLD if save => ee_gamecpp_pwh_save(p, major, minor, file),
             PS_TAG_WORLD => ee_gamecpp_pwh_load(p, major, minor, file),
-            PS_TAG_MULTIPLAYER if save => ee_gamecpp_pmh_save(major, minor, file),
-            PS_TAG_MULTIPLAYER => ee_gamecpp_pmh_load(major, minor, file),
-            PS_TAG_CALAMITIES if save => ee_gamecpp_pch_save(major, minor, file),
-            PS_TAG_CALAMITIES => ee_gamecpp_pch_load(p, major, minor, file),
+            PS_TAG_MULTIPLAYER if save => pmh_save(major, minor, Pf(file as P)),
+            PS_TAG_MULTIPLAYER => pmh_load(major, minor, Pf(file as P)),
+            PS_TAG_CALAMITIES if save => pch_save(major, minor, Pf(file as P)),
+            PS_TAG_CALAMITIES => pch_load(p as P, major, minor, Pf(file as P)),
             _ => 0,
         }
     }
