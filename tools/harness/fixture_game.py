@@ -879,8 +879,6 @@ def scenes(g, a, summary):
         st = screen_click(g, EDITORS, EDITORS_SCENARIO_EDITOR, EDITOR_FORMS, 'the scenario editor', 300)
         form = st['form']
         time.sleep(5)   # the editor's own posted work (its tabs' loads)
-        pt = max(1, g.state()['telemetry'].get('ticks', 0))
-        command(f'halt {form} 0 {pt}', ('halted',))
         home = dict(tx=0.0, ty=0.0)
     else:
         form = GAME
@@ -917,9 +915,21 @@ def scenes(g, a, summary):
             halt_at(step['halt'])
             command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
         elif 'edit' in step:
+            # edits with the simulation running (a unit placed while it is halted is drawn before its model is set:
+            # the renderer faulted in drawn_complex), then held a few ticks on
+            command(f'freeze {form} 0 0', ('frozen',))
+            command(f'halt {form} 0 0', ('halted',))
             for words in step['edit']:
                 editor_step(g, form, words)
+            time.sleep(3.0)
+            pt = g.state()['telemetry'].get('ticks', 0) + 20
+            command(f'halt {form} 0 {pt}', ('halted',))
+            try:
+                g.wait(lambda s: s['telemetry'].get('ticks', 0) >= pt, f'PT {pt}', 20)
+            except RuntimeError:
+                g.note(f'SCENE the editor runs no ticks (PT {g.state()["telemetry"].get("ticks")}): held as it is')
             time.sleep(1.0)
+            command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
         elif 'cast' in step:
             enum = fixture_driver.CALAMITIES[step['cast']]
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))

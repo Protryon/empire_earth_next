@@ -46403,11 +46403,16 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (the physics loop runs no tick past it; set from the lobby, before Start, or the start's own ticks pass it), the
   graphics thread's `TMGetTime` (pinned per thread, `ee_time_pin`), the pointer (held at a fixed spot), and the
   camera (moved, then updated by hand: the halted simulation runs no camera update, so a zoom or a move set while
-  halted never reached the view). Two classic runs still differed by 3-55% of their pixels: the cloud shadows. The
-  cloud offset, the water phase and the grid phase accumulate every frame's real elapsed time since the game
-  began, so a frozen clock freezes them at a different phase each run; the freeze restarts them
-  (`render_object::restart_frame_clocks`). The water's animation frame needs no restart: it steps by whole periods
-  from time 0, so at a frozen time later than the clock (4,000,000,000 ms) the frame is that time's own.
+  halted never reached the view). Two classic runs still differed by 3-55% of their pixels in blotches over the
+  terrain: the terrain mesh's colour fractal is seeded with `TMGetTime` when the map loads (a scene run sets
+  `EE_SIM_CAPTURE` empty, which seeds it with 1 and opens no capture file). The cloud offset, the water phase and
+  the grid phase accumulate every frame's real elapsed time since the game began, so a frozen clock freezes them
+  at a different phase each run; the freeze restarts them (`render_object::restart_frame_clocks`). The water's
+  animation frame needs no restart: it steps by whole periods from time 0, so at a frozen time later than the clock
+  (4,000,000,000 ms) the frame is that time's own.
+- **Open: a unit placed in the live scenario editor through the fixture's `editorstep place`** faulted the renderer
+  in `drawn_complex` (a dangling `physical_model.model`) in the scenes' runs, with the simulation held or not; the
+  editor scenes place none until it is found.
 - **A pooled record's head is not its address.** `ro_lists::unit_at` handed out the `EeGfxListUnit`'s address and
   the callers used it as its head (`EeGfxFillUnit`) while `list_unit` went back from a head by
   `offset_of!(EeGfxListUnit, head)`: without `repr(C)` the head need not be first, and every game start faulted in

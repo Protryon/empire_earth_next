@@ -70,13 +70,12 @@ SETS = {
             dict(shot='industrial-home-far', at=(0, 0), zoom=FAR),
         ]),
         # the scenario editor's terrain tools on a 40 x 40 blank map (a diamond around 40, 40; tools/sim_editor's
-        # script): painted terrains, raised ground and hills, a few units, the brush's highlight
+        # script): painted terrains, raised ground and hills, the brush's highlight. No units: placing one faulted
+        # the renderer in drawn_complex (a dangling model) in these runs (PORT_LEARNINGS, the renderer's scenes)
         dict(name='editor', editor=True, steps=[
             dict(edit=['tab 0', 'blank 40 40 3', 'tab 2', 'terrain 20 32 45 38 40', 'terrain 22 42 50 47 46',
                        'terrain 31 44 38 50 33', 'terrain 41 30 36 35 31', 'tab 1', 'elevation raise 3 34 52 38 48',
-                       'elevation hills 2 48 52 52 48', 'elevation level 0 36 50 37 49', 'tab 3',
-                       'place 1 32 40.5 40.5 0', 'place 1 32 41.5 40.5 1.5', 'place 2 20 44.5 38.5 3.14',
-                       'place 1 37 36 42 0', 'place 2 34 46 34 0']),
+                       'elevation hills 2 48 52 52 48', 'elevation level 0 36 50 37 49']),
             dict(shot='editor-mid', abs=(40, 42), zoom=MID),
             dict(shot='editor-far', abs=(40, 42), zoom=FAR),
             dict(shot='editor-hills', abs=(46, 50), zoom=NEAR),

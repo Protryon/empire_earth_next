@@ -1,6 +1,7 @@
 """The renderer's reference scenes (docs/progress/renderer-simplification-plan.md R1): play a set, compare two runs.
 
   python -I tools/render_compare.py run --set core [--label A] [--config block.key=VALUE ...] [--data TREE]
+                                        [--only SESSION ...] [--into RUN]
   python -I tools/render_compare.py compare RUN_A RUN_B [--out DIR] [--tolerance 8]
   python -I tools/render_compare.py ab --set core --b-config render.engine=wgpu [--a-config ...] [--data TREE]
 
@@ -32,12 +33,15 @@ import iced_compare  # noqa: E402  (read_bmp, write_png)
 import render_scenes  # noqa: E402
 
 
-def run_set(set_name, label, configs, data, extra, owner):
-    """Every session of the set played into one run folder -> the folder."""
-    sessions = render_scenes.SETS[set_name]
-    out = ROOT / 'build' / 'render_compare' / 'runs' / f'{time.strftime("%Y%m%d-%H%M%S")}-{label}'
+def run_set(set_name, label, configs, data, extra, owner, only=(), into=None):
+    """Every session of the set (or those named in `only`) played into one run folder (a new one, or `into`: an
+    earlier run's, its other sessions kept) -> the folder."""
+    sessions = [s for s in render_scenes.SETS[set_name] if not only or s['name'] in only]
+    out = into or ROOT / 'build' / 'render_compare' / 'runs' / f'{time.strftime("%Y%m%d-%H%M%S")}-{label}'
     out.mkdir(parents=True, exist_ok=True)
     meta = dict(set=set_name, label=label, configs=configs, data=data, sessions={})
+    if into and (into / 'run.json').exists():
+        meta = json.loads((into / 'run.json').read_text())
     for session in sessions:
         folder = out / session['name']
         cmd = [sys.executable, '-I', 'tools/harness/slot.py', 'run', '--owner', owner, '--',
@@ -129,6 +133,8 @@ def main():
     r.add_argument('--set', required=True, choices=sorted(render_scenes.SETS))
     r.add_argument('--label', default='run')
     r.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
+    r.add_argument('--only', action='append', default=[], metavar='SESSION', help='play only these sessions')
+    r.add_argument('--into', type=pathlib.Path, help="an earlier run's folder: the sessions played again into it")
     c = sub.add_parser('compare', help='compare two runs')
     c.add_argument('a', type=pathlib.Path)
     c.add_argument('b', type=pathlib.Path)
@@ -145,7 +151,7 @@ def main():
         p.add_argument('--tolerance', type=int, default=8, help='a channel difference counted as equal (default 8)')
     a = ap.parse_args()
     if a.cmd == 'run':
-        run_set(a.set, a.label, a.config, a.data, a.extra, a.owner)
+        run_set(a.set, a.label, a.config, a.data, a.extra, a.owner, a.only, a.into)
         return
     if a.cmd == 'ab':
         run_a = run_set(a.set, 'A', a.a_config, a.data, a.extra, a.owner)
