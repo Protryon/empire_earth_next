@@ -22,7 +22,7 @@ mod code {
 
 /// cbindgen:ignore
 mod sys {
-    pub use crate::plat_sys::file::imp::{PlatFileMap, PlatFileUnmap};
+    pub use crate::plat_sys::file::imp::{file_map, file_unmap};
 }
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
@@ -265,8 +265,7 @@ impl EeFsArchiveObj {
     /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
     fn reset(&mut self) {
         if !self.mapping.is_null() {
-            // SAFETY: `self.mapping` and `self.view` came from `PlatFileMap`.
-            unsafe { sys::PlatFileUnmap(self.mapping.cast(), self.view.cast()) };
+            sys::file_unmap(self.mapping.cast(), self.view.cast());
             self.mapping = ptr::null_mut();
         }
         self.view = ptr::null();
@@ -302,11 +301,10 @@ impl EeFsArchiveObj {
             result = table.read_tags(&mut SpecFile(&mut self.archive_file));
         }
         if result == status::OK {
-            let mut view: *const c_void = ptr::null();
             let mut length: u32 = 0;
             self.archive_file.get_length(&mut length);
-            // SAFETY: `self.archive_file.handle` is an open `PlatFile*`.
-            self.mapping = unsafe { sys::PlatFileMap(self.archive_file.handle.cast(), &mut view) }.cast();
+            let (mapping, view) = sys::file_map(self.archive_file.handle.cast());
+            self.mapping = mapping.cast();
             if !self.mapping.is_null() {
                 self.view = view.cast();
                 self.view_length = length;
@@ -547,8 +545,7 @@ impl EeFsArchiveObj {
         startup_volume: &EeFsString,
         startup_directory: &EeFsString,
     ) -> i32 {
-        // SAFETY: flushing stdout with NULL is always defined in libc.
-        unsafe { libc::fflush(ptr::null_mut()) };
+        let _ = std::io::stdout().flush();
         let mut out = TextMode(std::io::stdout().lock());
         let result = self.extract_all_to(destination, startup_volume, startup_directory, &mut out);
         let _ = out.flush();
