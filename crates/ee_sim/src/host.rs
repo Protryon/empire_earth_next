@@ -190,6 +190,7 @@ pub struct GameHost {
     pub ee_units_gobj_sound: unsafe fn(*const c_void, i32, usize) -> *mut c_void,
     pub ee_units_gobj_tag_points: unsafe fn(*const c_void, usize) -> *mut c_void,
     pub ee_units_gobj_find_tags: unsafe fn(*const c_void, usize, i32) -> *mut c_void,
+    pub ee_units_tag_op: unsafe fn(i32, *const c_void, usize) -> (*mut c_void, usize),
     pub ee_units_gobj_vec_len: unsafe fn(*const c_void, i32) -> usize,
     pub ee_units_gemod_parent: unsafe fn(*const c_void) -> *mut c_void,
     pub ee_units_gemod_frame_count: unsafe fn(*const c_void) -> u32,

@@ -31,21 +31,6 @@ pub(crate) const MAP_Q_REFERENCE_TILE: u32 = 3;
 pub(crate) const MAP_Q_DEREFERENCE_TILE: u32 = 4;
 pub(crate) const MAP_Q_Z_BITS: u32 = 5;
 
-/// `EETagPoint` layout (ee/EEGraphicObject.h).
-#[repr(C)]
-pub(crate) struct TagPoint {
-    pub model: *mut c_void,
-    pub index: u32,
-}
-
-/// `EETagPointList` layout (ee/EEGraphicObject.h).
-#[repr(C)]
-pub(crate) struct TagList {
-    pub data: *mut *mut TagPoint,
-    pub size: usize,
-    pub _cap: usize,
-}
-
 thread_local! {
     /// `cu_more.rs`'s shared locals (EEComplexUnit.cpp's `sCuMoreTransformation`, `sCuMorePoint`, `sCuMoreVector`).
     static CUM_XFORM: std::cell::Cell<ee_base::math::types::GeTransformation> =
@@ -2052,9 +2037,9 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             crate::units::dop_repair::EE_UNITS_DOP_TAGS_EXCEEDED => {
                 let model = unit_stats_model(unit);
-                let tags = (crate::host::game().ee_units_gobj_tag_points)(model, (*cx(unit)).mAnimation as usize)
-                    as *const TagList;
-                i64::from(!tags.is_null() && (*tags).size as u32 <= (*cx(unit)).mWeaponTagPoint)
+                let tags = (crate::host::game().ee_units_gobj_tag_points)(model, (*cx(unit)).mAnimation as usize);
+                let len = (crate::host::game().ee_units_tag_op)(0, tags, 0).1 as u32;
+                i64::from(!tags.is_null() && len <= (*cx(unit)).mWeaponTagPoint)
             }
             crate::units::dop_load::EE_UNITS_DOP_MODEL_PARTS_OR_ZERO => {
                 let m = unit_model(unit);
@@ -3331,18 +3316,16 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> O
             }
             EE_UNITS_LF_NUM_PARTS => (crate::host::game().ee_units_gobj_vec_len)(p(a), 0) as i64,
             EE_UNITS_LF_FIND_TURRET => {
-                let list = &*pc::<TagList>(b);
-                let tag = &**list.data.add(c as u32 as usize);
-                i64::from((crate::host::game().ee_preload_find_turret_part)(p(a), tag.model, pm::<u32>(d as u64)))
+                let tag = (crate::host::game().ee_units_tag_op)(1, p(b), c as u32 as usize).0;
+                let (tag_model, _) = (crate::host::game().ee_units_tag_op)(2, tag, 0);
+                i64::from((crate::host::game().ee_preload_find_turret_part)(p(a), tag_model, pm::<u32>(d as u64)))
             }
-            EE_UNITS_LF_LIST_POINT_AT => {
-                let list = &*pc::<TagList>(a);
-                *list.data.offset(c as isize) as u64 as i64
+            EE_UNITS_LF_LIST_POINT_AT => (crate::host::game().ee_units_tag_op)(1, p(a), c as usize).0 as u64 as i64,
+            EE_UNITS_LF_LIST_SIZE | EE_UNITS_LF_TAG_POINT_COUNT => {
+                (crate::host::game().ee_units_tag_op)(0, p(a), 0).1 as i64
             }
-            EE_UNITS_LF_LIST_SIZE | EE_UNITS_LF_TAG_POINT_COUNT => (*pc::<TagList>(a)).size as i64,
             EE_UNITS_LF_LIST_TAG_POINT => {
-                let list = &*pc::<TagList>(a);
-                *list.data.add(c as u32 as usize) as u64 as i64
+                (crate::host::game().ee_units_tag_op)(1, p(a), c as u32 as usize).0 as u64 as i64
             }
             EE_UNITS_LF_BOX_TOP => {
                 let gm = (crate::host::game().ee_units_gobj_model)(p(a), (*cx(b)).mAnimation as usize);
@@ -3350,16 +3333,16 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> O
                 0
             }
             EE_UNITS_LF_POINT_LOCAL => {
-                let tag = &*pc::<TagPoint>(a);
+                let (tag_model, tag_index) = (crate::host::game().ee_units_tag_op)(2, p(a), 0);
                 (crate::host::game().ee_units_gemod_tag_point)(
-                    tag.model,
-                    tag.index,
+                    tag_model,
+                    tag_index as u32,
                     c as u32,
                     pm::<[f32; 3]>(d as u64),
                 );
                 0
             }
-            EE_UNITS_LF_POINT_MODEL => (*pc::<TagPoint>(a)).model as u64 as i64,
+            EE_UNITS_LF_POINT_MODEL => (crate::host::game().ee_units_tag_op)(2, p(a), 0).0 as u64 as i64,
             EE_UNITS_LF_INTERNAL_TRANSFORM => {
                 (crate::host::game().ee_units_gemod_internal_transform)(p(a), c as u32, pm::<[[f32; 4]; 4]>(d as u64));
                 0

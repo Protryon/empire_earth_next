@@ -90,9 +90,8 @@ fn read(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, _arg: i32) 
             EE_COMBAT_Q_TAG_COUNT => {
                 let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
                 let model = crate::units::host_fwd::unit_model(object);
-                let tags = (crate::host::game().ee_units_gobj_tag_points)(ptr_of(model), anim)
-                    .cast::<crate::units::host_fwd::TagList>();
-                Some(if tags.is_null() { 0 } else { (*tags).size as u32 })
+                let tags = (crate::host::game().ee_units_gobj_tag_points)(ptr_of(model), anim);
+                Some((crate::host::game().ee_units_tag_op)(0, tags, 0).1 as u32)
             }
             EE_COMBAT_Q_TURRET_PARTS => {
                 let model = crate::units::host_fwd::unit_model(object);

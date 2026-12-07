@@ -143,6 +143,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_gobj_sound: crate::gamecpp::unit_gfx::ee_units_gobj_sound,
     ee_units_gobj_tag_points: crate::gamecpp::unit_gfx::ee_units_gobj_tag_points,
     ee_units_gobj_find_tags: crate::gamecpp::unit_gfx::ee_units_gobj_find_tags,
+    ee_units_tag_op: crate::gamecpp::unit_gfx::ee_units_tag_op,
     ee_units_gobj_vec_len: crate::gamecpp::unit_gfx::ee_units_gobj_vec_len,
     ee_units_gemod_parent: crate::gamecpp::unit_gfx::ee_units_gemod_parent,
     ee_units_gemod_frame_count: crate::gamecpp::unit_gfx::ee_units_gemod_frame_count,

@@ -76,6 +76,36 @@ pub unsafe fn ee_units_gobj_find_tags(gobj: *const c_void, part: usize, kind: i3
     }
 }
 
+/// Reads an opaque `EeGfxTagList*` (op 0: len, op 1: point ptr at `index`) or `EeGfxTagPoint*` (op 2: `(mModel, mIndex)`).
+///
+/// # Safety
+/// `ptr` is null or points to a live `EeGfxTagList` (op 0/1) or `EeGfxTagPoint` (op 2).
+pub unsafe fn ee_units_tag_op(op: i32, ptr: *const c_void, index: usize) -> (*mut c_void, usize) {
+    if ptr.is_null() {
+        return (std::ptr::null_mut(), 0);
+    }
+    // SAFETY: caller guarantees `ptr` is a live `EeGfxTagList` or `EeGfxTagPoint`
+    unsafe {
+        match op {
+            0 => (std::ptr::null_mut(), (*(ptr.cast::<ee_render::gfx::tags::EeGfxTagList>())).len()),
+            1 => {
+                let p = (*(ptr.cast::<ee_render::gfx::tags::EeGfxTagList>()))
+                    .points()
+                    .get(index)
+                    .map_or(std::ptr::null(), std::ptr::from_ref)
+                    .cast_mut()
+                    .cast();
+                (p, 0)
+            }
+            2 => {
+                let tag = &*(ptr.cast::<ee_render::gfx::tags::EeGfxTagPoint>());
+                (tag.mModel, tag.mIndex as usize)
+            }
+            _ => (std::ptr::null_mut(), 0),
+        }
+    }
+}
+
 /// `EEGraphicObject::mTopPoint` (`top`) / `mDefaultPoint` (`!top`).
 ///
 /// # Safety
