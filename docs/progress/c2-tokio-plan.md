@@ -260,3 +260,10 @@ next merge.
   `drain_responses()` queue wired to `ee_net::llm` via `ee_sim::ai::llm::register_transport` in `ee_game`;
   `ee_sim` has zero `tokio`/`reqwest`/`native-tls`/`openssl` dependencies; covered by `ee_net::llm::tests` local
   `tokio::net::TcpListener` tests and `ee_sim::ai::llm::tests`).
+- 2026-12-07: **C2.7 landed — Phase C2 complete** (deleted `crates/ee_base/src/plat_sys/socket*.rs` —
+  `socket.rs`, `socket_posix.rs`, `socket_shared.rs`, `socket_win32.rs` — including the POSIX poll thread,
+  self-pipe, and Winsock error-numbering table; removed `socket2` from `ee_base/Cargo.toml` and `PLAT_SOCK_*` /
+  `PlatSocket*` constants from `ee_base/src/plat_sys/constants.rs`; extracted minimal host/IP/adapter helpers into
+  `ee_base::net_info` for `ee_net::net::tokio_host` and `ee_won_net::ipaddr` (removing 5 `unsafe` blocks from
+  `ipaddr.rs`); `ee_won_net::status_codes::of_io_error` maps `std::io::ErrorKind` directly; removed 14 dead
+  `EE_WON_HOST_*` HTTP/cache/socket host calls from `hostop.rs`/`hostsock.rs`/`hostnative.rs`).
