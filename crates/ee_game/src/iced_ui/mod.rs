@@ -42,11 +42,11 @@ pub mod settings;
 pub mod single_player;
 pub mod splash;
 pub mod theme;
+#[cfg(not(test))]
+mod won;
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
-#[cfg(not(test))]
-mod won;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
