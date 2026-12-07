@@ -1095,7 +1095,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             }
             // the goal queues (goals.rs)
             EE_UNITS_CU_GOAL_QUEUE_CLEAR => {
-                crate::units::goals::EeUnitsGoalQueue::clear(queue(unit, b), &mut crate::units::goals::Goals);
+                crate::units::goals::clear_queue(unit, b as usize);
                 0
             }
             EE_UNITS_CU_QUEUE_PUSH_GOAL => {
@@ -1104,11 +1104,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             }
             // GoalOp(4, 0, NULL): the front goal popped
             EE_UNITS_CU_QUEUE_POP_FRONT_GOAL => {
-                crate::units::goals::EeUnitsGoalQueue::pop_delete(
-                    queue(unit, b),
-                    true,
-                    &mut crate::units::goals::Goals,
-                );
+                crate::units::goals::pop_delete_queue(unit, b as usize, true);
                 0
             }
             // mGoalQueues[0].Insert(1, goal a)

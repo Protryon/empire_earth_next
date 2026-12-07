@@ -378,6 +378,17 @@ impl UnitClassTable {
         self.slots.iter().filter_map(|s| s.as_deref()).find(|c| c.as_handle() == handle)
     }
 
+    /// Mutably looks up a class (registered or pending) by its stable handle (`u64`).
+    pub fn by_handle_mut(&mut self, handle: u64) -> Option<&mut UnitClass> {
+        if handle == 0 {
+            return None;
+        }
+        if let Some(c) = self.slots.iter_mut().filter_map(|s| s.as_deref_mut()).find(|c| c.as_handle() == handle) {
+            return Some(c);
+        }
+        self.pending.iter_mut().map(Box::as_mut).find(|c| c.as_handle() == handle)
+    }
+
     /// Looks up the [`ClassId`] of a registered class by its stable handle (`u64`).
     pub fn id_of_handle(&self, handle: u64) -> Option<ClassId> {
         self.by_handle(handle).map(UnitClass::id)

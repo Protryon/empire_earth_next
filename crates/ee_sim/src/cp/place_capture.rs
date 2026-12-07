@@ -84,8 +84,7 @@ fn record(scope: &EeCpPlaceScope) -> capture_record::Record {
 /// whatever the allocation left).
 fn fields_hash(fields: &EeCpFields) -> u64 {
     let len = offset_of!(EeCpFields, mAttackStarted) + std::mem::size_of::<bool>();
-    // SAFETY: the record's own bytes, up to and including its last member
-    let bytes = unsafe { std::slice::from_raw_parts(std::ptr::from_ref(fields).cast::<u8>(), len) };
+    let bytes = &crate::combat::captured::bytes_of(fields)[..len];
     capture_record::fnv(FNV_BASIS, bytes)
 }
 

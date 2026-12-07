@@ -239,9 +239,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn state(&mut self, bit: i64) -> bool {
         self.h.ask(EE_UNITS_PLAYER_STATE, &[]) & bit != 0
     }
-    pub(crate) fn saved_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
-        // SAFETY: the player's record for the call; the reference ends before any host call
-        f(unsafe { &*self.saved })
+    pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
+        self.saved_mut(|s| f(s))
     }
     pub(crate) fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
         // SAFETY: the player's record for the call; the reference ends before any host call

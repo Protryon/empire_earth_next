@@ -20,14 +20,8 @@ use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
-use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use ee_data::tables::DbUnitClass;
-
-/// A complex unit's record, for a store.
-pub(crate) fn complex_mut(u: &UnitView<'_>) -> *mut EeUnitsComplexUnitFields {
-    u.complex().ptr().cast_mut()
-}
 
 /// A class's record, for a store.
 pub(crate) fn class_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassFields {
@@ -36,8 +30,10 @@ pub(crate) fn class_mut(c: &ClassView<'_>) -> *mut EeUnitsUnitClassFields {
 
 /// Mutates a class's `UnitClass` in place.
 fn with_unit_class_mut<R>(c: &ClassView<'_>, f: impl FnOnce(&mut crate::world::UnitClass) -> R) -> R {
-    // SAFETY: live class under simulation thread ownership
-    f(unsafe { &mut *std::ptr::with_exposed_provenance_mut::<crate::world::UnitClass>(c.handle() as usize) })
+    let handle = c.handle();
+    crate::world::game_hooks::with_world_mut(|w| {
+        f(w.unit_classes_mut().by_handle_mut(handle).expect("live unit class"))
+    })
 }
 
 /// Mutates a class's `EeUnitsUnitClassLinks` record in place.
