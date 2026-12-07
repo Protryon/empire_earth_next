@@ -47,7 +47,6 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
-
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
 pub const CTL_TAB_TRIGGER: u32 = EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as u32;

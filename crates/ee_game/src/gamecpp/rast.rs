@@ -451,7 +451,6 @@ impl Rast {
 
 // ---- the viewports (GEViewport's inline members over its Rust record)
 
-
 pub(crate) fn game_viewport() -> *mut GeViewport {
     super::global_objects::gViewport.as_mut_ptr().cast()
 }

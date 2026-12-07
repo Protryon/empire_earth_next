@@ -1731,9 +1731,8 @@ pub fn pump_begin() {
     let ids: Vec<ScreenId> = stack.iter().map(|&(screen, _)| screen).collect();
     // (the editor's sub-dialogs only while up: on the editing tabs the editor's form is the main shell's or the
     // toolkit's)
-    let drawn = ALL_SCREENS
-        .into_iter()
-        .filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
+    let drawn =
+        ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
     ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
     let top_form = stack.last().map_or(0, |&(_, form)| form_id_of(form));
     let was = mailbox(|m| m.stack.clone());
@@ -2159,17 +2158,22 @@ fn dispatch_actions(sender: (ScreenId, Cpp)) {
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let manager = ui_manager();
     let (_, form) = sender;
-    let dropped = run_batch(actions, sender, || iced_stack().0.last().copied(), |action| {
-        if let ScreenAction::PlaySound(path) = action {
-            theme::play_ui_sound(path);
-            return;
-        }
-        if action.plays_click_sound() {
-            theme::play_button_click_sound();
-        }
-        let _lock = UiLock::take(manager);
-        run_action(form, action);
-    });
+    let dropped = run_batch(
+        actions,
+        sender,
+        || iced_stack().0.last().copied(),
+        |action| {
+            if let ScreenAction::PlaySound(path) = action {
+                theme::play_ui_sound(path);
+                return;
+            }
+            if action.plays_click_sound() {
+                theme::play_button_click_sound();
+            }
+            let _lock = UiLock::take(manager);
+            run_action(form, action);
+        },
+    );
     if dropped > 0 {
         debug_out(&format!(
             "iced: {dropped} action(s) of the {} dropped: an action before them changed the screen\n",
@@ -2351,11 +2355,8 @@ fn run_action(form: Cpp, action: ScreenAction) {
             civ_choice::Action::SelectCiv(line) => {
                 use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_L_SELECT};
                 let h = &mut crate::screens::civ_whole_ffi::Host;
-                let list = crate::screens::civ_whole::upgrade_list(
-                    h,
-                    FORM_CIV_CHOICE as i64,
-                    civ_choice::CTL_CIV_LIST as i64,
-                );
+                let list =
+                    crate::screens::civ_whole::upgrade_list(h, FORM_CIV_CHOICE as i64, civ_choice::CTL_CIV_LIST as i64);
                 if list != 0 {
                     h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
                 }

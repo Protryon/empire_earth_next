@@ -358,11 +358,7 @@ pub(crate) fn texture_facts(texture: P, full: bool) -> TextureFacts {
         drop: tex_get(texture, EeGeTexVal::NumMipLevelsToDrop) as u32,
         mip_maps: tex_get(texture, EeGeTexVal::CreateMipMaps) != 0,
         no_alpha: full && tex_get(texture, EeGeTexVal::NoAlpha) != 0,
-        name: if full {
-            cached_name(texture)
-        } else {
-            None
-        },
+        name: if full { cached_name(texture) } else { None },
     }
 }
 
