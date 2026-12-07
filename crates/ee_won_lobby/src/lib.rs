@@ -31,6 +31,7 @@ pub(crate) mod lan;
 pub(crate) mod lanlogic;
 pub(crate) mod lanobj;
 pub(crate) mod lanown;
+pub mod lanview;
 pub mod lobbyalloc;
 pub(crate) mod lobbycfgrd;
 pub(crate) mod lobbyconf;

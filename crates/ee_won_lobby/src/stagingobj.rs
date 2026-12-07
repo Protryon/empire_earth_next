@@ -504,6 +504,34 @@ impl EeWonStaging {
 
     /// Hosts a new game from the create-game dialog after firewall warnings, entering its game room.
     pub fn host_game(&self) {
+        self.host(None);
+    }
+
+    /// Hosts a new game named `name` (a `password`, or empty: open to all) without the create-game dialog: an
+    /// outside UI's own create form (`lanview::host`).
+    pub(crate) fn host_game_named(&self, name: &[u32], password: &[u32]) {
+        self.host(Some((name, password)));
+    }
+
+    /// The create-game dialog's game, made from an outside UI's answers: its name and password, this machine's
+    /// address, then made the staging game (as `StTakeDialogGame`); held.
+    fn preset_game(&self, kind: isize, name: &[u32], password: &[u32]) -> isize {
+        use crate::modelobj::EeWonModelField as F;
+        let game = crate::modelobj::made_new_game_held(kind);
+        for (field, text) in [(F::GameName, name), (F::GamePassword, password)] {
+            if !text.is_empty() {
+                let t = crate::lobbytext::held_units(text);
+                crate::modelobj::set(game, field, t);
+                crate::lobbytext::release(t);
+            }
+        }
+        let g = game as *mut c_void;
+        self.h().op(Op::GameSetMyAddress, g, null_mut(), kind, 0);
+        self.h().on(Op::StSetGame, g);
+        game
+    }
+
+    fn host(&self, preset: Option<(&[u32], &[u32])>) {
         if !self.leave_game(true) {
             return;
         }
@@ -521,10 +549,16 @@ impl EeWonStaging {
                 return;
             }
         }
-        if self.h().int(Op::StCreateDialogRun, kind) != DIALOG_OK {
-            return;
-        }
-        let game = HeldGame::new(*self.h(), self.h().int(Op::StTakeDialogGame, kind) as *mut c_void);
+        let held = match preset {
+            Some((name, password)) => self.preset_game(kind, name, password),
+            None => {
+                if self.h().int(Op::StCreateDialogRun, kind) != DIALOG_OK {
+                    return;
+                }
+                self.h().int(Op::StTakeDialogGame, kind)
+            }
+        };
+        let game = HeldGame::new(*self.h(), held as *mut c_void);
         let g = game.game;
         self.join_status.store(0, Ordering::Relaxed);
         let mut cleanup = LeaveOnError { staging: self, leave: true };
@@ -831,13 +865,14 @@ fn staging_insert(s: EeWonStaging) -> *mut EeWonStaging {
     idx as *mut EeWonStaging
 }
 
+/// The staging object with the id `id` (the logic's `mRust`, an index from 1).
+pub(crate) fn staging_at(id: usize) -> Option<Arc<EeWonStaging>> {
+    let g = stagings();
+    id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
+}
+
 pub(crate) fn shell_of(staging: *const EeWonStaging) -> *mut c_void {
-    let id = staging as usize;
-    let x = {
-        let g = stagings();
-        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
-    };
-    x.map_or(null_mut(), |s| s.shell())
+    staging_at(staging as usize).map_or(null_mut(), |s| s.shell())
 }
 
 /// As `ee_won_staging_new`, with the model's ops answered by its Rust objects (the game's).
@@ -869,15 +904,7 @@ pub(crate) fn ee_won_staging_call(
     c: isize,
     d: isize,
 ) -> isize {
-    let id = staging as usize;
-    let x = {
-        let g = stagings();
-        id.checked_sub(1).and_then(|i| g.get(i).and_then(|s| s.clone()))
-    };
-    match x {
-        Some(s) => s.call(call, a, b, c, d),
-        None => 0,
-    }
+    staging_at(staging as usize).map_or(0, |s| s.call(call, a, b, c, d))
 }
 
 #[cfg(test)]
