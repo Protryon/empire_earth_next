@@ -523,7 +523,7 @@ mod screens_sys {
     }
     pub fn ee_rts_world_flush_queued_placements(world: usize) {
         let _ = world;
-        fwd!(unsafe { crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void) })
+        fwd!(crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world as *mut c_void))
     }
 }
 

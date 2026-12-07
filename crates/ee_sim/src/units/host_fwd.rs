@@ -264,10 +264,6 @@ pub(crate) fn minimap() -> *mut c_void {
     // SAFETY: as above
     unsafe { (crate::host::game().g_mini_map)().read() }
 }
-pub(crate) fn user_interface() -> *mut c_void {
-    // SAFETY: a plain global the game thread writes only at startup/shutdown
-    unsafe { (crate::host::game().g_user_interface)().read() }
-}
 
 /// A goal's `Call(op, a, b)` (goal_obj.rs)
 fn goal_call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
@@ -656,8 +652,7 @@ pub(crate) fn preload_post(message: u32, player: u64, value: i32) {
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
 fn post_424() -> i64 {
-    // SAFETY: the one user interface (its record at its address), on the simulation thread as the C++ was
-    unsafe { (crate::host::game().ee_screens_ui_post_icon_bar_once)(user_interface()) };
+    (crate::host::game().ee_screens_ui_post_icon_bar_once)();
     0
 }
 
@@ -785,16 +780,16 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                 0
             }
             EE_UNITS_CU_S_SOUND_DEREFERENCE | EE_UNITS_CU_SOUND_DEREFERENCE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound.cast(), 1, 0.0, 0.0, 0.0)
+                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 1, 0.0, 0.0, 0.0)
             }
             EE_UNITS_CU_S_SOUND_REFERENCE => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound.cast(), 0, 0.0, 0.0, 0.0)
+                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 0, 0.0, 0.0, 0.0)
             }
             EE_UNITS_CU_SOUND_STOP => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound.cast(), 2, 0.0, 0.0, 0.0)
+                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 2, 0.0, 0.0, 0.0)
             }
             EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING => {
-                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound.cast(), 3, 0.0, 0.0, 0.0)
+                (crate::host::game().ee_units_snd_node_op)((*cx(unit)).mSound as usize, 3, 0.0, 0.0, 0.0)
             }
             EE_UNITS_CU_PLAY_FRAME_SOUND => {
                 let node = (crate::host::game().ee_units_snd_play_node)(p(a), f[0], f[1], f[2]);
@@ -1649,7 +1644,7 @@ pub(crate) fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             crate::units::eu_hit::EE_UNITS_EU_MINIMAP_PING => {
                 let r = &*rts(unit);
                 let pt = [r.mTileX as f32, r.mTileY as f32];
-                (crate::host::game().ee_rts_minimap_ping)(minimap(), &pt);
+                (crate::host::game().ee_rts_minimap_ping)(&pt);
                 0
             }
             EE_UNITS_EU_DEATH_SOUND_PLAY => {
@@ -2132,7 +2127,9 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
                 0
             }
             EE_UNITS_DM_TILE_ADD => {
-                (crate::host::game().ee_gamecpp_tile_add_doppelganger)(p(a), p(b as u64));
+                if a != 0 {
+                    (*p(a).cast::<crate::world::Tile>()).add_doppelganger(b as usize);
+                }
                 0
             }
             EE_UNITS_DM_TILE_REMOVE => {
@@ -2541,7 +2538,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             }
             EE_UNITS_UB_ADD_PENDING_UNITS => {
                 let lists = (*crate::units::player_objects::objects_of(a)).mGroupLists;
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), lists.cast(), false, true);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), &mut *lists, false, true);
                 0
             }
             EE_UNITS_UB_TECH_CLASS => (crate::host::game().ee_gamecpp_tech_obj_unit_class)(p(a), c as u32) as i64,
@@ -2857,7 +2854,7 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
                 i64::from(w.and_then(|w| w.map()).and_then(|m| m.tile(c, d)).is_some())
             }
             EE_UNITS_UB_FLUSH_PLACEMENTS => {
-                (crate::host::game().ee_rts_world_flush_queued_placements)(p(world_address()));
+                (crate::host::game().ee_rts_world_flush_queued_placements)();
                 0
             }
             // gPhysics->mRandom.Generate() as bits
@@ -3067,7 +3064,9 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
                 b,
             )),
             26 => {
-                (crate::host::game().ee_rts_tile_remove_unit)(p(a), p(b));
+                if a != 0 {
+                    (*p(a).cast::<crate::world::Tile>()).remove_unit(b);
+                }
                 0
             }
             27 => u64::from(
@@ -3082,7 +3081,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
                 );
                 0
             }
-            36 => (crate::host::game().ee_rts_world_unit)(p(world_address()), x as u32) as usize as u64,
+            36 => (crate::host::game().ee_rts_world_unit)(x as u32) as usize as u64,
             42 => u64::from(
                 crate::units::cls_answers::ee_units_cls_can_enter(
                     at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(

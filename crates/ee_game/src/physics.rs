@@ -488,9 +488,9 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
-    pub unsafe fn ee_rts_eeplayer_add_pending_units(
+    pub fn ee_rts_eeplayer_add_pending_units(
         _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
+        _: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
         _: bool,
         _: bool,
     ) {
@@ -1146,15 +1146,9 @@ fn flush_world(p: P) {
         let player = player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            // SAFETY: the live player and its group lists
-            unsafe {
-                sys::ee_rts_eeplayer_add_pending_units(
-                    player as *mut c_void,
-                    objects(player).mGroupLists.cast(),
-                    false,
-                    true,
-                )
-            };
+            // SAFETY: the live player's group lists
+            let groups = unsafe { &mut *objects(player).mGroupLists };
+            sys::ee_rts_eeplayer_add_pending_units(player as *mut c_void, groups, false, true);
         }
     }
     crate::gamecpp::world::ee_gamecpp_world_queue_born();
@@ -1566,7 +1560,7 @@ fn tick(p: P) {
         unit_store_check(0);
         let ticks = get!(rec(p), mNumTicksDone) as u32;
         // SAFETY: the live world, on the physics thread
-        unsafe { ee_sim::world::check::ee_world_view_check(world() as u64, ticks) };
+        ee_sim::world::check::ee_world_view_check(world() as u64, ticks);
     }
     if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
         // a loaded game goes on from the saved seed
@@ -1628,7 +1622,7 @@ fn tick(p: P) {
         get!(r, mTickTime),
     );
     // SAFETY: on the physics thread, under the world (the AI's one computer player per interval)
-    unsafe { ee_sim::ai::next_game::schedule::ee_ai_update() };
+    ee_sim::ai::next_game::schedule::ee_ai_update();
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
         result = scenario().mGameResult as i64;

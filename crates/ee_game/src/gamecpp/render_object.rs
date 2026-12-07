@@ -479,7 +479,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     unsafe {
         ee_ge_viewport_set_camera(game, &super::records::g_rts().mTransformation);
         r.set_viewport(game);
-        ee_ge_viewport_copy(frame_viewport(), game);
+        ee_ge_viewport_copy(&mut *frame_viewport(), &*game);
     }
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;

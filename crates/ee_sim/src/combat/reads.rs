@@ -791,9 +791,8 @@ pub struct EeCombatQueryHost {
     pub act: fn(ctx: *mut c_void, code: i32, object: u64, arg: i32),
     /// the location's `mMatrix` row by row
     pub location: fn(ctx: *mut c_void, object: u64) -> [f32; 16],
-    /// `line`: start x, y, z, direction x, y, z
-    pub intersects:
-        unsafe fn(ctx: *mut c_void, candidate: u64, line: *const [f32; 6], segment: i32, lod: u32, scale: f32) -> i32,
+    /// `line`: start x, y, z, direction x, y, z (None: whole model, not a segment)
+    pub intersects: unsafe fn(ctx: *mut c_void, candidate: u64, line: Option<&[f32; 6]>, lod: u32, scale: f32) -> i32,
     pub footprint_tile: unsafe fn(ctx: *mut c_void, object: u64) -> [i32; 2],
 }
 
@@ -852,7 +851,7 @@ impl QueryHost for EeCombatQueryHost {
     }
     fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
         let rows = [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z];
-        unsafe { (self.intersects)(self.ctx, candidate, &rows, i32::from(segment), lod, scale) != 0 }
+        unsafe { (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0 }
     }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         let out = unsafe { (self.footprint_tile)(self.ctx, object) };

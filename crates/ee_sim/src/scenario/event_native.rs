@@ -87,15 +87,7 @@ fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
 
 /// `gUserInterface->Post(message, p1)`.
 fn ui_post(message: u32, p1: i64) {
-    // SAFETY: the live interface (the callers test it, as the C++ did)
-    unsafe {
-        (crate::host::game().ee_screens_ui_post)(
-            *(crate::host::game().g_user_interface)(),
-            message,
-            ptr(p1),
-            core::ptr::null_mut(),
-        )
-    };
+    (crate::host::game().ee_screens_ui_post)(message, ptr(p1), core::ptr::null_mut());
 }
 
 /// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
@@ -203,7 +195,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 (crate::host::game().ee_scenariocpp_world_y)(
                     core::ptr::null_mut(),
                     crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
-                    a.as_ptr(),
+                    &[a[0], a[1], a[2], a[3], 0, 0],
                 )
             }),
             EE_SCENARIO_EV_PLAY => {
@@ -217,7 +209,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                     (crate::host::game().ee_scenariocpp_world_y)(
                         core::ptr::null_mut(),
                         crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
-                        a.as_ptr(),
+                        &[a[0], a[1], a[2], a[3], 0, 0],
                     );
                 }
                 0

@@ -1709,8 +1709,8 @@ pub fn cl_read_string(file: usize) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    // SAFETY: the slot's three floats; the live file
-    unsafe { ee_render::geval::values::ee_ge_color_load(colour(), file as *mut c_void) as i32 }
+    // SAFETY: the slot's three floats
+    ee_render::geval::values::ee_ge_color_load(unsafe { &mut *colour() }, file as *mut c_void)
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
@@ -1740,8 +1740,8 @@ pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    // SAFETY: the slot's three floats; the live file
-    unsafe { ee_render::geval::values::ee_ge_color_save(colour(), file as *mut c_void) as i32 }
+    // SAFETY: the slot's three floats
+    ee_render::geval::values::ee_ge_color_save(unsafe { &*colour() }, file as *mut c_void)
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

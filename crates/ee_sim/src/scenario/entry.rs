@@ -528,14 +528,14 @@ pub mod game {
                 return value;
             }
             match route(op) {
-                R::ChangeUnit => (crate::host::game().ee_scenariocpp_world_cu)(ctx, op, args.as_ptr()),
+                R::ChangeUnit => (crate::host::game().ee_scenariocpp_world_cu)(&*ctx.cast(), op, args),
                 R::Class => (crate::host::game().ee_scenariocpp_world_class)(op, args),
                 R::Read => (crate::host::game().ee_scenariocpp_world_read)(op, args),
-                R::Text => (crate::host::game().ee_scenariocpp_world_y)(ctx, op, args.as_ptr()),
-                R::Object => (crate::host::game().ee_scenariocpp_world_object)(ctx, op, args.as_ptr()),
-                R::Create => (crate::host::game().ee_scenariocpp_world_create)(ctx, op, args.as_ptr()),
-                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(ctx, op, args.as_ptr()),
-                R::Run => (crate::host::game().ee_scenariocpp_host_world)(ctx, op, args.as_ptr()),
+                R::Text => (crate::host::game().ee_scenariocpp_world_y)(ctx, op, args),
+                R::Object => (crate::host::game().ee_scenariocpp_world_object)(&*ctx.cast(), op, args),
+                R::Create => (crate::host::game().ee_scenariocpp_world_create)(ctx, op, args),
+                R::Atom => (crate::host::game().ee_scenariocpp_world_atom)(ctx, op, args),
+                R::Run => (crate::host::game().ee_scenariocpp_host_world)(ctx, op, args),
             }
         }
     }
@@ -842,7 +842,7 @@ pub mod game {
                     return value;
                 }
             }
-            (crate::host::game().ee_scenariocpp_host_world)(run, op, args.as_ptr())
+            (crate::host::game().ee_scenariocpp_host_world)(run, op, &args)
         }
     }
 
@@ -1015,7 +1015,7 @@ pub mod game {
                 }
                 return std::ptr::null_mut();
             }
-            (crate::host::game().ee_scenariocpp_list_op)(ctx, op, list, index, element, text)
+            (crate::host::game().ee_scenariocpp_list_op)(op, list, index)
         }
     }
 
@@ -1286,7 +1286,7 @@ pub mod game {
                 let media = en_ptr(EE_SCENARIO_EN_MANAGER_MEDIA, s.manager, 0);
                 return ee_scenario_en_media_io(media, s.file, op == EE_SCENARIO_IO_MEDIA_SAVE);
             }
-            (crate::host::game().ee_scenariocpp_stream_io)(ctx, op, slot, index, value)
+            (crate::host::game().ee_scenariocpp_stream_io)(&mut *ctx, op, slot, index, value)
         }
     }
 

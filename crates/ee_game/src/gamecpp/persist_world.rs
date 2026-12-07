@@ -591,7 +591,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         // the computer players' schedule is ee_sim's (AI round 8: ee_sim::ai next_schedule.rs)
         EE_UNITS_WORLD_AI_SCHEDULE => {
             // SAFETY: io's two members are writable
-            unsafe { schedule::ee_ai_schedule_get(&mut io.a, &mut io.b) }
+            schedule::ee_ai_schedule_get(&mut io.a, &mut io.b)
         }
         EE_UNITS_WORLD_AI_SET_SCHEDULE => schedule::ee_ai_schedule_set(io.a, io.b),
         EE_UNITS_WORLD_TILE_COUNT => {

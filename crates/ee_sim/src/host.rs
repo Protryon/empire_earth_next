@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 #[cfg(not(test))]
 use crate::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
 use crate::records::EeAreaEffectList;
-use crate::scenario::entry::{EeScenarioStreamContext, EeScenarioTextContext};
+use crate::scenario::entry::{EeScenarioHostContext, EeScenarioStreamContext, EeScenarioTextContext};
 use crate::scenario::host::EeScenarioTiles;
 use crate::tech::area_effect::EeCxxAreaEffect;
 #[cfg(not(test))]
@@ -57,26 +57,26 @@ pub struct GameHost {
     pub ee_scenariocpp_host_players: fn(i32, bool, i32, Option<&[i32]>, u32),
     pub ee_scenariocpp_host_write: fn(u32, i32, i64, i64, i64),
     pub ee_scenariocpp_host_tiles: fn(u32, i32, i32, i32, &mut EeScenarioTiles),
-    pub ee_scenariocpp_host_world: unsafe fn(*mut c_void, u32, *const i64) -> i64,
-    pub ee_scenariocpp_world_cu: unsafe fn(*mut c_void, u32, *const i64) -> i64,
+    pub ee_scenariocpp_host_world: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_cu: unsafe fn(&EeScenarioHostContext, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_class: fn(u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_read: fn(u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_y: unsafe fn(*mut c_void, u32, *const i64) -> i64,
-    pub ee_scenariocpp_world_object: unsafe fn(*mut c_void, u32, *const i64) -> i64,
-    pub ee_scenariocpp_world_create: unsafe fn(*mut c_void, u32, *const i64) -> i64,
-    pub ee_scenariocpp_world_atom: unsafe fn(*mut c_void, u32, *const i64) -> i64,
+    pub ee_scenariocpp_world_y: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_object: unsafe fn(&EeScenarioHostContext, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_create: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_atom: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_host_object: fn(i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
-    pub ee_scenariocpp_stream_io: unsafe fn(*mut EeScenarioStreamContext, u32, u32, u32, *mut c_void) -> i32,
-    pub ee_scenariocpp_list_op: unsafe fn(*mut c_void, u32, u32, usize, *mut c_void, *const c_char) -> *mut c_void,
+    pub ee_scenariocpp_stream_io: unsafe fn(&mut EeScenarioStreamContext, u32, u32, u32, *mut c_void) -> i32,
+    pub ee_scenariocpp_list_op: fn(u32, u32, usize) -> *mut c_void,
     pub ee_scenariocpp_round_op: unsafe fn(*mut c_void, u32, i64, i64, f32) -> i64,
     pub ee_scenariocpp_text_op:
-        unsafe fn(*mut EeScenarioTextContext, u32, u32, i32, *mut c_void, *const c_char, *const c_char) -> *mut c_void,
+        unsafe fn(&mut EeScenarioTextContext, u32, u32, i32, *mut c_void, *const c_char, *const c_char) -> *mut c_void,
     pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
     pub ee_screenscpp_civh_variant_factor: fn(i64) -> f32,
     pub ee_screenscpp_civl_open: fn(usize) -> i32,
     pub ee_screenscpp_civl_length: fn(usize, *mut u32) -> i32,
     pub ee_gamecpp_tech_node_set_button: fn(*mut c_void, u32),
-    pub ee_screens_ui_post: unsafe fn(*const c_void, u32, *mut c_void, *mut c_void) -> i32,
+    pub ee_screens_ui_post: fn(u32, *mut c_void, *mut c_void) -> i32,
     pub ee_units_upgrade_call: unsafe fn(i32, *mut c_void, i32, *mut c_void) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: unsafe fn(u32, *const c_void, i64, i64) -> i64,
@@ -87,7 +87,7 @@ pub struct GameHost {
     pub ee_units_dm_host: fn(i32, u64, i64, i64) -> i64,
     pub ee_units_dop_host: fn(i32, u64, u64, i64, i64) -> i64,
     /// (eu_more.rs's statements too: units round 14 merged `ee_units_eum_host` into it)
-    pub ee_units_eu_host: unsafe fn(i32, *mut c_void, u64, i64, i64) -> i64,
+    pub ee_units_eu_host: unsafe fn(i32, *mut c_void) -> i64,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: unsafe fn(i32, *mut c_void, u64, i64, i64) -> i64,
     #[cfg(not(test))]
@@ -120,7 +120,7 @@ pub struct GameHost {
     pub ee_gamecpp_map_terrain_roll: fn(*mut c_void, *const GeTransformation) -> f32,
     pub ee_gamecpp_map_tile_location: fn(*mut c_void, i32, i32, *mut Ge3DPoint) -> bool,
     pub ee_gamecpp_map_clear_runs: fn(*mut c_void),
-    pub ee_gamecpp_map_area_outlines: unsafe fn(*mut c_void, *const c_void, *const u16, usize),
+    pub ee_gamecpp_map_area_outlines: fn(&[[i32; 4]], &[u16]),
     pub ee_screens_ae_dereference: fn(*mut EeCxxAreaEffect),
     pub ee_screens_ael_add: fn(*mut EeAreaEffectList, *mut EeCxxAreaEffect),
     pub ee_screens_ael_clear: fn(*mut EeAreaEffectList),
@@ -135,7 +135,6 @@ pub struct GameHost {
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(*mut c_void),
-    pub ee_gamecpp_tile_add_doppelganger: unsafe fn(*mut c_void, *mut c_void),
     pub ee_gamecpp_tile_remove_image: fn(*mut c_void, *mut c_void),
     pub ee_gamecpp_find_loaded_ghost_unit: fn(u32) -> *mut c_void,
     /// `EEPhysics`' unit kind swap (physics.rs)
@@ -157,7 +156,7 @@ pub struct GameHost {
     pub ee_screenscpp_camera_clear_unit_b: fn(),
     pub ee_gamecpp_minimap_doppelganger: fn(*mut c_void, *mut c_void, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
-    pub ee_screens_ui_post_icon_bar_once: unsafe fn(*mut c_void),
+    pub ee_screens_ui_post_icon_bar_once: fn(),
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
     pub ee_screens_ael_mark_dirty: fn(*mut c_void),
@@ -165,13 +164,13 @@ pub struct GameHost {
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
     /// `gEEAIRegionSize` (a `long&`: the path manager's member, ee_game global_objects.rs)
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
-    pub ee_rts_world_flush_queued_placements: unsafe fn(*mut c_void),
-    pub ee_rts_tile_remove_unit: unsafe fn(*mut c_void, *mut c_void),
-    pub ee_rts_world_unit: unsafe fn(*mut c_void, u32) -> *mut c_void,
-    pub ee_rts_eeplayer_add_pending_units: unsafe fn(*mut c_void, *mut c_void, bool, bool),
+    pub ee_rts_world_flush_queued_placements: fn(),
+    pub ee_rts_world_unit: fn(u32) -> *mut c_void,
+    pub ee_rts_eeplayer_add_pending_units:
+        fn(*mut c_void, &mut crate::units::group_obj::EeUnitsPlayerGroups, bool, bool),
     pub ee_gamecpp_tech_obj_unit_class: fn(*mut c_void, u32) -> i32,
     pub ee_ge_pm_set_model: unsafe fn(*mut *mut c_void, *mut c_void),
-    pub ee_rts_minimap_ping: unsafe fn(*mut c_void, *const [f32; 2]),
+    pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_screens_aem_find: fn(*mut c_void, i32, f32, f32, u32, bool, *mut c_void) -> *mut c_void,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_media: unsafe fn(*mut c_void, bool) -> i32,
@@ -179,7 +178,7 @@ pub struct GameHost {
     pub ee_units_snd_volume: unsafe fn(*const c_void) -> f32,
     pub ee_units_snd_play_sample: unsafe fn(*const c_void, f32, f32, f32, bool, bool),
     pub ee_units_snd_play_node: unsafe fn(*const c_void, f32, f32, f32) -> *mut c_void,
-    pub ee_units_snd_node_op: unsafe fn(*mut c_void, i32, f32, f32, f32) -> i64,
+    pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
     pub ee_units_fx_media: unsafe fn(*mut c_void, bool),
     pub ee_units_media_get: fn(u32) -> *mut c_void,
     pub ee_units_media_load: unsafe fn(*mut c_void, bool) -> i32,
@@ -235,15 +234,15 @@ pub struct GameHost {
     pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
     pub ee_app_sight_close: fn(),
     pub ee_rts_player_remove_killed_units: fn(*mut c_void),
-    pub ee_rts_world_add_unit_entry: unsafe fn(*mut c_void, *mut c_void, *mut c_void),
+    pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
-    pub ee_ge_t_save: unsafe fn(*const GeTransformation, *mut c_void) -> i32,
-    pub ee_ge_t_load: unsafe fn(*mut GeTransformation, *mut c_void) -> i32,
-    pub ee_ge_3d_point_save: unsafe fn(*const Ge3DPoint, *mut c_void) -> i32,
-    pub ee_ge_3d_point_load: unsafe fn(*mut Ge3DPoint, *mut c_void) -> i32,
-    pub ee_ge_orientation_save: unsafe fn(*const GeOrientation, *mut c_void) -> i32,
-    pub ee_ge_orientation_load: unsafe fn(*mut GeOrientation, *mut c_void) -> i32,
-    pub ee_units_upgrade_host: unsafe fn(i32, *mut c_void, *mut c_void, *mut c_void) -> i32,
+    pub ee_ge_t_save: fn(&GeTransformation, *mut c_void) -> i32,
+    pub ee_ge_t_load: fn(&mut GeTransformation, *mut c_void) -> i32,
+    pub ee_ge_3d_point_save: fn(&Ge3DPoint, *mut c_void) -> i32,
+    pub ee_ge_3d_point_load: fn(&mut Ge3DPoint, *mut c_void) -> i32,
+    pub ee_ge_orientation_save: fn(&GeOrientation, *mut c_void) -> i32,
+    pub ee_ge_orientation_load: fn(&mut GeOrientation, *mut c_void) -> i32,
+    pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
     pub ee_units_uu_host_tiles_new: fn() -> *mut c_void,
@@ -252,16 +251,17 @@ pub struct GameHost {
     pub ee_units_uu_host_units_new: fn() -> *mut c_void,
     pub ee_units_uu_host_units_delete: unsafe fn(*mut c_void),
     pub ee_units_uu_host_units_len: unsafe fn(*const c_void) -> u32,
-    pub ee_units_uu_host_units_get: unsafe fn(*const c_void, *mut u64),
-    pub ee_units_uu_host_units_set: unsafe fn(*mut c_void, *const u64, u32),
+    pub ee_units_uu_host_units_get: unsafe fn(*const c_void, &mut [u64]),
+    pub ee_units_uu_host_units_set: unsafe fn(*mut c_void, &[u64]),
     pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
     /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
-    pub ee_units_cgq_intersects: unsafe fn(*mut c_void, u64, *const [f32; 6], i32, u32, f32) -> i32,
+    pub ee_units_cgq_intersects:
+        fn(&crate::world::unit::Unit, &crate::world::unit::Unit, Option<&[f32; 6]>, u32, f32) -> i32,
     pub ee_units_cu_host: unsafe fn(i32, *mut c_void, u64, i64, i64, *mut [f32; 4]) -> i64,
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast:
         unsafe fn(*mut c_void, *mut c_void, *const [f32; 3], u32, u32, bool, *mut c_void) -> i32,
-    pub ee_gamecpp_calamity_class_random_location: unsafe fn(*mut c_void, *const [f32; 3], *mut [f32; 3]),
+    pub ee_gamecpp_calamity_class_random_location: unsafe fn(*mut c_void, &[f32; 3], &mut [f32; 3]),
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     pub ee_units_gobj_point: unsafe fn(*const c_void, bool, *mut [f32; 3]),
     pub ee_units_gobj_turret_part: unsafe fn(*const c_void, usize, *mut [f32; 3], *mut [[f32; 4]; 4]),
@@ -269,12 +269,12 @@ pub struct GameHost {
     pub ee_units_gemod_box_transform_top_z: unsafe fn(*const c_void, u32, *const [[f32; 4]; 4]) -> f32,
     pub ee_units_gemod_internal_transform: unsafe fn(*const c_void, u32, *mut [[f32; 4]; 4]),
     pub ee_units_gemod_tag_point: unsafe fn(*const c_void, u32, u32, *mut [f32; 3]),
-    pub ee_ge_color_load: unsafe fn(*mut [f32; 3], *mut c_void) -> i32,
-    pub ee_ge_color_save: unsafe fn(*const [f32; 3], *mut c_void) -> i32,
+    pub ee_ge_color_load: fn(&mut [f32; 3], *mut c_void) -> i32,
+    pub ee_ge_color_save: fn(&[f32; 3], *mut c_void) -> i32,
     /// the class host (EEUnitClass.cpp)
     pub ee_units_uc_host: unsafe fn(i32, *mut c_void, *mut c_void, u64, i64, i64, *mut [f32; 4]) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
-    pub ee_units_uu_host_tiles_set: unsafe fn(*mut c_void, *const [i32; 2], u32),
+    pub ee_units_uu_host_tiles_set: unsafe fn(*mut c_void, &[[i32; 2]]),
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs): their addresses
     /// `gFreeCamera`
     pub g_free_camera: fn() -> *mut bool,

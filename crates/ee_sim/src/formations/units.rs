@@ -238,8 +238,9 @@ fn sweep_formation(kind: i32, size: usize, first: Vec3, yaw: f32) -> (EeFormatio
 ///
 /// # Safety
 /// The caller holds the world (the simulation thread).
-pub unsafe fn capture_sweep() {
-    let token = WorldRead::begin();
+pub fn capture_sweep() {
+    // SAFETY: called on the simulation thread during capture sweep
+    let token = unsafe { WorldRead::begin() };
     let Some(world) = WorldView::global(&token) else { return };
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player(p) else { continue };

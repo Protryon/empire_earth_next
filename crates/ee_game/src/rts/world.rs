@@ -288,10 +288,7 @@ pub fn take_queued() -> Vec<(usize, usize)> {
 }
 
 /// `RTSWorld::FlushQueuedPlacements`: the queued units placed (a virtual), then released and the queue emptied.
-///
-/// # Safety
-/// `world` is the live object.
-pub unsafe fn flush_queued_placements<C: WorldCpp>(c: &mut C, world: usize) {
+pub fn flush_queued_placements<C: WorldCpp>(c: &mut C, world: usize) {
     c.place_queued_units(world);
     for (u, _) in take_queued() {
         c.unit_dereference(u);
@@ -400,27 +397,13 @@ pub(crate) mod ffi {
         unsafe { super::checksum(&mut Ffi, world as usize, checksum as usize) }
     }
 
-    /// `RTSWorld::GetUnit`.
-    ///
-    /// # Safety
-    /// `world` is the live object.
-    pub unsafe fn ee_rts_world_unit(world: *mut c_void, id: u32) -> *mut c_void {
-        unsafe { unit(&mut Ffi, world as usize, id) as *mut c_void }
-    }
-
     /// `RTSWorld::FlushQueuedPlacements`.
-    ///
-    /// # Safety
-    /// `world` is the live object.
-    pub unsafe fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
-        unsafe { flush_queued_placements(&mut Ffi, world as usize) }
+    pub fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
+        flush_queued_placements(&mut Ffi, world as usize)
     }
 
     /// `RTSWorld::AddUnitEntry`.
-    ///
-    /// # Safety
-    /// `world` is the live object, `unit` a live unit.
-    pub unsafe fn ee_rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
+    pub fn ee_rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
         add_unit_entry(&mut Ffi, world as usize, unit as usize, after as usize)
     }
 
@@ -527,7 +510,7 @@ mod tests {
         add_unit_entry(&mut c, 1, 5, 8);
         add_unit_entry(&mut c, 1, 6, 5);
         assert_eq!(queued(), [(5, 8), (6, 5)]);
-        unsafe { flush_queued_placements(&mut c, 1) };
+        flush_queued_placements(&mut c, 1);
         assert_eq!(
             c.calls(),
             "unit_reference(5)\nunit_reference(6)\nplace_queued_units(1)\nunit_dereference(5)\nunit_dereference(6)"

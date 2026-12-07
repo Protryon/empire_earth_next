@@ -135,7 +135,7 @@ impl GameGroups {
         unsafe {
             match op {
                 EE_UNITS_GROUP_OP_POST_SELECTION => {
-                    (crate::host::game().ee_screens_ui_post_icon_bar_once)(crate::units::host_fwd::user_interface());
+                    (crate::host::game().ee_screens_ui_post_icon_bar_once)();
                     return 0;
                 }
                 EE_UNITS_GROUP_OP_PLAYER_UNIT => {
@@ -475,15 +475,7 @@ impl GroupHost for GameGroups {
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top
         let areas: Vec<[i32; 4]> = areas.iter().map(|a| [a[3] as i32, a[0] as i32, a[1] as i32, a[2] as i32]).collect();
-        // SAFETY: the world's live map, the two lists' common length
-        unsafe {
-            (crate::host::game().ee_gamecpp_map_area_outlines)(
-                crate::units::host_fwd::world_map() as usize as *mut _,
-                areas.as_ptr().cast(),
-                continents.as_ptr(),
-                areas.len(),
-            )
-        };
+        (crate::host::game().ee_gamecpp_map_area_outlines)(&areas, continents);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         let mut io = EeUnitsGroupIo::default();

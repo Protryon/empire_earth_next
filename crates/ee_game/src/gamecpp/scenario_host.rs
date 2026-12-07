@@ -280,7 +280,7 @@ thread_local! {
 
 /// cbindgen:ignore
 pub(crate) unsafe fn text_op(
-    ctx: *mut EeScenarioTextContext,
+    ctx: &mut EeScenarioTextContext,
     op: u32,
     slot: u32,
     value: i32,
@@ -288,8 +288,8 @@ pub(crate) unsafe fn text_op(
     text: *const c_char,
     text2: *const c_char,
 ) -> *mut c_void {
-    let m = (*ctx).manager as *mut EeScenarioManagerLayout;
-    let file = if (*ctx).file.is_null() { null_mut() } else { (*((*ctx).file as *const EeFsSpec)).stream };
+    let m = ctx.manager as *mut EeScenarioManagerLayout;
+    let file = if ctx.file.is_null() { null_mut() } else { (*(ctx.file as *const EeFsSpec)).stream };
     match op {
         EE_SCENARIO_TEXT_OP_PLAYER_NAME => {
             let pl = g_player(value as u32 as usize);
@@ -308,12 +308,12 @@ pub(crate) unsafe fn text_op(
             if libc::fprintf(file.cast(), c"%s".as_ptr(), text) < 0 {
                 null_mut()
             } else {
-                ctx.cast()
+                core::ptr::from_mut(ctx).cast()
             }
         }
         EE_SCENARIO_TEXT_OP_EOF => {
             if libc::feof(file.cast()) != 0 {
-                ctx.cast()
+                core::ptr::from_mut(ctx).cast()
             } else {
                 null_mut()
             }
@@ -382,13 +382,13 @@ pub(crate) fn host_tiles(_: u32, _: i32, _: i32, _: i32, _: &mut ee_sim::scenari
 
 /// cbindgen:ignore
 pub(crate) unsafe fn stream_io(
-    stream: *mut EeScenarioStreamContext,
+    stream: &mut EeScenarioStreamContext,
     op: u32,
     slot: u32,
     _index: u32,
     io_value: *mut c_void,
 ) -> i32 {
-    let pf = Pf((*stream).file as usize);
+    let pf = Pf(stream.file as usize);
     match op {
         EE_SCENARIO_IO_READ_ULONG => pf.read_ulong(io_value as *mut u32) as i32,
         EE_SCENARIO_IO_READ_LONG => pf.read_long(io_value as *mut i32) as i32,
@@ -402,8 +402,8 @@ pub(crate) unsafe fn stream_io(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                let s = *(*stream).strings.add(slot as usize) as *mut EeUWideStringObj;
-                sys::ee_uwstring_load_file((*s).rec.cast(), (*stream).file) as i32
+                let s = *stream.strings.add(slot as usize) as *mut EeUWideStringObj;
+                sys::ee_uwstring_load_file((*s).rec.cast(), stream.file) as i32
             }
             #[cfg(test)]
             0
@@ -412,8 +412,8 @@ pub(crate) unsafe fn stream_io(
             #[cfg(not(test))]
             #[allow(clippy::unnecessary_cast)]
             {
-                let s = *(*stream).strings.add(slot as usize) as *const EeUWideStringObj;
-                sys::ee_uwstring_save_file((*s).rec.cast(), (*stream).file) as i32
+                let s = *stream.strings.add(slot as usize) as *const EeUWideStringObj;
+                sys::ee_uwstring_save_file((*s).rec.cast(), stream.file) as i32
             }
             #[cfg(test)]
             0
@@ -485,7 +485,11 @@ pub(crate) unsafe fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_TILES_ASSIGN => {
             #[cfg(not(test))]
-            sys::ee_units_uu_host_tiles_set(p, a as usize as *const [i32; 2], b as u32);
+            {
+                let slice =
+                    if b == 0 { &[] } else { core::slice::from_raw_parts(a as usize as *const [i32; 2], b as usize) };
+                sys::ee_units_uu_host_tiles_set(p, slice);
+            }
             0
         }
         ee_sim::scenario::entry::EE_SCENARIO_EN_STRINGS_PUSH_TEXT => {
@@ -646,14 +650,7 @@ thread_local! {
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe fn list_op(
-    _ctx: *mut c_void,
-    op: u32,
-    list: u32,
-    index: usize,
-    _element: *mut c_void,
-    _text: *const c_char,
-) -> *mut c_void {
+pub(crate) fn list_op(op: u32, list: u32, index: usize) -> *mut c_void {
     use ee_sim::scenario::lists::{EE_SCENARIO_LIST_OP_MEDIA, EE_SCENARIO_LIST_OP_RESOURCE, EE_SCENARIO_LIST_OP_TEXT};
     match op {
         EE_SCENARIO_LIST_OP_RESOURCE => {
@@ -667,7 +664,8 @@ pub(crate) unsafe fn list_op(
         EE_SCENARIO_LIST_OP_TEXT => LIST_TEXT.with(|cell| {
             let opt = cell.borrow();
             match opt.as_ref() {
-                Some(s) => ee_uwstring_text(s.rec) as *mut c_void,
+                // SAFETY: live UWideStringObj
+                Some(s) => unsafe { ee_uwstring_text(s.rec) as *mut c_void },
                 None => c"".as_ptr().cast_mut().cast::<c_void>(),
             }
         }),
@@ -688,16 +686,14 @@ pub(crate) unsafe fn list_op(
 }
 
 /// cbindgen:ignore
-pub(crate) unsafe fn world_cu(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
-    let ctx = ctx.cast::<ee_sim::scenario::entry::EeScenarioHostContext>();
+pub(crate) unsafe fn world_cu(ctx: &ee_sim::scenario::entry::EeScenarioHostContext, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::unit_change::{
         EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_PAUSED, EE_SCENARIO_CU_SCALE, EE_SCENARIO_WORLD_CU_RANDOM,
     };
-    let a = core::slice::from_raw_parts(a, 4);
     if op == EE_SCENARIO_WORLD_CU_RANDOM {
         return crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a[0] as i32, a[1] as i32) as i64;
     }
-    let unit = (*ctx).unit as usize;
+    let unit = ctx.unit as usize;
     let complex = crate::gamecpp::records::complex_of(unit);
     #[cfg(not(test))]
     match a[0] {
@@ -887,9 +883,8 @@ unsafe fn sme_sound_path() -> Vec<u8> {
 
 /// `ee_scenariocpp_world_atom` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::world_compose::*;
-    let a = core::slice::from_raw_parts(a, 6);
     let head = &mut *(run as *mut EeScenarioRunHead);
     let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
     let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) };
@@ -1180,10 +1175,9 @@ pub(crate) unsafe fn world_atom(run: *mut c_void, op: u32, a: *const i64) -> i64
 
 /// `ee_scenariocpp_host_world` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn host_world(run: *mut c_void, op: u32, args: &[i64; 6]) -> i64 {
     use ee_sim::scenario::effect::*;
     use ee_sim::scenario::world_route::{EE_SCENARIO_WORLD_RUN_FREE, EE_SCENARIO_WORLD_RUN_NEW};
-    let args = core::slice::from_raw_parts(a, 6);
     let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
     match op {
         EE_SCENARIO_WORLD_CONVERT => {
@@ -1344,9 +1338,8 @@ pub(crate) fn world_class(op: u32, a: &[i64; 6]) -> i64 {
 
 /// `ee_scenariocpp_world_create` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::world_compose::*;
-    let a = core::slice::from_raw_parts(a, 2);
     let head = &mut *(run as *mut EeScenarioRunHead);
     match op {
         EE_SCENARIO_WC_PLAN_WALL => {
@@ -1396,9 +1389,9 @@ pub(crate) unsafe fn world_create(run: *mut c_void, op: u32, a: *const i64) -> i
 
 /// `ee_scenariocpp_world_y` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::effect_text::*;
-    let args = |n| core::slice::from_raw_parts(a, n);
+    let args = |n: usize| &a[..n];
     let head = || &mut *(ctx as *mut EeScenarioRunHead);
     let eff = |h: &EeScenarioRunHead| &*(h.ctx.effect as *const ee_sim::scenario::elements::EESMEffect);
     match op {
@@ -1519,10 +1512,8 @@ extern "C" fn wz_tiles_push(ctx: *mut c_void, x: i32, y: i32) {
 
 /// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
-pub(crate) unsafe fn world_object(ctx: *mut c_void, op: u32, a: *const i64) -> i64 {
+pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHostContext, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::object_reads::*;
-    let a = core::slice::from_raw_parts(a, 5);
-    let hctx = &*(ctx as *const ee_sim::scenario::entry::EeScenarioHostContext);
     match op {
         EE_SCENARIO_WZ_GROUP_CONTAINS => {
             #[cfg(not(test))]

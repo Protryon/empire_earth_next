@@ -796,7 +796,7 @@ pub(crate) fn tiles_of_handle(h: u64) -> Vec<Tile> {
 pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
     let tiles = long_pairs(tiles);
     // SAFETY: live tile vector handle
-    unsafe { (crate::host::game().ee_units_uu_host_tiles_set)(ptr_mut(h), tiles.as_ptr(), tiles.len() as u32) }
+    unsafe { (crate::host::game().ee_units_uu_host_tiles_set)(ptr_mut(h), &tiles) }
 }
 
 /// Reads a `std::vector<EEUnit*>`'s handles by vector handle.
@@ -829,7 +829,7 @@ pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
         let n = (crate::host::game().ee_units_uu_host_units_len)(v) as usize;
         let mut out = vec![0; n];
         if n > 0 {
-            (crate::host::game().ee_units_uu_host_units_get)(v, out.as_mut_ptr());
+            (crate::host::game().ee_units_uu_host_units_get)(v, &mut out);
         }
         out
     }
@@ -861,5 +861,5 @@ pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
 /// `v` points to a live vector of units.
 pub unsafe fn set_units(v: *mut c_void, units: &[u64]) {
     // SAFETY: the caller's contract
-    unsafe { (crate::host::game().ee_units_uu_host_units_set)(v, units.as_ptr(), units.len() as u32) }
+    unsafe { (crate::host::game().ee_units_uu_host_units_set)(v, units) }
 }

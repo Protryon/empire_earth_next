@@ -325,7 +325,7 @@ pub mod game {
                         (crate::host::game().ee_units_media_load)(p, false);
                         0
                     }
-                    _ => (crate::host::game().ee_units_upgrade_host)(op, self.0.upgrade, p, self.0.player),
+                    _ => (crate::host::game().ee_units_upgrade_host)(op),
                 }
             }
         }

@@ -384,7 +384,7 @@ pub mod game {
                     return v;
                 }
                 // the unit host (EEUnit.cpp; units round 14: was ee_units_eum_host)
-                (crate::host::game().ee_units_eu_host)(op, unit as usize as *mut c_void, a, b, c)
+                (crate::host::game().ee_units_eu_host)(op, unit as usize as *mut c_void)
             }
         }
     }

@@ -216,14 +216,12 @@ mod rts {
 
     /// `RTSWorld::FlushQueuedPlacements`.
     pub fn flush_queued(w: P) {
-        // SAFETY: the live world, on the thread that owns it
-        unsafe { world::ee_rts_world_flush_queued_placements(w as *mut c_void) };
+        world::ee_rts_world_flush_queued_placements(w as *mut c_void);
     }
 
     /// `RTSWorld::AddUnitEntry(unit, NULL)`.
     pub fn add_unit_entry(w: P, u: P) {
-        // SAFETY: the live world and unit
-        unsafe { world::ee_rts_world_add_unit_entry(w as *mut c_void, u as *mut c_void, std::ptr::null_mut()) };
+        world::ee_rts_world_add_unit_entry(w as *mut c_void, u as *mut c_void, std::ptr::null_mut());
     }
 
     /// `RTSWorld::Clear`: the players and the map deleted.

@@ -327,7 +327,7 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
 
 /// `ee_units_eu_host` (was `EEComplexUnit.cpp`).
 /// cbindgen:ignore
-pub unsafe fn eu_host(op: i32, unit: *mut c_void, _a: u64, _b: i64, _c: i64) -> i64 {
+pub unsafe fn eu_host(op: i32, unit: *mut c_void) -> i64 {
     use ee_sim::units::eu_describe::EE_UNITS_EUM_CLASS_NAME;
     use ee_sim::units::eu_more::EE_UNITS_EUM_DELETE;
     match op {

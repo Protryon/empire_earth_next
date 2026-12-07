@@ -1008,10 +1008,10 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::PlAddPendingUnits => {
-                let lists = (*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists;
+                let lists = &mut *(*ee_sim::units::player_objects::objects_of(p as u64)).mGroupLists;
                 crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
                     core::ptr::with_exposed_provenance_mut(p),
-                    lists as *mut c_void,
+                    lists,
                     a[0] != 0,
                     a[1] != 0,
                 );
@@ -2740,8 +2740,7 @@ pub unsafe fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_tiles_set(out: *mut c_void, tiles: *const [i32; 2], count: u32) {
-    let slice = if count == 0 { &[] } else { core::slice::from_raw_parts(tiles, count as usize) };
+pub unsafe fn ee_units_uu_host_tiles_set(out: *mut c_void, slice: &[[i32; 2]]) {
     (*(out as *mut PtrVec<[i32; 2]>)).assign(slice);
 }
 
@@ -2761,13 +2760,13 @@ pub unsafe fn ee_units_uu_host_units_delete(units: *mut c_void) {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, count: u32) {
+pub unsafe fn ee_units_uu_host_units_set(out: *mut c_void, units: &[u64]) {
     let v = &mut *(out as *mut PtrVec<usize>);
     v.with_vec(|buf| {
         buf.clear();
-        buf.reserve(count as usize);
-        for i in 0..count as usize {
-            buf.push(*units.add(i) as usize);
+        buf.reserve(units.len());
+        for &u in units {
+            buf.push(u as usize);
         }
     });
 }
@@ -2775,38 +2774,41 @@ pub unsafe fn ee_units_uu_host_units_set(out: *mut c_void, units: *const u64, co
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_cgq_intersects(
-    context: *mut c_void,
-    candidate: u64,
-    line: *const [f32; 6],
-    segment: i32,
+pub fn ee_units_cgq_intersects(
+    a_unit: &ee_sim::world::unit::Unit,
+    b_unit: &ee_sim::world::unit::Unit,
+    line: Option<&[f32; 6]>,
     lod: u32,
     scale: f32,
 ) -> i32 {
-    let a = &(*(*(context as *const usize) as *const ee_sim::world::unit::Unit)).physical_model;
-    let b = &(*(core::ptr::with_exposed_provenance::<ee_sim::world::unit::Unit>(candidate as usize))).physical_model;
-    let l = if segment != 0 {
-        let f = *line;
-        Ge3DLine { start: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, direction: GeVector { x: f[3], y: f[4], z: f[5] } }
-    } else {
-        core::mem::zeroed()
-    };
-    i32::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
-        ee_render::ge::physical_walk::ee_ge_physical_table(),
-        &a.location,
-        a.model as *const _,
-        a.scale,
-        a.frame,
-        &b.location,
-        b.model as *const _,
-        b.frame,
-        &l,
-        segment != 0,
-        lod as u32,
-        b.scale,
-        b.scale,
-        b.scale * scale,
-    ))
+    let a = &a_unit.physical_model;
+    let b = &b_unit.physical_model;
+    let l = line.map_or(
+        Ge3DLine { start: Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, direction: GeVector { x: 0.0, y: 0.0, z: 0.0 } },
+        |f| Ge3DLine {
+            start: Ge3DPoint { x: f[0], y: f[1], z: f[2] },
+            direction: GeVector { x: f[3], y: f[4], z: f[5] },
+        },
+    );
+    // SAFETY: live physical models from `Unit`
+    unsafe {
+        i32::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
+            ee_render::ge::physical_walk::ee_ge_physical_table(),
+            &a.location,
+            a.model as *const _,
+            a.scale,
+            a.frame,
+            &b.location,
+            b.model as *const _,
+            b.frame,
+            &l,
+            line.is_some(),
+            lod as u32,
+            b.scale,
+            b.scale,
+            b.scale * scale,
+        ))
+    }
 }
 
 unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
