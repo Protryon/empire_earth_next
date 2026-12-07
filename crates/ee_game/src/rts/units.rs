@@ -974,8 +974,7 @@ pub fn ee_rts_unit_registry(fields: &EeUnitsRtsUnitFields, unit: *mut core::ffi:
 /// `fields` is the live unit's record.
 pub unsafe fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFields) -> u32 {
     static REPORTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-    // SAFETY: the function's contract
-    let id = unsafe { (*fields).mUnitID } as u32;
+    let id = (*fields).mUnitID as u32;
     if id == NO_ID && !REPORTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
         eprintln!("EE-HANDLE: a handle to a unit without an id ({fields:p}): it resolves to nothing");
     }

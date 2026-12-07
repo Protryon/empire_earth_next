@@ -70,8 +70,7 @@ pub(super) fn new_players(from_world: bool) -> P {
 /// # Safety
 /// `p` came from [`new_players`] and is not used again.
 pub(super) unsafe fn delete_players(p: P) {
-    // SAFETY: the function's contract
-    drop(unsafe { Box::from_raw(p as *mut PlayerChunk) });
+    drop(Box::from_raw(p as *mut PlayerChunk));
 }
 
 fn chunk<'a>(helper: P) -> &'a mut PlayerChunk {
@@ -439,13 +438,12 @@ fn hdr_strings(header: P) -> [*mut EeUStringObj; 4] {
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let l = std::alloc::Layout::new::<HeaderM>();
-    // SAFETY: a non-zero size
-    let header = unsafe { std::alloc::alloc_zeroed(l) } as P;
-    if header == 0 {
-        std::alloc::handle_alloc_error(l);
-    }
-    // SAFETY: the fresh header's zeroed members
-    unsafe {
+    // SAFETY: non-zero layout; freshly allocated zeroed header initialized in place
+    let header = unsafe {
+        let header = std::alloc::alloc_zeroed(l) as P;
+        if header == 0 {
+            std::alloc::handle_alloc_error(l);
+        }
         for s in hdr_strings(header) {
             *s = EeUStringObj::new();
         }
@@ -454,7 +452,8 @@ pub fn ee_gamecpp_hdr_new() -> *mut c_void {
             *m = EeUWideStringObj::new();
         }
         hdr_init(header);
-    }
+        header
+    };
     header as *mut c_void
 }
 
@@ -468,18 +467,15 @@ pub unsafe fn ee_gamecpp_hdr_delete(header: *mut c_void) {
     if header == 0 {
         return;
     }
-    // SAFETY: the function's contract
-    unsafe {
-        drop(Box::from_raw((*hdr(header)).mChunkTypes as *mut Vec<i32>));
-        for m in (*(header as *mut HeaderM)).media.iter_mut().rev() {
-            m.free();
-        }
-        super::options::destruct_in_place(hdr_options(header));
-        for s in hdr_strings(header).into_iter().rev() {
-            (*s).free();
-        }
-        std::alloc::dealloc(header as *mut u8, std::alloc::Layout::new::<HeaderM>());
+    drop(Box::from_raw((*hdr(header)).mChunkTypes as *mut Vec<i32>));
+    for m in (*(header as *mut HeaderM)).media.iter_mut().rev() {
+        m.free();
     }
+    super::options::destruct_in_place(hdr_options(header));
+    for s in hdr_strings(header).into_iter().rev() {
+        (*s).free();
+    }
+    std::alloc::dealloc(header as *mut u8, std::alloc::Layout::new::<HeaderM>());
 }
 
 /// A header Rust makes and deletes when it goes (was `Owned::new(O::PsHeaderNew, O::PsHeaderDelete)`).

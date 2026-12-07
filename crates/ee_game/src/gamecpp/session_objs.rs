@@ -671,45 +671,44 @@ fn client_game_host(
         session(cp, false, what, x, 0, 0, 0);
         0
     };
-    match op {
-        // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
-        C::CreateXferFile => {
-            // SAFETY: the transfer's NUL-terminated name
-            let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
-            let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
-            let file = super::server::ee_gamecpp_client_xfer_file(core::ptr::from_ref(&wide).cast(), b as u32);
-            // SAFETY: the name made above, not kept by the call
-            unsafe { wide.free() };
-            file as isize
+    // SAFETY: live client host arguments and global preferences
+    unsafe {
+        match op {
+            // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
+            C::CreateXferFile => {
+                let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char);
+                let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
+                let file = super::server::ee_gamecpp_client_xfer_file(core::ptr::from_ref(&wide).cast(), b as u32);
+                wide.free();
+                file as isize
+            }
+            // a server migration in progress
+            C::IsPlaybackRecordingSession => with_client_tail(client as P, |t| t.mIsMigrating) as isize,
+            // the network adapter preference (gNetworkAdapter)
+            C::ConnectTimeout => *(super::global_objects::gNetworkAdapter.0 as *const u32) as isize,
+            // 0xff until the server accepts it
+            C::ClientSlot => with_client_tail(client as P, |t| t.mUISlotNumber) as isize,
+            // set once booted
+            C::IgnoreConnectionTimeout => with_client_tail(client as P, |t| t.mIgnoreConnectionTimeout) as isize,
+            // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
+            C::SetConnectionState => do_session(EE_NETMSG_SESS_DO_CONNECTION_STATE, a as u32 as i32 as i64),
+            C::HandleMessage => do_session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a as i64),
+            C::HandleUserInput => do_session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64),
+            C::HandleConnectionLost => do_session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0),
+            C::HandleStartGame => do_session(EE_NETMSG_SESS_DO_START_GAME, 0),
+            C::HandleStopGame => 0,
+            C::HandleConnectionTimeoutWarning => {
+                super::server::ee_gamecpp_client_timeout_warning(a as u32);
+                0
+            }
+            // the transfer's file spec (CreateXferFile's)
+            C::FsFree => {
+                sd::file_free(a as P);
+                0
+            }
+            // the messages, the file: ee_game lle nemsg.rs
+            _ => crate::lle::nemsg::ee_lle_ne_client_host(cp, op, a, b, c, d),
         }
-        // a server migration in progress
-        C::IsPlaybackRecordingSession => with_client_tail(client as P, |t| t.mIsMigrating) as isize,
-        // the network adapter preference (gNetworkAdapter)
-        // SAFETY: the preference's place in gGamePreferences
-        C::ConnectTimeout => unsafe { *(super::global_objects::gNetworkAdapter.0 as *const u32) as isize },
-        // 0xff until the server accepts it
-        C::ClientSlot => with_client_tail(client as P, |t| t.mUISlotNumber) as isize,
-        // set once booted
-        C::IgnoreConnectionTimeout => with_client_tail(client as P, |t| t.mIgnoreConnectionTimeout) as isize,
-        // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
-        C::SetConnectionState => do_session(EE_NETMSG_SESS_DO_CONNECTION_STATE, a as u32 as i32 as i64),
-        C::HandleMessage => do_session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a as i64),
-        C::HandleUserInput => do_session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64),
-        C::HandleConnectionLost => do_session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0),
-        C::HandleStartGame => do_session(EE_NETMSG_SESS_DO_START_GAME, 0),
-        C::HandleStopGame => 0,
-        C::HandleConnectionTimeoutWarning => {
-            super::server::ee_gamecpp_client_timeout_warning(a as u32);
-            0
-        }
-        // the transfer's file spec (CreateXferFile's)
-        C::FsFree => {
-            sd::file_free(a as P);
-            0
-        }
-        // the messages, the file: ee_game lle nemsg.rs
-        // SAFETY: the caller's arguments
-        _ => unsafe { crate::lle::nemsg::ee_lle_ne_client_host(cp, op, a, b, c, d) },
     }
 }
 

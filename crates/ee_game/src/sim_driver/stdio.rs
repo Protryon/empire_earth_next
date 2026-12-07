@@ -62,13 +62,11 @@ mod crt {
     /// The C library is initialised (always, once the game runs).
     pub unsafe fn stream(which: c_int) -> *mut CFile {
         #[cfg(windows)]
-        // SAFETY: UCRT's stream table (0 stdin, 1 stdout, 2 stderr)
-        unsafe {
+        {
             __acrt_iob_func(which as c_uint)
         }
         #[cfg(target_os = "macos")]
-        // SAFETY: the C library's streams
-        unsafe {
+        {
             if which == 1 {
                 __stdoutp
             } else {
@@ -76,8 +74,7 @@ mod crt {
             }
         }
         #[cfg(all(not(windows), not(target_os = "macos")))]
-        // SAFETY: the C library's streams
-        unsafe {
+        {
             if which == 1 {
                 stdout
             } else {
@@ -109,12 +106,18 @@ pub fn set_env(name: &str, value: &str) {
 
 /// HostDupStderr: a duplicate of the process's stderr descriptor.
 pub fn dup_stderr() -> i32 {
-    #[cfg(all(windows, not(test)))]
+    #[cfg(not(test))]
     // SAFETY: descriptor 2
-    return unsafe { crt::_dup(2) };
-    #[cfg(all(not(windows), not(test)))]
-    // SAFETY: descriptor 2
-    return unsafe { crt::dup(2) };
+    unsafe {
+        #[cfg(windows)]
+        {
+            crt::_dup(2)
+        }
+        #[cfg(not(windows))]
+        {
+            crt::dup(2)
+        }
+    }
     #[cfg(test)]
     -1
 }
@@ -125,14 +128,11 @@ pub fn dup_stderr() -> i32 {
 /// `fd` is an open descriptor.
 #[cfg(not(test))]
 unsafe fn redirect_stderr(fd: std::ffi::c_int) {
-    // SAFETY: the caller's descriptor
-    unsafe {
-        crt::fflush(std::ptr::null_mut());
-        #[cfg(windows)]
-        crt::_dup2(fd, 2);
-        #[cfg(not(windows))]
-        crt::dup2(fd, 2);
-    }
+    crt::fflush(std::ptr::null_mut());
+    #[cfg(windows)]
+    crt::_dup2(fd, 2);
+    #[cfg(not(windows))]
+    crt::dup2(fd, 2);
 }
 
 /// HostSetStderr: stderr (descriptor 2) to the file, opened for writing, or (no file) back to the descriptor.

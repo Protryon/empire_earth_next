@@ -32,7 +32,7 @@ impl Pass {
     ];
 
     /// The passes the new renderer draws under `render.engine: wgpu` (R3 adds one per step).
-    pub const PORTED: &'static [Pass] = &[];
+    pub const PORTED: &'static [Pass] = &[Pass::Sky];
 
     pub fn name(self) -> &'static str {
         match self {

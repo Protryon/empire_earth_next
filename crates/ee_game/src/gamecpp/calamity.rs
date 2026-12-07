@@ -1574,8 +1574,7 @@ pub unsafe fn ee_gamecpp_calamity_state(calamity: *mut c_void) -> EeCalamityStat
 /// # Safety
 /// As [`ee_gamecpp_calamity_state`]; `state` valid.
 pub unsafe fn ee_gamecpp_calamity_set_state(state: *const EeCalamityState, calamity: *mut c_void) {
-    // SAFETY: the caller's contract
-    state_to(unsafe { &*state }, calamity as P);
+    state_to(&*state, calamity as P);
 }
 
 #[cfg(test)]

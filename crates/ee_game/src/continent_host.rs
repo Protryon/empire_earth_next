@@ -79,17 +79,22 @@ pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
         EE_ASTAR_CM_DEBUG_OUT => {
             h(O::DuDebugOut, 0, &[io.h[0] as i64]);
         }
-        // SAFETY: global region size and live random generator on the sim thread
-        EE_ASTAR_CM_REGION_SIZE => return unsafe { *region_size() } as i64,
-        EE_ASTAR_CM_SET_REGION_SIZE => unsafe { *region_size() = io.i[0] as i32 },
-        EE_ASTAR_CM_RANDOM => {
-            return unsafe {
-                ee_base::random::ee_urandom_generate_int(
-                    core::ptr::with_exposed_provenance_mut(io.h[0] as usize),
-                    0,
-                    io.i[0] as i32,
-                )
-            } as i64;
+        EE_ASTAR_CM_REGION_SIZE | EE_ASTAR_CM_SET_REGION_SIZE | EE_ASTAR_CM_RANDOM | EE_ASTAR_CM_SET_REGROWING => {
+            // SAFETY: global region size, live random generator, and live complex unit fields on the sim thread
+            unsafe {
+                match op {
+                    EE_ASTAR_CM_REGION_SIZE => return *region_size() as i64,
+                    EE_ASTAR_CM_SET_REGION_SIZE => *region_size() = io.i[0] as i32,
+                    EE_ASTAR_CM_RANDOM => {
+                        return ee_base::random::ee_urandom_generate_int(
+                            core::ptr::with_exposed_provenance_mut(io.h[0] as usize),
+                            0,
+                            io.i[0] as i32,
+                        ) as i64;
+                    }
+                    _ => (*complex_fields(io.h[0])).mIsRegrowing = true,
+                }
+            }
         }
         EE_ASTAR_CM_RANDOM_RANGE => return physics_random_range(io.i[0] as i32, io.i[1] as i32) as i64,
         EE_ASTAR_CM_PHYSICS_RANDOM => {
@@ -104,11 +109,6 @@ pub fn host(op: i32, io: &mut EeAStarCmIo) -> i64 {
                 as u64;
             let t = crate::gamecpp::records::world_read();
             return UnitView::of(&t, unit).map_or(0, |u| u.complex_unit_handle()) as i64;
-        }
-        EE_ASTAR_CM_SET_REGROWING => {
-            let fields = complex_fields(io.h[0]);
-            // SAFETY: live complex unit fields on the sim thread
-            unsafe { (*fields).mIsRegrowing = true };
         }
         _ => {}
     }

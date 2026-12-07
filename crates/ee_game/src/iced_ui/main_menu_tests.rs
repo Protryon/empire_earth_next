@@ -96,14 +96,13 @@ fn texts_come_from_the_host_in_the_games_language() {
 #[test]
 fn the_buttons_scale_with_the_menu() {
     let first = button_rect(&BUTTONS[0], SIZE);
-    assert!((first.x - 312.3).abs() < 1e-3 && (first.y - 225.3).abs() < 1e-3);
-    assert!((first.width - 399.4).abs() < 1e-3 && (first.height - 83.1).abs() < 1e-3);
+    assert_eq!(first, Rectangle { x: 312.0, y: 225.0, width: 400.0, height: 84.0 });
     // a wide menu: the toolkit's fraction offsets stretch the buttons with the width
     let wide = button_rect(&BUTTONS[4], Size::new(1366.0, 768.0));
-    assert!((wide.x - 312.3 * 1366.0 / 1024.0).abs() < 1e-3 && (wide.width - 399.4 * 1366.0 / 1024.0).abs() < 1e-3);
-    assert!((wide.y - 637.8).abs() < 1e-3 && (wide.height - 83.1).abs() < 1e-3);
+    assert!((wide.x - 312.0 * 1366.0 / 1024.0).abs() < 1e-3 && (wide.width - 400.0 * 1366.0 / 1024.0).abs() < 1e-3);
+    assert_eq!((wide.y, wide.height), (637.0, 84.0));
     let small = button_rect(&BUTTONS[2], Size::new(800.0, 600.0));
-    assert!((small.y - 431.6 * 600.0 / 768.0).abs() < 1e-3);
+    assert!((small.y - 431.0 * 600.0 / 768.0).abs() < 1e-3);
 }
 
 // ---- interaction

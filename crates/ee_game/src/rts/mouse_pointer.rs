@@ -276,8 +276,7 @@ mod ffi {
     /// # Safety
     /// `pointer` is the live object.
     pub unsafe fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> u32 {
-        // SAFETY: `pointer` is the live `Pointer` passed by `construct`
-        main_loop(unsafe { &*(pointer as *const Pointer) })
+        main_loop(&*(pointer as *const Pointer))
     }
 }
 

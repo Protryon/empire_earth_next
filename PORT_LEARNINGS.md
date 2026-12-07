@@ -46469,3 +46469,29 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   an hour+1" under heavy parallel load (a millisecond passes between the add and `wait_time`).
 - **Lesson**: an `io::Error` from an async runtime may carry only a kind; map by kind whenever `raw_os_error()` is
   None. A platform branch that only one machine's test run covers needs the other machine's run before a merge.
+
+## The renderer R3.1: the sky pass (r1-renderer, 2026-12-07)
+
+- **The sky's description comes from the classic models' own facts, split over the frame.** The classic path
+  stores the dome's colours, the cloud layer's points and scrolled coordinates and the star boxes into GE models at
+  the terrain's `FrameStarting`, and draws them at `RenderScene` with the camera and lights of that moment. The new
+  path does the same in two steps: `ro_terrain::sky_meshes` (the same `sky_frame` / `cloud_layer` over the same
+  `EeGfxTerrainFrame`) into `FrameDesc::sky` at the frame start, `place_sky` (the frame viewport's camera at the
+  sky's rear clipping 20000, the view rectangle, the ambients at the light fade) just before the scene. A unit test
+  compares the meshes with the classic models a `LogRaster` got from the same frame.
+- **What the fixed-function emulation did to the sky, as plain data:** the vertex colours are bytes
+  (`lrintf(c * 255)`), the ambient is a byte colour (`SetAmbientColor` x intensity, `lrintf`), lit = clamp(vertex x
+  ambient) per vertex, then modulated by the texture; Direct3D 7's pixel centres shift clip x by +1/width and y by
+  -1/height (times w); depth range 1..1, LESS_EQUAL, no writes, no culling. Nothing else of GX's 160 states matters
+  to the sky.
+- **Matrices:** GE's transformations are column-vector (`m[row][column]`, `compose` = product); `to_d3d` transposes
+  them for D3D's row vectors and GX hands D3D's row-major array to WGSL, which reads it column-major: the shader
+  sees P x V x W again. The new pass computes P x (swap x camera inverse) in GE's convention and uploads it by
+  columns.
+- **A frozen frame still had clocks:** the trees' sway clock steps on the graphics thread's time since the game
+  began (map-forest differed by 4.6% between two classic runs); the freeze restarts it with the water's last step
+  time (shared by every terrain mesh the process made: the menu's, earlier games').
+- **Merging a fix the other side also fixed:** the render-unit pool's head offset was fixed twice in opposite ways
+  (here `unit_at` handing out the head; on rust the fills taking `.head`); the merge took one side's `unit_at` and
+  the other's casts and every game faulted at its first frame. After a merge that touches the same pointer
+  arithmetic from both sides, read the result as one piece, not hunk by hunk.

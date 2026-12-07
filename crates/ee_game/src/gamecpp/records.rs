@@ -111,6 +111,11 @@ pub fn pl_rts_mut<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
     at_head_mut(pl, core::mem::offset_of!(Player, rts))
 }
 
+/// A player's saved members (mutable).
+pub fn pl_saved_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
+    at_head_mut(pl, core::mem::offset_of!(Player, saved))
+}
+
 /// A player's other plain members.
 pub fn pl_fields_mut<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
     at_head_mut(pl, core::mem::offset_of!(Player, fields))
@@ -246,11 +251,8 @@ pub fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
 /// # Safety
 /// `c` is a live computer `Player`.
 pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    // SAFETY: `c` is a live computer `Player` allocated with `computer: Some(...)`
-    unsafe {
-        let player = &mut *at_head::<Player>(c, 0);
-        &mut player.computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
-    }
+    let player = &mut *at_head::<Player>(c, 0);
+    &mut player.computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
 }
 
 /// The record of a live `UIEvent*` (`ee_ui::eventobj::EeUiEventFields`).
