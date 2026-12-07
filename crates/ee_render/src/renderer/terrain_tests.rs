@@ -397,3 +397,61 @@ fn a_texture_without_alpha_is_opaque_whatever_its_file_says() {
     assert_eq!(super::textures::levels(image.clone(), opaque)[0].rgba, [10, 20, 30, 255, 40, 50, 60, 255]);
     assert_eq!(super::textures::levels(image.clone(), TextureLoad::default())[0], image);
 }
+
+#[test]
+fn a_highlight_covers_the_valid_tiles_with_four_visible_corners() {
+    // tiles 0..=2 x 0..=1; point (3, 0) not visible, tile (1, 1) not valid; the window's last tile column is 2
+    let visible = |x: u32, y: u32| (x, y) != (3, 0);
+    let valid = |x: u32, y: u32| (x, y) != (1, 1);
+    let corners = highlight_corners([0, 0, 2, 1], [1.0, 0.5, 0.0], 0.5, (0, 0, 2, 5), visible, valid);
+    let tiles: Vec<_> = corners
+        .chunks(6)
+        .map(|c| match c[0].at {
+            CornerAt::Point(x, y) => (x, y),
+            CornerAt::World(_) => unreachable!(),
+        })
+        .collect();
+    assert_eq!(tiles, [(0, 0), (1, 0), (0, 1), (2, 1)]);
+    assert_eq!(corners[0].color, CornerColor::Constant([255, 128, 0]));
+    assert_eq!(corners[0].alpha, Some(128.0 / 255.0), "the opacity as the classic's byte");
+    let order: Vec<_> = corners[..6].iter().map(|c| c.at).collect();
+    let p = CornerAt::Point;
+    assert_eq!(order, [p(0, 0), p(0, 1), p(1, 0), p(0, 1), p(1, 1), p(1, 0)]);
+    assert_eq!(corners[0].gpu()[9], u32::from_le_bytes([255, 128, 0, 0]), "the colour in the tenth word");
+    assert!(highlight_corners([0, 0, 2, 1], [1.0; 3], 1.0, (5, 5, 9, 9), |_, _| true, |_, _| true).is_empty());
+}
+
+#[test]
+fn highlights_are_drawn_over_the_terrain_without_the_depth_test() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 8;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    clear_depth(&gpu, &depth_view, 0.0); // everything nearer than the terrain
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let grid = Grid { size: (2, 2), z: flat, color: [1.0; 3], missing: vec![] };
+    let mut cache = PointCache::default();
+    let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
+    let mut t = TerrainDraw {
+        points: (2, 2),
+        chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
+        window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 4] },
+        ..TerrainDraw::default()
+    };
+    flat_camera(&mut t, size);
+    t.highlights = highlight_corners([0, 0, 0, 0], [0.0, 1.0, 0.0], 1.0, (0, 0, 1, 1), |_, _| true, |_, _| true);
+    let mut pass = TerrainPass::default();
+    let mut textures = Textures::default();
+    assert_eq!(pass.draw(&t, &mut textures, &targets), 1);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 4, 4), [0, 255, 0, 255], "opaque green over the blue, depth ignored");
+}

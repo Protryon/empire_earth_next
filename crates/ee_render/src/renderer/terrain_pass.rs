@@ -36,6 +36,7 @@ struct In {
     @location(2) visibility_point: vec2<u32>,
     @location(3) alpha: f32,
     @location(4) uv: vec2<f32>,
+    @location(5) constant: u32,
 };
 
 struct Out {
@@ -65,6 +66,9 @@ fn vs(in: In) -> Out {
     }
     if (kind == 2u) {
         color = vec3<f32>(1.0);
+    }
+    if (kind == 3u) {
+        color = unpack4x8unorm(in.constant).xyz;
     }
     var visibility = 1.0;
     if ((in.flags & 8u) != 0u) {
@@ -141,7 +145,8 @@ struct Grid {
 /// The terrain pass: its pipelines by target format, layouts, samplers, the grid's textures, the white texture.
 #[derive(Default)]
 pub struct TerrainPass {
-    pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// by target format and kind (the terrain, or the highlights: no depth test or write)
+    pipelines: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16), wgpu::Sampler>,
     grid: Option<Grid>,
@@ -206,8 +211,13 @@ impl TerrainPass {
         })
     }
 
-    fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&format) {
+    fn pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        highlight: bool,
+    ) -> wgpu::RenderPipeline {
+        if let Some(p) = self.pipelines.get(&(format, highlight)) {
             return p.clone();
         }
         let (_, _, layout, module) = self.layout(device);
@@ -228,15 +238,15 @@ impl TerrainPass {
                     array_stride: 40,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3, 1 => Uint32, 2 => Uint32x2, 3 => Float32, 4 => Float32x2
+                        0 => Float32x3, 1 => Uint32, 2 => Uint32x2, 3 => Float32, 4 => Float32x2, 5 => Uint32
                     ],
                 }],
             },
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: !highlight,
+                depth_compare: if highlight { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::LessEqual },
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -254,7 +264,7 @@ impl TerrainPass {
             multiview: None,
             cache: None,
         });
-        self.pipelines.insert(format, pipeline.clone());
+        self.pipelines.insert((format, highlight), pipeline.clone());
         pipeline
     }
 
@@ -308,10 +318,11 @@ impl TerrainPass {
         }
         let Some(depth) = targets.depth else { return 0 };
         let Some([x, y, w, h]) = scaled_viewport(t.viewport, targets.logical, targets.physical) else { return 0 };
-        if t.draws.is_empty() {
+        if t.draws.is_empty() && t.highlights.is_empty() {
             return 0;
         }
-        let pipeline = self.pipeline(device, targets.color_format);
+        let pipeline = self.pipeline(device, targets.color_format, false);
+        let highlight_pipeline = self.pipeline(device, targets.color_format, true);
         let sampler = self.sampler(device, t.sampler);
         if self.white.is_none() {
             self.white = Some(super::textures::white(device, queue));
@@ -353,7 +364,17 @@ impl TerrainPass {
                 })
             })
             .collect();
-        let vertices: Vec<u8> = t.corners.iter().flat_map(|c| c.gpu()).flat_map(|w| w.to_le_bytes()).collect();
+        let highlights_from = t.corners.len() as u32;
+        let vertices: Vec<u8> =
+            t.corners.iter().chain(&t.highlights).flat_map(|c| c.gpu()).flat_map(|w| w.to_le_bytes()).collect();
+        let white_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("renderer terrain highlight"),
+            layout: material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&white) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("renderer terrain corners"),
             contents: &vertices,
@@ -385,8 +406,13 @@ impl TerrainPass {
                 pass.set_bind_group(1, group, &[]);
                 pass.draw(d.corners.clone(), 0..1);
             }
+            if !t.highlights.is_empty() {
+                pass.set_pipeline(&highlight_pipeline);
+                pass.set_bind_group(1, &white_group, &[]);
+                pass.draw(highlights_from..highlights_from + t.highlights.len() as u32, 0..1);
+            }
         }
         queue.submit(Some(encoder.finish()));
-        t.draws.len() as u64
+        t.draws.len() as u64 + u64::from(!t.highlights.is_empty())
     }
 }

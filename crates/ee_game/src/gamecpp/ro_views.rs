@@ -328,7 +328,8 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
 fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
     use ee_render::ge::tmobj::MeshPoints;
     use ee_render::renderer::terrain::{
-        corners_by_material, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints, TerrainSampler,
+        corners_by_material, highlight_corners, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints,
+        TerrainSampler,
     };
     use ee_render::renderer::{textures::TextureLoad, Pass};
     let mesh = world_mesh();
@@ -351,6 +352,13 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
             (named, index)
         })
         .collect();
+    // the editor's brush and the map's coloured rectangles: (rectangle, colour, opacity), back to front
+    let highlights: Vec<([i32; 4], [f32; 3], f32)> = {
+        let s = snapshot();
+        let brush =
+            s.brush_shown.then_some((s.brush_tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
+        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect()
+    };
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
         super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
@@ -376,6 +384,19 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
                 draw.chunks = r.terrain_chunks(&points, window);
                 draw.window = mesh.terrain_window(terrain, window, ripple, time);
                 (draw.corners, draw.draws) = corners_by_material(&plan_polygons(plan), &order, &draw.window);
+                let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
+                let bounds = (
+                    x0,
+                    y0,
+                    plan.tile_width.wrapping_add(x0).wrapping_add(1),
+                    plan.tile_height.wrapping_add(y0).wrapping_add(1),
+                );
+                let visible = |x: u32, y: u32| mesh.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)).is_some();
+                for &(rect, color, opacity) in &highlights {
+                    draw.highlights.extend(highlight_corners(rect, color, opacity, bounds, visible, |x, y| {
+                        terrain.is_valid_tile(x, y)
+                    }));
+                }
             }
         }
         if let Some(f) = r.frame_mut() {
@@ -474,6 +495,11 @@ fn terrain_classic() -> bool {
 
 /// The editor's brush highlight and the map's coloured rectangles (the snapshot's).
 fn te_highlights(_: *mut c_void, opacity: f32) {
+    // the new renderer's terrain pass drew them with the terrain (render.engine wgpu)
+    #[cfg(not(test))]
+    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
+        return;
+    }
     let (r, ortho) = (rast(), orthographic());
     // (copied out: the draws run without the snapshot's lock)
     let (mesh, terrain, brush, colored) = {

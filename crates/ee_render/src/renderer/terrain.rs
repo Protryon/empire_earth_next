@@ -277,6 +277,8 @@ pub enum CornerColor {
     Lit,
     Black,
     White,
+    /// a constant colour (R, G, B bytes: the highlights')
+    Constant([u8; 3]),
 }
 
 /// A polygon corner: where, its colour, the point whose visibility darkens it (None: fully visible), its alpha
@@ -300,10 +302,11 @@ impl TerrainCorner {
             CornerAt::Point(x, y) => ([f(x as f32), f(y as f32), 0], 1),
             CornerAt::World(p) => (p.map(f), 0),
         };
-        let color = match self.color {
-            CornerColor::Lit => 0,
-            CornerColor::Black => 1,
-            CornerColor::White => 2,
+        let (color, constant) = match self.color {
+            CornerColor::Lit => (0, 0),
+            CornerColor::Black => (1, 0),
+            CornerColor::White => (2, 0),
+            CornerColor::Constant([r, g, b]) => (3, u32::from_le_bytes([r, g, b, 0])),
         };
         let (vx, vy, vis_flag) = self.visibility.map_or((0, 0, 0), |(x, y)| (x, y, 1));
         let fog_alpha = u32::from(self.alpha.is_none());
@@ -318,7 +321,7 @@ impl TerrainCorner {
             f(self.alpha.unwrap_or(0.0)),
             f(self.uv[0]),
             f(self.uv[1]),
-            0,
+            constant,
         ]
     }
 }
@@ -377,6 +380,8 @@ pub struct TerrainDraw {
     pub window: WindowUpload,
     pub corners: Vec<TerrainCorner>,
     pub draws: Vec<MaterialDraw>,
+    /// the editor's brush and the map's coloured rectangles, drawn over the terrain without the depth test
+    pub highlights: Vec<TerrainCorner>,
     pub sampler: TerrainSampler,
     /// no visible tile row: the scene draws two black quads in front of the camera instead ([`black_quads`])
     pub empty_view: bool,
@@ -633,4 +638,45 @@ pub fn place_terrain(
         t.corners = black_quads(&viewport.camera.m, viewport.rear_clipping_distance);
         t.draws = vec![MaterialDraw { texture: None, corners: 0..t.corners.len() as u32 }];
     }
+}
+
+/// A highlight (`DrawTerrainHighlight`): a translucent colour over every valid tile of `rect` (its members as the
+/// classic read them: left, top, right, bottom tiles, inclusive) whose four corners are visible points; `window` is
+/// the visible tiles' first column and row and their last (the classic's `start + width + 1`), `visible` a point's
+/// visibility flag, `valid` a tile's.
+pub fn highlight_corners(
+    rect: [i32; 4],
+    color: [f32; 3],
+    opacity: f32,
+    window: (u32, u32, u32, u32),
+    visible: impl Fn(u32, u32) -> bool,
+    valid: impl Fn(u32, u32) -> bool,
+) -> Vec<TerrainCorner> {
+    let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0) as u8;
+    let constant = CornerColor::Constant(color.map(byte));
+    let alpha = f32::from(byte(opacity)) / 255.0;
+    let (start_x, start_y, end_x, end_y) = window;
+    let (left, top, right, bottom) = (rect[0] as u32, rect[1] as u32, rect[2] as u32, rect[3] as u32);
+    let mut out = Vec::new();
+    for y in top..=bottom {
+        for x in left..=right {
+            let corners = [(0, 0), (0, 1), (1, 0), (1, 1)];
+            if valid(x, y)
+                && (start_x..=end_x).contains(&x)
+                && (start_y..=end_y).contains(&y)
+                && corners.iter().all(|&(dx, dy)| visible(x + dx, y + dy))
+            {
+                for (dx, dy) in [(0, 0), (0, 1), (1, 0), (0, 1), (1, 1), (1, 0)] {
+                    out.push(TerrainCorner {
+                        at: CornerAt::Point(x + dx, y + dy),
+                        color: constant,
+                        visibility: None,
+                        alpha: Some(alpha),
+                        uv: [0.0, 0.0],
+                    });
+                }
+            }
+        }
+    }
+    out
 }
