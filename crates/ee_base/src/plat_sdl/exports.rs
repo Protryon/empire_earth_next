@@ -113,9 +113,12 @@ impl Host for SdlHost {
     }
 }
 
-unsafe extern "C" fn show_message(title: *const c_char, text: *const c_char, flags: u32) {
-    let (t, x) = (utf8_c(title), utf8_c(text));
-    SDL_ShowSimpleMessageBox(message_box_flags(flags), t.as_ptr().cast(), x.as_ptr().cast(), null_mut());
+fn show_message(title: &CStr, text: &CStr, flags: u32) {
+    // SAFETY: `title` and `text` are valid C strings; SDL3 message box API.
+    unsafe {
+        let (t, x) = (utf8_c(title.as_ptr()), utf8_c(text.as_ptr()));
+        SDL_ShowSimpleMessageBox(message_box_flags(flags), t.as_ptr().cast(), x.as_ptr().cast(), null_mut());
+    }
 }
 
 // ---- Win32: every window is subclassed (after SDL's window procedure is in place) for two things SDL does not give:

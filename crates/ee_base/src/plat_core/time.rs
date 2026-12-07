@@ -11,8 +11,7 @@
 use crate::plat_core::sim_clock;
 use std::ffi::{c_int, c_void};
 
-/// `PlatDateTime`: the header's layout.
-#[repr(C)]
+/// `PlatDateTime`: local date and time fields.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PlatDateTime {
     pub year: u16,
@@ -25,12 +24,10 @@ pub struct PlatDateTime {
     pub milliseconds: u16,
 }
 
-const _: () = assert!(std::mem::size_of::<PlatDateTime>() == 16);
-
 /// `PlatEvent`: opaque here.
 pub type PlatEvent = c_void;
 /// `PlatTimerCallback`: NULL is rejected by `PlatTimerStartCallback` on POSIX and never called.
-pub type PlatTimerCallback = Option<unsafe extern "C" fn(*mut c_void)>;
+pub type PlatTimerCallback = Option<unsafe fn(*mut c_void)>;
 
 /// FILETIME units (100 ns since 1601-01-01) of a Unix time.
 #[cfg(any(unix, test))]
@@ -309,11 +306,14 @@ mod imp {
         unsafe { timeEndPeriod(milliseconds) };
     }
 
-    pub unsafe fn get_local_time(out: *mut PlatDateTime) {
+    pub fn get_local_time() -> PlatDateTime {
         let mut time = MaybeUninit::<SYSTEMTIME>::uninit();
-        GetLocalTime(time.as_mut_ptr());
-        let time = time.assume_init();
-        *out = PlatDateTime {
+        // SAFETY: `time` is written by `GetLocalTime`.
+        let time = unsafe {
+            GetLocalTime(time.as_mut_ptr());
+            time.assume_init()
+        };
+        PlatDateTime {
             year: time.wYear,
             month: time.wMonth,
             day_of_week: time.wDayOfWeek,
@@ -322,7 +322,7 @@ mod imp {
             minute: time.wMinute,
             second: time.wSecond,
             milliseconds: time.wMilliseconds,
-        };
+        }
     }
 
     pub fn wall_clock_100ns() -> u64 {
@@ -481,13 +481,17 @@ mod imp {
 
     pub fn end_period(_milliseconds: u32) {}
 
-    pub unsafe fn get_local_time(out: *mut PlatDateTime) {
+    pub fn get_local_time() -> PlatDateTime {
         let mut now = libc::timeval { tv_sec: 0, tv_usec: 0 };
-        libc::gettimeofday(&mut now, std::ptr::null_mut());
-        let seconds = now.tv_sec;
-        let mut local: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&seconds, &mut local);
-        *out = PlatDateTime {
+        // SAFETY: `now` and `local` are stack-allocated and writable.
+        let local = unsafe {
+            libc::gettimeofday(&mut now, std::ptr::null_mut());
+            let seconds = now.tv_sec;
+            let mut local: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&seconds, &mut local);
+            local
+        };
+        PlatDateTime {
             year: (local.tm_year + 1900) as u16,
             month: (local.tm_mon + 1) as u16,
             day_of_week: local.tm_wday as u16,
@@ -496,7 +500,7 @@ mod imp {
             minute: local.tm_min as u16,
             second: local.tm_sec.min(59) as u16, // no leap second
             milliseconds: (now.tv_usec / 1000) as u16,
-        };
+        }
     }
 
     pub fn wall_clock_100ns() -> u64 {
@@ -704,7 +708,7 @@ pub fn PlatTimeEndPeriod(milliseconds: u32) {
 }
 
 pub unsafe fn PlatGetLocalTime(out: *mut PlatDateTime) {
-    imp::get_local_time(out)
+    *out = imp::get_local_time();
 }
 
 pub fn PlatTimeWallClock100ns() -> u64 {
@@ -732,12 +736,6 @@ pub fn PlatTimerStop(id: u32) -> c_int {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
-
-    #[test]
-    fn date_time_layout_is_the_headers() {
-        assert_eq!(std::mem::size_of::<PlatDateTime>(), 16);
-        assert_eq!(std::mem::offset_of!(PlatDateTime, milliseconds), 14);
-    }
 
     #[test]
     fn filetime_epoch_conversion() {
@@ -819,7 +817,7 @@ mod tests {
     }
 
     static SCALED_TICKS: AtomicU32 = AtomicU32::new(0);
-    unsafe extern "C" fn scaled_tick(_user: *mut c_void) {
+    unsafe fn scaled_tick(_user: *mut c_void) {
         SCALED_TICKS.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -909,7 +907,7 @@ mod tests {
     }
 
     static TICKS: AtomicU32 = AtomicU32::new(0);
-    unsafe extern "C" fn tick(user: *mut c_void) {
+    unsafe fn tick(user: *mut c_void) {
         assert_eq!(user as usize, 0x1234);
         TICKS.fetch_add(1, Ordering::SeqCst);
     }

@@ -377,31 +377,31 @@ unsafe fn load_text(base: *mut libc::FILE) -> Vec<u8> {
     data
 }
 
-unsafe fn read_text(reader: *mut TextReader, data: *mut c_char, size: usize) -> isize {
-    let start = (*reader).position.max(0) as usize;
-    let available = (*reader).data.len().saturating_sub(start);
-    let n = available.min(size);
+fn read_text(reader: &mut TextReader, out: &mut [u8]) -> isize {
+    let start = reader.position.max(0) as usize;
+    let available = reader.data.len().saturating_sub(start);
+    let n = available.min(out.len());
     if n > 0 {
-        std::ptr::copy_nonoverlapping((*reader).data.as_ptr().add(start), data.cast(), n);
-        (*reader).position += n as i64;
+        out[..n].copy_from_slice(&reader.data[start..start + n]);
+        reader.position += n as i64;
     }
     n as isize
 }
 
 /// A position in the filtered bytes, or -1. `SEEK_CUR` includes the negative backup stdio uses to discard
 /// readahead; the new position is what `fseek` and `ftell` treat as the cookie's offset.
-unsafe fn seek_text(reader: *mut TextReader, offset: i64, whence: c_int) -> i64 {
-    let len = (*reader).data.len() as i64;
+fn seek_text(reader: &mut TextReader, offset: i64, whence: c_int) -> i64 {
+    let len = reader.data.len() as i64;
     let next = match whence {
         libc::SEEK_SET => offset,
-        libc::SEEK_CUR => (*reader).position.saturating_add(offset),
+        libc::SEEK_CUR => reader.position.saturating_add(offset),
         libc::SEEK_END => len.saturating_add(offset),
         _ => return -1,
     };
     if next < 0 || next > len {
         return -1;
     }
-    (*reader).position = next;
+    reader.position = next;
     next
 }
 
@@ -426,10 +426,11 @@ mod text_stream {
     }
 
     unsafe extern "C" fn read_fn(cookie: *mut c_void, data: *mut c_char, size: c_int) -> c_int {
-        read_text(cookie.cast(), data, size as usize) as c_int
+        let buf = if size <= 0 { &mut [] } else { std::slice::from_raw_parts_mut(data.cast::<u8>(), size as usize) };
+        read_text(&mut *cookie.cast::<TextReader>(), buf) as c_int
     }
     unsafe extern "C" fn seek_fn(cookie: *mut c_void, offset: i64, whence: c_int) -> i64 {
-        seek_text(cookie.cast(), offset, whence)
+        seek_text(&mut *cookie.cast::<TextReader>(), offset, whence)
     }
     unsafe extern "C" fn close_fn(cookie: *mut c_void) -> c_int {
         close_text(cookie.cast())
@@ -457,10 +458,11 @@ mod text_stream {
     }
 
     unsafe extern "C" fn read_fn(cookie: *mut c_void, data: *mut c_char, size: usize) -> isize {
-        read_text(cookie.cast(), data, size)
+        let buf = if size == 0 { &mut [] } else { std::slice::from_raw_parts_mut(data.cast::<u8>(), size) };
+        read_text(&mut *cookie.cast::<TextReader>(), buf)
     }
     unsafe extern "C" fn seek_fn(cookie: *mut c_void, offset: *mut i64, whence: c_int) -> c_int {
-        let result = seek_text(cookie.cast(), *offset, whence);
+        let result = seek_text(&mut *cookie.cast::<TextReader>(), *offset, whence);
         if result < 0 {
             return -1;
         }
