@@ -552,7 +552,9 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_OPTIONS_DELETE => {
             if !p.is_null() {
                 let mut opts = Box::from_raw(p as *mut EeGameOptionsObj);
-                ee_base::ts::ee_ts_lock_free(opts.lock);
+                if !opts.lock.is_null() {
+                    Box::from_raw(opts.lock).destroy(&ee_base::ts::PlatHost);
+                }
                 for pl in &mut opts.players {
                     pl.name.free();
                 }

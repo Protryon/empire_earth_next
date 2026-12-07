@@ -181,16 +181,9 @@ pub extern "C" fn ee_sim_driver_tick_dump() {
 }
 
 /// A debug string of the game (PlatDebugSetHandler).
-///
-/// # Safety
-/// `text` is NULL or NUL ended.
-pub unsafe extern "C" fn ee_sim_driver_debug(text: *const c_char) {
-    if text.is_null() {
-        return;
-    }
+pub fn ee_sim_driver_debug(text: &CStr) {
     if let Some(d) = driver::driver() {
-        // SAFETY: the caller's contract
-        d.debug(unsafe { CStr::from_ptr(text) }.to_bytes());
+        d.debug(text.to_bytes());
     }
 }
 

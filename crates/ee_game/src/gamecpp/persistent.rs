@@ -279,7 +279,7 @@ unsafe fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-pub unsafe extern "C" fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
+pub unsafe fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
     if p.is_null() {
         return 0;
     }
@@ -330,7 +330,7 @@ pub fn chunk_unown(p: P) {
 ///
 /// # Safety
 /// `p` is NULL or a live `EEPersistent`.
-pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
+pub unsafe fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
     // SAFETY: the function's contract
     let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
     (match tag {
@@ -421,7 +421,7 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
 /// # Safety
 /// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
 /// call.
-pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
+pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
     // SAFETY: the function's contract
     let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
     // SAFETY (each kind): made by its `new_*`, as the tag says
@@ -542,14 +542,14 @@ pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
     use ee_base::fs::cppobj::{ee_fs_cpp_register, ee_fs_persistent_register_object, EeFsCppCalls};
     use ee_base::fs::EeFsMemFile;
 
-    unsafe extern "C" fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
+    fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
         MemFile::from_state(state.cast(), true).into_raw() as *mut c_void
     }
-    unsafe extern "C" fn load(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
+    unsafe fn load(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
         persistent_io(p, ma, mi, mf.0 as *mut c_void, false)
     }
-    unsafe extern "C" fn save(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
+    unsafe fn save(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
         persistent_io(p, ma, mi, mf.0 as *mut c_void, true)
     }
@@ -562,11 +562,9 @@ pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
         tag: ee_gamecpp_persistent_tag,
         delete: ee_gamecpp_persistent_delete,
     };
-    // SAFETY: `CALLS` is `'static` and `p` is a live persistent object
-    unsafe {
-        ee_fs_cpp_register(&CALLS);
-        ee_fs_persistent_register_object(p)
-    }
+    ee_fs_cpp_register(&CALLS);
+    // SAFETY: `p` is a live persistent object
+    unsafe { ee_fs_persistent_register_object(p) }
 }
 
 #[cfg(test)]

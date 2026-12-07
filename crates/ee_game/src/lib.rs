@@ -6,8 +6,6 @@
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-use std::ffi::c_char;
-
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
@@ -247,11 +245,7 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-///
-/// # Safety
-/// `log` must be callable from any thread for the life of the process, with a NUL-terminated line valid during the
-/// call.
-pub unsafe fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_char)) {
+pub fn ee_rust_init(log: fn(line: &str)) {
     ee_base::panic::install(log);
     // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
     #[cfg(not(test))]

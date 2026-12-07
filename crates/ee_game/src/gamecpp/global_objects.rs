@@ -429,7 +429,10 @@ pub(crate) unsafe fn delete_game_options(ptr: usize) {
     }
     let mut opts = unsafe { Box::from_raw(ptr as *mut GameOptionsM) };
     unsafe {
-        ee_base::ts::ee_ts_lock_free(opts.mLock.cast());
+        let lock = opts.mLock.cast::<ee_base::ts::EeTsLock>();
+        if !lock.is_null() {
+            Box::from_raw(lock).destroy(&ee_base::ts::PlatHost);
+        }
         opts.mCampaignName.free();
         opts.mScenarioName.free();
         opts.mMapType.free();

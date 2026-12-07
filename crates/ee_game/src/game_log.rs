@@ -73,15 +73,8 @@ fn wanted() -> Option<String> {
 
 /// A path in the game's form (the data root's drive form on POSIX too) as the system's.
 fn native(path: &str) -> Option<std::path::PathBuf> {
-    let c = std::ffi::CString::new(path).ok()?;
-    let mut out = [0 as c_char; 1024];
-    // SAFETY: a NUL-ended path, the buffer and its size
-    if unsafe { ee_base::plat_core::path::PlatPathToNative(c.as_ptr(), out.as_mut_ptr(), out.len() as u32) } == 0 {
-        return None;
-    }
-    // SAFETY: NUL ended
-    let n = unsafe { std::ffi::CStr::from_ptr(out.as_ptr()) }.to_string_lossy().into_owned();
-    Some(n.into())
+    let resolved = ee_base::plat_core::path::resolve_path(path.as_bytes())?;
+    Some(String::from_utf8_lossy(&resolved).into_owned().into())
 }
 
 static FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);

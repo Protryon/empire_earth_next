@@ -206,7 +206,10 @@ pub(crate) fn construct_in_place(o: P) {
 pub(crate) fn destruct_in_place(o: P) {
     // SAFETY: the live options' lock and strings, not used after
     unsafe {
-        ee_base::ts::ee_ts_lock_free(*((o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock));
+        let lock = *((o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock);
+        if !lock.is_null() {
+            Box::from_raw(lock).destroy(&ee_base::ts::PlatHost);
+        }
         for s in strings_of(o).rev() {
             (*s).free();
         }
