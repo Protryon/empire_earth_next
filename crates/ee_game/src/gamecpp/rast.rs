@@ -486,6 +486,13 @@ fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
     unsafe { &*viewport }
 }
 
+/// The frame's viewport (`gU4E8F08`) to read or change (the command units', the sky's; graphics and UI threads).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn frame_viewport_mut<'a>() -> &'a mut GeViewport {
+    // SAFETY: the game's frame viewport, live for the process
+    unsafe { &mut *frame_viewport() }
+}
+
 /// `viewport.GetViewRectangle()`.
 pub(crate) fn view_rectangle(viewport: *const GeViewport) -> GeRectangle {
     viewport_ref(viewport).view_rectangle

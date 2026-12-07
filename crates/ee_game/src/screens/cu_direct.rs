@@ -64,8 +64,7 @@ fn on(screen: u32) -> Rast {
 
 /// The frame's viewport (`gU4E8F08`).
 fn view<'a>() -> &'a mut GeViewport {
-    // SAFETY: the game's frame viewport, live for the process
-    unsafe { &mut *rast::frame_viewport() }
+    rast::frame_viewport_mut()
 }
 
 /// The control's arrow model's Rust object (`static_cast<GEModel*>(CU(ctl)->mModel)->mRust`).

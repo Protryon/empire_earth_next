@@ -9,6 +9,8 @@
 //!   buffer and z buffer, handed over between GX's submissions, so a pass not yet ported keeps drawing through the
 //!   classic path into the same targets and the game stays playable at every step.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template).
+//!   Ported (R3): [`sky`] (the dome or the star boxes, the clouds).
+//! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, chunks), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
 //!   renderer (`gx::ffi::draw_overlay` until R4).
@@ -19,9 +21,13 @@ pub mod frame;
 pub mod ids;
 pub mod plan;
 pub mod quad;
+pub mod sky;
 pub mod stats;
 pub mod targets;
+pub mod textures;
 
+#[cfg(test)]
+mod sky_tests;
 #[cfg(test)]
 mod test_gpu;
 #[cfg(test)]
@@ -44,6 +50,8 @@ pub struct Renderer {
     /// `EE_RENDER_STATS`: a stats line every so many frames (0: none)
     stats_every: u64,
     quads: quad::QuadPass,
+    sky: sky::SkyPass,
+    textures: textures::Textures,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
     last_size: (u32, u32),
 }
@@ -111,10 +119,18 @@ impl Renderer {
         true
     }
 
-    /// One ported pass drawn; its draw calls. R3 adds each pass's arm (none is ported yet).
+    /// One ported pass drawn; its draw calls. R3 adds each pass's arm.
     fn draw_pass(&mut self, pass: Pass, targets: &FrameTargets<'_>) -> u64 {
-        let _ = (pass, targets);
-        0
+        let Some(frame) = self.frame.as_ref() else { return 0 };
+        match pass {
+            Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures, targets)),
+            _ => 0,
+        }
+    }
+
+    /// The renderer's textures (loaded by name by the frame's builders).
+    pub fn textures_mut(&mut self) -> &mut textures::Textures {
+        &mut self.textures
     }
 
     /// Draws the frame's diagnostic quads now (tests; R3's 2D pass takes them over).
