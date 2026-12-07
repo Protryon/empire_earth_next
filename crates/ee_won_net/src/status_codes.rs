@@ -323,7 +323,7 @@ pub const WS_GameSpySupport_ConnError: i32 = 100110;
 
 /// The WON status of a socket error: its Winsock number, which is the SDK's `WS_WSAE*` code, through the platform
 /// layer's mapping (ee_base `winsock_of`: the system's code on Windows; the `io::ErrorKind`, then the errno for the
-/// codes std gives no kind of their own, elsewhere)..
+/// codes std gives no kind of their own, elsewhere; an error with no system code by its kind everywhere).
 pub fn of_io_error(error: &std::io::Error) -> i32 {
     ee_base::plat_sys::socket::imp::winsock_of(error) as i32
 }
@@ -755,7 +755,7 @@ mod tests {
             assert_eq!(super::of_io_error(&e), code);
             assert_eq!(super::io_kind(super::of_io_error(&e)), Some(k));
         }
-        #[cfg(not(windows))]
+        // an error with only a kind (tokio's not-ready WouldBlock) maps by its kind on every system
         for k in kinds {
             let s = super::of_io_error(&Error::from(k));
             assert_eq!(super::io_kind(s), Some(k), "{k:?} -> {s}");

@@ -39,9 +39,13 @@ fn status(result: i32) -> i32 {
     (result == 0) as i32
 }
 
-/// Winsock's number for an error: on Windows the system's own code (a socket call's error is a WSA code already).
+/// Winsock's number for an error: on Windows the system's own code (a socket call's error is a WSA code already);
+/// an error made without one (tokio's not-ready `WouldBlock`, std's own errors) by its kind.
 pub fn winsock_of(error: &io::Error) -> u32 {
-    error.raw_os_error().map_or(PLAT_SOCK_OTHER, |code| code as u32)
+    match error.raw_os_error() {
+        Some(code) => code as u32,
+        None => winsock_of_kind(error.kind()).unwrap_or(PLAT_SOCK_OTHER),
+    }
 }
 
 /// Makes `code` the thread's socket error (`PlatSocketLastError`).

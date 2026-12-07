@@ -41,31 +41,8 @@ pub fn set_last_error(code: u32) {
 /// Winsock's number for an error: by its `io::ErrorKind`; the errno values std files under no kind of their own (or
 /// under one shared with codes Winsock tells apart) by the table below.
 pub fn winsock_of(error: &io::Error) -> u32 {
-    use io::ErrorKind as K;
-    let by_kind = match error.kind() {
-        K::Interrupted => PLAT_SOCK_EINTR,
-        K::PermissionDenied => PLAT_SOCK_EACCES,
-        K::InvalidInput => PLAT_SOCK_EINVAL,
-        K::WouldBlock => PLAT_SOCK_EWOULDBLOCK,
-        K::AddrInUse => PLAT_SOCK_EADDRINUSE,
-        K::AddrNotAvailable => PLAT_SOCK_EADDRNOTAVAIL,
-        K::NetworkDown => PLAT_SOCK_ENETDOWN,
-        K::NetworkUnreachable => PLAT_SOCK_ENETUNREACH,
-        K::ConnectionAborted => PLAT_SOCK_ECONNABORTED,
-        K::ConnectionReset | K::BrokenPipe => PLAT_SOCK_ECONNRESET,
-        K::OutOfMemory => PLAT_SOCK_ENOBUFS,
-        K::NotConnected => PLAT_SOCK_ENOTCONN,
-        K::TimedOut => PLAT_SOCK_ETIMEDOUT,
-        K::ConnectionRefused => PLAT_SOCK_ECONNREFUSED,
-        K::HostUnreachable => PLAT_SOCK_EHOSTUNREACH,
-        K::InvalidFilename => PLAT_SOCK_ENAMETOOLONG,
-        K::DirectoryNotEmpty => PLAT_SOCK_ENOTEMPTY,
-        K::QuotaExceeded => PLAT_SOCK_EDQUOT,
-        K::StaleNetworkFileHandle => PLAT_SOCK_ESTALE,
-        _ => 0,
-    };
-    if by_kind != 0 {
-        return by_kind;
+    if let Some(code) = winsock_of_kind(error.kind()) {
+        return code;
     }
     #[rustfmt::skip]
     const TABLE: &[(i32, u32)] = &[
