@@ -304,7 +304,6 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
     use crate::scenario::elements::EESMTrigger;
     use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
     use crate::world::unit_arrays::RawArray;
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
     // SAFETY: the statements' contract: `t` a live trigger record (and `i` another for the copies)
     let tr = unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EESMTrigger>(t as usize) };
     if let Some(r) = entry_field(op, v, &mut |at| {
@@ -339,19 +338,19 @@ fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
         match op {
             EE_SCENARIO_TR_FIELDS => core::ptr::from_mut(&mut tr.mFields) as usize as i64,
             EE_SCENARIO_TR_NAME_EMPTY => {
-                ee_uwstring_assign_text(tr.mName.rec, c"".as_ptr());
+                tr.mName.assign_str("");
                 0
             }
             EE_SCENARIO_TR_TEXT_EMPTY => {
-                ee_uwstring_assign_text(tr.mText.rec, c"".as_ptr());
+                tr.mText.assign_str("");
                 0
             }
             EE_SCENARIO_TR_COPY_NAME => {
-                ee_uwstring_assign(tr.mName.rec, (*other()).mName.rec);
+                tr.mName.assign(&(*other()).mName);
                 0
             }
             EE_SCENARIO_TR_COPY_TEXT => {
-                ee_uwstring_assign(tr.mText.rec, (*other()).mText.rec);
+                tr.mText.assign(&(*other()).mText);
                 0
             }
             EE_SCENARIO_TR_ADD_TIMED | EE_SCENARIO_TR_WORLD_CINEMATIC => return None,

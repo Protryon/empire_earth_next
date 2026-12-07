@@ -77,7 +77,7 @@ impl Default for EeUnitsPlayerStatistics {
         EeUnitsPlayerStatistics {
             mStats: std::ptr::null_mut(),
             mEndTime: 0,
-            mName: ee_base::ustring::EeUWideStringObj { rec: std::ptr::null_mut() },
+            mName: ee_base::ustring::EeUWideStringObj::null(),
         }
     }
 }

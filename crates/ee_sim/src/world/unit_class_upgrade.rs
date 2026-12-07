@@ -6,7 +6,7 @@
 
 use std::mem::offset_of;
 
-use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
+use ee_base::ustring::EeUWideStringObj;
 
 use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
 use crate::world::heads::UnitClassUpgradeHead;
@@ -42,7 +42,7 @@ impl UnitClassUpgrade {
             fields: EeUnitsUnitClassUpgradeFields::default(),
             levels: [1; 16],
             total_cost: 0,
-            name: EeUWideStringObj { rec: ee_uwstring_new() },
+            name: EeUWideStringObj::new(),
             is_loading_media: false,
             is_loading_buttons: false,
         })
@@ -86,9 +86,8 @@ impl UnitClassUpgrade {
 impl Drop for UnitClassUpgrade {
     fn drop(&mut self) {
         if !self.name.rec.is_null() {
-            // SAFETY: `self.name.rec` was allocated with `ee_uwstring_new` and is owned by `self`.
-            unsafe { ee_uwstring_delete(self.name.rec) };
-            self.name.rec = std::ptr::null_mut();
+            // SAFETY: `self.name` was allocated with `EeUWideStringObj::new` and is owned by `self`.
+            unsafe { self.name.free() };
         }
     }
 }

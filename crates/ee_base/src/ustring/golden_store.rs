@@ -22,7 +22,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn state(s: &EeUString) -> String {
-    let bytes = unsafe { std::slice::from_raw_parts(s.string.cast::<u8>(), s.capacity as usize) };
+    let bytes = &s.buf()[..s.capacity as usize];
     format!(" = {} {} {}", s.length, s.capacity, hex(bytes))
 }
 
@@ -130,13 +130,13 @@ impl Replay {
             }
             "compact" => {
                 let k = self.slot(f[1]);
-                ee_ustring_compact(k);
+                (*k).compact();
                 state(&*k)
             }
             "at" => format!(" = {}", ee_ustring_at(self.slot(f[1]), f[2].parse().unwrap()) as i8),
             "size" => {
                 let k = self.slot(f[1]);
-                format!(" = {} {}", ee_ustring_size_of(k), ee_ustring_bytes_to_save(k))
+                format!(" = {} {}", ee_ustring_size_of(k), (*k).bytes_to_save())
             }
             "find" | "back" | "finds" | "backs" => {
                 let k = self.slot(f[1]);
@@ -160,8 +160,9 @@ impl Replay {
                     (*self.slot(f[2])).string
                 };
                 let c = ee_ustring_compare(a, b);
+                let (ab, bb) = (std::ffi::CStr::from_ptr(a).to_bytes(), std::ffi::CStr::from_ptr(b).to_bytes());
                 let bits =
-                    [c == 0, c != 0, c < 0, c <= 0, c > 0, c >= 0, c == 0, ee_ustring_compare_count(a, b, n(3)) == 0];
+                    [c == 0, c != 0, c < 0, c <= 0, c > 0, c >= 0, c == 0, compare_count(ab, bb, n(3) as usize) == 0];
                 format!(" = {}", bits.iter().map(|&x| if x { '1' } else { '0' }).collect::<String>())
             }
             "tok" | "nest" => {
@@ -172,8 +173,8 @@ impl Replay {
                 } else {
                     None
                 };
-                let text = crate::ustring::record_text(k);
-                let seps = crate::ustring::record_text(j);
+                let text = (*k).text_bytes();
+                let seps = (*j).text_bytes();
                 let pairs = if let Some(b) = brackets.as_ref() {
                     let pair = b.string.cast::<u8>();
                     nested_tokenize(text, seps, *pair, *pair.add(1))
@@ -200,20 +201,20 @@ impl Replay {
                 let (mode, length, data) = (f[2], n(3), unhex(f[4]));
                 let mut result: i64 = if mode == "0" { 5 } else { 0 };
                 if result == 0 && length != 0 {
-                    let buffer = ee_ustring_load_buffer(k, length);
+                    let buffer = (*k).load_buffer(length);
                     let read;
                     if mode == "2" {
                         read = 0;
                         result = 5;
                     } else {
                         read = (length as usize).min(data.len());
-                        std::ptr::copy_nonoverlapping(data.as_ptr(), buffer.cast::<u8>(), read);
+                        buffer[..read].copy_from_slice(&data[..read]);
                     }
                     if result == 0 && read as u32 != length {
                         result = 9;
                     }
                 }
-                ee_ustring_load_end(k, result == 0 && length != 0, length);
+                (*k).load_end(result == 0 && length != 0, length);
                 format!(" = {result}{}", state(&*k))
             }
             "save" => {
@@ -247,10 +248,7 @@ impl Replay {
                 let mut text = t.as_bytes().to_vec();
                 text.extend_from_slice(format!("|{}", f[3]).as_bytes());
                 let size = text.len() as u32 + 1;
-                let buffer = ee_ustring_format_buffer(k, size);
-                text.push(0);
-                std::ptr::copy(text.as_ptr(), buffer.cast::<u8>(), text.len());
-                ee_ustring_format_end(k, buffer, size);
+                (*k).format_bytes(&text);
                 format!(" = {}{}", size - 1, state(&*k))
             }
             other => panic!("unknown line {other}"),
@@ -284,7 +282,7 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
         if f[0] == "seq" {
             for s in r.slots.iter_mut() {
                 if !s.string.is_null() {
-                    unsafe { ee_ustring_free(s) };
+                    s.free_buffer();
                 }
             }
         }
@@ -298,7 +296,7 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
     }
     for s in r.slots.iter_mut() {
         if !s.string.is_null() {
-            unsafe { ee_ustring_free(s) };
+            s.free_buffer();
         }
     }
     (count, failed, first)

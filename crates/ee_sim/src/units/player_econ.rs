@@ -245,11 +245,8 @@ pub mod game {
             crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32 as i64).unwrap_or(0)
         }
         fn text_length(&mut self, text: u64) -> i32 {
-            // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
-            unsafe {
-                ee_base::ustring::ee_uwstring_length(*(text as usize as *const *mut ee_base::ustring::EeUWideString))
-                    as i32
-            }
+            // SAFETY: the decision's live `EeUWideStringObj`
+            unsafe { (*(text as usize as *const ee_base::ustring::EeUWideStringObj)).length() as i32 }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
             crate::units::rec::with_player_ref(self.refs.player as usize as u64, |pl| {

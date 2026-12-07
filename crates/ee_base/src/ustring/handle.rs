@@ -6,19 +6,12 @@
 //! The record keeps the original's buffer, length and capacity (its quirks are `record.rs`'s); only where it lives
 //! changed. A handle that is NULL (zeroed memory no constructor ran over) reads as no text, length 0.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
+use std::borrow::Cow;
 use std::ffi::{c_char, CStr};
 use std::ptr;
 
-use crate::ustring::wide::{
-    ee_uwstring_free, ee_uwstring_init, ee_uwstring_init_characters, ee_uwstring_init_copy, ee_uwstring_init_text,
-    EeUWideString,
-};
-
-use crate::ustring::record::{
-    ee_ustring_free, ee_ustring_init, ee_ustring_init_capacity, ee_ustring_init_copy, ee_ustring_init_text, EeUString,
-};
+use crate::ustring::record::{ee_ustring_free, ee_ustring_init_copy, text, EeUString};
+use crate::ustring::wide::{ee_uwstring_free, EeUWideString};
 
 fn blank() -> EeUString {
     EeUString { string: ptr::null_mut(), length: 0, capacity: 0 }
@@ -32,6 +25,22 @@ pub struct EeUStringObj {
 }
 
 impl EeUStringObj {
+    /// A null (unallocated) handle.
+    pub fn null() -> Self {
+        EeUStringObj { rec: ptr::null_mut() }
+    }
+    /// `UString()` (default capacity; freed by [`EeUStringObj::free`]).
+    pub fn new() -> Self {
+        EeUStringObj { rec: ee_ustring_new() }
+    }
+    /// `UString(text)` from a byte slice (up to its first NUL).
+    pub fn from_bytes(source: &[u8]) -> Self {
+        EeUStringObj { rec: Box::into_raw(Box::new(EeUString::from_bytes(source))) }
+    }
+    /// `UString(text)` from a Rust `&str`.
+    pub fn from_str_bytes(source: &str) -> Self {
+        Self::from_bytes(source.as_bytes())
+    }
     /// A handle to a fresh record no `ee_ustring_init*` has initialised yet (the target of one, or of a
     /// substring / concatenation); freed by [`EeUStringObj::free`].
     pub fn blank() -> Self {
@@ -48,31 +57,50 @@ impl EeUStringObj {
     pub fn usc(&self) -> *const EeUString {
         self.rec
     }
+    /// Shared reference to the underlying record, or `None` for a null handle.
+    pub fn as_record(&self) -> Option<&EeUString> {
+        // SAFETY: a handle is NULL or its live Rust-owned record.
+        unsafe { self.rec.as_ref() }
+    }
+    /// Mutable reference to the underlying record, or `None` for a null handle.
+    pub fn as_record_mut(&mut self) -> Option<&mut EeUString> {
+        // SAFETY: a handle is NULL or its live Rust-owned record.
+        unsafe { self.rec.as_mut() }
+    }
     /// `operator const char*` (NULL for a NULL handle).
     pub fn string(&self) -> *mut c_char {
-        // SAFETY: a handle is NULL or its live record
-        unsafe { ee_ustring_text(self.rec) as *mut c_char }
+        self.as_record().map_or(ptr::null_mut(), |r| r.string)
     }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
-        // SAFETY: as `string`
-        unsafe { ee_ustring_length(self.rec) }
+        self.as_record().map_or(0, |r| r.length)
     }
     /// `GetAllocatedLength()`.
     pub fn capacity(&self) -> u32 {
-        // SAFETY: as `string`
-        unsafe { ee_ustring_capacity(self.rec) }
+        self.as_record().map_or(0, |r| r.capacity)
     }
     /// The text up to the terminator (none for a NULL handle or buffer).
     pub fn bytes(&self) -> &[u8] {
-        // SAFETY: a live record's buffer is NUL-terminated
-        unsafe {
-            let t = ee_ustring_text(self.rec);
-            if t.is_null() {
-                &[]
-            } else {
-                CStr::from_ptr(t).to_bytes()
-            }
+        self.as_record().map_or(&[], EeUString::as_bytes)
+    }
+    /// Lossy UTF-8 view of the text up to the terminator.
+    pub fn as_str_lossy(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(self.bytes())
+    }
+    /// Assigns `source` bytes (up to its first NUL) if the handle is non-null.
+    pub fn assign_bytes(&mut self, source: &[u8]) {
+        if let Some(r) = self.as_record_mut() {
+            r.assign_bytes(source);
+        }
+    }
+    /// Assigns a Rust `&str` if the handle is non-null.
+    pub fn assign_str(&mut self, source: &str) {
+        self.assign_bytes(source.as_bytes());
+    }
+    /// Empties the string if the handle is non-null.
+    pub fn clear(&mut self) {
+        if let Some(r) = self.as_record_mut() {
+            r.clear();
         }
     }
     /// `~UString()` of a handle Rust made (the record and its buffer freed; the handle NULL).
@@ -80,9 +108,14 @@ impl EeUStringObj {
     /// # Safety
     /// The record is live and nothing uses it again.
     pub unsafe fn free(&mut self) {
-        // SAFETY: the caller's contract
-        unsafe { ee_ustring_delete(self.rec) };
+        ee_ustring_delete(self.rec);
         self.rec = ptr::null_mut();
+    }
+}
+
+impl Default for EeUStringObj {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -102,18 +135,12 @@ pub fn ee_ustring_blank() -> *mut EeUString {
 
 /// `UString()`.
 pub fn ee_ustring_new() -> *mut EeUString {
-    let s = ee_ustring_blank();
-    // SAFETY: a fresh record
-    unsafe { ee_ustring_init(s) };
-    s
+    Box::into_raw(Box::new(EeUString::new()))
 }
 
 /// `UString(unsigned long)`.
 pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
-    let s = ee_ustring_blank();
-    // SAFETY: a fresh record
-    unsafe { ee_ustring_init_capacity(s, capacity) };
-    s
+    Box::into_raw(Box::new(EeUString::with_capacity(capacity)))
 }
 
 /// `UString(const UString&)`.
@@ -122,8 +149,7 @@ pub fn ee_ustring_new_capacity(capacity: u32) -> *mut EeUString {
 /// `source` is a live record.
 pub unsafe fn ee_ustring_new_copy(source: *const EeUString) -> *mut EeUString {
     let s = ee_ustring_blank();
-    // SAFETY: a fresh record; the caller's contract
-    unsafe { ee_ustring_init_copy(s, source) };
+    ee_ustring_init_copy(s, source);
     s
 }
 
@@ -132,10 +158,7 @@ pub unsafe fn ee_ustring_new_copy(source: *const EeUString) -> *mut EeUString {
 /// # Safety
 /// `source` is a C string.
 pub unsafe fn ee_ustring_new_text(source: *const c_char) -> *mut EeUString {
-    let s = ee_ustring_blank();
-    // SAFETY: a fresh record; the caller's contract
-    unsafe { ee_ustring_init_text(s, source) };
-    s
+    Box::into_raw(Box::new(EeUString::from_bytes(text(source))))
 }
 
 /// `~UString()`: the buffer and the record freed (NULL: nothing).
@@ -146,11 +169,8 @@ pub unsafe fn ee_ustring_delete(s: *mut EeUString) {
     if s.is_null() {
         return;
     }
-    // SAFETY: the caller's contract (a blank record's NULL buffer frees nothing)
-    unsafe {
-        ee_ustring_free(s);
-        drop(Box::from_raw(s));
-    }
+    ee_ustring_free(s);
+    drop(Box::from_raw(s));
 }
 
 /// `operator const char*` (NULL for a NULL handle).
@@ -161,8 +181,7 @@ pub unsafe fn ee_ustring_text(s: *const EeUString) -> *const c_char {
     if s.is_null() {
         ptr::null()
     } else {
-        // SAFETY: the caller's contract
-        unsafe { (*s).string }
+        (*s).string
     }
 }
 
@@ -171,24 +190,10 @@ pub unsafe fn ee_ustring_text(s: *const EeUString) -> *const c_char {
 /// # Safety
 /// As [`ee_ustring_text`].
 pub unsafe fn ee_ustring_length(s: *const EeUString) -> u32 {
-    // SAFETY: the caller's contract
     if s.is_null() {
         0
     } else {
-        unsafe { (*s).length }
-    }
-}
-
-/// `GetAllocatedLength()`.
-///
-/// # Safety
-/// As [`ee_ustring_text`].
-pub unsafe fn ee_ustring_capacity(s: *const EeUString) -> u32 {
-    // SAFETY: the caller's contract
-    if s.is_null() {
-        0
-    } else {
-        unsafe { (*s).capacity }
+        (*s).length
     }
 }
 
@@ -198,18 +203,18 @@ mod tests {
 
     #[test]
     fn a_handle_owns_its_record() {
+        let mut s = EeUStringObj::from_str_bytes("abc");
+        assert_eq!(s.bytes(), b"abc");
+        assert_eq!((s.length(), s.capacity()), (3, 4));
+        let mut c = EeUStringObj { rec: unsafe { ee_ustring_new_copy(s.rec) } };
+        unsafe { s.free() };
+        assert!(s.bytes().is_empty());
+        assert_eq!(c.bytes(), b"abc");
         unsafe {
-            let mut s = EeUStringObj { rec: ee_ustring_new_text(c"abc".as_ptr()) };
-            assert_eq!(s.bytes(), b"abc");
-            assert_eq!((ee_ustring_length(s.rec), ee_ustring_capacity(s.rec)), (3, 4));
-            let c = ee_ustring_new_copy(s.rec);
-            s.free();
-            assert!(s.bytes().is_empty());
-            assert_eq!(CStr::from_ptr(ee_ustring_text(c)).to_bytes(), b"abc");
-            ee_ustring_delete(c);
+            c.free();
             ee_ustring_delete(ptr::null_mut());
-            assert_eq!(std::mem::size_of::<EeUStringObj>(), std::mem::size_of::<usize>());
         }
+        assert_eq!(std::mem::size_of::<EeUStringObj>(), std::mem::size_of::<usize>());
     }
 }
 
@@ -227,27 +232,93 @@ pub struct EeUWideStringObj {
 }
 
 impl EeUWideStringObj {
+    /// A null (unallocated) handle.
+    pub fn null() -> Self {
+        EeUWideStringObj { rec: ptr::null_mut() }
+    }
+    /// `UWideString()` (default capacity; freed by [`EeUWideStringObj::free`]).
+    pub fn new() -> Self {
+        EeUWideStringObj { rec: ee_uwstring_new() }
+    }
     /// `UWideString(text)` (a Rust-made string; freed by [`EeUWideStringObj::free`] or handed to C++, whose
     /// destructor frees it).
-    pub fn from_bytes(text: &[u8]) -> Self {
-        let mut z: Vec<u8> = text.iter().copied().take_while(|&b| b != 0).collect();
-        z.push(0);
-        // SAFETY: a NUL-terminated text
-        EeUWideStringObj { rec: unsafe { ee_uwstring_new_text(z.as_ptr() as *const c_char) } }
+    pub fn from_bytes(source: &[u8]) -> Self {
+        EeUWideStringObj { rec: Box::into_raw(Box::new(EeUWideString::from_bytes(source))) }
+    }
+    /// `UWideString(text)` from a Rust `&str`.
+    pub fn from_str_bytes(source: &str) -> Self {
+        Self::from_bytes(source.as_bytes())
+    }
+    /// Deep copy of this handle (`UWideString(const UWideString&)`).
+    pub fn clone_handle(&self) -> Self {
+        match self.as_record() {
+            Some(r) => EeUWideStringObj { rec: Box::into_raw(Box::new(r.clone_record())) },
+            None => Self::null(),
+        }
+    }
+    /// Shared reference to the underlying record, or `None` for a null handle.
+    pub fn as_record(&self) -> Option<&EeUWideString> {
+        // SAFETY: a handle is NULL or its live Rust-owned record.
+        unsafe { self.rec.as_ref() }
+    }
+    /// Mutable reference to the underlying record, or `None` for a null handle.
+    pub fn as_record_mut(&mut self) -> Option<&mut EeUWideString> {
+        // SAFETY: a handle is NULL or its live Rust-owned record.
+        unsafe { self.rec.as_mut() }
     }
     /// `operator const char*` (NULL for a NULL handle).
     pub fn string(&self) -> *mut c_char {
-        // SAFETY: a handle is NULL or its live record
-        unsafe { ee_uwstring_text(self.rec) as *mut c_char }
+        self.as_record().map_or(ptr::null_mut(), |r| r.string)
+    }
+    /// `GetLength()` (characters).
+    pub fn length(&self) -> u32 {
+        self.as_record().map_or(0, |r| r.length)
+    }
+    /// `GetTCHARLength()` (bytes).
+    pub fn byte_length(&self) -> u32 {
+        self.as_record().map_or(0, |r| r.byte_length)
     }
     /// The text up to the terminator (none for a NULL handle or buffer).
     pub fn bytes(&self) -> &[u8] {
-        let t = self.string();
-        if t.is_null() {
-            &[]
-        } else {
-            // SAFETY: a live record's buffer is NUL-terminated
-            unsafe { CStr::from_ptr(t).to_bytes() }
+        self.as_record().map_or(&[], EeUWideString::as_bytes)
+    }
+    /// CStr view of the text up to the terminator (empty if null).
+    pub fn as_cstr(&self) -> &CStr {
+        self.as_record().map_or(c"", EeUWideString::as_cstr)
+    }
+    /// Lossy UTF-8 view of the text up to the terminator.
+    pub fn as_str_lossy(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(self.bytes())
+    }
+    /// `operator=(const UWideString&)`.
+    pub fn assign(&mut self, src: &Self) {
+        if ptr::eq(self.rec, src.rec) {
+            return;
+        }
+        if let (Some(dst), Some(src)) = (self.as_record_mut(), src.as_record()) {
+            dst.assign_from(src);
+        }
+    }
+    /// `operator=(const char*)` from a byte slice (up to its first NUL).
+    pub fn assign_bytes(&mut self, source: &[u8]) {
+        if let Some(r) = self.as_record_mut() {
+            r.assign_bytes(source);
+        }
+    }
+    /// `operator=(const char*)` from a Rust `&str`.
+    pub fn assign_str(&mut self, source: &str) {
+        self.assign_bytes(source.as_bytes());
+    }
+    /// `operator+=` from a Rust `&str`.
+    pub fn append_str(&mut self, source: &str) {
+        if let Some(r) = self.as_record_mut() {
+            r.append_str(source);
+        }
+    }
+    /// `Clear`: empty, buffer kept.
+    pub fn clear(&mut self) {
+        if let Some(r) = self.as_record_mut() {
+            r.clear();
         }
     }
     /// The record (an `ee_uwstring_*` call's argument).
@@ -259,9 +330,14 @@ impl EeUWideStringObj {
     /// # Safety
     /// The record is live and nothing uses it again.
     pub unsafe fn free(&mut self) {
-        // SAFETY: the caller's contract
-        unsafe { ee_uwstring_delete(self.rec) };
+        ee_uwstring_delete(self.rec);
         self.rec = ptr::null_mut();
+    }
+}
+
+impl Default for EeUWideStringObj {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -272,18 +348,12 @@ pub fn ee_uwstring_blank() -> *mut EeUWideString {
 
 /// `UWideString()`.
 pub fn ee_uwstring_new() -> *mut EeUWideString {
-    let s = ee_uwstring_blank();
-    // SAFETY: a fresh record
-    unsafe { ee_uwstring_init(s) };
-    s
+    Box::into_raw(Box::new(EeUWideString::new()))
 }
 
 /// `UWideString(unsigned long)`: room for that many characters.
 pub fn ee_uwstring_new_characters(characters: u32) -> *mut EeUWideString {
-    let s = ee_uwstring_blank();
-    // SAFETY: a fresh record
-    unsafe { ee_uwstring_init_characters(s, characters) };
-    s
+    Box::into_raw(Box::new(EeUWideString::with_characters(characters)))
 }
 
 /// `UWideString(const UWideString&)`.
@@ -291,10 +361,7 @@ pub fn ee_uwstring_new_characters(characters: u32) -> *mut EeUWideString {
 /// # Safety
 /// `source` is a live record.
 pub unsafe fn ee_uwstring_new_copy(source: *const EeUWideString) -> *mut EeUWideString {
-    let s = ee_uwstring_blank();
-    // SAFETY: a fresh record; the caller's contract
-    unsafe { ee_uwstring_init_copy(s, source) };
-    s
+    Box::into_raw(Box::new((*source).clone_record()))
 }
 
 /// `UWideString(const char*)`.
@@ -302,10 +369,7 @@ pub unsafe fn ee_uwstring_new_copy(source: *const EeUWideString) -> *mut EeUWide
 /// # Safety
 /// `source` is a C string.
 pub unsafe fn ee_uwstring_new_text(source: *const c_char) -> *mut EeUWideString {
-    let s = ee_uwstring_blank();
-    // SAFETY: a fresh record; the caller's contract
-    unsafe { ee_uwstring_init_text(s, source) };
-    s
+    Box::into_raw(Box::new(EeUWideString::from_bytes(text(source))))
 }
 
 /// `~UWideString()`: the buffer and the record freed (NULL: nothing).
@@ -316,11 +380,8 @@ pub unsafe fn ee_uwstring_delete(s: *mut EeUWideString) {
     if s.is_null() {
         return;
     }
-    // SAFETY: the caller's contract (a blank record's NULL buffer frees nothing)
-    unsafe {
-        ee_uwstring_free(s);
-        drop(Box::from_raw(s));
-    }
+    ee_uwstring_free(s);
+    drop(Box::from_raw(s));
 }
 
 /// `operator const char*` (NULL for a NULL handle).
@@ -328,11 +389,10 @@ pub unsafe fn ee_uwstring_delete(s: *mut EeUWideString) {
 /// # Safety
 /// `s` is NULL or a live record.
 pub unsafe fn ee_uwstring_text(s: *const EeUWideString) -> *const c_char {
-    // SAFETY: the caller's contract
     if s.is_null() {
         ptr::null()
     } else {
-        unsafe { (*s).string }
+        (*s).string
     }
 }
 
@@ -341,11 +401,10 @@ pub unsafe fn ee_uwstring_text(s: *const EeUWideString) -> *const c_char {
 /// # Safety
 /// As [`ee_uwstring_text`].
 pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> u32 {
-    // SAFETY: the caller's contract
     if s.is_null() {
         0
     } else {
-        unsafe { (*s).length }
+        (*s).length
     }
 }
 
@@ -354,11 +413,10 @@ pub unsafe fn ee_uwstring_length(s: *const EeUWideString) -> u32 {
 /// # Safety
 /// As [`ee_uwstring_text`].
 pub unsafe fn ee_uwstring_byte_length(s: *const EeUWideString) -> u32 {
-    // SAFETY: the caller's contract
     if s.is_null() {
         0
     } else {
-        unsafe { (*s).byte_length }
+        (*s).byte_length
     }
 }
 
@@ -368,17 +426,17 @@ mod wide_tests {
 
     #[test]
     fn a_wide_handle_owns_its_record() {
+        let mut s = EeUWideStringObj::from_bytes("a\u{e9}".as_bytes());
+        assert_eq!(s.bytes(), "a\u{e9}".as_bytes());
+        assert_eq!((s.length(), s.byte_length()), (2, 3));
+        let mut c = s.clone_handle();
+        unsafe { s.free() };
+        assert!(s.bytes().is_empty());
+        assert_eq!(c.bytes(), "a\u{e9}".as_bytes());
         unsafe {
-            let mut s = EeUWideStringObj::from_bytes("a\u{e9}".as_bytes());
-            assert_eq!(s.bytes(), "a\u{e9}".as_bytes());
-            assert_eq!((ee_uwstring_length(s.rec), ee_uwstring_byte_length(s.rec)), (2, 3));
-            let c = ee_uwstring_new_copy(s.rec);
-            s.free();
-            assert!(s.bytes().is_empty());
-            assert_eq!(CStr::from_ptr(ee_uwstring_text(c)).to_bytes(), "a\u{e9}".as_bytes());
-            ee_uwstring_delete(c);
+            c.free();
             ee_uwstring_delete(ptr::null_mut());
-            assert_eq!(std::mem::size_of::<EeUWideStringObj>(), std::mem::size_of::<usize>());
         }
+        assert_eq!(std::mem::size_of::<EeUWideStringObj>(), std::mem::size_of::<usize>());
     }
 }

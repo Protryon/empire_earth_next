@@ -90,7 +90,7 @@ impl Default for EeGameCivFields {
         EeGameCivFields {
             mPurchasedUpgrades: EeCivUpgradeList::default(),
             mDeferredUpgrades: EeCivUpgradeList::default(),
-            mName: EeUWideStringObj { rec: std::ptr::null_mut() },
+            mName: EeUWideStringObj::null(),
             mAvailablePoints: 0,
             mMaxPoints: 0,
             mNoPointsAdded: false,
