@@ -47,10 +47,7 @@ pub(super) fn new_picker_storage() -> P {
 mod imp {
     use std::ffi::c_void;
 
-    use ee_base::fs::cppfile::{
-        ee_fs_file_create, ee_fs_file_get_length, ee_fs_file_read, ee_fs_file_set_position, ee_fs_file_write,
-    };
-    use ee_base::fs::spec::EeFsSpec;
+    use ee_base::fs::CppFile;
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_base::ts::{
@@ -654,9 +651,10 @@ mod imp {
                     let tile = map::map_tile(map::world_map(), a[0] as i32 as i64, a[1] as i32 as i64);
                     (map::tile_height(tile) < 0.0) as i64
                 }
-                O::FxMemoryData => {
-                    ee_base::fs::ffi::ee_fs_mem_data((*(p as *const ee_base::fs::spec::EeFsMemFileObj)).state) as i64
-                }
+                O::FxMemoryData => (*(p as *const ee_base::fs::spec::EeFsMemFileObj))
+                    .state()
+                    .and_then(|s| s.data())
+                    .unwrap_or(std::ptr::null()) as i64,
                 // `gWorld.GetEffectManager()->CreatePlacedEffect(point, effect, NULL)` (the manager is its Rust object)
                 O::FxWorldPlacedEffect => {
                     let manager = rec::g_fields().mEffectManager as *const *mut c_void;
@@ -1116,30 +1114,24 @@ mod imp {
                     0
                 }
                 // ---- the files (FSFile's members: its record, ee_base fs cppfile.rs)
-                O::FileSpecCreate => ee_fs_file_create(p as *mut EeFsSpec) as i64,
+                O::FileSpecCreate => CppFile(p as *mut _).create() as i64,
                 O::FxMemoryLength => {
-                    ee_fs_file_get_length(
-                        p as *const EeFsSpec,
-                        core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize),
-                    );
+                    CppFile(p as *mut _).length(&mut *core::ptr::with_exposed_provenance_mut::<u32>(a[0] as usize));
                     0
                 }
                 O::FwMemoryRewind => {
-                    ee_fs_file_set_position(p as *mut EeFsSpec, 0, 0, false); // kFileOriginBegin
+                    CppFile(p as *mut _).set_position(0, 0, false); // kFileOriginBegin
                     0
                 }
-                O::FwReadU32 | O::FwReadI32 => ee_fs_file_read(
-                    p as *mut EeFsSpec,
-                    core::ptr::with_exposed_provenance_mut::<u8>(a[0] as usize),
-                    4,
-                    std::ptr::null_mut(),
-                ) as i64,
-                O::FwWriteU32 | O::FwWriteI32 => ee_fs_file_write(
-                    p as *mut EeFsSpec,
-                    core::ptr::with_exposed_provenance::<u8>(a[0] as usize),
-                    4,
-                    std::ptr::null_mut(),
-                ) as i64,
+                O::FwReadU32 | O::FwReadI32 => {
+                    let buf =
+                        std::slice::from_raw_parts_mut(core::ptr::with_exposed_provenance_mut::<u8>(a[0] as usize), 4);
+                    CppFile(p as *mut _).as_file_mut().read_bytes(buf).0 as i64
+                }
+                O::FwWriteU32 | O::FwWriteI32 => {
+                    let buf = std::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u8>(a[0] as usize), 4);
+                    CppFile(p as *mut _).as_file_mut().write_bytes(buf).0 as i64
+                }
                 // ---- the graphic effects' table and the models' tag points (gfx geffect_table.rs, tags.rs)
                 O::FwGeffGet => ee_gfx_geffect_get(a[0] as u32 as u32) as i64,
                 O::FwGeffCount => ee_gfx_geffect_count() as u32 as i64,
@@ -1402,9 +1394,9 @@ mod imp {
                     0
                 }
                 // the C++ file objects: `new FSMemoryFile`, `FSDeleteFile` (the files' C++ calls table)
-                O::FwMemoryNew => {
-                    ee_base::fs::path_obj::new_memory_file(ee_base::fs::ffi::ee_fs_mem_new(1000, true, 1)) as i64
-                }
+                O::FwMemoryNew => ee_base::fs::path_obj::new_memory_file(Box::into_raw(Box::new(
+                    ee_base::fs::EeFsMemFile::new(1000, true, 1),
+                ))) as i64,
                 O::FwMemoryDelete | O::FxFileSpecDelete => {
                     if p != 0 {
                         ee_base::fs::path_obj::delete_found_file(core::ptr::with_exposed_provenance_mut(p));

@@ -475,33 +475,28 @@ pub(crate) fn file_set_file(file: P, name: &[u8]) {
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: P, access: u32) -> bool {
-    // SAFETY: a live spec
-    unsafe { ee_base::fs::spec::ee_fs_spec_open(spec(file), access) == 0 }
+    spec(file).open(access) == 0
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) {
-    // SAFETY: a live spec
-    unsafe { ee_base::fs::spec::ee_fs_spec_close(spec(file)) };
+    spec(file).close();
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: P) {
-    // SAFETY: a live spec
-    unsafe { ee_base::fs::spec::ee_fs_basic_delete(spec(file)) };
+    spec(file).basic_delete();
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: P) -> bool {
-    // SAFETY: a live spec
-    unsafe { ee_base::fs::spec::ee_fs_spec_create(spec(file)) == 0 && file_open(file, 2) }
+    spec(file).create() == 0 && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
 pub(crate) fn file_clone(file: P) -> P {
     let copy = super::hp(super::O::FileSpecNew, 0, &[]);
-    // SAFETY: two live specs
-    unsafe { ee_base::fs::spec::ee_fs_spec_assign(spec(copy), spec(file)) };
+    spec(copy).assign(spec(file));
     copy
 }
 

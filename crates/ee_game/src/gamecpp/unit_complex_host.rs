@@ -6,8 +6,8 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void, CStr};
 
-use ee_base::fs::cppfile::ee_fs_file_write;
 use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::wstr;
@@ -50,9 +50,8 @@ unsafe fn class_name_ptr(cls: usize) -> *const c_char {
     (*rec::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
 }
 
-unsafe fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
-    let mut written: u32 = 0;
-    ee_fs_file_write(spec, s.as_ptr().cast(), s.len() as u32, &mut written);
+fn write_fs_str(spec: *mut EeFsSpec, s: &[u8]) {
+    CppFile(spec.cast()).as_file_mut().write_bytes(s);
 }
 
 thread_local! {

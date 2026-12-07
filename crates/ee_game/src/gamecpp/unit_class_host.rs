@@ -7,8 +7,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
-use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::ustring::ee_uwstring_assign;
 use ee_render::ge::cppobj;
@@ -250,24 +249,24 @@ pub unsafe fn uc_host(
         }
         EE_UNITS_UC_DB_LOAD => {
             ee_data::tables::ee_data_objects_clear();
-            let file = core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize);
+            let mut file = CppFile(core::ptr::with_exposed_provenance_mut(a as usize));
             let rec_size = ee_data::tables::ee_data_object_record_size();
             let mut buf = vec![0u8; rec_size];
-            let mut count: u32 = 0;
-            let mut read: u32 = 0;
-            ee_fs_file_open(file, FILE_ACCESS_READ);
-            let mut res = ee_fs_file_read(file, core::ptr::from_mut(&mut count).cast(), 4, &mut read);
+            let mut count_bytes = [0u8; 4];
+            file.open(FILE_ACCESS_READ);
+            let mut res = file.as_file_mut().read_bytes(&mut count_bytes).0;
+            let count = u32::from_le_bytes(count_bytes);
             if res == 0 {
                 ee_data::tables::ee_data_objects_begin(count as usize);
                 for i in 0..count as usize {
-                    res = ee_fs_file_read(file, buf.as_mut_ptr().cast(), rec_size as u32, &mut read);
+                    res = file.as_file_mut().read_bytes(&mut buf).0;
                     ee_data::tables::ee_data_objects_load(i, &buf);
                     if res != 0 {
                         break;
                     }
                 }
             }
-            ee_fs_file_close(file);
+            file.close();
             res as i64
         }
         EE_UNITS_UC_DB_DELETE => {

@@ -107,8 +107,8 @@ ee_base::cpp_shims! {
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
-    use ee_base::fs::cppfile::{ee_fs_read_ulong, CppFile};
-    use ee_base::fs::FsWrite;
+    use ee_base::fs::cppfile::CppFile;
+    use ee_base::fs::{FsFile, FsWrite};
 
     pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
         core::ptr::with_exposed_provenance_mut(physics)
@@ -242,9 +242,9 @@ pub(crate) mod rust {
     fn file(file: usize) -> CppFile {
         CppFile(file as *mut c_void)
     }
-    pub fn read_ulong(file: usize, out: ShimOut<u32>) -> i32 {
-        // SAFETY: a live C++ file and the body's out value
-        unsafe { ee_fs_read_ulong(file as *mut c_void, out.0) }
+    pub fn read_ulong(f: usize, out: ShimOut<u32>) -> i32 {
+        // SAFETY: the body's out value
+        file(f).read_u32(unsafe { &mut *out.0 })
     }
     pub fn read_bool(f: usize, out: ShimOut<bool>) -> i32 {
         // SAFETY: the body's out value

@@ -5,8 +5,7 @@
 
 use core::ffi::{c_char, c_void};
 
-use ee_base::fs::cppfile;
-use ee_base::fs::spec::{self, EeFsString, TempSpec};
+use ee_base::fs::spec::{EeFsString, TempSpec};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
 use ee_render::ge::tmobj::{
     ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_point_edit, ee_ge_tm_tile_edit, EeGeTerrainMesh,
@@ -254,18 +253,13 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::FindNew => {
-            let mut directory = TempSpec::new();
-            let mut file = TempSpec::new();
-            unsafe {
-                spec::ee_fs_basic_init(&mut directory.0);
-                spec::ee_fs_spec_init(&mut directory.0, startup(false), startup(true));
-                spec::ee_fs_basic_init(&mut file.0);
-                spec::ee_fs_spec_init(&mut file.0, startup(false), startup(true));
-                directory.0.volume.assign(&*startup(false));
-                let mut d = (*startup(true)).bytes().to_vec();
-                d.extend_from_slice(b"Data\\Random Map Scripts\\");
-                directory.0.directory.assign_bytes(&d);
-            }
+            let mut directory = TempSpec::startup();
+            let file = TempSpec::startup();
+            let (vol, dir) = unsafe { (&*startup(false), &*startup(true)) };
+            directory.0.volume.assign(vol);
+            let mut d = dir.bytes().to_vec();
+            d.extend_from_slice(b"Data\\Random Map Scripts\\");
+            directory.0.directory.assign_bytes(&d);
             Box::into_raw(Box::new(RmapFind { directory, file })) as i64
         }
         O::FindDelete => {
@@ -273,20 +267,12 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             0
         }
         O::FindFirst => {
-            let find = unsafe { &mut *(p as *mut RmapFind) };
-            unsafe {
-                cppfile::ee_fs_file_first_file(
-                    &mut find.directory.0,
-                    c"*.rmv".as_ptr(),
-                    &mut find.file.0,
-                    startup(false),
-                    startup(true),
-                ) as i64
-            }
+            let (find, vol, dir) = unsafe { (&mut *(p as *mut RmapFind), &*startup(false), &*startup(true)) };
+            find.directory.0.first_file(c"*.rmv", &mut find.file.0, vol, dir) as i64
         }
         O::FindNext => {
             let find = unsafe { &mut *(p as *mut RmapFind) };
-            unsafe { cppfile::ee_fs_file_next_file(&mut find.directory.0, &mut find.file.0) as i64 }
+            find.directory.0.next_file(&mut find.file.0) as i64
         }
         O::FindName => {
             let find = unsafe { &*(p as *const RmapFind) };

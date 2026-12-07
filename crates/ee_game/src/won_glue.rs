@@ -1010,8 +1010,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             Op::SaveGetLength => {
                 let mut length: u32 = 0;
-                // SAFETY: the saved game's live spec
-                ee_base::fs::cppfile::ee_fs_file_get_length(spec(save(a).spec as isize), &mut length);
+                ee_base::fs::CppFile(save(a).spec as *mut _).length(&mut length);
                 SAVE_LENGTH.store(length as usize, Ordering::Relaxed);
                 0
             }

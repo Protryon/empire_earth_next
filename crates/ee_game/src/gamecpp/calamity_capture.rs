@@ -317,8 +317,7 @@ pub fn ee_gamecpp_capture_calamity_classes() {
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: P) {
     let mut length: i32 = 0; // GetPosition's out value
-                             // SAFETY: the live memory file (an FSFile)
-    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut length) };
+    ee_base::fs::CppFile(file as *mut _).position(&mut length);
     r.u32(length as u32);
     if length > 0 {
         let data = hp(O::FxMemoryData, file, &[]) as *const u8;

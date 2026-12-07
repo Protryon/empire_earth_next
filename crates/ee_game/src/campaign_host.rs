@@ -5,12 +5,11 @@
 use core::ffi::{c_char, c_void, CStr};
 use core::ptr::addr_of;
 
-use ee_base::fs::archive_obj::{self, EeFsArchiveObj};
-use ee_base::fs::cppfile;
+use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
-use ee_base::fs::ffi::{ee_fs_archive_get_tag, ee_fs_archive_set_tag};
-use ee_base::fs::path_obj::{self, EeFsPath};
-use ee_base::fs::spec::{self, EeFsSpec, EeFsString, TempSpec};
+use ee_base::fs::path_obj::EeFsPath;
+use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+use ee_base::fs::{status, CppFile};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
 use ee_sim::scenario::elements::EESMMediaStrings;
 
@@ -254,12 +253,6 @@ impl Drop for TempUStr {
     }
 }
 
-unsafe extern "C" fn assign_wide_tag(target: *mut c_void, text: *const c_char) {
-    // SAFETY: `target` is a live `UWideString*`, `text` is a C string
-    let bytes = if text.is_null() { &[][..] } else { unsafe { CStr::from_ptr(text).to_bytes() } };
-    wstr::obj_mut(target as usize).assign_bytes(bytes);
-}
-
 /// `std::vector<UWideString>` slice (MSVC x64 layout: `{ begin, end, cap }`).
 unsafe fn wide_vec_slice<'a>(vec: usize) -> &'a [EeUWideStringObj] {
     let ptrs = vec as *const *const EeUWideStringObj;
@@ -336,32 +329,28 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::PathFindFile => {
                 let name = TempUStr::from_cstr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
-                path_obj::ee_fs_path_find_file(
-                    path_of(p),
-                    &name.0,
-                    a[1] as usize as *mut *mut EeFsSpec,
-                    core::ptr::null_mut(),
-                ) as i64
+                let mut dir = TempSpec::startup();
+                (*path_of(p)).find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::SpecDelete => {
                 fs_direct::spec_delete(p);
                 0
             }
-            O::SpecRemove => cppfile::file_delete(p as *mut c_void) as i64,
+            O::SpecRemove => CppFile(p as *mut _).delete() as i64,
             O::ArchiveNew => {
-                let a_ptr: *mut EeFsArchiveObj =
-                    Box::into_raw(Box::new(core::mem::MaybeUninit::<EeFsArchiveObj>::uninit())).cast();
-                let f = core::ptr::addr_of_mut!((*a_ptr).archive_file);
-                let fresh = core::mem::ManuallyDrop::new(TempSpec::new());
-                core::ptr::copy_nonoverlapping(&fresh.0, f, 1);
-                spec::ee_fs_basic_init(f);
-                spec::ee_fs_spec_init(f, startup(false), startup(true));
-                archive_obj::ee_fs_arch_init_file(a_ptr, p as *const EeFsSpec);
-                a_ptr as usize as i64
+                let mut arch = Box::new(EeFsArchiveObj {
+                    archive_file: TempSpec::startup().into_inner(),
+                    table: core::ptr::null_mut(),
+                    mapping: core::ptr::null_mut(),
+                    view: core::ptr::null(),
+                    view_length: 0,
+                });
+                arch.init_file(&*(p as *const EeFsSpec));
+                Box::into_raw(arch) as usize as i64
             }
-            O::ArchiveOpen => archive_obj::ee_fs_arch_open(p as *mut EeFsArchiveObj) as i64,
+            O::ArchiveOpen => (*(p as *mut EeFsArchiveObj)).open() as i64,
             O::ArchiveClose => {
-                archive_obj::ee_fs_arch_close(p as *mut EeFsArchiveObj);
+                (*(p as *mut EeFsArchiveObj)).close();
                 0
             }
             O::ArchiveDelete => {
@@ -369,12 +358,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::ArchiveSetTag => {
-                let arch = p as *mut EeFsArchiveObj;
-                ee_fs_archive_set_tag(
-                    (*arch).table,
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                    core::ptr::with_exposed_provenance::<c_char>(a[1] as usize),
-                ) as i64
+                (*(p as *mut EeFsArchiveObj)).set_tag(cbytes(a[0]), cbytes(a[1]));
+                status::OK as i64
             }
             O::ArchiveFindFile => {
                 let name = TempUStr::from_cstr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
@@ -383,17 +368,14 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             O::ArchiveCreate => {
                 let list = &*(a[1] as usize as *const Vec<TempUStr>);
                 let raw: Vec<EeFsString> = list.iter().map(|s| EeFsString { rec: s.0.rec }).collect();
-                archive_obj::ee_fs_arch_create_list(
-                    p as *mut EeFsArchiveObj,
-                    core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
-                    raw.as_ptr(),
-                    raw.len(),
+                (*(p as *mut EeFsArchiveObj)).create_list(
+                    &*core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
+                    &raw,
                     0x1000,
                 ) as i64
             }
-            O::MemoryCopy => cppfile::ee_fs_file_copy(
-                p as *mut EeFsSpec,
-                core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+            O::MemoryCopy => CppFile(p as *mut _).as_file_mut().copy(
+                CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
                 false,
                 true,
             ) as i64,
@@ -451,28 +433,21 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::DataPathFindFile => {
                 let name = TempUStr::from_cstr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
-                let path = path_of(g::get!(gDataPath) as usize);
-                path_obj::ee_fs_path_find_file(
-                    path,
-                    &name.0,
-                    a[1] as usize as *mut *mut EeFsSpec,
-                    core::ptr::null_mut(),
-                ) as i64
+                let path = &*path_of(g::get!(gDataPath) as usize);
+                let mut dir = TempSpec::startup();
+                path.find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::DataPathExists => {
-                let path = path_of(g::get!(gDataPath) as usize);
-                (path_obj::ee_fs_path_has_file(path, core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)) == 0)
-                    as i64
+                let path = &*path_of(g::get!(gDataPath) as usize);
+                (path.has_file_bytes(cbytes(a[0])) == 0) as i64
             }
-            O::ArchiveGetTagInto => {
-                let arch = p as *const EeFsArchiveObj;
-                ee_fs_archive_get_tag(
-                    (*arch).table,
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                    assign_wide_tag,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                ) as i64
-            }
+            O::ArchiveGetTagInto => match (*(p as *const EeFsArchiveObj)).get_tag(cbytes(a[0])) {
+                Some(value) => {
+                    wstr::obj_mut(a[1] as usize).assign_bytes(value);
+                    status::OK as i64
+                }
+                None => status::NOT_FOUND as i64,
+            },
             O::LineNew => {
                 let obj = Box::new(EeUStringObj::from_bytes(cbytes(a[0])));
                 Box::into_raw(obj) as usize as i64
@@ -577,12 +552,11 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 (*s).file.assign_bytes(cbytes(a[0]));
                 0
             }
-            O::SpecCreate => cppfile::file_create(p as *mut c_void) as i64,
-            O::SpecOpenWrite => cppfile::file_open(p as *mut c_void, 2) as i64,
-            O::SpecClose => cppfile::file_close(p as *mut c_void) as i64,
-            O::SpecCopy => cppfile::ee_fs_file_copy(
-                p as *mut EeFsSpec,
-                core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
+            O::SpecCreate => CppFile(p as *mut _).create() as i64,
+            O::SpecOpenWrite => CppFile(p as *mut _).open(2) as i64,
+            O::SpecClose => CppFile(p as *mut _).close() as i64,
+            O::SpecCopy => CppFile(p as *mut _).as_file_mut().copy(
+                CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
                 false,
                 false,
             ) as i64,
@@ -599,12 +573,9 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 sys::ee_ustring_save_file(line.0.usc().cast(), p as *mut c_void) as i64
             }
             O::ArchiveStatus => {
-                let path = path_of(g::get!(gDataPath) as usize);
-                path_obj::ee_fs_path_archive_status(
-                    path,
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                    core::ptr::with_exposed_provenance_mut::<bool>(a[1] as usize),
-                );
+                let path = &*path_of(g::get!(gDataPath) as usize);
+                let name = TempUStr::from_cstr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
+                path.archive_status(&name.0, &mut *core::ptr::with_exposed_provenance_mut::<bool>(a[1] as usize));
                 0
             }
             O::HeaderListMedia => {

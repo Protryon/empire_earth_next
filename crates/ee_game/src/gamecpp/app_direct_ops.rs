@@ -9,7 +9,8 @@ use core::ptr::addr_of;
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppfile;
 use ee_base::fs::path_obj::{self, EeFsPath};
-use ee_base::fs::spec::{EeFsSpec, EeFsString};
+use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DLine, GeVector};
 use ee_base::records::{Ge3DPoint, GeColor};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
@@ -350,12 +351,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 full.extend_from_slice(cbytes(a[0]));
                 let name = TempUStr::from_bytes(&full);
                 let path = path_of(g::get!(gDataPath) as usize);
-                path_obj::ee_fs_path_find_file(
-                    path,
-                    &name.0,
-                    a[1] as usize as *mut *mut EeFsSpec,
-                    core::ptr::null_mut(),
-                ) as i64
+                let mut dir = TempSpec::startup();
+                (*path).find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::EntryOptionsWriteLock => {
                 let lock = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_LOCK;
@@ -381,14 +378,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::UsgDelete => {
-                cppfile::file_delete(core::ptr::with_exposed_provenance_mut(p));
+                CppFile(core::ptr::with_exposed_provenance_mut(p)).delete();
                 0
             }
             O::UsgCreate => {
-                cppfile::file_create(core::ptr::with_exposed_provenance_mut(p));
+                CppFile(core::ptr::with_exposed_provenance_mut(p)).create();
                 0
             }
-            O::UsgFOpenWrite => cppfile::ee_fs_file_fopen(ptr::<EeFsSpec>(p as usize), c"w".as_ptr()) as i64,
+            O::UsgFOpenWrite => CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().fopen(c"w") as i64,
             O::UsgPuts => {
                 let fp = (*(cptr::<EeFsSpec>(p as usize))).stream;
                 if !fp.is_null() {
@@ -403,12 +400,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 }
                 0
             }
-            O::UsgFirstFile => cppfile::ee_fs_file_first_file(
-                ptr::<EeFsSpec>(p as usize),
-                core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
-                startup(false),
-                startup(true),
+            O::UsgFirstFile => CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().first_file(
+                CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
+                &mut *core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
+                &*startup(false),
+                &*startup(true),
             ) as i64,
             O::UsgFileName => (*(cptr::<EeFsSpec>(p as usize))).file.string() as usize as i64,
 
@@ -466,12 +462,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::DataPathFindFile => {
                 let name = TempUStr::from_bytes((*(cptr::<EeUWideStringObj>(a[0] as usize))).bytes());
                 let path = path_of(g::get!(gDataPath) as usize);
-                path_obj::ee_fs_path_find_file(
-                    path,
-                    &name.0,
-                    a[1] as usize as *mut *mut EeFsSpec,
-                    core::ptr::null_mut(),
-                ) as i64
+                let mut dir = TempSpec::startup();
+                (*path).find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::FileSpecSetVolumeStartup => {
                 fs_direct::set_volume_startup(ptr::<EeFsSpec>(p as usize));
@@ -719,11 +711,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::FsPathAddArchive => {
-                path_obj::ee_fs_path_add_archive(
-                    path_of(p),
-                    core::ptr::with_exposed_provenance::<EeFsArchiveObj>(a[0] as usize),
-                    true,
-                );
+                (*path_of(p)).add_archive(&*core::ptr::with_exposed_provenance::<EeFsArchiveObj>(a[0] as usize), true);
                 0
             }
             O::FsPathAddDirectory => {
@@ -747,9 +735,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 fs_direct::set_directory_startup(ptr::<EeFsSpec>(p as usize), &tail);
                 0
             }
-            O::FileSpecIsDirectory => ee_base::fs::spec::ee_fs_spec_is_directory(ptr::<EeFsSpec>(p as usize)) as i64,
+            O::FileSpecIsDirectory => (*ptr::<EeFsSpec>(p as usize)).is_directory() as i64,
             O::FileSpecCreateDirectory => {
-                ee_base::fs::spec::ee_fs_spec_create_directory(ptr::<EeFsSpec>(p as usize));
+                (*ptr::<EeFsSpec>(p as usize)).create_directory();
                 0
             }
             O::DataArchivePresent => {
@@ -797,19 +785,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             ) as i64,
             O::DbLoadPremadeCivs => sys::ee_screens_civm_load(p, 1) as i64,
             O::EntrySpecFirstFile => {
-                let pat = (*(cptr::<EeUStringObj>(a[0] as usize))).string();
-                cppfile::ee_fs_file_first_file(
-                    ptr::<EeFsSpec>(p as usize),
+                let pat = CStr::from_ptr((*(cptr::<EeUStringObj>(a[0] as usize))).string());
+                CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().first_file(
                     pat,
-                    core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
-                    startup(false),
-                    startup(true),
+                    &mut *core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
+                    &*startup(false),
+                    &*startup(true),
                 ) as i64
             }
-            O::EntrySpecNextFile => cppfile::ee_fs_file_next_file(
-                ptr::<EeFsSpec>(p as usize),
-                core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize),
-            ) as i64,
+            O::EntrySpecNextFile => CppFile(core::ptr::with_exposed_provenance_mut(p))
+                .as_file_mut()
+                .next_file(&mut *core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize))
+                as i64,
             O::EntrySpecFileIsNot => {
                 let f = (*(cptr::<EeFsSpec>(p as usize))).file.string();
                 (ee_base::plat_core::string::PlatStrICmp(
@@ -1289,10 +1276,11 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 sys::ee_gfx_geffect_sort_media(media.as_ptr(), media.len());
                 0
             }
-            O::EntryArchiveCount => path_obj::ee_fs_path_count(path_of(g::get!(gDataPath) as usize), false) as i64,
+            O::EntryArchiveCount => (*path_of(g::get!(gDataPath) as usize)).archive_count() as i64,
             O::MemFileRewind => {
-                let st = (*(cptr::<ee_base::fs::spec::EeFsMemFileObj>(p as usize))).state;
-                ee_base::fs::ffi::ee_fs_mem_set_position(st, 0, 0);
+                if let Some(st) = (*(ptr::<ee_base::fs::spec::EeFsMemFileObj>(p as usize))).state_mut() {
+                    st.set_position(0, 0);
+                }
                 0
             }
             O::RastPrimaryClear => {
@@ -1923,11 +1911,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntrySpecVecPush => {
-                let s = ee_base::fs::path_obj::spec_object_new() as *mut EeFsSpec;
-                ee_base::fs::spec::ee_fs_spec_init_copy(
-                    s,
-                    core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
-                );
+                let s = ee_base::fs::path_obj::spec_object_new();
+                (*s).init_copy(&*core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize));
                 (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize))).push(s);
                 0
             }
@@ -1939,23 +1924,19 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::EntrySpecVecSize => (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize))).len() as i64,
             O::EntrySpecVecGet => {
                 let src = (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize)))[a[0] as usize];
-                ee_base::fs::spec::ee_fs_spec_assign(
-                    core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize),
-                    src,
-                );
+                (*core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[1] as usize)).assign(&*src);
                 0
             }
             O::EntryArchiveTimestamp => {
-                let path = path_of(g::get!(gDataPath) as usize);
-                let arch = path_obj::ee_fs_path_archive(path, a[0] as u32);
-                i64::from(
-                    ee_base::fs::ffi::ee_fs_archive_get_tag(
-                        (*arch).table,
-                        c"Timestamp".as_ptr(),
-                        assign_wstr_tag,
-                        core::ptr::with_exposed_provenance_mut(p),
-                    ) == 0,
-                )
+                let path = &*path_of(g::get!(gDataPath) as usize);
+                let found = match path.archive(a[0] as u32 as usize).and_then(|arch| arch.get_tag(b"Timestamp")) {
+                    Some(value) => {
+                        wstr::assign(p, value);
+                        true
+                    }
+                    None => false,
+                };
+                i64::from(found)
             }
             O::RunNewResource => {
                 let lang = ee_base::util::strings::ee_util_resource_strings_language();
@@ -2749,12 +2730,6 @@ pub fn ee_units_cgq_intersects(
             b.scale * scale,
         ))
     }
-}
-
-unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
-    // SAFETY: live UWideString* and NUL-terminated C string from archive tag
-    let bytes = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
-    wstr::assign(ctx as usize, bytes);
 }
 
 #[repr(C)]

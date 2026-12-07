@@ -353,8 +353,7 @@ pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
     let mut count: i64 = 0;
     ee_tech_clear_node_epochs();
     while result == TK_OK
-        // SAFETY: the open file's record
-        && unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const _, &mut position) } as i64 == TK_OK
+        && ee_base::fs::CppFile(file as *mut _).position(&mut position) as i64 == TK_OK
         && (position as u32) < length
     {
         ob::epochs_resize(tree, count + 1);

@@ -6,9 +6,9 @@ use core::cell::RefCell;
 use core::ffi::{c_void, CStr};
 use core::ptr::{addr_of, null_mut};
 
-use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
-use ee_base::fs::path_obj::{self, EeFsPath};
-use ee_base::fs::spec::{EeFsSpec, EeFsString};
+use ee_base::fs::path_obj::EeFsPath;
+use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+use ee_base::fs::CppFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::cppobj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
@@ -85,32 +85,39 @@ pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
                 full.extend_from_slice(b".tai");
                 let mut fs_name = EeFsString::from_bytes(&full);
                 let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
-                let r =
-                    path_obj::ee_fs_path_find_file(path, &fs_name, a as usize as *mut *mut EeFsSpec, null_mut()) as i64;
+                let mut dir = TempSpec::startup();
+                let r = (*path).find_file(
+                    &fs_name,
+                    &mut *core::ptr::with_exposed_provenance_mut::<*mut EeFsSpec>(a as usize),
+                    &mut dir.0,
+                ) as i64;
                 fs_name.free();
                 r
             }),
             EE_UNITS_SCRIPT_H_OPEN => {
-                ee_fs_file_open(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize), FILE_ACCESS_READ) as i64
+                CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).open(FILE_ACCESS_READ) as i64
             }
             EE_UNITS_SCRIPT_H_GET_LENGTH => {
-                ee_fs_file_get_length(
-                    core::ptr::with_exposed_provenance::<EeFsSpec>(a as usize),
-                    core::ptr::with_exposed_provenance_mut::<u32>(b as usize),
-                );
+                CppFile(core::ptr::with_exposed_provenance_mut(a as usize))
+                    .length(&mut *core::ptr::with_exposed_provenance_mut::<u32>(b as usize));
                 0
             }
             EE_UNITS_SCRIPT_H_READ => {
-                ee_fs_file_read(
-                    core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize),
-                    core::ptr::with_exposed_provenance_mut::<u8>(b as usize),
-                    c as u32,
-                    core::ptr::with_exposed_provenance_mut::<u32>(d as usize),
-                );
+                let len = c as u32 as usize;
+                let buf = if len == 0 {
+                    &mut []
+                } else {
+                    core::slice::from_raw_parts_mut(core::ptr::with_exposed_provenance_mut::<u8>(b as usize), len)
+                };
+                let (_, got) =
+                    CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).as_file_mut().read_bytes(buf);
+                if let Some(n) = got {
+                    *core::ptr::with_exposed_provenance_mut::<u32>(d as usize) = n;
+                }
                 0
             }
             EE_UNITS_SCRIPT_H_CLOSE => {
-                ee_fs_file_close(core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a as usize));
+                CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).close();
                 0
             }
             EE_UNITS_SCRIPT_H_DELETE => {
