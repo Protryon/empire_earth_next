@@ -180,8 +180,7 @@ fn new_array<T: Clone>(count: usize, value: T) -> *mut T {
 /// `array` is NULL or a [`new_array`] (or boxed slice) of `count` elements no one uses again.
 unsafe fn free_array<T>(array: *mut T, count: usize) {
     if !array.is_null() {
-        // SAFETY: the function's contract
-        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(array, count)) });
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(array, count)));
     }
 }
 
@@ -637,12 +636,15 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load:
             let array = textures(t);
             for i in 0..count {
                 tex_dereference(texture_at(array, i as i32));
-                // SAFETY: an index of the array
-                unsafe { *array.add(i) = 0 };
             }
             let m = &mut terrain_obj(t).members;
             // SAFETY: the terrain's own array of the grid's size
-            unsafe { free_array(std::mem::replace(&mut m.mTextures, std::ptr::null_mut()), count) };
+            unsafe {
+                for i in 0..count {
+                    *array.add(i) = 0;
+                }
+                free_array(std::mem::replace(&mut m.mTextures, std::ptr::null_mut()), count);
+            }
             1
         };
         media::release(usage, &lock, &step(&mut unload));
@@ -1221,20 +1223,21 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
     let pixels = hp(O::FxSurfaceMemory, surface, &[]) as *const u32;
     let row_length = h(O::FxSurfaceBytesPerRow, surface, &[]) as u32 / 4;
     if result == DB_OK {
-        // SAFETY: the live surface
-        let count = unsafe { surface_logical_size(surface, false).wrapping_mul(surface_logical_size(surface, true)) };
-        terrain_colors().resize(count as usize);
-        for i in 0..count {
-            // SAFETY: a pixel of the locked 16-wide surface
-            let pixel = unsafe { *pixels.add(((i / 16) * row_length + (i % 16)) as usize) } as u32;
-            let color = Box::new(EeGameTerrainColor {
-                mColor: GeColor {
-                    red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
-                    green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
-                    blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
-                },
-            });
-            terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
+        // SAFETY: the live locked 16-wide surface
+        unsafe {
+            let count = surface_logical_size(surface, false).wrapping_mul(surface_logical_size(surface, true));
+            terrain_colors().resize(count as usize);
+            for i in 0..count {
+                let pixel = *pixels.add(((i / 16) * row_length + (i % 16)) as usize);
+                let color = Box::new(EeGameTerrainColor {
+                    mColor: GeColor {
+                        red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
+                        green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                        blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                    },
+                });
+                terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
+            }
         }
     }
     h(O::FxSurfaceUnlock, surface, &[]);

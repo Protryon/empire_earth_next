@@ -16,7 +16,7 @@ use super::*;
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, GeRectangle, GeTransformation, GeVector};
-use ee_sim::terrain::{ColourFractal, GeTmPoint, GeTmTile, MapEdge, TerrainField};
+use ee_sim::terrain::{ColorSetId, ColourFractal, GeTmPoint, GeTmTile, MapEdge, TerrainField};
 
 const GOLDEN: &str = include_str!("golden_gtm.txt");
 /// The sequences replayed (the driver's first ones, in order: they share the clock, the counters and the textures'
@@ -640,7 +640,7 @@ fn run_sequence(seq: i32) {
     for _ in 0..s.color_sets {
         let n = 1 + r(6);
         let c: Vec<u32> = (0..n).map(|_| r(256) as u32).collect();
-        let id = s.t.register_color_set(&c);
+        let id = s.t.register_color_set(&c).0;
         trace(format!("regcolors {id} 0"));
     }
     let n = r(300);
@@ -730,7 +730,7 @@ fn run_sequence(seq: i32) {
             10 => {
                 let (x, y) = random_point(&s);
                 let c = r(s.color_sets as u32) as u32;
-                s.t.set_color_set(x, y, c);
+                s.t.set_color_set(x, y, ColorSetId(c));
                 trace(format!("colset {x} {y} {c} -> {}", s.t.point(x, y).color_table_index));
             }
             11 => {

@@ -230,16 +230,11 @@ pub enum EeGameCpp {
     CampaignProgressDelete,
     CampaignProgressNew,
     CampaignRestoreCivilization,
-    DumpBlankLines,
-    DumpLeakTitle,
     GfxEffectLoad,
     GfxEffectUnload,
-    GhostDelete,
-    GraphicsInitialiseScene,
     GraphicsReleaseScene,
     HumanGetName,
     HumanSetName,
-    LogSkipRemoved,
     MemFileDelete,
     MemFileNew,
     MemFileRewind,
@@ -259,15 +254,6 @@ pub enum EeGameCpp {
     PlUpgradeLoadMedia,
     PlUpgradeUnloadMedia,
     // the player's C++ callees (player_hosts.rs; player/tech round 13)
-    PlEffectMedia,
-    PlNewPatrolGoal,
-    PlHotKeyRemove,
-    PlHotKeyAdd,
-    PlHerdsPush,
-    PlClassName,
-    PlDumpCount,
-    SightRevealScopeNew,
-    SightScopeDelete,
     SoundObjectLoad,
     SoundObjectUnload,
     StPlayerIsLocalName,
@@ -277,12 +263,9 @@ pub enum EeGameCpp {
     TechApplySaved,
     UiEditorClearSelection,
     UiEditorForm,
-    UiPostPauseInformation,
-    UiPostUpdateBackground,
     UnIsFoundation,
     WCreateInfluenceTable,
     WCreateMiniMap,
-    WDeleteEnvironment,
     WDeleteInfluence,
     WDeleteScenario,
     WOptionsPlayerColorFix,
@@ -317,7 +300,6 @@ pub enum EeGameCpp {
     CampaignDelete,
     RulesSpeedFactor,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    NewChatAction,
 
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
     WindowHide,
@@ -338,8 +320,6 @@ pub enum EeGameCpp {
     FsPathAddArchive,
     FsPathAddDirectory,
     FileSpecSetCivilizationDir,
-    DataPathDereference,
-    CivPathDereference,
     SetCivPath,
     SetDataPath,
     RectRoundToNearest,
@@ -367,8 +347,6 @@ pub enum EeGameCpp {
     IsKeyboardResume,
     IsMouseSuspend,
     IsKeyboardSuspend,
-    ModelsRemoveAll,
-    TexturesRemoveAll,
     ScreenReleaseWindow,
     FontDereference,
     DeleteGameWindow,
@@ -386,7 +364,6 @@ pub enum EeGameCpp {
     GfxSetSecondarySurface,
     MouseSetWindowBounds,
     MouseLoad,
-    TexturesRefreshAll,
     MousePointerPostSurface,
     GeInitialize,
     RasterizerIsPreferred,
@@ -402,13 +379,7 @@ pub enum EeGameCpp {
     WindowTextInputStart,
     ScreenCurrentModeIndex,
     SeInitialize,
-    ConductorSetChannelGroups,
-    ConductorSetState,
-    ConductorSetReverb,
-    ConductorSetVolumePref,
-    ConductorSetIntensity0,
     StrFormatMusicFolder,
-    ConductorSetMusicFolder,
     NewSoundManager,
     SoundMaxChannels,
     SoundSetMaxChannels,
@@ -452,9 +423,6 @@ pub enum EeGameCpp {
     DeleteArtificialIntelligence,
     DeleteUIManager,
     DeleteMouse,
-    TileReleaseUnitListPool,
-    TerrainTypesUnload,
-    DeleteResource,
     NodePoolDumpStats,
     UStrHasSoundExtension,
     SoundLoad,
@@ -650,7 +618,6 @@ pub enum EeGameCpp {
     FxMemoryLength,
     FxMemoryData,
     FxPolygonSetIndices,
-    MpOrthographic,
     MpViewHalfWidth,
     MpViewXCenter,
     MpViewYCenter,
@@ -661,7 +628,6 @@ pub enum EeGameCpp {
     //
     //
     // ---- round 9, lane C (EECore9OpC's cases: all Rust's since player/tech round 13, EESaveLoad.cpp gone)
-    PwUnitCreate,
     //
     //
     //
@@ -674,9 +640,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
-    RunFsInitialize,
-    RunNewResource,
-    RunUserInterface,
     EntryNewClient,
     EntryClientStartThreads,
     EntryDeleteCommunicationsKeep,
@@ -745,15 +708,12 @@ pub enum EeGameCpp {
     // EECivilization.cpp (civilization.rs)
     // EEVCWonder.cpp (civilization.rs)
     // EECameraControl.cpp (camera_host.rs)
-    DkModelCenter,
     DkModelHeight,
     //
     // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
     // the start screen (start_screen.rs; PrefFullScreen)
     // update_saved_games (saved_games.rs; EECommandLine.cpp's EECommandLineOp)
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
-    WsPlayer,
-    WsStatsSet,
     //
     // ---- round 11, lane A (EECore11OpA's cases)
     FwGeffRef,
@@ -835,7 +795,6 @@ pub enum EeGameCpp {
     //
     // ---- round 12, fork D (EECore11OpB's cases)
     //
-    C12GameWindowSize,
     //
     // ---- round 13, fork A (EEStartupOp's cases)
     //

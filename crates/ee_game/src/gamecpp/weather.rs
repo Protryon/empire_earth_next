@@ -120,11 +120,14 @@ fn request<'a>(s: P) -> &'a mut P {
     &mut sm(s).request
 }
 
+fn effect_head_record<'a>(eff: P) -> &'a mut EeGfxEffectRecord {
+    // SAFETY: live `EEEffect*` head and its record
+    unsafe { &mut *(*(eff as *const EeGfxEffectHead)).record }
+}
+
 /// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
 fn storm_center(effect: P) -> [i32; 2] {
-    let head = effect as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
-    // SAFETY: a live storm effect's head and record
-    let s = unsafe { &(*(*head).record).storm };
+    let s = &effect_head_record(effect).storm;
     [s.center_x as i32, s.center_y as i32]
 }
 
@@ -134,8 +137,7 @@ fn area<'a>(s: P) -> &'a mut EeGamecppStormRect {
 
 /// The storm's effect's record (its head's first member).
 fn effect_record<'a>(s: P) -> &'a mut EeGfxEffectRecord {
-    // SAFETY: the storm's live effect (an EEEffect: ee_gfx effect_obj.rs's head) and its record
-    unsafe { &mut *(*(*effect(s) as *const EeGfxEffectHead)).record }
+    effect_head_record(*effect(s))
 }
 
 /// `new EEEMStorm(kind, manager)`.
@@ -180,24 +182,26 @@ fn largest_continent(continent_type: i32) -> P {
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
-fn random_cliff() -> P {
+fn random_terrain_area(hill: bool) -> P {
     // SAFETY: live continent manager and physics globals
     unsafe {
         let cm = super::global_objects::gContinentManager.as_mut_ptr() as *mut ee_sim::astar::cm::EeAStarCmRecord;
         let phys = super::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
         let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
-        (*cm).random_continent(3, rnd) as P
+        if hill {
+            (*cm).random_area(7, rnd, 0) as P
+        } else {
+            (*cm).random_continent(3, rnd) as P
+        }
     }
 }
 
+fn random_cliff() -> P {
+    random_terrain_area(false)
+}
+
 fn random_hill() -> P {
-    // SAFETY: live continent manager and physics globals
-    unsafe {
-        let cm = super::global_objects::gContinentManager.as_mut_ptr() as *mut ee_sim::astar::cm::EeAStarCmRecord;
-        let phys = super::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
-        let rnd = core::ptr::addr_of_mut!((*phys).random) as usize as u64;
-        (*cm).random_area(7, rnd, 0) as P
-    }
+    random_terrain_area(true)
 }
 
 fn effect_reference(eff: P) {
@@ -210,8 +214,7 @@ fn effect_release(eff: P) {
 }
 
 fn effect_tile_count(eff: P) -> u32 {
-    // SAFETY: live `EEEffect*`
-    unsafe { ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(&*(*(eff as *const EeGfxEffectHead)).record) }
+    ee_render::gfx::ffi_effect::ee_gfx_storm_tile_count(effect_head_record(eff))
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {

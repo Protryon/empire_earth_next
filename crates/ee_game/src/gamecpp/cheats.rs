@@ -310,8 +310,7 @@ pub fn ee_gamecpp_cheats_new() -> *mut EeAppCheats {
 /// # Safety
 /// `cheats` came from [`ee_gamecpp_cheats_new`] and is live.
 pub unsafe fn ee_gamecpp_cheats_apply(cheats: *const EeAppCheats, code: i32, player: i32, parameter: i32) {
-    // SAFETY: the function's contract
-    unsafe { (*cheats).apply(&mut Host, code, player, parameter) };
+    (*cheats).apply(&mut Host, code, player, parameter);
 }
 
 /// `ParseCheatCode(text)`: `code` and (when the line ends in a number) `parameter`.
@@ -324,11 +323,8 @@ pub unsafe fn ee_gamecpp_cheats_parse(
     code: *mut i32,
     parameter: *mut i32,
 ) {
-    // SAFETY: the function's contract
-    unsafe {
-        let text = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
-        (*cheats).parse(&mut Host, text, &mut *code, &mut *parameter);
-    }
+    let text = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
+    (*cheats).parse(&mut Host, text, &mut *code, &mut *parameter);
 }
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)

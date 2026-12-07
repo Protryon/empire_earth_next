@@ -80,29 +80,26 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
     let mut names: Vec<CString> = Vec::new();
     at(search, directory);
     // SAFETY: live `FSFileSpec*` objects and startup path globals
-    let first_ok = unsafe {
-        CppFile(search as *mut c_void).as_file_mut().first_file(
+    unsafe {
+        let first_ok = CppFile(search as *mut c_void).as_file_mut().first_file(
             pattern,
             &mut *(file as *mut EeFsSpec),
             &*(ee_ustring_startup_path(false) as *const EeFsString),
             &*(ee_ustring_startup_path(true) as *const EeFsString),
-        )
-    };
-    if first_ok == 0 {
-        loop {
-            // SAFETY: the spec's own file name
-            let name = unsafe { CStr::from_ptr((*(file as *const EeFsSpec)).file.string()) };
-            if saved_games_wanted(name.to_bytes()) {
-                names.push(name.to_owned());
-            }
-            // SAFETY: live `EeFsSpec` search and output
-            if unsafe {
-                ee_base::fs::CppFile(search as *mut std::ffi::c_void)
+        );
+        if first_ok == 0 {
+            loop {
+                let name = CStr::from_ptr((*(file as *const EeFsSpec)).file.string());
+                if saved_games_wanted(name.to_bytes()) {
+                    names.push(name.to_owned());
+                }
+                if ee_base::fs::CppFile(search as *mut std::ffi::c_void)
                     .as_file_mut()
                     .next_file(&mut *(file as *mut EeFsSpec))
-            } != 0
-            {
-                break;
+                    != 0
+                {
+                    break;
+                }
             }
         }
     }

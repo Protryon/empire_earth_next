@@ -200,7 +200,7 @@ pub(super) fn unit_opacity(unit: P, show_hidden: i32, opacity: *mut f32) -> bool
     };
     let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;
     let cinematic = super::records::g_fields().mInCinematic;
-    let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
+    let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     // SAFETY: the main viewport, the host for the call, the caller's opacity
     unsafe { ee_gfx_fill_unit_opacity(unit as u64, show_hidden, cinematic, orthographic, viewport, &host, opacity) }
 }

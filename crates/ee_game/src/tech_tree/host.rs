@@ -387,8 +387,7 @@ pub unsafe fn ee_gamecpp_tech_node_ids(
         }
     }
     for (k, id) in ids.iter().take(capacity).enumerate() {
-        // SAFETY: the caller's room for `capacity` ids
-        unsafe { *out.add(k) = *id };
+        *out.add(k) = *id;
     }
     ids.len()
 }
