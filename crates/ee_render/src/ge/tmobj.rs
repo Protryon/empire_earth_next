@@ -14,11 +14,11 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon};
+use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon, TextureOrder};
 use crate::ge::terrain_volume;
 use crate::ge::terrain_water::{self, WATER_GRID};
 use crate::ge::viewport::GeViewport;
@@ -214,6 +214,11 @@ pub struct EeGeTerrainMesh {
     water_animation_period: u32,
     visible_poly_count: u32,
     num_visible_tiles: u32,
+    /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not address
+    /// ([`TextureOrder::Ranked`]), so a tile's base layer and the materials' draw order are the same every run.
+    pinned_texture_order: bool,
+    /// The ranks of the last frame (empty unless pinned).
+    texture_ranks: HashMap<usize, u32>,
 }
 
 /// `sWaterLastTime`: the last water step's time, shared by every mesh as the original's file static (a u32; or
@@ -307,6 +312,8 @@ impl EeGeTerrainMesh {
             water_animation_period: 80,
             visible_poly_count: 0,
             num_visible_tiles: 0,
+            pinned_texture_order: !cfg!(test) && std::env::var_os("EE_SIM_CAPTURE").is_some(),
+            texture_ranks: HashMap::new(),
         }))
     }
 
@@ -520,6 +527,12 @@ impl EeGeTerrainMesh {
             .map(|(tex, &(width, height, coverage))| GeTextureSetView { textures: tex, width, height, coverage })
             .collect();
         let m = tm(p);
+        m.texture_ranks = if m.pinned_texture_order {
+            terrain_visible::texture_ranks(&sets, &m.space_cliff_textures)
+        } else {
+            HashMap::new()
+        };
+        let order = if m.pinned_texture_order { TextureOrder::Ranked(&m.texture_ranks) } else { TextureOrder::Address };
         let edges = terrain.edges();
         let input = GeVisibleInput {
             view: terrain.view(),
@@ -532,6 +545,7 @@ impl EeGeTerrainMesh {
             space_cliff_textures: &m.space_cliff_textures,
             water_texture_indices: m.a.water_texture_indices.as_flattened(),
             side: SIDE as u32,
+            order,
         };
         let plan = terrain_visible::update_visible_terrain(&input, &*viewport, orthographic);
         m.a.terrain_visible.as_flattened_mut().copy_from_slice(&plan.terrain_visible[..SIDE * SIDE]);
@@ -625,6 +639,17 @@ impl EeGeTerrainMesh {
             }
         }
         out
+    }
+
+    /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by address, or by
+    /// rank when the order is pinned.
+    pub fn material_map_in_order(&self) -> Vec<(usize, u32)> {
+        let mut entries: Vec<(usize, u32)> = self.terrain_map.iter().map(|(&t, &i)| (t, i)).collect();
+        if self.pinned_texture_order {
+            let order = TextureOrder::Ranked(&self.texture_ranks);
+            entries.sort_by_key(|&(texture, _)| (order.key(texture), texture));
+        }
+        entries
     }
 
     fn materials(&mut self, water: bool) -> &mut Vec<Material> {
@@ -833,12 +858,12 @@ pub unsafe fn ee_ge_tm_material_map(
     indices: *mut u32,
     capacity: usize,
 ) -> usize {
-    let map = &(*p).terrain_map;
-    for (k, (&texture, &index)) in map.iter().take(capacity).enumerate() {
+    let entries = (*p).material_map_in_order();
+    for (k, &(texture, index)) in entries.iter().take(capacity).enumerate() {
         *textures.add(k) = texture as *mut c_void;
         *indices.add(k) = index;
     }
-    map.len()
+    entries.len()
 }
 
 /// The skirt vertices (`cliff` false: `GetEdgeRenderVertices`) or the cliff vertices, as pointers.
