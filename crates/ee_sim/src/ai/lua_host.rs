@@ -26,7 +26,7 @@
 //! the allocator's user data, as a raw pointer: no Rust reference to it lives across a Lua call.
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::mem::MaybeUninit;
 use std::ptr;
 
@@ -36,7 +36,7 @@ use crate::ai::lua_value::{self, Key, Kind, OwnedKey, Tree, Value, MAX_DEPTH};
 
 /// The string hash seed of every state (`lua_newstate`): fixed, so that a table's iteration order is the same in
 /// every run and on every peer.
-const HASH_SEED: std::ffi::c_uint = 0x5eed_5eed;
+const HASH_SEED: u32 = 0x5eed_5eed;
 
 /// Instructions between two calls of the count hook (`kEECPLuaHookStep`).
 pub(crate) const HOOK_STEP: i64 = 1000;
@@ -101,8 +101,8 @@ struct Host {
     peak: usize,
     used: i64,
     over_budget: bool,
-    personality: c_int,
-    memory: c_int,
+    personality: i32,
+    memory: i32,
     /// the personality's module name, NUL-terminated (empty: none)
     module: Vec<u8>,
     status: Status,
@@ -141,44 +141,29 @@ enum JobKind {
 }
 
 /// A protected call's work; it lives on the caller's stack (no destructor).
-struct Job {
+#[derive(Clone, Copy)]
+struct Job<'a> {
     kind: JobKind,
-    text: *const c_char,
-    len: usize,
-    chunk: *const c_char,
-    value: *const Value,
+    text: &'a CStr,
+    source: &'a [u8],
+    chunk: &'a CStr,
+    value: Option<&'a Value>,
     reset: bool,
     optional: bool,
     found: bool,
 }
 
-impl Job {
-    fn new(kind: JobKind) -> Job {
-        Job {
-            kind,
-            text: ptr::null(),
-            len: 0,
-            chunk: ptr::null(),
-            value: ptr::null(),
-            reset: false,
-            optional: false,
-            found: false,
-        }
+impl<'a> Job<'a> {
+    fn new(kind: JobKind) -> Job<'a> {
+        Job { kind, text: c"", source: &[], chunk: c"", value: None, reset: false, optional: false, found: false }
     }
 }
 
 const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value (false while loading)
 
-fn host_of(l: LuaCtx<'_>) -> *mut Host {
-    let mut ud: *mut c_void = ptr::null_mut();
-    // SAFETY: `l` is a live state created by `LuaHost::new` with `*mut Host` as allocator userdata.
-    unsafe { lua_getallocf(l.raw(), &mut ud) };
-    ud.cast::<Host>()
-}
-
 /// Short-lived access to `l`'s `Host` (never held across a Lua call).
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
-    let h = host_of(l);
+    let h = l.alloc_userdata().cast::<Host>();
     // SAFETY: `h` is the live `Host` for `l`; the borrow ends before returning.
     f(unsafe { &mut *h })
 }
@@ -372,29 +357,60 @@ impl<'a> Converter<'a> {
 
 // ---- the runtime's Lua functions (no value with a destructor in any of them)
 
+const CB_TOSTRING: usize = 0;
+const CB_PRINT: usize = 1;
+const CB_FORMAT: usize = 2;
+const CB_SETMETATABLE: usize = 3;
+const CB_EACH_NEXT: usize = 4;
+const CB_EACH: usize = 5;
+const CB_KEYS: usize = 6;
+const CB_RANDOM: usize = 7;
+const CB_REQUIRE: usize = 8;
+const CB_PANIC: usize = 9;
+const CB_MESSAGE: usize = 10;
+const CB_RUN_JOB: usize = 11;
+const CB_TABLE_SORT: usize = 12;
+
+const HOST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[
+    lua_tostring_fn,
+    lua_print,
+    lua_format,
+    lua_setmetatable_fn,
+    lua_each_next,
+    lua_each,
+    lua_keys,
+    lua_random,
+    lua_require,
+    lua_panic,
+    lua_message,
+    run_job,
+    super::lua_sort::table_sort,
+];
+
+unsafe extern "C-unwind" fn host_cb<const K: usize>(l: *mut lua_State) -> i32 {
+    HOST_CBS[K](LuaCtx::from_raw(l))
+}
+
 /// tostring without addresses: a table, function or userdata without __tostring is its type's name.
-fn deterministic_tostring(l: LuaCtx<'_>, index: i32) -> *const c_char {
+fn deterministic_tostring<'a>(l: LuaCtx<'a>, index: i32) -> Option<&'a CStr> {
     let index = l.abs_index(index);
-    // SAFETY: `l` is a live state.
-    unsafe {
-        match l.type_of(index) {
-            LUA_TTABLE | LUA_TFUNCTION | LUA_TUSERDATA | LUA_TLIGHTUSERDATA | LUA_TTHREAD => {
-                if luaL_getmetafield(l.raw(), index as c_int, c"__tostring".as_ptr()) == LUA_TNIL {
-                    l.push_cstr(l.type_name(l.type_of(index)));
-                    return l.to_cstr(-1).map_or(ptr::null(), CStr::as_ptr);
-                }
-                l.pop(1);
+    match l.type_of(index) {
+        LUA_TTABLE | LUA_TFUNCTION | LUA_TUSERDATA | LUA_TLIGHTUSERDATA | LUA_TTHREAD => {
+            if l.get_metafield(index, c"__tostring") == LUA_TNIL {
+                l.push_cstr(l.type_name(l.type_of(index)));
+                return l.to_cstr(-1);
             }
-            LUA_TNUMBER if !l.is_integer(index) => {
-                if let Some(text) = non_finite_text(l.to_number(index)) {
-                    l.push_cstr(text);
-                    return l.to_cstr(-1).map_or(ptr::null(), CStr::as_ptr);
-                }
-            }
-            _ => {}
+            l.pop(1);
         }
-        luaL_tolstring(l.raw(), index as c_int, ptr::null_mut())
+        LUA_TNUMBER if !l.is_integer(index) => {
+            if let Some(text) = non_finite_text(l.to_number(index)) {
+                l.push_cstr(text);
+                return l.to_cstr(-1);
+            }
+        }
+        _ => {}
     }
+    l.tolstring_aux(index)
 }
 
 /// One spelling of NaN and the infinities (the C libraries differ: UCRT prints "-nan(ind)"); None for a finite float,
@@ -412,33 +428,35 @@ fn non_finite_text(v: lua_Number) -> Option<&'static CStr> {
     }
 }
 
-unsafe extern "C-unwind" fn lua_tostring_fn(l: *mut lua_State) -> c_int {
-    luaL_checkany(l, 1);
-    deterministic_tostring(LuaCtx::from_raw(l), 1);
+fn lua_tostring_fn(ctx: LuaCtx<'_>) -> i32 {
+    ctx.check_any(1);
+    deterministic_tostring(ctx, 1);
     1
 }
 
-unsafe extern "C-unwind" fn lua_print(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_print(ctx: LuaCtx<'_>) -> i32 {
     let n = ctx.get_top();
     let mut b = MaybeUninit::<luaL_Buffer>::uninit();
     let b = b.as_mut_ptr();
-    luaL_buffinit(l, b);
-    for i in 1..=n {
-        if i > 1 {
-            if (*b).n >= (*b).size {
-                luaL_prepbuffsize(b, 1);
+    // SAFETY: `ctx` is a live Lua state; `luaL_Buffer` is initialized and pushed on the same stack frame.
+    unsafe {
+        luaL_buffinit(ctx.raw(), b);
+        for i in 1..=n {
+            if i > 1 {
+                if (*b).n >= (*b).size {
+                    luaL_prepbuffsize(b, 1);
+                }
+                *(*b).b.add((*b).n) = b'\t' as c_char;
+                (*b).n += 1;
             }
-            *(*b).b.add((*b).n) = b'\t' as c_char;
-            (*b).n += 1;
+            deterministic_tostring(ctx, i);
+            luaL_addvalue(b);
         }
-        deterministic_tostring(ctx, i);
-        luaL_addvalue(b);
+        luaL_pushresult(b);
     }
-    luaL_pushresult(b);
-    let h = host_of(ctx);
-    if let (Some(w), Some(s)) = ((*h).config.write, ctx.to_cstr(-1)) {
-        w((*h).config.write_context, s);
+    let (write_fn, write_ctx) = with_host(ctx, |h| (h.config.write, h.config.write_context));
+    if let (Some(w), Some(s)) = (write_fn, ctx.to_cstr(-1)) {
+        w(write_ctx, s);
     }
     0
 }
@@ -446,37 +464,36 @@ unsafe extern "C-unwind" fn lua_print(l: *mut lua_State) -> c_int {
 /// string.format, refusing what prints differently per platform: %p (an address), %a (hex floats), %q of a float
 /// (hex floats too) and a non-finite float in a float conversion. %s of a table and the like prints its type's name.
 /// (The original's `strchr` tests also match the terminating NUL: a NUL counts as a flag and as a float conversion.)
-unsafe extern "C-unwind" fn lua_format(l: *mut lua_State) -> c_int {
+fn lua_format(ctx: LuaCtx<'_>) -> i32 {
     const FLAGS: &[u8] = b"-+ #0123456789.\0";
     const FLOATS: &[u8] = b"eEfFgG\0";
-    let ctx = LuaCtx::from_raw(l);
-    let mut n = 0usize;
-    let f = luaL_checklstring(l, 1, &mut n).cast::<u8>();
+    let f = ctx.check_bytes(1);
+    let n = f.len();
     let mut argument: i32 = 1;
     let mut i = 0usize;
     while i < n {
-        if *f.add(i) != b'%' {
+        if f[i] != b'%' {
             i += 1;
             continue;
         }
         i += 1;
-        if i < n && *f.add(i) == b'%' {
+        if i < n && f[i] == b'%' {
             i += 1;
             continue;
         }
-        while i < n && FLAGS.contains(&*f.add(i)) {
+        while i < n && FLAGS.contains(&f[i]) {
             i += 1;
         }
         if i >= n {
             break;
         }
-        let c = *f.add(i);
+        let c = f[i];
         argument += 1;
         if c == b'p' {
-            return luaL_error(l, c"string.format: %%p prints an address".as_ptr());
+            return ctx.error_msg(c"string.format: %p prints an address");
         }
         if c == b'a' || c == b'A' {
-            return luaL_error(l, c"string.format: %%%c differs between platforms".as_ptr(), c as c_char as c_int);
+            return ctx.error_char(c"string.format: %%%c differs between platforms", c);
         }
         if argument > ctx.get_top() {
             i += 1;
@@ -490,17 +507,13 @@ unsafe extern "C-unwind" fn lua_format(l: *mut lua_State) -> c_int {
             }
         }
         if c == b'q' && is_float {
-            return luaL_error(l, c"string.format: %%q of a float differs between platforms".as_ptr());
+            return ctx.error_msg(c"string.format: %q of a float differs between platforms");
         }
         if FLOATS.contains(&c) && ctx.type_of(argument) == LUA_TNUMBER {
             let v = ctx.to_number(argument);
             #[allow(clippy::eq_op)]
             if v.is_nan() || v - v != 0.0 {
-                return luaL_error(
-                    l,
-                    c"string.format: %%%c of nan or inf differs between platforms".as_ptr(),
-                    c as c_char as c_int,
-                );
+                return ctx.error_char(c"string.format: %%%c of nan or inf differs between platforms", c);
             }
         }
         if c == b's' && ctx.type_of(argument) != LUA_TSTRING && ctx.type_of(argument) != LUA_TNUMBER {
@@ -516,16 +529,14 @@ unsafe extern "C-unwind" fn lua_format(l: *mut lua_State) -> c_int {
 }
 
 /// setmetatable, refusing __gc and __mode: finalisers and weak tables run when the collector decides.
-unsafe extern "C-unwind" fn lua_setmetatable_fn(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_setmetatable_fn(ctx: LuaCtx<'_>) -> i32 {
     if ctx.is_table(2) {
         for name in [c"__gc", c"__mode"] {
             ctx.push_cstr(name);
             if ctx.raw_get(2) != LUA_TNIL {
-                return luaL_error(
-                    l,
-                    c"setmetatable: %s is not allowed (the collector's timing is not deterministic)".as_ptr(),
-                    name.as_ptr(),
+                return ctx.error_cstr(
+                    c"setmetatable: %s is not allowed (the collector's timing is not deterministic)",
+                    name,
                 );
             }
             ctx.pop(1);
@@ -540,11 +551,11 @@ unsafe extern "C-unwind" fn lua_setmetatable_fn(l: *mut lua_State) -> c_int {
 /// A key being sorted, in a Lua userdata (the C++'s `SortEntry`, the same size: the state allocates the same).
 #[derive(Clone, Copy)]
 struct SortEntry {
-    is_string: c_int,
-    int: lua_Integer,
-    string: *const c_char,
+    is_string: i32,
+    int: i64,
+    string: *const u8,
     length: usize,
-    index: lua_Integer,
+    index: i64,
 }
 
 fn sort_order(a: &SortEntry, b: &SortEntry) -> std::cmp::Ordering {
@@ -557,16 +568,8 @@ fn sort_order(a: &SortEntry, b: &SortEntry) -> std::cmp::Ordering {
     }
     // Safety: the keys table keeps the strings alive and in place
     let (x, y) = unsafe {
-        let x = if a.length == 0 || a.string.is_null() {
-            &[]
-        } else {
-            std::slice::from_raw_parts(a.string.cast::<u8>(), a.length)
-        };
-        let y = if b.length == 0 || b.string.is_null() {
-            &[]
-        } else {
-            std::slice::from_raw_parts(b.string.cast::<u8>(), b.length)
-        };
+        let x = if a.length == 0 || a.string.is_null() { &[] } else { std::slice::from_raw_parts(a.string, a.length) };
+        let y = if b.length == 0 || b.string.is_null() { &[] } else { std::slice::from_raw_parts(b.string, b.length) };
         (x, y)
     };
     x.cmp(y)
@@ -587,10 +590,7 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
             l.error_msg(c"each: a float key (keys are integers or strings)");
         }
         if t != LUA_TNUMBER && t != LUA_TSTRING {
-            // SAFETY: `l` is live and `type_name` returns a NUL-terminated C string.
-            unsafe {
-                luaL_error(l.raw(), c"each: a %s key (keys are integers or strings)".as_ptr(), l.type_name(t).as_ptr());
-            }
+            l.error_cstr(c"each: a %s key (keys are integers or strings)", l.type_name(t));
         }
         l.push_value(-1);
         n += 1;
@@ -603,14 +603,18 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
         for i in 0..count {
             l.raw_geti(keys, i as i64 + 1);
             let is_string = l.type_of(-1) == LUA_TSTRING;
-            let mut length = 0usize;
-            let string = if is_string { lua_tolstring(l.raw(), -1, &mut length) } else { ptr::null() };
+            let (string, length) = if is_string {
+                let s = l.to_bytes(-1).unwrap_or(&[]);
+                (s.as_ptr(), s.len())
+            } else {
+                (ptr::null(), 0)
+            };
             e.add(i).write(SortEntry {
-                is_string: is_string as c_int,
-                int: if is_string { 0 } else { l.to_integer(-1) as lua_Integer },
+                is_string: i32::from(is_string),
+                int: if is_string { 0 } else { l.to_integer(-1) },
                 string,
                 length,
-                index: i as lua_Integer + 1,
+                index: i as i64 + 1,
             });
             l.pop(1);
         }
@@ -619,7 +623,7 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
         }
         l.create_table(n as i32, 0);
         for i in 0..count {
-            l.raw_geti(keys, (*e.add(i)).index as i64);
+            l.raw_geti(keys, (*e.add(i)).index);
             l.raw_seti(-2, i as i64 + 1);
         }
     }
@@ -627,8 +631,7 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     l.set_top(keys);
 }
 
-unsafe extern "C-unwind" fn lua_each_next(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_each_next(ctx: LuaCtx<'_>) -> i32 {
     let mut i = ctx.to_integer(lua_upvalueindex(3));
     loop {
         i += 1;
@@ -647,18 +650,16 @@ unsafe extern "C-unwind" fn lua_each_next(l: *mut lua_State) -> c_int {
 }
 
 /// for k, v in each(t): t's keys in the total order (the keys are taken when the loop starts).
-unsafe extern "C-unwind" fn lua_each(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_each(ctx: LuaCtx<'_>) -> i32 {
     ctx.check_type(1, LUA_TTABLE);
     ctx.set_top(1);
     push_sorted_keys(ctx, 1);
     ctx.push_integer(0);
-    ctx.push_cclosure(lua_each_next, 3);
+    ctx.push_cclosure(host_cb::<CB_EACH_NEXT>, 3);
     1
 }
 
-unsafe extern "C-unwind" fn lua_keys(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_keys(ctx: LuaCtx<'_>) -> i32 {
     ctx.check_type(1, LUA_TTABLE);
     ctx.set_top(1);
     push_sorted_keys(ctx, 1);
@@ -666,27 +667,28 @@ unsafe extern "C-unwind" fn lua_keys(l: *mut lua_State) -> c_int {
 }
 
 /// ai.random(n): 1..n; ai.random(lo, hi): lo..hi (uniform: rejection sampling).
-unsafe extern "C-unwind" fn lua_random(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_random(ctx: LuaCtx<'_>) -> i32 {
     let (lo, hi) = if ctx.get_top() >= 2 {
-        let lo = luaL_checkinteger(l, 1);
-        (lo, luaL_checkinteger(l, 2))
+        let lo = ctx.check_integer(1);
+        (lo, ctx.check_integer(2))
     } else {
-        (1, luaL_checkinteger(l, 1))
+        (1, ctx.check_integer(1))
     };
     if lo > hi {
-        luaL_argerror(l, if ctx.get_top() >= 2 { 2 } else { 1 }, c"interval is empty".as_ptr());
+        ctx.arg_error(if ctx.get_top() >= 2 { 2 } else { 1 }, c"interval is empty");
     }
-    let h = host_of(ctx);
     let range = (hi as u64).wrapping_sub(lo as u64).wrapping_add(1); // 0: the whole 64-bit range
-    let mut x = lua_value::splitmix(&mut (*h).rng);
-    if range != 0 {
-        let threshold = 0u64.wrapping_sub(range) % range; // 2^64 mod range: the draws below it are biased
-        while x < threshold {
-            x = lua_value::splitmix(&mut (*h).rng);
+    let x = with_host(ctx, |h| {
+        let mut x = lua_value::splitmix(&mut h.rng);
+        if range != 0 {
+            let threshold = 0u64.wrapping_sub(range) % range; // 2^64 mod range: the draws below it are biased
+            while x < threshold {
+                x = lua_value::splitmix(&mut h.rng);
+            }
+            x %= range;
         }
-        x %= range;
-    }
+        x
+    });
     ctx.push_integer((lo as u64).wrapping_add(x) as i64);
     1
 }
@@ -744,7 +746,7 @@ pub fn module_paths(name: &[u8]) -> ([u8; 128], [u8; 128]) {
 
 /// Reads a module through the config's reader and compiles it (text only) -> the lua_load status, -1 when there is
 /// no such file. Compiling does not raise (a protected parse), so the text is released before anything can.
-fn load_module(l: LuaCtx<'_>, path: &CStr, chunk: &CStr) -> c_int {
+fn load_module(l: LuaCtx<'_>, path: &CStr, chunk: &CStr) -> i32 {
     let bytes = with_host(l, |h| {
         let reader = h.config.read.as_mut()?;
         let path_str = path.to_str().ok()?;
@@ -753,89 +755,86 @@ fn load_module(l: LuaCtx<'_>, path: &CStr, chunk: &CStr) -> c_int {
     let Some(text) = bytes else {
         return -1;
     };
-    // SAFETY: `luaL_loadbufferx` does not raise; `text` is dropped right after.
-    unsafe { luaL_loadbufferx(l.raw(), text.as_ptr().cast(), text.len(), chunk.as_ptr(), c"t".as_ptr()) }
+    l.load_buffer_text(&text, chunk)
 }
 
 /// require(name): Data/ai/<name with dots as folders>.lua, loaded once per state.
-unsafe extern "C-unwind" fn lua_require(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
-    let name = luaL_checklstring(l, 1, ptr::null_mut());
+fn lua_require(ctx: LuaCtx<'_>) -> i32 {
+    let name = ctx.check_cstr(1);
     ctx.set_top(1);
-    if !module_name(CStr::from_ptr(name).to_bytes()) {
-        (*host_of(ctx)).no_file = true;
-        return luaL_error(
-            l,
-            c"require: '%s' is not a module name (letters, digits, _ and dots: Data/ai/a/b.lua is 'a.b')".as_ptr(),
+    if !module_name(name.to_bytes()) {
+        with_host(ctx, |h| h.no_file = true);
+        return ctx.error_cstr(
+            c"require: '%s' is not a module name (letters, digits, _ and dots: Data/ai/a/b.lua is 'a.b')",
             name,
         );
     }
     ctx.get_field(LUA_REGISTRYINDEX, LOADED_KEY); // 2
-    lua_getfield(l, 2, name);
+    ctx.get_field(2, name);
     if ctx.to_boolean(-1) {
         return 1;
     }
     if ctx.type_of(-1) == LUA_TBOOLEAN {
-        return luaL_error(l, c"require: '%s' requires itself".as_ptr(), name);
+        return ctx.error_cstr(c"require: '%s' requires itself", name);
     }
     ctx.pop(1);
-    let (path, chunk) = module_paths(CStr::from_ptr(name).to_bytes());
+    let (path, chunk) = module_paths(name.to_bytes());
     let path_cstr = CStr::from_bytes_until_nul(&path).unwrap_or(c"");
     let chunk_cstr = CStr::from_bytes_until_nul(&chunk).unwrap_or(c"");
     let status = load_module(ctx, path_cstr, chunk_cstr);
     if status == -1 {
-        (*host_of(ctx)).no_file = true;
-        return luaL_error(l, c"require: no module '%s' (Data/%s)".as_ptr(), name, chunk.as_ptr().add(1));
+        with_host(ctx, |h| h.no_file = true);
+        let display = CStr::from_bytes_until_nul(&chunk[1..]).unwrap_or(c"");
+        return ctx.error_cstr2(c"require: no module '%s' (Data/%s)", name, display);
     }
     if status != LUA_OK {
-        (*host_of(ctx)).syntax = status == LUA_ERRSYNTAX;
-        lua_error(l);
+        with_host(ctx, |h| h.syntax = status == LUA_ERRSYNTAX);
+        ctx.error();
     }
     ctx.push_boolean(false); // loading
-    lua_setfield(l, 2, name);
+    ctx.set_field(2, name);
     ctx.push_value(1);
     if ctx.pcall(1, 1, 0) != LUA_OK {
         ctx.push_nil();
-        lua_setfield(l, 2, name);
-        lua_error(l);
+        ctx.set_field(2, name);
+        ctx.error();
     }
     if ctx.is_nil(-1) {
         ctx.pop(1);
         ctx.push_boolean(true);
     }
     ctx.push_value(-1);
-    lua_setfield(l, 2, name);
+    ctx.set_field(2, name);
     1
 }
 
 unsafe extern "C-unwind" fn lua_hook(l: *mut lua_State, _ar: *mut lua_Debug) {
     let ctx = LuaCtx::from_raw(l);
-    let h = host_of(ctx);
-    (*h).used += HOOK_STEP;
+    with_host(ctx, |h| h.used += HOOK_STEP);
     over_budget(ctx);
 }
 
 /// Over the budget: raises, and keeps raising at every instruction, so that a script's pcall cannot swallow it.
 fn over_budget(l: LuaCtx<'_>) {
-    let h = host_of(l);
-    // SAFETY: `h` is the live `Host` for `l`; no Rust reference lives across `luaL_error`.
-    unsafe {
-        if (*h).over_budget || (*h).used > (*h).config.budget {
-            if !(*h).over_budget {
-                (*h).over_budget = true;
-                lua_sethook(l.raw(), Some(lua_hook), LUA_MASKCOUNT, 1);
-            }
-            luaL_error(
-                l.raw(),
-                c"instruction budget exceeded (%I instructions)".as_ptr(),
-                (*h).config.budget as lua_Integer,
-            );
+    let action = with_host(l, |h| {
+        if h.over_budget || h.used > h.config.budget {
+            let arm = !h.over_budget;
+            h.over_budget = true;
+            Some((arm, h.config.budget))
+        } else {
+            None
         }
+    });
+    if let Some((arm, budget)) = action {
+        if arm {
+            l.set_hook(Some(lua_hook), LUA_MASKCOUNT, 1);
+        }
+        l.error_int(c"instruction budget exceeded (%I instructions)", budget);
     }
 }
 
 /// `ai.used()`: pushes the call's count so far and its budget -> 2.
-pub(crate) fn used_binding(l: LuaCtx<'_>) -> c_int {
+pub(crate) fn used_binding(l: LuaCtx<'_>) -> i32 {
     let (used, budget) = with_host(l, |h| (h.used, h.config.budget));
     l.push_integer(used);
     l.push_integer(budget);
@@ -875,22 +874,16 @@ unsafe extern "C" fn lua_allocate(ud: *mut c_void, block: *mut c_void, old: usiz
     b
 }
 
-unsafe extern "C-unwind" fn lua_panic(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
+fn lua_panic(ctx: LuaCtx<'_>) -> i32 {
     let text = ctx.to_cstr(-1).map_or("?".into(), CStr::to_string_lossy);
     eprintln!("EECPLua: unprotected Lua error: {text}");
     std::process::abort();
 }
 
 /// The message handler: the error as text (no addresses) with a traceback.
-unsafe extern "C-unwind" fn lua_message(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
-    let m = if ctx.type_of(1) == LUA_TSTRING {
-        ctx.to_cstr(1).map_or(ptr::null(), CStr::as_ptr)
-    } else {
-        deterministic_tostring(ctx, 1)
-    };
-    luaL_traceback(l, l, m, 1);
+fn lua_message(ctx: LuaCtx<'_>) -> i32 {
+    let m = if ctx.type_of(1) == LUA_TSTRING { ctx.to_cstr(1) } else { deterministic_tostring(ctx, 1) };
+    ctx.traceback_self(m, 1);
     1
 }
 
@@ -902,36 +895,32 @@ const MATH_REMOVED: [&CStr; 10] =
     [c"random", c"randomseed", c"sin", c"cos", c"tan", c"asin", c"acos", c"atan", c"exp", c"log"];
 
 fn setup(l: LuaCtx<'_>) {
-    let h = host_of(l);
-    // SAFETY: `l` is a freshly created live `lua_State`, and `h` is its `Host`.
-    unsafe {
-        luaL_requiref(l.raw(), c"_G".as_ptr(), luaopen_base, 1);
-        luaL_requiref(l.raw(), c"table".as_ptr(), luaopen_table, 1);
-        luaL_requiref(l.raw(), c"string".as_ptr(), luaopen_string, 1);
-        luaL_requiref(l.raw(), c"math".as_ptr(), luaopen_math, 1);
-        luaL_requiref(l.raw(), c"utf8".as_ptr(), luaopen_utf8, 1);
-    }
+    l.requiref(c"_G", luaopen_base, true);
+    l.requiref(c"table", luaopen_table, true);
+    l.requiref(c"string", luaopen_string, true);
+    l.requiref(c"math", luaopen_math, true);
+    l.requiref(c"utf8", luaopen_utf8, true);
     l.set_top(0);
     l.push_global_table(); // 1
     for n in BASE_REMOVED {
         l.push_nil();
         l.set_field(1, n);
     }
-    l.push_cfunction(lua_print);
+    l.push_cfunction(host_cb::<CB_PRINT>);
     l.set_field(1, c"print");
-    l.push_cfunction(lua_tostring_fn);
+    l.push_cfunction(host_cb::<CB_TOSTRING>);
     l.set_field(1, c"tostring");
     l.get_field(1, c"setmetatable");
-    l.push_cclosure(lua_setmetatable_fn, 1);
+    l.push_cclosure(host_cb::<CB_SETMETATABLE>, 1);
     l.set_field(1, c"setmetatable");
-    l.push_cfunction(lua_require);
+    l.push_cfunction(host_cb::<CB_REQUIRE>);
     l.set_field(1, c"require");
-    l.push_cfunction(lua_each);
+    l.push_cfunction(host_cb::<CB_EACH>);
     l.set_field(1, c"each");
     l.new_table();
-    l.push_cfunction(lua_random);
+    l.push_cfunction(host_cb::<CB_RANDOM>);
     l.set_field(-2, c"random");
-    l.push_cfunction(lua_keys);
+    l.push_cfunction(host_cb::<CB_KEYS>);
     l.set_field(-2, c"keys");
     let (open_fn, open_ctx) = with_host(l, |h| (h.config.open, h.config.open_context));
     if let Some(open) = open_fn {
@@ -944,7 +933,7 @@ fn setup(l: LuaCtx<'_>) {
         l.set_field(2, n);
     }
     l.get_field(2, c"format");
-    l.push_cclosure(lua_format, 1);
+    l.push_cclosure(host_cb::<CB_FORMAT>, 1);
     l.set_field(2, c"format");
     l.get_field(1, c"math"); // 3
     for n in MATH_REMOVED {
@@ -952,82 +941,85 @@ fn setup(l: LuaCtx<'_>) {
         l.set_field(3, n);
     }
     l.get_field(1, c"table"); // 4
-    l.push_cfunction(super::lua_sort::lua_table_sort);
+    l.push_cfunction(host_cb::<CB_TABLE_SORT>);
     l.set_field(4, c"sort");
     l.set_top(0);
     l.new_table();
     l.set_field(LUA_REGISTRYINDEX, LOADED_KEY);
     l.new_table();
-    // SAFETY: `l` and `h` are live.
-    unsafe { (*h).memory = luaL_ref(l.raw(), LUA_REGISTRYINDEX) };
+    let mem_ref = l.ref_registry();
+    with_host(l, |h| h.memory = mem_ref);
 }
 
-unsafe extern "C-unwind" fn run_job(l: *mut lua_State) -> c_int {
-    let ctx = LuaCtx::from_raw(l);
-    let j = lua_touserdata(l, 1).cast::<Job>();
-    let h = host_of(ctx);
+fn run_job(ctx: LuaCtx<'_>) -> i32 {
+    let j = ctx.to_userdata(1).cast::<Job<'_>>();
+    // SAFETY: `LuaHost::call` passes a valid stack-allocated `&mut Job` as slot 1 lightuserdata.
+    let job = unsafe { *j };
     ctx.set_top(0);
-    match (*j).kind {
+    match job.kind {
         JobKind::Setup => {
             setup(ctx);
             0
         }
         JobKind::Require => {
-            if (*j).reset {
+            if job.reset {
                 ctx.new_table();
                 ctx.set_field(LUA_REGISTRYINDEX, LOADED_KEY);
             }
-            ctx.push_cfunction(lua_require);
-            lua_pushstring(l, (*j).text);
+            ctx.push_cfunction(host_cb::<CB_REQUIRE>);
+            ctx.push_cstr(job.text);
             ctx.call(1, 1);
             if !ctx.is_table(1) {
-                return luaL_error(
-                    l,
-                    c"personality '%s': the script returns a %s, not a table".as_ptr(),
-                    (*j).text,
-                    ctx.type_name(ctx.type_of(1)).as_ptr(),
+                return ctx.error_cstr2(
+                    c"personality '%s': the script returns a %s, not a table",
+                    job.text,
+                    ctx.type_name(ctx.type_of(1)),
                 );
             }
             if ctx.get_field(1, c"step") != LUA_TFUNCTION {
-                return luaL_error(l, c"personality '%s': no step function".as_ptr(), (*j).text);
+                return ctx.error_cstr(c"personality '%s': no step function", job.text);
             }
             ctx.pop(1);
-            luaL_unref(l, LUA_REGISTRYINDEX, (*h).personality);
-            (*h).personality = luaL_ref(l, LUA_REGISTRYINDEX);
+            let old = with_host(ctx, |h| h.personality);
+            ctx.unref_registry(old);
+            let new = ctx.ref_registry();
+            with_host(ctx, |h| h.personality = new);
             0
         }
         JobKind::Entry => {
-            ctx.raw_geti(LUA_REGISTRYINDEX, (*h).personality as i64);
-            if lua_getfield(l, 1, (*j).text) != LUA_TFUNCTION {
-                if (*j).optional {
-                    (*j).found = false;
+            let (personality, memory) = with_host(ctx, |h| (h.personality, h.memory));
+            ctx.raw_geti(LUA_REGISTRYINDEX, personality as i64);
+            if ctx.get_field(1, job.text) != LUA_TFUNCTION {
+                if job.optional {
                     return 0;
                 }
-                return luaL_error(l, c"the personality has no %s function".as_ptr(), (*j).text);
+                return ctx.error_cstr(c"the personality has no %s function", job.text);
             }
-            (*j).found = true;
-            if (*j).value.is_null() {
-                ctx.push_nil();
-            } else {
-                push_value(ctx, &*(*j).value, 0);
+            // SAFETY: `j` is the live `Job` on `LuaHost::call`'s stack.
+            unsafe { (*j).found = true };
+            match job.value {
+                None => ctx.push_nil(),
+                Some(v) => push_value(ctx, v, 0),
             }
-            ctx.raw_geti(LUA_REGISTRYINDEX, (*h).memory as i64);
+            ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
             ctx.call(2, 1);
             1
         }
         JobKind::Run => {
-            let status = luaL_loadbufferx(l, (*j).text, (*j).len, (*j).chunk, c"t".as_ptr());
+            let status = ctx.load_buffer_text(job.source, job.chunk);
             if status != LUA_OK {
-                (*h).syntax = status == LUA_ERRSYNTAX;
-                lua_error(l);
+                with_host(ctx, |h| h.syntax = status == LUA_ERRSYNTAX);
+                ctx.error();
             }
             ctx.call(0, 1);
             1
         }
         JobKind::Restore => {
-            push_value(ctx, &*(*j).value, 0);
-            luaL_unref(l, LUA_REGISTRYINDEX, (*h).memory);
-            (*h).memory = luaL_ref(l, LUA_REGISTRYINDEX);
+            push_value(ctx, job.value.expect("restore value"), 0);
+            let old = with_host(ctx, |h| h.memory);
+            ctx.unref_registry(old);
+            let new = ctx.ref_registry();
+            with_host(ctx, |h| h.memory = new);
             0
         }
     }
@@ -1086,7 +1078,7 @@ impl LuaHost {
                 host.fail(Status::NoState, b"lua_newstate failed (memory limit too small?)".to_vec());
                 return host;
             }
-            lua_atpanic((*host.raw).l, lua_panic);
+            lua_atpanic((*host.raw).l, host_cb::<CB_PANIC>);
         }
         let mut j = Job::new(JobKind::Setup);
         if !host.call(&mut j, None, b"setup") {
@@ -1128,53 +1120,58 @@ impl LuaHost {
     }
 
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
-    fn call(&mut self, job: &mut Job, result: Option<&mut Value>, what: &[u8]) -> bool {
-        let h = self.raw;
-        // SAFETY: `h` is owned by `self`; we never hold a `&mut Host` across any Lua API call.
-        unsafe {
-            let ctx = LuaCtx::from_raw((*h).l);
-            (*h).status = Status::Ok;
-            (*h).error.clear();
-            let base = ctx.get_top();
-            ctx.push_cfunction(lua_message);
-            ctx.push_cfunction(run_job);
-            lua_pushlightuserdata(ctx.raw(), std::ptr::from_mut(job).cast());
-            (*h).used = 0;
-            (*h).over_budget = false;
-            (*h).no_file = false;
-            (*h).syntax = false;
-            (*h).alloc_failed = false;
-            lua_sethook(ctx.raw(), Some(lua_hook), LUA_MASKCOUNT, HOOK_STEP as c_int);
-            let status = ctx.pcall(1, 1, base + 1);
-            lua_sethook(ctx.raw(), None, 0, 0);
-            let mut ok = true;
-            if status != LUA_OK {
-                let msg = ctx.to_cstr(-1).map_or(&b"error"[..], CStr::to_bytes);
-                let message = joined(what, msg);
-                // a memory error re-raised by require arrives as a runtime error with Lua's memory message
-                let memory = status == LUA_ERRMEM || ((*h).alloc_failed && contains(&message, b"not enough memory"));
-                let s = if (*h).over_budget {
+    fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
+        let ctx = {
+            let h = self.host_mut();
+            h.status = Status::Ok;
+            h.error.clear();
+            LuaCtx::from_raw(h.l)
+        };
+        let base = ctx.get_top();
+        ctx.push_cfunction(host_cb::<CB_MESSAGE>);
+        ctx.push_cfunction(host_cb::<CB_RUN_JOB>);
+        ctx.push_lightuserdata(std::ptr::from_mut(job).cast());
+        {
+            let h = self.host_mut();
+            h.used = 0;
+            h.over_budget = false;
+            h.no_file = false;
+            h.syntax = false;
+            h.alloc_failed = false;
+        }
+        ctx.set_hook(Some(lua_hook), LUA_MASKCOUNT, HOOK_STEP as i32);
+        let status = ctx.pcall(1, 1, base + 1);
+        ctx.set_hook(None, 0, 0);
+        let mut ok = true;
+        if status != LUA_OK {
+            let msg = ctx.to_cstr(-1).map_or(&b"error"[..], CStr::to_bytes);
+            let message = joined(what, msg);
+            // a memory error re-raised by require arrives as a runtime error with Lua's memory message
+            let s = {
+                let h = self.host();
+                let memory = status == LUA_ERRMEM || (h.alloc_failed && contains(&message, b"not enough memory"));
+                if h.over_budget {
                     Status::Budget
                 } else if memory {
                     Status::Memory
-                } else if (*h).syntax {
+                } else if h.syntax {
                     Status::Syntax
-                } else if (*h).no_file {
+                } else if h.no_file {
                     Status::NoFile
                 } else {
                     Status::Runtime
-                };
-                ok = self.fail(s, message);
-            } else if let Some(out) = result {
-                let mut c = Converter::new(ctx, b"result");
-                match c.convert(-1) {
-                    Some(v) => *out = v,
-                    None => ok = self.fail(Status::BadValue, joined(what, &c.error)),
                 }
+            };
+            ok = self.fail(s, message);
+        } else if let Some(out) = result {
+            let mut c = Converter::new(ctx, b"result");
+            match c.convert(-1) {
+                Some(v) => *out = v,
+                None => ok = self.fail(Status::BadValue, joined(what, &c.error)),
             }
-            ctx.set_top(base);
-            ok
         }
+        ctx.set_top(base);
+        ok
     }
 
     pub fn is_open(&self) -> bool {
@@ -1220,7 +1217,7 @@ impl LuaHost {
             h.module.clone()
         };
         let mut j = Job::new(JobKind::Require);
-        j.text = text.as_ptr().cast();
+        j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"");
         j.reset = reload;
         self.call(&mut j, None, &text[..text.len() - 1])
     }
@@ -1256,9 +1253,9 @@ impl LuaHost {
             return self.fail(Status::NotLoaded, b"no personality loaded".to_vec());
         }
         let mut j = Job::new(JobKind::Entry);
-        j.text = name.as_ptr();
+        j.text = name;
         j.optional = optional;
-        j.value = std::ptr::from_ref(view);
+        j.value = Some(view);
         what.push(b'.');
         what.extend_from_slice(name.to_bytes());
         let ok = self.call(&mut j, Some(out), &what);
@@ -1282,9 +1279,8 @@ impl LuaHost {
         let mut chunk = b"=".to_vec();
         chunk.extend_from_slice(name.to_bytes_with_nul());
         let mut j = Job::new(JobKind::Run);
-        j.text = source.as_ptr().cast();
-        j.len = source.len();
-        j.chunk = chunk.as_ptr().cast();
+        j.source = source;
+        j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"");
         self.call(&mut j, Some(out), name.to_bytes())
     }
 
@@ -1375,7 +1371,7 @@ impl LuaHost {
             return self.fail(Status::BadValue, b"memory: not a table".to_vec());
         }
         let mut j = Job::new(JobKind::Restore);
-        j.value = std::ptr::from_ref(&memory);
+        j.value = Some(&memory);
         if !self.call(&mut j, None, b"restore memory") {
             return false;
         }
@@ -1399,22 +1395,23 @@ mod tests {
         PRINTED.with(|p| p.borrow_mut().push(text.to_bytes().to_vec()));
     }
 
-    unsafe extern "C-unwind" fn lua_cost(l: *mut lua_State) -> c_int {
-        let ctx = LuaCtx::from_raw(l);
-        ctx.charge(luaL_checkinteger(l, 1));
+    fn lua_cost(ctx: LuaCtx<'_>) -> i32 {
+        ctx.charge(ctx.check_integer(1));
         ctx.push_integer(7);
         1
     }
 
     // ai.used as the bindings register it (EECPNextUnits.cpp LuaUsed)
-    unsafe extern "C-unwind" fn lua_used_now(l: *mut lua_State) -> c_int {
-        used_binding(LuaCtx::from_raw(l))
+    const TEST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[lua_cost, used_binding];
+
+    unsafe extern "C-unwind" fn test_cb<const K: usize>(l: *mut lua_State) -> i32 {
+        TEST_CBS[K](LuaCtx::from_raw(l))
     }
 
     fn open_test(l: LuaCtx<'_>, _: *mut c_void) {
-        l.push_cfunction(lua_cost);
+        l.push_cfunction(test_cb::<0>);
         l.set_field(-2, c"cost");
-        l.push_cfunction(lua_used_now);
+        l.push_cfunction(test_cb::<1>);
         l.set_field(-2, c"used");
     }
 
