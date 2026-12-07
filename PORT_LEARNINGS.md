@@ -46469,3 +46469,27 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (here `unit_at` handing out the head; on rust the fills taking `.head`); the merge took one side's `unit_at` and
   the other's casts and every game faulted at its first frame. After a merge that touches the same pointer
   arithmetic from both sides, read the result as one piece, not hunk by hunk.
+
+## The renderer R3.2: the terrain pass (r1-renderer, 2026-12-07)
+
+- **Addresses compared as order are noise.** The classic plan chose a tile's base layer by the lowest `GETexture*`
+  and drew the materials in `std::map` order of those addresses. Allocation order differs between runs (threads),
+  so two runs of one build blended some tiles' layers differently (0.1-3.7% of a shot). Any port of a C++ map keyed
+  by pointers keeps this: a deterministic key (here the textures' first appearance over the texture sets) is
+  needed wherever a frame must be reproducible; it is TEST ONLY here (`EE_SIM_CAPTURE`), as the fractal seed.
+- **The classic's per-vertex results are what to match, not its states.** The terrain's look is: lit colour = the
+  colour table's entry x clamp(ambient + sum of N.L), times the fog of war's visibility, rounded to a byte
+  (`lrintf(c * 255)`: WGSL `round` is ties-to-even too); a negative layer alpha is the fog's own black at 1 - v;
+  the texture modulates colour and alpha; linear vertex fog on the camera's y, interpolated per vertex. With the
+  arithmetic shared (the classic `Light` now calls `TerrainLights`) the shots matched to a channel step.
+- **A surface without alpha ignores its file's alpha.** Some terrain PNGs carry alpha (even zero) where the terrain's
+  record says none; the classic made those surfaces `A8R8G8B8` with `mNoAlpha` and read alpha as 255. A texture the
+  new renderer loads from the same PNG must force it (`TextureLoad::opaque`, from the GE texture's surface).
+- **MIP levels: copy the classic's filter, not a box mean.** The classic levels are its bilinear filtered copy
+  rounded to even; a rounded-up mean differs by 1 on some texels. `Image::half` calls the same copy.
+- **Data that only reaches the device when a pass draws.** The chunk cache records what was uploaded; a frame whose
+  terrain pass never ran (no scene target) must forget its uploads (`PointCache::forget`), else the chunks are
+  never sent.
+- **origin/rust can fail to build on one platform**: wave 4 left `window_pump.rs` using gamecpp's `P` without an
+  import in a `cfg(windows)` function (the test build and the POSIX build did not see it). The merge fixed it in its
+  own commit.
