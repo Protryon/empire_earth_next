@@ -17,6 +17,7 @@
 //! or a frame).
 
 pub mod main_menu;
+pub mod random_map;
 pub mod single_player;
 pub mod theme;
 
@@ -37,30 +38,38 @@ use iced_core::{Event, Point, Size};
 pub const FORM_MAIN_MENU: u32 = 12;
 /// The single player menu's form (`dbuiforms.csv`, `single_player_menu`).
 pub const FORM_SINGLE_PLAYER: u32 = 6;
+/// The random map setup / lobby form (`dbuiforms.csv`, `multi_single_setup_screen_lobby`, single-player mode only).
+pub const FORM_RANDOM_MAP: u32 = 26;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenId {
     MainMenu,
     SinglePlayer,
+    RandomMap,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 2] = [ScreenId::MainMenu, ScreenId::SinglePlayer];
+const ALL_SCREENS: [ScreenId; 3] = [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::RandomMap];
 
 impl ScreenId {
     pub const fn form_id(self) -> u32 {
         match self {
             ScreenId::MainMenu => FORM_MAIN_MENU,
             ScreenId::SinglePlayer => FORM_SINGLE_PLAYER,
+            ScreenId::RandomMap => FORM_RANDOM_MAP,
         }
     }
 
     pub const fn from_form(id: u32) -> Option<ScreenId> {
-        match id {
-            FORM_MAIN_MENU => Some(ScreenId::MainMenu),
-            FORM_SINGLE_PLAYER => Some(ScreenId::SinglePlayer),
-            _ => None,
+        if id == FORM_MAIN_MENU {
+            Some(ScreenId::MainMenu)
+        } else if id == FORM_SINGLE_PLAYER {
+            Some(ScreenId::SinglePlayer)
+        } else if id == FORM_RANDOM_MAP {
+            Some(ScreenId::RandomMap)
+        } else {
+            None
         }
     }
 
@@ -68,6 +77,7 @@ impl ScreenId {
         match self {
             ScreenId::MainMenu => &FAILED_MAIN_MENU,
             ScreenId::SinglePlayer => &FAILED_SINGLE_PLAYER,
+            ScreenId::RandomMap => &FAILED_RANDOM_MAP,
         }
     }
 
@@ -81,6 +91,7 @@ impl ScreenId {
         let flag = match self {
             ScreenId::MainMenu => s.mIcedMainMenu,
             ScreenId::SinglePlayer => s.mIcedSinglePlayer,
+            ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -89,6 +100,7 @@ impl ScreenId {
         match self {
             ScreenId::MainMenu => "main menu",
             ScreenId::SinglePlayer => "single player menu",
+            ScreenId::RandomMap => "random map setup",
         }
     }
 }
@@ -98,12 +110,14 @@ static ACTIVE: AtomicU32 = AtomicU32::new(0);
 /// Per-screen asset load failure flags: if a screen's pictures fail to load, the toolkit draws it again.
 static FAILED_MAIN_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_SINGLE_PLAYER: AtomicBool = AtomicBool::new(false);
+static FAILED_RANDOM_MAP: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
 enum OpenedTexts {
     MainMenu(main_menu::Texts),
     SinglePlayer(single_player::Texts),
+    RandomMap(Box<random_map::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -111,6 +125,7 @@ enum OpenedTexts {
 enum ScreenMessage {
     MainMenu(main_menu::Message),
     SinglePlayer(single_player::Message),
+    RandomMap(random_map::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -119,6 +134,9 @@ enum ScreenMessage {
 enum ScreenAction {
     Event(u32),
     SetEditText { control: u32, text: String },
+    LobbyEvent { control: u32, event: u32 },
+    LobbyCombo { control: u32, selection: u32, event: u32 },
+    LobbyCheckbox { control: u32, checked: bool, event: u32 },
 }
 
 /// What the threads hand each other.
@@ -128,6 +146,11 @@ struct Mailbox {
     events: Vec<(Event, Option<Point>)>,
     /// to the screen: its texts, when it (re)opened (it starts over)
     opened: Option<OpenedTexts>,
+    /// to the random map screen: live lobby state refreshes without resetting dropdowns
+    updated_random_map: Option<Box<random_map::Snapshot>>,
+    /// last snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_random_map: Option<random_map::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -145,6 +168,7 @@ fn mailbox<R>(f: impl FnOnce(&mut Mailbox) -> R) -> R {
 enum Screen {
     MainMenu(main_menu::MainMenu),
     SinglePlayer(single_player::SinglePlayer),
+    RandomMap(random_map::RandomMap),
 }
 
 impl Screen {
@@ -152,6 +176,7 @@ impl Screen {
         match self {
             Screen::MainMenu(_) => ScreenId::MainMenu,
             Screen::SinglePlayer(_) => ScreenId::SinglePlayer,
+            Screen::RandomMap(_) => ScreenId::RandomMap,
         }
     }
 
@@ -159,6 +184,7 @@ impl Screen {
         match self {
             Screen::MainMenu(m) => m.view::<ee_iced::Renderer>(size).map(ScreenMessage::MainMenu),
             Screen::SinglePlayer(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::SinglePlayer),
+            Screen::RandomMap(r) => r.view::<ee_iced::Renderer>(size).map(ScreenMessage::RandomMap),
         }
     }
 
@@ -168,6 +194,15 @@ impl Screen {
             (Screen::SinglePlayer(s), ScreenMessage::SinglePlayer(msg)) => s.update(msg).map(|a| match a {
                 single_player::Action::Event(ev) => ScreenAction::Event(ev),
                 single_player::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
+            }),
+            (Screen::RandomMap(r), ScreenMessage::RandomMap(msg)) => r.update(msg).map(|a| match a {
+                random_map::Action::LobbyEvent { control, event } => ScreenAction::LobbyEvent { control, event },
+                random_map::Action::LobbyCombo { control, selection, event } => {
+                    ScreenAction::LobbyCombo { control, selection, event }
+                }
+                random_map::Action::LobbyCheckbox { control, checked, event } => {
+                    ScreenAction::LobbyCheckbox { control, checked, event }
+                }
             }),
             _ => None,
         }
@@ -180,6 +215,7 @@ struct Runtime {
     fonts_loaded: bool,
     main_menu_assets: Option<main_menu::Assets>,
     single_player_assets: Option<single_player::Assets>,
+    random_map_assets: Option<random_map::Assets>,
     active: Option<Screen>,
 }
 
@@ -190,6 +226,7 @@ impl Runtime {
             fonts_loaded: false,
             main_menu_assets: None,
             single_player_assets: None,
+            random_map_assets: None,
             active: None,
         }
     }
@@ -239,6 +276,22 @@ impl Runtime {
                 self.active = Some(Screen::SinglePlayer(single_player::SinglePlayer::new(assets, t)));
                 Ok(())
             }
+            OpenedTexts::RandomMap(snap) => {
+                if let Some(Screen::RandomMap(r)) = self.active.as_mut() {
+                    r.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.random_map_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = random_map::Assets::load().map_err(|e| (ScreenId::RandomMap, e))?;
+                        self.random_map_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::RandomMap(random_map::RandomMap::new(assets, *snap)));
+                Ok(())
+            }
         }
     }
 }
@@ -279,15 +332,32 @@ pub fn pump_begin() {
     let Some(screen) = active_screen else { return };
     if was != active {
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let mut last_rmap = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
+            ScreenId::RandomMap => {
+                let snap = read_random_map_snapshot(&mut host);
+                last_rmap = Some(snap.clone());
+                OpenedTexts::RandomMap(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
             m.outbox.clear();
             m.probed.clear();
+            m.updated_random_map = None;
+            m.last_random_map = last_rmap;
             m.opened = Some(texts);
+        });
+    } else if screen == ScreenId::RandomMap {
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = read_random_map_snapshot(&mut host);
+        mailbox(|m| {
+            if m.last_random_map.as_ref() != Some(&snap) {
+                m.last_random_map = Some(snap.clone());
+                m.updated_random_map = Some(Box::new(snap));
+            }
         });
     }
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
@@ -295,18 +365,47 @@ pub fn pump_begin() {
     for action in actions {
         // under the UI's lock, as the toolkit runs its own events (`UpdateUI`)
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 0, 0, 0);
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
         match action {
             ScreenAction::Event(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::menus::dispatch(&mut host, &crate::screens::menus_ffi::MENUS, event);
             }
             ScreenAction::SetEditText { control, text } => {
                 use crate::screens::menus::MenuHost;
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.set_edit_text(control, text.as_bytes());
+            }
+            ScreenAction::LobbyEvent { control, event } => {
+                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let mut host = crate::screens::menus_ffi::Form(form, entity);
+                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::LobbyCombo { control, selection, event } => {
+                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let mut host = crate::screens::menus_ffi::Form(form, entity);
+                host.op(crate::screens::lobby_form::EE_SCREENS_OP_LE_TYPE_SELECT, control, 1, selection, 0);
+                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::LobbyCheckbox { control, checked, event } => {
+                let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                let mut host = crate::screens::menus_ffi::Form(form, entity);
+                host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+                crate::screens::lobby_form_ffi::dispatch(&mut host, event);
             }
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
+}
+
+#[cfg(not(test))]
+fn read_random_map_snapshot(host: &mut crate::screens::menus_ffi::Form) -> random_map::Snapshot {
+    use crate::screens::lobby_form::{
+        LobbyHost, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, LE_FORM_LOBBY,
+    };
+    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_LOCK, 0, 0, 0);
+    let snap = random_map::Snapshot::read(host);
+    host.call(LE_FORM_LOBBY, EE_SCREENS_GAME_LE_LOCK, EE_SCREENS_LE_READ_UNLOCK, 0, 0, 0);
+    snap
 }
 
 /// The UI thread: a window event for the screen; true when the screen took it (the game does not see it).
@@ -328,7 +427,8 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened) = mailbox(|m| (std::mem::take(&mut m.events), m.opened.take()));
+    let (events, opened, updated_rmap) =
+        mailbox(|m| (std::mem::take(&mut m.events), m.opened.take(), m.updated_random_map.take()));
     RUNTIME.with_borrow_mut(|slot| {
         let rt = slot.get_or_insert_with(Runtime::new);
         if let Some(texts) = opened {
@@ -339,6 +439,11 @@ pub fn draw_frame() {
                 ));
                 id.mark_failed();
                 return;
+            }
+        }
+        if let Some(snap) = updated_rmap {
+            if let Some(Screen::RandomMap(r)) = rt.active.as_mut() {
+                r.refresh_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -407,9 +512,11 @@ mod tests {
     fn screen_ids_round_trip_with_form_ids() {
         assert_eq!(ScreenId::from_form(FORM_MAIN_MENU), Some(ScreenId::MainMenu));
         assert_eq!(ScreenId::from_form(FORM_SINGLE_PLAYER), Some(ScreenId::SinglePlayer));
+        assert_eq!(ScreenId::from_form(FORM_RANDOM_MAP), Some(ScreenId::RandomMap));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
         assert_eq!(ScreenId::SinglePlayer.form_id(), FORM_SINGLE_PLAYER);
+        assert_eq!(ScreenId::RandomMap.form_id(), FORM_RANDOM_MAP);
     }
 }

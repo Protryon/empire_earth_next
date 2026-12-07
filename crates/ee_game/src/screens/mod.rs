@@ -328,7 +328,7 @@ mod icon_bar_ffi;
 pub mod lobby;
 pub mod lobby_form;
 #[cfg(not(test))]
-mod lobby_form_ffi;
+pub(crate) mod lobby_form_ffi;
 pub mod lobby_options;
 pub mod main_form;
 pub(crate) mod main_form_calls;
