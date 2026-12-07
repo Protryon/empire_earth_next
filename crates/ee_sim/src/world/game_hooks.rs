@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 pub type WorldReadHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&crate::World));
 /// Exclusive write hook into the game's single owned [`crate::World`].
 pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&mut crate::World));
+/// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
+pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
@@ -17,6 +19,8 @@ pub struct GameHooks {
     pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
     pub after_load: fn(Box<dyn FnOnce() + Send>),
+    /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
+    pub after_load_world: fn(AfterLoadWorldFn),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
     pub rts_free_node: fn(u64),
     /// `RTSUnit::Reset()` on a unit (ee_game rts/units.rs `reset`; units round 20: the hosts' `Reset()` calls)
@@ -205,6 +209,13 @@ pub fn world_unit(id: u32) -> u64 {
 pub fn after_load(f: Box<dyn FnOnce() + Send>) {
     if let Some(h) = HOOKS.get() {
         (h.after_load)(f);
+    }
+}
+
+/// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
+pub fn after_load_world(f: AfterLoadWorldFn) {
+    if let Some(h) = HOOKS.get() {
+        (h.after_load_world)(f);
     }
 }
 
