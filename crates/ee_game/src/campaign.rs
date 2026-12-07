@@ -735,10 +735,12 @@ fn resource_text(id: i64) -> Vec<u8> {
 /// The codec's output into a `Vec<u8>` (the context).
 unsafe extern "C" fn codec_sink(context: *mut c_void, bytes: *const u8, length: usize) {
     // SAFETY: the context is the caller's vector; the codec hands `length` bytes
-    let out = unsafe { &mut *(context as *mut Vec<u8>) };
-    out.clear();
-    if length != 0 {
-        out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, length) });
+    unsafe {
+        let out = &mut *(context as *mut Vec<u8>);
+        out.clear();
+        if length != 0 {
+            out.extend_from_slice(std::slice::from_raw_parts(bytes, length));
+        }
     }
 }
 
@@ -761,7 +763,7 @@ pub fn encrypt_password(password: &[u8]) -> Vec<u8> {
             password.len(),
             password.len() + 1,
             codec_sink,
-            &mut out as *mut Vec<u8> as *mut c_void,
+            core::ptr::from_mut(&mut out).cast(),
         )
     };
     up_to_nul(out)
@@ -777,7 +779,7 @@ pub fn decrypt_password(password: &[u8]) -> Vec<u8> {
             password.as_ptr(),
             password.len(),
             codec_sink,
-            &mut out as *mut Vec<u8> as *mut c_void,
+            core::ptr::from_mut(&mut out).cast(),
         )
     };
     up_to_nul(out)

@@ -98,31 +98,34 @@ fn map_rect_hash(map: Option<MapView>, mesh: *const EeGeTerrainMesh, rect: [i64;
     for y in bottom - 1..=top + 1 {
         for x in left - 1..=right + 1 {
             h.i32(map.tile(x, y).map(|t| t.terrain_type() as i32).unwrap_or(-12345));
-            // SAFETY (each): the map's live mesh, a cell it checks
-            if unsafe { ee_ge_tm_is_valid(mesh, cell(x), cell(y), true) } {
-                let t = unsafe { &*ee_ge_tm_tile(mesh, cell(x), cell(y)) };
-                h.u8(t.texture_set_id);
-                h.u8(t.water_info);
-            } else {
-                h.u32(0xffffffff);
+            // SAFETY: the map's live mesh, a cell it checks
+            unsafe {
+                if ee_ge_tm_is_valid(mesh, cell(x), cell(y), true) {
+                    let t = &*ee_ge_tm_tile(mesh, cell(x), cell(y));
+                    h.u8(t.texture_set_id);
+                    h.u8(t.water_info);
+                } else {
+                    h.u32(0xffffffff);
+                }
             }
         }
     }
     for y in bottom - 1..=top + 2 {
         for x in left - 1..=right + 2 {
-            // SAFETY (each): as above
-            if !unsafe { ee_ge_tm_is_valid(mesh, cell(x), cell(y), false) } {
-                h.u32(0xffffffff);
-                continue;
+            // SAFETY: the map's live mesh, a cell it checks, and its valid point's normal
+            unsafe {
+                if !ee_ge_tm_is_valid(mesh, cell(x), cell(y), false) {
+                    h.u32(0xffffffff);
+                    continue;
+                }
+                let p = &*ee_ge_tm_point(mesh, cell(x), cell(y));
+                h.f32(p.z);
+                let n = &*p.normal;
+                h.f32(n.x);
+                h.f32(n.y);
+                h.f32(n.z);
+                h.u8(p.color_table_index);
             }
-            let p = unsafe { &*ee_ge_tm_point(mesh, cell(x), cell(y)) };
-            h.f32(p.z);
-            // SAFETY: a valid point's normal
-            let n = unsafe { &*p.normal };
-            h.f32(n.x);
-            h.f32(n.y);
-            h.f32(n.z);
-            h.u8(p.color_table_index);
         }
     }
     h.0
@@ -202,9 +205,11 @@ pub unsafe fn ee_app_capture_sight(
         for w in 0..words {
             h.u32(tile.visibility_word(w).unwrap_or(0));
         }
-        // SAFETY (each): the map's live mesh
-        if unsafe { ee_ge_tm_is_valid(mesh, cell(tx as i64), cell(ty as i64), true) } {
-            h.u16(unsafe { (*ee_ge_tm_tile(mesh, cell(tx as i64), cell(ty as i64))).reference_count });
+        // SAFETY: the map's live mesh
+        unsafe {
+            if ee_ge_tm_is_valid(mesh, cell(tx as i64), cell(ty as i64), true) {
+                h.u16((*ee_ge_tm_tile(mesh, cell(tx as i64), cell(ty as i64))).reference_count);
+            }
         }
     }
     let mut r = Payload::default();

@@ -8,8 +8,8 @@
 use std::ffi::c_void;
 
 use ee_sim::tech::nodes::{
-    ee_tech_walk_node, ee_tech_walk_tree, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp,
-    EeTechNodeRef, EeTechTreeFields, EeTechTreeOp,
+    ee_tech_walk_node, ee_tech_walk_tree, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeOp, EeTechNodeRef,
+    EeTechTreeFields, EeTechTreeOp,
 };
 use ee_sim::tech::tree_objects as to;
 
@@ -151,34 +151,24 @@ pub(crate) fn player_tree(player: P) -> P {
     unsafe { (*ee_sim::world::player_fields::objects_of(player as u64)).mTechnologies as P }
 }
 
-/// The tree walks' host (`EETechHost`).
-pub(crate) unsafe extern "C" fn tech_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
-    // SAFETY: the walk's live io
-    unsafe { ee_gamecpp_tech_host(tree, op, io as *mut _) }
-}
-
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.
 pub(crate) fn walk(node: P, op: EeTechNodeOp, a: i32, b: bool, unit: P) -> i32 {
     let tree = tree_of(node);
-    // SAFETY: the node's live records and its tree's
-    {
-        ee_tech_walk_node(
-            tree as *mut c_void,
-            tech_host,
-            op,
-            tree_fields(tree),
-            node_ref(node),
-            a,
-            b,
-            unit as *mut c_void,
-        )
-    }
+    ee_tech_walk_node(
+        tree as *mut c_void,
+        ee_gamecpp_tech_host,
+        op,
+        tree_fields(tree),
+        node_ref(node),
+        a,
+        b,
+        unit as *mut c_void,
+    )
 }
 
 /// `EETechTree::Walk`.
 pub(crate) fn tree_walk(tree: P, op: EeTechTreeOp, a: i32, b: i32) -> i32 {
-    // SAFETY: the tree's live record
-    ee_tech_walk_tree(tree as *mut c_void, tech_host, op, tree_fields(tree), a, b, std::ptr::null_mut())
+    ee_tech_walk_tree(tree as *mut c_void, ee_gamecpp_tech_host, op, tree_fields(tree), a, b, std::ptr::null_mut())
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).

@@ -544,7 +544,7 @@ fn capture_only_list(tags: &[i64]) {
 }
 
 /// The combat formulas' sweep's host: EECanHeal, a unit's position, a class's projectile's acceleration.
-unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out: *mut f32) -> i32 {
+fn combat_host(op: u32, a: u64, b: u64, out: &mut [f32; 3]) -> i32 {
     use super::combat_sweep::*;
     match op {
         EE_SIM_DRIVER_COMBAT_CAN_HEAL => {
@@ -552,7 +552,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
             0
         }
         EE_SIM_DRIVER_COMBAT_POSITION => {
-            h(O::ComplexPosition, a as usize, &[out as i64]);
+            h(O::ComplexPosition, a as usize, &[out.as_mut_ptr() as i64]);
             0
         }
         EE_SIM_DRIVER_COMBAT_PROJECTILE => {
@@ -560,8 +560,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
             if projectile == 0 {
                 return 0;
             }
-            // SAFETY: the sweep's out values (three floats)
-            unsafe { *out = hd(O::ClassAcceleration, projectile, &[], &[]) };
+            out[0] = hd(O::ClassAcceleration, projectile, &[], &[]);
             1
         }
         _ => 0,
@@ -592,11 +591,9 @@ fn combat_capture_sweep() {
         tick_seconds: physics_record().mTickSeconds,
         regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
-        ctx: std::ptr::null_mut(),
         host: combat_host,
     };
-    // SAFETY: the sweep's input, alive through the call
-    unsafe { super::combat_sweep::ee_sim_driver_combat_sweep(&sweep) };
+    super::combat_sweep::ee_sim_driver_combat_sweep(&sweep);
 }
 
 /// A player's living, armed units on the map in its list order (`priests`: priests kept; `missiles`: missiles and
@@ -761,7 +758,7 @@ fn missile_sweep() {
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr();
                 // SAFETY: the live world, under the world lock
-                unsafe { super::sed_host::ee_rts_world_flush_queued_placements(world.cast()) };
+                super::sed_host::ee_rts_world_flush_queued_placements(world as usize);
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120

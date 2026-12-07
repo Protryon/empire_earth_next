@@ -8,7 +8,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::tech::ffi::{ee_tech_node_cost, ee_tech_sum_costs, EeTechSumCostsCallbacks, EeTechSumNode};
+use ee_sim::tech::ffi::{ee_tech_sum_costs, EeTechSumCostsCallbacks, EeTechSumNode};
 use ee_sim::tech::node_media::{EE_TECH_HOST_MEDIA, EE_TECH_HOST_MEDIA_EFFECT};
 use ee_sim::tech::nodes::{
     EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, EE_TECH_HOST_ASSERT,
@@ -19,7 +19,7 @@ use ee_sim::tech::nodes::{
 };
 use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
-use ee_sim::tech::tree::EeTechCostInput;
+use ee_sim::tech::tree::{node_cost, EeTechCostInput};
 
 use super::load;
 use super::objects as ob;
@@ -337,7 +337,7 @@ fn effect(node: P, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
     let event = event(node_data(node).mResearchedEvent);
     // SAFETY: the event's live record (`GetEffect(i)`: 100000 past its effects)
     let id = unsafe {
-        if (i as u32 as u32) < (*event).mNumEffects {
+        if (i as u32) < (*event).mNumEffects {
             *(*event).mEffects.add(i as usize)
         } else {
             100000
@@ -457,23 +457,11 @@ unsafe extern "C" fn sum_class_technology(_tree: *mut c_void, unit_class: i32) -
 
 /// EETechTree::SumCostsUncaptured: the resource costs of a tech and every unresearched prerequisite and upgrade path
 /// to it (ee_sim's sum over the tree's nodes).
-///
-/// # Safety
-/// `costs` holds 7 longs.
-pub unsafe fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, costs: *mut i32) {
+pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
     let callbacks =
         EeTechSumCostsCallbacks { ctx: tree, node: sum_node, cost: sum_cost, class_technology: sum_class_technology };
-    // SAFETY: the caller's array
-    let costs = unsafe { std::slice::from_raw_parts_mut(costs, 7) };
-    let mut sums = [0i32; 7];
-    for (s, c) in sums.iter_mut().zip(costs.iter()) {
-        *s = *c as i32;
-    }
-    // SAFETY: the callbacks and the array
-    unsafe { ee_tech_sum_costs(&callbacks, id as i32, unit_class as i32, sums.as_mut_ptr()) };
-    for (c, s) in costs.iter_mut().zip(sums.iter()) {
-        *c = *s as i32;
-    }
+    // SAFETY: the callbacks and the 7-element array
+    unsafe { ee_tech_sum_costs(&callbacks, id, unit_class, costs.as_mut_ptr()) };
 }
 
 /// EETechTreeNode::GetCostUncaptured: the node's cost in a resource for a unit class (the class's own costs when it
@@ -531,8 +519,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
             });
         }
     }
-    // SAFETY: the record
-    unsafe { ee_tech_node_cost(&input) as i32 }
+    node_cost(&input)
 }
 
 /// The player's `mJITManufacturing`.

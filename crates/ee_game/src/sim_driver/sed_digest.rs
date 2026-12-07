@@ -622,9 +622,8 @@ pub fn area_digest(out: &mut Vec<String>) {
     let mut r = [0f32; 4];
     let mut p = [0f32; 2];
     let mut middle = [0f32; 2];
-    // SAFETY: the area screen's Rust object (or null)
-    let flags = unsafe { x::ee_screens_sear_state(s, r.as_mut_ptr(), p.as_mut_ptr()) };
-    let center = unsafe { x::ee_screens_sear_center(s, middle.as_mut_ptr()) };
+    let flags = x::ee_screens_sear_state(s, &mut r, &mut p);
+    let center = x::ee_screens_sear_center(s, &mut middle);
     let b = x::brush_group();
     let c = if center { format!("{},{}", f6(middle[0]), f6(middle[1])) } else { "none".into() };
     out.push(format!(
@@ -1207,7 +1206,7 @@ fn sub_selection(k: u32) -> (i32, bool) {
     let mut selection = 0i32;
     let mut has = false;
     // SAFETY: the trigger tab's Rust object
-    unsafe { x::ee_screens_sets_sub(x::trigger_tab(), k, &mut selection, &mut has) };
+    x::ee_screens_sets_sub(x::trigger_tab(), k, Some(&mut selection), Some(&mut has));
     (selection, has)
 }
 

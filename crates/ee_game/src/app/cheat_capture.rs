@@ -176,33 +176,34 @@ pub unsafe fn ee_app_capture_cheat_sweep(host: *const EeAppCheatSweepHost) {
     if !capture::ee_app_capture_active() || host.is_null() {
         return;
     }
-    // SAFETY: the caller's contract
-    let h = unsafe { &*host };
-    // SAFETY: the callbacks (here and below)
-    let enabled = unsafe { (h.set_enabled)(h.ctx, true) };
-    let local = local_player();
-    for l in &CHEAT_LINES {
-        let text = std::ffi::CString::new(l.text).unwrap_or_default();
-        let (mut code, mut parameter): (i32, i32) = (0, 0);
-        unsafe { (h.parse)(h.ctx, text.as_ptr(), &mut code, &mut parameter) };
-        let mut r = Payload::default();
-        r.0.extend_from_slice(l.text.as_bytes());
-        r.u32(0).i32(code as i32).i32(parameter as i32);
-        capture::commit(tag(b"CHET"), &r.0);
-        if !l.apply || code == 0 {
-            continue;
+    // SAFETY: the caller's live host and valid callbacks for the duration of the sweep
+    unsafe {
+        let h = &*host;
+        let enabled = (h.set_enabled)(h.ctx, true);
+        let local = local_player();
+        for l in &CHEAT_LINES {
+            let text = std::ffi::CString::new(l.text).unwrap_or_default();
+            let (mut code, mut parameter): (i32, i32) = (0, 0);
+            (h.parse)(h.ctx, text.as_ptr(), &mut code, &mut parameter);
+            let mut r = Payload::default();
+            r.0.extend_from_slice(l.text.as_bytes());
+            r.u32(0).i32(code).i32(parameter);
+            capture::commit(tag(b"CHET"), &r.0);
+            if !l.apply || code == 0 {
+                continue;
+            }
+            (h.apply)(h.ctx, code, local, parameter);
+            if l.other >= 0 {
+                (h.apply)(h.ctx, code, l.other, parameter);
+            }
+            effect(h, l.text);
         }
-        unsafe { (h.apply)(h.ctx, code, local, parameter) };
-        if l.other >= 0 {
-            unsafe { (h.apply)(h.ctx, code, l.other, parameter) };
-        }
-        effect(h, l.text);
+        // a code applied with cheats off does nothing
+        (h.set_enabled)(h.ctx, false);
+        (h.apply)(h.ctx, 5, local, 0);
+        effect(h, "(cheats off) atm");
+        (h.set_enabled)(h.ctx, enabled);
     }
-    // a code applied with cheats off does nothing
-    unsafe { (h.set_enabled)(h.ctx, false) };
-    unsafe { (h.apply)(h.ctx, 5, local, 0) };
-    effect(h, "(cheats off) atm");
-    unsafe { (h.set_enabled)(h.ctx, enabled) };
 }
 
 #[cfg(test)]
