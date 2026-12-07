@@ -1800,6 +1800,7 @@ pub fn pump_begin() {
         }
     }
     let top_changed = was.last() != ids.last();
+    let redraw = !opened.is_empty() || ids.len() < was.len();
     mailbox(|m| {
         if top_changed {
             // the input and the actions were the old top screen's
@@ -1816,6 +1817,14 @@ pub fn pump_begin() {
         m.opened.extend(opened);
         m.stack = ids;
     });
+    if redraw {
+        // the menus' frames are drawn when the toolkit has something to redraw: one frame drawn before this pump
+        // published the new screens would be the last for a while, without them
+        let manager = ui_manager();
+        if !manager.is_null() {
+            direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
+        }
+    }
     let Some(&(_, form)) = stack.last() else { return };
     dispatch_actions(form);
 }
@@ -3660,7 +3669,15 @@ pub fn draw_frame() {
                 w.refresh_snapshot(*snap);
             }
         }
+        let before: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
         rt.arrange(&stack);
+        let now: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
+        if now != before {
+            debug_out(&format!(
+                "iced: layers {now:?} (stack {stack:?})
+"
+            ));
+        }
         let Some(bottom) = rt.layers.first().map(Screen::id) else { return };
         for (event, at) in events {
             match at {
