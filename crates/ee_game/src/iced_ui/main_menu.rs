@@ -28,30 +28,30 @@ const BUTTONS: [Button; 5] = [
         label: 30200,
         help: 8550,
         event: EE_SCREENS_MAIN_SINGLE_PLAYER,
-        rect: [312.3, 225.3, 711.7, 308.4],
+        rect: [312.0, 225.0, 712.0, 309.0],
     },
     Button {
         key: "multiplayer",
         label: 30201,
         help: 8551,
         event: EE_SCREENS_MAIN_MULTI_PLAYER,
-        rect: [312.3, 328.4, 711.7, 411.5],
+        rect: [312.0, 328.0, 712.0, 412.0],
     },
     Button {
         key: "game_tools",
         label: 7108,
         help: 8553,
         event: EE_SCREENS_EDITORS_OPEN,
-        rect: [312.3, 431.6, 711.7, 514.7],
+        rect: [312.0, 431.0, 712.0, 515.0],
     },
     Button {
         key: "game_settings",
         label: 7060,
         help: 8552,
         event: EE_SCREENS_MAIN_GAME_SETTINGS,
-        rect: [312.3, 534.7, 711.7, 617.8],
+        rect: [312.0, 534.0, 712.0, 618.0],
     },
-    Button { key: "exit", label: 30203, help: 8599, event: EE_SCREENS_MAIN_EXIT, rect: [312.3, 637.8, 711.7, 720.9] },
+    Button { key: "exit", label: 30203, help: 8599, event: EE_SCREENS_MAIN_EXIT, rect: [312.0, 637.0, 712.0, 721.0] },
 ];
 /// The copyright notice's string (`main_menu_copyright_notice_label`).
 const COPYRIGHT: u32 = 7209;

@@ -20,8 +20,8 @@ pub mod probe;
 pub mod skin;
 
 pub use controls::{
-    ComboSkin, FlatButton, FlatButtonSkin, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle,
-    SliderSkin, ToggleSkin,
+    BevelRect, ComboSkin, FlatButton, FlatButtonSkin, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider,
+    SkinnedToggle, SliderSkin, ToggleSkin,
 };
 pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
