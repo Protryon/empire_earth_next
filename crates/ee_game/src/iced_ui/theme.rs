@@ -458,10 +458,21 @@ pub fn load_cjk_fallback_fonts(
     loaded
 }
 
-/// Loads the game's built-in Liberation Sans faces and any discovered CJK fallback fonts into iced.
+/// Loads the game's built-in Liberation Sans faces, Liberation Serif faces (if present in `fonts/`),
+/// and any discovered CJK fallback fonts into iced.
 pub fn load_runtime_fonts() {
     for face in ee_base::plat_ui::font::builtin_sans() {
         ee_iced::load_font(face);
+    }
+    for rel in [
+        "fonts/LiberationSerif-Regular.ttf",
+        "fonts/LiberationSerif-Bold.ttf",
+        "Data/Fonts/LiberationSerif-Regular.ttf",
+        "Data/Fonts/LiberationSerif-Bold.ttf",
+    ] {
+        if let Ok(bytes) = std::fs::read(rel) {
+            let _ = ee_iced::load_font_owned(bytes);
+        }
     }
     let locale = {
         let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
@@ -475,6 +486,11 @@ pub fn load_runtime_fonts() {
 /// Liberation Sans (the game's Tahoma) in a weight.
 pub fn sans(weight: iced_core::font::Weight) -> Font {
     Font { family: iced_core::font::Family::Name("Liberation Sans"), weight, ..Font::DEFAULT }
+}
+
+/// Liberation Serif (the game's Times New Roman, used for major menu titles) in a weight.
+pub fn serif(weight: iced_core::font::Weight) -> Font {
+    Font { family: iced_core::font::Family::Name("Liberation Serif"), weight, ..Font::DEFAULT }
 }
 
 // =====================================================================================================================
