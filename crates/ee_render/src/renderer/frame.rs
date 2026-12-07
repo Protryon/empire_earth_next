@@ -3,6 +3,7 @@
 
 use super::plan::FramePlan;
 use super::sky::SkyDraw;
+use super::terrain::TerrainDraw;
 
 /// An RGBA colour, straight (not premultiplied) alpha, 0..1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -79,11 +80,14 @@ pub struct FrameDesc {
     pub quads: Vec<ScreenQuad>,
     /// the sky (its meshes from the terrain's frame start, its camera and lights from the scene's); None: no sky
     pub sky: Option<SkyDraw>,
+    /// the terrain (its chunks, window, polygons from the terrain's frame start; its camera and fog from the
+    /// scene's); None: no terrain
+    pub terrain: Option<TerrainDraw>,
 }
 
 impl FrameDesc {
     pub fn new(size: (u32, u32), plan: FramePlan) -> FrameDesc {
-        FrameDesc { size, plan, quads: Vec::new(), sky: None }
+        FrameDesc { size, plan, quads: Vec::new(), sky: None, terrain: None }
     }
 
     /// A quad added when any of it is on the frame (cut to the frame).

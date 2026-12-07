@@ -82,12 +82,16 @@ pub fn pass(kind: u8, which: u32) {
     let mut classic_sky = true;
     if which == 2 {
         let classic = match kind {
-            // the sky first (the new renderer's, once the scene's camera and lights are on it), then the terrain
+            // the sky first (the new renderer's, once the scene's camera and lights are on it); the terrain at its
+            // place in the classic scene (ro_views te_draw), between the sky and the highlights, which stay classic
             TERRAIN => {
                 #[cfg(not(test))]
-                ro_views::te_place_sky();
+                {
+                    ro_views::te_place_sky();
+                    ro_views::te_place_terrain();
+                }
                 classic_sky = classic(Pass::Sky);
-                classic(Pass::Terrain) || classic_sky
+                true
             }
             GROUND_SHADOWS => classic(Pass::Shadows),
             UNITS => classic(Pass::Models),
