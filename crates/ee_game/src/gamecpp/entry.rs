@@ -55,20 +55,7 @@ fn set_network_folder(spec: P, folder: &CStr) {
 /// `UEDecryptUString(gU530BE0, name)`: the skipped file's name (the text up to its first NUL, as the UString sink
 /// kept it).
 pub fn entry_excluded_name() -> CString {
-    unsafe extern "C" fn sink(context: *mut std::ffi::c_void, bytes: *const u8, length: usize) {
-        // SAFETY: the decryption's output, valid for the call; the context is the Vec below
-        unsafe { (*(context as *mut Vec<u8>)).extend_from_slice(std::slice::from_raw_parts(bytes, length)) };
-    }
-    let mut text = Vec::new();
-    // SAFETY: a constant input; the sink appends to `text`
-    unsafe {
-        ee_base::codec::ffi::ee_ue_decrypt_ustring(
-            ENTRY_EXCLUDED.as_ptr(),
-            ENTRY_EXCLUDED.len(),
-            sink,
-            &mut text as *mut Vec<u8> as *mut std::ffi::c_void,
-        )
-    };
+    let (text, _) = ee_base::codec::encryption::decrypt_ustring(ENTRY_EXCLUDED);
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     CString::new(&text[..end]).unwrap_or_default()
 }
@@ -246,7 +233,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     h(O::EntryRegisterNeMessages, 0, &[]);
     h(O::EntryRegisterEeMessages, 0, &[]);
-    let result = i64::from(ee_base::util::system::ee_util_register_shutdown(empty_shutdown));
+    let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
@@ -509,7 +496,7 @@ fn com_uninitialize() {
 }
 
 /// EEEmptyShutdown: the network's shutdown routine does nothing.
-extern "C" fn empty_shutdown(_shutdown: bool) {}
+fn empty_shutdown(_shutdown: bool) {}
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
@@ -563,10 +550,7 @@ pub fn run(command_line: &str) -> i32 {
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
             ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
             crate::won_glue::init_won_glue();
-            unsafe extern "C" fn noop_fixture_cb(_: *mut crate::fixture::host::EeFixtureCall) -> i64 {
-                0
-            }
-            crate::fixture::ffi::ee_fixture_configure(noop_fixture_cb);
+            crate::fixture::ffi::ee_fixture_configure();
         }
         let mut splash = super::start_screen::StartScreen::new(instance as usize);
         let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
@@ -698,7 +682,7 @@ pub fn EECreateInstanceMutex() -> bool {
 
 /// EEReleaseInstanceMutex (was Empire Earth.cpp's; a shutdown routine, registered by the start-up): the
 /// single-instance mutex closed and the preferences saved.
-pub(super) extern "C" fn release_instance_mutex(_shutdown: bool) {
+pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     // SAFETY: the mutex's handle (or null: CloseHandle fails)
     unsafe {

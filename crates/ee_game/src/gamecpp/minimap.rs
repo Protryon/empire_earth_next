@@ -63,12 +63,12 @@ fn section(lock: *mut crate::rts::EeCxxTsSection, enter: bool) {
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: a live unit class's record
-    unsafe { &*crate::gamecpp::records::uc_fields(uc) }
+    crate::gamecpp::records::uc(uc)
 }
 
 fn player_id(pl: P) -> u32 {
     // SAFETY: a live player's record
-    unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID }
+    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
@@ -177,7 +177,7 @@ impl MiniMapHost for MiniMapIoHost {
         let seen = h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
         let visible = !seen && h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
         // SAFETY: the player's record
-        let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(player)).mSeesAll };
+        let sees_all = crate::gamecpp::records::pl_rts_mut(player).mSeesAll;
         let all = sees_all || super::globals::get!(gFreeCamera);
         let visibility = super::map::tile_visibility(tile, player_id(player) as usize);
         Some(TileSight { seen, visible, all, visibility })
@@ -389,7 +389,7 @@ pub fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
 pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let m = mm as P;
     let viewport = super::rast::game_viewport() as *const GeViewport;
-    let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
+    let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
     let view = ee_gfx_minimap_view(unsafe { &*viewport }, orthographic, &mm_.mMapToPixel);

@@ -358,7 +358,6 @@ pub enum EeGameCpp {
     RastActivateScreen,
     UStrFromW,
     FontCreate,
-    PersistRegister,
     RegisterShutdownPersistents,
     NewFsPath,
     FileSpecSetArchiveName,
@@ -684,33 +683,7 @@ pub enum EeGameCpp {
     FxMemoryLength,
     FxMemoryData,
     FxPolygonSetIndices,
-    MpDeleteTiles,
-    MpNewTiles,
-    MpTileVecNew,
-    MpTileVecDelete,
-    MpFileReadUlong,
-    MpDumpTitle,
-    MpDumpTileTitle,
-    MpDumpNewLine,
-    MpTerrainTextureSet,
-    MpTerrainTextureSetOf,
-    MpTerrainAttach,
-    MpTerrainSetTextureSet,
-    MpNewTextureSet,
-    MpTypeCount,
-    MpTypeGet,
-    MpTypeColorSet,
-    /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
-    MpColorAt,
-
-    MpTileVecClear,
-    MpTileVecData,
-    MpTileVecSize,
     MpOrthographic,
-    MpDenormalizePerspective,
-    MpDenormalizeOrthographic,
-    MpLineDefine,
-    MpLineSolveForZ,
     MpViewHalfWidth,
     MpViewXCenter,
     MpViewYCenter,
@@ -734,11 +707,6 @@ pub enum EeGameCpp {
     MmTileDoppCount,
     MmTileDopp,
     MmTerrainColor,
-    TlLoadImage,
-    TlImageSetTile,
-    TlEraseImage,
-    TlDumpImage,
-    TlWriteUlong,
     FxGeffParam2,
     //
     //
@@ -1064,6 +1032,88 @@ pub(crate) fn unit_reference(u: P) {
 pub(crate) fn unit_dereference(u: P) {
     // SAFETY: as `unit_reference`
     ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
+}
+
+/// Writes `bytes` to a C `FILE*` stream (`fwrite`).
+pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
+    if file != 0 && !bytes.is_empty() {
+        // SAFETY: live `FILE*`
+        unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE) };
+    }
+}
+
+/// C++ `std::vector<T>`-compatible three-pointer buffer shared with `ee_sim` tile/unit helpers.
+#[repr(C)]
+pub(crate) struct PtrVec<T> {
+    begin: *mut T,
+    end: *mut T,
+    cap_end: *mut T,
+}
+
+impl<T: Copy> PtrVec<T> {
+    pub(crate) fn new() -> Self {
+        Self { begin: core::ptr::null_mut(), end: core::ptr::null_mut(), cap_end: core::ptr::null_mut() }
+    }
+
+    pub(crate) unsafe fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
+        let mut v = if self.begin.is_null() {
+            Vec::new()
+        } else {
+            let len = self.end.offset_from(self.begin) as usize;
+            let cap = self.cap_end.offset_from(self.begin) as usize;
+            Vec::from_raw_parts(self.begin, len, cap)
+        };
+        let r = f(&mut v);
+        let mut v = core::mem::ManuallyDrop::new(v);
+        if v.capacity() == 0 {
+            self.begin = core::ptr::null_mut();
+            self.end = core::ptr::null_mut();
+            self.cap_end = core::ptr::null_mut();
+        } else {
+            self.begin = v.as_mut_ptr();
+            self.end = self.begin.add(v.len());
+            self.cap_end = self.begin.add(v.capacity());
+        }
+        r
+    }
+
+    pub(crate) fn clear(&mut self) {
+        // SAFETY: `self` owns its backing buffer
+        unsafe { self.with_vec(|v| v.clear()) };
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn assign(&mut self, src: &[T]) {
+        // SAFETY: `self` owns its backing buffer
+        unsafe {
+            self.with_vec(|v| {
+                v.clear();
+                v.extend_from_slice(src);
+            });
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[T] {
+        if self.begin.is_null() || self.end <= self.begin {
+            &[]
+        } else {
+            // SAFETY: `begin..end` is initialized and owned by `self`
+            unsafe { core::slice::from_raw_parts(self.begin, self.end.offset_from(self.begin) as usize) }
+        }
+    }
+}
+
+impl<T> Drop for PtrVec<T> {
+    fn drop(&mut self) {
+        if !self.begin.is_null() {
+            // SAFETY: owned by `with_vec`
+            unsafe {
+                let len = self.end.offset_from(self.begin) as usize;
+                let cap = self.cap_end.offset_from(self.begin) as usize;
+                drop(Vec::from_raw_parts(self.begin, len, cap));
+            }
+        }
+    }
 }
 
 /// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).

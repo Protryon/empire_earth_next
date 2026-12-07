@@ -19,15 +19,13 @@ ee_base::cpp_shims! {
 /// mesh's Rust object.
 #[cfg(not(test))]
 mod rust {
-    #[cfg(not(test))]
-    use core::ffi::c_void;
     /// `ReserveTiles` (the slot +0x1c)
     pub fn reserve_tiles(map: usize, count: u32) {
-        crate::gamecpp::map::ee_gamecpp_map_reserve_tiles(map as *mut c_void, count)
+        crate::gamecpp::map::map_reserve_tiles(map, count)
     }
     /// `CreateTile` (the slot +0x18)
     pub fn create_tile(map: usize, height: f32) -> usize {
-        crate::gamecpp::map::ee_gamecpp_map_create_tile(map as *mut c_void, height) as usize
+        crate::gamecpp::map::map_create_tile(map, height)
     }
     /// `mTerrainMesh.CreateFlatMesh(width, height)`
     pub fn create_flat_mesh(map: usize, width: i32, height: i32) {

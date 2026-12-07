@@ -350,7 +350,7 @@ pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) 
     let record = unsafe { *(flare as *const *mut _) };
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     // SAFETY: the world's live current player
-    let id = unsafe { (*crate::gamecpp::records::pl_rts(local)).mPlayerID };
+    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
     super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
 }
 

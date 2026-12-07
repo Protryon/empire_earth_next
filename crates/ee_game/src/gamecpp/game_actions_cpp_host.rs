@@ -218,7 +218,7 @@ unsafe fn as_complex(p: *mut c_void, is_complex: i64) -> usize {
 /// `ee_screenscpp_ga` (was `EEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64 {
+pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f32) -> i64 {
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     let iv = |idx: usize| *i.add(idx);

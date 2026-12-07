@@ -133,32 +133,32 @@ const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
+    crate::gamecpp::records::state_mut(st)
 }
 
 fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: an EEGameOptions' plain members
-    unsafe { &mut *crate::gamecpp::records::opt_fields(opt) }
+    crate::gamecpp::records::opt_mut(opt)
 }
 
 fn slot_fields<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
     // SAFETY: an EEGameOptionsPlayer's plain members
-    unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot) }
+    crate::gamecpp::records::opt_player_mut(slot)
 }
 
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
     // SAFETY: a live player's record
-    unsafe { &mut *crate::gamecpp::records::pl_rts(pl) }
+    crate::gamecpp::records::pl_rts_mut(pl)
 }
 
 fn psaved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
     // SAFETY: as prts
-    unsafe { &mut *crate::gamecpp::records::pl_saved(pl) }
+    crate::gamecpp::records::saved(pl)
 }
 
 fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
     // SAFETY: as prts
-    unsafe { &mut *crate::gamecpp::records::pl_fields(pl) }
+    crate::gamecpp::records::pl_fields_mut(pl)
 }
 
 /// The options' slot `i` (an `EEGameOptionsPlayer*`).
@@ -291,7 +291,7 @@ pub fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
                 super::weather::ee_gamecpp_env_repair(m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
-                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+                super::persist_parts::pch_repair(helper);
             }
             Restorable::Doppelganger(r) => {
                 // SAFETY: a loaded doppelganger (its RepairPointers by kind)

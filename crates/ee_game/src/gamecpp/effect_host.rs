@@ -102,7 +102,7 @@ fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
 
 fn player_id(pl: P) -> u32 {
     // SAFETY: a live player's record
-    unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID }
+    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
 }
 
 /// `GetPosition` of a unit.
@@ -449,7 +449,7 @@ pub fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
         d = hp(O::FxDoppelgangerGet, tile, &[pa(unit), player_id(current) as i64]);
     }
     // SAFETY: the current player's record
-    let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
+    let sees_all = crate::gamecpp::records::pl_rts_mut(current).mSeesAll;
     if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
         return if crate::gamecpp::records::dop::is_built(d as P) { 1 } else { 0 };
     }
@@ -665,7 +665,7 @@ pub fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer
     let group = pobj(pl).mSelectedGroup.raw();
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record
-    let shift_mode = unsafe { (*crate::gamecpp::records::pl_fields(pl)).mShiftMode };
+    let shift_mode = crate::gamecpp::records::pl_fields_mut(pl).mShiftMode;
     EeGfxGoalPlayer {
         late_epoch: crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl))
             >= FX_EPOCH_ATOMIC_WW2,

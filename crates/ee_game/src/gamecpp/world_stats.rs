@@ -87,11 +87,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: i32) -> StatsRecord {
             color,
             result: saved.mGameResult as i32,
             // SAFETY: the options' slot of the player, its plain members
-            team: if id > 0 {
-                unsafe { (*super::records::opt_player_fields(gobj::opt_slot(options, id as u32 - 1))).mTeam }
-            } else {
-                0
-            },
+            team: if id > 0 { super::records::opt_player_mut(gobj::opt_slot(options, id as u32 - 1)).mTeam } else { 0 },
             end_time: if statistics_end_time != 0 { statistics_end_time } else { history_end_time as u32 },
             resources,
             score: o.score as u32,
@@ -117,8 +113,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
     let world = crate::gamecpp::records::world(w);
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count =
-        crate::gamecpp::map::ee_gamecpp_map_tile_count(crate::gamecpp::records::world_rts(w).mMap.cast()) as i32;
+    let tile_count = crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(w).mMap as P) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
         s.tail.start_time = start_time;
@@ -157,7 +152,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     };
     for r in 0..5 {
         // SAFETY: the world's options record
-        let level = unsafe { (*super::records::world_options_at(w)).mResources } as usize;
+        let level = super::records::world_options_mut(w).mResources as usize;
         stats_world.base[r] = super::app_direct::resource_level_amount(level, r) as i32;
         stats_world.level[r] = stats_world.base[r];
     }

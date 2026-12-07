@@ -474,12 +474,8 @@ pub fn world_lock(op: i32) {
 /// --dump-load: the state dump of `path` at the loaded game's first tick, after the load's own fix-ups (was
 /// EESim.cpp's HostDumpAfterLoad: `EEAfterLoad`).
 pub fn dump_after_load(path: &str) {
-    extern "C" fn run(data: usize) {
-        // SAFETY: the box made below, handed over once
-        let path = unsafe { Box::from_raw(data as *mut String) };
-        super::dump::dump_state(&path);
-    }
-    gc::persistent::after_load(run, Box::into_raw(Box::new(path.to_string())) as usize);
+    let path = path.to_string();
+    crate::physics::after_load_rust(Box::new(move || super::dump::dump_state(&path)));
 }
 
 /// The saved game's (0) or the scenario's (1) file extension (`gSavedGameExtension`, `gScenarioExtension`: constants

@@ -118,7 +118,7 @@ fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;
     // SAFETY: the main viewport and the caller's point
     let (vp, pt) = unsafe { (&*viewport, *point) };
-    ee_gfx_effect_in_view(vp, h(O::MpOrthographic, 0, &[]) != 0, pt, radius)
+    ee_gfx_effect_in_view(vp, super::global_objects::with_pref(|p| p.mB5D6), pt, radius)
 }
 
 /// `(uint32_t)(unsigned long)gPhysics->mGameTime` from its `(int64_t)` widening.

@@ -306,10 +306,7 @@ mod answers {
                 // gEEMessageExecutedTestHook(message, phase) (TEST ONLY)
                 O::TestHookCall => {
                     let hook = gc::globals::get!(gEEMessageExecutedTestHook);
-                    std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, i32)>(hook)(
-                        p as *mut c_void,
-                        a[0] as i32,
-                    );
+                    std::mem::transmute::<*mut c_void, fn(*mut c_void, i32)>(hook)(p as *mut c_void, a[0] as i32);
                     0
                 }
                 // gCommunications->ProcessLocalUserInput(message, slot)
@@ -1182,16 +1179,10 @@ fn dump_out_of_synch(p: P, flags: u32) {
     // SAFETY: the live path manager's Rust object, the open dump file
     unsafe { ee_sim::astar::pm::dump_file(ee_sim::astar::pm::PathDump::OutOfSynch, file as *mut c_void) };
     if flags & 4 != 0 {
-        crate::gamecpp::map::ee_gamecpp_map_dump(
-            crate::gamecpp::records::g_rts().mMap as *mut c_void,
-            file as *mut c_void,
-        );
+        crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
     }
     if flags & 0x10 != 0 {
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_dump_all(
-            crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
-            file as *mut c_void,
-        );
+        crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
         // the world's contagion manager, the open dump file
         crate::gamecpp::calamity_objects::contagion_rust()
             .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
@@ -1315,9 +1306,8 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
     if flags & 0x10 != 0 {
         add(
             &mut sum,
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_checksum_all(
-                crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
-            ) as i64,
+            crate::gamecpp::calamity_objects::calamity_checksum_all(crate::gamecpp::calamity_objects::calamity_manager())
+                as i64,
         );
     }
     h(O::SetLastChecksum, p, &[sum as i64]);
@@ -1535,8 +1525,8 @@ fn tick(p: P) {
     check_shift_mode(p);
     update_units();
     ee_render::gfx::ffi_manager::ee_gfx_manager_update(effect_manager());
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_update_all(
-        crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
+    crate::gamecpp::calamity_objects::calamity_update_all(
+        crate::gamecpp::calamity_objects::calamity_manager(),
         get!(r, mTickTime),
     );
     // SAFETY: on the physics thread, under the world (the AI's one computer player per interval)

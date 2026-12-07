@@ -293,7 +293,7 @@ pub fn menu_width() -> u32 {
 /// cbindgen:ignore
 #[cfg_attr(windows, export_name = "?EEMenuHeight@@YAKXZ")]
 #[cfg_attr(not(windows), export_name = "_Z12EEMenuHeightv")]
-pub extern "C" fn menu_height() -> u32 {
+pub fn menu_height() -> u32 {
     super::records::settings().mGameWindowHeight.min(768)
 }
 

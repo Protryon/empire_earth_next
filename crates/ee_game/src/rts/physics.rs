@@ -88,7 +88,7 @@ ee_base::cpp_shims! {
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
     fn sim_server() -> usize = rust::sim_server;
     fn sim_communications_tick(server: usize) = rust::sim_communications_tick;
-    fn after_tick_hook() -> Option<extern "C" fn()> = rust::after_tick_hook;
+    fn after_tick_hook() -> Option<fn()> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
     fn debug_out(text: *const c_char) = rust::debug_out;
@@ -221,13 +221,13 @@ pub(crate) mod rust {
     pub fn sim_communications_tick(server: usize) {
         ee_net::net::ffi_server::ee_net_sv_sim_communications_tick(server)
     }
-    pub fn after_tick_hook() -> Option<extern "C" fn()> {
+    pub fn after_tick_hook() -> Option<fn()> {
         let hook = crate::gamecpp::globals::get!(gPhysicsAfterTickHook);
         if hook.is_null() {
             None
         } else {
-            // SAFETY: the TEST ONLY hook EE-SIM set, a `void (*)(void)`
-            Some(unsafe { core::mem::transmute::<*mut c_void, extern "C" fn()>(hook) })
+            // SAFETY: the TEST ONLY hook EE-SIM set, a `fn()`
+            Some(unsafe { core::mem::transmute::<*mut c_void, fn()>(hook) })
         }
     }
     pub fn cts_processed() -> u32 {
@@ -1242,7 +1242,7 @@ mod tests {
             ticks_to_process(ee_physics: usize) -> u32;
             sim_server() -> usize;
             sim_communications_tick(server: usize);
-            after_tick_hook() -> Option<extern "C" fn()>;
+            after_tick_hook() -> Option<fn()>;
             cts_processed() -> u32;
             current_ct() -> u32;
             debug_out(text: *const c_char);
