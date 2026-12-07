@@ -117,6 +117,27 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
     Some(match op {
         O::PlayerCount => world().players_len as i64,
         O::Player => unsafe { *world().players_ptr.add(a[0] as usize) as i64 },
+        O::PlayerId => {
+            if p == 0 {
+                0
+            } else {
+                super::message::prts(p).mPlayerID as i64
+            }
+        }
+        O::PlayerEnemy => {
+            if p == 0 {
+                0
+            } else {
+                super::message::psaved(p).mEnemies.get(a[0] as usize).copied().unwrap_or(0) as i64
+            }
+        }
+        O::PlayerMaxStartingCitizens => {
+            if p == 0 {
+                0
+            } else {
+                super::message::pfields(p).mMaxStartingCitizens as i64
+            }
+        }
         O::RuleMapSizeCount => ee_data::ffi::game_rules().game_options.map_sizes.len() as i64,
         O::RuleMapSizeTiles => ee_data::ffi::game_rules().game_options.map_sizes[a[0] as usize].tiles as i32 as i64,
         O::RuleMapSizeScript => {

@@ -20,9 +20,9 @@ use ee_render::gfx::effect_obj::{ee_gfx_effect_queues_draw, ee_gfx_effect_storm_
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
-use ee_render::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{self, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{self, EeGfxListUnit, EeGfxRfilPairs};
 use ee_render::gfx::ro_terrain::{
     ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
@@ -206,8 +206,8 @@ pub fn ee_gamecpp_gs_render_scene() {
             });
         }
         for pair in pairs(&frame.maps[2]) {
-            // SAFETY: a render unit of the pool (its head is EeGfxFillUnit)
-            let u = unsafe { &*(pair.value as *const EeGfxFillUnit) };
+            // SAFETY: a render unit of the pool
+            let u = unsafe { &(*(pair.value as *const EeGfxListUnit)).head };
             if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
                 continue;
             }
