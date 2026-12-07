@@ -29,9 +29,13 @@ const MAX_FRAMES_IN_FLIGHT: usize = 2;
 const GPU_WAIT_MS: u64 = 10_000;
 
 /// Polls the device until `done` (no blocking wait: a blocking device poll never returned in an x64 session, wgpu-native
-/// v29 on DX12/WARP); false after `timeout_ms`.
+/// v29 on DX12/WARP); false after `timeout_ms` of real time. Real time, not the game's clock: the harness's time
+/// factor (`EE_TEST_TIME_FACTOR`, PlatSim) speeds the game's clock up, not the GPU, and at 32 x the 10 s were 0.3 s,
+/// shorter than WARP's first frames (the null 3D device's read-backs timed out in every run on wgpu 27, now and
+/// then on wgpu 24).
 fn poll_until(core: &Core, done: impl Fn() -> bool, timeout_ms: u64) -> bool {
-    let start = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let start = std::time::Instant::now();
+    let timeout = std::time::Duration::from_millis(timeout_ms);
     let mut spin = 0u64;
     loop {
         if done() {
@@ -42,11 +46,13 @@ fn poll_until(core: &Core, done: impl Fn() -> bool, timeout_ms: u64) -> bool {
         if done() {
             return true;
         }
-        if ee_base::plat_core::time::PlatTimeMilliseconds64() - start > timeout_ms {
+        if start.elapsed() > timeout {
             return false;
         }
-        if spin > 64 {
-            ee_base::plat_core::time::PlatSleep(if spin > 1000 { 1 } else { 0 });
+        if spin > 1000 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if spin > 64 {
+            std::thread::yield_now();
         }
         spin += 1;
     }
