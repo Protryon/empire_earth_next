@@ -282,7 +282,7 @@ impl PlatInputEvent {
     }
 }
 
-/// A platform event as its type reads it (the union's member for that type), for readers without `unsafe`.
+/// A platform event as its type reads it (the union's member for that type), for safe readers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PlatInput<'a> {
     /// `PLAT_EVENT_MOUSE_*`: the button (SDL's numbering) and the wheel's notches.

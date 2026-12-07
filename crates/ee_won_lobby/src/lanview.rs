@@ -202,7 +202,7 @@ fn my_client() -> isize {
     crate::lobbyprv::my_client().unwrap_or(0)
 }
 
-fn ee_game() -> Option<EeGameRef> {
+fn my_ee_game() -> Option<EeGameRef> {
     modelobj::shell_ee_ref(my_game())
 }
 
@@ -292,7 +292,7 @@ pub fn chat() -> Vec<LanChatLine> {
 
 /// The current game's eight slots (empty: no game).
 pub fn slots() -> Vec<Slot> {
-    let Some(ee) = ee_game() else { return Vec::new() };
+    let Some(ee) = my_ee_game() else { return Vec::new() };
     (0..8u8)
         .map(|i| {
             let s = i as isize;
@@ -313,13 +313,13 @@ pub fn slots() -> Vec<Slot> {
 
 /// The slot this player has (None: none, or no game).
 pub fn my_slot() -> Option<u8> {
-    let slot = ee_game()?.call(G::GetMySlot, 0, 0, 0, 0);
+    let slot = my_ee_game()?.call(G::GetMySlot, 0, 0, 0, 0);
     u8::try_from(slot).ok().filter(|&s| s < 8)
 }
 
 /// The current game's options (None: no game).
 pub fn options() -> Option<GameOptions> {
-    let ee = ee_game()?;
+    let ee = my_ee_game()?;
     let mut out = GameOptions::default();
     for option in GameOption::ALL {
         out.0[option as usize] = ee.call(G::GetOption, option as isize, 0, 0, 0) as u32;
@@ -329,7 +329,7 @@ pub fn options() -> Option<GameOptions> {
 
 /// The game file being sent (None: a random map, or no game).
 pub fn transfer() -> Option<Transfer> {
-    let ee = ee_game()?;
+    let ee = my_ee_game()?;
     if ee.call(G::HasGameFile, 0, 0, 0, 0) == 0 {
         return None;
     }
@@ -359,7 +359,7 @@ pub fn refresh() {
 /// a wrong password ends the join after the lobby's message). False when the game is gone.
 pub fn join(key: GameKey, password: &str) -> bool {
     let game = find_game(key);
-    let (Some(staging), Some(lan)) = (crate::lobbyprv::staging(), crate::gameprv::lan_logic()) else { return false };
+    let Some(lan) = crate::gameprv::lan_logic() else { return false };
     if game == 0 {
         return false;
     }
@@ -369,7 +369,7 @@ pub fn join(key: GameKey, password: &str) -> bool {
     }
     // the lobby's own: the game's shell is held by the list while the join copies it
     modelobj::hold(game);
-    staging.join_game(game as *mut std::ffi::c_void);
+    let _ = crate::lobbyprv::staging_call(crate::stagingobj::EeWonStagingCall::JoinGame, game, 0, 0);
     modelobj::release(game);
     if let Some(o) = owned {
         o.preset_password(None);
@@ -417,7 +417,7 @@ pub fn kick(id: ClientId, ban: bool) {
 /// Changes a slot's option (the host any slot's; a player its own team and colour). The host refuses a change it
 /// does not allow and the slot shows its value again.
 pub fn set_slot_option(slot: u8, option: SlotOption, value: u8) {
-    if let Some(ee) = ee_game() {
+    if let Some(ee) = my_ee_game() {
         ee.call(G::ChangePlayerOption, slot as isize, option as isize, value as isize, 0);
     }
 }
@@ -427,7 +427,7 @@ pub fn set_option(option: GameOption, value: u32) {
     if !is_captain() {
         return;
     }
-    if let Some(ee) = ee_game() {
+    if let Some(ee) = my_ee_game() {
         ee.call(G::ChangeOption, option as isize, value as isize, 1, 0);
     }
 }

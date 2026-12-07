@@ -533,7 +533,7 @@ impl EeWonLan {
                 self.on(Op::LanWhisperReceived, sender);
             }
         }
-        self.record_chat(sender, text, flags);
+        self.record_chat(sender as isize, text, flags);
         let d = ((line_flags as isize) << 32) | text.len() as isize;
         self.op(Op::LanRecvChat, sender, target, text.as_ptr() as isize, d);
     }
@@ -656,7 +656,7 @@ impl EeWonLan {
     }
 
     /// Keeps a delivered line for an outside UI (`chat_lines`): the sender's name from its client.
-    fn record_chat(&self, sender: *mut c_void, text: &[u16], flags: u16) {
+    fn record_chat(&self, sender: isize, text: &[u16], flags: u16) {
         let name = crate::lobbytext::units(crate::modelobj::get(
             sender as isize,
             crate::modelobj::EeWonModelField::ClientName,

@@ -514,21 +514,21 @@ impl EeWonStaging {
     }
 
     /// The create-game dialog's game, made from an outside UI's answers: its name and password, this machine's
-    /// address, then made the staging game (as `StTakeDialogGame`); held.
-    fn preset_game(&self, kind: isize, name: &[u32], password: &[u32]) -> isize {
+    /// address, then made the staging game (as `StTakeDialogGame`).
+    fn preset_game(&self, game_type: isize, name: &[u32], password: &[u32]) -> HeldGame {
         use crate::modelobj::EeWonModelField as F;
-        let game = crate::modelobj::made_new_game_held(kind);
+        let g = crate::modelobj::made_new_game(game_type);
+        crate::hostops::rc(true, g as isize);
         for (field, text) in [(F::GameName, name), (F::GamePassword, password)] {
             if !text.is_empty() {
                 let t = crate::lobbytext::held_units(text);
-                crate::modelobj::set(game, field, t);
+                crate::modelobj::set(g as isize, field, t);
                 crate::lobbytext::release(t);
             }
         }
-        let g = game as *mut c_void;
-        self.h().op(Op::GameSetMyAddress, g, null_mut(), kind, 0);
+        self.h().op(Op::GameSetMyAddress, g, null_mut(), game_type, 0);
         self.h().on(Op::StSetGame, g);
-        game
+        HeldGame::new(*self.h(), g)
     }
 
     fn host(&self, preset: Option<(&[u32], &[u32])>) {
@@ -549,16 +549,15 @@ impl EeWonStaging {
                 return;
             }
         }
-        let held = match preset {
+        let game = match preset {
             Some((name, password)) => self.preset_game(kind, name, password),
             None => {
                 if self.h().int(Op::StCreateDialogRun, kind) != DIALOG_OK {
                     return;
                 }
-                self.h().int(Op::StTakeDialogGame, kind)
+                HeldGame::new(*self.h(), self.h().int(Op::StTakeDialogGame, kind) as *mut c_void)
             }
         };
-        let game = HeldGame::new(*self.h(), held as *mut c_void);
         let g = game.game;
         self.join_status.store(0, Ordering::Relaxed);
         let mut cleanup = LeaveOnError { staging: self, leave: true };
