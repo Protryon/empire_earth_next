@@ -1163,16 +1163,26 @@ fn golden() {
     let mut op: Option<Op> = None;
     let mut timer = 0;
     let (mut seqs, mut steps) = (0, 0);
+    let mut skip = false;
     for (n, line) in text.lines().enumerate() {
         let f: Vec<&str> = line.splitn(7, ' ').collect();
         if f[0] == "S" {
             if let Some(o) = op.take() {
                 free_and_check(o);
             }
+            let which = f[1].chars().next().unwrap();
+            // HttpGet ('H') moved onto reqwest + tokio (C2.5) and is covered by tests/http_reqwest.rs.
+            skip = which == 'H';
+            if skip {
+                continue;
+            }
             reset(f[2].parse().unwrap());
             timer = 0;
-            op = Some(new_op(f[1].chars().next().unwrap(), &unhex(f[4])));
+            op = Some(new_op(which, &unhex(f[4])));
             seqs += 1;
+            continue;
+        }
+        if skip {
             continue;
         }
         // T op kind a b data => expected

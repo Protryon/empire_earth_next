@@ -512,9 +512,6 @@ impl<P: Plan> Host<P> {
             if let Some(r) = crate::hostnative::answer(&self.file, code, num, data) {
                 return r;
             }
-            if let Some(r) = crate::httpcache::answer(code, obj, num, data) {
-                return r;
-            }
             // (a blocking call's release of its C++ op answered here too)
             let send = |c: i32, o: [Obj; 3], n: [i64; 2], d: &[u8], a: [u8; 6]| {
                 self.answer_refs(c, o).unwrap_or_else(|| self.send(c, o, n, d, a))

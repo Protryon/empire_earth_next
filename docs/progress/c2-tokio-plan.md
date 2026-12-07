@@ -245,6 +245,13 @@ next merge.
   address resolution with the real-time monotonic clock, eliminating all `PlatSocket*` calls from GameSpy; covered
   by `ee_won_net/tests/gamespy_loopback.rs` verifying heartbeat out, `\basic\\info\\secure\` query answered,
   `\statechanged\` heartbeat, and clean shutdown on loopback).
+- 2026-12-07: **C2.5 landed** (`reqwest` 0.12 with `rustls-tls` / `ring` backend and `httpdate` added to workspace
+  and `ee_won_net`, with zero `tokio`/`reqwest` in `ee_sim` and zero `aws-lc-rs`/`native-tls` in `ee_won_net`;
+  deleted custom WON HTTP engine and cache files `http.rs`, `httpengine.rs`, `httpcpp.rs`, `httpcache.rs`,
+  `cachemap.rs` and their obsolete goldens; rewrote `httpget.rs` as a thin async op on `ee_won_net::runtime` with
+  streaming progress callbacks, redirects, chunked bodies, range resume, HTTP proxy routing, and lightweight
+  sidecar `.etag` / `Last-Modified` conditional GET (`304 Not Modified`, no `cachemap.dat`); `httpdoc.rs` runs on
+  the same `httpget` op; covered by local-server integration tests in `ee_won_net/tests/http_reqwest.rs`).
 - 2026-12-07: **C2.6 landed** (`reqwest` 0.12 with `default-features = false`, `features = ["rustls-tls", "http2"]`
   using `rustls` + `ring` added to workspace and `ee_net`; HTTP/HTTPS LLM transport moved out of `ee_sim` into
   `ee_net::llm` (`#![forbid(unsafe_code)]`, 0 `unsafe`, running on `NetHandle` with real-time `tokio::time::timeout`
