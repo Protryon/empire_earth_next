@@ -6,8 +6,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
-use ee_base::fs::cppfile::ee_fs_file_read;
 use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::gamecpp::global_objects as gobj;
@@ -420,9 +420,10 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_SPEC_READ => {
-            let mut count: u32 = 0;
-            ee_fs_file_read(p as *mut EeFsSpec, q.cast(), iv(0) as u32 as u32, &mut count);
-            SEAX.with(|s| s.borrow_mut().read_count = count);
+            let len = iv(0) as u32 as usize;
+            let buf = if len == 0 { &mut [] } else { core::slice::from_raw_parts_mut(q.cast::<u8>(), len) };
+            let (_, got) = CppFile(p).as_file_mut().read_bytes(buf);
+            SEAX.with(|s| s.borrow_mut().read_count = got.unwrap_or(0));
             0
         }
         EE_SCREENS_SEAX_READ_COUNT => SEAX.with(|s| s.borrow().read_count as isize),

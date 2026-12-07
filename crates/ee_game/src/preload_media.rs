@@ -679,29 +679,27 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
 /// `ReadNewMusic`: "Data\Music\New Music.txt" (a score name and four reverb values) as a music record into `out`;
 /// the result of the first failing file call, else 0.
 pub fn read_new_music(out: &mut [u8]) -> i32 {
-    use ee_base::fs::spec::{self as fs, TempSpec};
+    use ee_base::fs::spec::TempSpec;
     let (volume, startup) = (ee_ustring_startup_path(false), ee_ustring_startup_path(true));
     let mut directory = TempSpec::new();
     let mut file = TempSpec::new();
-    // SAFETY: the specs' own strings and live startup strings
-    unsafe {
-        directory.0.volume.assign(&*volume);
-        directory.0.directory.assign(&*startup);
-        // the original's "Data\Music\\" (sic: "\M" is an M)
-        directory.0.directory.append_str("DataMusic\\");
-        let mut result =
-            fs::ee_fs_spec_first_file(&mut directory.0, c"New Music.txt".as_ptr(), &mut file.0, volume, startup);
+    // SAFETY: live startup strings
+    let (vol, dir) = unsafe { (&*volume, &*startup) };
+    directory.0.volume.assign(vol);
+    directory.0.directory.assign(dir);
+    // the original's "Data\Music\\" (sic: "\M" is an M)
+    directory.0.directory.append_str("DataMusic\\");
+    let mut result = directory.0.first_file(c"New Music.txt", &mut file.0, vol, dir);
+    if result == 0 {
+        result = file.0.fopen(c"r");
         if result == 0 {
-            result = fs::ee_fs_spec_fopen(&mut file.0, c"r".as_ptr());
-            if result == 0 {
-                let (name, reverb) = scan_new_music(&fs::ee_fs_spec_read_stream(&mut file.0));
-                let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-                ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
-                result = fs::ee_fs_spec_close(&mut file.0);
-            }
+            let (name, reverb) = scan_new_music(&file.0.read_stream());
+            let nlen = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            ee_data::tables::ee_data_new_music_record(&name[..nlen], reverb, out);
+            result = file.0.close();
         }
-        result
     }
+    result
 }
 
 /// `fscanf(file, "%255s\n")` then four `fscanf(file, "%f\n")`: the score's name (at most 255 bytes, NUL-terminated)

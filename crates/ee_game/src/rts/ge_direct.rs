@@ -373,18 +373,15 @@ pub fn mouse_input_leave() {
 
 /// `inFile->Open(kFileAccessRead)`.
 pub fn file_open_read(file: usize) -> i32 {
-    // SAFETY: a live file spec
-    unsafe { ee_base::fs::cppfile::ee_fs_file_open(file as *mut ee_base::fs::spec::EeFsSpec, 1) }
+    ee_base::fs::CppFile(file as *mut _).open(1)
 }
 /// `inFile->SetPosition(0, kFileOriginBegin, true)`.
 pub fn file_rewind(file: usize) -> i32 {
-    // SAFETY: a live file spec
-    unsafe { ee_base::fs::cppfile::ee_fs_file_set_position(file as *mut ee_base::fs::spec::EeFsSpec, 0, 0, true) }
+    ee_base::fs::CppFile(file as *mut _).set_position(0, 0, true)
 }
 /// `inFile->Close()`.
 pub fn file_close(file: usize) -> i32 {
-    // SAFETY: a live file spec
-    unsafe { ee_base::fs::cppfile::ee_fs_file_close(file as *mut ee_base::fs::spec::EeFsSpec) }
+    ee_base::fs::CppFile(file as *mut _).close()
 }
 
 /// `inManager`'s path's `FindFile(*inName, *outFile)` (a `GETextureManager` is its Rust object).

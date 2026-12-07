@@ -135,7 +135,6 @@ mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::ee_screens_civ_apply_file;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
-    pub(crate) use ee_base::fs::ffi::ee_fs_mem_save_prefixed;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_find;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
@@ -582,7 +581,8 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
             #[cfg(not(test))]
             {
                 let mf = p as *const FsMemoryFileObj;
-                sys::ee_fs_mem_save_prefixed((*mf).state.cast(), iv(1) as usize as *mut c_void);
+                let st = &mut *((*mf).state as *mut ee_base::fs::EeFsMemFile);
+                st.save_prefixed(&mut ee_base::fs::CppFile(iv(1) as usize as *mut c_void));
             }
             0
         }

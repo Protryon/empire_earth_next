@@ -9,9 +9,8 @@
 
 use std::ffi::c_void;
 
-use ee_base::fs::cppfile::{ee_fs_read_long, ee_fs_read_ulong, file_close, file_open};
 use ee_base::fs::spec::EeFsMemFileObj;
-use ee_base::fs::CppFile;
+use ee_base::fs::{CppFile, FsFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
@@ -42,13 +41,13 @@ impl Pf {
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: *mut u32) -> i64 {
-        // SAFETY: the file is a live C++ `FSFile*` and `v` a valid value (the callers' contract)
-        unsafe { ee_fs_read_ulong(self.0 as *mut c_void, v) as i64 }
+        // SAFETY: `v` is a valid value (the callers' contract)
+        self.f().read_u32(unsafe { &mut *v }) as i64
     }
     /// `Read(long&)`
     pub fn read_long(self, v: *mut i32) -> i64 {
         // SAFETY: as `read_ulong`
-        unsafe { ee_fs_read_long(self.0 as *mut c_void, v) as i64 }
+        self.f().read_i32(unsafe { &mut *v }) as i64
     }
     /// `Read(unsigned short&)`
     pub fn read_u16(self, v: *mut u16) -> i64 {
@@ -120,13 +119,11 @@ impl Pf {
     }
     /// `Open(access)`
     pub fn open(self, access: i64) -> i64 {
-        // SAFETY: as `read_ulong`
-        unsafe { file_open(self.0 as *mut c_void, access as u32) as i64 }
+        self.f().open(access as u32) as i64
     }
     /// `Close()`
     pub fn close(self) -> i64 {
-        // SAFETY: as `read_ulong`
-        unsafe { file_close(self.0 as *mut c_void) as i64 }
+        self.f().close() as i64
     }
     /// `GetIsOpen()`
     pub fn is_open(self) -> bool {
@@ -488,13 +485,11 @@ impl MemFile {
     }
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
-        use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
-        let mut spec = TempSpec::new().into_inner();
-        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
-        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        use ee_base::fs::spec::{TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::EeUStringObj;
+        let mut spec = TempSpec::startup().into_inner();
         spec.kind = EE_FS_KIND_MEMORY;
-        let state = ee_base::fs::ffi::ee_fs_mem_new(block_size, growable, block_count);
+        let state = Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::new(block_size, growable, block_count)));
         let temporary_file_name = EeUStringObj::new();
         MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as P)
     }
@@ -502,11 +497,9 @@ impl MemFile {
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     /// `new FSMemoryFile(state, owns_state)`: wraps an existing `EeFsMemFile*`.
     pub fn from_state(state: *mut c_void, owns_state: bool) -> MemFile {
-        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
-        use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
-        let mut spec = TempSpec::new().into_inner();
-        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
-        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        use ee_base::fs::spec::{TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::EeUStringObj;
+        let mut spec = TempSpec::startup().into_inner();
         spec.kind = EE_FS_KIND_MEMORY;
         let temporary_file_name = EeUStringObj::new();
         MemFile(
@@ -517,18 +510,14 @@ impl MemFile {
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&self, file: P) -> i64 {
         // SAFETY: the live contents and file
-        unsafe {
-            ee_base::fs::ffi::ee_fs_mem_load_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
-                as i64
-        }
+        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }.load_prefixed(&mut CppFile(file as *mut c_void))
+            as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&self, file: P) -> i64 {
         // SAFETY: the live contents and file
-        unsafe {
-            ee_base::fs::ffi::ee_fs_mem_save_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
-                as i64
-        }
+        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }.save_prefixed(&mut CppFile(file as *mut c_void))
+            as i64
     }
 
     /// The file, no longer freed here ([`MemFile::free`] frees it).

@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void, CStr};
 use core::ptr::{addr_of, null_mut};
 
 use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
-use ee_base::fs::path_obj::{self, EeFsPath};
+use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::ustring::EeUWideStringObj;
@@ -462,7 +462,7 @@ pub(crate) unsafe fn entry(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
             let bytes = if cp.is_null() { &[][..] } else { CStr::from_ptr(cp).to_bytes() };
             let mut s = EeFsString::from_bytes(bytes);
             let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
-            let r = path_obj::ee_fs_path_find_file(path, &s, null_mut(), null_mut()) as i64;
+            let r = (*path).has_file(&s) as i64;
             s.free();
             r
         }

@@ -1232,8 +1232,7 @@ pub fn mem_length(file: usize) -> u32 {
 /// A memory file's position.
 pub fn mem_position(file: usize) -> i32 {
     let mut n: i32 = 0;
-    // SAFETY: the live memory file (an FSFile)
-    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut n) };
+    ee_base::fs::CppFile(file as *mut _).position(&mut n);
     n
 }
 
