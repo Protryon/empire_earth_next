@@ -9,7 +9,8 @@
 //!   buffer and z buffer, handed over between GX's submissions, so a pass not yet ported keeps drawing through the
 //!   classic path into the same targets and the game stays playable at every step.
 //! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template).
-//!   Ported (R3): [`sky`] (the dome or the star boxes, the clouds).
+//!   Ported (R3): [`sky`] (the dome or the star boxes, the clouds), [`terrain`] (the map's points in chunks, the fog
+//!   of war as a texture, the visible plan's polygons; the pass in [`terrain_pass`]).
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, chunks), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
@@ -24,10 +25,14 @@ pub mod quad;
 pub mod sky;
 pub mod stats;
 pub mod targets;
+pub mod terrain;
+pub mod terrain_pass;
 pub mod textures;
 
 #[cfg(test)]
 mod sky_tests;
+#[cfg(test)]
+mod terrain_tests;
 #[cfg(test)]
 mod test_gpu;
 #[cfg(test)]
@@ -51,6 +56,13 @@ pub struct Renderer {
     stats_every: u64,
     quads: quad::QuadPass,
     sky: sky::SkyPass,
+    terrain: terrain_pass::TerrainPass,
+    /// the terrain's points as last uploaded (which chunks a frame uploads)
+    points: terrain::PointCache,
+    /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
+    terrain_lights: terrain::TerrainLights,
+    /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
+    terrain_drawn: bool,
     textures: textures::Textures,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
     last_size: (u32, u32),
@@ -94,6 +106,7 @@ impl Renderer {
     /// A frame begins: its description, empty, at `size` game pixels.
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };
+        self.terrain_drawn = false;
         self.frame.insert(FrameDesc::new(size, self.plan.clone()))
     }
 
@@ -124,8 +137,36 @@ impl Renderer {
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
             Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures, targets)),
+            Pass::Terrain => {
+                let Some(t) = frame.terrain.as_ref() else { return 0 };
+                self.terrain_drawn = true;
+                self.terrain.draw(t, &mut self.textures, targets)
+            }
             _ => 0,
         }
+    }
+
+    /// The terrain's lights (the classic `Light` gathered them now).
+    pub fn set_terrain_lights(&mut self, lights: terrain::TerrainLights) {
+        self.terrain_lights = lights;
+    }
+
+    /// The terrain's lights as last set.
+    pub fn terrain_lights(&self) -> &terrain::TerrainLights {
+        &self.terrain_lights
+    }
+
+    /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).
+    pub fn terrain_chunks(
+        &mut self,
+        points: &impl terrain::TerrainPoints,
+        view: terrain::PointRect,
+    ) -> Vec<terrain::ChunkUpload> {
+        if !self.terrain.holds(points.size()) {
+            // the points texture is made again for this grid: every chunk goes up again
+            self.points.clear();
+        }
+        self.points.refresh(points, &self.terrain_lights, view)
     }
 
     /// The renderer's textures (loaded by name by the frame's builders).
@@ -143,6 +184,11 @@ impl Renderer {
 
     /// The frame ends: its counts added to the totals; a stats line when one is due.
     pub fn end_frame(&mut self) -> Option<String> {
+        if let Some(t) = self.frame.as_ref().and_then(|f| f.terrain.as_ref()) {
+            if !self.terrain_drawn {
+                self.points.forget(&t.chunks);
+            }
+        }
         self.frame = None;
         self.total.add(&self.current);
         self.current = FrameStats::default();

@@ -1084,6 +1084,16 @@ pub unsafe fn ee_ge_tex_set_frame(p: *mut EeGeTexture, frame: u32) {
 /// A field (the header's accessors).
 ///
 /// # Safety
+/// Whether the texture's surface has no alpha (a 32-bit surface loaded without it: its file's alpha ignored).
+///
+/// # Safety
+/// `p` is live with a surface.
+pub unsafe fn ee_ge_tex_no_alpha(p: *mut EeGeTexture) -> bool {
+    let mut desc = EeGeSurfaceDescription::default();
+    EeGeTexture::surface_description(p, &mut desc);
+    desc.no_alpha
+}
+
 /// `p` is live.
 pub unsafe fn ee_ge_tex_get(p: *mut EeGeTexture, field: EeGeTexVal) -> isize {
     match field {

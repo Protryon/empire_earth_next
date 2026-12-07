@@ -570,6 +570,27 @@ pub unsafe fn ee_dx7r_light_terrain(
     draw_terrain::light_terrain(&mut Host::with_terrain(rast, screen, terrain), &view, [c.red, c.green, c.blue]);
 }
 
+/// `Light`'s lights as it gathers them now (the base's computed ambient, the device's directional lights): the new
+/// renderer's terrain lights its points with them (renderer::terrain).
+pub unsafe fn ee_dx7r_terrain_lights(
+    rast: *mut EeDx7Rasterizer,
+    screen: u32,
+    terrain: &TerrainField,
+) -> crate::renderer::terrain::TerrainLights {
+    let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
+    draw_terrain::terrain_lights(&mut Host::with_terrain(rast, screen, terrain), [c.red, c.green, c.blue])
+}
+
+/// The water's ripple (the base's) and the water clock (`sWaterTime`) as `TransformToCamera` last left it.
+pub unsafe fn ee_dx7r_water_ripple(rast: *mut EeDx7Rasterizer) -> (crate::renderer::terrain::Ripple, f32) {
+    let mut ripple = [0.0f32; 3];
+    ee_ge_rast_ripple((&*rast).base(), &mut ripple, false);
+    let time = EeDx7Rasterizer::with_water_time(|t| *t);
+    let ripple =
+        crate::renderer::terrain::Ripple { time_rate: ripple[0], water_height: ripple[1], terrain_height: ripple[2] };
+    (ripple, time)
+}
+
 /// `TransformToCamera`: `viewport` is the `GEViewport` given; the base's water ripple and the water clock.
 pub unsafe fn ee_dx7r_transform_to_camera(
     rast: *mut EeDx7Rasterizer,

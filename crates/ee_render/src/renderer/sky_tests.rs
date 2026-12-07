@@ -106,7 +106,7 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
 }
 
 /// A pixel of a BGRA read-back.
-fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
+pub(super) fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * width + x) * 4) as usize;
     pixels[i..i + 4].try_into().unwrap()
 }
@@ -134,7 +134,7 @@ fn identity_sky(meshes: Vec<SkyMesh>, viewport: [u32; 4]) -> SkyDraw {
 }
 
 /// Clears a depth texture to `depth`.
-fn clear_depth(gpu: &test_gpu::TestGpu, view: &wgpu::TextureView, depth: f32) {
+pub(super) fn clear_depth(gpu: &test_gpu::TestGpu, view: &wgpu::TextureView, depth: f32) {
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,

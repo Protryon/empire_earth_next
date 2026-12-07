@@ -282,6 +282,8 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
         .collect();
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
+    #[cfg(not(test))]
+    te_terrain_frame(&frame);
 }
 
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
@@ -303,7 +305,11 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         if r.classic(Pass::Sky) || r.frame_mut().is_none() {
             return;
         }
-        let load = TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear };
+        let load = TextureLoad {
+            drop_levels: frame.media.mip_levels_to_drop,
+            mip_maps: frame.media.trilinear,
+            opaque: false,
+        };
         let (mut cloud, mut stars) = (None, None);
         if frame.space_map {
             stars = r.textures_mut().named(STAR_TEXTURE_NAME, load, || sky_texture_png(STAR_TEXTURE_NAME));
@@ -313,6 +319,92 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
         let meshes = sky_meshes(frame, cloud, stars);
         if let Some(f) = r.frame_mut() {
             f.sky = Some(SkyDraw::new(meshes));
+        }
+    });
+}
+
+/// The new renderer's terrain this frame (render.engine wgpu, docs/progress/renderer-simplification-plan.md
+/// R3.2), after the classic frame start planned, lit and moved it: the chunks of the map's points under the visible
+/// window that are new or changed, the window's fog of war and ripple, the visible plan's polygons material by
+/// material with their textures.
+#[cfg(not(test))]
+fn te_terrain_frame(frame: &EeGfxTerrainFrame) {
+    use ee_render::ge::tmobj::MeshPoints;
+    use ee_render::renderer::terrain::{
+        corners_by_material, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints, TerrainSampler,
+    };
+    use ee_render::renderer::{textures::TextureLoad, Pass};
+    let mesh = world_mesh();
+    if mesh.is_null() || ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
+        return;
+    }
+    // SAFETY: the world's map's live mesh (the graphics thread's frame)
+    let mesh = unsafe { &*mesh };
+    let terrain = world_terrain();
+    let (ripple, time) = rast().water_ripple();
+    // the materials' textures by name, with their loads (read outside the renderer)
+    let map: Vec<(Option<(String, TextureLoad)>, u32)> = mesh
+        .material_map_in_order()
+        .into_iter()
+        .map(|(texture, index)| {
+            let named = super::db_media::texture_name(texture as P).map(|name| {
+                let (drop_levels, mip_maps, opaque) = super::db_media::texture_load(texture as P);
+                (name, TextureLoad { drop_levels, mip_maps, opaque })
+            });
+            (named, index)
+        })
+        .collect();
+    let sampler = TerrainSampler::for_settings(
+        frame.media.trilinear,
+        super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
+    );
+    ee_render::gx::ffi::with_renderer(|r| {
+        let points = MeshPoints::new(mesh, terrain);
+        let size = points.size();
+        let plan = mesh.plan();
+        let mut draw = TerrainDraw { points: size, sampler, ..TerrainDraw::default() };
+        match plan_window(plan, size) {
+            None => draw.empty_view = true,
+            Some(window) => {
+                let resolved: Vec<_> = map
+                    .iter()
+                    .map(|(named, index)| {
+                        let texture = named.as_ref().and_then(|(name, load)| {
+                            r.textures_mut().named(name, *load, || sky_texture_png(name))
+                        });
+                        (texture, *index)
+                    })
+                    .collect();
+                let order = material_order(&resolved, terrain.is_space_map());
+                draw.chunks = r.terrain_chunks(&points, window);
+                draw.window = mesh.terrain_window(terrain, window, ripple, time);
+                (draw.corners, draw.draws) = corners_by_material(&plan_polygons(plan), &order, &draw.window);
+            }
+        }
+        if let Some(f) = r.frame_mut() {
+            f.terrain = Some(draw);
+        }
+    });
+}
+
+/// The classic `Light`'s lights, now, to the new renderer's terrain (its points are lit with them until the next).
+pub(crate) fn te_terrain_lights() {
+    #[cfg(not(test))]
+    {
+        let lights = rast().terrain_lights(world_terrain());
+        ee_render::gx::ffi::with_renderer(|r| r.set_terrain_lights(lights));
+    }
+}
+
+/// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
+#[cfg(not(test))]
+pub fn te_place_terrain() {
+    let viewport = *super::rast::frame_viewport_mut();
+    let orthographic = orthographic();
+    let fog = super::render_object::scene_fog();
+    ee_render::gx::ffi::with_renderer(|r| {
+        if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
+            ee_render::renderer::terrain::place_terrain(t, &viewport, orthographic, fog);
         }
     });
 }
@@ -362,11 +454,25 @@ pub(crate) fn area_effect_texture() -> usize {
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
 fn te_draw(_: *mut c_void) {
+    // the new renderer's terrain is drawn here, between the classic sky's and highlights' draws (render.engine wgpu)
+    if !terrain_classic() {
+        return;
+    }
     let (mesh, terrain) = {
         let s = snapshot();
         (s.mesh(), s.terrain())
     };
     rast().draw_terrain(mesh, terrain, orthographic());
+}
+
+/// Whether the classic path draws the terrain (else the new renderer drew it now).
+#[cfg(not(test))]
+fn terrain_classic() -> bool {
+    crate::rts::frame::classic(ee_render::renderer::Pass::Terrain)
+}
+#[cfg(test)]
+fn terrain_classic() -> bool {
+    true
 }
 
 /// The editor's brush highlight and the map's coloured rectangles (the snapshot's).

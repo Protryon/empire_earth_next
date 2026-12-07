@@ -311,6 +311,28 @@ fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription)
     unsafe { ee_ge_texman_load(texture_manager(), name, description) as P }
 }
 
+/// The name a texture of the texture manager was loaded by (None for one it does not hold).
+#[cfg(not(test))]
+pub(crate) fn texture_name(texture: P) -> Option<String> {
+    // SAFETY: the live manager
+    let manager = unsafe { &*texture_manager() };
+    manager.name_of(texture as usize).map(|n| String::from_utf8_lossy(n).into_owned())
+}
+
+/// A texture's MIP levels to drop, whether it has a MIP chain and whether its surface has no alpha (as loaded).
+#[cfg(not(test))]
+pub(crate) fn texture_load(texture: P) -> (u32, bool, bool) {
+    // SAFETY: a live texture of the manager
+    unsafe {
+        let t = tex(texture);
+        (
+            ee_ge_tex_get(t, EeGeTexVal::NumMipLevelsToDrop) as u32,
+            ee_ge_tex_get(t, EeGeTexVal::CreateMipMaps) != 0,
+            ee_render::ge::texobj_tex::ee_ge_tex_no_alpha(t),
+        )
+    }
+}
+
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
     super::records::settings().mTextureBitDepth as u32
