@@ -169,6 +169,11 @@ fn first_char(path: &[u8]) -> i64 {
 /// The web proxy host (`HTTPGetOp::mStaticProxyHost`) and whether its file was read.
 static PROXY: Mutex<(bool, Vec<u8>)> = Mutex::new((false, Vec::new()));
 
+/// Returns the cached web proxy host read from `_wonwebproxy.txt` (empty if unset).
+pub(crate) fn proxy_host() -> Vec<u8> {
+    PROXY.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+}
+
 /// `HTTPGetOp::ReadProxyHostFile(false)` as the constructors ran it: `_wonwebproxy.txt` in `dir` (the WON
 /// directory, with its separator), its first line (`fgets` of up to 499 characters, cut at the newline), once per
 /// process.

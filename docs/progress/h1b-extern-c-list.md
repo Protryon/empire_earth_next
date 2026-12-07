@@ -28,7 +28,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_ui/src/direct.rs` | `EETestUIFormControlCount` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
 | `ee_ui/src/direct.rs` | `EETestUIFormControl` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
 | `ee_ui/src/direct.rs` | `EETestUIControlIs` | TestPresentation.dll presentation bridge (until bridge / iced Phase 3 retires it) |
-| `ee_won_net/src/httpcache.rs` | `release_global_at_exit` | CRT `atexit` callback |
 
 ## (b) Rust-only seams (burn down)
 
@@ -244,7 +243,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_lobby/src/modelobj.rs` | `lan_client_add_ref` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/modelobj.rs` | `lan_client_release` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/modelobj.rs` | `lan_client_set_socket` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/netlogicops.rs` | `sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/netlogicops.rs` | `sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/netlogicops.rs` | `take` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/wonnet.rs` | `ee_won_wonnet_call` | former C++ WON lobby callback / host seam |
