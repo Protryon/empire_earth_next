@@ -46443,3 +46443,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **The census and a move**: moving code between crates moves its crust counts too (`crust_untyped_fns` +11 in
   ee_sim, -17 in ee_render for the same functions); `&'static mut` matches the `static mut` pattern, so the accessors
   use a lifetime parameter as `map_mut` does.
+
+
+## WON sockets on tokio: would-block read as a hard error on Windows (fix-won-sockets, 2026-12-07)
+
+- **Symptom**: after C2.3 (67ba14f5c, first-parent via 8975360ca / 5d6ef94b8) 11 loopback tests in `ee_won_net`
+  failed on Windows with status 10100 (`PLAT_SOCK_OTHER`) where `WS_TimedOut` or success was due, and the gates'
+  LAN game stopped: the joiner joined `lantest`, the host never saw it. macOS passed.
+- **Cause**: tokio's `try_read` / `try_recv` / `try_send_to` report a socket that is not ready as
+  `io::ErrorKind::WouldBlock` made *without* an OS code. Windows' `winsock_of` used only `raw_os_error()` (a
+  Winsock call's error is a WSA code already), so these became `PLAT_SOCK_OTHER`; POSIX's mapped by kind first and
+  was right. Every would-block in WON's sockets was a hard socket error.
+- **Fix**: the kind table is `socket_shared.rs`'s `winsock_of_kind`, used by both systems; Windows takes the system
+  code when there is one, else the kind. `status_codes`' test checks kind-only errors on every system.
+- **The second fault behind it**: with the join seen, the host died at Start Game (c0000005 in
+  `session_objs::send_ping_stat`). H1b wave 2 (c52b9ae86) had replaced `sd::lobby_player_fields(player)` (the lobby
+  slot's player by index) with `opt_player_mut(player as P)`: the index taken as an address. Fixed with
+  `opt_player_mut(sd::lobby_player(player))`. Only the LAN gate reaches it, and the first bug hid it.
+- **Lesson**: an `io::Error` from an async runtime may carry only a kind; map by kind whenever `raw_os_error()` is
+  None. A platform branch that only one machine's test run covers needs the other machine's run before a merge.
