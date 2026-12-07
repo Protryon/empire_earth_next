@@ -732,18 +732,6 @@ fn resource_text(id: i64) -> Vec<u8> {
     value
 }
 
-/// The codec's output into a `Vec<u8>` (the context).
-unsafe extern "C" fn codec_sink(context: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: the context is the caller's vector; the codec hands `length` bytes
-    unsafe {
-        let out = &mut *(context as *mut Vec<u8>);
-        out.clear();
-        if length != 0 {
-            out.extend_from_slice(std::slice::from_raw_parts(bytes, length));
-        }
-    }
-}
-
 /// The codec's text as the C++'s `UString` kept it: up to its first NUL.
 fn up_to_nul(mut text: Vec<u8>) -> Vec<u8> {
     if let Some(end) = text.iter().position(|&c| c == 0) {
@@ -755,34 +743,13 @@ fn up_to_nul(mut text: Vec<u8>) -> Vec<u8> {
 /// `EECampaign::EncryptPassword` (`UEEncryptUString` of a `UString` made from the text: capacity length + 1).
 pub fn encrypt_password(password: &[u8]) -> Vec<u8> {
     let password = up_to_nul(password.to_vec());
-    let mut out = Vec::new();
-    // SAFETY: the bytes and the sink's vector live through the call
-    unsafe {
-        ee_base::codec::ffi::ee_ue_encrypt_ustring(
-            password.as_ptr(),
-            password.len(),
-            password.len() + 1,
-            codec_sink,
-            core::ptr::from_mut(&mut out).cast(),
-        )
-    };
-    up_to_nul(out)
+    up_to_nul(ee_base::codec::encryption::encrypt_ustring(&password, password.len() + 1))
 }
 
 /// `EECampaign::DecryptPassword` (`UEDecryptUString`; a failed checksum still gives its text).
 pub fn decrypt_password(password: &[u8]) -> Vec<u8> {
     let password = up_to_nul(password.to_vec());
-    let mut out = Vec::new();
-    // SAFETY: as encrypt_password
-    unsafe {
-        ee_base::codec::ffi::ee_ue_decrypt_ustring(
-            password.as_ptr(),
-            password.len(),
-            codec_sink,
-            core::ptr::from_mut(&mut out).cast(),
-        )
-    };
-    up_to_nul(out)
+    up_to_nul(ee_base::codec::encryption::decrypt_ustring(&password).0)
 }
 
 /// `GetScenarioListFile`: "Campaigns\<prefix>ScenarioList.txt".
