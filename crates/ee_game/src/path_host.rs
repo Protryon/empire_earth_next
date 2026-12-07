@@ -16,7 +16,7 @@ fn world_complex_unit(id: u32) -> u64 {
     // SAFETY: a read of a listed unit of the one world
     let t = crate::gamecpp::records::world_read();
     // SAFETY: `GetUnit` answers a live unit or 0
-    unsafe { UnitView::of(&t, unit) }.filter(|u| u.is_complex()).map_or(0, |u| u.handle())
+    { UnitView::of(&t, unit) }.filter(|u| u.is_complex()).map_or(0, |u| u.handle())
 }
 
 /// `inUnit->mPlayer->UnitStranded(inUnit)`: a computer player's (EEComputerPlayer::UnitStranded); a human's does nothing.
@@ -24,7 +24,7 @@ fn unit_stranded(unit: u64) {
     // SAFETY: a read of the live unit and its player
     let t = crate::gamecpp::records::world_read();
     // SAFETY: the manager hands a live complex unit
-    let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
+    let player = { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
     drop(t);
     // SAFETY: a live player (or none) and its unit
     ee_sim::units::player_kind::ee_units_player_unit_stranded(
@@ -34,12 +34,7 @@ fn unit_stranded(unit: u64) {
 }
 
 /// The Rust manager's host (`EePathHostFn`): one operation of pm.rs's `EE_PATH_*`.
-///
-/// # Safety
-/// `io` is the manager's live argument record.
-pub unsafe extern "C" fn ee_game_path_host(_context: *mut c_void, op: i32, io: *mut EePathIo) -> i64 {
-    // SAFETY: the caller's record
-    let io = unsafe { &mut *io };
+pub fn ee_game_path_host(op: i32, io: &mut EePathIo) -> i64 {
     match op {
         EE_PATH_WORLD_UNIT => world_complex_unit(io.i[0] as u32) as i64,
         EE_PATH_CLOSEST_TILE => {
@@ -68,14 +63,14 @@ pub unsafe extern "C" fn ee_game_path_host(_context: *mut c_void, op: i32, io: *
 /// own (`EEAfterLoadLast`).
 extern "C" fn run_fixup(fixup: usize) {
     // SAFETY: the fn pointer the caller handed (ee_path_after_load*)
-    let f: extern "C" fn() = unsafe { std::mem::transmute::<usize, extern "C" fn()>(fixup) };
+    let f: fn() = unsafe { std::mem::transmute::<usize, fn()>(fixup) };
     f();
 }
 
-pub fn ee_path_after_load(fixup: extern "C" fn()) {
+pub fn ee_path_after_load(fixup: fn()) {
     crate::gamecpp::persistent::after_load(run_fixup, fixup as usize);
 }
 
-pub fn ee_path_after_load_last(fixup: extern "C" fn()) {
+pub fn ee_path_after_load_last(fixup: fn()) {
     crate::physics::ee_physics_after_load_call(true, run_fixup, fixup as usize);
 }

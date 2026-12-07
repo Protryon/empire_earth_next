@@ -95,7 +95,7 @@ pub fn lasso(ids: &[i64]) {
 pub fn own_complex<'t>(t: &'t WorldRead, player: u64, id: i64) -> Option<UnitView<'t>> {
     let handle = Call::new(Op::PlayerUnit).h(player).i(&[id]).go() as u64;
     // SAFETY: the player's list names live units (the world's read lock is held)
-    let u = unsafe { UnitView::of(t, handle) }?;
+    let u = { UnitView::of(t, handle) }?;
     (u.complex_unit_handle() == handle).then_some(u)
 }
 
@@ -127,7 +127,7 @@ pub fn snapshot() -> String {
         let (mut candidate, mut fallback) = (-1i64, -1i64); // a living unit it may delete; else any living one
         for &h in &handles {
             // SAFETY: the group's units are live (the read lock)
-            let Some(u) = (unsafe { UnitView::of(&t, h) }) else { continue };
+            let Some(u) = ({ UnitView::of(&t, h) }) else { continue };
             let id = i64::from(u.id());
             group.push(id);
             let living = u.valid() && u.hit_points() > 0;
@@ -178,7 +178,7 @@ pub fn snapshot() -> String {
             if boxed.dead >= 0 {
                 let h = Call::new(Op::PlayerUnit).h(player.handle()).i(&[boxed.dead]).go() as u64;
                 // SAFETY: as above
-                dead_state = match unsafe { UnitView::of(&t, h) } {
+                dead_state = match UnitView::of(&t, h) {
                     None => "gone",
                     Some(u) if !u.valid() => "invalid",
                     Some(u) if u.hit_points() <= 0 => "dying",

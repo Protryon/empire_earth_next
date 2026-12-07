@@ -27,10 +27,8 @@ pub fn ee_units_snd_get(index: u32) -> *mut c_void {
 }
 
 /// `EESoundObject::LoadMedia` (`load`) / `UnloadMedia` (`!load`).
-///
-/// # Safety
-/// `sound` is a live `EESoundObject*`.
-pub unsafe fn ee_units_snd_media(sound: *mut c_void, load: bool) -> i32 {
+pub fn ee_units_snd_media(sound: u64, load: bool) -> i32 {
+    let sound = core::ptr::with_exposed_provenance_mut(sound as usize);
     // SAFETY: the caller's contract
     unsafe {
         if load {
@@ -42,31 +40,22 @@ pub unsafe fn ee_units_snd_media(sound: *mut c_void, load: bool) -> i32 {
 }
 
 /// `EESoundObject::Play(vol, pan, pitch)`.
-///
-/// # Safety
-/// `sound` is a live `EESoundObject*`.
-pub unsafe fn ee_units_snd_play(sound: *mut c_void, vol: f32, pan: f32, pitch: f32) -> i32 {
+pub fn ee_units_snd_play(sound: u64, vol: f32, pan: f32, pitch: f32) -> i32 {
     // SAFETY: the caller's contract
-    unsafe { ee_preload_play_sound(sound, vol, pan, pitch) }
+    unsafe { ee_preload_play_sound(core::ptr::with_exposed_provenance_mut(sound as usize), vol, pan, pitch) }
 }
 
 /// `EESoundObject::mVolume`.
-///
-/// # Safety
-/// `sound` is a live `EESoundObject*`.
-pub unsafe fn ee_units_snd_volume(sound: *const c_void) -> f32 {
+pub fn ee_units_snd_volume(sound: u64) -> f32 {
     // SAFETY: EESoundObject is a view of EeGameSound
-    unsafe { (*(sound as *const EeGameSound)).fields.mVolume }
+    unsafe { (*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize)).fields.mVolume }
 }
 
 /// `gSoundManager->Play(sound->mSampleID, vol, pan, pitch, looping, NULL)`.
 /// If `use_sound_vol` is true, `vol` is replaced by `sound->mVolume`.
 /// If `use_sound_looping` is true, `looping` is `sound->mLooping`, else `false`.
-///
-/// # Safety
-/// `sound` is a live `EESoundObject*`.
-pub unsafe fn ee_units_snd_play_sample(
-    sound: *const c_void,
+pub fn ee_units_snd_play_sample(
+    sound: u64,
     vol: f32,
     pan: f32,
     pitch: f32,
@@ -75,7 +64,7 @@ pub unsafe fn ee_units_snd_play_sample(
 ) {
     // SAFETY: live sound and sound manager
     unsafe {
-        let s = &*(sound as *const EeGameSound);
+        let s = &*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize);
         let v = if use_sound_vol { s.fields.mVolume } else { vol };
         let l = use_sound_looping && s.fields.mLooping;
         ee_sound_manager_play(sound_manager(), s.members.mSampleID as u32, v, pan, pitch, l);
@@ -83,15 +72,12 @@ pub unsafe fn ee_units_snd_play_sample(
 }
 
 /// `gSoundManager->PlayAndReturnReferencedNode(sound->mSampleID, vol, pan, pitch, sound->mLooping, name)`.
-///
-/// # Safety
-/// `sound` is a live `EESoundObject*`.
-pub unsafe fn ee_units_snd_play_node(sound: *const c_void, vol: f32, pan: f32, pitch: f32) -> *mut c_void {
+pub fn ee_units_snd_play_node(sound: u64, vol: f32, pan: f32, pitch: f32) -> u64 {
     // SAFETY: live sound
     unsafe {
-        let s = &*(sound as *const EeGameSound);
+        let s = &*core::ptr::with_exposed_provenance::<EeGameSound>(sound as usize);
         ee_sound_manager_play_node(sound_manager(), s.members.mSampleID as u32, vol, pan, pitch, s.fields.mLooping)
-            as *mut c_void
+            as u64
     }
 }
 
@@ -134,10 +120,8 @@ pub fn ee_units_snd_node_op(n: usize, op: i32, f0: f32, f1: f32, f2: f32) -> i64
 }
 
 /// `EEGraphicEffect::Load(false)` (`load`) / `Unload()` (`!load`).
-///
-/// # Safety
-/// `effect` is a live `EEGraphicEffect*`.
-pub unsafe fn ee_units_fx_media(effect: *mut c_void, load: bool) {
+pub fn ee_units_fx_media(effect: u64, load: bool) {
+    let effect = core::ptr::with_exposed_provenance_mut(effect as usize);
     // SAFETY: the caller's contract
     unsafe {
         if load {
@@ -154,12 +138,9 @@ pub fn ee_units_media_get(index: u32) -> *mut c_void {
 }
 
 /// `EEModel::LoadMedia()` (`load`) / `UnloadMedia()` (`!load`).
-///
-/// # Safety
-/// `media` is a live `EEModel*` / `EEMedia*`.
-pub unsafe fn ee_units_media_load(media: *mut c_void, load: bool) -> i32 {
+pub fn ee_units_media_load(media: u64, load: bool) -> i32 {
     // SAFETY: the caller's contract
-    unsafe { ee_media_load(media, load) }
+    unsafe { ee_media_load(core::ptr::with_exposed_provenance_mut(media as usize), load) }
 }
 
 /// `EEButtonObject::Get(index)` (`ee_db_buttons`).

@@ -97,36 +97,34 @@ pub(crate) fn local_player() -> P {
 pub(crate) fn shared_los(player: P) -> bool {
     // SAFETY: a live player
     let t = crate::gamecpp::records::world_read();
-    unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.shared_los())
+    { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.shared_los())
 }
 
 /// The map `m`'s records (`static_cast<EeUnitsRtsMapFields*>`, `<EeUnitsMapFields*>`).
 pub(crate) fn map_rts(m: P) -> *mut EeUnitsRtsMapFields {
     // SAFETY: a live map
     let t = crate::gamecpp::records::world_read();
-    unsafe { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
+    { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
 }
 
 pub(crate) fn map_fields(m: P) -> *mut EeUnitsMapFields {
     // SAFETY: as above
     let t = crate::gamecpp::records::world_read();
-    unsafe { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.fields().ptr() as *mut EeUnitsMapFields)
+    { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.fields().ptr() as *mut EeUnitsMapFields)
 }
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
     // SAFETY: as above
     let t = crate::gamecpp::records::world_read();
-    unsafe { MapView::of(&t, m as u64) }
-        .and_then(|v| v.tile(x as u32 as i64, y as u32 as i64))
-        .map_or(0, |k| k.handle() as P)
+    { MapView::of(&t, m as u64) }.and_then(|v| v.tile(x as u32 as i64, y as u32 as i64)).map_or(0, |k| k.handle() as P)
 }
 
 /// The unit `unit`'s `GetUnitClass()` (0: none).
 pub(crate) fn unit_class(unit: P) -> P {
     // SAFETY: a live unit
     let t = crate::gamecpp::records::world_read();
-    unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
+    { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
 }
 
 /// A tile's unit cursor's current unit and next cursor (snapshot cursor over `Tile::units`).
@@ -182,7 +180,7 @@ pub(crate) fn tile_set_terrain_type(t: P, kind: i32) {
 pub(crate) fn tile_visibility(t: P, player: usize) -> u32 {
     // SAFETY: a live tile
     let r = crate::gamecpp::records::world_read();
-    unsafe { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
+    { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
 }
 
 /// `tile->mUnits`: snapshot cursor over the tile's unit list (0: empty).

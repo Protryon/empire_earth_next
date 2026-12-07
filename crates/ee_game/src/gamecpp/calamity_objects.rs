@@ -1169,19 +1169,12 @@ pub fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut c_void) {
 }
 
 /// `CanCastAt`: the rules of the class's base (Rust, ee_tech calamity_cast.rs), recorded by the CCAS scope.
-///
-/// # Safety
-/// `at` is the location (three floats).
-pub unsafe fn ee_gamecpp_calamity_class_can_cast(
-    kl: *mut c_void,
-    cx: *mut c_void,
-    at: *const [f32; 3],
-    x: u32,
-    y: u32,
-    check: bool,
-    target_unit: *mut c_void,
-) -> i32 {
+pub fn ee_gamecpp_calamity_class_can_cast(objs: [u64; 3], at: &[f32; 3], xy: [u32; 2], check: bool) -> i32 {
+    let [kl, cx, target_unit] = objs;
+    let [x, y] = xy;
     let kl = kl as P;
+    let cx_ptr = core::ptr::with_exposed_provenance_mut::<c_void>(cx as usize);
+    let target_ptr = core::ptr::with_exposed_provenance_mut::<c_void>(target_unit as usize);
     let kind = cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32);
     let mode = if kind == cc::EE_CALAMITY_TARGET_GLOBAL {
         EeCalamityCastMode::Global
@@ -1197,7 +1190,17 @@ pub unsafe fn ee_gamecpp_calamity_class_can_cast(
     let result = can_cast_at(kl, mode, cx as P, x, y, check, target_unit as P);
     // SAFETY: the caller's location
     let recorded = unsafe {
-        cap::ee_gamecpp_capture_can_cast_record(outermost, kl as *mut c_void, cx, at, x, y, check, target_unit, result)
+        cap::ee_gamecpp_capture_can_cast_record(
+            outermost,
+            kl as *mut c_void,
+            cx_ptr,
+            at,
+            x,
+            y,
+            check,
+            target_ptr,
+            result,
+        )
     };
     cap::ee_gamecpp_capture_can_cast_leave();
     recorded
@@ -1220,7 +1223,7 @@ pub(crate) fn functor_can_infect(functor: P, unit: P) -> bool {
     let set = unsafe { (*(functor as *const ee_sim::tech::contagion_functor::EeContagionFunctorFields)).mUnitSet };
     // SAFETY: a live unit, read on the simulation thread
     let t = crate::gamecpp::records::world_read();
-    let kind = unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i32);
+    let kind = { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.unit_type() as i32);
     ee_sim::app::unit_sets::ee_unit_sets_contains(set as usize, kind as u32)
 }
 
@@ -1236,10 +1239,7 @@ pub fn ee_gamecpp_calamity_class_valid_target(kl: *mut c_void, cx: *mut c_void, 
 
 /// `GetRandomLocation` (the volcano's): a random location of a map tile between the minimum and maximum radius
 /// around the centre, at the tile's height.
-///
-/// # Safety
-/// `center` and `out` are three floats each.
-pub unsafe fn ee_gamecpp_calamity_class_random_location(kl: *mut c_void, center: &[f32; 3], out: &mut [f32; 3]) {
+pub fn ee_gamecpp_calamity_class_random_location(kl: u64, center: &[f32; 3], out: &mut [f32; 3]) {
     let kl = kl as P;
     let (center, o) = (*center, *out);
     let center = Ge3DPoint::new(center[0], center[1], center[2]);

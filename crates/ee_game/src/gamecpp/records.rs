@@ -30,7 +30,9 @@ fn at_head<T>(object: P, offset: usize) -> *mut T {
 /// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
 pub(crate) fn world_read() -> ee_sim::world::WorldRead {
     // SAFETY: `ee_game` callers run on the simulation thread or on the UI thread under the world read/write lock.
-    unsafe { ee_sim::world::WorldRead::begin() }
+    {
+        ee_sim::world::WorldRead::begin()
+    }
 }
 
 /// A calamity's plain members (`EeCalamityFields`, its first base).

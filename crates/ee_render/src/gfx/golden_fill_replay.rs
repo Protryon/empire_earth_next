@@ -831,7 +831,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
         let frame = frame_of(f, &w);
         ee_sim::world::game_hooks::with_world_mut(|sw| std::mem::swap(sw, &mut w.sim_world));
         // SAFETY: the fake world lives through the frame
-        let t = unsafe { WorldRead::begin() };
+        let t = { WorldRead::begin() };
         for (i, line) in f.entries.iter().enumerate() {
             let want = parse_entry(line, &classes);
             let filled = !f.skip && want.source_unit >= 0 && want.head.unit_id as i64 == want.source_unit;
@@ -955,7 +955,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
             let class = &g.classes[k.class];
             let stats = &g.stats[k.stats];
             // SAFETY: the fake world lives through the test
-            unsafe {
+            {
                 let t = WorldRead::begin();
                 let u = UnitView::of_id(&t, w.unit_ids[i]);
                 let p = PlayerView::of(&t, current);

@@ -711,7 +711,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
 /// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
 fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
     use ee_base::ustring::{EeUWideString, EeUWideStringObj};
-    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry as en;
     use ee_sim::scenario::lists::*;
     use ee_sim::world::unit_arrays::RawArray;
@@ -737,10 +737,10 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
         };
         let at = |list: u32| en::manager_lists(e).list(list).get(a[0] as u32 as usize).copied().unwrap_or(0) as i64;
         let find = |list: u32| en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_FIND, list, a[0] as i32 as i64, 0, null);
-        let tr = || of::<EESMTrigger>(e);
-        let ef = || of::<EESMEffect>(e);
-        let ar = || of::<EESMArea>(e);
-        let ob = || of::<EESMObject>(e);
+        let tr = || of::<EESMTrigger>(p);
+        let ef = || of::<EESMEffect>(p);
+        let ar = || of::<EESMArea>(p);
+        let ob = || of::<EESMObject>(p);
         Some(match op {
             O::SmTimedCount => timed().entries.len() as u32 as i64,
             O::SmTimedEffect => timed().entries[a[0] as u32 as usize].mEffectIndex as i64,
@@ -798,7 +798,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
                 0
             }
             O::ConditionSetChatText => {
-                set_text(&mut of::<EESMCondition>(e).mChatText);
+                set_text(&mut of::<EESMCondition>(p).mChatText);
                 0
             }
             O::EffectSetDescription => {
@@ -846,7 +846,7 @@ fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Op
 
 /// The scenario manager's and its elements' texts (were EETestFixture.cpp text cases), read on the records.
 fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
-    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::scenario::elements::{of_handle as of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
     use ee_sim::scenario::entry::data_of;
     let e = p as *mut c_void;
     // SAFETY: the live manager or element; a indexes the import errors
@@ -854,20 +854,20 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
         match op {
             O::SmImportError => &*data_of(e).mImportErrors.mData.add(a as usize),
             O::SmExportFileName => &data_of(e).mExportFileName,
-            O::TriggerName => &of::<EESMTrigger>(e).mName,
-            O::TriggerText => &of::<EESMTrigger>(e).mText,
-            O::ConditionName => &of::<EESMCondition>(e).mName,
-            O::ConditionText => &of::<EESMCondition>(e).mText,
-            O::ConditionChatText => &of::<EESMCondition>(e).mChatText,
-            O::EffectName => &of::<EESMEffect>(e).mName,
-            O::EffectText => &of::<EESMEffect>(e).mText,
-            O::EffectMessage => &of::<EESMEffect>(e).mMessage,
-            O::EffectNewName => &of::<EESMEffect>(e).mNewName,
-            O::EffectFileName => &of::<EESMEffect>(e).mFileName,
-            O::EffectDescription => &of::<EESMEffect>(e).mDescription,
-            O::ObjectName => &of::<EESMObject>(e).mName,
-            O::AreaName => &of::<EESMArea>(e).mName,
-            O::AreaText => &of::<EESMArea>(e).mText,
+            O::TriggerName => &of::<EESMTrigger>(p).mName,
+            O::TriggerText => &of::<EESMTrigger>(p).mText,
+            O::ConditionName => &of::<EESMCondition>(p).mName,
+            O::ConditionText => &of::<EESMCondition>(p).mText,
+            O::ConditionChatText => &of::<EESMCondition>(p).mChatText,
+            O::EffectName => &of::<EESMEffect>(p).mName,
+            O::EffectText => &of::<EESMEffect>(p).mText,
+            O::EffectMessage => &of::<EESMEffect>(p).mMessage,
+            O::EffectNewName => &of::<EESMEffect>(p).mNewName,
+            O::EffectFileName => &of::<EESMEffect>(p).mFileName,
+            O::EffectDescription => &of::<EESMEffect>(p).mDescription,
+            O::ObjectName => &of::<EESMObject>(p).mName,
+            O::AreaName => &of::<EESMArea>(p).mName,
+            O::AreaText => &of::<EESMArea>(p).mText,
             _ => return None,
         }
     };

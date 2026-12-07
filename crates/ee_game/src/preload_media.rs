@@ -1130,14 +1130,11 @@ pub fn ee_preload_delete_media_table() {
     delete_media_table()
 }
 
-/// # Safety
-/// `object` is a live `EEGraphicObject`; `index` is writable.
-pub unsafe fn ee_preload_find_turret_part(object: *mut c_void, model: *const c_void, index: *mut u32) -> i32 {
+pub fn ee_preload_find_turret_part(object: u64, model: u64, index: &mut u32) -> i32 {
     let mut found = 0;
     let result = find_turret_part(object as P, model as P, &mut found);
     if result == 0 {
-        // SAFETY: the caller's guarantee
-        unsafe { *index = found };
+        *index = found;
     }
     result
 }

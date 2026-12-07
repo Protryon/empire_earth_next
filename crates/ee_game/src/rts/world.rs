@@ -80,10 +80,7 @@ mod rust {
     /// `EEPlayer::RecountPopulation` (`EEPlayerUnits(player, 4)`)
     pub fn player_recount(player: usize) {
         if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
-            // SAFETY: the live player's refs
-            unsafe {
-                ee_sim::units::player_units::ee_units_player_units(&refs, 4, core::ptr::null_mut(), false, false)
-            };
+            ee_sim::units::player_units::ee_units_player_units(&refs, 4, core::ptr::null_mut(), false, false);
         }
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)

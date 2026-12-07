@@ -487,7 +487,7 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
             ee_sim::scenario::entry::EE_SCENARIO_EN_TILES_ASSIGN => {
                 #[cfg(not(test))]
                 if let Io::Tiles(slice) = io {
-                    sys::ee_units_uu_host_tiles_set(core::ptr::with_exposed_provenance_mut(p), slice);
+                    sys::ee_units_uu_host_tiles_set(p as u64, slice);
                 }
                 0
             }
@@ -599,8 +599,8 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
                 {
                     let sg = ee_sim::units::player_objects::statistics_of(p as u64);
                     sys::ee_units_statistics_file(
-                        sg.cast(),
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                        &mut *sg.cast(),
+                        ee_sim::units::player_save::SaveCtx(a as usize),
                         true,
                     ) as i64
                 }
@@ -1351,7 +1351,14 @@ pub(crate) fn world_create(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i
                     as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
                 let snd = (*stats).mCreationSound.as_ptr().cast::<c_void>();
                 if !snd.is_null() {
-                    crate::gamecpp::unit_media::ee_units_snd_play_sample(snd, 0.0, 0.0, 1.0, true, false);
+                    crate::gamecpp::unit_media::ee_units_snd_play_sample(
+                        snd as usize as u64,
+                        0.0,
+                        0.0,
+                        1.0,
+                        true,
+                        false,
+                    );
                 }
                 0
             }

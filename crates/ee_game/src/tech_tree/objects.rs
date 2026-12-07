@@ -124,12 +124,16 @@ pub(crate) fn node_delete(node: P) {
 
 pub(crate) fn is_epoch(node: P) -> bool {
     // SAFETY: a live node
-    unsafe { to::is_epoch(node) }
+    {
+        to::is_epoch(node)
+    }
 }
 
 pub(crate) fn node_ref(node: P) -> EeTechNodeRef {
     // SAFETY: a live node
-    unsafe { to::node_ref(node) }
+    {
+        to::node_ref(node)
+    }
 }
 
 /// `mEpochs.size()`.
@@ -152,8 +156,7 @@ pub(crate) fn epochs_resize(tree: P, n: i64) {
 
 /// `Get(id)`.
 pub(crate) fn get(tree: P, id: i32) -> P {
-    // SAFETY: a live tree's record
-    unsafe { to::tree_get(tree_fields(tree), id) as P }
+    to::tree_get(tree_fields(tree) as usize, id) as P
 }
 
 /// The player's tree (`mTechnologies`; 0 without one).
@@ -229,7 +232,9 @@ pub fn ee_gamecpp_tech_obj_media(node: *mut c_void, player: *mut c_void, load: b
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
 pub(crate) fn unit_class(node: P, i: usize) -> i32 {
     // SAFETY: a live node
-    unsafe { to::unit_class(node, i) }
+    {
+        to::unit_class(node, i)
+    }
 }
 
 /// `GetUnitClass(i)` for the C++.
@@ -263,10 +268,7 @@ pub(crate) fn player_tree_new() -> usize {
 }
 
 /// `delete tree` of a tree [`player_tree_new`] made (0: nothing).
-///
-/// # Safety
-/// `tree` is 0 or a live player tree, unused after.
-pub(crate) unsafe fn player_tree_delete(tree: usize) {
+pub(crate) fn player_tree_delete(tree: usize) {
     if tree == 0 {
         return;
     }
@@ -282,18 +284,12 @@ pub(crate) fn global_tree() -> P {
 }
 
 /// `*tree = gTechTree`.
-///
-/// # Safety
-/// `tree` is a live tree.
-pub(crate) unsafe fn player_tree_copy_global(tree: usize) {
+pub(crate) fn player_tree_copy_global(tree: usize) {
     super::load::ee_gamecpp_tech_tree_assign(tree as *mut c_void, global_tree() as *const c_void);
 }
 
 /// A saved game's `tree->Load(major, minor, file)` (`load`) or `tree->Save(major, minor, file)`.
-///
-/// # Safety
-/// `tree` is a live tree, `file` a live `FSFile`.
-pub(crate) unsafe fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
+pub(crate) fn player_tree_file(tree: usize, file: usize, load: bool, major: u32, minor: u32) -> i32 {
     let (major, minor) = if load { (major, minor) } else { (0, 0) };
     super::load::ee_gamecpp_tech_tree_save(tree as *mut c_void, file as *mut c_void, load, major, minor)
 }
@@ -324,13 +320,13 @@ pub(crate) fn class_at(i: i64) -> P {
 pub(crate) fn class_type(class: P) -> i64 {
     // SAFETY: a live class
     let t = crate::gamecpp::records::world_read();
-    unsafe { ee_sim::world::ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as i64)
+    { ee_sim::world::ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as i64)
 }
 
 pub(crate) fn class_family(class: P) -> i64 {
     // SAFETY: a live class
     let t = crate::gamecpp::records::world_read();
-    unsafe { ee_sim::world::ClassView::of(&t, class as u64) }.map_or(0, |c| c.family() as i64)
+    { ee_sim::world::ClassView::of(&t, class as u64) }.map_or(0, |c| c.family() as i64)
 }
 
 /// Class `i`'s `mTechnology` (`kTechNone` without the class).
@@ -366,7 +362,7 @@ pub(crate) fn current_player() -> P {
 pub(crate) fn player_id(player: P) -> i64 {
     // SAFETY: a live player
     let t = crate::gamecpp::records::world_read();
-    unsafe { ee_sim::world::PlayerView::of(&t, player as u64) }.map_or(0, |p| p.id() as i64)
+    { ee_sim::world::PlayerView::of(&t, player as u64) }.map_or(0, |p| p.id() as i64)
 }
 
 /// The tree's `mCurrentEpoch`.

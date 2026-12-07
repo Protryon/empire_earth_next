@@ -2667,49 +2667,55 @@ impl<T> Drop for PtrVec<T> {
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub fn ee_units_uu_host_tiles_new() -> *mut c_void {
-    Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())).cast()
+pub fn ee_units_uu_host_tiles_new() -> u64 {
+    Box::into_raw(Box::new(PtrVec::<[i32; 2]>::new())) as usize as u64
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_tiles_delete(tiles: *mut c_void) {
-    if !tiles.is_null() {
-        drop(Box::from_raw(tiles as *mut PtrVec<[i32; 2]>));
+pub fn ee_units_uu_host_tiles_delete(tiles: u64) {
+    if tiles != 0 {
+        // SAFETY: `tiles` was allocated by `ee_units_uu_host_tiles_new`
+        unsafe { drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<PtrVec<[i32; 2]>>(tiles as usize))) };
     }
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_tiles_set(out: *mut c_void, slice: &[[i32; 2]]) {
-    (*(out as *mut PtrVec<[i32; 2]>)).assign(slice);
+pub fn ee_units_uu_host_tiles_set(out: u64, slice: &[[i32; 2]]) {
+    // SAFETY: live tile vector handle
+    unsafe { (*core::ptr::with_exposed_provenance_mut::<PtrVec<[i32; 2]>>(out as usize)).assign(slice) };
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub fn ee_units_uu_host_units_new() -> *mut c_void {
-    Box::into_raw(Box::new(PtrVec::<usize>::new())).cast()
+pub fn ee_units_uu_host_units_new() -> u64 {
+    Box::into_raw(Box::new(PtrVec::<usize>::new())) as usize as u64
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_units_delete(units: *mut c_void) {
-    if !units.is_null() {
-        drop(Box::from_raw(units as *mut PtrVec<usize>));
+pub fn ee_units_uu_host_units_delete(units: u64) {
+    if units != 0 {
+        // SAFETY: `units` was allocated by `ee_units_uu_host_units_new`
+        unsafe { drop(Box::from_raw(core::ptr::with_exposed_provenance_mut::<PtrVec<usize>>(units as usize))) };
     }
 }
 
 /// cbindgen:ignore
 #[cfg(not(test))]
-pub unsafe fn ee_units_uu_host_units_set(out: *mut c_void, units: &[u64]) {
-    let v = &mut *(out as *mut PtrVec<usize>);
-    v.with_vec(|buf| {
-        buf.clear();
-        buf.reserve(units.len());
-        for &u in units {
-            buf.push(u as usize);
-        }
-    });
+pub fn ee_units_uu_host_units_set(out: u64, units: &[u64]) {
+    // SAFETY: live unit vector handle
+    unsafe {
+        let v = &mut *core::ptr::with_exposed_provenance_mut::<PtrVec<usize>>(out as usize);
+        v.with_vec(|buf| {
+            buf.clear();
+            buf.reserve(units.len());
+            for &u in units {
+                buf.push(u as usize);
+            }
+        });
+    }
 }
 
 /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).

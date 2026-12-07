@@ -152,12 +152,12 @@ pub unsafe fn ee_app_sight_record(
     let args = unsafe { *(args as *const [f32; 5]) };
     // SAFETY: the caller holds the world
     let token = crate::gamecpp::records::world_read();
-    let Some(map) = (unsafe { MapView::of(&token, map) }) else { return };
+    let Some(map) = ({ MapView::of(&token, map) }) else { return };
     let rect = rect(shape, kind, &args);
     let (hash, tiles, index) = if tile != 0 || kind <= SIGHT_PLAYER_REMOVE_OWN {
         let mut h = Fnv::default();
         // SAFETY: the caller's live tile (or 0)
-        match unsafe { TileView::of(&token, tile) }.filter(|t| t.has_visibility()) {
+        match TileView::of(&token, tile).filter(|t| t.has_visibility()) {
             Some(t) => {
                 tile_words(&mut h, t, map.visibility_words());
                 (h.0, 1, tile_index)
@@ -169,7 +169,7 @@ pub unsafe fn ee_app_sight_record(
         (h, n, -1)
     };
     // SAFETY: the caller's live player (or 0)
-    let player = unsafe { PlayerView::of(&token, player) }.map_or(0xffffffff, |p| p.id() as u32);
+    let player = { PlayerView::of(&token, player) }.map_or(0xffffffff, |p| p.id() as u32);
     let mut r = Payload::default();
     r.u32(kind).u32(player).u32(value as u32).i32(index as i32).i32(tile_x as i32).i32(tile_y as i32);
     for a in args {

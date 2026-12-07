@@ -1286,8 +1286,8 @@ mod imp {
                             input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
                             let mut part: u32 = 0;
                             if crate::preload_media::ee_preload_find_turret_part(
-                                ee_model as *mut c_void,
-                                point.mModel,
+                                ee_model as u64,
+                                point.mModel as usize as u64,
                                 &mut part,
                             ) == 0
                             {

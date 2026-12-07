@@ -785,10 +785,7 @@ pub(crate) mod ffi {
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.
         pub fn add_unit(player: usize, unit: usize, keep_id: bool) {
             if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
-                // SAFETY: the live player's refs and its unit
-                unsafe {
-                    ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false)
-                };
+                ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false);
             }
         }
 

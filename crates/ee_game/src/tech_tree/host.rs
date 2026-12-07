@@ -183,7 +183,7 @@ fn class_has_rally_point(class: i64) -> bool {
     // SAFETY: a read of the class table
     let t = crate::gamecpp::records::world_read();
     // SAFETY: a live class
-    let Some(v) = (unsafe { ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
+    let Some(v) = ({ ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
     let f = &v.unit_class().fields;
     let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
     let can_set: bool = f.mCanSetRallyPoint;
@@ -198,13 +198,8 @@ fn class_has_rally_point(class: i64) -> bool {
 
 /// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
 /// entry points the simulation capture wraps, the world, the events, the interface and the media.
-///
-/// # Safety
-/// `io` is the walk's live record; `tree` an EETechTree.
-pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
-    let tree = tree as P;
-    // SAFETY: the caller's record
-    let io = unsafe { &mut *io };
+pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
+    let tree = tree.0;
     let node = io.node.obj as P;
     let unit = io.unit as P;
     let (nodes, count) = (io.nodes, io.count);
@@ -226,7 +221,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             // the complex unit's mUnitID
             let t = crate::gamecpp::records::world_read();
             // SAFETY: the host's live unit
-            let id = unsafe { ee_sim::world::UnitView::of(&t, unit as u64) }.map(|u| u.id());
+            let id = { ee_sim::world::UnitView::of(&t, unit as u64) }.map(|u| u.id());
             v[0] = if unit != 0 { id.unwrap_or(0) as i32 } else { -1 };
         }
         EE_TECH_HOST_NODE => {
@@ -475,8 +470,8 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
             // SAFETY: a read of the player's upgrades
             let t = crate::gamecpp::records::world_read();
             // SAFETY: a live upgrade
-            input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
-                .map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
+            input.cost_scale =
+                { ee_sim::world::StatsView::of(&t, stats as u64) }.map_or(0.0, |s| s.upgrade().fields.mCostScale) as _;
         }
         input.jit = player_jit(player) && class_has_rally_point(unit_class as i64);
         if input.jit {

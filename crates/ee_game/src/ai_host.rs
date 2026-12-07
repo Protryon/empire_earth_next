@@ -123,10 +123,10 @@ fn physics() -> usize {
 }
 
 /// The host of the next engine: one operation of next_game.rs's `EE_AI_NEXT_HOST_*` (0 for an unknown one).
-///
-/// # Safety
-/// The operation's objects are live; `out` is its record (or null).
-pub unsafe fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
+pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], out: u64) -> i64 {
+    let [a, b, c] = args;
+    let me = core::ptr::with_exposed_provenance_mut::<c_void>(me as usize);
+    let out = core::ptr::with_exposed_provenance_mut::<c_void>(out as usize);
     // SAFETY (every arm): the engine hands live objects of the operation, on the simulation thread
     unsafe {
         match op {
@@ -290,10 +290,10 @@ fn exec(kind: u8, m: &EeAiUnitsMessage, slot: u8) {
 }
 
 /// The host of the per-unit interface: one operation of units_bind.rs's `EE_AI_UNITS_HOST_*` (0 for an unknown one).
-///
-/// # Safety
-/// The operation's objects are live; `out` is its record (or null).
-pub unsafe fn ee_ai_units_host_cpp(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
+pub fn ee_ai_units_host_cpp(op: i32, me: u64, args: [i64; 3], out: u64) -> i64 {
+    let [a, b, c] = args;
+    let me = core::ptr::with_exposed_provenance_mut::<c_void>(me as usize);
+    let out = core::ptr::with_exposed_provenance_mut::<c_void>(out as usize);
     // SAFETY (every arm): the bindings hand live objects of the operation, on the simulation thread
     unsafe {
         if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c, out) {

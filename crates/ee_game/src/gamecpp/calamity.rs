@@ -863,10 +863,7 @@ fn bomb_disable(kl: P, c: P) {
     let node = crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize;
     if node != 0 && crate::tech_tree::objects::data_kind(node) == 4 {
         if let Some(refs) = ee_sim::units::player::refs_of(unit_player(cx) as u64) {
-            // SAFETY: the unit's live owner (EEPlayer::RemoveWonder)
-            unsafe {
-                ee_sim::units::player_units::ee_units_player_units(&refs, 8, cx as *mut core::ffi::c_void, false, false)
-            };
+            ee_sim::units::player_units::ee_units_player_units(&refs, 8, cx as *mut core::ffi::c_void, false, false);
         }
     }
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
