@@ -851,11 +851,11 @@ pub fn save_unit<H: PlayerSaveHost + ?Sized>(h: &mut H, major: u32, minor: u32) 
 
 // ---- FFI
 
-struct FfiHost {
+struct FfiHost<'a> {
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     /// the player's queued improvements (player.rs): the QUEUED operations are answered here
-    queued: *mut EeUnitsQueued,
+    queued: Option<&'a mut EeUnitsQueued>,
     /// the player (0 for a unit's save): its containers' operations are answered from its lists ([`lists_answer`])
     player: u64,
     /// the saved game's file and version (the player's tech tree's load and save: player_native.rs)
@@ -1006,7 +1006,7 @@ fn lists_answer(
     None
 }
 
-impl PlayerSaveHost for FfiHost {
+impl PlayerSaveHost for FfiHost<'_> {
     fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
         // the compound operations as the C++'s one-statement ones (player_save_split.rs), the containers' from the
         // player's lists
@@ -1034,9 +1034,7 @@ impl PlayerSaveHost for FfiHost {
             }
             _ => {}
         }
-        if !self.queued.is_null() {
-            // SAFETY: the player's live queue; the C++ primitives never reach it
-            let q = unsafe { &mut *self.queued };
+        if let Some(q) = self.queued.as_deref_mut() {
             match op {
                 EE_UNITS_PLAYER_SAVE_QUEUED_FLOAT => {
                     io.f = q.entry(io.i as u32).0;
@@ -1088,13 +1086,13 @@ pub fn ee_units_player_load(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
-    queued: *mut EeUnitsQueued,
+    queued: &mut EeUnitsQueued,
     major: u32,
     minor: u32,
     file: *mut c_void,
 ) -> i32 {
     let file = SaveFile { file: file as usize, major, minor };
-    load(&mut FfiHost { ctx, f, queued, player: player_of(rec), file }, Rec::new(rec), major, minor)
+    load(&mut FfiHost { ctx, f, queued: Some(queued), player: player_of(rec), file }, Rec::new(rec), major, minor)
 }
 
 /// `EEPlayer::Save`: as [`ee_units_player_load`].
@@ -1105,13 +1103,13 @@ pub fn ee_units_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsPlayerSaved,
-    queued: *mut EeUnitsQueued,
+    queued: &mut EeUnitsQueued,
     major: u32,
     minor: u32,
     file: *mut c_void,
 ) -> i32 {
     let file = SaveFile { file: file as usize, major, minor };
-    save(&mut FfiHost { ctx, f, queued, player: player_of(rec), file }, Rec::new(rec), major, minor)
+    save(&mut FfiHost { ctx, f, queued: Some(queued), player: player_of(rec), file }, Rec::new(rec), major, minor)
 }
 
 /// `EEPlayer::LoadUnit` (`save` false) or `SaveUnit` (see [`load_unit`], [`save_unit`]) of `player` through `f` on
@@ -1128,7 +1126,7 @@ pub fn ee_units_player_unit(
     minor: u32,
 ) -> i32 {
     let file = SaveFile { file: 0, major, minor };
-    let mut h = FfiHost { ctx, f, queued: std::ptr::null_mut(), player: player as u64, file };
+    let mut h = FfiHost { ctx, f, queued: None, player: player as u64, file };
     if save_it {
         save_unit(&mut h, major, minor)
     } else {

@@ -69,11 +69,11 @@ fn player_fields<C: Cpp + ?Sized>(c: &mut C, r: &mut Record, player: usize) {
     if player == 0 {
         return;
     }
-    // SAFETY: the live player's records, copied out
+    // SAFETY: the live player's records
     let (saved, fields) = unsafe {
         (
-            *(c.civc_player_saved(player) as *const EeUnitsPlayerSaved),
-            *(c.civc_player_fields(player) as *const EeUnitsPlayerFields),
+            &*(c.civc_player_saved(player) as *const EeUnitsPlayerSaved),
+            &*(c.civc_player_fields(player) as *const EeUnitsPlayerFields),
         )
     };
     r.f32(fields.mConversionFactor);

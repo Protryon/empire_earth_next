@@ -1164,19 +1164,16 @@ fn portrait_unit(p: usize) -> usize {
 pub(crate) fn pt_unit_complex(p: usize) -> usize {
     complex_of(portrait_unit(p))
 }
-/// `unit->GetPlayer()->mQueued`.
-fn queued_of(unit: usize) -> *mut ee_sim::units::player::EeUnitsQueued {
-    // SAFETY: the unit's live player
-    unsafe { (*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued }
-}
 pub(crate) fn pt_researched(unit: usize) -> i64 {
     let unit_type = r::uc(class_of(unit)).mUnitType;
-    // SAFETY: the player's live queue
-    unsafe { ee_sim::units::player::ee_units_queued_op(queued_of(unit), 2, unit_type, 0) as i32 as i64 }
+    // SAFETY: the unit's live player and its queued improvements
+    let queued = unsafe { &mut (*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued };
+    ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as i32 as i64
 }
 pub(crate) fn pt_progress(unit: usize) -> f32 {
-    // SAFETY: the player's live queue
-    unsafe { ee_sim::units::player::ee_units_queued_timer(queued_of(unit), r::uc(class_of(unit)).mUnitType) }
+    // SAFETY: the unit's live player and its queued improvements
+    let queued = unsafe { &(*r::pl_fields(r::rts(unit).mPlayer as usize)).mQueued };
+    ee_sim::units::player::ee_units_queued_timer(queued, r::uc(class_of(unit)).mUnitType)
 }
 /// `PT_UNIT(p)->GetPlayer()->mUnitClassUpgrades[node->mData->mUnitClass]`.
 pub(crate) fn pt_node_upgrade(p: usize, node: usize) -> usize {

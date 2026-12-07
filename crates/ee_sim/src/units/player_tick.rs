@@ -318,12 +318,7 @@ struct FnHost {
 
 impl FnHost {
     fn with_queued<R>(&self, f: impl FnOnce(&mut crate::units::player::EeUnitsQueued) -> R) -> Option<R> {
-        let q = crate::units::rec::with_player_ref(self.player, |p| p.fields.mQueued)?;
-        if q.is_null() {
-            return None;
-        }
-        // SAFETY: live player's queued improvements map; borrow ends before any host call
-        Some(f(unsafe { &mut *q }))
+        crate::units::rec::with_player_mut(self.player, |p| f(&mut p.fields.mQueued))
     }
 }
 

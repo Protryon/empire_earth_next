@@ -213,13 +213,12 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             ),
             EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ptr(0),
             EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = ptr(0),
-            EE_UNITS_PLAYER_BODY_QUEUED_NEW => (*fields(p)).mQueued = crate::units::player::ee_units_queued_new(),
-            EE_UNITS_PLAYER_BODY_QUEUED_FREE => crate::units::player::ee_units_queued_free((*fields(p)).mQueued),
-            EE_UNITS_PLAYER_BODY_WONDER_STATE_NEW => {
-                (*fields(p)).mWonderState = crate::units::player_units::ee_units_wonders_new()
+            EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
+                (*fields(p)).mQueued.map.clear();
             }
-            EE_UNITS_PLAYER_BODY_WONDER_STATE_FREE => {
-                crate::units::player_units::ee_units_wonders_free((*fields(p)).mWonderState)
+            EE_UNITS_PLAYER_BODY_WONDER_STATE_NEW | EE_UNITS_PLAYER_BODY_WONDER_STATE_FREE => {
+                (*fields(p)).mWonderState.counts.clear();
+                (*fields(p)).mWonderState.powers.clear();
             }
             EE_UNITS_PLAYER_BODY_LISTS_NEW => (*o).mLists = crate::units::player_lists::ee_units_lists_new(),
             EE_UNITS_PLAYER_BODY_LISTS_FREE => crate::units::player_lists::ee_units_lists_free((*o).mLists),

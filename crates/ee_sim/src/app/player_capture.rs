@@ -127,7 +127,7 @@ pub unsafe fn ee_app_capture_player_state(
     put(&mut r, game_time);
     put_hash(&mut r, statistics_digest(&*stats, end_time));
     put_hash(&mut r, ee_units_events_digest(events));
-    put_hash(&mut r, ee_units_queued_digest(pl.fields.mQueued));
+    put_hash(&mut r, ee_units_queued_digest(&pl.fields.mQueued));
     put_hash(&mut r, fields_digest(&p));
     let s = &pl.saved;
     for v in &s.mResourceCaps[2..7] {

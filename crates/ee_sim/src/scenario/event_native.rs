@@ -254,7 +254,7 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_MOVE_QUEUED => {
-                let q = (*crate::world::player_fields::fields_of(a[0] as u64)).mQueued;
+                let q = &mut (*crate::world::player_fields::fields_of(a[0] as u64)).mQueued;
                 crate::units::player::ee_units_queued_op(q, 1, a[1] as u32, a[2] as u32);
                 0
             }

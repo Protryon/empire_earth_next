@@ -221,13 +221,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn cap(&self, resource: i32) -> i32 {
         usize::try_from(resource).ok().and_then(|r| self.saved_ref(|s| s.mResourceCaps.get(r).copied())).unwrap_or(0)
     }
-    fn fields(&self) -> EeUnitsPlayerFields {
-        // SAFETY: as cap (a copy)
-        unsafe { *self.fields }
+    fn fields_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
+        // SAFETY: as cap (borrows end before any host call)
+        f(unsafe { &*self.fields })
     }
     fn queued(&mut self) -> &mut EeUnitsQueued {
         // SAFETY: the record's queue, live while the player is; the callers take it again after each host call
-        unsafe { &mut *(*self.fields).mQueued }
+        unsafe { &mut (*self.fields).mQueued }
     }
 
     pub(crate) fn node(&mut self, tech: i32) -> i64 {
@@ -420,7 +420,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         });
                 if fits {
                     if class.teleporter {
-                        allowed = self.fields().mNumTeleporters < 1;
+                        allowed = self.fields_ref(|f| f.mNumTeleporters) < 1;
                         if !allowed {
                             self.reason(reason, REASON_MAXIMUM_BUILT);
                         }
@@ -434,9 +434,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as i32
                         };
                         match wonder_mode {
-                            3 => allowed = heroes(self, true, true) < self.fields().mHeroLimit,
-                            1 => allowed = heroes(self, false, true) < self.fields().mHeroLimit,
-                            2 => allowed = heroes(self, true, false) < self.fields().mHeroLimit,
+                            3 => allowed = heroes(self, true, true) < self.fields_ref(|f| f.mHeroLimit),
+                            1 => allowed = heroes(self, false, true) < self.fields_ref(|f| f.mHeroLimit),
+                            2 => allowed = heroes(self, true, false) < self.fields_ref(|f| f.mHeroLimit),
                             _ => {}
                         }
                         if !allowed {
@@ -745,7 +745,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !self.can_improve(unit_type, improvement as i32) {
             return false;
         }
-        let time = if self.fields().mInstantBuild {
+        let time = if self.fields_ref(|f| f.mInstantBuild) {
             1.0
         } else {
             let second = self.upgrade_level(unit_type, improvement as i32) != Some(1);
@@ -917,28 +917,9 @@ pub(crate) fn requeue(r: &EeUnitsPlayerRefs) {
     with_ref(r, |p| p.requeue());
 }
 
-/// A new, empty queue (the constructors').
-pub fn ee_units_queued_new() -> *mut EeUnitsQueued {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// `queued` came from [`ee_units_queued_new`] (or is null) and is not used after.
-pub unsafe fn ee_units_queued_free(queued: *mut EeUnitsQueued) {
-    if !queued.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(queued) });
-    }
-}
-
 /// The queue's own operations on unit type `a`: `what` 0 `EraseQueuedImprovements`, 1 `MoveQueuedImprovements(a, b)`,
 /// 2 the portrait's improvement (the result: the first queued, 0x10 none).
-///
-/// # Safety
-/// `queued` is live.
-pub unsafe fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u32, a: u32, b: u32) -> u32 {
-    // SAFETY: the caller's contract
-    let q = unsafe { &mut *queued };
+pub fn ee_units_queued_op(q: &mut EeUnitsQueued, what: u32, a: u32, b: u32) -> u32 {
     match what {
         0 => {
             q.map.remove(&a);
@@ -954,22 +935,13 @@ pub unsafe fn ee_units_queued_op(queued: *mut EeUnitsQueued, what: u32, a: u32, 
 }
 
 /// The portrait's progress of unit type `a` (its timer; 0 without an entry).
-///
-/// # Safety
-/// `queued` is live.
-pub unsafe fn ee_units_queued_timer(queued: *const EeUnitsQueued, a: u32) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe { (*queued).map.get(&a).map_or(0.0, |e| e.0) }
+pub fn ee_units_queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
+    q.map.get(&a).map_or(0.0, |e| e.0)
 }
 
 /// TEST ONLY: the capture's digest of a queue (PLST): FNV-1a 64 of the count, then per entry its key, timer, count and
 /// improvements as words.
-///
-/// # Safety
-/// `queued` is live.
-pub unsafe fn ee_units_queued_digest(queued: *const EeUnitsQueued) -> u64 {
-    // SAFETY: the caller's contract
-    let q = unsafe { &*queued };
+pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut word = |w: u32| {
         for b in w.to_le_bytes() {
@@ -978,11 +950,11 @@ pub unsafe fn ee_units_queued_digest(queued: *const EeUnitsQueued) -> u64 {
     };
     word(q.map.len() as u32);
     for (&key, (time, list)) in &q.map {
-        word(key as u32);
+        word(key);
         word(time.to_bits());
         word(list.len() as u32);
         for &x in list {
-            word(x as u32);
+            word(x);
         }
     }
     h

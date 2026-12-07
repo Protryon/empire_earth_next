@@ -1903,7 +1903,7 @@ pub(crate) fn pt_name_improvement(p: usize) {
     let player = r::rts(u).mPlayer as usize;
     // SAFETY: live unit, player, queued improvement table, and scratch string
     unsafe {
-        let queued = (*r::pl_fields(player)).mQueued;
+        let queued = &mut (*r::pl_fields(player)).mQueued;
         let unit_type = r::uc(uc).mUnitType as u32;
         let kind = ee_sim::units::player::ee_units_queued_op(queued, 2, unit_type, 0) as i32;
         ee_sim::units::improve::ee_units_improvement_name(

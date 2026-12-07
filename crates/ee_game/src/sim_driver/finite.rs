@@ -49,7 +49,7 @@ pub fn first_non_finite() -> Option<String> {
             continue;
         }
         // SAFETY: the world's live player, read under the world's lock (the after-tick hook)
-        let (saved, fields) = unsafe { (*gc::records::pl_saved(p), *gc::records::pl_fields(p)) };
+        let (saved, fields) = unsafe { (&*gc::records::pl_saved(p), &*gc::records::pl_fields(p)) };
         s.f(|| format!("player {i} mHighGroundBonus"), saved.mHighGroundBonus);
         s.f(|| format!("player {i} mHealTimer"), saved.mHealTimer);
         s.f(|| format!("player {i} mConversionFactor"), fields.mConversionFactor);

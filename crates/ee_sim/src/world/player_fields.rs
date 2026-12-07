@@ -104,7 +104,7 @@ impl EeUnitsQueued {
 }
 
 /// `EEPlayer`'s other members.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsPlayerFields {
     /// `kNoUnitClass` (0xffffffff): none; a unit class table index
     pub mHackUnitClass: u32,
@@ -134,14 +134,14 @@ pub struct EeUnitsPlayerFields {
     pub mEarthquakeShaken: bool,
     pub mShiftMode: bool,
     pub mJITManufacturing: bool,
-    /// the queued improvements (made by the constructors, freed by the destructor)
-    pub mQueued: *mut EeUnitsQueued,
-    /// the wonders' types and powers (player_units.rs; made by the constructors, freed by the destructor)
-    pub mWonderState: *mut EeUnitsPlayerWonders,
+    /// the queued improvements
+    pub mQueued: EeUnitsQueued,
+    /// the wonders' types and powers (player_units.rs)
+    pub mWonderState: EeUnitsPlayerWonders,
 }
 
 impl Default for EeUnitsPlayerFields {
-    /// zeros and no queue (`Reset` sets the C++ values)
+    /// zeros and empty queue/wonders (`Reset` sets the C++ values)
     fn default() -> Self {
         EeUnitsPlayerFields {
             mHackUnitClass: 0,
@@ -169,8 +169,8 @@ impl Default for EeUnitsPlayerFields {
             mEarthquakeShaken: false,
             mShiftMode: false,
             mJITManufacturing: false,
-            mQueued: std::ptr::null_mut(),
-            mWonderState: std::ptr::null_mut(),
+            mQueued: EeUnitsQueued::default(),
+            mWonderState: EeUnitsPlayerWonders::default(),
         }
     }
 }
