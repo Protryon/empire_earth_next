@@ -100,11 +100,13 @@ fn rect_hash(map: MapView, mesh: *const EeGeTerrainMesh, rect: [i64; 4]) -> (u64
             };
             tile_words(&mut h, tile, words);
             let (cx, cy) = (x as i32 as u32, y as i32 as u32);
-            // SAFETY (each): the map's live mesh, a cell it checks
-            if unsafe { ee_ge_tm_is_valid(mesh, cx, cy, true) } {
-                h.u16(unsafe { (*ee_ge_tm_tile(mesh, cx, cy)).reference_count });
-            } else {
-                h.u32(0xfffffff2);
+            // SAFETY: the map's live mesh, a cell it checks
+            unsafe {
+                if ee_ge_tm_is_valid(mesh, cx, cy, true) {
+                    h.u16((*ee_ge_tm_tile(mesh, cx, cy)).reference_count);
+                } else {
+                    h.u32(0xfffffff2);
+                }
             }
         }
     }

@@ -229,11 +229,10 @@ fn query_list(count: u32, item: u32) -> String {
     format!("[{}]", items.join(","))
 }
 
-fn rust_text(get: unsafe fn(*mut u8, usize) -> usize) -> String {
-    // SAFETY: the Rust getter's size query, then the copy into a buffer of that size
-    let n = unsafe { get(std::ptr::null_mut(), 0) };
+fn rust_text(get: fn(&mut [u8]) -> usize) -> String {
+    let n = get(&mut []);
     let mut buffer = vec![0u8; n];
-    unsafe { get(buffer.as_mut_ptr(), n) };
+    get(&mut buffer);
     format!("'{}'", String::from_utf8_lossy(&buffer))
 }
 

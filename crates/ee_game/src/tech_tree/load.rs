@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use ee_sim::tech::capture_rec::ee_tech_capture_walk_begin;
-use ee_sim::tech::ffi::{ee_tech_class_costs, ee_tech_epoch_build_time, ee_tech_needs_unit_media};
+use ee_sim::tech::ffi::{ee_tech_epoch_build_time, ee_tech_needs_unit_media};
 use ee_sim::tech::nodes::{
     ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields,
     EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG, EE_TECH_HOST_WRITE_BOOL,
@@ -22,6 +22,7 @@ use ee_sim::tech::nodes::{
 };
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::tech_ids::{ee_tech_epoch_count, ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
+use ee_sim::tech::tree::{class_cost_factor, class_costs};
 
 use super::host::{
     ee_gamecpp_tech_epoch_delete_nodes, ee_gamecpp_tech_host, ee_gamecpp_tech_sum_costs, epoch_insert, epoch_nodes,
@@ -87,10 +88,11 @@ fn read_record(node: P, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
     for class in classes.iter_mut() {
         f.read_ulong(class);
     }
-    // SAFETY: the node's new data record
-    unsafe { (*node_data(node)).class_table_mut().classes = classes };
     // SAFETY: the node's records are live
-    unsafe { fill_from_record(&mut *node_fields(node), &mut *node_data(node), &record, epoch) };
+    unsafe {
+        (*node_data(node)).class_table_mut().classes = classes;
+        fill_from_record(&mut *node_fields(node), &mut *node_data(node), &record, epoch);
+    }
     (record, result)
 }
 
@@ -106,16 +108,14 @@ pub fn ee_gamecpp_tech_node_load(node: *mut c_void, file: *mut c_void, tree: *mu
     let classes = unit_classes(node);
     for (k, &class) in classes.iter().enumerate() {
         // the k-th class's table: every cost times the record's factor of that class (ee_tech class_costs)
-        let base: [i32; 7] = std::array::from_fn(|r| data.mCosts[r] as i32);
+        let base: [i32; 7] = std::array::from_fn(|r| data.mCosts[r]);
         let factors = [record.mFactor1, record.mFactor2, record.mFactor3, record.mFactor4];
-        let mut table = [0i32; 7];
-        // SAFETY: seven costs, four factors, seven out
-        unsafe { ee_tech_class_costs(base.as_ptr(), k as u32, factors.as_ptr(), table.as_mut_ptr()) };
+        let table = class_costs(&base, class_cost_factor(k as u32, &factors));
         // the map's insert: keyed by the class as a long, a key already there kept
         // SAFETY: the node's data record
         let costs = unsafe { &mut (*node_data(node)).class_table_mut().costs };
         if !costs.iter().any(|&(key, _)| key == class as i32) {
-            costs.push((class as i32, table.map(|c| c as i32)));
+            costs.push((class as i32, table));
         }
     }
     // a node's epoch: set by its epoch's Load (the block holding it)
@@ -228,9 +228,6 @@ pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_voi
         (*tf).mCurrentEpoch = (*of).mCurrentEpoch;
         (*tf).mStartEpoch = (*of).mStartEpoch;
         (*tf).mEndEpoch = (*of).mEndEpoch;
-    }
-    // SAFETY: the two trees' records
-    unsafe {
         (*tf).mPlayerIndex = (*of).mPlayerIndex;
         (*tf).mPlayer = (*of).mPlayer;
     }
@@ -458,8 +455,7 @@ impl TbRecord {
         self.0.extend_from_slice(v);
     }
     pub(crate) fn commit(self, tag: &[u8; 4]) {
-        // SAFETY: our payload
-        unsafe { ee_sim::app::capture::ee_app_capture_commit(u32::from_le_bytes(*tag), self.0.as_ptr(), self.0.len()) };
+        ee_sim::app::capture::commit(u32::from_le_bytes(*tag), &self.0);
     }
 }
 
@@ -471,28 +467,26 @@ thread_local! {
 /// EETechTree::SumCosts: the resource costs of a tech and every unresearched prerequisite and upgrade path to it;
 /// TSUM (TEST ONLY) records the outermost call: player, id, unit class, the seven costs before and after.
 pub unsafe fn ee_gamecpp_tech_sum_costs_captured(tree: *mut c_void, id: i32, unit_class: i32, costs: *mut i32) {
+    // SAFETY: the caller's seven costs
+    let costs = unsafe { &mut *(costs as *mut [i32; 7]) };
     if ee_sim::app::capture::ee_app_capture_active() && TB_SUM_DEPTH.get() == 0 {
         TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() + 1);
         let mut r = TbRecord::default();
-        r.i32(player_index(tree as P) as i32);
-        r.i32(id as i32);
-        r.i32(unit_class as i32);
-        for i in 0..7 {
-            // SAFETY: the caller's seven costs
-            r.i32(unsafe { *costs.add(i) } as i32);
+        r.i32(player_index(tree as P));
+        r.i32(id);
+        r.i32(unit_class);
+        for &c in costs.iter() {
+            r.i32(c);
         }
-        // SAFETY: the caller's contract
-        unsafe { ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs) };
-        for i in 0..7 {
-            // SAFETY: as above
-            r.i32(unsafe { *costs.add(i) } as i32);
+        ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs);
+        for &c in costs.iter() {
+            r.i32(c);
         }
         r.commit(b"TSUM");
         TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() - 1);
         return;
     }
-    // SAFETY: the caller's contract
-    unsafe { ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs) };
+    ee_gamecpp_tech_sum_costs(tree, id, unit_class, costs);
 }
 
 #[cfg(test)]
