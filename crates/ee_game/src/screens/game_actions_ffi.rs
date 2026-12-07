@@ -193,15 +193,14 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
             // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
-            let mut flags = [0u8; 17];
-            // SAFETY: the current player's live selection
-            unsafe { ee_sim::units::group_host::ee_units_group_flags(selection() as *mut _, &mut flags) };
+            let flags = ee_sim::units::group_host::ee_units_group_flags(selection() as *mut _);
             (flags[4] != 0) as i64
         }
         _ if key == EE_SCREENS_GAH_G_BOUNDS => {
             let g = selection() as *mut ee_sim::units::group_obj::EeUnitsGroup;
-            // SAFETY: the current player's live selection; f holds the rectangle's four floats
-            unsafe { ee_sim::units::group_host::ee_units_group_bounds(g, f.as_mut_ptr() as *mut [f32; 4]) };
+            let mut bounds = [0.0f32; 4];
+            ee_sim::units::group_host::ee_units_group_bounds(g, &mut bounds);
+            f[..4].copy_from_slice(&bounds);
             0
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIRST_ID) => unit_id(group_unit(selection(), 0)) as i64,

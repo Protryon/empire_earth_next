@@ -5,7 +5,7 @@
 //! the original statements they replace; no call between them reads or writes the record.
 
 use std::fmt::Write as _;
-use std::os::raw::{c_char, c_void};
+use std::os::raw::c_void;
 
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -349,30 +349,24 @@ pub fn ee_units_complex_copy(
     }
 }
 
-/// The dump's write: `ctx` and the text's bytes (no terminator).
-pub type EeUnitsDumpWriteFn = unsafe extern "C" fn(ctx: *mut c_void, text: *const c_char, len: usize);
+/// The dump's write: `ctx` and the text.
+pub type EeUnitsDumpWriteFn = fn(ctx: *mut c_void, text: &str);
 
 /// `OutOfSynchDump`'s lines of `part` (see [`dump`]) written through `write`.
-///
-/// # Safety
-/// The records are the unit's, its class's and its stats' live records; `d` readable; `write` callable with `ctx`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_complex_dump(
+pub fn ee_units_complex_dump(
     part: u32,
-    rts: *const EeUnitsRtsUnitFields,
-    unit: *const EeUnitsUnitFields,
-    cx: *const EeUnitsComplexUnitFields,
-    class: *const EeUnitsUnitClassFields,
-    stats: *const EeUnitsUnitClassUpgradeFields,
-    d: *const EeUnitsComplexDumpIn,
+    rts: &EeUnitsRtsUnitFields,
+    unit: &EeUnitsUnitFields,
+    cx: &EeUnitsComplexUnitFields,
+    class: &EeUnitsUnitClassFields,
+    stats: &EeUnitsUnitClassUpgradeFields,
+    d: &EeUnitsComplexDumpIn,
     write: EeUnitsDumpWriteFn,
     ctx: *mut c_void,
 ) {
-    // SAFETY: the caller's contract; the text is made before the write is called
-    unsafe {
-        let text = dump(part, &*rts, &*unit, &*cx, &*class, &*stats, &*d);
-        write(ctx, text.as_ptr().cast(), text.len());
-    }
+    let text = dump(part, rts, unit, cx, class, stats, d);
+    write(ctx, &text);
 }
 
 #[cfg(test)]

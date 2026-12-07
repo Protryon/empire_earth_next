@@ -935,8 +935,7 @@ impl MapHost for MapIoHost {
         let tiles = self.tiles.get_or_insert_with(|| Owned::new(O::MpTileVecNew, O::MpTileVecDelete)).0;
         let point: [f32; 3] = [x, y, 0.0];
         h(O::MpTileVecClear, tiles, &[]);
-        // SAFETY: a live std::vector<EETileCoordinate>
-        unsafe { ee_units_uu_get_tiles_near_point(&point, radius, tiles as *mut c_void) };
+        ee_units_uu_get_tiles_near_point(point, radius, tiles as u64);
         let data = hp(O::MpTileVecData, tiles, &[]) as *const i32;
         let count = h(O::MpTileVecSize, tiles, &[]) as i32;
         for i in 0..count.max(0) as usize {

@@ -922,10 +922,7 @@ pub(crate) fn upx_can_raise(call: usize, a: i64, _b: i64) -> i64 {
     let class =
         unsafe { ee_sim::world::view::StatsView::of(&t, ee_sim::ids::StatsHandle::opt_u64(r::un(a as usize).mStats)) }
             .map_or(0, |s| s.class_handle() as usize);
-    // SAFETY: the stats' live class
-    unsafe {
-        ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64
-    }
+    ee_sim::units::improve::ee_units_improve_can_upgrade_class(r::uc(class), up_attribute(call) as i32) as i64
 }
 pub(crate) fn upx_maxed(call: usize, a: i64, _b: i64) -> i64 {
     let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;

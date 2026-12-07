@@ -39,11 +39,14 @@ mod sys {
     }
 }
 
-unsafe extern "C" fn dump_write(file: *mut c_void, text: *const c_char, len: usize) {
+fn dump_write(file: *mut c_void, text: &str) {
     #[cfg(not(test))]
-    sys::fwrite(text.cast(), 1, len, file);
+    // SAFETY: `file` is the dump's open `FILE*`
+    unsafe {
+        sys::fwrite(text.as_ptr().cast(), 1, text.len(), file);
+    }
     #[cfg(test)]
-    let _ = (file, text, len);
+    let _ = (file, text);
 }
 
 unsafe fn class_name_ptr(cls: usize) -> *const c_char {
@@ -200,12 +203,13 @@ pub unsafe fn cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, io_f: 
                 let un = rec::un(u);
                 sys::ee_units_complex_dump(
                     b as u32,
-                    rec::rts(u) as *const _,
-                    un as *const _,
-                    rec::cx(u) as *const _,
-                    rec::uc(rec::class_handle(un.mUnitClass)) as *const _,
-                    rec::stats(ee_sim::ids::StatsHandle::opt_raw(un.mStats)) as *const _,
-                    (core::ptr::with_exposed_provenance::<c_void>(c as usize)).cast(),
+                    rec::rts(u),
+                    un,
+                    rec::cx(u),
+                    rec::uc(rec::class_handle(un.mUnitClass)),
+                    rec::stats(ee_sim::ids::StatsHandle::opt_raw(un.mStats)),
+                    &*(core::ptr::with_exposed_provenance::<c_void>(c as usize))
+                        .cast::<ee_sim::units::unit_bulk::EeUnitsComplexDumpIn>(),
                     dump_write,
                     core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                 );

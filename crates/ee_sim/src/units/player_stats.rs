@@ -66,7 +66,6 @@ crate::units::player_objects::define_player_handle! {
 }
 
 /// `EEPlayerStatistics`'s members: the 31 series (Rust's), the end time and the name (saved).
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
@@ -298,12 +297,7 @@ pub unsafe fn ee_units_stats_free(s: *mut EeUnitsPlayerStats) {
 
 /// `Set(series, value)` (`op` 0), `Reset(series, value)` (1: raised by it) or `Lower(series, value)` (2) at `time`
 /// under `flags` (`EE_UNITS_STATS_*`).
-///
-/// # Safety
-/// `s` is live.
-pub unsafe fn ee_units_stats_set(s: *mut EeUnitsPlayerStats, op: u32, series: i32, value: i32, time: u32, flags: u32) {
-    // SAFETY: the caller's contract
-    let s = unsafe { &mut *s };
+pub fn ee_units_stats_set(s: &mut EeUnitsPlayerStats, op: u32, series: i32, value: i32, time: u32, flags: u32) {
     let i = index(series);
     match op {
         0 => s.set(i, value as u32, time, flags),
@@ -315,11 +309,8 @@ pub unsafe fn ee_units_stats_set(s: *mut EeUnitsPlayerStats, op: u32, series: i3
 /// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
 /// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
 /// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
-///
-/// # Safety
-/// `s` is a live statistics object.
 #[cfg(not(test))]
-pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: i32, value: i32) {
+pub fn ee_units_stats_record(s: &EeUnitsPlayerStatistics, op: u32, series: i32, value: i32) {
     let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
     let (time, loading, active) = if crate::world::game_hooks::is_installed() {
         crate::units::rec::with_read(|t| {
@@ -338,29 +329,25 @@ pub unsafe fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, se
     } else {
         0
     };
-    // SAFETY: the caller's contract
-    unsafe { ee_units_stats_set((*s).mStats.as_ptr(), op, series, value, time as i32 as u32, flags) };
+    let stats_ptr = s.mStats.as_ptr();
+    if !stats_ptr.is_null() {
+        // SAFETY: `mStats` is a live `EeUnitsPlayerStats` allocation owned by `s`.
+        let stats = unsafe { &mut *stats_ptr };
+        ee_units_stats_set(stats, op, series, value, time as i32 as u32, flags);
+    }
 }
 
 /// [`ee_units_stats_record`] on player `player`'s statistics (`mSavedGroups`).
-///
-/// # Safety
-/// `player` is a live `EEPlayer`.
 #[cfg(not(test))]
 pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
-    let stats = crate::units::player_objects::statistics_of(player);
-    // SAFETY: the caller's contract
-    unsafe { ee_units_stats_record(stats, op, series as i32, value as i32) };
+    crate::units::player::with_player(player, |pl| {
+        ee_units_stats_record(&pl.statistics, op, series as i32, value as i32);
+    });
 }
 
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
 /// 4 whether it keeps its history.
-///
-/// # Safety
-/// `s` is live.
-pub unsafe fn ee_units_stats_value(s: *const EeUnitsPlayerStats, series: u32, what: u32) -> u32 {
-    // SAFETY: the caller's contract
-    let s = unsafe { &*s };
+pub fn ee_units_stats_value(s: &EeUnitsPlayerStats, series: u32, what: u32) -> u32 {
     let i = series as usize;
     match what {
         0 => s.max(i),

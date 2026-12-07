@@ -178,7 +178,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::group_host::ee_units_group_tell(
                     p(active_group.map_or(0, crate::ids::GroupId::to_raw)).cast(),
                     a as usize as *mut _,
-                    &at,
+                    at,
                 );
                 0
             }
@@ -416,7 +416,14 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             goal_split::EE_UNITS_GOAL_HOST_X_SPACE_UNLOAD_SOUND => 498,
             goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PARAMETERS => {
                 let f = io.f.as_mut_ptr();
-                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class_of(a)), p(a), p(b), f, f.add(1), f.add(2));
+                crate::units::uck_dispatch::game::ee_units_uck_sound(
+                    p(class_of(a)),
+                    p(a),
+                    p(b),
+                    &mut *f,
+                    &mut *f.add(1),
+                    &mut *f.add(2),
+                );
                 0
             }
             // container `b`'s transport class's `FindBoardingLocation(a, b, f[0..3], &f[3..6])`

@@ -621,18 +621,12 @@ impl PatrolGroupHost for Ffi {
         let class = crate::world::unit_class::class_handle_at(UNIT_TYPE_PATH_POINT).unwrap_or(0);
         let at = (x as i32 as u32 as u64 | ((y as i32 as u32 as u64) << 32)) as i64;
         let owner = player as i32 as i64 * 2;
-        // SAFETY: the live class; the body creates the unit
-        let created = unsafe {
-            crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                vp(class),
-                std::ptr::null_mut(),
-                0,
-                at,
-                owner,
-                std::ptr::null_mut(),
-            )
-        } as u64;
+        let created = crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+            (class, 0),
+            (0, at, owner),
+            None,
+        ) as u64;
         let unit = crate::units::rec::complex_handle(created);
         self.set_patrol_group(unit, group);
         unit

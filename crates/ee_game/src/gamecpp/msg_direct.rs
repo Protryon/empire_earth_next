@@ -291,7 +291,7 @@ pub(crate) fn statistics_record(pl: P, op: u32, series: i32, value: i32) {
     };
     // SAFETY: the live player's statistics series
     unsafe {
-        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
+        let stats = &mut *(*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();
         ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
     }
 }

@@ -145,8 +145,7 @@ impl UpdateHost for ViewUpdateHost<'_> {
             return v;
         }
         #[cfg(not(test))]
-        // SAFETY: the host's live context
-        if let Some(v) = unsafe { crate::units::cu_view::upd_read_view(self.host.ctx, code) } {
+        if let Some(v) = crate::units::cu_view::upd_read_view((self.unit, self.host.class), code) {
             return v;
         }
         (self.host.read)(self.host.ctx, code)

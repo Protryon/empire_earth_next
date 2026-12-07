@@ -79,7 +79,13 @@ fn cptr<T>(v: u64) -> *const T {
 }
 
 /// Player `p`'s records.
-use crate::world::player_fields::{fields_of as fields, objects_of as objects, saved_of as saved};
+use crate::world::player_fields::{objects_of as objects, saved_of as saved};
+
+fn player_fields_ptr(p: u64) -> *mut crate::world::player_fields::EeUnitsPlayerFields {
+    std::ptr::with_exposed_provenance_mut(
+        (p as usize).wrapping_add(std::mem::offset_of!(crate::world::player::Player, fields)),
+    )
+}
 
 /// Town `t`'s record (an `EETown*`).
 fn town(t: u64) -> *mut crate::cp::town::EeTownFields {
@@ -218,11 +224,11 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ComputerPlayerHandle::NONE,
             EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = HumanPlayerHandle::NONE,
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
-                (*fields(p)).mQueued.map.clear();
+                (*player_fields_ptr(p)).mQueued.map.clear();
             }
             EE_UNITS_PLAYER_BODY_WONDER_STATE_NEW | EE_UNITS_PLAYER_BODY_WONDER_STATE_FREE => {
-                (*fields(p)).mWonderState.counts.clear();
-                (*fields(p)).mWonderState.powers.clear();
+                (*player_fields_ptr(p)).mWonderState.counts.clear();
+                (*player_fields_ptr(p)).mWonderState.powers.clear();
             }
             EE_UNITS_PLAYER_BODY_LISTS_NEW => {
                 (*o).mLists = PlayerListsHandle::from_ptr(crate::units::player_lists::ee_units_lists_new())
@@ -234,12 +240,12 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_GROUP_LISTS_FREE => {
                 crate::units::group_obj::ee_units_player_groups_free((*o).mGroupLists.as_ptr())
             }
-            EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*fields(p)).mBB44 = false,
-            EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*fields(p)).mPopulationLimitBonus = 0,
+            EE_UNITS_PLAYER_BODY_BB44_CLEAR => (*player_fields_ptr(p)).mBB44 = false,
+            EE_UNITS_PLAYER_BODY_POPULATION_BONUS_CLEAR => (*player_fields_ptr(p)).mPopulationLimitBonus = 0,
             EE_UNITS_PLAYER_BODY_TRIBUTE_RESET => {
-                (*fields(p)).mTributeFee = crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE
+                (*player_fields_ptr(p)).mTributeFee = crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE
             }
-            EE_UNITS_PLAYER_BODY_DAMAGE_ADD => (*fields(p)).mDamageFrom[b as usize] += c as i32,
+            EE_UNITS_PLAYER_BODY_DAMAGE_ADD => (*player_fields_ptr(p)).mDamageFrom[b as usize] += c as i32,
             EE_UNITS_PLAYER_BODY_SET_COMBAT => (*saved(p)).mCombatState = b as _,
             EE_UNITS_PLAYER_BODY_CAPITOLS => return Some((*saved(p)).mNumCapitols as i64),
             EE_UNITS_PLAYER_BODY_TOWN_ID => return Some((*town(a)).mTownID as i64),
@@ -948,16 +954,7 @@ pub unsafe fn player(
                 return Some(0);
             }
             crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
-                crate::units::group_host::ee_units_selection(
-                    pv,
-                    0,
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    true,
-                    false,
-                );
+                crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
                 return Some(0);
             }
             crate::units::player_diplomacy::EE_UNITS_PLAYER_STORE_TABLE => {
@@ -1024,7 +1021,7 @@ pub unsafe fn player(
                     player: pv,
                     host: host.0,
                     saved: saved(p),
-                    fields: fields(p),
+                    fields: player_fields_ptr(p),
                     stats: host.1,
                 };
                 let (object, a, b) = match op {
@@ -1098,7 +1095,7 @@ pub unsafe fn player(
                     player: pv,
                     host: host.0,
                     saved: saved(p),
-                    fields: fields(p),
+                    fields: player_fields_ptr(p),
                     stats: host.1,
                 };
                 let what = match op {
@@ -1329,8 +1326,8 @@ pub unsafe fn player(
             // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
             EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => class()?.links().mImprovements.raw() as i64,
             EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
-                let class = std::ptr::from_ref(&stats()?.class()?.unit_class().fields);
-                i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32 as i32))
+                let class = &stats()?.class()?.unit_class().fields;
+                i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as i32))
             }
             EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as i32 as i32) as i64,
             crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
@@ -1406,16 +1403,7 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
                 return Some(i32::from(unit != 0 && crate::units::cu_fwd_view::reference_count(unit) == 1));
             }
             EE_UNITS_PLAYER_TICK_X_UNVIEW => {
-                crate::units::group_host::ee_units_selection(
-                    pv,
-                    0,
-                    std::ptr::null_mut(),
-                    0,
-                    std::ptr::null(),
-                    0,
-                    true,
-                    false,
-                );
+                crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
             }
             EE_UNITS_PLAYER_TICK_X_SELECTED_UNVIEW => {
                 game::ee_units_player_body(pv, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, 0, 0, 0, 0.0);
@@ -1427,7 +1415,7 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
             EE_UNITS_PLAYER_TICK_HERD_DUE | EE_UNITS_PLAYER_TICK_HERD_UPDATE | EE_UNITS_PLAYER_TICK_HERD_STATE => {
                 let lists = crate::units::player_lists::player_lists(p);
                 let h = crate::units::player_lists::ee_units_lists_at(
-                    lists,
+                    &*lists,
                     crate::units::player_lists::EE_UNITS_LISTS_HERDS,
                     index as usize,
                 );

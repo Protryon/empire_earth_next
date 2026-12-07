@@ -1089,7 +1089,7 @@ pub mod game {
                 let Some(class) = crate::world::view::ClassView::by_index(t, unit_type as usize) else { return 0.0 };
                 let upgrade = crate::units::player_upgrades::at(player.handle(), class.unit_type() as usize);
                 // SAFETY: live upgrade for the player
-                unsafe { crate::world::StatsView::of(t, upgrade) }.map_or(0.0, |s| s.scale())
+                crate::units::rec::stats_view(t, upgrade).map_or(0.0, |s| s.scale())
             })
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {

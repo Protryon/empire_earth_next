@@ -243,26 +243,16 @@ pub mod game {
     }
 
     /// The combat reads' fill of a unit out of every list ([`object_record`]).
-    ///
-    /// # Safety
-    /// `out` is writable, `object` a live unit.
-    pub unsafe fn ee_combat_host_unit_record(object: u64, out: *mut EeUnitRecord) {
-        let record = object_record(&mut Game, &mut Store, object);
-        // SAFETY: the caller's contract
-        unsafe { *out = record };
+    pub fn ee_combat_host_unit_record(object: u64, out: &mut EeUnitRecord) {
+        *out = object_record(&mut Game, &mut Store, object);
     }
 
     /// The combat reads' table of a player without one: its id and enemy words.
-    ///
-    /// # Safety
-    /// `id` and `enemies` (the player count) are writable, `object` a live `EEPlayer`.
-    pub unsafe fn ee_combat_host_player_table(object: u64, id: *mut u32, enemies: *mut u32) {
+    pub fn ee_combat_host_player_table(object: u64, id: &mut u32, enemies: &mut [u32]) {
         let words = enemy_words(&mut Game, object);
-        // SAFETY: the caller's contract
-        unsafe {
-            *id = q(&mut Game, EE_UNITS_US_PLAYER_ID, object, 0) as u32;
-            std::ptr::copy_nonoverlapping(words.as_ptr(), enemies, words.len());
-        }
+        *id = q(&mut Game, EE_UNITS_US_PLAYER_ID, object, 0) as u32;
+        let n = words.len().min(enemies.len());
+        enemies[..n].copy_from_slice(&words[..n]);
     }
 
     /// `EEUnitOrderReset()`: the update order from the world's list.

@@ -673,20 +673,17 @@ pub mod game {
             SWEEP_PATH_TO => {
                 let (mut x, mut y) = (x, y);
                 let f = c.flags;
-                // SAFETY: the two points are live for the call
-                unsafe {
-                    ee_units_path_to(
-                        player,
-                        selection,
-                        &mut x,
-                        &mut y,
-                        c.facing,
-                        f & 1 != 0,
-                        f & 2 != 0,
-                        f & 4 != 0,
-                        f & 8 != 0,
-                    )
-                };
+                ee_units_path_to(
+                    player,
+                    selection,
+                    &mut x,
+                    &mut y,
+                    c.facing,
+                    f & 1 != 0,
+                    f & 2 != 0,
+                    f & 4 != 0,
+                    f & 8 != 0,
+                );
             }
             SWEEP_BUILD_WALL => ee_units_build_wall(player, selection, c.target, x, y, c.end_x, c.end_y),
             SWEEP_UNLOAD_TRANSPORT => ee_units_unload_transport(player, selection, x as i64, y as i64),

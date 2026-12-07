@@ -897,6 +897,12 @@ pub mod game {
         }
     }
 
+    /// Safe internal entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
+    pub(crate) fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
+        let mut h = GameR { buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
+        run(&mut h, action, objs.0, objs.1, args.0, args.1, args.2, f, None)
+    }
+
     /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` that answers a float (`a` its object,
     /// (`x`, `y`, `z`) its point).
     ///

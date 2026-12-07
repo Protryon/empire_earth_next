@@ -400,12 +400,8 @@ pub fn change_level_records(
 }
 
 /// `CanUpgrade` over the class's record.
-///
-/// # Safety
-/// `class` points to a live record.
-pub unsafe fn ee_units_improve_can_upgrade_class(class: *const EeUnitsUnitClassFields, improvement: i32) -> bool {
-    // SAFETY: the caller's contract
-    can_upgrade(&improve_class(unsafe { &*class }, None), improvement)
+pub fn ee_units_improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
+    can_upgrade(&improve_class(class, None), improvement)
 }
 
 /// `SetRange` ([`set_range`]).
@@ -472,64 +468,37 @@ pub unsafe fn ee_units_improvement_name(
     }
 }
 
-/// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (null: none; its
+/// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (`None`: none; its
 /// factors' offsets are the 16 step factors).
-///
-/// # Safety
-/// The pointers name live records (`projectile`, `table` may be null); `levels` points to 16 words.
-#[no_mangle]
-#[allow(clippy::too_many_arguments, clippy::unnecessary_cast)] // `long` is i32 on Windows, i64 elsewhere
-pub unsafe extern "C" fn ee_units_improve_change_level_records(
-    class: *const EeUnitsUnitClassFields,
-    table: *const ee_data::tables::EeDataUpgradeFields,
-    upgrade: *mut EeUnitsUnitClassUpgradeFields,
-    own: *const EeUnitsUnitClassFields,
-    projectile: *const EeUnitsUnitClassFields,
-    levels: *mut i32,
-    total_cost: *mut i32,
+#[allow(clippy::too_many_arguments)]
+pub fn ee_units_improve_change_level_records(
+    class: &EeUnitsUnitClassFields,
+    table: Option<&ee_data::tables::EeDataUpgradeFields>,
+    upgrade: &mut EeUnitsUnitClassUpgradeFields,
+    own: &EeUnitsUnitClassFields,
+    projectile: Option<&EeUnitsUnitClassFields>,
+    levels: &mut [i32; 16],
+    total_cost: &mut i32,
     improvement: i32,
     delta: i32,
 ) {
-    // SAFETY: the caller's contract
-    unsafe {
-        // the points spent are a C++ `long` (`mTotalCost`): 32 bits of it, as the C++ passed them
-        let mut total = *total_cost as i32;
-        let factors = table.as_ref().map(|t| t.mFactors.map(|f| f.mOffset));
-        change_level_records(
-            &*class,
-            factors.as_ref(),
-            &mut *upgrade,
-            &*own,
-            projectile.as_ref(),
-            &mut *levels.cast::<[i32; 16]>(),
-            &mut total,
-            improvement,
-            delta,
-        );
-        *total_cost = total as i32;
-    }
+    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    change_level_records(class, factors.as_ref(), upgrade, own, projectile, levels, total_cost, improvement, delta);
 }
 
 /// `GetGainText`'s number over the records (the class is the upgrade's own).
-///
-/// # Safety
-/// As [`ee_units_improve_change_level_records`].
-pub unsafe fn ee_units_improve_gain_records(
-    class: *const EeUnitsUnitClassFields,
-    table: *const ee_data::tables::EeDataUpgradeFields,
-    upgrade: *const EeUnitsUnitClassUpgradeFields,
-    levels: *const i32,
+pub fn ee_units_improve_gain_records(
+    class: &EeUnitsUnitClassFields,
+    table: Option<&ee_data::tables::EeDataUpgradeFields>,
+    upgrade: &EeUnitsUnitClassUpgradeFields,
+    levels: &[i32; 16],
     level: i32,
     improvement: i32,
 ) -> i32 {
-    // SAFETY: the caller's contract
-    unsafe {
-        let class = &*class;
-        let factors = table.as_ref().map(|t| t.mFactors.map(|f| f.mOffset));
-        let c = improve_class(class, factors.as_ref());
-        let s = improve_stats(&*upgrade, class);
-        gain(&c, &s, &*levels.cast::<[i32; 16]>(), level, improvement)
-    }
+    let factors = table.map(|t| t.mFactors.map(|f| f.mOffset));
+    let c = improve_class(class, factors.as_ref());
+    let s = improve_stats(upgrade, class);
+    gain(&c, &s, levels, level, improvement)
 }
 
 #[cfg(test)]

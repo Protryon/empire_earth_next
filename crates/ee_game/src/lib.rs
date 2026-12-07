@@ -122,7 +122,7 @@ pub unsafe extern "C" fn ee_combat_store_unit_of(
             None => {
                 let mut r = ee_sim::units::store::EeUnitRecord::default();
                 // SAFETY: the C++ fills one record of the live unit
-                unsafe { host::ee_combat_host_unit_record(object, &mut r) };
+                host::ee_combat_host_unit_record(object, &mut r);
                 r
             }
         };
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn ee_combat_store_player_of(
             None => {
                 let mut t = ee_sim::combat::store::EeCombatStoredPlayer::default();
                 // SAFETY: the C++ reads the live player's id and 17 stances
-                unsafe { host::ee_combat_host_player_table(object, &mut t.id, t.enemies.as_mut_ptr()) };
+                host::ee_combat_host_player_table(object, &mut t.id, &mut t.enemies);
                 t
             }
         };
@@ -452,7 +452,7 @@ fn unit_order(player: u64, group: u64, order: ee_sim::netmsg::bodies::Order) -> 
         LoadTransport { transport, passenger } => ee_units_load_transport(p, g, transport, passenger),
         PathTo { mut x, mut y, facing, forced, rotating, queued, group_movement } => {
             // SAFETY: two locals for the call
-            unsafe { ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement) };
+            ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement);
             return (x, y);
         }
         Patrol { target } => ee_units_patrol(p, g, target),

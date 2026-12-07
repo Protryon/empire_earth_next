@@ -931,6 +931,11 @@ pub(crate) mod game {
         run(&mut GameA, stmt, objs[0], objs[1], b, &mut f)
     }
 
+    /// Safe internal entry for `EE_UNITS_UCA_DO_*` bodies with a 3-float inout buffer.
+    pub(crate) fn run_uca(action: i32, objs: (u64, u64), f: &mut [f32; 3]) -> i64 {
+        run(&mut GameA, action, objs.0, objs.1, 0, f)
+    }
+
     pub unsafe fn ee_units_uca_call(
         what: i32,
         class: *mut c_void,

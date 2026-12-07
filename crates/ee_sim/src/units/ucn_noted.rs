@@ -313,20 +313,16 @@ pub fn ee_units_ucn_resource_of_kind(
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, center).u(&mut W, wanted).i(i64::from(range)).i(i64::from(kind));
     n.us(&mut W, units).i(i64::from(farms));
     let taken = W.units(units);
-    // SAFETY: the taken units' slice
-    let r = unsafe {
-        crate::units::citizen_host::ee_units_cz_find_resource_of_kind(
-            category,
-            unit,
-            center,
-            wanted,
-            range,
-            kind,
-            if taken.is_empty() { std::ptr::null() } else { taken.as_ptr() },
-            taken.len(),
-            u8::from(farms),
-        )
-    };
+    let r = crate::units::citizen_host::ee_units_cz_find_resource_of_kind(
+        category,
+        unit,
+        center,
+        wanted,
+        range,
+        kind,
+        &taken,
+        u8::from(farms),
+    );
     n.u(&mut W, r);
     done(n);
     r

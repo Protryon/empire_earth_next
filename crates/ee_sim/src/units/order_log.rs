@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use crate::netmsg::records::record_member;
 use crate::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 /// The member reads the log makes: a record's bytes by wire index.
@@ -362,12 +362,9 @@ static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
-/// `ty` (its `EEMRecord::mRecord` at `record`, or NULL for a message that is not a record) at game time `time`;
+/// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
 /// `group` is the player's `mActiveGroup`.
-///
-/// # Safety
-/// `player` and `group` are 0 or live; `record` is NULL or `EE_NETMSG_RECORD_BYTES` readable bytes.
-pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const u8, time: u32, select: u8) {
+pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u32, select: u8) {
     if player == 0 {
         return;
     }
@@ -377,8 +374,7 @@ pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const
         if !crate::units::uu_direct::with_game(|g| g.is_human(player)) {
             return None;
         }
-        // SAFETY: the contract
-        let group = unsafe { GroupView::of(t, group) };
+        let group = crate::units::rec::group_view(t, group);
         let mut w = Game { t, player: p, group };
         let id = u64::from(p.id());
         if select != 0 {
@@ -389,12 +385,6 @@ pub unsafe fn ee_units_order_log(player: u64, group: u64, ty: u8, record: *const
                 u64::from(time),
             )
         } else {
-            let bytes: &[u8] = if record.is_null() {
-                &[]
-            } else {
-                // SAFETY: the contract
-                unsafe { std::slice::from_raw_parts(record, EE_NETMSG_RECORD_BYTES) }
-            };
             order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
         }
     });

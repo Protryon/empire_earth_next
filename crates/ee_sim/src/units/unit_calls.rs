@@ -125,83 +125,78 @@ pub mod game {
             && rec::with_unit(u, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false);
         let call = stmt & !EE_UNITS_VC_AS_UNIT;
         let p = |v: i64| v as usize as *mut c_void;
-        // SAFETY: live unit handle; each body's own contract
-        unsafe {
-            match (call, complex) {
-                (EE_UNITS_VC_INVALIDATE, true) => {
-                    ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, unit, 0, 0, 0);
-                }
-                (EE_UNITS_VC_INVALIDATE, false) => ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, unit, null_mut(), 0, 0),
-                (EE_UNITS_VC_COPY_FROM, true) => {
-                    // EEUnitCast<EEComplexUnit>(a), a
-                    let other = if a != 0
-                        && rec::with_unit(a as u64, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-                            .unwrap_or(false)
-                    {
-                        a
-                    } else {
-                        0
-                    };
-                    ee_units_cu_body(EE_UNITS_CU_DO_COPY_FROM, unit, other, a, 0);
-                }
-                (EE_UNITS_VC_COPY_FROM, false) => ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, unit, p(a), 0, 0),
-                (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
-                    let (tx, ty) =
-                        rec::with_unit(u, |unit| (unit.rts.mTileX as u32, unit.rts.mTileY as u32)).unwrap_or((0, 0));
-                    ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
-                }
-                (EE_UNITS_VC_DESCRIBE, true) => ee_units_cu_describe(unit, p(a)),
-                (EE_UNITS_VC_DESCRIBE, false) => ee_units_eu_describe(unit, p(a), false),
-                (EE_UNITS_VC_DESCRIBE_LONG, false) => ee_units_eu_describe(unit, p(a), true),
-                (EE_UNITS_VC_REPAIR_POINTERS, true) => return ee_units_dop_repair_pointers(unit, a as u32, b as u32),
-                (EE_UNITS_VC_CLEAR, true) => {
-                    ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, unit, null_mut(), 0);
-                }
-                (EE_UNITS_VC_CLEAR, false) => ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, unit, null_mut(), 0, 0),
-                (EE_UNITS_VC_FREE_NODE, true) => {
-                    ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, unit, 0, 0, 0);
-                }
-                (EE_UNITS_VC_FREE_NODE, false) => crate::world::game_hooks::rts_free_node(u),
-                (EE_UNITS_VC_LAST_DEREFERENCE, true) => {
-                    ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, null_mut(), 0);
-                }
-                (EE_UNITS_VC_LAST_DEREFERENCE, false) => {
-                    ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, unit, null_mut(), 0, 0)
-                }
-                (EE_UNITS_VC_SIGHT_ON | EE_UNITS_VC_SIGHT_OFF, true) => {
-                    ee_units_sight(u, a as u32, b as u32, u8::from(call == EE_UNITS_VC_SIGHT_ON))
-                }
-                (EE_UNITS_VC_SIGHT_MOVED, true) => ee_units_cu_sight_moved(unit, a, b, c, d),
-                (EE_UNITS_VC_OUT_OF_SYNCH_DUMP, true) => ee_units_cu_out_of_synch_dump(unit, p(a)),
-                (EE_UNITS_VC_IS_PASSABLE_BY, true) => {
-                    return ee_units_cu_body(EE_UNITS_CU_DO_IS_PASSABLE_BY, unit, a, 0, 0)
-                }
-                (EE_UNITS_VC_IS_PASSABLE_BY, false) => return i64::from(unit_is_passable_by(u, a as u64)),
-                (EE_UNITS_VC_GET_CHECKSUM, true) => {
-                    return ee_units_cu_body(EE_UNITS_CU_DO_GET_CHECKSUM, unit, a, 0, 0)
-                }
-                (EE_UNITS_VC_FIND_AREA_TILE, true) => {
-                    return ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, unit, a, b, 0)
-                }
-                (EE_UNITS_VC_FIND_AREA_TILE, false) => {
-                    return ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, unit, a, b, 0)
-                }
-                (EE_UNITS_VC_KILL, true) => {
-                    ee_units_cu_body(EE_UNITS_CU_DO_KILL, unit, a, 0, 0);
-                }
-                (EE_UNITS_VC_KILL, false) => {
-                    ee_units_eu_body(EE_UNITS_EU_DO_KILL, unit, a, 0, 0);
-                }
-                (EE_UNITS_VC_LOAD_MEDIA, true) => {
-                    ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, unit, a, 0, 0);
-                }
-                (EE_UNITS_VC_LOAD_MEDIA, false) => ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, null_mut(), a, 0),
-                (EE_UNITS_VC_FINISH_LOAD, true) => return ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, unit, a, b),
-                (EE_UNITS_VC_FINISH_LOAD, false) => return unit_finish_load(u),
-                // EEUnit's empty bodies (SightOnHere, SightOffHere, SightOn, SightOff, SightMoved, OutOfSynchDump),
-                // its 0 answers (RepairPointers, GetChecksum) and EEComplexUnit's empty DescribeLong
-                _ => {}
+        match (call, complex) {
+            (EE_UNITS_VC_INVALIDATE, true) => {
+                ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, unit, 0, 0, 0);
             }
+            (EE_UNITS_VC_INVALIDATE, false) => ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, unit, null_mut(), 0, 0),
+            (EE_UNITS_VC_COPY_FROM, true) => {
+                // EEUnitCast<EEComplexUnit>(a), a
+                let other = if a != 0
+                    && rec::with_unit(a as u64, |unit| unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+                        .unwrap_or(false)
+                {
+                    a
+                } else {
+                    0
+                };
+                ee_units_cu_body(EE_UNITS_CU_DO_COPY_FROM, unit, other, a, 0);
+            }
+            (EE_UNITS_VC_COPY_FROM, false) => ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, unit, p(a), 0, 0),
+            (EE_UNITS_VC_SIGHT_ON_HERE | EE_UNITS_VC_SIGHT_OFF_HERE, true) => {
+                let (tx, ty) =
+                    rec::with_unit(u, |unit| (unit.rts.mTileX as u32, unit.rts.mTileY as u32)).unwrap_or((0, 0));
+                ee_units_sight(u, tx, ty, u8::from(call == EE_UNITS_VC_SIGHT_ON_HERE));
+            }
+            (EE_UNITS_VC_DESCRIBE, true) => ee_units_cu_describe(unit, p(a)),
+            (EE_UNITS_VC_DESCRIBE, false) => ee_units_eu_describe(unit, p(a), false),
+            (EE_UNITS_VC_DESCRIBE_LONG, false) => ee_units_eu_describe(unit, p(a), true),
+            (EE_UNITS_VC_REPAIR_POINTERS, true) => return ee_units_dop_repair_pointers(unit, a as u32, b as u32),
+            (EE_UNITS_VC_CLEAR, true) => {
+                ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, unit, null_mut(), 0);
+            }
+            (EE_UNITS_VC_CLEAR, false) => ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, unit, null_mut(), 0, 0),
+            (EE_UNITS_VC_FREE_NODE, true) => {
+                ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, unit, 0, 0, 0);
+            }
+            (EE_UNITS_VC_FREE_NODE, false) => crate::world::game_hooks::rts_free_node(u),
+            (EE_UNITS_VC_LAST_DEREFERENCE, true) => {
+                ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, null_mut(), 0);
+            }
+            (EE_UNITS_VC_LAST_DEREFERENCE, false) => {
+                ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, unit, null_mut(), 0, 0)
+            }
+            (EE_UNITS_VC_SIGHT_ON | EE_UNITS_VC_SIGHT_OFF, true) => {
+                ee_units_sight(u, a as u32, b as u32, u8::from(call == EE_UNITS_VC_SIGHT_ON))
+            }
+            (EE_UNITS_VC_SIGHT_MOVED, true) => ee_units_cu_sight_moved(unit, a, b, c, d),
+            (EE_UNITS_VC_OUT_OF_SYNCH_DUMP, true) => ee_units_cu_out_of_synch_dump(unit, p(a)),
+            (EE_UNITS_VC_IS_PASSABLE_BY, true) => {
+                return ee_units_cu_body(EE_UNITS_CU_DO_IS_PASSABLE_BY, unit, a, 0, 0)
+            }
+            (EE_UNITS_VC_IS_PASSABLE_BY, false) => return i64::from(unit_is_passable_by(u, a as u64)),
+            (EE_UNITS_VC_GET_CHECKSUM, true) => return ee_units_cu_body(EE_UNITS_CU_DO_GET_CHECKSUM, unit, a, 0, 0),
+            (EE_UNITS_VC_FIND_AREA_TILE, true) => {
+                return ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, unit, a, b, 0)
+            }
+            (EE_UNITS_VC_FIND_AREA_TILE, false) => {
+                return ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, unit, a, b, 0)
+            }
+            (EE_UNITS_VC_KILL, true) => {
+                ee_units_cu_body(EE_UNITS_CU_DO_KILL, unit, a, 0, 0);
+            }
+            (EE_UNITS_VC_KILL, false) => {
+                ee_units_eu_body(EE_UNITS_EU_DO_KILL, unit, a, 0, 0);
+            }
+            (EE_UNITS_VC_LOAD_MEDIA, true) => {
+                ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, unit, a, 0, 0);
+            }
+            (EE_UNITS_VC_LOAD_MEDIA, false) => ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, null_mut(), a, 0),
+            (EE_UNITS_VC_FINISH_LOAD, true) => return ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, unit, a, b),
+            (EE_UNITS_VC_FINISH_LOAD, false) => return unit_finish_load(u),
+            // EEUnit's empty bodies (SightOnHere, SightOffHere, SightOn, SightOff, SightMoved, OutOfSynchDump),
+            // its 0 answers (RepairPointers, GetChecksum) and EEComplexUnit's empty DescribeLong
+            _ => {}
         }
         0
     }

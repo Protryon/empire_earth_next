@@ -390,7 +390,7 @@ mod answers {
             O::PlayerSavedGroupLast => {
                 // SAFETY: a live player's statistics
                 unsafe {
-                    let stats = (*ee_sim::units::player_objects::statistics_of(p as u64)).mStats.as_ptr();
+                    let stats = &*(*ee_sim::units::player_objects::statistics_of(p as u64)).mStats.as_ptr();
                     ee_sim::units::player_stats::ee_units_stats_value(stats, a[0] as u32, 1) as i64
                 }
             }
@@ -1244,7 +1244,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
             // SAFETY: as above
             let group = unsafe {
                 ee_sim::units::group_obj::ee_units_player_groups_at(
-                    objects(player).mGroupLists.as_ptr(),
+                    &*objects(player).mGroupLists.as_ptr(),
                     RUNNING_GROUPS,
                     j as u32,
                 )
@@ -1693,19 +1693,22 @@ fn physics_log(message: P, time: i32, select: u8) {
     };
     let record = if player != 0 && crate::lle::nemsg::is_game(message) { message } else { 0 };
     if player != 0 {
-        let bytes = if record != 0 { crate::gamecpp::mrecord::record(record) as i64 } else { 0 };
+        let bytes = if record != 0 { crate::gamecpp::mrecord::record(record) } else { core::ptr::null_mut() };
         let (group, kind) = (active_group(player) as i64, i64::from(crate::lle::nemsg::message_type(message)));
-        // SAFETY: the message's record bytes (or null), the live player and group
-        unsafe {
-            ee_sim::units::order_log::ee_units_order_log(
-                player as u64,
-                group as u64,
-                kind as u8,
-                core::ptr::with_exposed_provenance::<u8>(bytes as usize),
-                time as u32,
-                select,
-            )
+        let slice = if bytes.is_null() {
+            &[]
+        } else {
+            // SAFETY: the message's record holds `EE_NETMSG_RECORD_BYTES` readable bytes
+            unsafe { std::slice::from_raw_parts(bytes, ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES) }
         };
+        ee_sim::units::order_log::ee_units_order_log(
+            player as u64,
+            group as u64,
+            kind as u8,
+            slice,
+            time as u32,
+            select,
+        );
     }
 }
 

@@ -155,30 +155,18 @@ impl CzHost for Game {
 
 // ---- the entry points (the `EEUnitClass` members; units and goals as their addresses)
 
-/// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the `count` units of
-/// `ioUnits`.
-///
-/// # Safety
-/// `taken` is `count` units (or null for none).
-#[no_mangle]
+/// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the units of `ioUnits`.
 #[allow(clippy::too_many_arguments)] // the member's arguments
-pub unsafe extern "C" fn ee_units_cz_find_resource_of_kind(
+pub fn ee_units_cz_find_resource_of_kind(
     category: u32,
     unit: u64,
     center: u64,
     wanted: u64,
     range: i32,
     kind: u32,
-    taken: *const u64,
-    count: usize,
+    taken: &[u64],
     farms: u8,
 ) -> u64 {
-    let taken: &[u64] = if taken.is_null() || count == 0 {
-        &[]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(taken, count) }
-    };
     citizen::find_resource_of_kind(&mut Game, category, unit, center, wanted, range, kind, taken, farms != 0)
 }
 

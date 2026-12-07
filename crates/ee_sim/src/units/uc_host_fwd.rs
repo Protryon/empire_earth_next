@@ -631,7 +631,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     mesh,
                     b as u32 as u64,
                     c as u32 as u64,
-                    f.as_mut_ptr(),
+                    &mut f[0],
                 );
                 0
             }
@@ -2010,7 +2010,14 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 0
             }
             EE_COMBAT_SHOT_X_SOUND_PARAMETERS => {
-                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a), f, f.add(1), f.add(2));
+                crate::units::uck_dispatch::game::ee_units_uck_sound(
+                    p(class),
+                    p(unit),
+                    p(a),
+                    &mut *f,
+                    &mut *f.add(1),
+                    &mut *f.add(2),
+                );
                 0
             }
             EE_COMBAT_SHOT_X_UNIT_SET => {

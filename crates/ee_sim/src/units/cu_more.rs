@@ -292,6 +292,13 @@ pub mod game {
         run(&mut Game, action, unit, args.0, args.1, args.2, f);
     }
 
+    /// Safe internal entry for `AddCenterOffset`.
+    pub(crate) fn center_offset(unit: u64, x: f32, y: f32) -> (f32, f32) {
+        let mut f = [x, y, 0.0, 0.0];
+        run(&mut Game, EE_UNITS_CUM_DO_CENTER_OFFSET, unit, 0, 0, 0, &mut f);
+        (f[0], f[1])
+    }
+
     /// out returned and written to `out_x` (the second to `out_y`) when given.
     ///
     /// # Safety

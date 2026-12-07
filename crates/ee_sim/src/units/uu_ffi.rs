@@ -65,15 +65,10 @@ pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut
 }
 
 /// `EEGetTilesNearPoint` (34) (appended to `io`).
-///
-/// # Safety
-/// `io` is a live `std::vector<U2DPoint<long> >`; `point` holds three floats.
-pub unsafe fn ee_units_uu_get_tiles_near_point(point: *const [f32; 3], distance: f32, io: *mut c_void) {
-    let h = io as usize as u64;
-    let mut tiles = tiles_of_handle(h);
-    // SAFETY: the caller's contract
-    tiles_near_point(unsafe { *point }, distance, &mut tiles);
-    set_tiles_handle(h, &tiles);
+pub fn ee_units_uu_get_tiles_near_point(point: [f32; 3], distance: f32, io: u64) {
+    let mut tiles = tiles_of_handle(io);
+    tiles_near_point(point, distance, &mut tiles);
+    set_tiles_handle(io, &tiles);
 }
 
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
@@ -323,16 +318,10 @@ pub fn find_free_farm(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
-///
-/// # Safety
-/// `tiles` a live tile vector; `out` holds as many `long`s.
-pub unsafe fn ee_units_uu_pick_wall_pieces(map: u64, tiles: *const c_void, out: *mut i32) {
-    let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of_handle(tiles as usize as u64));
-    // SAFETY: the caller's contract
-    unsafe {
-        for (k, p) in pieces.iter().enumerate() {
-            *out.add(k) = *p;
-        }
+pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: u64, out: &mut [i32]) {
+    let pieces = uu::pick_wall_pieces(&mut Game, map, &tiles_of_handle(tiles));
+    for (dst, &src) in out.iter_mut().zip(&pieces) {
+        *dst = src;
     }
 }
 
@@ -457,12 +446,9 @@ pub(crate) fn find_placement_of(p: &crate::units::uc_produce::FindPlacement, m: 
 }
 
 /// `EEFindPlacement` (10): `m` (a `GETransformation`'s matrix) is turned and moved to the place found.
-///
-/// # Safety
-/// `point` holds three floats, `m` sixteen.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_uu_find_placement(
-    point: *const [f32; 3],
+pub fn ee_units_uu_find_placement(
+    point: [f32; 3],
     unit: u64,
     unit_class: u64,
     x: u32,
@@ -473,25 +459,21 @@ pub unsafe fn ee_units_uu_find_placement(
     include_center: u8,
     face_point: u8,
     linked: u8,
-    m: *mut [[f32; 4]; 4],
+    m: &mut [[f32; 4]; 4],
     target: u64,
 ) -> u8 {
-    // SAFETY: the caller's contract
-    let found = unsafe {
-        let p = crate::units::uc_produce::FindPlacement {
-            point: *point,
-            unit,
-            class: unit_class,
-            x,
-            y,
-            size,
-            rings,
-            flags: [corners != 0, include_center != 0, face_point != 0, linked != 0],
-            target,
-        };
-        find_placement_of(&p, &mut *m)
+    let p = crate::units::uc_produce::FindPlacement {
+        point,
+        unit,
+        class: unit_class,
+        x,
+        y,
+        size,
+        rings,
+        flags: [corners != 0, include_center != 0, face_point != 0, linked != 0],
+        target,
     };
-    u8::from(found)
+    u8::from(find_placement_of(&p, m))
 }
 
 /// `EEGetNearestFootprintTile`: the squared distance and the tile.
@@ -694,20 +676,14 @@ pub fn seabed(which: i32, unit: u64, at: [f32; 3]) -> f32 {
 }
 
 /// `EEGetUnitRadius` (`which` 0, 55: two complex units) and `EEGetAngleFromNorth` (1, 56: `from` and `to`).
-///
-/// # Safety
-/// The units are live; the points hold three floats when `which` is 1.
-pub unsafe fn ee_units_uu_angle(which: i32, unit: u64, other: u64, from: *const [f32; 3], to: *const [f32; 3]) -> f32 {
+pub fn ee_units_uu_angle(which: i32, unit: u64, other: u64, from: [f32; 3], to: [f32; 3]) -> f32 {
     let n = Note::begin(if which == 0 { 55 } else { 56 });
     let r = if which == 0 {
         n.u(unit).u(other);
         uu_world::unit_radius(&mut Game, unit, other)
     } else {
-        // SAFETY: the caller's contract
-        unsafe {
-            n.p(*from).p(*to);
-            uu_world::angle_from_north(*from, *to)
-        }
+        n.p(from).p(to);
+        uu_world::angle_from_north(from, to)
     };
     n.f(r);
     r
@@ -879,25 +855,10 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3]) -> [f32; 3] {
     uu_world::sound_parameters(&view, volume, at)
 }
 
-/// `EEComputeSoundParameters` whole: the camera's view of `location` (the C++ reads, before the note), then the
-/// note (82) and the arithmetic; `volume`, `pan`, `pitch` written in that order after `location` is read.
-///
-/// # Safety
-/// `location` holds three floats; `volume_out`, `pan`, `pitch` are writable.
-pub unsafe fn ee_units_uu_compute_sound(
-    volume: f32,
-    location: *const [f32; 3],
-    volume_out: *mut f32,
-    pan: *mut f32,
-    pitch: *mut f32,
-) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let out = compute_sound(volume, *location);
-        *volume_out = out[0];
-        *pan = out[1];
-        *pitch = out[2];
-    }
+/// `EEComputeSoundParameters` whole: the camera's view of `location` (the reads, before the note), then the
+/// note (82) and the arithmetic; returns `[volume, pan, pitch]`.
+pub fn ee_units_uu_compute_sound(volume: f32, location: [f32; 3]) -> [f32; 3] {
+    compute_sound(volume, location)
 }
 
 /// `EEGetDopplerPitch` (83)'s factor (`pitch` written unless silent or still).

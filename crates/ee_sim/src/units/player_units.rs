@@ -252,8 +252,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         f(unsafe { &mut *self.fields })
     }
     pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
-        // SAFETY: the record's wonder state, live while the player is; as saved_mut
-        f(unsafe { &mut (*self.fields).mWonderState })
+        self.fields_mut(|fl| f(&mut fl.mWonderState))
     }
     fn allow(&mut self, tech: i64, allowed: bool) {
         self.h.ask(EE_UNITS_PLAYER_TECH_ALLOW, &[tech, i64::from(allowed)]);

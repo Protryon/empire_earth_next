@@ -1158,19 +1158,15 @@ pub fn rc_save_post() {
 
 /// `ee_units_selection(gWorld.GetCurrentPlayer(), 0, NULL, 0, NULL, 0, true, false)` (UpdateSelection).
 pub fn sc_hk_update_selection() {
-    // SAFETY: the live current player
-    unsafe {
-        ee_sim::units::group_host::ee_units_selection(
-            current_player() as *mut c_void,
-            0,
-            core::ptr::null_mut(),
-            0,
-            core::ptr::null(),
-            0,
-            true,
-            false,
-        )
-    };
+    ee_sim::units::group_host::ee_units_selection(
+        current_player() as *mut c_void,
+        0,
+        core::ptr::null_mut(),
+        0,
+        &[],
+        true,
+        false,
+    );
 }
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).

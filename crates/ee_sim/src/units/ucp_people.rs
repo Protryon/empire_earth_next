@@ -756,14 +756,10 @@ pub mod game {
 
     /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
     /// decision writes it.
-    ///
-    /// # Safety
-    /// `priest` and `target` are live `EEComplexUnit`s, `flag` a live bool, on the simulation thread.
-    pub unsafe fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: *mut bool) -> bool {
+    pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: &mut bool) -> bool {
         let (result, written) = can_convert(&mut GameP, priest as usize as u64, target as usize as u64);
         if let Some(value) = written {
-            // SAFETY: the caller's flag
-            unsafe { *flag = value };
+            *flag = value;
         }
         result
     }

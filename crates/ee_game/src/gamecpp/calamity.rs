@@ -312,24 +312,21 @@ fn find_placement(kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
     let mut t = GeTransformation::IDENTITY;
     let found = Ge3DPoint::default();
     let size = ucf(unit_class(cx)).mTileSize as i32;
-    // SAFETY: the unit and its class are live; the point and matrix are ours for the call
-    let ok = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_find_placement(
-            &[found.x, found.y, found.z],
-            cx as u64,
-            0,
-            x as u32,
-            y as u32,
-            size,
-            klass(kl).mPlacementRange as i32,
-            1,
-            1,
-            0,
-            0,
-            &mut t.m,
-            0,
-        )
-    };
+    let ok = ee_sim::units::uu_ffi::ee_units_uu_find_placement(
+        [found.x, found.y, found.z],
+        cx as u64,
+        0,
+        x,
+        y,
+        size,
+        klass(kl).mPlacementRange as i32,
+        1,
+        1,
+        0,
+        0,
+        &mut t.m,
+        0,
+    );
     (ok != 0).then_some(t)
 }
 
@@ -1282,17 +1279,14 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
-                        // SAFETY: live units
-                        unsafe {
-                            out.x = ee_sim::units::uu_ffi::ee_units_uu_distance_squared(u as u64, storm_unit as u64);
-                            out.y = ee_sim::units::uu_ffi::ee_units_uu_angle(
-                                0,
-                                u as u64,
-                                storm_unit as u64,
-                                std::ptr::null(),
-                                std::ptr::null(),
-                            );
-                        }
+                        out.x = ee_sim::units::uu_ffi::ee_units_uu_distance_squared(u as u64, storm_unit as u64);
+                        out.y = ee_sim::units::uu_ffi::ee_units_uu_angle(
+                            0,
+                            u as u64,
+                            storm_unit as u64,
+                            [0.0; 3],
+                            [0.0; 3],
+                        );
                         if player == crate::gamecpp::records::g_player(0) {
                             out.flags |= 32;
                         }

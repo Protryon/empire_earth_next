@@ -136,11 +136,8 @@ pub fn passable_flags(c: &EeUnitsUnitClassFields, stats: Option<&EeUnitsUnitClas
 
 // ---- the entry points (records by address; `stats` 0: no unit)
 
-/// # Safety
-/// Both are live classes' records.
-pub unsafe fn ee_units_cls_can_enter(c: *const EeUnitsUnitClassFields, other: *const EeUnitsUnitClassFields) -> u8 {
-    // SAFETY: the caller's contract
-    u8::from(unsafe { can_enter(&*c, &*other) })
+pub fn ee_units_cls_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> u8 {
+    u8::from(can_enter(c, other))
 }
 
 /// # Safety

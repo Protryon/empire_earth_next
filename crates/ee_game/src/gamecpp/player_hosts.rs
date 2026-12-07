@@ -54,19 +54,8 @@ mod game {
 
     /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
     /// player_events_split.rs').
-    ///
-    /// # Safety
-    /// `list` is a live player's event list; `event` a live event where the operation reads one.
-    pub unsafe extern "C" fn ee_plcpp_events_host(
-        list: *mut EeUnitsPlayerEventList,
-        _player: *mut c_void,
-        op: i32,
-        event: *const EeUnitsPlayerEvent,
-    ) -> i32 {
-        // SAFETY: the caller's live list and event
-        let (l, e) = unsafe { (&mut *list, event) };
-        let ev = || unsafe { &*e };
-        let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev().kind - 1) as usize].raw();
+    pub fn ee_plcpp_events_host(l: &mut EeUnitsPlayerEventList, _player: u64, op: i32, ev: &EeUnitsPlayerEvent) -> i32 {
+        let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev.kind - 1) as usize].raw();
         // SAFETY (every call below): the game's live sound manager, mini map, mesh and sound objects
         unsafe {
             match op {
@@ -75,18 +64,18 @@ mod game {
                         as i32
                 }
                 EE_UNITS_EVENTS_TEXT => {
-                    if ev().text != -1 {
-                        let text = crate::screens::hud_direct::resource_string(ev().text as i64).unwrap_or(b"");
+                    if ev.text != -1 {
+                        let text = crate::screens::hud_direct::resource_string(ev.text as i64).unwrap_or(b"");
                         crate::gamecpp::wstr::add_chat_text(text);
                     }
                 }
                 EE_UNITS_EVENTS_STOP_PING => ping().mB12185 = false,
-                EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev().x, ev().y, true),
-                EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev().x, ev().y, false),
+                EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev.x, ev.y, true),
+                EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev.x, ev.y, false),
                 EE_UNITS_EVENTS_X_TILE_ON | EE_UNITS_EVENTS_X_TILE_OFF => ee_render::ge::tmobj::ee_ge_tm_tile_edit(
                     crate::gamecpp::rast::world_mesh() as *mut _,
-                    ev().x as _,
-                    ev().y as _,
+                    ev.x as _,
+                    ev.y as _,
                     (op == EE_UNITS_EVENTS_X_TILE_OFF) as _,
                     0,
                 ),
@@ -97,12 +86,12 @@ mod game {
                 }
                 EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.raw()),
                 EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.raw()),
-                EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = ev().source_x as f32,
-                EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = ev().source_y as f32,
+                EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = ev.source_x as f32,
+                EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = ev.source_y as f32,
                 EE_UNITS_EVENTS_X_PING_ON => ping().mB12185 = true,
                 EE_UNITS_EVENTS_X_SOUND_GET => {
-                    l.mSounds[(ev().kind - 1) as usize] = ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(
-                        crate::preload_media::sound_get(EVENT_SOUNDS[(ev().kind - 1) as usize] as _),
+                    l.mSounds[(ev.kind - 1) as usize] = ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(
+                        crate::preload_media::sound_get(EVENT_SOUNDS[(ev.kind - 1) as usize] as _),
                     )
                 }
                 EE_UNITS_EVENTS_X_SOUND_LOAD => {
@@ -133,20 +122,19 @@ mod game {
         force_new: bool,
     ) {
         // SAFETY: the caller's live list and player
-        unsafe {
-            ee_sim::units::player_events::ee_units_events_add(
-                list.cast(),
-                player,
-                ee_plcpp_events_host,
-                x,
-                y,
-                from_x,
-                from_y,
-                kind,
-                text,
-                force_new,
-            )
-        }
+        let list = unsafe { &mut *list.cast::<EeUnitsPlayerEventList>() };
+        ee_sim::units::player_events::ee_units_events_add(
+            list,
+            player as u64,
+            ee_plcpp_events_host,
+            x,
+            y,
+            from_x,
+            from_y,
+            kind,
+            text,
+            force_new,
+        );
     }
 }
 
@@ -396,7 +384,15 @@ pub(crate) mod hosts {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
                     let list = &*(swaps as *const crate::physics::EePhysicsSwapList);
                     let atc = player_mut(p).objects.mAirTraffic[b as usize].as_ptr();
-                    ee_sim::units::atc::ee_units_atc_replace(atc, list.data.cast(), list.len);
+                    let swaps = if list.len == 0 || list.data.is_null() {
+                        &[]
+                    } else {
+                        std::slice::from_raw_parts(
+                            list.data.cast::<(ee_sim::units::atc::Unit, ee_sim::units::atc::Unit)>(),
+                            list.len,
+                        )
+                    };
+                    ee_sim::units::atc::ee_units_atc_replace(atc, swaps);
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);

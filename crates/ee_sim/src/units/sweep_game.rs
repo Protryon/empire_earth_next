@@ -185,7 +185,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             }
             EE_UNITS_SWEEP_OP_TELL => {
                 let at = [pt[0], pt[1], pt[2]];
-                crate::units::group_host::ee_units_group_tell(a as usize as *mut EeUnitsGroup, p(b), &at);
+                crate::units::group_host::ee_units_group_tell(a as usize as *mut EeUnitsGroup, p(b), at);
                 0
             }
             // the goals (ag_sweep.rs): unit a, target b (a unit or a patrol group), the point

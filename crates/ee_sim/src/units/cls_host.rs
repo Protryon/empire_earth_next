@@ -226,23 +226,16 @@ const GOAL_ATTACK_GROUND: i64 = 3;
 const GOAL_PATROL: i64 = 9;
 const GOAL_EXPLORE: i64 = 10;
 
-/// One of the air classes' bodies (uca_air.rs's `ee_units_uca_call`, as the C++ member called it).
-pub(crate) fn uca_call(what: i32, class: u64, unit: u64, a: u64, p: &mut [f32; 4]) {
+/// One of the air classes' bodies (uca_air.rs's `run_uca`, as the C++ member called it).
+pub(crate) fn uca_call(what: i32, class: u64, unit: u64, _a: u64, p: &mut [f32; 4]) {
     #[cfg(not(test))]
-    // SAFETY: the live class and unit the caller handed over; `p` a local point
-    unsafe {
-        crate::units::uca_air::game::ee_units_uca_call(
-            what,
-            class as usize as *mut c_void,
-            unit as usize as *mut c_void,
-            a,
-            0,
-            0,
-            p.as_mut_ptr(),
-        );
+    {
+        let mut f = [p[0], p[1], p[2]];
+        crate::units::uca_air::game::run_uca(what, (class, unit), &mut f);
+        p[..3].copy_from_slice(&f);
     }
     #[cfg(test)]
-    let _ = (what, class, unit, a, p);
+    let _ = (what, class, unit, p);
 }
 
 /// Pushes a pair onto a host operation's list.
@@ -670,16 +663,9 @@ impl ConditionHost for ClsGame {
     }
     fn ground_height(&mut self, point: Ge3DPoint) -> f32 {
         // GetGroundHeight's one call (uca_air.rs; the C++ handed its class, which the body does not read)
-        let mut height = 0.0f32;
         let mut p = [point.x, point.y, point.z, 0.0];
-        uca_call(
-            crate::units::uca_air::EE_UNITS_UCA_DO_GROUND_HEIGHT,
-            0,
-            0,
-            std::ptr::addr_of_mut!(height) as u64,
-            &mut p,
-        );
-        height
+        uca_call(crate::units::uca_air::EE_UNITS_UCA_DO_GROUND_HEIGHT, 0, 0, 0, &mut p);
+        p[0]
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_bomb_on_target(class, unit)
@@ -857,15 +843,9 @@ use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Ee
 
 /// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
 /// (uai_fwd_view.rs).
-///
-/// # Safety
-/// The C++ host's: live objects, `io` null or the operation's values.
-pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe {
-        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
-            .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d))
-    }
+pub(crate) fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: Option<&mut EeUnitsCondIo>) -> i64 {
+    crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
+        .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d))
 }
 
 /// The trigger host's plain reads of the unit `a` over the world views (the units' behaviour lane, round 2; they
@@ -988,14 +968,10 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
         if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
             return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
         }
-        // SAFETY: the C++ statement reads live objects the bodies hand it (the plain record reads and stores
-        // first: cu_view.rs)
-        unsafe {
-            if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
-                return v;
-            }
-            cond_host(op, a, b, c, d, io)
+        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
+            return v;
         }
+        cond_host(op, a, b, c, d, Some(io))
     }
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         CondHost::location(self, unit)
@@ -1039,14 +1015,10 @@ impl CondHost for ClsGame {
         if let Some(v) = crate::units::uai_cond::compound(self, op, a, b, c, io) {
             return v;
         }
-        // SAFETY: the C++ switch reads live objects the bodies hand it (the plain record reads and stores first:
-        // cu_view.rs)
-        unsafe {
-            if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
-                return v;
-            }
-            cond_host(op, a, b, c, d, io)
+        if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
+            return v;
         }
+        cond_host(op, a, b, c, d, Some(io))
     }
     fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
         if animal {

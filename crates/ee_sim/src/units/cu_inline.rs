@@ -33,19 +33,10 @@ pub fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxC
 }
 
 /// `EEComplexUnit::SetVelocity`: `unit` and `cx` are the unit's two records, its `mStats` a live class upgrade.
-///
-/// # Safety
-/// Both records are the same live complex unit's.
-pub unsafe fn ee_units_cu_set_velocity(unit: *const EeUnitsUnitFields, cx: *mut EeUnitsComplexUnitFields, value: f32) {
-    // SAFETY: the caller's contract: the stats object is a live `UnitClassUpgrade` and `cx` is live
-    unsafe {
-        let bc = (*std::ptr::with_exposed_provenance::<crate::world::UnitClassUpgrade>(
-            crate::ids::StatsHandle::opt_raw((*unit).mStats),
-        ))
-        .fields
-        .mBC;
-        set_velocity(&mut *cx, bc, value);
-    }
+pub fn ee_units_cu_set_velocity(unit: &EeUnitsUnitFields, cx: &mut EeUnitsComplexUnitFields, value: f32) {
+    let bc = crate::units::rec::with_stats(crate::ids::StatsHandle::opt_u64(unit.mStats), |s| s.upgrade().fields.mBC)
+        .unwrap_or(0.0);
+    set_velocity(cx, bc, value);
 }
 
 #[cfg(test)]

@@ -104,15 +104,8 @@ fn game() -> ClsGame {
 }
 
 /// `EEUnitClass::LevelGround(mesh, x, y, z)`.
-///
-/// # Safety
-/// `z` is a writable float.
-pub unsafe fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64, y: u64, z: *mut f32) {
-    // SAFETY: the caller's contract (copied: the body calls back into C++)
-    let mut value = unsafe { *z };
-    lv::level_ground(&mut game(), class, mesh, x, y, &mut value);
-    // SAFETY: as above
-    unsafe { *z = value };
+pub fn ee_units_lv_level_ground(class: u64, mesh: u64, x: u64, y: u64, z: &mut f32) {
+    lv::level_ground(&mut game(), class, mesh, x, y, z);
 }
 
 /// `EEUnitClass::CreateRunways(airport, player, foundation)`.

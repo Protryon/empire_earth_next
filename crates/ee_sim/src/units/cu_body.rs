@@ -1034,24 +1034,21 @@ pub mod game {
     impl crate::units::cu_cargo::CuCargoHost for Game {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
             let origin = [0.0f32; 3];
-            // SAFETY: the buffers are live for the call; the unit is the body's cargo, live
-            unsafe {
-                crate::units::uu_ffi::ee_units_uu_find_placement(
-                    &origin,
-                    p.unit,
-                    0,
-                    p.x,
-                    p.y,
-                    p.size,
-                    p.rings,
-                    u8::from(p.corners),
-                    u8::from(p.include_center),
-                    u8::from(p.face_point),
-                    u8::from(p.linked),
-                    m,
-                    0,
-                ) != 0
-            }
+            crate::units::uu_ffi::ee_units_uu_find_placement(
+                origin,
+                p.unit,
+                0,
+                p.x,
+                p.y,
+                p.size,
+                p.rings,
+                u8::from(p.corners),
+                u8::from(p.include_center),
+                u8::from(p.face_point),
+                u8::from(p.linked),
+                m,
+                0,
+            ) != 0
         }
     }
 

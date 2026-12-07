@@ -62,20 +62,20 @@ unsafe fn change_level(upg: *mut UnitClassUpgrade, imp: i32, delta: i32) {
     #[cfg(not(test))]
     {
         let cls = rec::class_handle((*upg).links.mUnitClass);
-        let cls_fields = rec::uc(cls) as *const _;
+        let cls_fields = rec::uc(cls);
         let cls_links = rec::uc_links(cls);
         let proj = rec::class_handle(cls_links.mProjectileClass);
-        let proj_fields = if proj == 0 { core::ptr::null() } else { rec::uc(proj) as *const _ };
+        let proj_fields = if proj == 0 { None } else { Some(rec::uc(proj)) };
         sys::ee_units_improve_change_level_records(
             cls_fields,
-            cls_links.mImprovements.as_ptr().cast(),
-            core::ptr::addr_of_mut!((*upg).fields).cast(),
+            cls_links.mImprovements.as_ptr().as_ref(),
+            &mut (*upg).fields,
             cls_fields,
             proj_fields,
-            (*upg).levels.as_mut_ptr(),
+            &mut (*upg).levels,
             &mut (*upg).total_cost,
-            imp as i32,
-            delta as i32,
+            imp,
+            delta,
         );
     }
     #[cfg(test)]
@@ -226,7 +226,7 @@ pub unsafe fn uc_host(
             {
                 let c = uc_mut(cls);
                 let text = c.ai_script_name_str();
-                let script = sys::ee_units_script_get(text.as_ptr().cast(), text.len());
+                let script = sys::ee_units_script_get(text.as_bytes());
                 c.links.mAIScript = ee_sim::world::unit_class_fields::AiScriptHandle::from_raw(script as usize);
             }
             0

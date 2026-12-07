@@ -262,14 +262,11 @@ impl AgHost for AgGame {
     }
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
-        // SAFETY: two live complex units; the caller's flag
-        unsafe {
-            crate::units::ucp_people::game::ee_units_ucp_can_convert(
-                u as usize as *mut c_void,
-                target as usize as *mut c_void,
-                flag,
-            )
-        }
+        crate::units::ucp_people::game::ee_units_ucp_can_convert(
+            u as usize as *mut c_void,
+            target as usize as *mut c_void,
+            flag,
+        )
     }
     fn can_attack_class(&mut self, u: u64, class: u64) -> bool {
         can_attack_class(u, class)
@@ -292,8 +289,7 @@ impl AgHost for AgGame {
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
-        // SAFETY: two points for the call
-        unsafe { crate::units::uu_ffi::ee_units_uu_angle(1, 0, 0, &from, &to) }
+        crate::units::uu_ffi::ee_units_uu_angle(1, 0, 0, from, to)
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         // the tile's nodes' units in order (a NULL unit as 0)
