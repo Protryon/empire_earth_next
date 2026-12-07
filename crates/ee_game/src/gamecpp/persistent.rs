@@ -32,8 +32,7 @@ pub(super) const PF_BEYOND_END: i64 = 0xa;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pf(pub P);
 
-// (c_long/c_ulong: 32 bits on Windows, 64 on LP64; the reads take the value's address as the C++ `Read(T&)` did:
-// the callers pass a live value, as they did when the host case dereferenced it)
+// (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 #[allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref)]
 impl Pf {
     fn f(self) -> CppFile {
@@ -50,19 +49,19 @@ impl Pf {
         self.f().read_i32(unsafe { &mut *v }) as i64
     }
     /// `Read(unsigned short&)`
-    pub fn read_u16(self, v: *mut u16) -> i64 {
-        // SAFETY: as `read_ulong`
-        self.f().read_u16(unsafe { &mut *v }) as i64
+    pub fn read_u16(self, v: &mut u16) -> i64 {
+        self.f().read_u16(v) as i64
     }
     /// `Read(signed char&)`
-    pub fn read_i8(self, v: *mut i8) -> i64 {
-        // SAFETY: as `read_ulong` (the byte read in place)
-        self.f().read_u8(unsafe { &mut *(v as *mut u8) }) as i64
+    pub fn read_i8(self, v: &mut i8) -> i64 {
+        let mut b = *v as u8;
+        let r = self.f().read_u8(&mut b);
+        *v = b as i8;
+        r as i64
     }
     /// `Read(unsigned char&)`
-    pub fn read_u8(self, v: *mut u8) -> i64 {
-        // SAFETY: as `read_ulong`
-        self.f().read_u8(unsafe { &mut *v }) as i64
+    pub fn read_u8(self, v: &mut u8) -> i64 {
+        self.f().read_u8(v) as i64
     }
     /// `Read(float&)`
     pub fn read_f32(self, v: *mut f32) -> i64 {
@@ -299,8 +298,7 @@ pub fn scenario_object(p: P) -> P {
     if tag_of(p) as i64 != PS_TAG_SCENARIO {
         return 0;
     }
-    // SAFETY: a live scenario chunk
-    unsafe { object(p as *mut c_void) as P }
+    chunk_object(p)
 }
 
 /// A seed chunk's value (`EEPTGeneric<unsigned long>::mValue`).
@@ -365,7 +363,7 @@ unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
         f.write_chars_count(&bytes)
     } else {
         let (r, read) = f.read_chars(bytes.as_mut_ptr(), 4);
-        chunk.value = u32::from_le_bytes(bytes) as u32;
+        chunk.value = u32::from_le_bytes(bytes);
         (r, read)
     };
     if r == PF_OK && n != 4 {
@@ -416,24 +414,6 @@ unsafe fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_voi
             _ => 0,
         }
     }
-}
-
-/// `Load` by kind (FSChunk's load of a persistent; kFSCppCalls, lle/FSMemoryFile.h).
-///
-/// # Safety
-/// As [`persistent_io`].
-pub unsafe fn ee_gamecpp_persistent_load(p: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { persistent_io(p, major, minor, file, false) }
-}
-
-/// `Save` by kind (FSChunk's save of a persistent).
-///
-/// # Safety
-/// As [`persistent_io`].
-pub unsafe fn ee_gamecpp_persistent_save(p: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
-    // SAFETY: the function's contract
-    unsafe { persistent_io(p, major, minor, file, true) }
 }
 
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
@@ -507,17 +487,19 @@ impl MemFile {
         )
     }
 
+    #[allow(clippy::mut_from_ref)]
+    fn state(&self) -> &mut ee_base::fs::EeFsMemFile {
+        // SAFETY: the live memory file's Rust state
+        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }
+    }
+
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&self, file: P) -> i64 {
-        // SAFETY: the live contents and file
-        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }.load_prefixed(&mut CppFile(file as *mut c_void))
-            as i64
+        self.state().load_prefixed(&mut CppFile(file as *mut c_void)) as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&self, file: P) -> i64 {
-        // SAFETY: the live contents and file
-        unsafe { &mut *(*(self.0 as *const EeFsMemFileObj)).state }.save_prefixed(&mut CppFile(file as *mut c_void))
-            as i64
+        self.state().save_prefixed(&mut CppFile(file as *mut c_void)) as i64
     }
 
     /// The file, no longer freed here ([`MemFile::free`] frees it).
@@ -565,11 +547,11 @@ pub unsafe fn register_persistent(p: *mut c_void) -> i32 {
     }
     unsafe extern "C" fn load(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
-        ee_gamecpp_persistent_load(p, ma, mi, mf.0 as *mut c_void)
+        persistent_io(p, ma, mi, mf.0 as *mut c_void, false)
     }
     unsafe extern "C" fn save(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
         let mf = MemFile::from_state(d.cast(), false);
-        ee_gamecpp_persistent_save(p, ma, mi, mf.0 as *mut c_void)
+        persistent_io(p, ma, mi, mf.0 as *mut c_void, true)
     }
 
     static CALLS: EeFsCppCalls = EeFsCppCalls {

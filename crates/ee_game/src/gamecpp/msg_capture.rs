@@ -69,7 +69,7 @@ fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut size: u32 = 0;
     // SAFETY: the outs above
-    unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
+    crate::lle::nemsg::export(m, &mut data, &mut size);
     r.u32(size as u32);
     let mut copy = Vec::new();
     if !data.is_null() {
@@ -93,9 +93,7 @@ fn members(r: &mut Record, m: P) {
         return;
     }
     let mut slots = [EeNetMsgSlot { data: std::ptr::null_mut(), size: 0, count: 0, offset: 0 }; 32];
-    let mut class: u32 = 0;
-    // SAFETY: a game record (above); room for the 32 slots
-    unsafe { super::mrecord::ee_gamecpp_mrecord_slots(m as *mut std::ffi::c_void, slots.as_mut_ptr(), &mut class) };
+    let (class, _) = super::mrecord::fill_slots(m, &mut slots);
     for i in 0..ee_netmsg_import_fields(class) {
         let slot = slots[4 + i as usize];
         match ee_netmsg_field_kind(class, i) {
@@ -169,7 +167,7 @@ pub fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut size: u32 = 0;
     // SAFETY: the outs above
-    unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
+    crate::lle::nemsg::export(m, &mut data, &mut size);
     r.u32(size as u32);
     bytes(&mut r, data, size as usize);
     members(&mut r, m);

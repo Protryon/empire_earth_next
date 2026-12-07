@@ -791,7 +791,7 @@ fn read_table(
 fn physics_random(minimum: i32, maximum: i32) -> i32 {
     let physics = crate::gamecpp::globals::get!(gPhysics);
     // SAFETY: the game's live physics
-    unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, minimum, maximum) }
+    crate::rts::physics::physics_random_range(physics as usize, (minimum, maximum))
 }
 
 #[cfg(test)]

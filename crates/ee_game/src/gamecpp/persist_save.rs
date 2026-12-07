@@ -305,13 +305,9 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
 }
 
 /// A live header's versions (major, minor).
-///
-/// # Safety
-/// `header` is a live header.
-unsafe fn hdr_versions(header: P) -> (u32, u32) {
-    let f = super::persist_parts::hdr(header);
-    // SAFETY: the caller's contract
-    unsafe { ((*f).mMajorVersion, (*f).mMinorVersion) }
+fn hdr_versions(header: P) -> (u32, u32) {
+    let f = super::persist_parts::hdr_mut(header);
+    (f.mMajorVersion, f.mMinorVersion)
 }
 
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
@@ -319,8 +315,7 @@ fn write_save(name: P, time: u32, file: P, other: P) -> i64 {
     let header = super::persist_parts::Header::new();
     let mut list = build_chunks();
     fill_header(name, header.0, &list);
-    // SAFETY: the header's record
-    unsafe { (*super::persist_parts::hdr(header.0)).mChecksum = time };
+    super::persist_parts::hdr_mut(header.0).mChecksum = time;
     let mut r = super::persist_parts::ee_gamecpp_hdr_save(header.0 as *mut c_void, file as *mut c_void) as i64;
     if r == PF_OK {
         r = write_chunks(&mut list, other);
@@ -743,7 +738,7 @@ fn check_header(header: P, message: P, file: P) -> bool {
     let mut result = false;
     let mut err = PF_OK;
     // SAFETY: the header's versions
-    let (hmaj, hmin) = unsafe { hdr_versions(header) };
+    let (hmaj, hmin) = hdr_versions(header);
     if hmaj <= major() as u32 && hmin <= minor() as u32 {
         let tags = header_tags(header);
         let count = |t: i32| tags.iter().filter(|&&x| x == t).count();
@@ -825,7 +820,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     }
     if header_load(header.0, header_file) == PF_OK {
         // SAFETY: the header's versions
-        let (hmaj, hmin) = unsafe { hdr_versions(header.0) };
+        let (hmaj, hmin) = hdr_versions(header.0);
         tail(st).mMajorVersion = hmaj as i32;
         tail(st).mMinorVersion = hmin;
         super::options::ee_gamecpp_options_assign(
@@ -976,8 +971,7 @@ fn restore_players(st: P, helper: P) -> i64 {
     let mut local: i32 = 0;
     let max = super::persist_parts::fields(helper).mMaxPlayers;
     let mut players: Vec<P> = Vec::new();
-    // SAFETY: the loaded helper and a local out value
-    let r = unsafe { super::persist_parts::ee_gamecpp_pph_local_index(helper as *mut c_void, &mut local) } as i64;
+    let r = super::persist_parts::pph_local_index(helper, &mut local) as i64;
     if r == PF_OK {
         tail(st).mLocalPlayer = local;
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
@@ -1052,7 +1046,7 @@ pub fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: i32, out: *mut *m
             r = header_load(header.0, memory.0);
             let tags = header_tags(header.0);
             // SAFETY: the header's versions
-            let (hmaj, hmin) = unsafe { hdr_versions(header.0) };
+            let (hmaj, hmin) = hdr_versions(header.0);
             // port (decision D6): a chunk of a save older than 0.255 holds Windows-1252 text
             let legacy = r == PF_OK && !ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin);
             ee_base::ustring::ee_ustring_set_legacy_text_load(legacy);

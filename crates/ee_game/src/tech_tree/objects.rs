@@ -21,8 +21,18 @@ pub(crate) fn tree_fields(tree: P) -> *mut EeTechTreeFields {
     tree as *mut EeTechTreeFields
 }
 
+pub(crate) fn tf<'a>(tree: P) -> &'a mut EeTechTreeFields {
+    // SAFETY: a live tree's record
+    unsafe { &mut *tree_fields(tree) }
+}
+
 pub(crate) fn node_fields(node: P) -> *mut EeTechNodeFields {
     node as *mut EeTechNodeFields
+}
+
+pub(crate) fn nf<'a>(node: P) -> &'a mut EeTechNodeFields {
+    // SAFETY: a live node's record
+    unsafe { &mut *node_fields(node) }
 }
 
 /// The node's data record (NULL without data, or for a NULL node).
@@ -30,62 +40,66 @@ pub(crate) fn node_data(node: P) -> *mut EeTechNodeDataFields {
     if node == 0 {
         return std::ptr::null_mut();
     }
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mData }
+    nf(node).mData
+}
+
+pub(crate) fn nd<'a>(node: P) -> &'a EeTechNodeDataFields {
+    // SAFETY: a live node with its data
+    unsafe { &*node_data(node) }
+}
+
+pub(crate) fn nd_mut<'a>(node: P) -> &'a mut EeTechNodeDataFields {
+    // SAFETY: a live node with its data
+    unsafe { &mut *node_data(node) }
 }
 
 /// The node's tree (`mTree`).
 pub(crate) fn tree_of(node: P) -> P {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mTree as P }
+    nf(node).mTree as P
 }
 
 pub(crate) fn set_tree(node: P, tree: P) {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mTree = tree as *mut _ };
+    nf(node).mTree = tree as *mut _;
 }
 
 /// The node's button (`mButton`, an `EEButtonObject*`).
 pub(crate) fn button(node: P) -> P {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mButton as P }
+    nf(node).mButton as P
 }
 
 /// `EEButtonObject::Get(id)` (NULL past the table).
 pub(crate) fn button_get(id: i64) -> P {
-    ee_data::db_tables::buttons().at(id as u32 as u32 as usize) as P
+    ee_data::db_tables::buttons().at(id as u32 as usize) as P
 }
 
 /// `mButton = EEButtonObject::Get(id)`.
 pub(crate) fn set_button_id(node: P, id: i32) {
     let b = button_get(id as i64);
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mButton = b as *mut _ };
+    nf(node).mButton = b as *mut _;
 }
 
 /// The other node's data and button shared (operator='s pointers).
 pub(crate) fn share(node: P, other: P) {
-    // SAFETY: two live nodes' records
-    unsafe {
-        (*node_fields(node)).mData = (*node_fields(other)).mData;
-        (*node_fields(node)).mButton = (*node_fields(other)).mButton;
-    }
+    let (data, button) = {
+        let o = nf(other);
+        (o.mData, o.mButton)
+    };
+    let n = nf(node);
+    n.mData = data;
+    n.mButton = button;
 }
 
 /// `mData = new RTSTechTreeNodeData()`.
 pub(crate) fn data_new(node: P) {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mData = to::data_new() };
+    nf(node).mData = to::data_new();
 }
 
 /// `delete std::exchange(mData, nullptr)`.
 pub(crate) fn data_delete(node: P) {
-    // SAFETY: a live node's record; its data the load made (not shared with a live copy: Unload's contract)
-    unsafe {
-        let d = std::mem::replace(&mut (*node_fields(node)).mData, std::ptr::null_mut());
-        if !d.is_null() {
-            to::data_drop(d);
-        }
+    let d = std::mem::replace(&mut nf(node).mData, std::ptr::null_mut());
+    if !d.is_null() {
+        // SAFETY: its data the load made (not shared with a live copy: Unload's contract)
+        unsafe { to::data_drop(d) };
     }
 }
 
@@ -120,20 +134,17 @@ pub(crate) fn node_ref(node: P) -> EeTechNodeRef {
 
 /// `mEpochs.size()`.
 pub(crate) fn epoch_count(tree: P) -> i64 {
-    // SAFETY: a live tree's record
-    unsafe { (*tree_fields(tree)).epochs().len() as i64 }
+    tf(tree).epochs().len() as i64
 }
 
 /// `&mEpochs[i]`.
 pub(crate) fn epoch_at(tree: P, i: i64) -> P {
-    // SAFETY: a live tree's record
-    unsafe { (*tree_fields(tree)).epoch(i).unwrap_or(0) }
+    tf(tree).epoch(i).unwrap_or(0)
 }
 
 /// `mEpochs.Resize(n)`: new epochs until there are `n`.
 pub(crate) fn epochs_resize(tree: P, n: i64) {
-    // SAFETY: a live tree's record; no other borrow of its list
-    let list = unsafe { (*tree_fields(tree)).epochs_mut() };
+    let list = tf(tree).epochs_mut();
     while (list.len() as i64) < n {
         list.push(to::node_new(true) as P);
     }
@@ -180,8 +191,7 @@ pub(crate) fn is_available(node: P) -> bool {
 pub fn ee_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool {
     let n = node as P;
     if is_epoch(n) {
-        // SAFETY: a live epoch's record
-        return unsafe { (*node_fields(n)).mIsObsolete };
+        return nf(n).mIsObsolete;
     }
     walk(n, EeTechNodeOp::IsObsolete, 0, false, 0) != 0
 }
@@ -200,8 +210,7 @@ pub fn ee_gamecpp_tech_obj_build_time(node: *mut c_void) -> i32 {
     if is_epoch(node as P) {
         return super::load::ee_gamecpp_tech_epoch_build_time(node);
     }
-    // SAFETY: a node with its data
-    unsafe { (*node_data(node as P)).mBuildTime }
+    nd(node as P).mBuildTime
 }
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
@@ -235,9 +244,7 @@ pub fn ee_gamecpp_tech_obj_get(tree: *mut c_void, id: i32) -> *mut c_void {
 
 /// `~EETechTree`: the saved game's lists, then the epochs in order.
 pub fn ee_gamecpp_tech_tree_free(tree: *mut c_void) {
-    let t = tree_fields(tree as P);
-    // SAFETY: the tree's live record, freed once
-    let t = unsafe { &mut *t };
+    let t = tf(tree as P);
     t.mSaved = None;
     for epoch in t.take_epochs() {
         node_delete(epoch);
@@ -364,29 +371,24 @@ pub(crate) fn player_id(player: P) -> i64 {
 
 /// The tree's `mCurrentEpoch`.
 pub(crate) fn current_epoch(tree: P) -> i64 {
-    // SAFETY: a live tree's record
-    unsafe { (*tree_fields(tree)).mCurrentEpoch as i64 }
+    tf(tree).mCurrentEpoch as i64
 }
 
 /// The tree's `mIsLoaded`.
 pub(crate) fn is_loaded(tree: P) -> bool {
-    // SAFETY: a live tree's record
-    unsafe { (*tree_fields(tree)).mIsLoaded }
+    tf(tree).mIsLoaded
 }
 
 /// The node data's `mKind`.
 pub(crate) fn data_kind(node: P) -> i64 {
-    // SAFETY: a node with its data
-    unsafe { (*node_data(node)).mKind as i64 }
+    nd(node).mKind as i64
 }
 
 /// The node's `mIsAllowed`.
 pub(crate) fn allowed(node: P) -> bool {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mIsAllowed }
+    nf(node).mIsAllowed
 }
 
 pub(crate) fn set_allowed(node: P, value: bool) {
-    // SAFETY: a live node's record
-    unsafe { (*node_fields(node)).mIsAllowed = value };
+    nf(node).mIsAllowed = value;
 }

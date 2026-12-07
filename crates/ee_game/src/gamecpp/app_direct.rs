@@ -164,7 +164,7 @@ pub(crate) fn random_long(min: i32, max: i32) -> i32 {
     {
         let physics = super::globals::get!(gPhysics) as *mut c_void;
         // SAFETY: the live physics
-        unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, min, max) }
+        crate::rts::physics::physics_random_range(physics as usize, (min, max))
     }
     #[cfg(test)]
     unreachable!("GetRandom({min}, {max}): no physics in the tests")

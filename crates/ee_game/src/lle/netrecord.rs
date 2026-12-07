@@ -153,31 +153,28 @@ pub unsafe fn free(m: usize) {
 /// The class's members in place and the messages' calls by their kind (nemsg.rs).
 pub struct Native;
 
-fn fields(record: usize) -> *mut Fields {
-    (record + super::nemsg::RECORD_FIELDS_AT) as *mut Fields
+fn fields_mut<'a>(record: usize) -> &'a mut Fields {
+    // SAFETY: a live record's fields block
+    unsafe { &mut *((record + super::nemsg::RECORD_FIELDS_AT) as *mut Fields) }
 }
 
 #[allow(clippy::mut_from_ref)]
 fn inputs<'a>(record: usize) -> &'a mut Vec<usize> {
-    // SAFETY: a live record's list: made on first use, freed by the destructor
-    unsafe {
-        let f = fields(record);
-        if (*f).inputs.is_null() {
-            (*f).inputs = Box::into_raw(Box::default());
-        }
-        &mut *(*f).inputs
+    let f = fields_mut(record);
+    if f.inputs.is_null() {
+        f.inputs = Box::into_raw(Box::default());
     }
+    // SAFETY: a live record's list: made on first use, freed by the destructor
+    unsafe { &mut *f.inputs }
 }
 
 /// `mRecord`, the fixed members' block.
 pub fn record_block(record: usize) -> *mut u8 {
-    // SAFETY: a live record's member
-    unsafe { (*fields(record)).record }
+    fields_mut(record).record
 }
 
 fn string_of(record: usize, ordinal: u32) -> *mut ee_base::ustring::EeUWideString {
-    // SAFETY: a live record's string handle
-    unsafe { (*fields(record)).strings[ordinal as usize] }
+    fields_mut(record).strings[ordinal as usize]
 }
 
 /// `GetNumberOfPlayerInputs()`.
@@ -198,8 +195,7 @@ impl RecordCpp for Native {
         super::nemsg::set_message_type(record, message_type)
     }
     fn record_slot(&mut self, record: usize) -> *mut *mut u8 {
-        // SAFETY: a live record's member
-        unsafe { core::ptr::addr_of_mut!((*fields(record)).record) }
+        core::ptr::from_mut(&mut fields_mut(record).record)
     }
     fn bytes_new(&mut self, size: usize) -> *mut u8 {
         super::nemsg::bytes_new(size)
@@ -227,22 +223,19 @@ impl RecordCpp for Native {
         unsafe { string_of(record, ordinal).as_ref().map_or(core::ptr::null(), |r| r.string) }
     }
     fn string_at(&mut self, record: usize, ordinal: u32) -> usize {
-        // SAFETY: the member's address (a `UWideString` is its handle)
-        unsafe { core::ptr::addr_of!((*fields(record)).strings[ordinal as usize]) as usize }
+        core::ptr::from_ref(&fields_mut(record).strings[ordinal as usize]) as usize
     }
     fn string_import(&mut self, record: usize, ordinal: u32, data: *const u8) {
         // SAFETY: a live string, received bytes
         unsafe { ee_base::ustring::ee_uwstring_import(string_of(record, ordinal), data) };
     }
     fn inputs_size(&mut self, record: usize) -> usize {
-        // SAFETY: a live record's member, the list when there is one
-        unsafe {
-            let p = (*fields(record)).inputs;
-            if p.is_null() {
-                0
-            } else {
-                (*p).len()
-            }
+        let p = fields_mut(record).inputs;
+        if p.is_null() {
+            0
+        } else {
+            // SAFETY: the list when there is one
+            unsafe { (*p).len() }
         }
     }
     fn inputs_at(&mut self, record: usize, index: usize) -> usize {
@@ -258,13 +251,11 @@ impl RecordCpp for Native {
         inputs(record).push(input)
     }
     fn inputs_free(&mut self, record: usize) {
-        // SAFETY: a live record's member: the list freed once
-        unsafe {
-            let f = fields(record);
-            if !(*f).inputs.is_null() {
-                drop(Box::from_raw((*f).inputs));
-                (*f).inputs = core::ptr::null_mut();
-            }
+        let f = fields_mut(record);
+        if !f.inputs.is_null() {
+            // SAFETY: a live record's member: the list freed once
+            drop(unsafe { Box::from_raw(f.inputs) });
+            f.inputs = core::ptr::null_mut();
         }
     }
     fn message_type_of(&mut self, message: usize) -> u8 {
@@ -275,7 +266,7 @@ impl RecordCpp for Native {
     }
     fn message_export(&mut self, message: usize, data: *mut *mut u8, size: *mut u32) {
         // SAFETY: the caller's outs
-        unsafe { super::nemsg::export(message, data, size) }
+        unsafe { super::nemsg::export(message, &mut *data, &mut *size) }
     }
     fn message_export_size(&mut self, message: usize) -> u32 {
         super::nemsg::export_size(message)
@@ -535,18 +526,16 @@ pub fn export_size<C: RecordCpp>(c: &mut C, record: usize) -> u32 {
 }
 
 /// `ExportMessage`: a new buffer of the message's size, the message exported into it (the inputs' exports freed).
-///
-/// # Safety
-/// The outs are writable.
-pub unsafe fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: *mut *mut u8, out_size: *mut u32) {
+pub fn export<C: RecordCpp>(c: &mut C, record: usize, out_data: &mut *mut u8, out_size: &mut u32) {
     let mut slots = empty_slots();
     let (mut parts, mut buffers, mut class) = (Vec::new(), Vec::new(), 0u32);
     let n = codec_slots(c, record, &mut slots, &mut class, &mut parts, Some(&mut buffers));
+    // SAFETY: the slots point at the live members; `data` has `size` bytes
     unsafe {
         let size = ee_sim::netmsg::ffi::ee_netmsg_export_size(class, slots.as_ptr(), n);
         let data = c.bytes_new(size as usize);
         *out_data = data;
-        *out_size = ee_sim::netmsg::ffi::ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize) as u32;
+        *out_size = ee_sim::netmsg::ffi::ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize);
     }
     for b in buffers {
         c.bytes_delete(b);
@@ -580,15 +569,10 @@ pub unsafe fn import<C: RecordCpp>(c: &mut C, record: usize, data: *mut u8) {
                 c.inputs_push(record, m);
                 c.message_export_size(m) as u32
             };
-            unsafe { walk_inputs(at, &mut each) };
+            // SAFETY: the received list; the closure handles each input pointer
+            unsafe { ee_sim::netmsg::ffi::ee_netmsg_inputs_import(at, &mut each) };
         }
     }
-}
-
-/// The codec's inputs walk with a Rust closure.
-unsafe fn walk_inputs(data: *const u8, each: &mut dyn FnMut(*const u8) -> u32) {
-    // SAFETY: the received list; the closure handles each input pointer
-    unsafe { ee_sim::netmsg::ffi::ee_netmsg_inputs_import(data, each) };
 }
 
 /// `BuildNEMessage`: a record for an engine type, else the verify (NULL).
