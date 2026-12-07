@@ -34,7 +34,12 @@ pub fn reason_name(reason: i64) -> &'static CStr {
     }
 }
 
-/// The events' kinds (EECPNextEventKind 0..4): `unknown` is what any other kind is called ("unknown" in the script's
+/// A tribute this AI received (the sender in the event's `unit_type`, the amount in `count`).
+pub const EVENT_TRIBUTE: i64 = 5;
+/// Another AI asked this one for troops (the sender in `unit_type`, the wanted count in `count`).
+pub const EVENT_HELP_REQUEST: i64 = 6;
+
+/// The events' kinds (EECPNextEventKind 0..6): `unknown` is what any other kind is called ("unknown" in the script's
 /// view, "?" in the trace).
 pub fn event_name(kind: i64, unknown: &'static CStr) -> &'static CStr {
     match kind {
@@ -43,6 +48,8 @@ pub fn event_name(kind: i64, unknown: &'static CStr) -> &'static CStr {
         2 => c"advance_lost",
         3 => c"no_site",
         4 => c"group_wants",
+        EVENT_TRIBUTE => c"tribute",
+        EVENT_HELP_REQUEST => c"help_request",
         _ => unknown,
     }
 }
@@ -113,7 +120,8 @@ mod tests {
         assert_eq!(reason_name(13), c"no_dropoff");
         assert_eq!(reason_name(0), c"-");
         assert_eq!(event_name(4, c"?"), c"group_wants");
-        assert_eq!(event_name(5, c"unknown"), c"unknown");
+        assert_eq!(event_name(5, c"unknown"), c"tribute");
+        assert_eq!(event_name(6, c"unknown"), c"help_request");
     }
 
     #[test]

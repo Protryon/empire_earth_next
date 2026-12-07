@@ -92,6 +92,14 @@ pub fn engine_set(cp: *mut c_void, choice: u64) {
     set_ai(cp, &ai);
 }
 
+/// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
+/// from the map it was saved in (a scenario file can carry the editor's previous test's state).
+pub fn engine_set_fresh(cp: *mut c_void, choice: u64) {
+    // the old AI's next state (its script and memory) and per-unit state are not the new AI's
+    ee_sim::ai::reset_cp_states(cp as u64);
+    engine_set(cp, choice);
+}
+
 /// The manifest's "classic" AI's id (None: the manifest has none).
 pub fn classic_ai_id() -> Option<Vec<u8>> {
     let e = ee_cp_engine_classic();

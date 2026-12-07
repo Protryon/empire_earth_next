@@ -237,6 +237,7 @@ struct GameSettingsM {
     mLastGameFile: UStringM,
     mLastScenarioFile: UStringM,
     mWonNetPassword: UStringM,
+    mScenarioAI: UStringM,
 }
 
 /// `EEGamePreferences`: the settings.
@@ -375,6 +376,8 @@ pub const SET_INSTALLED_DIRECTORY: usize = offset_of!(GameSettingsM, mInstalledF
 pub const SET_LAST_GAME_FILE: usize = offset_of!(GameSettingsM, mLastGameFile);
 pub const SET_LAST_SCENARIO_FILE: usize = offset_of!(GameSettingsM, mLastScenarioFile);
 pub const SET_WON_NET_PASSWORD: usize = offset_of!(GameSettingsM, mWonNetPassword);
+/// `EEGameSettings.mScenarioAI` (the `ai.scenario_engine` setting; a `UString`)
+pub const SET_SCENARIO_AI: usize = offset_of!(GameSettingsM, mScenarioAI);
 /// the last game options' map type
 pub const SET_MAP_TYPE: usize = offset_of!(GameSettingsM, mGameOptions) + offset_of!(GameOptionsM, mMapType);
 // EEGameOptions' members (the plain ones are its base, at 0)

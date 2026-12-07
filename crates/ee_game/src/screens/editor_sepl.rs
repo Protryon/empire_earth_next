@@ -33,6 +33,11 @@ pub const EE_SCREENS_SEPX_OPTIONS_CPU: u32 = 49;
 pub const EE_SCREENS_SEPX_SET_OPTIONS_CPU: u32 = 50;
 pub const EE_SCREENS_SEPX_CITIZENS: u32 = 51;
 pub const EE_SCREENS_SEPX_SET_CITIZENS: u32 = 52;
+/// The game options' engine choice (read, set to i3), and player i0's engine choice i3 applied to its computer
+/// player (random resolved from the seed and the slot; the old state dropped when the AI changes).
+pub const EE_SCREENS_SEPX_OPTIONS_ENGINE: u32 = 53;
+pub const EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: u32 = 54;
+pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
 /// The events (their handle answered): `new EESEERust(kSEEStartEpoch, p1)`, `new UIESliderChange(p1, 1, 0)`,
@@ -145,6 +150,9 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
                     pair(x, EE_SCREENS_SEPX_OPTIONS_COLOR, EE_SCREENS_SEPX_SET_OPTIONS_COLOR)
                 }
                 EE_SCREENS_SEPL_PV_OPTIONS_CPU => pair(x, EE_SCREENS_SEPX_OPTIONS_CPU, EE_SCREENS_SEPX_SET_OPTIONS_CPU),
+                EE_SCREENS_SEPL_PV_OPTIONS_ENGINE => {
+                    pair(x, EE_SCREENS_SEPX_OPTIONS_ENGINE, EE_SCREENS_SEPX_SET_OPTIONS_ENGINE)
+                }
                 EE_SCREENS_SEPL_PV_AI => {
                     let k = i[2] as u32;
                     pair(x, EE_SCREENS_SEPX_AI_GET + k, EE_SCREENS_SEPX_AI_SET + k)
@@ -213,6 +221,10 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             let differs = st(x, EE_SCREENS_SEPX_COLOR_DIFFERS, p, ii);
             st(x, EE_SCREENS_SEPX_SET_PLAYER_COLOR, p, ii);
             differs
+        }
+        EE_SCREENS_SEPL_OP_APPLY_ENGINE => {
+            st(x, EE_SCREENS_SEPX_APPLY_ENGINE, p, [ii[0], 0, 0, ii[1]]);
+            0
         }
         EE_SCREENS_SEPL_OP_MINIMAP_REDRAW => {
             if st(x, EE_SCREENS_SEPX_MINIMAP, p, [0; 4]) != 0 {

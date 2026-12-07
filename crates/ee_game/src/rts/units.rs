@@ -975,6 +975,15 @@ pub fn ee_rts_unit_resolve(id: u32) -> *mut core::ffi::c_void {
     ee_sim::units::ffi::ee_units_resolve(id)
 }
 
+/// `RTSResolveUnitID` for a holder whose reference kept the unit alive: a unit invalidated since (out of every list)
+/// still resolves, the original's holders kept pointers (the active lists' reference changes).
+pub(crate) fn ee_rts_unit_resolve_referenced(id: u32) -> *mut core::ffi::c_void {
+    if id == NO_ID {
+        return core::ptr::null_mut();
+    }
+    ee_sim::units::ffi::ee_units_resolve_referenced(id)
+}
+
 /// `RTSRegisterUnit` (`register`) and `RTSUnregisterUnit`: the unit `unit` (whose record is `fields`) under its id,
 /// unless it has none; an unregister leaves an entry that is another unit's.
 ///

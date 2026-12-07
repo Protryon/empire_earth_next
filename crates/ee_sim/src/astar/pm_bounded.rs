@@ -247,7 +247,8 @@ fn join(
     result
 }
 
-/// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it.
+/// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
+/// search): nothing to apply.
 pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
     let flags = op(host, EE_PATH_TM_FLAGS, &[machine], &[]);
     let (found, blocked) = (flags & 1 != 0, flags & 2 != 0);
@@ -256,6 +257,9 @@ pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
     } else {
         // FinishFoundPath
         let path = points(host, EE_PATH_TM_POINTS, machine);
+        if unit == 0 {
+            return;
+        }
         take_path(host, unit, &path, false);
         op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
         op(host, EE_PATH_UNIT_SNAP, &[unit], &[0]);
@@ -266,6 +270,10 @@ pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
 /// onto the unit's waypoints when one of the last ten points is reached, else with the waypoints appended.
 pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
     let mut path = points(host, EE_PATH_TM_POINTS, machine);
+    if unit == 0 {
+        // a request's search: the machine's points are not a unit's to keep
+        return;
+    }
     let mut joined: Vec<EePathPoint> = Vec::new();
     op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
     let waypoints = op(host, EE_PATH_UNIT_WAYPOINTS, &[unit], &[]) as usize;
@@ -371,8 +379,11 @@ pub fn try_short_path(
     let machine = op(host, EE_PATH_BM_PREPARE, &[0, map], &[]) as u64;
     op(host, EE_PATH_BM_MODIFIER, &[], &[kind]);
     op(host, EE_PATH_BM_SET_UNIT, &[0, unit], &[]);
-    // (the original's search node held the unit)
-    op(host, crate::astar::pm::EE_PATH_UNIT_REFERENCE, &[unit], &[]);
+    // (the original's search node held the unit; a request's search has none)
+    let held = unit != 0;
+    if held {
+        op(host, crate::astar::pm::EE_PATH_UNIT_REFERENCE, &[unit], &[]);
+    }
     op(host, EE_PATH_BM_ENDS, &[], &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64, 1]);
     let revs = short_path_revs(queued, from, *to);
     op(host, EE_PATH_BM_SET_MAX_REVS, &[], &[revs as i64]);
@@ -392,9 +403,13 @@ pub fn try_short_path(
     finish_path(host, machine, unit);
     let result = op(host, EE_PATH_TM_FLAGS, &[machine], &[]) & 2 != 0;
     *to = tile2(&ask(host, EE_PATH_BM_TILE, &[], &[]).1);
-    op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
+    if held {
+        op(host, EE_PATH_UNIT_PATH_DONE, &[unit], &[]);
+    }
     op(host, EE_PATH_BM_RESET, &[], &[]);
-    op(host, crate::astar::pm::EE_PATH_UNIT_DEREFERENCE, &[unit], &[]);
+    if held {
+        op(host, crate::astar::pm::EE_PATH_UNIT_DEREFERENCE, &[unit], &[]);
+    }
     result
 }
 
@@ -532,10 +547,15 @@ mod tests {
         waypoints: Vec<EePathPoint>,
         location: (f32, f32),
         dropped: u32,
+        /// the ops that act on the unit (`PATH_DONE`, `TAKE_PATH`, `SNAP`)
+        unit_ops: u32,
     }
 
     impl PathHost for Fake {
         fn call(&mut self, code: i32, io: &mut EePathIo) -> i64 {
+            if matches!(code, EE_PATH_UNIT_PATH_DONE | EE_PATH_UNIT_TAKE_PATH | EE_PATH_UNIT_SNAP) {
+                self.unit_ops += 1;
+            }
             match code {
                 EE_PATH_CAPTURE_ACTIVE => 1,
                 EE_PATH_CAPTURE_COMMIT => {
@@ -582,7 +602,8 @@ mod tests {
     /// dropped when cut.
     #[test]
     fn trim_records_and_cuts() {
-        let mut host = Fake { records: Vec::new(), waypoints: vec![p(9.5, 9.5)], location: (2.7, 2.1), dropped: 0 };
+        let mut host =
+            Fake { records: Vec::new(), waypoints: vec![p(9.5, 9.5)], location: (2.7, 2.1), dropped: 0, unit_ops: 0 };
         let mut path = vec![p(1.5, 1.5), p(2.5, 2.5), p(2.2, 2.9), p(5.5, 5.5)];
         assert!(trim_path(&mut host, 1, &mut path));
         assert_eq!(path.len(), 2);
@@ -601,8 +622,13 @@ mod tests {
     /// dropped.
     #[test]
     fn append_after_no_trim() {
-        let mut host =
-            Fake { records: Vec::new(), waypoints: vec![p(7.5, 7.5), p(8.5, 8.5)], location: (0.5, 0.5), dropped: 0 };
+        let mut host = Fake {
+            records: Vec::new(),
+            waypoints: vec![p(7.5, 7.5), p(8.5, 8.5)],
+            location: (0.5, 0.5),
+            dropped: 0,
+            unit_ops: 0,
+        };
         let mut path = vec![p(1.5, 1.5)];
         append_unit_waypoints(&mut host, 1, &mut path);
         assert_eq!(path, vec![p(1.5, 1.5), p(8.5, 8.5), p(7.5, 7.5)]);
@@ -619,7 +645,8 @@ mod tests {
     /// JoinPaths' record and result.
     #[test]
     fn join_records() {
-        let mut host = Fake { records: Vec::new(), waypoints: Vec::new(), location: (0.0, 0.0), dropped: 0 };
+        let mut host =
+            Fake { records: Vec::new(), waypoints: Vec::new(), location: (0.0, 0.0), dropped: 0, unit_ops: 0 };
         let path = [p(0.5, 0.5), p(1.5, 1.5), p(2.5, 2.5)];
         let mut out = Vec::new();
         assert!(join(&mut host, &path, &[p(1.9, 1.1), p(4.5, 4.5)], &mut out, 2));
@@ -629,5 +656,17 @@ mod tests {
         assert_eq!(word(r, 1 + 10 + 7), 2);
         assert_eq!(word(r, 1 + 10 + 7 + 1), 1);
         assert!(!join(&mut host, &path, &[], &mut Vec::new(), 1));
+    }
+
+    /// A request's search has no unit: FinishPath applies nothing to one (the original's node held a pointer; a
+    /// dead unit's id resolves to 0 in the port, so 0 reaches here).
+    #[test]
+    fn a_unit_less_finish_applies_nothing() {
+        let mut host =
+            Fake { records: Vec::new(), waypoints: vec![p(1.5, 1.5)], location: (0.0, 0.0), dropped: 0, unit_ops: 0 };
+        finish_path(&mut host, 9, 0);
+        assert_eq!(host.unit_ops, 0);
+        assert_eq!(host.dropped, 0);
+        assert!(host.records.is_empty());
     }
 }

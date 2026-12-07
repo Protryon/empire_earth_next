@@ -41,6 +41,9 @@ speeds:
   - id: very_fast
     name: 31713
     factor: game_speed_fast_fastest.F2
+  - id: fastest
+    name: 31713
+    factor: 4.0
 speed_default: normal
 difficulties:                      # the damage table: the scale when exactly one side is "human" (EEPlayer::IsHuman)
   - id: easy

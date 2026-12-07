@@ -22,7 +22,9 @@
 //! piece against what the unmodified C++ gave (a scratch driver over the original functions).
 
 pub mod binding_trace;
+pub mod chat;
 pub mod json;
+pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
 /// cbindgen:ignore
 pub mod lua_api;
@@ -140,4 +142,13 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
     ai_world(|w| unit_id_in(w, handle))
+}
+
+/// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
+#[cfg(not(test))]
+pub fn reset_cp_states(cp: u64) {
+    crate::cp::objects::with_objects(cp, |o| o.mEngine = 1);
+    let me = CpHandle(cp);
+    next_game::free_next_state(me);
+    units_bind::free_state(me);
 }

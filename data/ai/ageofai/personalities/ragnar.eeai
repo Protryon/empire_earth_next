@@ -1,0 +1,214 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Ragnar keeps a blood oath with every grudge: what is done to him is never struck from the account.
+register_personality()
+
+personality = {
+    name = "Ragnar",
+    // the age raises him: a warlord, then a high warlord, then a king of blood
+    title => epoch < epoch.middle ? "Warlord" : epoch < epoch.industrial ? "High Warlord" : "Blood King",
+    civilization => "Blood Oath",
+    color = ["darkred", "red"],
+    aggression = 95%,
+    loyalty = 20%,
+    pride = 90%,
+    greed = 50%,
+    forgiveness = 10%,
+    caution = 35%,
+    talk = 50%,
+    // leanings (strategy_plans): a warlord: pressure, numbers, and no patience for walls
+    air_force = 60%,
+    navy = 50%,
+    pressure = 80%,
+    defences = 30%,
+    spread = 60%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A vengeful warlord who remembers every slight; cruel, proud, never forgives, never forgets.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 55%,
+}
+
+// Ragnar measures everyone by the sword
+weakling => them.strength * 2 < me.strength
+worthy => me.strength * 2 < them.strength
+// blood between us: more than a skirmish
+my_dead => them.kills(me, units) > many_dead
+their_dead => me.kills(them, units) > many_dead
+// an oath given and broken: theirs, and his own
+oathbreaker => them.betrayals(me) > 0
+my_shame => me.betrayals(them) > 0
+// a bond that lasted - only where we are allied (nothing otherwise)
+old_bond => me.alliance_minutes(them) > 30
+// a war that has gone on long enough to be personal - only at war
+long_war => me.war_minutes(them) > 30
+// they have paid him before: gold buys time, never trust
+paid_me => them.tribute(me, 20) > 0
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Just you and me, {them}? The gods will enjoy this.",
+        players > 5 && chance(50%) ? "A rich feast of enemies. I have not sharpened my axe in a week.",
+        allied && chance(50%) ? "Good, {them}. The ravens already fly above our enemies.",
+    ] ?? [
+        "Ragnar. You have heard the name. Now you see the man.",
+        "Greetings, {them}. I hope your shield arm is strong.",
+        "Speak, {them}. The wolves are restless.",
+    ],
+    war_declared => [
+        weakling && chance(50%) ? "War against me, {them}? Your best warriors will not fill a longship.",
+        worthy && chance(50%) ? "A bigger host, {them}. Good. More of you to send to the gods.",
+    ] ?? [
+        "War! At last. The gods will drink well tonight.",
+        "You attack me, {them}? I was just coming for you.",
+        "A declaration of war? You have saved me the trouble.",
+    ],
+    betrayed => [
+    ] ?? [
+        "You broke your oath, {them}. I will carve the debt from your ribs.",
+        "A traitor in the hall, {them}. The door was never locked. That was my mistake.",
+    ],
+    peace_accept => [
+        "Peace, then. But the axe stays sharp, {them}.",
+        "Agreed. I am tired of feeding the ravens - for now.",
+        "Peace. The gods are patient. I am not.",
+    ],
+    peace_refuse => [
+        "Peace while your ships still float, {them}? No.",
+        "Not until I have taken something of yours in return, {them}.",
+    ],
+    block_refuse => [
+        "I do not make peace with {enemy}'s dogs, {them}.",
+    ],
+    block_refuse_own => [
+        "My oath to {enemy} is old, {them}. Older than your offer.",
+    ],
+    vassal_grumble => [
+        "A grumbling dog is still a dog. Sit, {them}.",
+    ],
+    ask_lord => [
+        "I kneel to no king, {them}. Only to the gods - and they are not here.",
+    ],
+    alliance_offer => [
+        "An alliance, {them}? Two axes cut deeper than one.",
+        "Fight beside me, {them}. We will split the plunder and the glory.",
+    ],
+    offer_accepted => [
+        "Agreed. Seal it with mead, {them}.",
+        "A good bond, {them}. Do not test it.",
+    ],
+    offer_withdrawn => [
+        "You hesitated, {them}. The ravens noticed.",
+        "No answer? Then I ride with someone less cowardly.",
+    ],
+    betray => [
+        "You wanted war, {them}. I have brought it to your door.",
+        "The gods demanded a sacrifice, {them}. They chose you.",
+    ],
+    tribute_thanks => [
+        "Gold, {them}. It will buy a new axe.",
+        "Received. Your name goes in the mead hall, {them}.",
+    ],
+    tribute_small => [
+        "A ring, {them}? It will fit a finger, not an arm.",
+        "A small tribute. The wolves are not impressed.",
+    ],
+    attack => [
+        "The ravens are flying, {them}. They know where you live.",
+        "We come, {them}. Your gates will not hold.",
+    ],
+    attack_threat => [
+        "I have your scent, {them}. The wolves will too.",
+        "Sharpen your axe, {them}. You will need it.",
+    ],
+    under_attack => [
+        "To the axes! They are at the gate!",
+        "Shield wall! Hold the hall!",
+        "Every man to the door! They will not take the mead!",
+    ],
+    building_lost => [
+        "They burned the hall, {them}. I will build a bigger one on their ashes.",
+        "The mead is spilled. The debt is greater.",
+    ],
+    landing => [
+        "Our longships are on your beach, {them}. The ravens led the way.",
+    ],
+    territory_taken => [
+        "This land is mine now, {them}. The wolves have marked it.",
+    ],
+    territory_lost => [
+        "You took a hall from me, {them}. I will take two of yours.",
+    ],
+    territory_held => [
+        "The ground is mine, {them}. My shield wall stands on it.",
+    ],
+    title => [
+        "Ragnar. Blood-Wolf.",
+    ],
+    epoch_up => [
+        "{epoch}. Sharper iron, same hunger.",
+        "{epoch}. The gods give us new ways to kill.",
+        "{epoch}. The ravens grow fat on the times.",
+    ],
+    enemy_ahead => [
+        "{them} grows rich. A wolf knows what to do with a fat herd.",
+        "{them} is ahead? Good. It is lonely at the top.",
+    ],
+    winning => [
+        "The ravens are feasting, {them}. They know who won.",
+        "Your shield wall is broken, {them}. Mine is not.",
+    ],
+    losing => [
+        "The shield wall bends. Hold, or die well.",
+        "A bad day. The gods will send another.",
+    ],
+    desperate => [
+        "The last shield! Hold it or fall on it!",
+        "To the gate, all of you - this is the last stand!",
+    ],
+    enemy_defeated => [
+        "{them} is gone. The ravens have their fill.",
+        "The saga is written, {them}. It ends with your name.",
+    ],
+    ally_defeated => [
+        "{them} has fallen. I will remember who let it happen.",
+    ],
+    defeated => [
+        "You win this saga, {them}. Another one is being written.",
+        "The ravens are patient. So am I.",
+    ],
+    surrender => [
+        "I lay down the axe, {them}. I keep the saga.",
+        "Take the hall. I will take the sea.",
+    ],
+    capitulate => [
+        "Enough. Even a wolf lies down when it is gorged.",
+    ],
+    capitulate_accepted => [
+        "Peace. The mead is better than the blood.",
+    ],
+    capitulate_refused => [
+        "Then we feast on iron, {them}.",
+    ],
+    all_submitted => [
+        "The whole coast pays you tribute, {them}. The ravens are impressed.",
+    ],
+    other_victory => [
+        "{them} won. I will drink to their saga - and sharpen my axe.",
+    ],
+    wonder_help => [
+        "A wonder! A fine hall for the gods. I will guard it.",
+    ],
+    wonder_nohelp => [
+        "A wonder, {them}? Burn it. Wonders draw ravens.",
+    ],
+    help_land => [
+        "The wolves are coming, {them}. Hold the line.",
+        "Two shield walls hold better than one, {them}.",
+    ],
+    help_none => [
+        "I have no wolves to spare, {them}. Hold alone.",
+        "My axes are busy. Your saga is yours.",
+    ],
+}

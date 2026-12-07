@@ -229,7 +229,9 @@ fn resolve(id: u32) -> u64 {
     if id == u32::MAX {
         0
     } else {
-        crate::units::ffi::ee_units_resolve(id) as u64
+        // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
+        // nodes kept the pointer)
+        crate::units::ffi::ee_units_resolve_referenced(id) as u64
     }
 }
 

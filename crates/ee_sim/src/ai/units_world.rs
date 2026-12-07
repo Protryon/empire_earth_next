@@ -32,15 +32,29 @@ pub(super) fn op(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> Option<i64> {
         more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as i32, b as i32) as i64,
         more::EE_AI_UNITS_HOST_CITIZEN_UPGRADE => i64::from(citizen_upgrade(me, a)),
         more::EE_AI_UNITS_HOST_TRIBUTE => {
-            let to = crate::ai::ai_world_read(|t| {
-                WorldView::global(t).and_then(|w| w.player(a as usize)).map_or(0, |p| p.handle())
-            }) as i64;
+            let (to, receiver_cp, sender) = crate::ai::ai_world_read(|t| {
+                let receiver = WorldView::global(t).and_then(|w| w.player(a as usize));
+                let sender = crate::ai::player_view(t, me).map_or(0, |p| p.id());
+                (
+                    receiver.map_or(0, |p| p.handle()) as i64,
+                    receiver.map_or(0, |p| p.computer_player_handle()),
+                    sender as i32,
+                )
+            });
             let me_ptr = me.as_ptr();
             let me64 = me.0 as i64;
             cpp(EE_AI_UNITS_HOST_TAKE_RESOURCE, me_ptr, me64, b, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, me64, b & 0xffff_ffff, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_RESOURCE, me_ptr, to, b, c, std::ptr::null_mut());
             cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, to, (1 << 32) | (b & 0xffff_ffff), c, std::ptr::null_mut());
+            if receiver_cp != 0 {
+                crate::ai::next_game::next_event_add(
+                    CpHandle(receiver_cp),
+                    crate::ai::names::EVENT_TRIBUTE as i32,
+                    sender,
+                    c as i32,
+                );
+            }
             0
         }
         EE_AI_UNITS_HOST_WALL_CLASS => epoch_class(me, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class),

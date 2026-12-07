@@ -2868,6 +2868,7 @@ shims! {
     fn ug_save_error() = ui15a_direct::ug_save_error;
     fn ug_max_players() = cpp_direct::ug_max_players;
     fn ug_collect_computers() = uit_globals::ug_collect_computers;
+    fn ug_apply_engines() = cpp_direct::ug_apply_engines;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_state_clear() = cpp_direct::ug_state_clear;
     fn ug_stop_sounds() = crate::gamecpp::startup::ee_gamecpp_startup_stop_sounds;

@@ -378,6 +378,32 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 let ai = crate::gamecpp::pobj(player()).mComputerPlayer as usize as u64;
                 ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
             }
+            // the branch's AI choice (the player tab's engine box): the options slot is the id less one
+            EE_SCREENS_SEPX_OPTIONS_ENGINE | EE_SCREENS_SEPX_SET_OPTIONS_ENGINE => {
+                let id = i[0].clamp(1, 16);
+                let slot = crate::gamecpp::hp(
+                    O::OptPlayer,
+                    crate::gamecpp::records::world_options_ptr(g_world()),
+                    &[(id - 1) as i64],
+                );
+                let fields = crate::gamecpp::records::opt_player_fields(slot);
+                if op == EE_SCREENS_SEPX_SET_OPTIONS_ENGINE {
+                    (*fields).mEngine = i[3] as u32;
+                    return Some(i[3]);
+                }
+                return Some((*fields).mEngine as i32);
+            }
+            EE_SCREENS_SEPX_APPLY_ENGINE => {
+                if (1..=16).contains(&i[0]) {
+                    let pl = crate::gamecpp::records::world_player(g_world(), i[0] as usize);
+                    if pl != 0 {
+                        let cp = crate::gamecpp::pobj(pl).mComputerPlayer;
+                        if !cp.is_null() {
+                            crate::ai_host::engine_set(cp as *mut c_void, i[3] as u64);
+                        }
+                    }
+                }
+            }
             EE_SCREENS_SEPX_UNIT_LIMIT_MIN | EE_SCREENS_SEPX_UNIT_LIMIT_MAX | EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT => {
                 use crate::gamecpp::options::{option_rules, rule_long};
                 let r = option_rules();

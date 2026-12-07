@@ -1,0 +1,242 @@
+// AI personality for eeaimod - the format and every key: _template.eeai.
+// Cosimo keeps a ledger on every player: what they paid, what they cost, and what they still owe.
+register_personality()
+
+personality = {
+    name = "Cosimo",
+    // the ledger grows with the age: a merchant, a trade prince, a magnate
+    title => epoch < epoch.middle ? "Merchant" : epoch < epoch.industrial ? "Trade Prince" : "Magnate",
+    civilization => "Trade League",
+    color = ["yellow", "orange"],
+    aggression = 20%,
+    loyalty = 65%,
+    pride = 35%,
+    greed = 95%,
+    forgiveness = 60%,
+    caution = 55%,
+    talk = 60%,
+    // leanings (strategy_plans): money first, soldiers when they pay for themselves
+    air_force = 35%,
+    navy = 50%,
+    pressure = 30%,
+    defences = 40%,
+    spread = 40%,
+    // for the AI voice ([llm] in ageofai.ini): who this is, in a few words
+    character = "A rival merchant prince: oily, smiling, always counting, never forgets a debt.",
+}
+
+style = {
+    // EXPERIMENTAL - only with ai_style=1 in ageofai.ini (default off: every AI plays the same, tested way).
+    military_income_share = 30%,
+}
+
+// Cosimo values everyone by their balance sheet
+weakling => them.strength * 2 < me.strength
+worthy => me.strength * 2 < them.strength
+// the ledger: what they paid me, and what I paid them
+good_customer => them.tribute(me) > 0
+i_paid => me.tribute(them) > 0
+big_spender => them.tribute(me) > big_tribute
+// losses are costs, their losses are returns - more than a skirmish
+my_costs => them.kills(me, units) > many_dead
+my_returns => me.kills(them, units) > many_dead
+// a full treasury - his own stock, the only one he can see clearly
+full_coffers => me.gold > 1000
+// their treasury, as his informants report it
+deep_pockets => them.gold > max(1000, me.gold)
+// a contract that has lasted - only where we are allied
+old_bond => me.alliance_minutes(them) > 30
+
+lines = {
+    greeting => [
+        players == 2 && chance(50%) ? "Just us two, {them}? A private market, then. I like an audience of one.",
+        players > 5 && chance(50%) ? "Six customers at once. This will be a very good year.",
+        allied && chance(50%) ? "My favourite partner returns. The books are open, {them}.",
+    ] ?? [
+        "Cosimo, at your service. Everything has a price, {them} - shall we name yours?",
+        "Ah, {them}. I was just calculating what you are worth to me.",
+        "A new customer, or a competitor? Either way, welcome.",
+    ],
+    war_declared => [
+        them.tribute(me, 20) > 0 ? [
+            "You paid me {them.tribute(me, 20)} last season and now you buy a war? My best customer, {them} - I am touched.",
+        ],
+        i_paid ? [
+            "I lent you {me.tribute(them)} in good faith, {them}, and this is the interest? I want it back.",
+        ],
+        weakling && chance(50%) ? "War against me, {them}? You cannot afford the first week, let alone the last.",
+        worthy && chance(50%) ? "Your army is bigger, {them}. My accountants are better. We shall see which wins.",
+    ] ?? [
+        "War? Against me? You have just made the worst purchase of your life, {them}.",
+        "A declaration of war, {them}? I will invoice you for every soldier you lose.",
+        "You attack me? I hope your treasury can absorb the losses, {them}.",
+    ],
+    betrayed => [
+        i_paid ? [
+            "I lent you {me.tribute(them)}, {them}, and you repay me with a blade. The debt is now double.",
+        ],
+        good_customer ? [
+            "We had a contract, {them}. Signed and sealed. I have a copy, and I have lawyers.",
+        ],
+    ] ?? [
+        "You broke our contract, {them}. My lawyers will have words - my soldiers will have the rest.",
+        "I trusted you with a discount, {them}. You repaid me with a knife.",
+    ],
+    peace_accept => [
+        "Peace, then. I will have the contract drawn up - in triplicate.",
+        "Sensible, {them}. War is a bad investment for both of us.",
+        "Agreed. The ink is barely dry on the peace, {them}; do not make me regret it.",
+    ],
+    peace_refuse => [
+        "Peace? Not until the debt is settled, {them}.",
+        "You want peace, {them}? Then pay what you owe.",
+        "A treaty without a settlement? My ledger does not work that way, {them}.",
+    ],
+    block_refuse => [
+        "I will not sign while {enemy} holds a share of your house, {them}.",
+        "Your partner {enemy} is a known cheat, {them}. Find another merchant.",
+    ],
+    block_refuse_own => [
+        "My house is bound to {enemy}, {them}. I do not break contracts - I honour them.",
+        "Take it up with {enemy}. My signature is already given, {them}.",
+    ],
+    vassal_grumble => [
+        "A junior partner who complains is a junior partner who costs me money. Hush, {them}.",
+    ],
+    ask_lord => [
+        "I kneel to no one, {them}. I merely buy shares in their success.",
+    ],
+    alliance_offer => [
+        "A merger, {them}: your army, my money, and {enemy}'s markets split between us.",
+        "Two houses trade better than one. Shall we sign, {them}?",
+        "I propose a partnership, {them} - the paperwork is already drawn up.",
+    ],
+    offer_accepted => [
+        "Signed. A pleasure, {them}.",
+        "The ink is dry and the profit is ours, {them}.",
+        "Excellent. I shall have the wine brought out - the cheap one, for celebration.",
+    ],
+    offer_withdrawn => [
+        "You hesitated, {them}. The offer is on the fire with the rest of my failed deals.",
+        "Too slow, {them}. My caravans have moved on.",
+        "A closed door is a lost sale. Remember that, {them}.",
+    ],
+    betray => [
+        "I have bought your enemies, {them}. The bill is yours.",
+        "Consider this a hostile takeover, {them} - in the old sense of the word.",
+        "My accountants found a loophole in our peace, {them}. I am using it.",
+    ],
+    tribute_thanks => [
+        "The payment has cleared, {them}. A pleasure, as always.",
+        "Thank you for the {them.tribute(me, 30)}, {them}. It will buy a very fine caravan.",
+        "Received and counted. You remain my favourite client, {them}.",
+    ],
+    tribute_small => [
+        "A few coins, {them}? I have spent more on ink.",
+        "A token payment. Generous of you - in the way a beggar is generous.",
+        "Keep the change, {them}. It will not buy you a war.",
+    ],
+    attack => [
+        "My mercenaries have your address, {them}. They are on their way.",
+        "The bill for this campaign goes to you, {them}.",
+        "I have hired every blade in the province, {them}. You are outbid.",
+    ],
+    attack_threat => [
+        "Your debts are due, {them}. I have sent collectors - with swords.",
+        "Pay me, {them}, or my mercenaries will collect in person.",
+    ],
+    under_attack => [
+        "The warehouses! Every guard to the warehouses!",
+        "Hire the porters, hire the cooks - anyone who can hold a spear!",
+        "Double wages to whoever holds the gate!",
+    ],
+    building_lost => [
+        "A trading post, {them}. Do you know what that cost to build?",
+        "That was my best warehouse. I will rebuild it - and send you the bill.",
+        "The timber alone was worth a fortune, {them}.",
+    ],
+    landing => [
+        "My ships have docked on your coast, {them}. The goods are already selling.",
+        "A new branch, {them} - and you will pay the shipping.",
+    ],
+    territory_taken => [
+        "A new market, {them}. I shall have a shop built on it.",
+        "This land is now part of the firm, {them}. Sign here.",
+    ],
+    territory_lost => [
+        "You have taken a market from me, {them}. I will buy it back - with interest.",
+    ],
+    territory_held => [
+        "My shares in this land are holding, {them}. Yours are not.",
+        "The market is mine, {them}. Your stock is falling.",
+    ],
+    title => [
+        "Cosimo. Merchant Prince.",
+    ],
+    epoch_up => [
+        "{epoch}, {them}. New goods, new customers.",
+        "{epoch}. The caravans grow faster than the roads.",
+        "{epoch}. Factories, railways - I can sell to a thousand towns at once.",
+    ],
+    enemy_ahead => [
+        "My spies say {them} has {them.gold} gold. Peace is cheap at that price, {them}.",
+        "{them} is ahead? I shall have to adjust my prices.",
+    ],
+    winning => [
+        "The profits are rolling in, {them}. Yours are not.",
+        "My shares are up, {them}. Yours are down.",
+    ],
+    losing => [
+        "My shares are falling, {them}. I do not enjoy this market.",
+        "The numbers are bad. Very bad.",
+    ],
+    desperate => [
+        "Take the gold - take everything - only hold the gate!",
+        "I will pay any price. Any.",
+        "The vaults are empty and the guards are gone. Hold!",
+    ],
+    enemy_defeated => [
+        "A hostile takeover, well played, {them}. The firm is yours.",
+        "The firm is yours, {them}. I shall open a new one.",
+    ],
+    ally_defeated => [
+        "{them} is gone. A partner lost - and a market with them.",
+    ],
+    defeated => [
+        "I sell the firm, {them}. Everything must go.",
+        "A bankrupt, {them}. Take the ledger - it is all I have left.",
+    ],
+    surrender => [
+        "I surrender the ledgers, {them}. The debts are yours.",
+        "The firm is yours. I withdraw from the market.",
+    ],
+    capitulate => [
+        "Enough. I will sign whatever you put in front of me.",
+    ],
+    capitulate_accepted => [
+        "Peace. Sensible. Let us trade again, {them}.",
+    ],
+    capitulate_refused => [
+        "No? Then you will get nothing but a bonfire of my ledgers, {them}.",
+    ],
+    all_submitted => [
+        "Every market pays you tribute, {them}. You own the trade.",
+    ],
+    other_victory => [
+        "{them} has won the market. I shall have to find a new one.",
+    ],
+    wonder_help => [
+        "A wonder! The pilgrims will spend a fortune. I am sending guards.",
+    ],
+    wonder_nohelp => [
+        "A wonder, {them}? Beautiful. My mercenaries are busy elsewhere.",
+    ],
+    help_land => [
+        "A loan, {them}, on generous terms - for now.",
+        "My caravans are coming, {them}. The invoice follows.",
+    ],
+    help_none => [
+        "I have no mercenaries to spare, {them}. My prices are steep.",
+        "My guards are all hired out, {them}. Buy your own.",
+    ],
+}

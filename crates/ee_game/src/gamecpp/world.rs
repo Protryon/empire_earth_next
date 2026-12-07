@@ -755,6 +755,39 @@ pub fn ee_gamecpp_world_add_computers(w: *mut c_void, _st: *mut c_void) {
     h(O::StrFree, name, &[]);
 }
 
+/// The computer players' AI from the game options' engine choices: a scenario's, a campaign's or the scenario editor's
+/// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
+/// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
+/// AI fresh (a scenario file can carry the state of the editor's previous test).
+pub(crate) fn apply_engines(w: P) {
+    let load_type = options(w).mLoadType;
+    if load_type != 1 && load_type != 3 && load_type != 4 {
+        return;
+    }
+    let seed = super::records::user_interface().mRandomSeed as u64;
+    let opt = crate::gamecpp::records::world_options_ptr(w);
+    for i in 1..num_players(w) {
+        let pl = player(w, i);
+        if pl == 0 {
+            continue;
+        }
+        let cp = pobj(pl).mComputerPlayer as P;
+        if cp == 0 {
+            continue;
+        }
+        // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
+        let id = prts(pl).mPlayerID as u64;
+        if id == 0 || id > 16 {
+            continue;
+        }
+        let slot = hp(O::OptPlayer, opt, &[(id - 1) as i64]);
+        // SAFETY: a live game options slot
+        let choice = unsafe { (*super::records::opt_player_fields(slot)).mEngine };
+        let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, seed, id - 1, id);
+        crate::ai_host::engine_set_fresh(cp as *mut c_void, picked);
+    }
+}
+
 /// The teams of the state (StartGame's), or the teams rebuilt.
 fn start_teams(w: P) {
     if super::teams::state_to_world() > 0 {
@@ -848,6 +881,8 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
             player(w, i) as *mut c_void,
         );
     }
+    // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
+    apply_engines(w);
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
     start_teams(w);
@@ -1237,9 +1272,14 @@ pub fn ee_gamecpp_world_activate(cx: *mut c_void) {
 /// call order (was EEWorld.cpp's `sUnbornDeactivations`).
 static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
 
-/// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made.
+/// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made. A queued
+/// entry holds a reference, so a unit it invalidated (out of every list) is still alive and resolved (the original's
+/// queues kept pointers); an id with no unit at all is skipped.
 fn active_refs(id: u32, delta: i32) {
-    let cx = crate::rts::units::ee_rts_unit_resolve(id) as P;
+    let cx = crate::rts::units::ee_rts_unit_resolve_referenced(id) as P;
+    if cx == 0 {
+        return;
+    }
     for _ in 0..delta.max(0) {
         crate::gamecpp::unit_reference(cx);
     }
