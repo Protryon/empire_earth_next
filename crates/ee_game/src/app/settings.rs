@@ -139,6 +139,14 @@ pub struct EeAppSettingsFields {
     pub mIcedPostGame: bool,
     /// port: the civilization builder screen drawn by iced (config.yaml `ui_iced: civ_builder`)
     pub mIcedCivBuilder: bool,
+    /// port: the in-game save game dialog drawn by iced (config.yaml `ui_iced: save_game`)
+    pub mIcedSaveGame: bool,
+    /// port: the game tools menu drawn by iced (config.yaml `ui_iced: game_tools`)
+    pub mIcedGameTools: bool,
+    /// port: the scenario intro/briefing dialog drawn by iced (config.yaml `ui_iced: scenario_intro`)
+    pub mIcedScenarioIntro: bool,
+    /// port: the in-game diplomacy & tribute dialog drawn by iced (config.yaml `ui_iced: diplomacy`)
+    pub mIcedDiplomacy: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -243,6 +251,10 @@ impl Default for EeAppSettingsFields {
             mIcedChatLog: false,
             mIcedPostGame: false,
             mIcedCivBuilder: false,
+            mIcedSaveGame: false,
+            mIcedGameTools: false,
+            mIcedScenarioIntro: false,
+            mIcedDiplomacy: false,
         }
     }
 }
@@ -422,6 +434,10 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "chat_log", s!(mIcedChatLog)),
         flag("ui_iced", "post_game", s!(mIcedPostGame)),
         flag("ui_iced", "civ_builder", s!(mIcedCivBuilder)),
+        flag("ui_iced", "save_game", s!(mIcedSaveGame)),
+        flag("ui_iced", "game_tools", s!(mIcedGameTools)),
+        flag("ui_iced", "scenario_intro", s!(mIcedScenarioIntro)),
+        flag("ui_iced", "diplomacy", s!(mIcedDiplomacy)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

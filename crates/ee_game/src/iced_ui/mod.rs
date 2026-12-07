@@ -19,11 +19,15 @@
 pub mod campaign;
 pub mod chat_log;
 pub mod civ_builder;
+pub mod diplomacy;
 pub mod file_picker;
+pub mod game_tools;
 pub mod main_menu;
 pub mod pause_menu;
 pub mod post_game;
 pub mod random_map;
+pub mod save_game;
+pub mod scenario_intro;
 pub mod settings;
 pub mod single_player;
 pub mod theme;
@@ -69,6 +73,14 @@ pub const FORM_CIV_NAME: u32 = civ_builder::FORM_CIV_NAME;
 pub const FORM_CIV_SAVE: u32 = civ_builder::FORM_CIV_SAVE;
 /// The civilization builder load dialog (`dbuiforms.csv`, `civbuilder_load_civilization_form`).
 pub const FORM_CIV_LOAD: u32 = civ_builder::FORM_CIV_LOAD;
+/// The in-game save game dialog (`dbuiforms.csv`, `in_game_scenario_save_game_screen`).
+pub const FORM_SAVE_GAME: u32 = save_game::FORM_SAVE_GAME;
+/// The game tools menu (`dbuiforms.csv`, `game_tools_menu`).
+pub const FORM_GAME_TOOLS: u32 = 9;
+/// The scenario intro / briefing / hints dialog (`dbuiforms.csv`, `scenario_intro_screen_briefing_screen`).
+pub const FORM_SCENARIO_INTRO: u32 = scenario_intro::FORM_SCENARIO_INTRO;
+/// The in-game diplomacy & tribute dialog (`dbuiforms.csv`, `diplomacy_screen`).
+pub const FORM_DIPLOMACY: u32 = diplomacy::FORM_DIPLOMACY;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,10 +99,14 @@ pub enum ScreenId {
     CivName,
     CivSave,
     CivLoad,
+    SaveGame,
+    GameTools,
+    ScenarioIntro,
+    Diplomacy,
 }
 
 #[cfg(not(test))]
-const ALL_SCREENS: [ScreenId; 14] = [
+const ALL_SCREENS: [ScreenId; 18] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -105,6 +121,10 @@ const ALL_SCREENS: [ScreenId; 14] = [
     ScreenId::CivName,
     ScreenId::CivSave,
     ScreenId::CivLoad,
+    ScreenId::SaveGame,
+    ScreenId::GameTools,
+    ScreenId::ScenarioIntro,
+    ScreenId::Diplomacy,
 ];
 
 impl ScreenId {
@@ -124,6 +144,10 @@ impl ScreenId {
             ScreenId::CivName => FORM_CIV_NAME,
             ScreenId::CivSave => FORM_CIV_SAVE,
             ScreenId::CivLoad => FORM_CIV_LOAD,
+            ScreenId::SaveGame => FORM_SAVE_GAME,
+            ScreenId::GameTools => FORM_GAME_TOOLS,
+            ScreenId::ScenarioIntro => FORM_SCENARIO_INTRO,
+            ScreenId::Diplomacy => FORM_DIPLOMACY,
         }
     }
 
@@ -143,6 +167,10 @@ impl ScreenId {
             FORM_CIV_NAME => Some(ScreenId::CivName),
             FORM_CIV_SAVE => Some(ScreenId::CivSave),
             FORM_CIV_LOAD => Some(ScreenId::CivLoad),
+            FORM_SAVE_GAME => Some(ScreenId::SaveGame),
+            FORM_GAME_TOOLS => Some(ScreenId::GameTools),
+            FORM_SCENARIO_INTRO => Some(ScreenId::ScenarioIntro),
+            FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
             _ => None,
         }
     }
@@ -165,6 +193,10 @@ impl ScreenId {
             ScreenId::ChatLog => &FAILED_CHAT_LOG,
             ScreenId::PostGame => &FAILED_POST_GAME,
             ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => &FAILED_CIV_BUILDER,
+            ScreenId::SaveGame => &FAILED_SAVE_GAME,
+            ScreenId::GameTools => &FAILED_GAME_TOOLS,
+            ScreenId::ScenarioIntro => &FAILED_SCENARIO_INTRO,
+            ScreenId::Diplomacy => &FAILED_DIPLOMACY,
         }
     }
 
@@ -187,6 +219,10 @@ impl ScreenId {
             ScreenId::ChatLog => s.mIcedChatLog,
             ScreenId::PostGame => s.mIcedPostGame,
             ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
+            ScreenId::SaveGame => s.mIcedSaveGame,
+            ScreenId::GameTools => s.mIcedGameTools,
+            ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
+            ScreenId::Diplomacy => s.mIcedDiplomacy,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -207,6 +243,10 @@ impl ScreenId {
             ScreenId::CivName => "civilization builder name dialog",
             ScreenId::CivSave => "civilization builder save dialog",
             ScreenId::CivLoad => "civilization builder load dialog",
+            ScreenId::SaveGame => "save game dialog",
+            ScreenId::GameTools => "game tools menu",
+            ScreenId::ScenarioIntro => "scenario intro dialog",
+            ScreenId::Diplomacy => "diplomacy dialog",
         }
     }
 }
@@ -225,6 +265,10 @@ static FAILED_PAUSE_MENU: AtomicBool = AtomicBool::new(false);
 static FAILED_CHAT_LOG: AtomicBool = AtomicBool::new(false);
 static FAILED_POST_GAME: AtomicBool = AtomicBool::new(false);
 static FAILED_CIV_BUILDER: AtomicBool = AtomicBool::new(false);
+static FAILED_SAVE_GAME: AtomicBool = AtomicBool::new(false);
+static FAILED_GAME_TOOLS: AtomicBool = AtomicBool::new(false);
+static FAILED_SCENARIO_INTRO: AtomicBool = AtomicBool::new(false);
+static FAILED_DIPLOMACY: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -239,6 +283,10 @@ enum OpenedTexts {
     ChatLog(chat_log::Texts),
     PostGame(Box<post_game::Texts>),
     CivBuilder(Box<civ_builder::Snapshot>),
+    SaveGame(save_game::Snapshot),
+    GameTools(game_tools::Texts),
+    ScenarioIntro(scenario_intro::Snapshot),
+    Diplomacy(Box<diplomacy::Snapshot>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -254,6 +302,10 @@ enum ScreenMessage {
     ChatLog(chat_log::Message),
     PostGame(post_game::Message),
     CivBuilder(civ_builder::Message),
+    SaveGame(save_game::Message),
+    GameTools(game_tools::Message),
+    ScenarioIntro(scenario_intro::Message),
+    Diplomacy(diplomacy::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -272,6 +324,8 @@ enum ScreenAction {
     ChatEvent(u32),
     PostGameEvent(u32),
     CivBuilder(civ_builder::Action),
+    ScenarioIntroEvent(u32),
+    Diplomacy(diplomacy::Action),
 }
 
 /// What the threads hand each other.
@@ -296,6 +350,16 @@ struct Mailbox {
     /// last civ builder snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     last_civ_builder: Option<civ_builder::Snapshot>,
+    /// to the save game dialog: live file-list refreshes after fill or delete
+    updated_save_game: Option<save_game::Snapshot>,
+    /// last save game snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_save_game: Option<save_game::Snapshot>,
+    /// to the diplomacy dialog: live resource/tribute refreshes after clicks or clear
+    updated_diplomacy: Option<Box<diplomacy::Snapshot>>,
+    /// last diplomacy snapshot sent from the UI thread (for change detection)
+    #[cfg_attr(test, allow(dead_code))]
+    last_diplomacy: Option<diplomacy::Snapshot>,
     /// from the screen: actions for the UI thread
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
@@ -321,6 +385,10 @@ enum Screen {
     ChatLog(chat_log::ChatLogDialog),
     PostGame(Box<post_game::PostGameScreen>),
     CivBuilder(Box<civ_builder::CivBuilderScreen>),
+    SaveGame(Box<save_game::SaveGameDialog>),
+    GameTools(game_tools::GameTools),
+    ScenarioIntro(Box<scenario_intro::ScenarioIntroDialog>),
+    Diplomacy(Box<diplomacy::DiplomacyDialog>),
 }
 
 impl Screen {
@@ -339,6 +407,10 @@ impl Screen {
             Screen::ChatLog(_) => ScreenId::ChatLog,
             Screen::PostGame(_) => ScreenId::PostGame,
             Screen::CivBuilder(c) => ScreenId::from_form(c.active_form()).unwrap_or(ScreenId::CivBuilder),
+            Screen::SaveGame(_) => ScreenId::SaveGame,
+            Screen::GameTools(_) => ScreenId::GameTools,
+            Screen::ScenarioIntro(_) => ScreenId::ScenarioIntro,
+            Screen::Diplomacy(_) => ScreenId::Diplomacy,
         }
     }
 
@@ -354,6 +426,10 @@ impl Screen {
             Screen::ChatLog(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatLog),
             Screen::PostGame(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::PostGame),
             Screen::CivBuilder(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::CivBuilder),
+            Screen::SaveGame(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::SaveGame),
+            Screen::GameTools(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::GameTools),
+            Screen::ScenarioIntro(s) => s.view::<ee_iced::Renderer>(size).map(ScreenMessage::ScenarioIntro),
+            Screen::Diplomacy(d) => d.view::<ee_iced::Renderer>(size).map(ScreenMessage::Diplomacy),
         }
     }
 
@@ -411,6 +487,26 @@ impl Screen {
             (Screen::CivBuilder(c), ScreenMessage::CivBuilder(msg)) => {
                 c.update(msg).into_iter().map(ScreenAction::CivBuilder).collect()
             }
+            (Screen::SaveGame(s), ScreenMessage::SaveGame(msg)) => s
+                .update(msg)
+                .into_iter()
+                .map(|a| match a {
+                    save_game::Action::SetEditText { control, text } => ScreenAction::SetEditText { control, text },
+                    save_game::Action::SelectLine { form, control, line } => {
+                        ScreenAction::ListSelect { form, control, line }
+                    }
+                    save_game::Action::Event(ev) => ScreenAction::SaveLoadEvent(ev),
+                })
+                .collect(),
+            (Screen::GameTools(g), ScreenMessage::GameTools(msg)) => {
+                g.update(msg).map(ScreenAction::Event).into_iter().collect()
+            }
+            (Screen::ScenarioIntro(s), ScreenMessage::ScenarioIntro(msg)) => {
+                s.update(msg).map(ScreenAction::ScenarioIntroEvent).into_iter().collect()
+            }
+            (Screen::Diplomacy(d), ScreenMessage::Diplomacy(msg)) => {
+                d.update(msg).map(ScreenAction::Diplomacy).into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -430,6 +526,10 @@ struct Runtime {
     chat_log_assets: Option<chat_log::Assets>,
     post_game_assets: Option<post_game::Assets>,
     civ_builder_assets: Option<civ_builder::Assets>,
+    save_game_assets: Option<save_game::Assets>,
+    game_tools_assets: Option<game_tools::Assets>,
+    scenario_intro_assets: Option<scenario_intro::Assets>,
+    diplomacy_assets: Option<diplomacy::Assets>,
     active: Option<Screen>,
 }
 
@@ -448,6 +548,10 @@ impl Runtime {
             chat_log_assets: None,
             post_game_assets: None,
             civ_builder_assets: None,
+            save_game_assets: None,
+            game_tools_assets: None,
+            scenario_intro_assets: None,
+            diplomacy_assets: None,
             active: None,
         }
     }
@@ -629,6 +733,71 @@ impl Runtime {
                 self.active = Some(Screen::CivBuilder(Box::new(civ_builder::CivBuilderScreen::new(assets, *snap))));
                 Ok(())
             }
+            OpenedTexts::SaveGame(snap) => {
+                if let Some(Screen::SaveGame(s)) = self.active.as_mut() {
+                    s.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.save_game_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = save_game::Assets::load().map_err(|e| (ScreenId::SaveGame, e))?;
+                        self.save_game_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::SaveGame(Box::new(save_game::SaveGameDialog::new(assets, snap))));
+                Ok(())
+            }
+            OpenedTexts::GameTools(t) => {
+                if let Some(Screen::GameTools(g)) = self.active.as_mut() {
+                    g.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.game_tools_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = game_tools::Assets::load().map_err(|e| (ScreenId::GameTools, e))?;
+                        self.game_tools_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::GameTools(game_tools::GameTools::new(assets, t)));
+                Ok(())
+            }
+            OpenedTexts::ScenarioIntro(snap) => {
+                if let Some(Screen::ScenarioIntro(s)) = self.active.as_mut() {
+                    s.set_snapshot(snap);
+                    return Ok(());
+                }
+                let assets = match self.scenario_intro_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = scenario_intro::Assets::load().map_err(|e| (ScreenId::ScenarioIntro, e))?;
+                        self.scenario_intro_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active =
+                    Some(Screen::ScenarioIntro(Box::new(scenario_intro::ScenarioIntroDialog::new(assets, snap))));
+                Ok(())
+            }
+            OpenedTexts::Diplomacy(snap) => {
+                if let Some(Screen::Diplomacy(d)) = self.active.as_mut() {
+                    d.set_snapshot(*snap);
+                    return Ok(());
+                }
+                let assets = match self.diplomacy_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = diplomacy::Assets::load().map_err(|e| (ScreenId::Diplomacy, e))?;
+                        self.diplomacy_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::Diplomacy(Box::new(diplomacy::DiplomacyDialog::new(assets, *snap))));
+                Ok(())
+            }
         }
     }
 }
@@ -672,6 +841,8 @@ pub fn pump_begin() {
         let mut last_rmap = None;
         let mut last_fp = None;
         let mut last_civ = None;
+        let mut last_save = None;
+        let mut last_dip = None;
         let texts = match screen {
             ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
             ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
@@ -703,6 +874,18 @@ pub fn pump_begin() {
                 last_civ = Some(snap.clone());
                 OpenedTexts::CivBuilder(Box::new(snap))
             }
+            ScreenId::SaveGame => {
+                let snap = save_game::Snapshot::read(&mut host);
+                last_save = Some(snap.clone());
+                OpenedTexts::SaveGame(snap)
+            }
+            ScreenId::GameTools => OpenedTexts::GameTools(game_tools::Texts::read(&mut host)),
+            ScreenId::ScenarioIntro => OpenedTexts::ScenarioIntro(scenario_intro::Snapshot::read(&mut host)),
+            ScreenId::Diplomacy => {
+                let snap = diplomacy::Snapshot::read(&mut host);
+                last_dip = Some(snap.clone());
+                OpenedTexts::Diplomacy(Box::new(snap))
+            }
         };
         mailbox(|m| {
             m.events.clear();
@@ -714,6 +897,10 @@ pub fn pump_begin() {
             m.last_file_picker = last_fp;
             m.updated_civ_builder = None;
             m.last_civ_builder = last_civ;
+            m.updated_save_game = None;
+            m.last_save_game = last_save;
+            m.updated_diplomacy = None;
+            m.last_diplomacy = last_dip;
             m.opened = Some(texts);
         });
     } else if screen == ScreenId::RandomMap {
@@ -744,6 +931,24 @@ pub fn pump_begin() {
             if m.last_civ_builder.as_ref() != Some(&snap) {
                 m.last_civ_builder = Some(snap.clone());
                 m.updated_civ_builder = Some(Box::new(snap));
+            }
+        });
+    } else if screen == ScreenId::SaveGame {
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = save_game::Snapshot::read(&mut host);
+        mailbox(|m| {
+            if m.last_save_game.as_ref() != Some(&snap) {
+                m.last_save_game = Some(snap.clone());
+                m.updated_save_game = Some(snap);
+            }
+        });
+    } else if screen == ScreenId::Diplomacy {
+        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let snap = diplomacy::Snapshot::read(&mut host);
+        mailbox(|m| {
+            if m.last_diplomacy.as_ref() != Some(&snap) {
+                m.last_diplomacy = Some(snap.clone());
+                m.updated_diplomacy = Some(Box::new(snap));
             }
         });
     }
@@ -817,6 +1022,27 @@ pub fn pump_begin() {
                 crate::screens::post_game_ffi::dispatch(&mut host, event);
             }
             ScreenAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
+            ScreenAction::ScenarioIntroEvent(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::scenario_screens_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::Diplomacy(act) => match act {
+                diplomacy::Action::ToggleCheckbox { control, checked, event } => {
+                    let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                    let mut host = crate::screens::menus_ffi::Form(form, entity);
+                    host.op(crate::screens::settings_form::EE_SCREENS_OP_SET_CHECKBOX, control, checked as u32, 0, 0);
+                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                }
+                diplomacy::Action::TributeClick { control, event } => {
+                    let entity = direct::form_call(form, EeUiFormCall::ControlById, control as isize, 0) as Cpp;
+                    let mut host = crate::screens::menus_ffi::Form(form, entity);
+                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                }
+                diplomacy::Action::Event(event) => {
+                    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                    crate::screens::diplomacy_ffi::dispatch(&mut host, event);
+                }
+            },
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
     }
@@ -1014,13 +1240,15 @@ fn debug_out(text: &str) {
 pub fn draw_frame() {
     let Some(active_id) = ScreenId::from_form(ACTIVE.load(Ordering::SeqCst)) else { return };
     let pointer = crate::gamecpp::msg_direct::mouse_position();
-    let (events, opened, updated_rmap, updated_fp, updated_civ) = mailbox(|m| {
+    let (events, opened, updated_rmap, updated_fp, updated_civ, updated_save, updated_dip) = mailbox(|m| {
         (
             std::mem::take(&mut m.events),
             m.opened.take(),
             m.updated_random_map.take(),
             m.updated_file_picker.take(),
             m.updated_civ_builder.take(),
+            m.updated_save_game.take(),
+            m.updated_diplomacy.take(),
         )
     });
     RUNTIME.with_borrow_mut(|slot| {
@@ -1048,6 +1276,16 @@ pub fn draw_frame() {
         if let Some(snap) = updated_civ {
             if let Some(Screen::CivBuilder(c)) = rt.active.as_mut() {
                 c.refresh_snapshot(*snap);
+            }
+        }
+        if let Some(snap) = updated_save {
+            if let Some(Screen::SaveGame(s)) = rt.active.as_mut() {
+                s.refresh_list(snap);
+            }
+        }
+        if let Some(snap) = updated_dip {
+            if let Some(Screen::Diplomacy(d)) = rt.active.as_mut() {
+                d.set_snapshot(*snap);
             }
         }
         let Some(screen) = rt.active.as_mut().filter(|s| s.id() == active_id) else { return };
@@ -1128,6 +1366,10 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CIV_NAME), Some(ScreenId::CivName));
         assert_eq!(ScreenId::from_form(FORM_CIV_SAVE), Some(ScreenId::CivSave));
         assert_eq!(ScreenId::from_form(FORM_CIV_LOAD), Some(ScreenId::CivLoad));
+        assert_eq!(ScreenId::from_form(FORM_SAVE_GAME), Some(ScreenId::SaveGame));
+        assert_eq!(ScreenId::from_form(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
+        assert_eq!(ScreenId::from_form(FORM_SCENARIO_INTRO), Some(ScreenId::ScenarioIntro));
+        assert_eq!(ScreenId::from_form(FORM_DIPLOMACY), Some(ScreenId::Diplomacy));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -1144,5 +1386,9 @@ mod tests {
         assert_eq!(ScreenId::CivName.form_id(), FORM_CIV_NAME);
         assert_eq!(ScreenId::CivSave.form_id(), FORM_CIV_SAVE);
         assert_eq!(ScreenId::CivLoad.form_id(), FORM_CIV_LOAD);
+        assert_eq!(ScreenId::SaveGame.form_id(), FORM_SAVE_GAME);
+        assert_eq!(ScreenId::GameTools.form_id(), FORM_GAME_TOOLS);
+        assert_eq!(ScreenId::ScenarioIntro.form_id(), FORM_SCENARIO_INTRO);
+        assert_eq!(ScreenId::Diplomacy.form_id(), FORM_DIPLOMACY);
     }
 }
