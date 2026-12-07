@@ -625,9 +625,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as i32;
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
-        let gen = unsafe {
-            ee_base::ustring::ee_uwstring_text(super::wstr::state(opt + super::global_objects::OPT_MAP_TYPE))
-        };
+        let gen = super::wstr::obj(opt + super::global_objects::OPT_MAP_TYPE).string();
         super::rmap_host::create_random_map(opt, &rmap_players, local_index as u32, gen, seed as u32, map, &mut place);
         *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
     }

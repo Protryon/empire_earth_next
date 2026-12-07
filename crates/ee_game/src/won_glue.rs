@@ -899,12 +899,12 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
                 0
             }
             Op::SierraSetDirectory => {
-                use ee_base::ustring::{ee_ustring_append_text, ee_ustring_assign, ee_ustring_startup_path};
-                // SAFETY: a live spec; the startup directory Rust's; a C string
+                use ee_base::ustring::ee_ustring_startup_path;
+                // SAFETY: a live spec; the startup directory Rust's
                 {
-                    let dir = (*spec(a)).directory.us();
-                    ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
-                    ee_ustring_append_text(dir, c"Sierra Update\\".as_ptr());
+                    let dir = &mut (*spec(a)).directory;
+                    dir.assign(&*ee_ustring_startup_path(true));
+                    dir.append_str("Sierra Update\\");
                 }
                 0
             }

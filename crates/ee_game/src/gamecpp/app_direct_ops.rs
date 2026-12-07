@@ -12,10 +12,7 @@ use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, EeFsString};
 use ee_base::math::types::{Ge3DLine, GeVector};
 use ee_base::records::{Ge3DPoint, GeColor};
-use ee_base::ustring::{
-    ee_ustring_assign_text, ee_ustring_init_text, ee_ustring_startup_path, ee_ustring_text, ee_uwstring_assign,
-    ee_uwstring_assign_text, ee_uwstring_length, ee_uwstring_text, EeUStringObj, EeUWideString, EeUWideStringObj,
-};
+use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
 use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_flag, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
 use ee_render::dx7::surfobj::{
     ee_dx7sf_bytes_per_row, ee_dx7sf_clear, ee_dx7sf_copy_to, ee_dx7sf_lock, ee_dx7sf_memory, ee_dx7sf_unlock,
@@ -86,16 +83,8 @@ fn startup(directory: bool) -> *const EeFsString {
 
 struct TempUStr(EeFsString);
 impl TempUStr {
-    fn from_cstr(c: *const c_char) -> Self {
-        let mut s = EeFsString::blank();
-        // SAFETY: fresh record + live C string
-        unsafe { ee_ustring_init_text(s.us(), c) };
-        Self(s)
-    }
     fn from_bytes(b: &[u8]) -> Self {
-        let mut z = b.to_vec();
-        z.push(0);
-        Self::from_cstr(z.as_ptr().cast())
+        Self(EeFsString::from_bytes(b))
     }
 }
 impl Drop for TempUStr {
@@ -121,20 +110,7 @@ fn cbytes(addr: i64) -> &'static [u8] {
 }
 
 fn ustring_global_bytes(g: *const c_void) -> &'static [u8] {
-    // SAFETY: live global `UString`
-    unsafe {
-        let p = ee_ustring_text((*(g as *const EeUStringObj)).rec);
-        if p.is_null() {
-            b""
-        } else {
-            CStr::from_ptr(p).to_bytes()
-        }
-    }
-}
-
-fn wide_global_rec(g: *const c_void) -> *mut ee_base::ustring::EeUWideString {
-    // SAFETY: live global `UWideString`
-    unsafe { (*(g as *const EeUWideStringObj)).rec }
+    wstr::narrow::obj(g as usize).bytes()
 }
 
 fn fwrite_bytes(file: P, bytes: &[u8]) {
@@ -351,15 +327,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
 
             // ---- Empire Earth.cpp (EECommandLineOp)
             O::EntrySetPlayerName => {
-                ee_uwstring_assign_text(
-                    wide_global_rec(gobj::gPlayerName.0.cast()),
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                );
+                wstr::assign(gobj::gPlayerName.0 as usize, cbytes(a[0]));
                 0
             }
             O::EntrySetHostGameName => {
                 let host = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as P;
-                ee_uwstring_assign_text(wstr::state(host), core::ptr::with_exposed_provenance::<c_char>(a[0] as usize));
+                wstr::assign(host, cbytes(a[0]));
                 0
             }
             O::EntryPushMainMenu => {
@@ -404,8 +377,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let spec = ptr::<EeFsSpec>(p as usize);
                 let mut dir = (*startup(true)).bytes().to_vec();
                 dir.extend_from_slice(cbytes(a[0]));
-                dir.push(0);
-                ee_ustring_assign_text((*spec).directory.us(), dir.as_ptr().cast());
+                (*spec).directory.assign_bytes(&dir);
                 0
             }
             O::UsgDelete => {
@@ -438,28 +410,22 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 startup(false),
                 startup(true),
             ) as i64,
-            O::UsgFileName => ee_ustring_text((*(cptr::<EeFsSpec>(p as usize))).file.rec) as usize as i64,
+            O::UsgFileName => (*(cptr::<EeFsSpec>(p as usize))).file.string() as usize as i64,
 
             // ---- Empire Earth.cpp (EEGameStateOp)
             O::OptPlayer => gobj::opt_slot(p, a[0] as u32) as i64,
             O::OptMapType => (p + gobj::OPT_MAP_TYPE) as i64,
-            O::OptCampaignNameLength => ee_uwstring_length(wstr::state(p + gobj::OPT_CAMPAIGN_NAME)) as i64,
+            O::OptCampaignNameLength => wstr::len(p + gobj::OPT_CAMPAIGN_NAME),
             O::OptCopyCampaignName => {
-                ee_uwstring_assign(
-                    wstr::state(p + gobj::OPT_CAMPAIGN_NAME),
-                    wstr::state(a[0] as usize + gobj::OPT_CAMPAIGN_NAME),
-                );
+                wstr::assign_from(p + gobj::OPT_CAMPAIGN_NAME, a[0] as usize + gobj::OPT_CAMPAIGN_NAME);
                 0
             }
             O::OptCopyScenarioName => {
-                ee_uwstring_assign(
-                    wstr::state(p + gobj::OPT_SCENARIO_NAME),
-                    wstr::state(a[0] as usize + gobj::OPT_SCENARIO_NAME),
-                );
+                wstr::assign_from(p + gobj::OPT_SCENARIO_NAME, a[0] as usize + gobj::OPT_SCENARIO_NAME);
                 0
             }
             O::OptSetMapName => {
-                ee_uwstring_assign(wstr::state(p + gobj::OPT_MAP_NAME), wstr::state(a[0] as usize));
+                wstr::assign_from(p + gobj::OPT_MAP_NAME, a[0] as usize);
                 0
             }
             O::ResString => wstr::resource(p, a[0] as i32 as i64),
@@ -481,7 +447,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::StrAssignEmpty => {
-                ee_uwstring_assign_text(wstr::state(p), c"".as_ptr());
+                wstr::assign(p, b"");
                 0
             }
             O::ArchiveNew => fs_direct::archive_new() as i64,
@@ -498,8 +464,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::DataPathFindFile => {
-                let text = ee_uwstring_text(wstr::state(a[0] as usize));
-                let name = TempUStr::from_cstr(text);
+                let name = TempUStr::from_bytes((*(cptr::<EeUWideStringObj>(a[0] as usize))).bytes());
                 let path = path_of(g::get!(gDataPath) as usize);
                 path_obj::ee_fs_path_find_file(
                     path,
@@ -518,8 +483,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::FileSpecSetFileW => {
-                let text = ee_uwstring_text(wstr::state(a[0] as usize));
-                ee_ustring_assign_text((*(ptr::<EeFsSpec>(p as usize))).file.us(), text);
+                (*(ptr::<EeFsSpec>(p as usize)))
+                    .file
+                    .assign_bytes((*(cptr::<EeUWideStringObj>(a[0] as usize))).bytes());
                 0
             }
             O::CampaignFileName => {
@@ -530,7 +496,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::CampaignLoad => {
-                let file = ee_uwstring_text(wstr::state(a[0] as usize));
+                let file = (*(cptr::<EeUWideStringObj>(a[0] as usize))).string();
                 sys::ee_campaign_load(
                     core::ptr::with_exposed_provenance_mut(p),
                     file,
@@ -543,10 +509,9 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
             ) as i64,
             O::PlSetNameFromSlot => {
-                let dst = &(*ee_sim::units::player_objects::names_of(p as u64)).mName;
+                let dst = &mut (*ee_sim::units::player_objects::names_of(p as u64)).mName;
                 let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
-                let src = wstr::state(a[0] as usize + name_off);
-                ee_uwstring_assign(dst.rec, src);
+                dst.assign(&*(cptr::<EeUWideStringObj>(a[0] as usize + name_off)));
                 0
             }
             O::PlSetCivilizationPoints => {
@@ -564,18 +529,18 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
 
             // ---- Empire Earth.cpp (ee_gamecpp)
-            O::WCampaignNameLength => ee_uwstring_length(wstr::state(
-                p + core::mem::offset_of!(gobj::WorldM, mGameOptions) + gobj::OPT_CAMPAIGN_NAME,
-            )) as i64,
-            O::LobbyCampaignNameLength => ee_uwstring_length(wstr::state(
-                rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_CAMPAIGN_NAME,
-            )) as i64,
+            O::WCampaignNameLength => {
+                wstr::len(p + core::mem::offset_of!(gobj::WorldM, mGameOptions) + gobj::OPT_CAMPAIGN_NAME)
+            }
+            O::LobbyCampaignNameLength => {
+                wstr::len(rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_CAMPAIGN_NAME)
+            }
             O::StPlayerIsLocalName => {
-                let pl_name = ee_uwstring_text((*ee_sim::units::player_objects::names_of(p as u64)).mName.rec);
+                let pl_name = (*ee_sim::units::player_objects::names_of(p as u64)).mName.string();
                 let other = if a[0] != 0 {
-                    ee_uwstring_text(wide_global_rec(gobj::gWonPlayerName.0.cast()))
+                    wstr::obj(gobj::gWonPlayerName.0 as usize).string()
                 } else {
-                    ee_uwstring_text(wide_global_rec(gobj::gPlayerName.0.cast()))
+                    wstr::obj(gobj::gPlayerName.0 as usize).string()
                 };
                 (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
             }
@@ -594,31 +559,29 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::PlClassName => {
                 let cls = rec::uc_at(a[0] as usize);
-                ee_base::ustring::ee_ustring_text((*rec::class_ptr(cls)).name_ustring()) as usize as i64
+                (*rec::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string) as usize as i64
             }
             O::PlCivSetName => {
                 let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-                ee_uwstring_assign(civ.mName.ws(), wstr::state(a[0] as usize));
+                civ.mName.assign(&*(cptr::<EeUWideStringObj>(a[0] as usize)));
                 civ.mUnchanged = false;
                 0
             }
             O::HumanGetName => {
-                let src = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
-                ee_uwstring_assign(wstr::state(a[0] as usize), src);
+                let src = &(*ee_sim::units::player_objects::names_of(p as u64)).mHumanName;
+                (*(ptr::<EeUWideStringObj>(a[0] as usize))).assign(src);
                 0
             }
             O::HumanSetName => {
-                let dst = (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName.rec;
-                ee_uwstring_assign(dst, wstr::state(a[0] as usize));
+                let dst = &mut (*ee_sim::units::player_objects::names_of(p as u64)).mHumanName;
+                dst.assign(&*(cptr::<EeUWideStringObj>(a[0] as usize)));
                 0
             }
             O::UiEditorForm => crate::screens::ui_objects::editor_form() as usize as i64,
-            O::StrNew => {
-                Box::into_raw(Box::new(EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() })) as usize as i64
-            }
+            O::StrNew => Box::into_raw(Box::new(EeUWideStringObj::new())) as usize as i64,
             O::StrFree => {
-                let obj = Box::from_raw(ptr::<EeUWideStringObj>(p as usize));
-                ee_base::ustring::ee_uwstring_delete(obj.rec);
+                let mut obj = Box::from_raw(ptr::<EeUWideStringObj>(p as usize));
+                obj.free();
                 0
             }
             O::StrComputerName => {
@@ -674,8 +637,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::MessageShowError => {
-                let text = ee_uwstring_text(wstr::state(p));
-                let title = ee_uwstring_text(wstr::state(a[0] as usize));
+                let text = (*(cptr::<EeUWideStringObj>(p))).string();
+                let title = (*(cptr::<EeUWideStringObj>(a[0] as usize))).string();
                 // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
                 sys::PlatMessageShow(text, title, 1 | 4 | 8);
                 0
@@ -745,16 +708,14 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 debug_out_bytes(s.as_bytes());
                 0
             }
-            O::UStrNew => {
-                Box::into_raw(Box::new(EeUStringObj { rec: ee_base::ustring::ee_ustring_new() })) as usize as i64
-            }
+            O::UStrNew => Box::into_raw(Box::new(EeUStringObj::new())) as usize as i64,
             O::UStrFree => {
-                let obj = Box::from_raw(ptr::<EeUStringObj>(p as usize));
-                ee_base::ustring::ee_ustring_delete(obj.rec);
+                let mut obj = Box::from_raw(ptr::<EeUStringObj>(p as usize));
+                obj.free();
                 0
             }
             O::UStrFromW => {
-                ee_ustring_assign_text(wstr::narrow::state(p), ee_uwstring_text(wstr::state(a[0] as usize)));
+                (*(ptr::<EeUStringObj>(p))).assign_bytes((*(cptr::<EeUWideStringObj>(a[0] as usize))).bytes());
                 0
             }
             O::FsPathAddArchive => {
@@ -772,8 +733,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::FileSpecSetArchiveName => {
                 let mut name = b"data".to_vec();
                 name.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
-                name.push(0);
-                ee_ustring_assign_text((*(ptr::<EeFsSpec>(p as usize))).file.us(), name.as_ptr().cast());
+                (*(ptr::<EeFsSpec>(p as usize))).file.assign_bytes(&name);
                 0
             }
             O::FileSpecSetCivilizationDir => {
@@ -837,7 +797,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             ) as i64,
             O::DbLoadPremadeCivs => sys::ee_screens_civm_load(p, 1) as i64,
             O::EntrySpecFirstFile => {
-                let pat = ee_ustring_text(wstr::narrow::state(a[0] as usize));
+                let pat = (*(cptr::<EeUStringObj>(a[0] as usize))).string();
                 cppfile::ee_fs_file_first_file(
                     ptr::<EeFsSpec>(p as usize),
                     pat,
@@ -851,7 +811,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 core::ptr::with_exposed_provenance_mut::<EeFsSpec>(a[0] as usize),
             ) as i64,
             O::EntrySpecFileIsNot => {
-                let f = ee_ustring_text((*(cptr::<EeFsSpec>(p as usize))).file.rec);
+                let f = (*(cptr::<EeFsSpec>(p as usize))).file.string();
                 (ee_base::plat_core::string::PlatStrICmp(
                     f,
                     core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
@@ -865,33 +825,24 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 wstr::narrow::assign(a[0] as usize, &full);
                 0
             }
-            O::EntryUStrData => ee_ustring_text(wstr::narrow::state(p)) as usize as i64,
+            O::EntryUStrData => (*(cptr::<EeUStringObj>(p))).string() as usize as i64,
             O::EntryUStrSet => {
-                ee_ustring_assign_text(
-                    wstr::narrow::state(p),
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                );
+                wstr::narrow::assign(p, cbytes(a[0]));
                 0
             }
-            O::EntryStrData => ee_uwstring_text(wstr::state(p)) as usize as i64,
+            O::EntryStrData => (*(cptr::<EeUWideStringObj>(p))).string() as usize as i64,
             O::EntryVersionTrim => {
-                let rec = *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>();
-                let ptr = ee_uwstring_text(rec);
-                if !ptr.is_null() {
-                    let b = CStr::from_ptr(ptr).to_bytes();
+                let w = wstr::obj_mut(addr_of!(gobj::gGameVersion) as usize);
+                if !w.string().is_null() {
+                    let b = w.bytes();
                     let pos = b.iter().position(|&c| c == b'v').unwrap_or(b.len());
-                    let trimmed = if pos < b.len() { &b[pos..] } else { b"" };
-                    let mut z = trimmed.to_vec();
-                    z.push(0);
-                    ee_uwstring_assign_text(rec, z.as_ptr().cast());
+                    let trimmed = if pos < b.len() { b[pos..].to_vec() } else { Vec::new() };
+                    w.assign_bytes(&trimmed);
                 }
                 0
             }
             O::EntryVersionAppend => {
-                ee_base::ustring::ee_uwstring_append(
-                    *addr_of!(gobj::gGameVersion).cast::<*mut EeUWideString>(),
-                    core::ptr::with_exposed_provenance::<c_char>(a[0] as usize),
-                );
+                wstr::append(addr_of!(gobj::gGameVersion) as usize, cbytes(a[0]));
                 0
             }
             O::C12GameWindowSize => {
@@ -1103,8 +1054,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::ConductorSetMusicFolder => {
                 let mixer = g::get!(gConductor) as usize;
                 let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
-                let text =
-                    core::ffi::CStr::from_ptr(ee_base::ustring::ee_uwstring_text(super::wstr::state(p))).to_bytes();
+                let text = (*(cptr::<EeUWideStringObj>(p))).bytes();
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64
             }
             O::RunFsInitialize => {
@@ -1235,7 +1185,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             }
             O::SoundPoolDump => 0,
             O::SoundLoad => {
-                let text = core::ffi::CStr::from_ptr(ee_ustring_text(wstr::narrow::state(p))).to_bytes();
+                let text = (*(cptr::<EeUStringObj>(p))).bytes();
                 let r = ee_audio::sound::managerobj::ee_sound_manager_load(
                     g::get!(gSoundManager) as usize,
                     text,
@@ -1922,8 +1872,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
             O::CampaignRestoreCivilization => {
                 let prog = *(p as *const *mut crate::campaign::EeCampaignProgress);
                 let opts = rec::state_options_ptr(a[0] as P);
-                let camp = ee_uwstring_text(*(opts.wrapping_add(gobj::OPT_CAMPAIGN_NAME) as *const *mut EeUWideString));
-                let scen = ee_uwstring_text(*(opts.wrapping_add(gobj::OPT_SCENARIO_NAME) as *const *mut EeUWideString));
+                let camp = wstr::obj(opts.wrapping_add(gobj::OPT_CAMPAIGN_NAME)).string();
+                let scen = wstr::obj(opts.wrapping_add(gobj::OPT_SCENARIO_NAME)).string();
                 let csum = rec::state_options(a[0] as P).mCampaignChecksum;
                 crate::campaign::ee_campaign_progress_restore(prog, c"default".as_ptr(), camp, scen, csum);
                 0
@@ -1982,11 +1932,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 0
             }
             O::EntrySpecVecSort => {
-                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize))).sort_by(|x, y| {
-                    let bx = CStr::from_ptr(ee_ustring_text((**x).file.rec)).to_bytes();
-                    let by = CStr::from_ptr(ee_ustring_text((**y).file.rec)).to_bytes();
-                    bx.cmp(by)
-                });
+                (&mut *(ptr::<Vec<*mut EeFsSpec>>(p as usize)))
+                    .sort_by(|x, y| (**x).file.bytes().cmp((**y).file.bytes()));
                 0
             }
             O::EntrySpecVecSize => (&*(cptr::<Vec<*mut EeFsSpec>>(p as usize))).len() as i64,
@@ -2166,12 +2113,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let pl_name_obj =
                     (pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, names)) as *const EeUWideStringObj;
                 let cmp_name_obj = core::ptr::with_exposed_provenance::<EeUWideStringObj>(a[1] as usize);
-                let pl_text = ee_uwstring_text((*pl_name_obj).rec);
-                let cmp_text = ee_uwstring_text((*cmp_name_obj).rec);
+                let pl_text = (*pl_name_obj).string();
+                let cmp_text = (*cmp_name_obj).string();
                 let same_name = if pl_text.is_null() || cmp_text.is_null() {
                     pl_text.is_null() && cmp_text.is_null()
                 } else {
-                    CStr::from_ptr(pl_text).to_bytes() == CStr::from_ptr(cmp_text).to_bytes()
+                    (*pl_name_obj).bytes() == (*cmp_name_obj).bytes()
                 };
                 let stats_ptr = *((pl + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, statistics))
                     as *const *mut ee_sim::units::player_stats::EeUnitsPlayerStats);
@@ -2194,9 +2141,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                 let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
                     as *const EeUStringObj;
-                let dst =
-                    (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
-                ee_ustring_assign_text((*dst).rec, ee_ustring_text((*rname).rec));
+                let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
+                (*dst).assign_bytes((*rname).bytes());
                 0
             }
             O::RasterizerIsPreferred => {
@@ -2205,12 +2151,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     as *const EeUStringObj;
                 let pref =
                     (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
-                let a_ptr = ee_ustring_text((*rname).rec);
-                let b_ptr = ee_ustring_text((*pref).rec);
+                let a_ptr = (*rname).string();
+                let b_ptr = (*pref).string();
                 let eq = if a_ptr.is_null() || b_ptr.is_null() {
                     a_ptr.is_null() && b_ptr.is_null()
                 } else {
-                    CStr::from_ptr(a_ptr).to_bytes() == CStr::from_ptr(b_ptr).to_bytes()
+                    (*rname).bytes() == (*pref).bytes()
                 };
                 i64::from(eq)
             }
@@ -2487,7 +2433,7 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_CHAT)
                         as *mut super::game_actions_cpp_host::EeARustObj;
                     let rec_msg = &*(cptr::<super::mrecord::EeGamecppMRecord>(p as usize));
-                    ee_uwstring_assign((*act).text.rec, rec_msg.string.rec);
+                    (*act).text.assign(&rec_msg.string);
                     (*act).fields.mFromLocalPlayer = a[0] != 0;
                     act as usize as i64
                 }
@@ -2500,14 +2446,8 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                     let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
                         as *mut super::game_actions_cpp_host::EeARustObj;
                     (*act).fields.mJoinMode = a[0] as i32;
-                    ee_uwstring_assign_text(
-                        (*act).player_name.rec,
-                        core::ptr::with_exposed_provenance::<c_char>(a[1] as usize),
-                    );
-                    ee_uwstring_assign_text(
-                        (*act).game_name.rec,
-                        core::ptr::with_exposed_provenance::<c_char>(a[2] as usize),
-                    );
+                    (*act).player_name.assign_bytes(cbytes(a[1]));
+                    (*act).game_name.assign_bytes(cbytes(a[2]));
                     act as usize as i64
                 }
                 #[cfg(test)]
@@ -2632,10 +2572,10 @@ fn scenario_manager_new() -> *mut ScenarioManagerObj {
     let mut obj: ScenarioManagerObj = unsafe { core::mem::zeroed() };
     obj.k008.mT00 = ee_base::math::types::GeTransformation::IDENTITY;
     obj.k008.mT40 = ee_base::math::types::GeTransformation::IDENTITY;
-    obj.data.mExportFileName.rec = ee_base::ustring::ee_uwstring_new();
-    obj.data.mLastChatText.rec = ee_base::ustring::ee_uwstring_new();
+    obj.data.mExportFileName = EeUWideStringObj::new();
+    obj.data.mLastChatText = EeUWideStringObj::new();
     for s in &mut obj.media_strings {
-        s.rec = ee_base::ustring::ee_uwstring_new();
+        *s = EeUWideStringObj::new();
     }
     obj.fields.mTimedEffects = ee_sim::scenario::ffi::ee_scenario_timed_new().cast();
     obj.fields.mLists = ee_sim::scenario::manager::ee_scenario_lists_new().cast();
@@ -2652,10 +2592,10 @@ unsafe fn scenario_manager_delete(ptr: *mut ScenarioManagerObj) {
     ee_sim::scenario::manager::ee_scenario_lists_free((*ptr).fields.mLists.cast());
     ee_sim::scenario::elements::ee_scenario_messages_free(&mut (*ptr).messages);
     ee_sim::scenario::elements::ee_scenario_manager_data_free(&mut (*ptr).data);
-    ee_base::ustring::ee_uwstring_delete((*ptr).data.mExportFileName.rec);
-    ee_base::ustring::ee_uwstring_delete((*ptr).data.mLastChatText.rec);
-    for s in &(*ptr).media_strings {
-        ee_base::ustring::ee_uwstring_delete(s.rec);
+    (*ptr).data.mExportFileName.free();
+    (*ptr).data.mLastChatText.free();
+    for s in &mut (*ptr).media_strings {
+        s.free();
     }
     drop(Box::from_raw(ptr));
 }
@@ -2813,8 +2753,8 @@ pub fn ee_units_cgq_intersects(
 
 unsafe extern "C" fn assign_wstr_tag(ctx: *mut c_void, text: *const c_char) {
     // SAFETY: live UWideString* and NUL-terminated C string from archive tag
-    let ws = *(ctx as *const *mut EeUWideString);
-    ee_uwstring_assign_text(ws, text);
+    let bytes = if text.is_null() { &[][..] } else { CStr::from_ptr(text).to_bytes() };
+    wstr::assign(ctx as usize, bytes);
 }
 
 #[repr(C)]
@@ -2832,9 +2772,7 @@ struct OptPlayerObj {
 
 unsafe fn opt_player_assign(dst: P, src: P) {
     *rec::opt_player_fields(dst) = *rec::opt_player_fields(src);
-    let dst_name = *(gobj::opt_player_name(dst) as *const *mut EeUWideString);
-    let src_name = *(gobj::opt_player_name(src) as *const *mut EeUWideString);
-    ee_uwstring_assign(dst_name, src_name);
+    wstr::assign_from(gobj::opt_player_name(dst), gobj::opt_player_name(src));
 }
 
 fn largest_continent(kind: i32) -> i64 {

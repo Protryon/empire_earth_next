@@ -1860,14 +1860,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p == 0 {
                     return Some(0);
                 }
-                use ee_base::ustring::{ee_ustring_append_text, ee_ustring_assign, ee_ustring_startup_path};
-                let mut sub = s.unwrap_or(&[]).to_vec();
-                sub.push(0);
+                use ee_base::ustring::ee_ustring_startup_path;
+                let sub = s.unwrap_or(&[]);
                 // SAFETY: p is a live FSFileSpec*
                 {
-                    let dir = (*(ptr::<ee_base::fs::spec::EeFsSpec>(p))).directory.us();
-                    ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
-                    ee_ustring_append_text(dir, sub.as_ptr().cast());
+                    let dir = &mut (*(ptr::<ee_base::fs::spec::EeFsSpec>(p))).directory;
+                    dir.assign(&*ee_ustring_startup_path(true));
+                    dir.append_bytes(sub);
                 }
                 0
             }
@@ -2157,7 +2156,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(s.unwrap_or(&[]));
                 // SAFETY: w is live; p is a live EEUIFScenarioEditor*
                 {
-                    let non_empty = i32::from(ee_base::ustring::ee_uwstring_length(w.rec) > 0);
+                    let non_empty = i32::from(w.length() > 0);
                     crate::sim_driver::sed_host::ee_screens_sefm_call(
                         (*(cptr::<SeEditorForm>(p))).rust,
                         crate::screens::editor_form::EE_SCREENS_SEFM_SET_LOAD_TEXT,
@@ -2526,15 +2525,12 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     _description: ee_base::ustring::EeUStringObj,
                     name: ee_base::ustring::EeUStringObj,
                 }
-                let mut text = s.unwrap_or(&[]).to_vec();
-                text.push(0);
                 // SAFETY: allocates EESEAQuickSaveLoad and assigns mName
                 {
                     let act = crate::gamecpp::game_actions_cpp_host::ga_new(
                         crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
                     );
-                    let name = &mut (*(act as *mut ActionWithName)).name;
-                    ee_base::ustring::ee_ustring_assign_text(name.us(), text.as_ptr().cast());
+                    (*(act as *mut ActionWithName)).name.assign_bytes(s.unwrap_or(&[]));
                     act as usize as i64
                 }
             }
@@ -2550,13 +2546,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             }
             O::MemNew => {
                 use ee_base::fs::spec::{ee_fs_spec_init, EeFsMemFileObj, TempSpec, EE_FS_KIND_MEMORY};
-                use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+                use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
                 let mut spec = TempSpec::new().into_inner();
                 // SAFETY: fresh spec + static startup paths
                 ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true));
                 spec.kind = EE_FS_KIND_MEMORY;
                 let state = ee_base::fs::ffi::ee_fs_mem_new(a[0] as u32 as usize, a[1] != 0, a[2] as u32 as usize);
-                let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+                let temporary_file_name = EeUStringObj::new();
                 Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as usize
                     as i64
             }
@@ -2650,10 +2646,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             O::ControlTabable => i64::from(
                 ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::GetTabable, 0, 0, &[0.0; 4]) != 0,
             ),
-            O::WideNew => {
-                Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() }))
-                    as usize as i64
-            }
+            O::WideNew => Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::new())) as usize as i64,
             _ => return None,
         }
     };

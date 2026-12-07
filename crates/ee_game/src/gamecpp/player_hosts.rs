@@ -525,17 +525,12 @@ pub(crate) mod hosts {
         let (p, v) = (ctx.player as P, io.v);
         match op {
             EE_CP_PLAYER_CIV_APPLY => {
-                use ee_base::ustring::{ee_ustring_assign, ee_ustring_new_text, EeUStringObj};
                 // SAFETY: the file's NUL-terminated name; the player's live name record
                 unsafe {
-                    let mut name = EeUStringObj {
-                        rec: ee_ustring_new_text(core::ptr::with_exposed_provenance::<c_char>(a as usize)),
-                    };
                     let file =
                         std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a as usize)).to_bytes();
                     let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
-                    ee_ustring_assign(player_mut(p).names.mCivilizationFile.rec, name.rec);
-                    name.free();
+                    player_mut(p).names.mCivilizationFile.assign_bytes(file);
                     return r;
                 }
             }

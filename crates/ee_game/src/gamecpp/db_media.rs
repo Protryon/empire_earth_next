@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void, CString};
 
 use ee_base::math::types::{GeColor, GeRectangle};
-use ee_base::ustring::{ee_ustring_copy_text, ee_ustring_load_file, ee_ustring_new, EeUStringObj};
+use ee_base::ustring::{ee_ustring_load_file, EeUStringObj};
 use ee_data::db_tables::{animals, buttons, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
@@ -155,17 +155,18 @@ pub struct EeGameTerrainColor {
 
 /// A new string handle (`UString()`).
 fn new_string() -> EeUStringObj {
-    EeUStringObj { rec: ee_ustring_new() }
+    EeUStringObj::new()
 }
 
 /// `EEDbCopyName(name, from)`: the record's name copied in (`Copy(text, 0, length, 0, true)`).
 fn copy_name(name: &mut EeUStringObj, from: &EeDataName) {
     let b = from.as_bytes();
-    let mut nul = Vec::with_capacity(b.len() + 1);
-    nul.extend_from_slice(b);
-    nul.push(0);
-    // SAFETY: a live handle; `nul` is NUL-terminated and readable for `b.len() + 1` bytes
-    unsafe { ee_ustring_copy_text(name.us(), nul.as_ptr().cast(), 0, b.len() as u32, 0, true) };
+    if !b.is_empty() {
+        if let Some(r) = name.as_record_mut() {
+            r.assign_bytes(b);
+            r.compact();
+        }
+    }
 }
 
 /// A Rust array of `count` elements (`new T[count]`), as its pointer.

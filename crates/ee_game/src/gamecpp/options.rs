@@ -182,14 +182,14 @@ pub fn ee_gamecpp_options_init(options: *mut c_void) {
 }
 
 /// The options' twenty strings (the sixteen slots' names, then the four names), in member order.
-fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut *mut ee_base::ustring::EeUWideString> {
+fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::EeUWideStringObj> {
     (0..EE_APP_OPTIONS_SLOTS)
         .map(move |i| gobj::opt_slot_name(o, i))
         .chain(
             [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME]
                 .map(|off| o + off),
         )
-        .map(|a| a as *mut *mut ee_base::ustring::EeUWideString)
+        .map(|a| a as *mut ee_base::ustring::EeUWideStringObj)
 }
 
 /// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
@@ -197,7 +197,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut *mut ee_base::ustrin
 pub(crate) fn construct_in_place(o: P) {
     for s in strings_of(o) {
         // SAFETY: the zeroed member of the caller's options
-        unsafe { *s = ee_base::ustring::ee_uwstring_new() };
+        unsafe { *s = ee_base::ustring::EeUWideStringObj::new() };
     }
     ee_gamecpp_options_init(o as *mut c_void);
 }
@@ -208,7 +208,7 @@ pub(crate) fn destruct_in_place(o: P) {
     unsafe {
         ee_base::ts::ee_ts_lock_free(*((o + gobj::OPT_LOCK) as *mut *mut ee_base::ts::EeTsLock));
         for s in strings_of(o).rev() {
-            ee_base::ustring::ee_uwstring_delete(*s);
+            (*s).free();
         }
     }
 }
