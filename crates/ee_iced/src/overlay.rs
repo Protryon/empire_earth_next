@@ -17,7 +17,7 @@ use iced_core::image::Renderer as _;
 use iced_core::{mouse, Color, Event, Point, Size, Theme};
 use iced_runtime::user_interface::{self, UserInterface};
 
-use crate::probe::{Probe, Probed};
+use crate::probe::{FocusProbe, Probe, Probed};
 use crate::{Element, Renderer};
 
 /// What a frame draws into (GX's back buffer; see `ee_render::gx::gx::OverlayTarget`).
@@ -74,6 +74,7 @@ pub struct Session {
     events: Vec<(Event, Option<Point>)>,
     last_cursor: Option<Point>,
     probed: Vec<Probed>,
+    text_focused: bool,
 }
 
 impl Session {
@@ -92,6 +93,11 @@ impl Session {
         &self.probed
     }
 
+    /// Whether a widget of the top layer held the keyboard focus (a text input) after the last frame.
+    pub fn text_focused(&self) -> bool {
+        self.text_focused
+    }
+
     /// Forgets layer `key`'s widget state (a screen that opens again starts fresh).
     pub fn reset_layer(&mut self, key: u32) {
         self.caches.retain(|(k, _)| *k != key);
@@ -103,17 +109,20 @@ impl Session {
         self.events.clear();
         self.last_cursor = None;
         self.probed.clear();
+        self.text_focused = false;
     }
 
     /// One frame on `renderer`: each layer (laid out at `logical`), bottom first, is built from its cache and drawn
     /// into the renderer, then handed to `present` (its index); the top layer first gets the queued events, at
-    /// `pointer`, and is probed. Layers not in the frame lose their widget state. Returns the top layer's messages.
+    /// `pointer` (its copy and paste through `clipboard`), and is probed. Layers not in the frame lose their widget
+    /// state. Returns the top layer's messages.
     pub fn run<'a, M, R: crate::UiRenderer>(
         &mut self,
         renderer: &mut R,
         logical: Size,
         pointer: Point,
         layers: Vec<Layer<'a, M, R>>,
+        clipboard: &mut dyn iced_core::Clipboard,
         mut present: impl FnMut(&mut R, usize),
     ) -> Vec<M> {
         let mut events = std::mem::take(&mut self.events);
@@ -125,6 +134,7 @@ impl Session {
         let mut caches = Vec::with_capacity(layers.len());
         let mut messages = Vec::new();
         self.probed.clear();
+        self.text_focused = false;
         for (index, layer) in layers.into_iter().enumerate() {
             let cache = self
                 .caches
@@ -134,7 +144,6 @@ impl Session {
                 .unwrap_or_default();
             let mut ui = UserInterface::build(layer.element, logical, cache, renderer);
             let cursor = if Some(index) == top {
-                let mut clipboard = iced_core::clipboard::Null;
                 // runs of events at the same cursor (a synthetic click is at its own)
                 let mut start = 0;
                 while start < events.len() {
@@ -142,12 +151,15 @@ impl Session {
                     let end = events[start..].iter().position(|e| e.1 != at).map_or(events.len(), |n| start + n);
                     let run: Vec<Event> = events[start..end].iter().map(|e| e.0.clone()).collect();
                     let cursor = mouse::Cursor::Available(at.unwrap_or(pointer));
-                    ui.update(&run, cursor, renderer, &mut clipboard, &mut messages);
+                    ui.update(&run, cursor, renderer, clipboard, &mut messages);
                     start = end;
                 }
                 let mut probe = Probe::default();
                 ui.operate(renderer, &mut probe);
                 self.probed = probe.found;
+                let mut focus = FocusProbe::default();
+                ui.operate(renderer, &mut focus);
+                self.text_focused = focus.focused;
                 mouse::Cursor::Available(pointer)
             } else {
                 // under the top layer: no input, no hover
@@ -204,6 +216,11 @@ impl<M> Overlay<M> {
         self.session.probed()
     }
 
+    /// Whether a widget of the top layer held the keyboard focus after the last frame.
+    pub fn text_focused(&self) -> bool {
+        self.session.text_focused()
+    }
+
     /// Forgets layer `key`'s widget state and pictures (a screen that opens again starts fresh).
     pub fn reset_layer(&mut self, key: u32) {
         self.session.reset_layer(key);
@@ -231,12 +248,13 @@ impl<M> Overlay<M> {
 
     /// One frame: the layers (made by `layers` for the target's logical size, bottom first) are drawn into the target,
     /// the bottom one over `backdrop`; the top one gets the queued events, at `pointer` (the game's pointer in its
-    /// pixels). Returns the top layer's messages.
+    /// pixels; copy and paste through `clipboard`). Returns the top layer's messages.
     pub fn frame<'a>(
         &mut self,
         target: &Target<'_>,
         pointer: Point,
         backdrop: Backdrop,
+        clipboard: &mut dyn iced_core::Clipboard,
         layers: impl FnOnce(Size) -> Vec<Layer<'a, M>>,
     ) -> Vec<M> {
         if self.gpu.as_ref().is_none_or(|g| g.device != *target.device || g.format != target.format) {
@@ -265,7 +283,7 @@ impl<M> Overlay<M> {
         let scale = if target.logical.0 > 0 { target.physical.0 as f32 / target.logical.0 as f32 } else { 1.0 };
         let viewport =
             iced_graphics::Viewport::with_physical_size(Size::new(target.physical.0, target.physical.1), scale);
-        self.session.run(&mut gpu.renderer, logical, pointer, layers, |renderer, index| {
+        self.session.run(&mut gpu.renderer, logical, pointer, layers, clipboard, |renderer, index| {
             // the bottom layer over the backdrop, each later one over what is drawn
             let clear = if index == 0 { backdrop.clear_color() } else { None };
             renderer.present(clear, target.format, target.view, &viewport);

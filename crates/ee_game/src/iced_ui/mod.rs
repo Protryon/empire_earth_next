@@ -50,6 +50,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
 use ee_iced::{Element, Probed};
 #[cfg(not(test))]
 use ee_ui::direct::{self, Cpp};
@@ -789,6 +790,13 @@ struct Mailbox {
     outbox: Vec<ScreenAction>,
     /// from the screen: its probed widgets, as of its last frame
     probed: Vec<Probed>,
+    /// from the top screen: a widget (a text input) held the keyboard focus after its last frame, so the keys are
+    /// its, not the game's
+    text_focused: bool,
+    /// to the top screen: the platform's clipboard, read on the UI thread when a paste was pressed
+    clipboard_in: Option<String>,
+    /// from the top screen: text it copied, for the UI thread to put on the platform's clipboard
+    clipboard_out: Option<String>,
 }
 
 impl Mailbox {
@@ -1765,6 +1773,9 @@ fn top_form() -> (Cpp, u32) {
 /// texts, each other one's refreshes, and the screen actions the top screen sent.
 #[cfg(not(test))]
 pub fn pump_begin() {
+    if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
+        ee_base::plat_sdl::exports::set_clipboard_text(&copied);
+    }
     let (stack, toolkit_drawn) = iced_stack();
     // each form once, to its final state (the graphics thread reads them while the toolkit draws)
     for screen in ALL_SCREENS {
@@ -1797,6 +1808,7 @@ pub fn pump_begin() {
             m.probed.clear();
             m.hud_hit_rects.clear();
             m.hud_mouse_captured = false;
+            m.text_focused = false;
         }
         for texts in &opened {
             m.remember_opened(texts);
@@ -3339,9 +3351,60 @@ fn takes_mouse(passes_through: bool, event: &Event, over_panel: bool, captured: 
     }
 }
 
+/// Where a keyboard, text or window event goes while an iced screen is up: the top screen gets it (`deliver`), and
+/// the game does not (`consume`) only while a text input of the screen holds the focus. Escape always goes on as
+/// well: the toolkit's form under the screen closes the dialog as its cancel button would, as it did when the
+/// toolkit drew it (Enter in a text input is the input's: its submit sends the form's default event).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct KeyRoute {
+    deliver: bool,
+    consume: bool,
+}
+
+fn key_route(screen_up: bool, text_focused: bool, event: &Event) -> KeyRoute {
+    let keyboard = matches!(event, Event::Keyboard(_) | Event::InputMethod(_));
+    KeyRoute {
+        deliver: screen_up,
+        consume: screen_up && text_focused && keyboard && !ee_iced::events::is_escape(event),
+    }
+}
+
 /// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
-pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
-    let Some(event) = ee_iced::events::mouse_event(event_type, button, wheel) else { return false };
+/// Mouse buttons and the wheel by [`takes_mouse`]; keys, text (and the IME's composition) and the window's focus by
+/// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
+pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &PlatTextData) -> bool {
+    use ee_iced::events::{self, KeyInput, TextInput};
+    if let Some(event) = events::mouse_event(event_type, mouse.button, mouse.wheel) {
+        return offer_mouse(event);
+    }
+    let input = events::key_event(KeyInput {
+        event_type,
+        virtual_key: key.virtual_key,
+        modifiers: key.modifiers,
+        repeat: key.repeat != 0,
+    })
+    .or_else(|| {
+        events::text_event(TextInput { event_type, bytes: &text.text, cursor: text.cursor, length: text.length })
+    })
+    .or_else(|| events::window_event(event_type));
+    let Some(event) = input else { return false };
+    let (screen_up, focused) = mailbox(|m| (!m.stack.is_empty(), m.text_focused));
+    let route = key_route(screen_up, focused, &event);
+    if !route.deliver {
+        return false;
+    }
+    // the platform's clipboard is read here, on the window's thread, for a paste into a focused input
+    let pasted = (focused && events::is_paste(&event)).then(ee_base::plat_sdl::exports::clipboard_text).flatten();
+    mailbox(|m| {
+        if pasted.is_some() {
+            m.clipboard_in = pasted;
+        }
+        m.events.push((event, None));
+    });
+    route.consume
+}
+
+fn offer_mouse(event: Event) -> bool {
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| {
@@ -3355,6 +3418,26 @@ pub fn offer(event_type: u32, button: u32, wheel: f32) -> bool {
     })
 }
 
+/// The top screen's clipboard on the graphics thread: what the UI thread read for a paste, and what the screen
+/// copied (handed back to the UI thread, which owns the platform's clipboard).
+#[derive(Default)]
+struct MailboxClipboard {
+    pasted: Option<String>,
+    copied: Option<String>,
+}
+
+impl iced_core::Clipboard for MailboxClipboard {
+    fn read(&self, kind: iced_core::clipboard::Kind) -> Option<String> {
+        (kind == iced_core::clipboard::Kind::Standard).then(|| self.pasted.clone()).flatten()
+    }
+
+    fn write(&mut self, kind: iced_core::clipboard::Kind, contents: String) {
+        if kind == iced_core::clipboard::Kind::Standard {
+            self.copied = Some(contents);
+        }
+    }
+}
+
 /// A line to the debugger (`!`: past the debug filters).
 fn debug_out(text: &str) {
     ee_base::error::debug_out_str(&format!("!{text}"));
@@ -3366,6 +3449,7 @@ pub fn draw_frame() {
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let (
         stack,
+        mut clipboard,
         events,
         opened,
         updated_rmap,
@@ -3389,6 +3473,7 @@ pub fn draw_frame() {
     ) = mailbox(|m| {
         (
             m.stack.clone(),
+            MailboxClipboard { pasted: m.clipboard_in.take(), copied: None },
             std::mem::take(&mut m.events),
             std::mem::take(&mut m.opened),
             m.updated_random_map.take(),
@@ -3597,14 +3682,16 @@ pub fn draw_frame() {
                 logical: t.logical,
             };
             logical_size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
-            messages = overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), |size| {
-                layers
-                    .iter()
-                    .map(|s| ee_iced::overlay::Layer { key: s.id().layer_key(), element: s.view(size) })
-                    .collect()
-            });
+            messages =
+                overlay.frame(&target, Point::new(pointer.x, pointer.y), bottom.backdrop(), &mut clipboard, |size| {
+                    layers
+                        .iter()
+                        .map(|s| ee_iced::overlay::Layer { key: s.id().layer_key(), element: s.view(size) })
+                        .collect()
+                });
         });
         let probed = rt.overlay.probed().to_vec();
+        let text_focused = rt.overlay.text_focused();
         let Some(screen) = rt.layers.last_mut() else { return };
         let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let hud_hit_rects = match screen {
@@ -3615,6 +3702,10 @@ pub fn draw_frame() {
         };
         mailbox(|m| {
             m.outbox.extend(sent);
+            m.text_focused = text_focused;
+            if clipboard.copied.is_some() {
+                m.clipboard_out = clipboard.copied.take();
+            }
             m.probed = probed;
             m.hud_hit_rects = hud_hit_rects;
         });
@@ -3821,6 +3912,52 @@ mod tests {
         assert!(!captured);
         assert!(takes_mouse(true, &wheel, true, &mut captured));
         assert!(!takes_mouse(true, &wheel, false, &mut captured));
+    }
+
+    #[test]
+    fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
+        use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
+        let key = |named| {
+            Event::Keyboard(K::KeyPressed {
+                key: Key::Named(named),
+                modified_key: Key::Named(named),
+                physical_key: iced_core::keyboard::key::Physical::Unidentified(
+                    iced_core::keyboard::key::NativeCode::Unidentified,
+                ),
+                location: Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })
+        };
+        let typed = Event::InputMethod(iced_core::input_method::Event::Commit("a".into()));
+        let focus = Event::Window(iced_core::window::Event::Unfocused);
+        let deliver_only = KeyRoute { deliver: true, consume: false };
+        let both = KeyRoute { deliver: true, consume: true };
+
+        // no iced screen: the game's
+        assert_eq!(key_route(false, false, &key(Named::Enter)), KeyRoute { deliver: false, consume: false });
+        // a screen up, nothing focused (the HUD in play): the screen sees it, the game's hot keys still work
+        assert_eq!(key_route(true, false, &key(Named::F3)), deliver_only);
+        assert_eq!(key_route(true, false, &typed), deliver_only);
+        // a focused text input: typing and Enter are the input's
+        assert_eq!(key_route(true, true, &typed), both);
+        assert_eq!(key_route(true, true, &key(Named::Enter)), both);
+        assert_eq!(key_route(true, true, &key(Named::Backspace)), both);
+        // Escape still reaches the toolkit's form (its cancel), and the window's focus is everyone's
+        assert_eq!(key_route(true, true, &key(Named::Escape)), deliver_only);
+        assert_eq!(key_route(true, true, &focus), deliver_only);
+    }
+
+    #[test]
+    fn the_screens_clipboard_reads_the_paste_and_keeps_the_copy() {
+        use iced_core::clipboard::{Clipboard, Kind};
+        let mut clipboard = MailboxClipboard { pasted: Some("pasted".into()), copied: None };
+        assert_eq!(clipboard.read(Kind::Standard).as_deref(), Some("pasted"));
+        assert_eq!(clipboard.read(Kind::Primary), None);
+        clipboard.write(Kind::Standard, "copied".into());
+        clipboard.write(Kind::Primary, "ignored".into());
+        assert_eq!(clipboard.copied.as_deref(), Some("copied"));
     }
 
     #[test]

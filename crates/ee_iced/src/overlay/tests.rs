@@ -80,7 +80,8 @@ fn frame_layers<M>(
     let size = Size::new(W as f32, H as f32);
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let layers = layers.iter().map(|&(key, view)| Layer { key, element: view(size) }).collect();
-    session.run(&mut renderer, size, Point::new(1.0, 1.0), layers, |renderer, index| {
+    let mut clipboard = iced_core::clipboard::Null;
+    session.run(&mut renderer, size, Point::new(1.0, 1.0), layers, &mut clipboard, |renderer, index| {
         buffer.present(renderer, if index == 0 { backdrop } else { Backdrop::Keep })
     })
 }
@@ -199,4 +200,52 @@ fn an_empty_stack_draws_nothing() {
     let none: [(u32, View<()>); 0] = [];
     frame_layers(&mut buffer, &mut session, Backdrop::Clear(Color::BLACK), &none);
     assert_eq!(buffer.rgb(40, 40), (255, 0, 0), "no layer, no present: the frame is the game's");
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Typed {
+    Input(String),
+    Submit,
+}
+
+fn name_input(_: Size) -> Element<'static, Typed, Cpu> {
+    container(iced_widget::text_input("", "").on_input(Typed::Input).on_submit(Typed::Submit).width(40))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+#[test]
+fn a_text_input_takes_the_focus_the_platforms_text_and_enter_and_escape_lets_go() {
+    use crate::events::{self, KeyInput, TextInput, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_TEXT};
+    let mut buffer = BackBuffer::new();
+    let mut session = Session::default();
+    let stack: [(u32, View<Typed>); 1] = [(18, name_input)];
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
+    assert!(!session.text_focused(), "nothing focused before a click");
+
+    let at = Point::new(5.0, 5.0);
+    session.push_at(events::click_at(at), at);
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
+    assert!(session.text_focused(), "a click on the input focuses it");
+
+    // what the game's pump hands over: SDL's text event, then the Enter key
+    let mut text = [0u8; 64];
+    text[..2].copy_from_slice(b"Ab");
+    session.push(
+        events::text_event(TextInput { event_type: PLAT_EVENT_TEXT, bytes: &text, cursor: 0, length: 0 }).unwrap(),
+    );
+    let key = |vk| {
+        events::key_event(KeyInput { event_type: PLAT_EVENT_KEY_DOWN, virtual_key: vk, modifiers: 0, repeat: false })
+            .unwrap()
+    };
+    session.push(key(0x0D));
+    assert_eq!(
+        frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack),
+        vec![Typed::Input("Ab".into()), Typed::Submit]
+    );
+
+    session.push(key(0x1B));
+    frame_layers(&mut buffer, &mut session, Backdrop::Keep, &stack);
+    assert!(!session.text_focused(), "Escape lets the input go");
 }
