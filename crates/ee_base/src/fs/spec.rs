@@ -69,7 +69,6 @@ use crate::plat_sys::file::imp::{
     PlatFileOpen, PlatFileRead, PlatFileSeek, PlatFileTruncate, PlatFileWrite, PlatFindClose, PlatFindFirst,
     PlatFindNext, PlatGetCurrentDirectory, PlatPathGetAttributes, PlatPathSetAttributes, PlatRemoveDirectory,
 };
-use crate::plat_sys::thread::imp::PlatGetLastError;
 
 fn zeroed_find_data() -> PlatFindData {
     PlatFindData { mName: [0; 260], mAttributes: 0 }
@@ -82,8 +81,8 @@ thread_local! {
 }
 
 /// `ESRecordNativeError(PlatGetLastError())`
-pub(crate) unsafe fn record_native() {
-    let error = PlatGetLastError() as u32;
+pub(crate) fn record_native() {
+    let error = crate::plat_sys::thread::last_error();
     crate::error::ee_error_record_native(error);
     #[cfg(test)]
     if error != 0 {

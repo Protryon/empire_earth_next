@@ -294,7 +294,7 @@ impl TimerHost for PlatTimers {
 }
 
 /// A user callback of a callback timer.
-pub type EeTimeCallback = Option<unsafe extern "C" fn(*mut c_void)>;
+pub type EeTimeCallback = Option<fn(*mut c_void)>;
 
 /// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
 /// platform's timer thread, so every field is atomic (the original raced on plain fields).
@@ -421,9 +421,8 @@ impl EeTimeTimer {
         let callback = self.callback.load(Relaxed);
         if callback != 0 {
             // SAFETY: stored from an `EeTimeCallback` by set_callback
-            let f: unsafe extern "C" fn(*mut c_void) = unsafe { std::mem::transmute(callback) };
-            // SAFETY: the owner's callback with its parameter, as the original called it
-            unsafe { f(self.parameter.load(Relaxed)) };
+            let f: fn(*mut c_void) = unsafe { std::mem::transmute(callback) };
+            f(self.parameter.load(Relaxed));
         }
     }
 
@@ -449,8 +448,8 @@ impl EeTimeTimer {
 ///
 /// # Safety
 /// `user` is a live [`EeTimeTimer`].
-pub unsafe extern "C" fn ee_time_timer_proc(user: *mut c_void) {
-    (*(user as *const EeTimeTimer)).fire(&PlatTimers)
+pub unsafe fn ee_time_timer_proc(user: *mut c_void) {
+    (*user.cast::<EeTimeTimer>()).fire(&PlatTimers)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

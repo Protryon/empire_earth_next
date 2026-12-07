@@ -12,8 +12,7 @@ use crate::plat_core::utf8;
 
 use crate::plat_ui::ttf::{self, FontInfo};
 
-/// `PlatFontMetrics`: the C header's layout.
-#[repr(C)]
+/// `PlatFontMetrics`: font metrics.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct PlatFontMetrics {
     pub height: i32,
@@ -40,7 +39,6 @@ pub struct PlatFontTarget {
 }
 
 /// `PlatFontRect`
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PlatFontRect {
     pub left: i32,
@@ -870,10 +868,6 @@ mod tests {
     #[test]
     fn struct_layouts_match_the_header_shape() {
         use std::mem::{offset_of, size_of};
-        assert_eq!(size_of::<PlatFontMetrics>(), 32);
-        assert_eq!(offset_of!(PlatFontMetrics, first_char), 28);
-        assert_eq!(offset_of!(PlatFontMetrics, last_char), 29);
-        assert_eq!(size_of::<PlatFontRect>(), 16);
         assert_eq!(size_of::<PlatFontTarget>(), 32);
         assert_eq!(offset_of!(PlatFontTarget, pitch), 8);
         assert_eq!(offset_of!(PlatFontTarget, flags), 20);

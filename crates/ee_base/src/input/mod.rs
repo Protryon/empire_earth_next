@@ -40,7 +40,6 @@ const BUFFER_SIZE: usize = 256;
 
 /// A buffered record (`ISInputRecord`: `DIDEVICEOBJECTDATA`'s two fields the engine reads).
 /// The fields keep DirectInput's names: C++ uses this struct as `ISInputRecord`.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeInputRecord {
@@ -52,7 +51,6 @@ pub struct EeInputRecord {
 
 /// The mouse state (`ISMouseState`, DirectInput 7's `DIMOUSESTATE`: the axes are `long`; `ISMouseAxis` points at
 /// them). The fields keep DirectInput's names: C++ uses this struct as `ISMouseState`.
-#[repr(C)]
 #[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeInputMouseState {

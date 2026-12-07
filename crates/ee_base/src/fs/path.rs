@@ -6,7 +6,7 @@
 //! reference into one) and the vectors' plumbing (`AddArchive`'s close/insert/reopen, the removals); the searches
 //! run here over the vectors' element arrays, which are the records `archive_obj.rs` and `spec.rs` work on.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::CStr;
 
 use crate::ustring::{ee_ustring_change_case, ee_ustring_copy};
 
@@ -15,9 +15,6 @@ use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::*;
 use crate::fs::status;
 
-/// A name handed to `ListFiles`' sink (the C++ inserts it into its `std::set<UString>`).
-pub type EeFsPathNameSink = unsafe extern "C" fn(context: *mut c_void, name: *const c_char);
-
 /// `FindFile(name, outFile, outDirectory)`'s search: the directories in order (each searched by a copy of its spec,
 /// so no search handle is shared between threads), then the archives (the name lower-cased). A file found in a
 /// directory is left in `found` (the C++ copies it into a new `FSFileSpec`) and in `out_directory`; a member found in
@@ -25,23 +22,22 @@ pub type EeFsPathNameSink = unsafe extern "C" fn(context: *mut c_void, name: *co
 /// that archive's file. kErrorNotFound when neither has it.
 ///
 /// # Safety
-/// `directories` and `archives` hold live records; `name`
-/// is a live `UString` record; `found` and `out_directory` are live spec records; the outputs are writable.
+/// `directories` and `archives` hold live records; startup strings are live.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn path_find(
     directories: &[*mut EeFsSpec],
     archives: &[*mut EeFsArchiveObj],
-    name: *const EeFsString,
-    found: *mut EeFsSpec,
-    out_directory: *mut EeFsSpec,
-    out_member: *mut *mut EeFsMemFile,
-    out_archive: *mut usize,
+    name: &EeFsString,
+    found: &mut EeFsSpec,
+    out_directory: &mut EeFsSpec,
+    out_member: &mut *mut EeFsMemFile,
+    out_archive: &mut usize,
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
 ) -> i32 {
     for &d in directories {
         let mut directory = TempSpec::copy_of(d);
-        if ee_fs_spec_first_file(&mut directory.0, (*name).string(), found, startup_volume, startup_directory)
+        if ee_fs_spec_first_file(&mut directory.0, name.string(), found, startup_volume, startup_directory)
             == status::OK
         {
             ee_fs_spec_assign(out_directory, found);
@@ -52,7 +48,7 @@ pub unsafe fn path_find(
     for (i, &archive) in archives.iter().enumerate() {
         // FSArchive::FindFile: the name lower-cased, the member found
         let mut lowered = EeFsString::blank();
-        crate::ustring::ee_ustring_init_copy(lowered.us(), (*name).usc());
+        crate::ustring::ee_ustring_init_copy(lowered.us(), name.usc());
         ee_ustring_change_case(lowered.us(), false);
         let mut member: *mut EeFsMemFile = std::ptr::null_mut();
         let result = ee_fs_arch_find(archive, lowered.string(), &mut member);
@@ -76,14 +72,13 @@ pub unsafe fn path_find(
 /// code when there is a directory), or `previous` (the archives' result) when there is none.
 ///
 /// # Safety
-/// `directories` hold live records, `pattern` is a C string, `sink` takes `context`.
+/// `directories` hold live records; startup strings are live.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn path_list_directories(
     directories: &[*mut EeFsSpec],
-    pattern: *const c_char,
+    pattern: &CStr,
     previous: i32,
-    sink: EeFsPathNameSink,
-    context: *mut c_void,
+    sink: &mut impl FnMut(&CStr),
     startup_volume: *const EeFsString,
     startup_directory: *const EeFsString,
 ) -> i32 {
@@ -95,7 +90,8 @@ pub unsafe fn path_list_directories(
     for &root in directories {
         let root_length = (*root).volume.length().wrapping_add((*root).directory.length());
         let mut directory = TempSpec::copy_of(root);
-        result = ee_fs_spec_first_file(&mut directory.0, pattern, &mut file.0, startup_volume, startup_directory);
+        result =
+            ee_fs_spec_first_file(&mut directory.0, pattern.as_ptr(), &mut file.0, startup_volume, startup_directory);
         while result == status::OK {
             let mut path = Vec::new();
             for s in [&file.0.volume, &file.0.directory, &file.0.file] {
@@ -106,7 +102,7 @@ pub unsafe fn path_list_directories(
             crate::ustring::ee_ustring_init_text(whole.us(), path.as_ptr().cast());
             ee_ustring_copy(name.us(), whole.usc(), root_length, whole.length().wrapping_sub(root_length), 0, false);
             whole.free();
-            sink(context, name.string());
+            sink(CStr::from_ptr(name.string()));
             result = ee_fs_spec_next_file(&mut directory.0, &mut file.0);
         }
     }

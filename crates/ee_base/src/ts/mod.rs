@@ -18,7 +18,7 @@ pub mod held;
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use crate::plat_sys::thread::imp as sys;
@@ -86,7 +86,7 @@ impl Host for PlatHost {
         unsafe { sys::PlatCurrentThreadId() }
     }
     fn last_error(&self) -> u32 {
-        unsafe { sys::PlatGetLastError() }
+        crate::plat_sys::thread::last_error()
     }
     fn record_native(&self, error: u32) {
         crate::error::ee_error_record_native(error);
@@ -97,64 +97,64 @@ impl Host for PlatHost {
         unsafe { crate::error::ee_error_verify(file.as_ptr(), line, expression.as_ptr()) }
     }
     fn mutex_create(&self) -> *mut c_void {
-        unsafe { sys::PlatMutexCreate() as *mut c_void }
+        unsafe { sys::PlatMutexCreate().cast() }
     }
     fn mutex_destroy(&self, mutex: *mut c_void) {
-        unsafe { sys::PlatMutexDestroy(mutex as *mut sys::PlatMutex) }
+        unsafe { sys::PlatMutexDestroy(mutex.cast()) }
     }
     fn mutex_lock(&self, mutex: *mut c_void) {
-        unsafe { sys::PlatMutexLock(mutex as *mut sys::PlatMutex) }
+        unsafe { sys::PlatMutexLock(mutex.cast()) }
     }
     fn mutex_unlock(&self, mutex: *mut c_void) {
-        unsafe { sys::PlatMutexUnlock(mutex as *mut sys::PlatMutex) }
+        unsafe { sys::PlatMutexUnlock(mutex.cast()) }
     }
     fn mutex_try_lock(&self, mutex: *mut c_void) -> bool {
-        unsafe { sys::PlatMutexTryLock(mutex as *mut sys::PlatMutex) != 0 }
+        unsafe { sys::PlatMutexTryLock(mutex.cast()) != 0 }
     }
     fn event_create(&self, manual: bool, set: bool) -> *mut c_void {
-        unsafe { sys::PlatEventCreate(manual as i32, set as i32) as *mut c_void }
+        unsafe { sys::PlatEventCreate(i32::from(manual), i32::from(set)).cast() }
     }
     fn event_destroy(&self, event: *mut c_void) {
-        unsafe { sys::PlatEventDestroy(event as *mut sys::PlatEvent) }
+        unsafe { sys::PlatEventDestroy(event.cast()) }
     }
     fn event_set(&self, event: *mut c_void) -> bool {
-        unsafe { sys::PlatEventSet(event as *mut sys::PlatEvent) != 0 }
+        unsafe { sys::PlatEventSet(event.cast()) != 0 }
     }
     fn event_reset(&self, event: *mut c_void) -> bool {
-        unsafe { sys::PlatEventReset(event as *mut sys::PlatEvent) != 0 }
+        unsafe { sys::PlatEventReset(event.cast()) != 0 }
     }
     fn event_wait(&self, event: *mut c_void, timeout: u32) -> i32 {
-        unsafe { sys::PlatEventWait(event as *mut sys::PlatEvent, timeout) }
+        unsafe { sys::PlatEventWait(event.cast(), timeout) }
     }
     fn event_wait_any(&self, events: &[*mut c_void], timeout: u32) -> i32 {
-        unsafe { sys::PlatEventWaitAny(events.as_ptr() as *const *mut sys::PlatEvent, events.len() as u32, timeout) }
+        unsafe { sys::PlatEventWaitAny(events.as_ptr().cast(), events.len() as u32, timeout) }
     }
     fn thread_create(&self, thread: *mut c_void, stack: u32, suspended: bool, id: &mut u32) -> *mut c_void {
-        unsafe { sys::PlatThreadCreate(ee_ts_thread_main, thread, stack, suspended as i32, id) as *mut c_void }
+        unsafe { sys::PlatThreadCreate(ee_ts_thread_main, thread, stack, i32::from(suspended), id).cast() }
     }
     fn thread_open_current(&self) -> *mut c_void {
-        unsafe { sys::PlatThreadOpenCurrent() as *mut c_void }
+        unsafe { sys::PlatThreadOpenCurrent().cast() }
     }
     fn thread_close(&self, thread: *mut c_void) {
-        unsafe { sys::PlatThreadClose(thread as *mut sys::PlatThread) }
+        unsafe { sys::PlatThreadClose(thread.cast()) }
     }
     fn thread_exit_code(&self, thread: *mut c_void, code: &mut u32) -> bool {
-        unsafe { sys::PlatThreadGetExitCode(thread as *mut sys::PlatThread, code) != 0 }
+        unsafe { sys::PlatThreadGetExitCode(thread.cast(), code) != 0 }
     }
     fn thread_priority(&self, thread: *mut c_void) -> i32 {
-        unsafe { sys::PlatThreadGetPriority(thread as *mut sys::PlatThread) }
+        unsafe { sys::PlatThreadGetPriority(thread.cast()) }
     }
     fn thread_set_priority(&self, thread: *mut c_void, priority: i32) -> bool {
-        unsafe { sys::PlatThreadSetPriority(thread as *mut sys::PlatThread, priority) != 0 }
+        unsafe { sys::PlatThreadSetPriority(thread.cast(), priority) != 0 }
     }
     fn thread_suspend(&self, thread: *mut c_void) -> u32 {
-        unsafe { sys::PlatThreadSuspend(thread as *mut sys::PlatThread) }
+        unsafe { sys::PlatThreadSuspend(thread.cast()) }
     }
     fn thread_resume(&self, thread: *mut c_void) -> u32 {
-        unsafe { sys::PlatThreadResume(thread as *mut sys::PlatThread) }
+        unsafe { sys::PlatThreadResume(thread.cast()) }
     }
     fn thread_terminate(&self, thread: *mut c_void) -> bool {
-        unsafe { sys::PlatThreadTerminate(thread as *mut sys::PlatThread) != 0 }
+        unsafe { sys::PlatThreadTerminate(thread.cast()) != 0 }
     }
     fn sleep(&self, milliseconds: u32) {
         crate::plat_core::time::PlatSleep(milliseconds)
@@ -585,13 +585,13 @@ impl EeTsThread {
 /// `TSScheduler`'s thread registry (in registration order) and `TSThread`'s window-event pump.
 pub struct Scheduler {
     threads: Mutex<Vec<usize>>,
-    pump: AtomicUsize,
+    pump: Mutex<EeTsPump>,
     pump_thread: AtomicU32,
 }
 
 impl Scheduler {
     pub const fn new() -> Self {
-        Scheduler { threads: Mutex::new(Vec::new()), pump: AtomicUsize::new(0), pump_thread: AtomicU32::new(0) }
+        Scheduler { threads: Mutex::new(Vec::new()), pump: Mutex::new(None), pump_thread: AtomicU32::new(0) }
     }
     fn threads(&self) -> std::sync::MutexGuard<'_, Vec<usize>> {
         self.threads.lock().unwrap_or_else(|e| e.into_inner())
@@ -677,17 +677,17 @@ impl Scheduler {
     }
 
     pub fn set_pump(&self, pump: EeTsPump, thread_id: u32) {
-        self.pump.store(pump.map_or(0, |f| f as usize), Relaxed);
+        *self.pump.lock().unwrap_or_else(|e| e.into_inner()) = pump;
         self.pump_thread.store(thread_id, Relaxed);
     }
     /// One pump call on the pump's thread -> it dispatched an event (false elsewhere or without a pump).
     fn pump_here(&self, host: &impl Host) -> bool {
-        let pump = self.pump.load(Relaxed);
-        if pump == 0 || host.current_thread_id() != self.pump_thread.load(Relaxed) {
+        let Some(f) = *self.pump.lock().unwrap_or_else(|e| e.into_inner()) else {
+            return false;
+        };
+        if host.current_thread_id() != self.pump_thread.load(Relaxed) {
             return false;
         }
-        // SAFETY: stored from an `EeTsPump` by set_pump
-        let f: unsafe extern "C" fn() -> bool = unsafe { std::mem::transmute(pump) };
         host.pump(f)
     }
     /// `DispatchWindowEvents`: the window events waiting now, on the pump's thread.
