@@ -50,5 +50,5 @@ test_profile = []
 [dev-dependencies]
 # the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")
 iced_test = "0.14.0"
-iced_tiny_skia = { version = "0.14.1", default-features = false, features = ["image"] }
+iced_tiny_skia = { version = "0.14.1", features = ["image"] }
 ee_ui = { path = "../ee_ui" }
