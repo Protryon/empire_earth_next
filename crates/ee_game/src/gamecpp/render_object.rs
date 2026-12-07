@@ -403,6 +403,19 @@ pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
     }
 }
 
+/// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
+/// graphics thread's frozen clock): the grid, water and cloud clocks at 0 and the last frame times at `now`, so the
+/// frames show the same phases whatever the run's history.
+pub fn restart_frame_clocks(now: u32) {
+    *SCENE_LAST.lock().unwrap() = Some(now);
+    *TERRAIN_LAST.lock().unwrap() = Some(now);
+    with_env(|e| {
+        e.water_phase = 0.0;
+        e.cloud_offset = 0.0;
+    });
+    super::globals::set!(gU4E9330, 0.0);
+}
+
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).

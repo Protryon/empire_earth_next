@@ -512,6 +512,8 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
 /// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked; lost surfaces
 /// restored on failure.
 pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show_scene: bool) {
+    // TEST ONLY: the reference scenes' frozen clock (fixture `freeze`; it pins nothing unless asked)
+    crate::fixture::scene::pin_render_clock();
     let f = gf(c, graphics);
     let screen = f.mScreen;
     let rasterizer = c.rasterizer(graphics);

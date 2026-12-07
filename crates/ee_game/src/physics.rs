@@ -1510,13 +1510,14 @@ fn update_units() -> u32 {
     );
     crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
     // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
-    let physics = crate::gamecpp::globals::get!(gPhysics) as P;
-    ee_sim::units::notes::ee_units_note_step_commit(if physics != 0 {
-        get!(rec(physics), mNumTicksDone) as u32
-    } else {
-        0
-    });
+    ee_sim::units::notes::ee_units_note_step_commit(ticks_done().unwrap_or(0) as u32);
     count
+}
+
+/// The live game's physics ticks done (`mNumTicksDone`; None without a physics object).
+pub fn ticks_done() -> Option<u64> {
+    let physics = crate::gamecpp::globals::get!(gPhysics) as P;
+    (physics != 0).then(|| get!(rec(physics), mNumTicksDone) as u64)
 }
 
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
