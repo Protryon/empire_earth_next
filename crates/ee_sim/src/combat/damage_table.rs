@@ -100,11 +100,8 @@ pub unsafe fn ee_combat_damage_table_load(
     twin1: f32,
     twin2: f32,
 ) -> u32 {
-    let rows: &[[i32; DAMAGE_COLUMNS]] = if percent.is_null() || count == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(percent, count as usize) }
-    };
+    let rows: &[[i32; DAMAGE_COLUMNS]] =
+        if percent.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(percent, count as usize) };
     let tables = DamageTables::build(rows, scale, twin1, twin2);
     capture(&tables, rows, scale, twin1, twin2);
     let n = tables.rows() as u32;

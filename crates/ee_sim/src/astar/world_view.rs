@@ -274,8 +274,10 @@ fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i3
 }
 
 fn map<'t>(t: &'t WorldRead, v: &EeAStarWorldView) -> Option<MapView<'t>> {
-    // SAFETY: the view's map is the live map of the search
-    unsafe { MapView::of(t, v.map as u64) }
+    if v.map.is_null() {
+        return None;
+    }
+    world_map(t)
 }
 
 fn world_map(t: &WorldRead) -> Option<MapView<'_>> {
@@ -397,16 +399,6 @@ pub(crate) fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
         }
     }
     0
-}
-
-/// `EEAIHasResourceUnit(tile)` for the C++ (the continent manager's forests, the choke point pass).
-///
-/// # Safety
-/// `tile` 0 or a live `EETile*`.
-pub fn ee_astar_tile_resource_kind(tile: u64) -> i32 {
-    let t = token();
-    // SAFETY: the caller's contract
-    tile_resource_kind(unsafe { TileView::of(&t, tile) })
 }
 
 /// The manager's inline `GetContinentID(x, y)`.
@@ -800,8 +792,7 @@ fn is_alone(_v: &EeAStarWorldView, walker: Unit) -> bool {
     let t = token();
     let Some(w) = unit(&t, walker) else { return true };
     let g = w.active_group_handle();
-    // SAFETY: the walker's live active group
-    g == 0 || unsafe { crate::world::GroupView::of(&t, g) }.is_none_or(|g| g.len() <= 1)
+    g == 0 || read_world(|w| w.groups().get_raw(g).is_none_or(|g| g.units.len() <= 1))
 }
 
 fn water_state(_v: &EeAStarWorldView, walker: Unit) -> i32 {

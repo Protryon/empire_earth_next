@@ -36,7 +36,6 @@ use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 
 /// Each record's offset in its object (bytes from the object's address; the area kinds' from the derived class's,
 /// which is also its `EEAIArea*`): the Rust objects' (`objects::LAYOUT`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarCmLayout {
     /// `EeAStarAreaRecord` in `EEAIArea`

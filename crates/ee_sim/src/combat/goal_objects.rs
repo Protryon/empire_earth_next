@@ -167,7 +167,7 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     use crate::combat::goal_dispatch::EE_COMBAT_G_SAVE_FLAGS;
     use crate::combat::goal_heal::EE_COMBAT_G_HEAL_ENV;
     use crate::combat::world_views::{unit_view, write_unit};
-    use crate::world::{PlayerView, WorldView};
+    use crate::world::WorldView;
     if let Some(r) = capture_op(code, unit, a) {
         return Some(r);
     }
@@ -202,9 +202,13 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         return Some(0);
     }
     if code == EE_COMBAT_G_PLAYER_READ {
-        // SAFETY: as above (the handle is a player's: EE_COMBAT_G_PLAYER's answer)
-        let p = unsafe { PlayerView::of(&t, unit) }?;
-        return Some(if a[0] == 1 { p.enemy(a[1] as usize) as i64 } else { i64::from(p.id()) });
+        return crate::combat::world_views::read_player(unit, |p| {
+            if a[0] == 1 {
+                p.saved.mEnemies.get(a[1] as usize).map_or(0, |&v| v as u64) as i64
+            } else {
+                i64::from(p.rts.mPlayerID as u32)
+            }
+        });
     }
     if code == EE_COMBAT_G_NUM_ATTACKERS {
         return write_unit(unit, |u| {
@@ -599,13 +603,9 @@ pub fn ground_load<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 // ---- the C ABI (the accessors' reads; the bodies are goal_dispatch.rs's)
 
 /// The attack-ground goal's target into `out` (0, 0, 0 for a goal without a record).
-///
-/// # Safety
-/// `out` must point to three writable floats.
-pub unsafe fn ee_combat_ground_target(goal: u64, out: *mut [f32; 3]) {
+pub fn ee_combat_ground_target(goal: u64, out: &mut [f32; 3]) {
     let t = ground_of(goal).target;
-    // SAFETY: the caller's contract
-    unsafe { *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])] };
+    *out = [f32::from_bits(t[0]), f32::from_bits(t[1]), f32::from_bits(t[2])];
 }
 
 /// The attack-ground goal's target point by value (`GetGroundTarget()`).

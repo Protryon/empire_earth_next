@@ -78,10 +78,7 @@ pub unsafe fn ee_astar_area_create_of(h: u64, points: *const EeHullPoint, n: usi
         Vec::new()
     } else {
         // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(points, n) }
-            .iter()
-            .map(|q| EePoint { x: q.x as i32, y: q.y as i32 })
-            .collect()
+        std::slice::from_raw_parts(points, n).iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect()
     };
     area_create_safe(h, &points);
 }

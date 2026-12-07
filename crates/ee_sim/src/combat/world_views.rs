@@ -19,7 +19,7 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
+use crate::world::view::{UnitView, WorldRead, WorldView};
 use ee_base::math::types::Ge3DPoint;
 
 /// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
@@ -63,6 +63,19 @@ pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R
 /// Mutates plain fields of the unit at `handle` under a single [`crate::World`] write lock.
 pub(crate) fn write_unit<R>(handle: u64, f: impl FnOnce(&mut crate::world::Unit) -> R) -> Option<R> {
     write_world(|w| unit_id_in(w, handle).and_then(|id| w.units_mut().get_mut(id)).map(f))
+}
+
+/// Reads a unit class by its stable handle under a single [`crate::World`] read lock.
+pub(crate) fn read_class<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
+    read_world(|w| w.unit_classes().by_handle(handle).map(f))
+}
+
+/// Reads a player by its stable handle under a single [`crate::World`] read lock.
+pub(crate) fn read_player<R>(handle: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    read_world(|w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
 }
 
 /// The class's effects (`GetEffects()` indexes)
@@ -283,8 +296,7 @@ pub fn world_op(
         return None;
     }
     let unit = |h: u64| unit_view(t, h);
-    // SAFETY: as above
-    let host_class = || unsafe { ClassView::of(t, class) };
+    let host_class_effect = |idx: usize| read_class(class, |c| c.effect_handle(idx));
     let unit_effect = |unit: u64, graphic_effect: u64| {
         // `CreateUnitEffect(unit, effect, NULL, 0, 0, 0)`
         effects().create(&EffectRequest {
@@ -308,9 +320,9 @@ pub fn world_op(
             let effect = effects().graphic_effect(GRAPHIC_EFFECT_IMPACT_SPARKS);
             effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::Placed { at } });
         }
-        EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SPECIAL_ATTACK)),
-        EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class()?.effect_handle(CLASS_EFFECT_MUZZLE_FLASH)),
-        EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class()?.effect_handle(CLASS_EFFECT_SHOT)),
+        EE_COMBAT_W_SPECIAL_EFFECT => between(object, other, host_class_effect(CLASS_EFFECT_SPECIAL_ATTACK)?),
+        EE_COMBAT_W_MUZZLE_FLASH => unit_effect(object, host_class_effect(CLASS_EFFECT_MUZZLE_FLASH)?),
+        EE_COMBAT_W_SHOT_EFFECT_BETWEEN => between(object, other, host_class_effect(CLASS_EFFECT_SHOT)?),
         EE_COMBAT_W_EXPERIENCE
         | EE_COMBAT_W_SET_RESOURCE
         | EE_COMBAT_W_SPECIAL_OFF
@@ -339,9 +351,8 @@ pub fn world_op(
         EE_COMBAT_W_LAST_ATTACKER => return Some(unit(object)?.last_attacker_handle()),
         EE_COMBAT_W_SEES_MAP => {
             let has_map = WorldView::global(t)?.map().is_some();
-            // SAFETY: the host's player handle
-            let player = unsafe { PlayerView::of(t, object) }?;
-            return Some(u64::from(has_map && player.save_vis_map()));
+            let vis = read_player(object, |p| p.rts.mSaveVisMap)?;
+            return Some(u64::from(has_map && vis));
         }
         EE_COMBAT_W_TILE_HEIGHT => {
             let Some(tile) = unit(object)?.tile() else { return Some(0) };

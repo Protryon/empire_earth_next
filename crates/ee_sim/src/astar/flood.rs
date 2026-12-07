@@ -18,7 +18,6 @@ use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind};
 use std::ptr;
 
 /// Which goal a fill has.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeAStarFloodKind {
     /// `EEAIAStarContinentGoal` (machine type 6)
@@ -35,7 +34,6 @@ pub enum EeAStarFloodKind {
 
 /// The goal's members the pass reads and writes between fills: the next ids, and each kind's fill state (the one of
 /// the fill's kind is used).
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarFloodState {
     /// `mNextID` (continent, hill, sub sector), `mNextPathAreaID`, `mNextIndex` (choke point): 1 at the start

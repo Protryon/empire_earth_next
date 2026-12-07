@@ -1119,8 +1119,10 @@ impl EeAStarCmRecord {
 }
 
 fn pass<'t>(t: &'t WorldRead, map: u64, region: i32) -> Option<Pass<'t>> {
-    // SAFETY: the caller's live map
-    let m = unsafe { MapView::of(t, map) }?;
+    if map == 0 {
+        return None;
+    }
+    let m = crate::world::WorldView::global(t)?.map()?;
     Some(Pass { map: m, handle: map, size: m.size() as i32, region })
 }
 

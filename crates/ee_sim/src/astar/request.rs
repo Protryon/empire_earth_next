@@ -16,7 +16,6 @@ use std::sync::{LazyLock, Mutex};
 use crate::astar::pm::{EePathIo, EePathRequestRecord, RequestRecord};
 
 /// `EECPASGFlags`' layout (ee/EECPASGFlags.h): the player and the 17 walker flags.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathAsgFlags {
     pub player: i32,
@@ -84,7 +83,7 @@ pub fn from_record(rr: &RequestRecord) -> u64 {
 /// `h` a live request.
 pub unsafe fn get<'a>(h: u64) -> &'a mut PathRequest {
     // SAFETY: the caller's contract
-    unsafe { &mut *core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize) }
+    &mut *core::ptr::with_exposed_provenance_mut::<PathRequest>(h as usize)
 }
 
 /// The request's saved record (`EERequestRecordOf`).
@@ -234,7 +233,7 @@ pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut i32, cap: u32) -
     if !out.is_null() && cap > 0 {
         let count = path.len().min(cap as usize);
         // SAFETY: caller guarantees `out` is writable for `cap` pairs.
-        let dst = unsafe { std::slice::from_raw_parts_mut(out, 2 * count) };
+        let dst = std::slice::from_raw_parts_mut(out, 2 * count);
         for (k, t) in path.iter().take(count).enumerate() {
             dst[2 * k] = t[0];
             dst[2 * k + 1] = t[1];

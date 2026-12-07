@@ -615,7 +615,7 @@ pub unsafe fn area_tiles_ptr(handle: u64) -> *mut EeSparseArray {
     // Fallback for test-constructed stack `EeAStarAreaObj`s not registered in `AREA_STORE`.
     let o = std::ptr::with_exposed_provenance::<EeAStarAreaObj>(handle as usize);
     // SAFETY: caller's contract for unregistered test objects.
-    unsafe { (*o).tiles }
+    (*o).tiles
 }
 
 #[cfg(test)]

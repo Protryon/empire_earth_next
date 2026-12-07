@@ -231,7 +231,6 @@ pub struct Pending {
 }
 
 /// A queued search as the capture and the dumps see it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EePathQueued {
     /// 0 `mPaths`, 1 `mAutoPaths`
@@ -1228,7 +1227,6 @@ impl RunningState {
 pub const EE_PATH_ERROR_BEYOND_END: i32 = 0xa;
 
 /// A path request as the saved game holds it (save 0.277, `EESaveAutoPathRequest`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathRequestRecord {
     pub from: [i32; 2],
@@ -1281,7 +1279,6 @@ impl RequestRecord {
 }
 
 /// A tile search's machine and goal as the saved game holds them (save 0.276; the C++ fills and applies it).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedMachine {
     pub tile: [i32; 2],
@@ -1408,7 +1405,6 @@ pub const EE_PATH_MODIFIER_STORM_RAIN: i32 = 9;
 pub const EE_PATH_MODIFIER_STORM_SNOW: i32 = 10;
 
 /// A graph search's machine, goal and modifier as the saved game holds them (save 0.278).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedGraph {
     /// `mTile`'s x, y, `mType`, `mRevs`, `mNumRuns`, `mSteps`, `mSector`, `mNodeCount`, `mCount`
@@ -2145,7 +2141,7 @@ pub unsafe fn dump_file(dump: PathDump, file: *mut c_void) {
     let s = dump_text(dump);
     if !s.is_empty() {
         // SAFETY: the caller's open stream
-        unsafe { libc::fwrite(s.as_ptr().cast(), 1, s.len(), file.cast()) };
+        libc::fwrite(s.as_ptr().cast(), 1, s.len(), file.cast());
     }
 }
 

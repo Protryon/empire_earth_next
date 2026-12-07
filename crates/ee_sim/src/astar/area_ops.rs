@@ -94,7 +94,7 @@ pub fn hull_contains(r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
 /// `r` a live record.
 pub unsafe fn ee_astar_area_hull_contains(r: *const EeAStarAreaRecord, p: EeHullPoint) -> bool {
     // SAFETY: the caller's contract
-    hull_contains(unsafe { &*r }, p)
+    hull_contains(&*r, p)
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).
@@ -219,7 +219,7 @@ pub unsafe fn ee_astar_area_get_tiles(
     push: extern "C" fn(*mut c_void, i32, i32),
 ) {
     // SAFETY: the caller's contract
-    let r = unsafe { &*r };
+    let r = &*r;
     let scope = Scope::new();
     let mut tiles = Vec::new();
     area_geom::tiles(r.hull_points(), &mut tiles);

@@ -303,11 +303,7 @@ fn class_script(object: u64) -> u64 {
 
 /// `class->mShotEffect`
 fn shot_effect(class: u64) -> u64 {
-    // SAFETY: the call's live class (the world held)
-    unsafe {
-        let t = WorldRead::begin();
-        ClassView::of(&t, class).map_or(0, |k| k.links().mShotEffect as u64)
-    }
+    crate::combat::world_views::read_class(class, |k| k.links.mShotEffect as u64).unwrap_or(0)
 }
 
 /// the class's `mWeapon`

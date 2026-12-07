@@ -15,7 +15,7 @@ unsafe fn bytes<'a>(value: *const u8, size: usize) -> &'a [u8] {
         &[]
     } else {
         // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(value, size) }
+        std::slice::from_raw_parts(value, size)
     }
 }
 
@@ -51,7 +51,7 @@ pub unsafe fn ee_combat_capture(tag: u32, input: *const u8, input_size: usize, o
         return;
     }
     // SAFETY: the caller's contract
-    let (i, o) = unsafe { (bytes(input, input_size), bytes(output, output_size)) };
+    let (i, o) = (bytes(input, input_size), bytes(output, output_size));
     capture::commit(tag, &payload(i, &[], o));
 }
 
@@ -73,8 +73,7 @@ pub unsafe fn ee_combat_chain_capture(
         return;
     }
     // SAFETY: the caller's contract
-    let (i, c, o) =
-        unsafe { (bytes(input, input_size), bytes(chain.cast(), chain_floats * 4), bytes(output, output_size)) };
+    let (i, c, o) = (bytes(input, input_size), bytes(chain.cast(), chain_floats * 4), bytes(output, output_size));
     capture::commit(tag, &payload(i, c, o));
 }
 
@@ -90,20 +89,24 @@ pub unsafe fn ee_combat_effect_weapon_point(
     chain: *const [f32; 16],
     out: *mut f32,
 ) {
-    // SAFETY: the caller's contract
-    unsafe { crate::combat::geometry::ee_combat_weapon_point(input, chain, out) };
+    // SAFETY: caller guarantees `input`, `chain` (for `input.chain` elements), and `out` (3 floats) are valid
+    let input_ref = &*input;
+    let chain_slice: &[[f32; 16]] = if chain.is_null() || input_ref.chain <= 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(chain, input_ref.chain as usize)
+    };
+    let out_slice = &mut *out.cast::<[f32; 3]>();
+    crate::combat::geometry::ee_combat_weapon_point(input_ref, chain_slice, out_slice);
     if !capture::ee_app_capture_active() {
         return;
     }
-    // SAFETY: the caller's contract
-    let (i, c, o) = unsafe {
-        let count = if chain.is_null() || (*input).chain <= 0 { 0 } else { (*input).chain as usize };
-        (
-            bytes(input.cast(), std::mem::size_of::<EeCombatWeaponIn>()),
-            bytes(chain.cast(), count * 64),
-            bytes(out.cast(), 12),
-        )
-    };
+    // SAFETY: plain records of 4-byte fields
+    let (i, c, o) = (
+        bytes(core::ptr::from_ref(input_ref).cast(), std::mem::size_of::<EeCombatWeaponIn>()),
+        bytes(chain_slice.as_ptr().cast(), chain_slice.len() * 64),
+        bytes(out_slice.as_ptr().cast(), 12),
+    );
     capture::commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(i, c, &[]), o));
 }
 
@@ -177,18 +180,15 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
 ///
 /// # Safety
 /// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
-#[no_mangle]
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
 pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
     let mut input = EeCombatAttackFactorIn::default();
-    // SAFETY: a read of the live class and the world's players (the caller's contract)
-    let t = crate::combat::world_views::token();
-    // SAFETY: as above
-    let Some(c) = (unsafe { crate::world::view::ClassView::of(&t, class) }) else {
+    let Some((is_flare, family)) =
+        crate::combat::world_views::read_class(class, |c| (c.fields.mIsFlare, c.fields.mFamily))
+    else {
         return 0.0;
     };
-    let fields = &c.unit_class().fields;
-    input.attackable = i32::from(!fields.mIsFlare);
+    input.attackable = i32::from(!is_flare);
     if input.attackable != 0 {
         let p = crate::tech::tree_objects::world_player(player as i64) as u64;
         let q = crate::tech::tree_objects::world_player(target as i64) as u64;
@@ -197,7 +197,6 @@ pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u3
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
             input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
             input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
-            let family = fields.mFamily;
             input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
             let rules = ee_data::ffi::game_rules();
             let list = &rules.game_options.difficulties;
@@ -209,8 +208,6 @@ pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u3
             }
         }
     }
-    drop(t);
-    // SAFETY: a live record
     let output = attack_factor(&input);
     record(b"CBAF", &input, &output);
     output
