@@ -244,14 +244,120 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A record of `T` (plain old data: every bit pattern valid), zeroed first.
-    pub fn record<T: Copy + Default>(&mut self, out: &mut T) -> i32 {
+    /// A record of `T` (little-endian wire bytes), zeroed first.
+    pub fn record<T: CivRecord>(&mut self, out: &mut T) -> i32 {
         *out = T::default();
-        // SAFETY: T is one of this module's repr(C) records of integers, floats and byte arrays (every bit pattern
-        // is a value); the slice covers exactly its bytes
-        let b =
-            unsafe { std::slice::from_raw_parts_mut(core::ptr::from_mut(out).cast::<u8>(), std::mem::size_of::<T>()) };
-        self.bytes(b)
+        let mut buf = vec![0u8; T::BYTE_SIZE];
+        let res = self.bytes(&mut buf);
+        if res == CIV_OK {
+            *out = T::from_le_bytes(&buf);
+        }
+        res
+    }
+}
+
+/// Safe little-endian serialization for the database records loaded by [`Reader`].
+pub trait CivRecord: Copy + Default {
+    const BYTE_SIZE: usize;
+    fn from_le_bytes(b: &[u8]) -> Self;
+    fn write_le_bytes(&self, out: &mut Vec<u8>);
+}
+
+fn read_i32_le(b: &[u8], off: usize) -> i32 {
+    i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+fn read_f32_le(b: &[u8], off: usize) -> f32 {
+    f32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+}
+
+impl CivRecord for EeTechCivCategory {
+    const BYTE_SIZE: usize = 600;
+    fn from_le_bytes(b: &[u8]) -> Self {
+        Self {
+            mDatabaseID: read_i32_le(b, 0),
+            mIndex: read_i32_le(b, 4),
+            mLabel: std::array::from_fn(|i| b[8 + i] as _),
+            mNameID: read_i32_le(b, 108),
+            mCost: read_i32_le(b, 112),
+            mUnitSet: read_i32_le(b, 116),
+            mLevels: std::array::from_fn(|i| EeTechCivLevel {
+                mValue: read_f32_le(b, 120 + i * 8),
+                mBonus: read_f32_le(b, 124 + i * 8),
+            }),
+        }
+    }
+    fn write_le_bytes(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.mDatabaseID.to_le_bytes());
+        out.extend_from_slice(&self.mIndex.to_le_bytes());
+        out.extend(self.mLabel.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.mNameID.to_le_bytes());
+        out.extend_from_slice(&self.mCost.to_le_bytes());
+        out.extend_from_slice(&self.mUnitSet.to_le_bytes());
+        for lvl in &self.mLevels {
+            out.extend_from_slice(&lvl.mValue.to_le_bytes());
+            out.extend_from_slice(&lvl.mBonus.to_le_bytes());
+        }
+    }
+}
+
+impl CivRecord for EeTechCivEntry {
+    const BYTE_SIZE: usize = 120;
+    fn from_le_bytes(b: &[u8]) -> Self {
+        Self {
+            mUnusedDatabaseID: read_i32_le(b, 0),
+            mIndex: read_i32_le(b, 4),
+            mFileName: std::array::from_fn(|i| b[8 + i] as _),
+            mChecksum: read_i32_le(b, 108),
+            mNameID: read_i32_le(b, 112),
+            mEraNameID: read_i32_le(b, 116),
+        }
+    }
+    fn write_le_bytes(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.mUnusedDatabaseID.to_le_bytes());
+        out.extend_from_slice(&self.mIndex.to_le_bytes());
+        out.extend(self.mFileName.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.mChecksum.to_le_bytes());
+        out.extend_from_slice(&self.mNameID.to_le_bytes());
+        out.extend_from_slice(&self.mEraNameID.to_le_bytes());
+    }
+}
+
+impl CivRecord for EeTechCivPower {
+    const BYTE_SIZE: usize = 152;
+    fn from_le_bytes(b: &[u8]) -> Self {
+        Self {
+            mLabel: std::array::from_fn(|i| b[i] as _),
+            mUnusedDatabaseID: read_i32_le(b, 100),
+            mID: read_i32_le(b, 104),
+            mBonus: read_f32_le(b, 108),
+            mUnitSet: read_i32_le(b, 112),
+            mTechnology: read_i32_le(b, 116),
+            mMiningLimit: read_i32_le(b, 120),
+            mChance: read_i32_le(b, 124),
+            mUnused1: read_i32_le(b, 128),
+            mAmount: read_f32_le(b, 132),
+            mUnused2: read_i32_le(b, 136),
+            mUnused3: read_i32_le(b, 140),
+            mUnused4: read_i32_le(b, 144),
+            mUnitType: read_i32_le(b, 148),
+        }
+    }
+    fn write_le_bytes(&self, out: &mut Vec<u8>) {
+        out.extend(self.mLabel.iter().map(|&c| c as u8));
+        out.extend_from_slice(&self.mUnusedDatabaseID.to_le_bytes());
+        out.extend_from_slice(&self.mID.to_le_bytes());
+        out.extend_from_slice(&self.mBonus.to_le_bytes());
+        out.extend_from_slice(&self.mUnitSet.to_le_bytes());
+        out.extend_from_slice(&self.mTechnology.to_le_bytes());
+        out.extend_from_slice(&self.mMiningLimit.to_le_bytes());
+        out.extend_from_slice(&self.mChance.to_le_bytes());
+        out.extend_from_slice(&self.mUnused1.to_le_bytes());
+        out.extend_from_slice(&self.mAmount.to_le_bytes());
+        out.extend_from_slice(&self.mUnused2.to_le_bytes());
+        out.extend_from_slice(&self.mUnused3.to_le_bytes());
+        out.extend_from_slice(&self.mUnused4.to_le_bytes());
+        out.extend_from_slice(&self.mUnitType.to_le_bytes());
     }
 }
 
@@ -669,17 +775,14 @@ pub fn ee_tech_civ_power_level(power_id: u32) -> u32 {
     power_level(&rules(), power_id)
 }
 
-/// The first bytes of a C string's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
-///
-/// # Safety
-/// `text` is a NUL-terminated string or null.
-pub unsafe fn character_bytes(text: *const c_char, characters: u32) -> Vec<c_char> {
-    if text.is_null() {
-        return Vec::new();
-    }
+/// The first bytes of a text's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
+pub fn character_bytes(text: &[u8], characters: u32) -> Vec<c_char> {
+    let text = &text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())];
     let mut out = Vec::with_capacity(characters as usize);
-    for i in 0..characters {
-        out.push(*ee_base::plat_core::string::PlatMbsNInc(text.cast::<u8>(), i as usize) as c_char);
+    let mut at = 0;
+    for _ in 0..characters {
+        out.push(text.get(at).copied().unwrap_or(0) as c_char);
+        at = ee_base::plat_core::utf8::next(text, at);
     }
     out
 }
@@ -698,7 +801,11 @@ pub unsafe fn ee_tech_civ_matches_premade(
     name_id: *mut i32,
 ) -> bool {
     let file = if file.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(file).to_bytes() };
-    let characters = character_bytes(name, characters);
+    let characters = if name.is_null() {
+        Vec::new()
+    } else {
+        character_bytes(std::ffi::CStr::from_ptr(name).to_bytes(), characters)
+    };
     let upgrades = if upgrades.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(upgrades, count) };
     let (matches, id) = tables().matches_premade(file, &characters, upgrades);
     *name_id = id;

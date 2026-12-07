@@ -1375,6 +1375,61 @@ pub struct EeTechTreeRecord {
 
 const _: () = assert!(std::mem::size_of::<EeTechTreeRecord>() == 268);
 
+impl Default for EeTechTreeRecord {
+    fn default() -> Self {
+        Self {
+            mLabel: [0; 0x68],
+            mID: 0,
+            mEpoch: 0,
+            mObsoleteEpoch: 0,
+            mResearchedEvent: 0,
+            mObsoleteEvent: 0,
+            mCost3: 0,
+            mCost4: 0,
+            mUnused1: 0,
+            mCost5: 0,
+            mUnused2: 0,
+            mCost6: 0,
+            mCost2: 0,
+            mBuildTime: 0,
+            mPrerequisite1: 0,
+            mPrerequisite2: 0,
+            mPrerequisite3: 0,
+            mPrerequisite4: 0,
+            mUnitClass: 0,
+            mButton: 0,
+            mMakesUnit: 0,
+            mCountsTowardEpoch: 0,
+            mUnused3: 0,
+            mUnused4: 0,
+            mNameID: 0,
+            mKind: 0,
+            mCostResource: 0,
+            mRequiredStatistic: 0,
+            mRequiredStatisticValue: 0,
+            mCalamity: 0,
+            mHotKey: 0,
+            mTitleID: 0,
+            mUnused6: 0,
+            mUnused7: 0,
+            mUnused8: 0,
+            mFactor1: 0.0,
+            mFactor2: 0.0,
+            mFactor3: 0.0,
+            mFactor4: 0.0,
+            mShowInEditor: 0,
+            mObsoletedByDefault: 0,
+            mAvailableWithEpoch: 0,
+            mResearchedWithEpoch: 0,
+            mUnused9: 0,
+            mNextEpoch: 0,
+            mRequiredSOL: 0,
+            mFirstNodeID: 0,
+            mDefaultUnitClass: 0,
+        }
+    }
+}
+
 /// The data both loads copy (the costs zeroed, then five of them; a flag true for a byte other than 0).
 pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.mCosts = [0; 7];
