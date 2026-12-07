@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::world::view::{WorldRead, WorldView};
+use crate::world::view::WorldView;
 use std::os::raw::c_void;
 
 fn p(h: u64) -> *mut c_void {
@@ -231,30 +231,20 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_GROUP_OP_CLASS_COUNT => crate::world::unit_class::class_table_len() as u32 as i64,
-        EE_UNITS_GROUP_OP_SET_FLIGHT_TIME | EE_UNITS_GROUP_OP_PLAYER_GROUP | EE_UNITS_GROUP_OP_PLAYER_SELECTION => {
-            // SAFETY: live unit or player (may run during player construction before `World::set_player`)
-            unsafe {
-                match op {
-                    EE_UNITS_GROUP_OP_SET_FLIGHT_TIME => {
-                        let t = WorldRead::begin();
-                        let u = crate::units::rec::unit_view(&t, a)?;
-                        let cx = crate::units::uc_view::complex_mut(&u);
-                        (*cx).mFlightTime = c as i32;
-                        0
-                    }
-                    EE_UNITS_GROUP_OP_PLAYER_GROUP => {
-                        if !(0..20).contains(&c) {
-                            return Some(0);
-                        }
-                        (*crate::world::player_fields::objects_of(a)).mGroups[c as usize].raw() as i64
-                    }
-                    _ => {
-                        let o = &*crate::world::player_fields::objects_of(a);
-                        (if c == 0 { o.mActiveGroup } else { o.mSelectedGroup }).raw() as i64
-                    }
-                }
-            }
+        EE_UNITS_GROUP_OP_SET_FLIGHT_TIME => {
+            crate::units::rec::with_unit_mut(a, |u| u.complex.mFlightTime = c as i32)?;
+            0
         }
+        EE_UNITS_GROUP_OP_PLAYER_GROUP => {
+            if !(0..20).contains(&c) {
+                return Some(0);
+            }
+            crate::units::player::with_player(a, |pl| pl.objects.mGroups[c as usize].raw() as i64).unwrap_or(0)
+        }
+        EE_UNITS_GROUP_OP_PLAYER_SELECTION => crate::units::player::with_player(a, |pl| {
+            (if c == 0 { pl.objects.mActiveGroup } else { pl.objects.mSelectedGroup }).raw() as i64
+        })
+        .unwrap_or(0),
         _ => return None,
     })
 }

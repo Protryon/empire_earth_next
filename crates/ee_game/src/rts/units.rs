@@ -162,9 +162,9 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
         player_objects_mut(player).mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(unit);
     }
     fn with_unit_list<R>(&mut self, player: usize, list: u32, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-        let lists = player_objects_mut(player).mLists.as_ptr();
-        // SAFETY: the live player's lists (made by its constructors)
-        f(unsafe { &mut (*lists).lists[list as usize] })
+        let lists: &mut ee_sim::units::player_lists::EeUnitsPlayerLists =
+            crate::gamecpp::records::at_head_mut(player_objects_mut(player).mLists.as_ptr() as usize, 0);
+        f(&mut lists.lists[list as usize])
     }
 }
 
@@ -198,9 +198,8 @@ enum LinkSlot {
     Prev = 1,
 }
 fn link_mut<'a, C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> Option<&'a mut [usize; 2]> {
-    let l = core::ptr::with_exposed_provenance_mut::<[usize; 2]>(tile_node(c, unit));
-    // SAFETY: a live link (or null)
-    unsafe { l.as_mut() }
+    let addr = tile_node(c, unit);
+    (addr != 0).then(|| crate::gamecpp::records::at_head_mut(addr, 0))
 }
 fn link_pair<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> Option<(usize, usize)> {
     link_mut(c, unit).map(|l| (l[LinkSlot::Next as usize], l[LinkSlot::Prev as usize]))
@@ -522,8 +521,8 @@ fn with_bucket_mut<C: UnitsCpp + PlayerRecords, R>(
     index: usize,
     f: impl FnOnce(&mut EeRtsUnitBucket) -> R,
 ) -> R {
-    // SAFETY: the player's 128 buckets
-    f(unsafe { &mut *c.buckets(player).add(index & 0x7f) })
+    let slot = c.buckets(player).wrapping_add(index & 0x7f);
+    f(crate::gamecpp::records::at_head_mut(slot as usize, 0))
 }
 
 /// `RTSPlayer::Reset`: no slot, no units, no ids, flags cleared.

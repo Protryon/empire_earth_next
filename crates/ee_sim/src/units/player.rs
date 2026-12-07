@@ -218,12 +218,11 @@ pub struct Player<'a, H: PlayerHost + ?Sized> {
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
-    fn cap(&self, resource: i32) -> i32 {
+    fn cap(&mut self, resource: i32) -> i32 {
         usize::try_from(resource).ok().and_then(|r| self.saved_ref(|s| s.mResourceCaps.get(r).copied())).unwrap_or(0)
     }
-    pub(crate) fn fields_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
-        // SAFETY: the player's fields record, live while the player is; borrows end before any host call
-        f(unsafe { &*self.fields })
+    pub(crate) fn fields_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
+        self.fields_mut(|fl| f(fl))
     }
     fn queued(&mut self) -> &mut EeUnitsQueued {
         // SAFETY: as `fields_ref`

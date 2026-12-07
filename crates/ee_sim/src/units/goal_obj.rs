@@ -20,12 +20,12 @@ use crate::units::gather::GOAL_GATHER;
 use crate::units::goals;
 use crate::units::location::GOAL_LOCATION;
 use crate::units::rust_goal::{
-    ee_units_rust_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DESTROY,
-    EE_UNITS_GOAL_HOST_BASE_FIELDS, EE_UNITS_GOAL_HOST_FILE_OPEN, EE_UNITS_GOAL_HOST_GOAL_ARG,
-    EE_UNITS_GOAL_HOST_LOCATION_GOAL, EE_UNITS_GOAL_HOST_NEW_GATHER, EE_UNITS_GOAL_HOST_NEW_GOAL,
-    EE_UNITS_GOAL_HOST_READ, EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH, EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS,
-    EE_UNITS_GOAL_HOST_SET_ACTIVE, EE_UNITS_GOAL_HOST_SET_GOAL, EE_UNITS_GOAL_HOST_WRITE, EE_UNITS_GOAL_NEW_GATHER,
-    EE_UNITS_GOAL_NEW_LOCATION, EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
+    EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DESTROY, EE_UNITS_GOAL_HOST_BASE_FIELDS,
+    EE_UNITS_GOAL_HOST_FILE_OPEN, EE_UNITS_GOAL_HOST_GOAL_ARG, EE_UNITS_GOAL_HOST_LOCATION_GOAL,
+    EE_UNITS_GOAL_HOST_NEW_GATHER, EE_UNITS_GOAL_HOST_NEW_GOAL, EE_UNITS_GOAL_HOST_READ,
+    EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH, EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS, EE_UNITS_GOAL_HOST_SET_ACTIVE,
+    EE_UNITS_GOAL_HOST_SET_GOAL, EE_UNITS_GOAL_HOST_WRITE, EE_UNITS_GOAL_NEW_GATHER, EE_UNITS_GOAL_NEW_LOCATION,
+    EE_UNITS_GOAL_SET_PATH_ATTEMPTS,
 };
 use crate::world::goal::Goals;
 use crate::world::state::World;
@@ -374,8 +374,7 @@ pub fn base_host_op(
                 g.kind
             });
             let mut args = EeUnitsGoalIo::default();
-            // SAFETY: the same table, wrapped again by the dispatch
-            unsafe { ee_units_rust_goal(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, kind, a, 0, 0, &mut args, inner) };
+            crate::units::rust_goal::run_goal((EE_UNITS_GOAL_SET_PATH_ATTEMPTS, kind), a, (0, 0), &mut args, inner);
             0
         }
         // the goal calls of a unit (goals.rs): `SetGoal(b, i[0], i[1])`, a new gather goal on resource `a` and
@@ -507,11 +506,10 @@ impl GoalFile for ee_base::fs::cppfile::CppFile {
     }
 }
 
-fn dispatch_goal(action: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo, context: *mut c_void) -> i64 {
+fn dispatch_goal(action: i32, goal: u64, targets: (u64, u64), io: &mut EeUnitsGoalIo, context: *mut c_void) -> i64 {
     let Some(f) = registered() else { return 0 };
     let host = EeUnitsGoalHost { context, op: f };
-    // SAFETY: `goal` is a generational `GoalId` key; callers guarantee `io` and `context` are valid for the call.
-    unsafe { ee_units_rust_goal(action, goal_kind_at(goal as usize), goal, targets.0, targets.1, io, &host) }
+    crate::units::rust_goal::run_goal((action, goal_kind_at(goal as usize)), goal, targets, io, &host)
 }
 
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
@@ -543,15 +541,20 @@ pub(crate) fn delete_goal(goal: u64) {
     dealloc(goal);
 }
 
+fn dispatch_goal_raw(op: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo) -> i64 {
+    let mut local = EeUnitsGoalIo::default();
+    // SAFETY: `io` is null or a valid `EeUnitsGoalIo` (caller's contract).
+    let io = if io.is_null() { &mut local } else { unsafe { &mut *io } };
+    dispatch_goal(op, goal, targets, io, std::ptr::null_mut())
+}
+
 /// One body of the goal `goal` with the registered host and no file or text context (0 when no host is
 /// registered).
 ///
 /// # Safety
 /// `goal` is a live goal's handle, `io` null or a valid block.
 pub fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    let mut local = EeUnitsGoalIo::default();
-    let io = if io.is_null() { &mut local as *mut EeUnitsGoalIo } else { io };
-    dispatch_goal(op, goal, (a, b), io, std::ptr::null_mut())
+    dispatch_goal_raw(op, goal, (a, b), io)
 }
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the

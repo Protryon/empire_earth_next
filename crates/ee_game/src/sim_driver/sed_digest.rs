@@ -902,7 +902,6 @@ pub fn players_digest(out: &mut Vec<String>) {
             out.push(format!("  player {p} none"));
             continue;
         }
-        // SAFETY: the player's tree's record
         let t = crate::tech_tree::objects::tf(crate::tech_tree::objects::player_tree(q));
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
@@ -1308,13 +1307,7 @@ pub fn condition_state(out: &mut Vec<String>) {
     for (i, &c) in sm_list(L_CONDITIONS).iter().enumerate() {
         let f = with_condition_fields(c, |f| *f);
         let words = std::mem::offset_of!(EeScenarioConditionFields, mIsTriggerOn);
-        // SAFETY: the fields' bytes (a plain repr(C) struct)
-        let bytes = unsafe {
-            std::slice::from_raw_parts(
-                core::ptr::from_ref(&f).cast::<u8>(),
-                std::mem::size_of::<EeScenarioConditionFields>(),
-            )
-        };
+        let bytes = super::combat_sweep::bytes(&f);
         let mut s = format!("  condition {} '{}' n", num(i as u32), ht(O::ConditionName, c, 0));
         s += &word_list(&bytes[..words]);
         s += " b";
@@ -1330,13 +1323,7 @@ pub fn condition_state(out: &mut Vec<String>) {
 pub fn effect_state(out: &mut Vec<String>) {
     for (i, &e) in sm_list(L_EFFECTS).iter().enumerate() {
         let f = with_effect_fields(e, |f| *f);
-        // SAFETY: as condition_state
-        let bytes = unsafe {
-            std::slice::from_raw_parts(
-                core::ptr::from_ref(&f).cast::<u8>(),
-                std::mem::size_of::<EeScenarioEffectFields>(),
-            )
-        };
+        let bytes = super::combat_sweep::bytes(&f);
         let mut s = format!("  effect {} '{}' n", num(i as u32), ht(O::EffectName, e, 0));
         s += &word_list(bytes);
         s += &format!(

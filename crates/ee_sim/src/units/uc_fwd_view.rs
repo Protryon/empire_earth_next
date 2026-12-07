@@ -93,11 +93,7 @@ fn max_velocity(x: &Ctx<'_>) -> Option<f32> {
 /// `SetTransformation(*m, true)` of the complex unit `unit`.
 ///
 fn set_transformation(unit: u64, m: u64) -> i64 {
-    // SAFETY: the caller's transformation (its rows) and the member's call
-    unsafe {
-        let rows = &*ptr_ref::<[[f32; 4]; 4]>(m);
-        ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0);
-    }
+    crate::units::u12a_small::game::set_transformation_handle(unit, m, true);
     0
 }
 

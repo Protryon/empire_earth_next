@@ -170,12 +170,10 @@ pub trait AmbientHost {
 
 /// One slot's record behind its pointer: copied out, changed, stored back, never held across a host call.
 fn get<H: AmbientHost + ?Sized>(h: &mut H, slot: usize) -> EeAppAmbientSoundFields {
-    // SAFETY: the host's pointer is a live record for the call
     *crate::gamecpp::records::at_head_mut(h.sound(slot) as usize, 0)
 }
 fn put<H: AmbientHost + ?Sized>(h: &mut H, slot: usize, s: &EeAppAmbientSoundFields) {
-    // SAFETY: as get
-    *crate::gamecpp::records::at_head_mut(h.sound(slot) as usize, 0) = *s
+    *crate::gamecpp::records::at_head_mut(h.sound(slot) as usize, 0) = *s;
 }
 
 /// `EEAmbientSound::Init`: the slot from its database record, silent.

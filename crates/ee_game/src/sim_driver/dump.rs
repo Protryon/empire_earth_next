@@ -487,8 +487,7 @@ fn dump_regions(o: &mut Out) {
     if table.is_null() {
         return;
     }
-    // SAFETY: the map's live region table, under the world's lock
-    let order = ee_sim::combat::regions::regions_order(unsafe { table.as_ref() });
+    let order = ee_sim::combat::regions::regions_order(Some(crate::gamecpp::records::at_head_mut(table as usize, 0)));
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;

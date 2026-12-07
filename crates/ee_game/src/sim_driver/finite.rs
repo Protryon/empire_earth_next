@@ -48,8 +48,10 @@ pub fn first_non_finite() -> Option<String> {
         if p == 0 {
             continue;
         }
-        // SAFETY: the world's live player, read under the world's lock (the after-tick hook)
-        let (saved, fields) = unsafe { (&*gc::records::pl_saved(p), &*gc::records::pl_fields(p)) };
+        let saved: &ee_sim::world::player_fields::EeUnitsPlayerSaved =
+            gc::records::at_head_mut(gc::records::pl_saved(p) as usize, 0);
+        let fields: &ee_sim::world::player_fields::EeUnitsPlayerFields =
+            gc::records::at_head_mut(gc::records::pl_fields(p) as usize, 0);
         s.f(|| format!("player {i} mHighGroundBonus"), saved.mHighGroundBonus);
         s.f(|| format!("player {i} mHealTimer"), saved.mHealTimer);
         s.f(|| format!("player {i} mConversionFactor"), fields.mConversionFactor);
