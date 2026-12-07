@@ -56,10 +56,6 @@ pub fn current_thread_id() -> u32 {
     unsafe { GetCurrentThreadId() }
 }
 
-pub unsafe fn PlatCurrentThreadId() -> u32 {
-    current_thread_id()
-}
-
 pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
     let mutex = try_box(std::mem::zeroed::<PlatMutex>());
     if !mutex.is_null() {
