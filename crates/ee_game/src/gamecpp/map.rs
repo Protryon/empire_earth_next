@@ -15,15 +15,11 @@ use std::ffi::c_void;
 use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::ge::tmobj::{
-    ee_ge_tm_closest_tile_line, ee_ge_tm_closest_tile_point, ee_ge_tm_get, ee_ge_tm_is_valid, ee_ge_tm_mesh_z,
-    ee_ge_tm_register_color_set_out, ee_ge_tm_register_texture_set_out, ee_ge_tm_set_color_table, ee_ge_tm_tile,
-    ee_ge_tm_tile_edit, EeGeTerrainMesh, EeGeTmVal,
-};
-use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_point, ee_ge_tm_point_edit};
+use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_register_texture_set_out, EeGeTerrainMesh, EeGeTmVal};
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
+use ee_sim::terrain::TerrainField;
 #[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
@@ -267,22 +263,15 @@ fn apply_vector(t: &GeTransformation, v: GeVector) -> GeVector {
 
 /// `EEMap::GetGroundPoint` over the map's mesh: x and y kept, z the mesh's height there on a valid tile (the tile
 /// under the point's floor), the point's own z off the map.
-pub(crate) fn mesh_ground_point(mesh: *const EeGeTerrainMesh, at: &Ge3DPoint) -> Ge3DPoint {
+pub(crate) fn terrain_ground_point(terrain: &TerrainField, at: &Ge3DPoint) -> Ge3DPoint {
     let (x, y) = (um::floor_unsigned(at.x) as u32, um::floor_unsigned(at.y) as u32);
-    // SAFETY: a live map's mesh
-    let z = unsafe {
-        if ee_ge_tm_is_valid(mesh, x, y, true) {
-            ee_ge_tm_mesh_z(mesh, at.x, at.y)
-        } else {
-            at.z
-        }
-    };
+    let z = if terrain.is_valid_tile(x, y) { terrain.mesh_z(at.x, at.y) } else { at.z };
     Ge3DPoint { x: at.x, y: at.y, z }
 }
 
 /// The map's ground point under `at`.
 pub(crate) fn ground_point(m: P, at: &Ge3DPoint) -> Ge3DPoint {
-    mesh_ground_point(super::rast::mesh_of(m), at)
+    terrain_ground_point(super::rast::terrain_of(m), at)
 }
 
 /// The world's map's ground point under `at` (`gWorld.mMap->GetGroundPoint`).
@@ -304,8 +293,7 @@ fn mesh(m: P) -> *mut EeGeTerrainMesh {
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
 fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
-    // SAFETY: the map's mesh and a tile of it
-    u32::from(unsafe { (*ee_ge_tm_tile(mesh(m), x, y)).texture_set_id })
+    u32::from(super::rast::terrain_of(m).tile(x, y).texture_set_id)
 }
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
@@ -344,13 +332,12 @@ pub fn ee_gamecpp_map_area_outlines(areas: &[[i32; 4]], continents: &[u16]) {
     if count == 0 {
         return;
     }
-    // SAFETY: the map's live mesh
-    let space = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::SpaceTileCount) > 0 };
-    let rects: Vec<ee_render::ge::map_raise::EeGeAreaRect> = areas[..count]
+    let space = super::rast::terrain_of(m).is_space_map();
+    let rects: Vec<ee_sim::terrain::raise::EeGeAreaRect> = areas[..count]
         .iter()
-        .map(|a| ee_render::ge::map_raise::EeGeAreaRect { bottom: a[0], left: a[1], right: a[2], top: a[3] })
+        .map(|a| ee_sim::terrain::raise::EeGeAreaRect { bottom: a[0], left: a[1], right: a[2], top: a[3] })
         .collect();
-    ee_render::ge::map_raise::area_outlines(
+    ee_sim::terrain::raise::area_outlines(
         &rects,
         &continents[..count],
         space,
@@ -385,8 +372,7 @@ pub fn ee_gamecpp_map_destroy(map: *mut c_void) {
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
         for y in 0..n {
-            // SAFETY: the map's mesh
-            if unsafe { ee_ge_tm_is_valid(mesh(m), x, y, true) }
+            if super::rast::terrain_of(m).is_valid_tile(x, y)
                 && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0
             {
                 terrain_mesh(m, texture_set_id(m, x, y) as i64, false);
@@ -497,11 +483,11 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
         if hf(O::MpLineSolveForZ, 0, &[cptr(&line), ptr(&mut distance), ptr(&mut point)], &[0.0]) == 0 {
             point = line.start;
         }
-        // SAFETY: the map's mesh, the caller's coordinates
-        unsafe { ee_ge_tm_closest_tile_point(mesh(m), &point, x, y) };
+        // SAFETY: the caller's coordinates
+        unsafe { (*x, *y) = super::rast::terrain_of(m).closest_tile_to_point(point) };
     } else {
         // SAFETY: as above
-        unsafe { ee_ge_tm_closest_tile_line(mesh(m), &line, x, y) };
+        unsafe { (*x, *y) = super::rast::terrain_of(m).closest_tile_to_line(&line) };
     }
     // SAFETY: the caller's coordinates
     let (tx, ty) = unsafe { (*x, *y) };
@@ -516,7 +502,7 @@ pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut 
     }
     let px = x as f32 + 0.5;
     let py = y as f32 + 0.5;
-    let z = super::rast::mesh_z(super::rast::mesh_of(m), px, py);
+    let z = super::rast::terrain_of(m).mesh_z(px, py);
     // SAFETY: the caller's point
     unsafe { *out = Ge3DPoint::new(px, py, z) };
     true
@@ -601,8 +587,7 @@ pub fn ee_gamecpp_map_set_tile_terrain(map: *mut c_void, x: i32, y: i32, set: i3
     }
     terrain_mesh(m, set as i64, true);
     let id = h(O::MpTerrainTextureSet, 0, &[set as i64]) as u32;
-    // SAFETY: the map's mesh
-    unsafe { ee_ge_tm_tile_edit(mesh(m), x as u32, y as u32, 3, id) };
+    super::rast::terrain_of_mut(m).set_texture_set(x as u32, y as u32, id as u8);
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
@@ -698,8 +683,7 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
             set.push(k);
             k = k.wrapping_add(1);
         }
-        // SAFETY: the map's mesh and the set's colours
-        unsafe { ee_ge_tm_register_color_set_out(mesh(m), set.as_ptr(), set.len(), &mut id) };
+        id = super::rast::terrain_of_mut(m).register_color_set(&set);
         super::records::terrain_type(kind).mColorSetID = id as i32;
     }
     let count = db_media::terrain_color_count();
@@ -718,12 +702,13 @@ pub fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
     unsafe {
         ee_render::ge::tmobj::EeGeTerrainMesh::set_global_water_state(
             mesh(m),
+            super::rast::terrain_of_mut(m),
             water_set,
             color_set as u32,
             period as u32,
             level,
         );
-        ee_ge_tm_set_color_table(mesh(m), colors.as_ptr(), colors.len());
+        (*mesh(m)).set_color_table(&colors);
     }
 }
 
@@ -823,11 +808,9 @@ pub fn ee_gamecpp_map_sight_record(
         return;
     }
     let index = map_mut(m).array_index_of_handle(tile).map_or(-1, |i| i as i32);
-    let mesh = super::rast::mesh_of(m);
+    let terrain = super::rast::terrain_of(m);
     // SAFETY: the caller's arguments, the world's map
-    unsafe {
-        ee_app_sight_record(shape, kind, player, tile, index, tile_x, tile_y, value, args, m as u64, mesh as *const _)
-    };
+    unsafe { ee_app_sight_record(shape, kind, player, tile, index, tile_x, tile_y, value, args, m as u64, terrain) };
 }
 
 // ---- the map's host for ee_app map.rs (was EEMapHostOp, EEMapHost, EEMapEdit)
@@ -836,13 +819,17 @@ pub fn ee_gamecpp_map_sight_record(
 struct MapIoHost {
     map: P,
     player: P,
-    mesh: *mut EeGeTerrainMesh,
     tiles: Option<Owned>,
 }
 
 impl MapIoHost {
     fn new(map: P, player: P) -> Self {
-        Self { map, player, mesh: super::rast::mesh_of(map).cast_mut(), tiles: None }
+        Self { map, player, tiles: None }
+    }
+
+    /// The map's terrain.
+    fn field<'a>(&self) -> &'a mut TerrainField {
+        super::rast::terrain_of_mut(self.map)
     }
 }
 
@@ -879,34 +866,38 @@ impl MapHost for MapIoHost {
         super::tile::ee_gamecpp_tile_checksum(tile as *const std::ffi::c_void, rts(self.map).mU19561C as u32)
     }
     fn z(&mut self, x: u32, y: u32) -> f32 {
-        unsafe { (*ee_ge_tm_point(self.mesh, x, y)).z }
+        self.field().z(x, y)
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        unsafe { *(*ee_ge_tm_point(self.mesh, x, y)).normal }
+        *self.field().point(x, y).normal.expect("a quantized normal")
     }
     fn texture_set(&mut self, x: u32, y: u32) -> u32 {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as u32 }
+        self.field().tile(x, y).texture_set_id as u32
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, true) }
+        self.field().is_valid_tile(x, y)
     }
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, false) }
+        self.field().is_valid_point(x, y)
     }
     fn water_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).water_info & 0x7f != 0 }
+        self.field().is_water_tile(x, y)
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_space_tile(self.mesh, x, y) }
+        self.field().is_space_tile(x, y)
     }
     fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 2, set, 0.0) }
+        self.field().set_color_set(x, y, set)
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
-        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 3, 0, 0.0) }
+        self.field().set_water_color_set(x, y)
     }
     fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        unsafe { ee_ge_tm_tile_edit(self.mesh, x, y, if on { 0 } else { 1 }, 0) }
+        if on {
+            self.field().reference_tile(x, y)
+        } else {
+            self.field().dereference_tile(x, y)
+        }
     }
     fn sight_enabled(&mut self) -> bool {
         crate::gamecpp::globals::get!(gSightUpdatesEnabled)

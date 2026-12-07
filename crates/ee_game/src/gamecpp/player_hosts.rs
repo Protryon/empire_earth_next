@@ -56,8 +56,7 @@ mod game {
     /// player_events_split.rs').
     pub fn ee_plcpp_events_host(l: &mut EeUnitsPlayerEventList, _player: u64, op: i32, ev: &EeUnitsPlayerEvent) -> i32 {
         let sound_at = |l: &EeUnitsPlayerEventList| l.mSounds[(ev.kind - 1) as usize].raw();
-        // SAFETY (every call below): the game's live sound manager, mini map, mesh and sound objects
-        unsafe {
+        {
             match op {
                 EE_UNITS_EVENTS_PLAYING => {
                     return (!l.mSound.is_null() && ee_sound_manager_node_is_playing(sound_manager(), l.mSound.raw()))
@@ -72,13 +71,10 @@ mod game {
                 EE_UNITS_EVENTS_STOP_PING => ping().mB12185 = false,
                 EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev.x, ev.y, true),
                 EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev.x, ev.y, false),
-                EE_UNITS_EVENTS_X_TILE_ON | EE_UNITS_EVENTS_X_TILE_OFF => ee_render::ge::tmobj::ee_ge_tm_tile_edit(
-                    crate::gamecpp::rast::world_mesh() as *mut _,
-                    ev.x as _,
-                    ev.y as _,
-                    (op == EE_UNITS_EVENTS_X_TILE_OFF) as _,
-                    0,
-                ),
+                EE_UNITS_EVENTS_X_TILE_ON => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
+                    .reference_tile(ev.x as _, ev.y as _),
+                EE_UNITS_EVENTS_X_TILE_OFF => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
+                    .dereference_tile(ev.x as _, ev.y as _),
                 EE_UNITS_EVENTS_X_PLAY => {
                     l.mPlayed = ee_sim::units::player_events::EventSoundInstHandle::from_raw(
                         ee_sound_manager_play_node(sound_manager(), sample_id(sound_at(l)), 1.0, 0.0, 1.0, false),
@@ -218,14 +214,14 @@ pub(crate) mod hosts {
         ee_units_upgrade_call(op, [up as u64, v.as_mut_ptr() as usize as u64], 0) as i32
     }
 
-    fn mesh() -> *mut ee_render::ge::tmobj::EeGeTerrainMesh {
-        crate::gamecpp::rast::world_mesh() as *mut _
+    /// `gWorld.mMap->mTerrainMesh`'s terrain.
+    fn terrain<'a>() -> &'a mut ee_sim::terrain::TerrainField {
+        crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
     }
 
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`.
     fn space_map() -> bool {
-        // SAFETY: the world map's live mesh
-        unsafe { ee_render::ge::tmobj::ee_ge_tm_get(mesh(), ee_render::ge::tmobj::EeGeTmVal::SpaceTileCount) > 0 }
+        terrain().is_space_map()
     }
 
     fn player_id(p: P) -> u32 {
@@ -406,7 +402,7 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
                     let t = crate::gamecpp::map::map_tile(crate::gamecpp::map::world_map(), b, c);
                     let v = crate::gamecpp::map::tile_visibility(t, player_id(p) as usize);
-                    ee_render::ge::tmobj::ee_ge_tm_tile_edit(mesh(), b as u32, c as u32, 2, v);
+                    terrain().set_tile_reference_count(b as u32, c as u32, v as u16);
                 }
                 EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
                     let tree = player_mut(p).objects.mTechnologies.raw();
@@ -449,12 +445,10 @@ pub(crate) mod hosts {
                         && crate::rts::map::map_ref(m).tile(b, c).is_some_and(ee_sim::world::Tile::is_units_empty);
                     return empty as i64;
                 }
-                EE_UNITS_PLAYER_BODY_MESH_VALID => {
-                    return ee_render::ge::tmobj::ee_ge_tm_is_valid(mesh(), b as u32, c as u32, true) as i64
-                }
+                EE_UNITS_PLAYER_BODY_MESH_VALID => return terrain().is_valid_tile(b as u32, c as u32) as i64,
                 EE_UNITS_PLAYER_BODY_MESH_Z => {
                     let at = ua as *const f32;
-                    return crate::gamecpp::rast::mesh_z(mesh(), *at, *at.add(1)).to_bits() as i64;
+                    return terrain().mesh_z(*at, *at.add(1)).to_bits() as i64;
                 }
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW => return h(O::MemFileNew, 0, &[1000, 1, 1]),
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => {

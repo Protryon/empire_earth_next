@@ -13,7 +13,6 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::ge::tmobj::EeGeTerrainMesh;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::effect_manager::EeGfxEffectEntry;
 use ee_render::gfx::effect_obj::{
@@ -150,10 +149,10 @@ fn screen(preferences: bool) -> u32 {
 fn height(point: *const Ge3DPoint) -> f32 {
     // SAFETY: the caller's point
     let at = unsafe { *point };
-    super::rast::mesh_z(super::rast::world_mesh(), at.x, at.y)
+    super::rast::world_terrain().mesh_z(at.x, at.y)
 }
-fn mesh() -> *const EeGeTerrainMesh {
-    super::rast::world_mesh()
+fn terrain() -> &'static ee_sim::terrain::TerrainField {
+    super::rast::world_terrain()
 }
 fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
     crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64
@@ -250,7 +249,7 @@ fn world() -> EeGfxEffectWorld {
         screen,
         weapon_point: ee_gamecpp_fx_weapon_point,
         height,
-        mesh,
+        terrain,
         raster: super::ro_raster::ee_gamecpp_ro_raster(),
         unit_graphic,
         storm: EeGfxStormHost {

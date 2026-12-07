@@ -31,9 +31,7 @@ mod rust {
     }
     /// `mTerrainMesh.CreateFlatMesh(width, height)`
     pub fn create_flat_mesh(map: usize, width: i32, height: i32) {
-        let mesh = crate::gamecpp::rast::mesh_of(map) as *mut ee_render::ge::tmobj::EeGeTerrainMesh;
-        // SAFETY: the live map's mesh
-        unsafe { ee_render::ge::tmobj::EeGeTerrainMesh::create_flat_mesh(mesh, width, height) }
+        crate::gamecpp::rast::terrain_of_mut(map).create_flat_mesh(width, height)
     }
 }
 
