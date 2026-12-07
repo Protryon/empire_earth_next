@@ -11,6 +11,7 @@
 
 pub mod constants;
 
+#[cfg(any(windows, test))]
 mod cstr;
 #[allow(clippy::missing_safety_doc)]
 pub mod file;

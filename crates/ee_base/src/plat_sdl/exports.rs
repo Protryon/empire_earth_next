@@ -138,17 +138,22 @@ mod win32 {
         pub fn DefWindowProcA(window: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
     }
 
-    const NEXT_PROC: &CStr = c"ee.platwindow.next";
-    const WINDOW_ID: &CStr = c"ee.platwindow.id";
+    pub(super) const NEXT_PROC: &CStr = c"ee.platwindow.next";
+    pub(super) const WINDOW_ID: &CStr = c"ee.platwindow.id";
     const WM_ACTIVATE: u32 = 0x0006;
     const WM_ACTIVATEAPP: u32 = 0x001C;
     const WA_INACTIVE: u32 = 0;
-    const GWLP_WNDPROC: c_int = -4;
-    const PROP_HWND: &CStr = c"SDL.window.win32.hwnd";
+    pub(super) const GWLP_WNDPROC: c_int = -4;
+    pub(super) const PROP_HWND: &CStr = c"SDL.window.win32.hwnd";
 
     pub static NATIVE_HOOK: Mutex<Option<PlatNativeMessageHook>> = Mutex::new(None);
 
-    unsafe extern "system" fn subclass_proc(window: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize {
+    pub(super) unsafe extern "system" fn subclass_proc(
+        window: *mut c_void,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
         let next = GetPropA(window, NEXT_PROC.as_ptr());
         let hook = *NATIVE_HOOK.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(h) = hook {
@@ -170,16 +175,6 @@ mod win32 {
         } else {
             CallWindowProcA(next, window, msg, wparam, lparam)
         }
-    }
-
-    pub unsafe fn subclass(window: *mut SdlWindow) {
-        let hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), PROP_HWND.as_ptr(), null_mut());
-        if hwnd.is_null() {
-            return;
-        }
-        SetPropA(hwnd, WINDOW_ID.as_ptr(), SDL_GetWindowID(window) as usize as *mut c_void);
-        SetPropA(hwnd, NEXT_PROC.as_ptr(), GetWindowLongPtrA(hwnd, GWLP_WNDPROC) as *mut c_void);
-        SetWindowLongPtrA(hwnd, GWLP_WNDPROC, subclass_proc as *const () as isize);
     }
 }
 
@@ -319,7 +314,18 @@ pub unsafe fn PlatWindowCreateAt(
         }
     }
     #[cfg(windows)]
-    win32::subclass(window);
+    {
+        let hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), win32::PROP_HWND.as_ptr(), null_mut());
+        if !hwnd.is_null() {
+            win32::SetPropA(hwnd, win32::WINDOW_ID.as_ptr(), SDL_GetWindowID(window) as usize as *mut c_void);
+            win32::SetPropA(
+                hwnd,
+                win32::NEXT_PROC.as_ptr(),
+                win32::GetWindowLongPtrA(hwnd, win32::GWLP_WNDPROC) as *mut c_void,
+            );
+            win32::SetWindowLongPtrA(hwnd, win32::GWLP_WNDPROC, win32::subclass_proc as *const () as isize);
+        }
+    }
     result
 }
 

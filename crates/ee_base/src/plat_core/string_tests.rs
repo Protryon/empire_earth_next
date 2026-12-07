@@ -3,6 +3,45 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::ptr::null;
 
+unsafe fn PlatIToA(value: c_int, buffer: *mut c_char, radix: c_int) -> *mut c_char {
+    if !(2..=36).contains(&radix) {
+        *buffer = 0;
+        return buffer;
+    }
+    let negative = radix == 10 && value < 0;
+    let mut magnitude = if negative { (value as u32).wrapping_neg() } else { value as u32 };
+    let radix = radix as u32;
+    let mut digits = [0u8; 33];
+    let mut n = 0;
+    loop {
+        let d = (magnitude % radix) as u8;
+        digits[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
+        n += 1;
+        magnitude /= radix;
+        if magnitude == 0 {
+            break;
+        }
+    }
+    let mut p = buffer;
+    if negative {
+        *p = b'-' as c_char;
+        p = p.add(1);
+    }
+    while n > 0 {
+        n -= 1;
+        *p = digits[n] as c_char;
+        p = p.add(1);
+    }
+    *p = 0;
+    buffer
+}
+
+unsafe fn PlatMbsUpr(s: *mut u8) -> *mut u8 {
+    let n = c_text::bytes(s.cast()).len();
+    utf8::map_in_place(std::slice::from_raw_parts_mut(s, n), utf8::upper);
+    s
+}
+
 fn c(text: &[u8]) -> Vec<u8> {
     crate::plat_core::c_text::terminated(text)
 }

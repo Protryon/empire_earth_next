@@ -11,10 +11,23 @@
 
 #[cfg(unix)]
 #[path = "thread_posix.rs"]
-pub mod imp;
+mod platform;
 #[cfg(windows)]
 #[path = "thread_win32.rs"]
-pub mod imp;
+mod platform;
+
+/// Platform threading and synchronization plus the shared C-API wrappers.
+pub mod imp {
+    pub use super::platform::*;
+
+    pub unsafe fn PlatCurrentThreadId() -> u32 {
+        current_thread_id()
+    }
+
+    pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
+        mutex_create()
+    }
+}
 
 /// Safe wrapper for `PlatGetLastError`.
 pub fn last_error() -> u32 {

@@ -2,7 +2,7 @@
 //! is the file HANDLE, a `PlatFind*` the search HANDLE, a `PlatFileMapping*` the mapping HANDLE.
 
 use crate::plat_sys::constants::*;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, SetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_INVALID_NAME,
@@ -37,10 +37,6 @@ fn handle(file: *mut PlatFile) -> HANDLE {
     file.cast()
 }
 
-fn result_of(success: i32) -> i32 {
-    (success != 0) as i32
-}
-
 fn copy_find_data(data: &WIN32_FIND_DATAA, out: &mut PlatFindData) {
     let end = data.cFileName.iter().position(|&b| b == 0).unwrap_or(data.cFileName.len());
     let len = end.min(PLAT_MAX_PATH - 1);
@@ -51,16 +47,19 @@ fn copy_find_data(data: &WIN32_FIND_DATAA, out: &mut PlatFindData) {
     out.mAttributes = data.dwFileAttributes;
 }
 
-pub unsafe fn PlatPathGetAttributes(path: *const c_char) -> u32 {
-    GetFileAttributesA(path.cast())
+pub fn path_get_attributes(path: &CStr) -> u32 {
+    // SAFETY: `path` is NUL-terminated.
+    unsafe { GetFileAttributesA(path.as_ptr().cast()) }
 }
 
-pub unsafe fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32 {
-    result_of(SetFileAttributesA(path.cast(), attributes))
+pub fn path_set_attributes(path: &CStr, attributes: u32) -> bool {
+    // SAFETY: `path` is NUL-terminated.
+    unsafe { SetFileAttributesA(path.as_ptr().cast(), attributes) != 0 }
 }
 
-pub unsafe fn PlatDeleteFile(path: *const c_char) -> i32 {
-    result_of(DeleteFileA(path.cast()))
+pub fn delete_file(path: &CStr) -> bool {
+    // SAFETY: `path` is NUL-terminated.
+    unsafe { DeleteFileA(path.as_ptr().cast()) != 0 }
 }
 
 pub fn copy_file(source: &CStr, destination: &CStr, fail_if_exists: bool) -> bool {
@@ -68,14 +67,17 @@ pub fn copy_file(source: &CStr, destination: &CStr, fail_if_exists: bool) -> boo
     unsafe { CopyFileA(source.as_ptr().cast(), destination.as_ptr().cast(), i32::from(fail_if_exists)) != 0 }
 }
 
-pub unsafe fn PlatCreateDirectory(path: *const c_char) -> PlatFileResult {
-    if CreateDirectoryA(path.cast(), null()) != 0 {
-        return PlatFileResult::Ok;
-    }
-    if GetLastError() == ERROR_ALREADY_EXISTS {
-        PlatFileResult::Exists
-    } else {
-        PlatFileResult::NativeError
+pub fn create_directory(path: &CStr) -> PlatFileResult {
+    // SAFETY: `path` is NUL-terminated.
+    unsafe {
+        if CreateDirectoryA(path.as_ptr().cast(), null()) != 0 {
+            return PlatFileResult::Ok;
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            PlatFileResult::Exists
+        } else {
+            PlatFileResult::NativeError
+        }
     }
 }
 
@@ -84,8 +86,10 @@ pub fn remove_directory(path: &CStr) -> bool {
     unsafe { RemoveDirectoryA(path.as_ptr().cast()) != 0 }
 }
 
-pub unsafe fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32 {
-    GetCurrentDirectoryA(size, path.cast())
+pub fn get_current_directory(out: &mut [u8]) -> u32 {
+    // SAFETY: `out` is writable for `out.len()` bytes (or null when empty).
+    let ptr = if out.is_empty() { null_mut() } else { out.as_mut_ptr() };
+    unsafe { GetCurrentDirectoryA(out.len() as u32, ptr) }
 }
 
 pub fn get_temp_directory(out: &mut [u8]) -> u32 {
@@ -101,7 +105,7 @@ pub fn create_temp_file(directory: &CStr, prefix: &CStr, out: &mut [u8]) -> bool
     unsafe { GetTempFileNameA(directory.as_ptr().cast(), prefix.as_ptr().cast(), 0, out.as_mut_ptr()) != 0 }
 }
 
-pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
+pub fn file_open(path: &CStr, access: u32) -> *mut PlatFile {
     let mut desired = 0u32;
     if access & PLAT_FILE_READ != 0 {
         desired |= GENERIC_READ;
@@ -109,15 +113,18 @@ pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
     if access & PLAT_FILE_WRITE != 0 {
         desired |= GENERIC_WRITE;
     }
-    let file = CreateFileA(
-        path.cast(),
-        desired,
-        FILE_SHARE_READ,
-        null(),
-        OPEN_EXISTING,
-        FILE_FLAG_SEQUENTIAL_SCAN,
-        null_mut(),
-    );
+    // SAFETY: `path` is NUL-terminated.
+    let file = unsafe {
+        CreateFileA(
+            path.as_ptr().cast(),
+            desired,
+            FILE_SHARE_READ,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_SEQUENTIAL_SCAN,
+            null_mut(),
+        )
+    };
     if file == INVALID_HANDLE_VALUE {
         null_mut()
     } else {
@@ -126,8 +133,9 @@ pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
 }
 
 /// fopen unchanged: a text mode's CR LF is the CRT's.
-pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void {
-    libc::fopen(path, mode).cast()
+pub fn fopen(path: &CStr, mode: &CStr) -> *mut c_void {
+    // SAFETY: `path` and `mode` are NUL-terminated.
+    unsafe { libc::fopen(path.as_ptr(), mode.as_ptr()).cast() }
 }
 
 pub fn file_create_new(path: &CStr) -> PlatFileResult {
@@ -151,10 +159,6 @@ pub fn file_close(file: *mut PlatFile) -> bool {
     unsafe { CloseHandle(handle(file)) != 0 }
 }
 
-pub unsafe fn PlatFileClose(file: *mut PlatFile) -> i32 {
-    i32::from(file_close(file))
-}
-
 pub fn file_read(file: *mut PlatFile, out: &mut [u8]) -> (bool, u32) {
     let mut done = 0u32;
     // SAFETY: `out` is writable for `out.len()` bytes; `file` is a Win32 file handle.
@@ -172,10 +176,6 @@ pub fn file_write(file: *mut PlatFile, data: &[u8]) -> (bool, u32) {
 pub fn file_get_size(file: *mut PlatFile) -> u32 {
     // SAFETY: queries the Win32 file kernel handle.
     unsafe { GetFileSize(handle(file), null_mut()) }
-}
-
-pub unsafe fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
-    file_get_size(file)
 }
 
 pub fn file_seek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
@@ -200,16 +200,6 @@ pub fn file_get_write_time(file: *mut PlatFile) -> Option<u64> {
         return None;
     }
     Some(((written.dwHighDateTime as u64) << 32) | written.dwLowDateTime as u64)
-}
-
-pub unsafe fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u64) -> i32 {
-    match file_get_write_time(file) {
-        Some(t) => {
-            *time = t;
-            1
-        }
-        None => 0,
-    }
 }
 
 pub fn file_map(file: *mut PlatFile) -> (*mut PlatFileMapping, *const c_void) {
@@ -238,14 +228,17 @@ pub fn file_unmap(mapping: *mut PlatFileMapping, view: *const c_void) {
     }
 }
 
-pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut PlatFind {
-    let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
-    let find = FindFirstFileA(pattern.cast(), &mut data);
-    if find == INVALID_HANDLE_VALUE {
-        return null_mut();
+pub fn find_first(pattern: &CStr, out: &mut PlatFindData) -> *mut PlatFind {
+    // SAFETY: `pattern` is NUL-terminated; `data` is a local `WIN32_FIND_DATAA`.
+    unsafe {
+        let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
+        let find = FindFirstFileA(pattern.as_ptr().cast(), &mut data);
+        if find == INVALID_HANDLE_VALUE {
+            return null_mut();
+        }
+        copy_find_data(&data, out);
+        find.cast()
     }
-    copy_find_data(&data, &mut *out);
-    find.cast()
 }
 
 pub fn find_next(find: *mut PlatFind, out: &mut PlatFindData) -> PlatFileResult {
@@ -264,10 +257,6 @@ pub fn find_next(find: *mut PlatFind, out: &mut PlatFindData) -> PlatFileResult 
     }
 }
 
-pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
-    find_next(find, &mut *out)
-}
-
 pub fn find_close(find: *mut PlatFind) {
     // SAFETY: closes the Win32 find handle while preserving thread-local last error.
     unsafe {
@@ -275,8 +264,4 @@ pub fn find_close(find: *mut PlatFind) {
         FindClose(find.cast());
         SetLastError(error);
     }
-}
-
-pub unsafe fn PlatFindClose(find: *mut PlatFind) {
-    find_close(find);
 }

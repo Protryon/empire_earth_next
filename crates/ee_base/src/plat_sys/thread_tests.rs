@@ -16,36 +16,37 @@ fn current_thread_id_is_nonzero_and_differs_per_thread() {
 }
 
 #[test]
+#[allow(unused_unsafe)]
 fn mutex_is_recursive_and_excludes_other_threads() {
     unsafe {
         let m = PlatMutexCreate();
         assert!(!m.is_null());
         PlatMutexLock(m);
         PlatMutexLock(m);
-        assert_eq!(PlatMutexTryLock(m), 1); // recursive
+        assert!(mutex_try_lock(m)); // recursive
         let addr = m as usize;
-        let held =
-            std::thread::spawn(move || PlatMutexTryLock(std::ptr::with_exposed_provenance_mut(addr))).join().unwrap();
-        assert_eq!(held, 0);
+        let held = std::thread::spawn(move || unsafe { mutex_try_lock(std::ptr::with_exposed_provenance_mut(addr)) })
+            .join()
+            .unwrap();
+        assert!(!held);
         PlatMutexUnlock(m);
         PlatMutexUnlock(m);
         // one lock still held
-        assert_eq!(
-            std::thread::spawn(move || PlatMutexTryLock(std::ptr::with_exposed_provenance_mut(addr))).join().unwrap(),
-            0
-        );
+        assert!(!std::thread::spawn(move || unsafe { mutex_try_lock(std::ptr::with_exposed_provenance_mut(addr)) })
+            .join()
+            .unwrap());
         PlatMutexUnlock(m);
-        let free = std::thread::spawn(move || {
+        let free = std::thread::spawn(move || unsafe {
             let ptr = std::ptr::with_exposed_provenance_mut(addr);
-            let r = PlatMutexTryLock(ptr);
-            if r != 0 {
+            let r = mutex_try_lock(ptr);
+            if r {
                 PlatMutexUnlock(ptr);
             }
             r
         })
         .join()
         .unwrap();
-        assert_eq!(free, 1);
+        assert!(free);
         PlatMutexDestroy(m);
         PlatMutexDestroy(null_mut()); // NULL is ignored
     }

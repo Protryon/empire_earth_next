@@ -19,29 +19,13 @@ pub type WChar = i32;
 /// The value that means "up to the terminator" (`PLAT_TEXT_TERMINATED`).
 pub const PLAT_TEXT_TERMINATED: u32 = 0xFFFF_FFFF;
 
-/// The character at `p` and its byte length, reading no further than the terminator (0, 0 at it).
-unsafe fn decode_at(p: *const u8) -> (u32, usize) {
-    let b0 = *p;
-    if b0 == 0 {
-        return (0, 0);
+/// Advances `p` by one UTF-8 character (or 1 byte at NUL / invalid lead), reading at most 4 bytes.
+fn step_slice(s: &[u8]) -> (u32, usize) {
+    if s.is_empty() {
+        (0, 0)
+    } else {
+        utf8::decode(s)
     }
-    let n = utf8::lead_len(b0);
-    if n <= 1 {
-        return utf8::decode(std::slice::from_raw_parts(p, 1));
-    }
-    // a NUL is never a trail byte: reading one byte at a time up to the first that cannot continue stays in bounds
-    let mut buf = [0u8; 4];
-    buf[0] = b0;
-    let mut have = 1;
-    while have < n {
-        let b = *p.add(have);
-        if b & 0xC0 != 0x80 {
-            break;
-        }
-        buf[have] = b;
-        have += 1;
-    }
-    utf8::decode(&buf[..have])
 }
 
 fn sign(v: i32) -> c_int {
@@ -54,40 +38,6 @@ pub unsafe fn PlatStrICmp(left: *const c_char, right: *const c_char) -> c_int {
     utf8::compare_folded(c_text::bytes(left), c_text::bytes(right))
 }
 
-/// MSVC `_itoa`: a minus sign only in radix 10; other radices format the value's 32-bit two's complement.
-pub unsafe fn PlatIToA(value: c_int, buffer: *mut c_char, radix: c_int) -> *mut c_char {
-    if !(2..=36).contains(&radix) {
-        *buffer = 0;
-        return buffer;
-    }
-    let negative = radix == 10 && value < 0;
-    let mut magnitude = if negative { (value as u32).wrapping_neg() } else { value as u32 };
-    let radix = radix as u32;
-    let mut digits = [0u8; 33];
-    let mut n = 0;
-    loop {
-        let d = (magnitude % radix) as u8;
-        digits[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
-        n += 1;
-        magnitude /= radix;
-        if magnitude == 0 {
-            break;
-        }
-    }
-    let mut p = buffer;
-    if negative {
-        *p = b'-' as c_char;
-        p = p.add(1);
-    }
-    while n > 0 {
-        n -= 1;
-        *p = digits[n] as c_char;
-        p = p.add(1);
-    }
-    *p = 0;
-    buffer
-}
-
 // ---- multibyte strings (UTF-8)
 
 pub unsafe fn PlatMbsLen(s: *const u8) -> usize {
@@ -95,21 +45,24 @@ pub unsafe fn PlatMbsLen(s: *const u8) -> usize {
 }
 
 pub unsafe fn PlatMbsInc(current: *const u8) -> *mut u8 {
-    current.add(decode_at(current).1.max(1)).cast_mut()
+    let (_, n) = step_slice(c_text::bytes(current.cast()));
+    current.add(n.max(1)).cast_mut()
 }
 
 pub unsafe extern "C" fn PlatMbsNInc(current: *const u8, characters: usize) -> *mut u8 {
     if current.is_null() {
         return null_mut();
     }
-    let mut p = current;
+    let bytes = c_text::bytes(current.cast());
+    let mut off = 0usize;
     for _ in 0..characters {
-        if *p == 0 {
+        if off >= bytes.len() {
             break;
         }
-        p = p.add(decode_at(p).1.max(1));
+        let (_, n) = step_slice(&bytes[off..]);
+        off += n.max(1);
     }
-    p.cast_mut()
+    current.add(off).cast_mut()
 }
 
 pub unsafe fn PlatMbsCmp(left: *const u8, right: *const u8) -> c_int {
@@ -123,12 +76,6 @@ pub unsafe fn PlatMbsICmp(left: *const u8, right: *const u8) -> c_int {
 pub unsafe fn PlatMbsLwr(s: *mut u8) -> *mut u8 {
     let n = c_text::bytes(s.cast()).len();
     utf8::map_in_place(std::slice::from_raw_parts_mut(s, n), utf8::fold);
-    s
-}
-
-pub unsafe fn PlatMbsUpr(s: *mut u8) -> *mut u8 {
-    let n = c_text::bytes(s.cast()).len();
-    utf8::map_in_place(std::slice::from_raw_parts_mut(s, n), utf8::upper);
     s
 }
 
@@ -148,7 +95,7 @@ pub fn PlatIsMbbLead(byte: c_uint) -> c_int {
 
 /// The character at `text` (0 at the terminator or for NULL); `out_length` (may be NULL) gets its bytes (0 there).
 pub unsafe extern "C" fn PlatUtf8Decode(text: *const c_char, out_length: *mut u32) -> u32 {
-    let (cp, n) = if text.is_null() { (0, 0) } else { decode_at(text.cast()) };
+    let (cp, n) = if text.is_null() { (0, 0) } else { step_slice(c_text::bytes(text)) };
     if !out_length.is_null() {
         *out_length = n as u32;
     }
