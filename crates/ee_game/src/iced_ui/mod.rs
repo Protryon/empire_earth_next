@@ -3915,6 +3915,16 @@ mod tests {
     }
 
     #[test]
+    fn the_tests_text_uses_only_the_built_in_faces() {
+        theme::load_test_fonts();
+        let faces = ee_iced::font_faces();
+        assert!(faces.iter().all(|(_, from_bytes)| *from_bytes), "no face from the machine: {faces:?}");
+        for family in ["Liberation Sans", "Liberation Serif"] {
+            assert!(faces.iter().any(|(f, _)| f == family), "{family} is built in (theme::sans / theme::serif)");
+        }
+    }
+
+    #[test]
     fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
         use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
         let key = |named| {
