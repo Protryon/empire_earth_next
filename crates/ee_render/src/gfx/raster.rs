@@ -93,7 +93,6 @@ impl EeGfxTextureLoad {
 }
 
 /// The C++'s rasterizer calls, each on the current screen.
-#[repr(C)]
 pub struct EeGfxRaster {
     /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
     pub lighting: fn(kind: EeGfxLighting),

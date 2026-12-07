@@ -559,11 +559,11 @@ unsafe fn digest(h: usize) -> u64 {
             f.u(serial_of(*sm.add(i)) as u64);
         }
         if frames != 0 {
-            f.u(crate::ge::modobj::EeGeModel::size_of(p) as u64);
+            f.u((*p).size_of() as u64);
             for l in 0..lods {
-                f.u(crate::ge::modobj::EeGeModel::polygon_count_at(p, l as u32) as u64);
+                f.u((*p).polygon_count_at(l as u32) as u64);
             }
-            f.u(crate::ge::modobj::EeGeModel::polygon_count_of_hierarchy(p, 0) as u64);
+            f.u((*p).polygon_count_of_hierarchy(0) as u64);
         }
     }
     f.0
@@ -602,7 +602,7 @@ unsafe fn run(line: &str) {
                 let p = EeGeModel::create(host, h, manager);
                 new_model(p, h);
                 let cem = cem_random(w[3].parse().unwrap());
-                let r = EeGeModel::store_loaded(p, &cem, &shared);
+                let r = (*p).store_loaded(&cem, &shared);
                 emit(format!("= {} {r}", name(h)));
             }
             "NewCounts" => {
@@ -618,39 +618,36 @@ unsafe fn run(line: &str) {
                 new_model(p, h);
                 emit(format!("= {}", name(h)));
             }
-            "SetSub" => EeGeModel::set_sub_model(model(2), serial_addr(w[4]), num(3)),
+            "SetSub" => (*model(2)).set_sub_model(serial_addr(w[4]), num(3)),
             "Deref" => deref(serial_addr(w[2])),
             "Reference" => {
                 let h = serial_addr(w[2]);
                 set_refs(h, refs(h) + 1);
             }
             "Dereference" => EeGeModel::dereference(model(2)),
-            "ComputeBoundingVolumes" => EeGeModel::compute_bounding_volumes(model(2)),
+            "ComputeBoundingVolumes" => (*model(2)).compute_bounding_volumes(),
             "ComputeModelNormals" => EeGeModel::compute_normals(model(2)),
-            "PrepareTransforms" => EeGeModel::prepare_transforms(model(2)),
-            "RemoveScale" => EeGeModel::remove_scale(model(2)),
-            "SortTagPoints" => EeGeModel::sort_tag_points(model(2)),
-            "Verify" => emit(format!("= {}", EeGeModel::verify(model(2)) as i32)),
+            "PrepareTransforms" => (*model(2)).prepare_transforms(),
+            "RemoveScale" => (*model(2)).remove_scale(),
+            "SortTagPoints" => (*model(2)).sort_tag_points(),
+            "Verify" => emit(format!("= {}", (*model(2)).verify() as i32)),
             "PolygonCount" => {
-                let (a, b) = (
-                    EeGeModel::polygon_count_at(model(2), num(3)),
-                    EeGeModel::polygon_count_of_hierarchy(model(2), num(3)),
-                );
+                let (a, b) = ((*model(2)).polygon_count_at(num(3)), (*model(2)).polygon_count_of_hierarchy(num(3)));
                 emit(format!("= {a} {b}"));
             }
-            "SetFractional" => EeGeModel::set_fractional(model(2), hex_float(w[3])),
-            "SetCurrentFrame" => EeGeModel::set_current_frame(model(2), num(3)),
-            "SetNextFrame" => EeGeModel::set_next_frame(model(2), num(3)),
+            "SetFractional" => (*model(2)).set_fractional(hex_float(w[3])),
+            "SetCurrentFrame" => (*model(2)).set_current_frame(num(3)),
+            "SetNextFrame" => (*model(2)).set_next_frame(num(3)),
             "SetTexture" => {
                 let t = if w[3] == "0" { 0 } else { serial_addr(w[3]) };
-                EeGeModel::set_texture(model(2), t, num(4));
+                (*model(2)).set_texture(t, num(4));
             }
             "LoadTextures" => {
                 let d: i32 = w[3][1..].parse().unwrap();
-                let r = EeGeModel::load_textures(model(2), &d as *const i32 as usize, num(4));
+                let r = (*model(2)).load_textures(&d as *const i32 as usize, num(4));
                 emit(format!("= {r}"));
             }
-            "SetOpacity" => EeGeModel::set_opacity(model(2), hex_float(w[3])),
+            "SetOpacity" => (*model(2)).set_opacity(hex_float(w[3])),
             "SetClip" => ee_ge_mod_set_clip(model(2), num(3), w[4] == "1"),
             "SetScale" => ee_ge_mod_set_graphics_scale(model(2), hex_float(w[3])),
             "SetTransform" => {
@@ -676,7 +673,7 @@ unsafe fn run(line: &str) {
                 let array = ee_ge_mod_ptr(model(2), which) as usize;
                 cppobj::str_set_bytes(cppobj::str_at(array, num(3) as usize), &quoted(line));
             }
-            "SizeOf" => emit(format!("= {}", EeGeModel::size_of(model(2)))),
+            "SizeOf" => emit(format!("= {}", (*model(2)).size_of())),
             other => panic!("unknown op {other}"),
         }
     }
@@ -809,13 +806,13 @@ fn size_of_counts_pointers_at_the_builds_size() {
     unsafe {
         let p = EeGeModel::create_with_counts(host, h, [1, 0, 0, 0, 1, 0], n, 0, MODEL_MANAGER + 1);
         new_model(p, h);
-        let size = EeGeModel::size_of(p);
+        let size = (*p).size_of();
         let name = cppobj::str_size_of(ee_ge_mod_ptr(p, EeGeModPtr::Name) as usize);
         // 0xd8 + the name + transforms 0x40 + LOD pointer + 4 + polygons 0x1c + 8 + vertices 0x20 + box and radius
         // 0x28 + 0x14 + 4 + frame pointer + 0x60
         let expect = 0xd8 + name + 0x40 + POINTER + 4 + 0x1c + 8 + 0x20 + 0x28 + 0x14 + 4 + POINTER + 0x60;
         assert_eq!(size, expect);
-        assert_eq!(EeGeModel::polygon_count_at(p, 0), 0);
+        assert_eq!((*p).polygon_count_at(0), 0);
         EeGeModel::destroy(p);
         testing::delete_ustring(n);
     }
@@ -837,9 +834,9 @@ fn set_sub_model_moves_the_parent() {
             made.push((h, p));
         }
         let [(parent, pp), (first, fp), (second, sp)] = [made[0], made[1], made[2]];
-        EeGeModel::set_sub_model(pp, first, 0);
+        (*pp).set_sub_model(first, 0);
         assert_eq!(ee_ge_mod_get(fp, EeGeModVal::Parent) as usize, parent);
-        EeGeModel::set_sub_model(pp, second, 0);
+        (*pp).set_sub_model(second, 0);
         assert_eq!(ee_ge_mod_get(fp, EeGeModVal::Parent), 0);
         assert_eq!(ee_ge_mod_get(sp, EeGeModVal::Parent) as usize, parent);
         assert_eq!(refs(first), 1);
@@ -859,7 +856,7 @@ fn prepare_transforms_applies_the_graphics_scale() {
         let p = EeGeModel::create_with_counts(host, h, [1, 1, 0, 0, 1, 0], n, 0, MODEL_MANAGER + 1);
         new_model(p, h);
         ee_ge_mod_set_graphics_scale(p, 2.0);
-        EeGeModel::prepare_transforms(p);
+        (*p).prepare_transforms();
         let t = *(ee_ge_mod_ptr(p, EeGeModPtr::GraphicsTransform) as *const GeTransformation);
         assert_eq!((t.m[0][0], t.m[1][1], t.m[2][2], t.m[3][3]), (2.0, 2.0, 2.0, 1.0));
         EeGeModel::destroy(p);

@@ -66,12 +66,10 @@ impl Host {
     /// The operation's arguments are as `EeGeObjOp` describes.
     unsafe fn op(self, op: EeGeObjOp, obj: usize, a: isize, b: isize) -> isize {
         #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { platform_op(op, obj, a, b) } {
+        if let Some(r) = platform_op(op, obj, a, b) {
             return r;
         }
-        // SAFETY: the host's contract
-        unsafe { (self.host)(self.owner as *mut c_void, op, obj as *mut c_void, a, b) }
+        (self.host)(self.owner as *mut c_void, op, obj as *mut c_void, a, b)
     }
 }
 
@@ -95,46 +93,44 @@ mod plat_window {
 #[cfg(not(test))]
 unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<isize> {
     use ee_base::plat_ui::font::{PlatFont, PlatFontCreate, PlatFontDestroy, PlatFontGetMetrics, PlatFontMetrics};
-    // SAFETY (each call): the caller's contract
     Some(match op {
         EeGeObjOp::PlatFontCreate => {
             let flag = |bit: isize| ((b >> bit) & 1) as std::ffi::c_int;
             let face = obj as *const std::ffi::c_char;
-            unsafe { PlatFontCreate(face, a as i32, flag(0), flag(1), flag(2), flag(3)) as isize }
+            PlatFontCreate(face, a as i32, flag(0), flag(1), flag(2), flag(3)) as isize
         }
         EeGeObjOp::PlatFontDestroy => {
-            unsafe { PlatFontDestroy(obj as *mut PlatFont) };
+            PlatFontDestroy(obj as *mut PlatFont);
             0
         }
         EeGeObjOp::PlatFontHeight => {
-            // SAFETY: all zeroes is a valid value of the metrics (integers)
-            let mut metrics: PlatFontMetrics = unsafe { std::mem::zeroed() };
-            unsafe { PlatFontGetMetrics(obj as *const PlatFont, &mut metrics) };
+            let mut metrics: PlatFontMetrics = std::mem::zeroed();
+            PlatFontGetMetrics(obj as *const PlatFont, &mut metrics);
             metrics.height as isize
         }
         EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
         EeGeObjOp::PlatWindowDestroy => {
-            unsafe { plat_window::PlatWindowDestroy(obj as *mut _) };
+            plat_window::PlatWindowDestroy(obj as *mut _);
             0
         }
         EeGeObjOp::PlatWindowSetSize => {
-            unsafe { plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32) };
+            plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32);
             0
         }
         EeGeObjOp::PlatWindowPosition => {
-            unsafe { plat_window::PlatWindowGetPosition(obj as *mut _, a as *mut i32, b as *mut i32) };
+            plat_window::PlatWindowGetPosition(obj as *mut _, a as *mut i32, b as *mut i32);
             0
         }
         // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
         EeGeObjOp::StrNew => cppobj::owned::str_new() as isize,
-        EeGeObjOp::StrCopy => unsafe { cppobj::owned::str_new_copy(a as usize) as isize },
+        EeGeObjOp::StrCopy => cppobj::owned::str_new_copy(a as usize) as isize,
         EeGeObjOp::StrDelete => {
-            unsafe { cppobj::owned::str_delete(obj) };
+            cppobj::owned::str_delete(obj);
             0
         }
         EeGeObjOp::WStrNew => cppobj::owned::wstr_new(a as u32) as isize,
         EeGeObjOp::WStrDelete => {
-            unsafe { cppobj::owned::wstr_delete(obj) };
+            cppobj::owned::wstr_delete(obj);
             0
         }
         _ => return None,
@@ -190,8 +186,7 @@ pub struct EeGeMat {
 /// `host` serves `owner` until `ee_ge_mat_destroy`.
 pub unsafe fn ee_ge_mat_new(host: EeGeObjHostFn, owner: *mut c_void, screens: u32, lods: u32) -> *mut EeGeMat {
     let host = Host { host, owner: owner as usize };
-    // SAFETY: the host's contract
-    let name = unsafe { host.op(EeGeObjOp::StrNew, 0, 0, 0) } as usize;
+    let name = host.op(EeGeObjOp::StrNew, 0, 0, 0) as usize;
     Box::into_raw(Box::new(EeGeMat {
         host,
         name,
@@ -211,16 +206,13 @@ pub unsafe fn ee_ge_mat_new(host: EeGeObjHostFn, owner: *mut c_void, screens: u3
 /// # Safety
 /// `p` is from `ee_ge_mat_new`; it is not used again.
 pub unsafe fn ee_ge_mat_destroy(p: *mut EeGeMat) {
-    // SAFETY: the caller's contract
-    let m = unsafe { Box::from_raw(p) };
+    let m = Box::from_raw(p);
     for &texture in &m.textures {
         if texture != 0 {
-            // SAFETY: a referenced texture
-            unsafe { m.host.op(EeGeObjOp::TexDereference, texture, 0, 0) };
+            m.host.op(EeGeObjOp::TexDereference, texture, 0, 0);
         }
     }
-    // SAFETY: the material's own string
-    unsafe { m.host.op(EeGeObjOp::StrDelete, m.name, 0, 0) };
+    m.host.op(EeGeObjOp::StrDelete, m.name, 0, 0);
 }
 
 /// `SetTexture(texture, screen)`: the old texture released, the new one referenced.
@@ -246,9 +238,7 @@ pub unsafe fn ee_ge_mat_set_texture(p: *mut EeGeMat, texture: *mut c_void, scree
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_texture(p: *const EeGeMat, screen: u32) -> *mut c_void {
-    // SAFETY: the caller's contract
-    let textures: &Vec<usize> = unsafe { &(*p).textures };
-    textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void
+    (&*p).textures.get(screen as usize).copied().unwrap_or(0) as *mut c_void
 }
 
 /// `GetName()`: the C++ `UString`.
@@ -256,8 +246,7 @@ pub unsafe fn ee_ge_mat_texture(p: *const EeGeMat, screen: u32) -> *mut c_void {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_name(p: *const EeGeMat) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).name as *mut c_void }
+    (*p).name as *mut c_void
 }
 
 /// `SetName(name)`.
@@ -265,8 +254,7 @@ pub unsafe fn ee_ge_mat_name(p: *const EeGeMat) -> *mut c_void {
 /// # Safety
 /// `p` is live; `name` is a `UString`.
 pub unsafe fn ee_ge_mat_set_name(p: *mut EeGeMat, name: *const c_void) {
-    // SAFETY: the caller's contract
-    unsafe { cppobj::str_assign((*p).name, name as usize) }
+    cppobj::str_assign((*p).name, name as usize)
 }
 
 /// `GetColor()`: the colour inside the object (`GEColor`'s layout).
@@ -274,8 +262,7 @@ pub unsafe fn ee_ge_mat_set_name(p: *mut EeGeMat, name: *const c_void) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_color(p: *mut EeGeMat) -> *mut f32 {
-    // SAFETY: the caller's contract
-    unsafe { (*p).color.as_mut_ptr() }
+    (*p).color.as_mut_ptr()
 }
 
 /// `GetOpacity()`.
@@ -283,8 +270,7 @@ pub unsafe fn ee_ge_mat_color(p: *mut EeGeMat) -> *mut f32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_opacity(p: *const EeGeMat) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe { (*p).opacity }
+    (*p).opacity
 }
 
 /// `SetOpacity(opacity)`.
@@ -292,8 +278,7 @@ pub unsafe fn ee_ge_mat_opacity(p: *const EeGeMat) -> f32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_set_opacity(p: *mut EeGeMat, opacity: f32) {
-    // SAFETY: the caller's contract
-    unsafe { (*p).opacity = opacity }
+    (*p).opacity = opacity
 }
 
 /// One unsigned field (`lod` for the polygon ranges; 0 past the levels: the original read past its arrays).
@@ -301,8 +286,7 @@ pub unsafe fn ee_ge_mat_set_opacity(p: *mut EeGeMat, opacity: f32) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_get(p: *const EeGeMat, field: EeGeMatField, lod: u32) -> u32 {
-    // SAFETY: the caller's contract
-    let m = unsafe { &*p };
+    let m = &*p;
     match field {
         EeGeMatField::LodCount => m.polygon_starts.len() as u32,
         EeGeMatField::PolygonStart => m.polygon_starts.get(lod as usize).copied().unwrap_or(0),
@@ -319,8 +303,7 @@ pub unsafe fn ee_ge_mat_get(p: *const EeGeMat, field: EeGeMatField, lod: u32) ->
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_set(p: *mut EeGeMat, field: EeGeMatField, lod: u32, value: u32) {
-    // SAFETY: the caller's contract
-    let m = unsafe { &mut *p };
+    let m = &mut *p;
     let slot = match field {
         EeGeMatField::LodCount | EeGeMatField::ScreenCount => return,
         EeGeMatField::PolygonStart => m.polygon_starts.get_mut(lod as usize),
@@ -340,14 +323,17 @@ pub unsafe fn ee_ge_mat_set(p: *mut EeGeMat, field: EeGeMatField, lod: u32, valu
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_mat_size_of(p: *const EeGeMat, object: usize, string: usize, pointer: usize, ulong: usize) -> u32 {
-    // SAFETY: the caller's contract
-    let (name, screens, lods) = unsafe {
-        let m = &*p;
-        (m.name, m.textures.len(), m.polygon_starts.len())
-    };
-    // SAFETY: the material's own string
-    let name_size = unsafe { cppobj::str_size_of(name) };
-    crate::ge::texture::material_size_of(object, string, name_size, screens as u32, pointer, lods as u32, ulong)
+    let m = &*p;
+    let name_size = cppobj::str_size_of(m.name);
+    crate::ge::texture::material_size_of(
+        object,
+        string,
+        name_size,
+        m.textures.len() as u32,
+        pointer,
+        m.polygon_starts.len() as u32,
+        ulong,
+    )
 }
 
 // ---- GEFont
@@ -395,19 +381,16 @@ pub unsafe fn ee_ge_font_new(
     quality: u32,
 ) -> *mut EeGeFont {
     let host = Host { host, owner: owner as usize };
-    // SAFETY: the host's contract; each call is a statement of its own
-    unsafe {
-        let name = host.op(EeGeObjOp::StrCopy, 0, name as isize, 0) as usize;
-        let face = cppobj::str_text(name) as usize;
-        let flags = (style & 1) | (((style >> 1) & 1) << 1) | (((style >> 2) & 1) << 2) | ((quality == 2) as u32) << 3;
-        let height = (size as i32).wrapping_neg();
-        let font = host.op(EeGeObjOp::PlatFontCreate, face, height as isize, flags as isize) as usize;
-        let mut cell: i32 = 0;
-        if font != 0 {
-            cell = host.op(EeGeObjOp::PlatFontHeight, font, 0, 0) as i32;
-        }
-        Box::into_raw(Box::new(EeGeFont { host, name, font, quality, style, bitmap: 0, size, height: cell }))
+    let name = host.op(EeGeObjOp::StrCopy, 0, name as isize, 0) as usize;
+    let face = cppobj::str_text(name) as usize;
+    let flags = (style & 1) | (((style >> 1) & 1) << 1) | (((style >> 2) & 1) << 2) | ((quality == 2) as u32) << 3;
+    let height = (size as i32).wrapping_neg();
+    let font = host.op(EeGeObjOp::PlatFontCreate, face, height as isize, flags as isize) as usize;
+    let mut cell: i32 = 0;
+    if font != 0 {
+        cell = host.op(EeGeObjOp::PlatFontHeight, font, 0, 0) as i32;
     }
+    Box::into_raw(Box::new(EeGeFont { host, name, font, quality, style, bitmap: 0, size, height: cell }))
 }
 
 /// `~GEFont`: the platform font destroyed, the font bitmap released, then the name.
@@ -415,16 +398,12 @@ pub unsafe fn ee_ge_font_new(
 /// # Safety
 /// `p` is from `ee_ge_font_new`; it is not used again.
 pub unsafe fn ee_ge_font_destroy(p: *mut EeGeFont) {
-    // SAFETY: the caller's contract
-    let f = unsafe { Box::from_raw(p) };
-    // SAFETY: the font's own objects
-    unsafe {
-        f.host.op(EeGeObjOp::PlatFontDestroy, f.font, 0, 0);
-        if f.bitmap != 0 {
-            f.host.op(EeGeObjOp::RefDereference, f.bitmap, 0, 0);
-        }
-        f.host.op(EeGeObjOp::StrDelete, f.name, 0, 0);
+    let f = Box::from_raw(p);
+    f.host.op(EeGeObjOp::PlatFontDestroy, f.font, 0, 0);
+    if f.bitmap != 0 {
+        f.host.op(EeGeObjOp::RefDereference, f.bitmap, 0, 0);
     }
+    f.host.op(EeGeObjOp::StrDelete, f.name, 0, 0);
 }
 
 /// `CompareFont(name, style, quality, size)`: the quality, style and size, then the name.
@@ -432,13 +411,8 @@ pub unsafe fn ee_ge_font_destroy(p: *mut EeGeFont) {
 /// # Safety
 /// `p` is live; `name` is a `UString`.
 pub unsafe fn ee_ge_font_compare(p: *const EeGeFont, name: *const c_void, style: u32, quality: u32, size: u32) -> bool {
-    // SAFETY: the caller's contract
-    let (own, q, st, si) = unsafe {
-        let f = &*p;
-        (f.name, f.quality, f.style, f.size)
-    };
-    // SAFETY: the font's own string
-    q == quality && st == style && si == size && unsafe { cppobj::str_equal(own, name as usize) }
+    let f = &*p;
+    f.quality == quality && f.style == style && f.size == size && cppobj::str_equal(f.name, name as usize)
 }
 
 /// `SetFontBitmap(bitmap)`: stored and referenced (the old one is kept referenced, as the original did).
@@ -455,8 +429,7 @@ pub unsafe fn ee_ge_font_set_bitmap(p: *mut EeGeFont, bitmap: *mut c_void) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).bitmap as *mut c_void }
+    (*p).bitmap as *mut c_void
 }
 
 /// `GetFontName()`: the C++ `UString`.
@@ -464,8 +437,7 @@ pub unsafe fn ee_ge_font_bitmap(p: *const EeGeFont) -> *mut c_void {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_font_name(p: *const EeGeFont) -> *const c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).name as *const c_void }
+    (*p).name as *const c_void
 }
 
 /// `GetOSFont()`: the `PlatFont*`.
@@ -473,8 +445,7 @@ pub unsafe fn ee_ge_font_name(p: *const EeGeFont) -> *const c_void {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_font_os(p: *const EeGeFont) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).font as *mut c_void }
+    (*p).font as *mut c_void
 }
 
 /// One unsigned field.
@@ -482,8 +453,7 @@ pub unsafe fn ee_ge_font_os(p: *const EeGeFont) -> *mut c_void {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_font_value(p: *const EeGeFont, value: EeGeFontValue) -> i32 {
-    // SAFETY: the caller's contract
-    let f = unsafe { &*p };
+    let f = &*p;
     match value {
         EeGeFontValue::Quality => f.quality as i32,
         EeGeFontValue::Size => f.size as i32,
@@ -516,22 +486,19 @@ pub struct EeGeText {
 /// `host` serves `owner` until `ee_ge_text_destroy`; `font` is a `GEFont`.
 pub unsafe fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void, font: *mut c_void) -> *mut EeGeText {
     let host = Host { host, owner: owner as usize };
-    // SAFETY: the host's contract
-    unsafe {
-        let text = host.op(EeGeObjOp::WStrNew, 0, 0x100, 0) as usize;
-        cppobj::reference(font as usize);
-        Box::into_raw(Box::new(EeGeText {
-            host,
-            location: Ge2DPoint::default(),
-            background: [1.0; 3],
-            foreground: [1.0; 3],
-            extent: GeRectangle::default(),
-            text,
-            font: font as usize,
-            alignment: 0,
-            transparent: false,
-        }))
-    }
+    let text = host.op(EeGeObjOp::WStrNew, 0, 0x100, 0) as usize;
+    cppobj::reference(font as usize);
+    Box::into_raw(Box::new(EeGeText {
+        host,
+        location: Ge2DPoint::default(),
+        background: [1.0; 3],
+        foreground: [1.0; 3],
+        extent: GeRectangle::default(),
+        text,
+        font: font as usize,
+        alignment: 0,
+        transparent: false,
+    }))
 }
 
 /// `~GEText`: the font released, then the string.
@@ -539,24 +506,20 @@ pub unsafe fn ee_ge_text_new(host: EeGeObjHostFn, owner: *mut c_void, font: *mut
 /// # Safety
 /// `p` is from `ee_ge_text_new`; it is not used again.
 pub unsafe fn ee_ge_text_destroy(p: *mut EeGeText) {
-    // SAFETY: the caller's contract
-    let t = unsafe { Box::from_raw(p) };
-    // SAFETY: the text's own objects
-    unsafe {
-        t.host.op(EeGeObjOp::RefDereference, t.font, 0, 0);
-        t.host.op(EeGeObjOp::WStrDelete, t.text, 0, 0);
-    }
+    let t = Box::from_raw(p);
+    t.host.op(EeGeObjOp::RefDereference, t.font, 0, 0);
+    t.host.op(EeGeObjOp::WStrDelete, t.text, 0, 0);
 }
 
 /// `ComputeTextExtent()`: nothing without a platform font; else the font's cell height and `ee_ge_text_extent` over
 /// the text's bytes and character count.
 ///
 /// # Safety
-/// `p` is live.
-unsafe fn compute_extent(p: *mut EeGeText) {
-    let text = (*p).text;
-    if let Some(extent) = text_measure(p, cppobj::wstr_text(text), cppobj::wstr_length(text)) {
-        (*p).extent = extent;
+/// `t`'s text string and font are live.
+unsafe fn compute_extent(t: &mut EeGeText) {
+    let text = t.text;
+    if let Some(extent) = text_measure(t, cppobj::wstr_text(text), cppobj::wstr_length(text)) {
+        t.extent = extent;
     }
 }
 
@@ -585,17 +548,18 @@ pub unsafe fn text_measure(p: *const EeGeText, bytes: *const std::ffi::c_char, c
 /// # Safety
 /// `p` and `from` are live and distinct.
 pub unsafe fn ee_ge_text_assign(p: *mut EeGeText, from: *const EeGeText) {
-    let host = (*p).host;
-    host.op(EeGeObjOp::RefDereference, (*p).font, 0, 0);
-    (*p).font = (*from).font;
-    cppobj::reference((*p).font);
-    (*p).transparent = (*from).transparent;
-    (*p).alignment = (*from).alignment;
-    cppobj::wstr_assign((*p).text, (*from).text);
-    (*p).extent = (*from).extent;
-    (*p).foreground = (*from).foreground;
-    (*p).background = (*from).background;
-    (*p).location = (*from).location;
+    let dst = &mut *p;
+    let src = &*from;
+    dst.host.op(EeGeObjOp::RefDereference, dst.font, 0, 0);
+    dst.font = src.font;
+    cppobj::reference(dst.font);
+    dst.transparent = src.transparent;
+    dst.alignment = src.alignment;
+    cppobj::wstr_assign(dst.text, src.text);
+    dst.extent = src.extent;
+    dst.foreground = src.foreground;
+    dst.background = src.background;
+    dst.location = src.location;
 }
 
 /// `SetFont(font)`: the old font released, the new one referenced, the extent measured again.
@@ -603,11 +567,11 @@ pub unsafe fn ee_ge_text_assign(p: *mut EeGeText, from: *const EeGeText) {
 /// # Safety
 /// `p` is live; `font` is a `GEFont`.
 pub unsafe fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void) {
-    let host = (*p).host;
-    host.op(EeGeObjOp::RefDereference, (*p).font, 0, 0);
-    (*p).font = font as usize;
+    let t = &mut *p;
+    t.host.op(EeGeObjOp::RefDereference, t.font, 0, 0);
+    t.font = font as usize;
     cppobj::reference(font as usize);
-    compute_extent(p);
+    compute_extent(t);
 }
 
 /// `SetText(text)`: the string assigned, the extent measured again.
@@ -615,8 +579,9 @@ pub unsafe fn ee_ge_text_set_font(p: *mut EeGeText, font: *mut c_void) {
 /// # Safety
 /// `p` is live; `text` is a `UWideString`.
 pub unsafe fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
-    cppobj::wstr_assign((*p).text, text as usize);
-    compute_extent(p);
+    let t = &mut *p;
+    cppobj::wstr_assign(t.text, text as usize);
+    compute_extent(t);
 }
 
 /// `SetText(UWideString(utf8))`: a temporary wide string of the UTF-8 text assigned, the extent measured again (the
@@ -626,15 +591,13 @@ pub unsafe fn ee_ge_text_set_text(p: *mut EeGeText, text: *const c_void) {
 /// `p` is live; `utf8` is NUL-terminated.
 pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_char) {
     use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_free, ee_uwstring_init};
-    // SAFETY: the caller's contract; `temp` is a fresh record, freed once
-    unsafe {
-        let mut temp = std::mem::zeroed();
-        ee_uwstring_init(&mut temp);
-        ee_uwstring_assign_text(&mut temp, utf8);
-        ee_uwstring_assign(cppobj::wstr((*p).text), &temp);
-        ee_uwstring_free(&mut temp);
-        compute_extent(p);
-    }
+    let t = &mut *p;
+    let mut temp = std::mem::zeroed();
+    ee_uwstring_init(&mut temp);
+    ee_uwstring_assign_text(&mut temp, utf8);
+    ee_uwstring_assign(cppobj::wstr(t.text), &temp);
+    ee_uwstring_free(&mut temp);
+    compute_extent(t);
 }
 
 /// `SetText(UWideString(text))` of a C string (the `UWideString(const char*)` constructor's temporary assigned,
@@ -644,14 +607,12 @@ pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_ch
 /// `p` is live; `text` is NUL-terminated.
 pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char) {
     use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_free, ee_uwstring_init_text};
-    // SAFETY: the caller's contract; `temp` is a fresh record, freed once
-    unsafe {
-        let mut temp = std::mem::zeroed();
-        ee_uwstring_init_text(&mut temp, text);
-        ee_uwstring_assign(cppobj::wstr((*p).text), &temp);
-        ee_uwstring_free(&mut temp);
-        compute_extent(p);
-    }
+    let t = &mut *p;
+    let mut temp = std::mem::zeroed();
+    ee_uwstring_init_text(&mut temp, text);
+    ee_uwstring_assign(cppobj::wstr(t.text), &temp);
+    ee_uwstring_free(&mut temp);
+    compute_extent(t);
 }
 
 /// `GetText()`: the C++ `UWideString`.
@@ -659,8 +620,7 @@ pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char)
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_string(p: *const EeGeText) -> *const c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).text as *const c_void }
+    (*p).text as *const c_void
 }
 
 /// `GetFont()`.
@@ -668,8 +628,7 @@ pub unsafe fn ee_ge_text_string(p: *const EeGeText) -> *const c_void {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_font(p: *const EeGeText) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).font as *mut c_void }
+    (*p).font as *mut c_void
 }
 
 /// `GetFgColor()` (`foreground`) or `GetBgColor()`: the colour inside the object.
@@ -689,8 +648,7 @@ pub unsafe fn ee_ge_text_color(p: *mut EeGeText, foreground: bool) -> *mut f32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_location(p: *mut EeGeText) -> *mut Ge2DPoint {
-    // SAFETY: the caller's contract
-    unsafe { &mut (*p).location }
+    &mut (*p).location
 }
 
 /// `GetTextExtent()`: the rectangle inside the object.
@@ -698,8 +656,7 @@ pub unsafe fn ee_ge_text_location(p: *mut EeGeText) -> *mut Ge2DPoint {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_extent_of(p: *const EeGeText) -> *const GeRectangle {
-    // SAFETY: the caller's contract
-    unsafe { &(*p).extent }
+    &(*p).extent
 }
 
 /// `GetAlignment()`.
@@ -707,8 +664,7 @@ pub unsafe fn ee_ge_text_extent_of(p: *const EeGeText) -> *const GeRectangle {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_alignment(p: *const EeGeText) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { (*p).alignment }
+    (*p).alignment
 }
 
 /// `SetAlignment(alignment)`.
@@ -716,8 +672,7 @@ pub unsafe fn ee_ge_text_alignment(p: *const EeGeText) -> u32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_set_alignment(p: *mut EeGeText, alignment: u32) {
-    // SAFETY: the caller's contract
-    unsafe { (*p).alignment = alignment }
+    (*p).alignment = alignment
 }
 
 /// `GetIsTransparent()`.
@@ -725,8 +680,7 @@ pub unsafe fn ee_ge_text_set_alignment(p: *mut EeGeText, alignment: u32) {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_transparent(p: *const EeGeText) -> bool {
-    // SAFETY: the caller's contract
-    unsafe { (*p).transparent }
+    (*p).transparent
 }
 
 /// `SetIsTransparent(transparent)`.
@@ -734,8 +688,7 @@ pub unsafe fn ee_ge_text_transparent(p: *const EeGeText) -> bool {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_text_set_transparent(p: *mut EeGeText, transparent: bool) {
-    // SAFETY: the caller's contract
-    unsafe { (*p).transparent = transparent }
+    (*p).transparent = transparent
 }
 
 // ---- GEWindow
@@ -785,12 +738,10 @@ pub unsafe fn ee_ge_win_new(
 /// # Safety
 /// `p` is from `ee_ge_win_new`; it is not used again.
 pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
-    // SAFETY: the caller's contract
-    let w = unsafe { Box::from_raw(p) };
+    let w = Box::from_raw(p);
     let _ = w.depth;
     if w.full_screen {
-        // SAFETY: the window's platform window
-        unsafe { w.host.op(EeGeObjOp::PlatWindowDestroy, w.window, 0, 0) };
+        w.host.op(EeGeObjOp::PlatWindowDestroy, w.window, 0, 0);
     }
 }
 
@@ -801,7 +752,12 @@ pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
 pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
     let (host, window) = ((*p).host, (*p).window);
     let (mut x, mut y) = (0i32, 0i32);
-    host.op(EeGeObjOp::PlatWindowPosition, window, &mut x as *mut i32 as isize, &mut y as *mut i32 as isize);
+    host.op(
+        EeGeObjOp::PlatWindowPosition,
+        window,
+        std::ptr::from_mut(&mut x) as isize,
+        std::ptr::from_mut(&mut y) as isize,
+    );
     (*p).origin = Ge2DPoint { x: x as f32, y: y as f32 };
     &(*p).origin
 }
@@ -823,8 +779,7 @@ pub unsafe fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> u32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_win_os(p: *const EeGeWin) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*p).window as *mut c_void }
+    (*p).window as *mut c_void
 }
 
 /// `Resize(width, height)`: the platform window's client area, then the stored size.
