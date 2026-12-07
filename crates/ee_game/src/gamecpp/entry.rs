@@ -234,14 +234,15 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
     unsafe { ee_gamecpp_entry_file_checksum(file as *mut _, text.0 as *const _, 0) as u32 }
 }
 
-/// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
-/// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
-/// timestamps), its low 13 bits appended to the game version. The executable is not summed.
-pub fn ee_gamecpp_entry_initialize_network() {
+/// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
+/// registered, then the lobby checksum (the build's commit, the db tables, the unit AI scripts, the models, the
+/// computer players' AIs and the archives' timestamps), its low 13 bits appended to the game version. The executable
+/// is not summed.
+pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     set_network_folder(directory.0, NET_EXE);
-    let result = h(O::EntryNeInitialize, directory.0, &[]);
+    let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     h(O::EntryRegisterNeMessages, 0, &[]);
     h(O::EntryRegisterEeMessages, 0, &[]);
@@ -536,6 +537,7 @@ fn panic_line(line: &str) {
 /// `command_line` is a terminated C string; `instance` the module's.
 pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line: *const c_char) -> i32 {
     crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
+    let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
     #[cfg(not(test))]
     {
         // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
@@ -586,7 +588,7 @@ pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line
         if !sim {
             splash.start(); // the simulation shows no splash window
         }
-        let mut initialized = super::startup::ee_gamecpp_startup_part1();
+        let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle());
         if !sim {
             splash.stop();
         }
@@ -613,6 +615,7 @@ pub unsafe fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, command_line
         PlatWindowSystemStop();
     }
     drop(splash);
+    drop(net_rt);
     0
 }
 

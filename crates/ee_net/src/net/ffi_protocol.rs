@@ -30,10 +30,11 @@ const ERROR_BEYOND_END: i32 = 0xa;
 const NAME: &[u8] = b"TCP/IP Protocol";
 const PROTOCOL_TYPE: u32 = 1;
 
-/// A protocol: the traffic counters (`mBytesSent`, `mBytesReceived`)
+/// A protocol: the traffic counters (`mBytesSent`, `mBytesReceived`) and optional tokio runtime handle.
 pub struct EeNetProtocol {
     sent: AtomicU32,
     received: AtomicU32,
+    runtime: Option<crate::runtime::NetHandle>,
 }
 
 /// Safe handle table for live `EeNetProtocol` instances (1-based `usize` handles).
@@ -83,10 +84,19 @@ fn add(p: usize, sent: bool, n: u32) {
 
 /// The constructor: registers the protocol and activates its plug-in.
 pub fn ee_net_pr_new() -> usize {
-    let h = alloc_protocol(Arc::new(EeNetProtocol { sent: AtomicU32::new(0), received: AtomicU32::new(0) }));
+    pr_new_inner(None)
+}
+
+fn pr_new_inner(runtime: Option<crate::runtime::NetHandle>) -> usize {
+    let h = alloc_protocol(Arc::new(EeNetProtocol { sent: AtomicU32::new(0), received: AtomicU32::new(0), runtime }));
     registry().push(h);
     sys::activate();
     h
+}
+
+/// Returns the [`crate::runtime::NetHandle`] attached to protocol `p`, if initialized with one.
+pub fn protocol_runtime(p: usize) -> Option<crate::runtime::NetHandle> {
+    get_protocol(p).and_then(|proto| proto.runtime.clone())
 }
 
 /// The destructor: deactivates the plug-in while it is valid and unregisters the protocol.
@@ -101,7 +111,11 @@ pub fn ee_net_pr_free(p: usize) {
 /// `NEInitialize`'s protocols (after its shutdown hook): TCP/IP, freed again when its plug-in is not usable ->
 /// kErrorOK, or kErrorNotFound for no protocol.
 pub fn ee_net_pr_initialize() -> i32 {
-    let p = ee_net_pr_new();
+    pr_initialize_inner(None)
+}
+
+fn pr_initialize_inner(runtime: Option<crate::runtime::NetHandle>) -> i32 {
+    let p = pr_new_inner(runtime);
     if !sys::is_valid() {
         ee_net_pr_free(p);
     }
@@ -112,14 +126,23 @@ pub fn ee_net_pr_initialize() -> i32 {
     }
 }
 
+extern "C" fn protocol_shutdown_hook(_forced: bool) {
+    ee_net_pr_shutdown();
+}
+
 /// `NEInitialize`: the shutdown hook (`NEShutdown`) on the engine's shutdown list, then the protocols; the list's
 /// error if it refuses.
 pub fn ee_net_initialize() -> i32 {
-    extern "C" fn shutdown(_forced: bool) {
-        ee_net_pr_shutdown();
+    match ee_base::util::ee_util_register_shutdown(protocol_shutdown_hook) {
+        0 => pr_initialize_inner(None),
+        e => e as _,
     }
-    match ee_base::util::ee_util_register_shutdown(shutdown) {
-        0 => ee_net_pr_initialize(),
+}
+
+/// Like [`ee_net_initialize`], passing `runtime` into the protocol created during network startup (C2.1).
+pub fn initialize_with_runtime(runtime: crate::runtime::NetHandle) -> i32 {
+    match ee_base::util::ee_util_register_shutdown(protocol_shutdown_hook) {
+        0 => pr_initialize_inner(Some(runtime)),
         e => e as _,
     }
 }
