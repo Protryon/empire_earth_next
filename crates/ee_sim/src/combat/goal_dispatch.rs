@@ -536,14 +536,16 @@ pub fn body<H: GoalHost>(
     }
 }
 
-/// ee_units' `ee_units_rust_goal` for the combat kinds (registered by ee_rust): `io` an `EeUnitsGoalIo`, `host` an
-/// `EeUnitsGoalHost` (the same layouts as `EeCombatGoalIo`, `EeCombatGoalTable`).
-///
-/// # Safety
-/// `io` and `host` point to valid ee_units blocks for the call.
-pub unsafe fn rust_goal(op: i32, kind: u8, goal: u64, a: u64, b: u64, io: *mut c_void, host: *const c_void) -> i64 {
-    // SAFETY: the caller's contract (the same layouts)
-    let (io, table) = (&mut *io.cast::<EeCombatGoalIo>(), &*host.cast::<EeCombatGoalTable>());
+/// Safe internal dispatch for combat goal kinds.
+pub(crate) fn run_combat_goal(
+    dispatch: (i32, u8),
+    goal: u64,
+    targets: (u64, u64),
+    io: &mut EeCombatGoalIo,
+    table: &EeCombatGoalTable,
+) -> i64 {
+    let (op, kind) = dispatch;
+    let (a, b) = targets;
     let mut h = TableHost(table);
     let mut ints = io.i;
     let mut point = [io.f[0], io.f[1], io.f[2]];
@@ -556,6 +558,16 @@ pub unsafe fn rust_goal(op: i32, kind: u8, goal: u64, a: u64, b: u64, io: *mut c
     io.i = ints;
     io.f[..3].copy_from_slice(&point);
     result
+}
+
+/// ee_units' `ee_units_rust_goal` for the combat kinds (registered by ee_rust): `io` an `EeUnitsGoalIo`, `host` an
+/// `EeUnitsGoalHost` (the same layouts as `EeCombatGoalIo`, `EeCombatGoalTable`).
+///
+/// # Safety
+/// `io` and `host` point to valid ee_units blocks for the call.
+pub unsafe fn rust_goal(op: i32, kind: u8, goal: u64, a: u64, b: u64, io: *mut c_void, host: *const c_void) -> i64 {
+    // SAFETY: the caller's contract (the same layouts)
+    run_combat_goal((op, kind), goal, (a, b), &mut *io.cast::<EeCombatGoalIo>(), &*host.cast::<EeCombatGoalTable>())
 }
 
 #[cfg(test)]

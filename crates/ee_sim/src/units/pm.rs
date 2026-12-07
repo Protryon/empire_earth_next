@@ -344,8 +344,7 @@ macro_rules! wr {
 /// a `bool` member read as its byte (a byte other than 0 or 1 is a C++ `true`)
 macro_rules! rb {
     ($u:expr, $f:ident) => {
-        // SAFETY: as rd!; the byte read is valid for any value
-        unsafe { *(std::ptr::addr_of!((*$u.cx).$f) as *const u8) != 0 }
+        crate::units::pm::cx_mut($u).$f
     };
 }
 pub(crate) use {rb, rd, wr};

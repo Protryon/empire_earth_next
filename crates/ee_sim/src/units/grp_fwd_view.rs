@@ -141,9 +141,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             }
             // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected` (its record at its address: no vtable)
             EE_UNITS_UH_CLASS_ENUM => (*(b as *const EeCalamityClassFields)).mClassEnum as i32 as i64,
-            EE_UNITS_UH_CAST_BY_ALL => i64::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
-                (*(b as *const EeCalamityClassFields)).mIsCastByAllSelected
-            ))),
+            EE_UNITS_UH_CAST_BY_ALL => i64::from((*(b as *const EeCalamityClassFields)).mIsCastByAllSelected),
             // `ee_units_ag_split_calamity_casters(ActiveOf(a), b, node c, d == -1 ? NULL : UnitOf(d))`
             EE_UNITS_UH_SPLIT_CASTERS => {
                 let target = if d as u32 != u32::MAX { crate::units::goal_spec::resolve(d as u32) } else { 0 };
@@ -154,15 +152,13 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             EE_UNITS_UH_ATTACKABLE => {
                 let class = &*crate::units::rec::class(id()?);
                 i64::from(
-                    crate::world::unit_fields::bool_byte(std::ptr::addr_of!(class.mIsFlare)) == 0
+                    !class.mIsFlare
                         && crate::combat::damage_table::ee_combat_damage_factor(class.mFamily as i32, long(c) as i32)
                             > 0.0,
                 )
             }
             // node `b`'s `mData->mMakesUnit`
-            EE_UNITS_UH_NODE_MAKES_UNIT => i64::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
-                (*crate::units::rec::node_data(b)).mMakesUnit
-            ))),
+            EE_UNITS_UH_NODE_MAKES_UNIT => i64::from((*crate::units::rec::node_data(b)).mMakesUnit),
             // `EEIsEpochID(c)`
             EE_UNITS_UH_IS_EPOCH => {
                 i64::from(long(c) >= 0 && long(c) < i64::from(crate::tech::tech_ids::ee_tech_epoch_count()))

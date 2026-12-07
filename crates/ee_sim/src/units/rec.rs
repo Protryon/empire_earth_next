@@ -271,6 +271,16 @@ pub(crate) fn tile_view<'t>(t: &'t WorldRead, tile: u64) -> Option<crate::world:
     }
 }
 
+/// Reads `(mNext, mPrev)` from a live `RTSUnitLink` tile node handle (`0` returns `(0, 0)`).
+pub(crate) fn tile_node_links(node: u64) -> (u64, u64) {
+    if node == 0 {
+        return (0, 0);
+    }
+    // SAFETY: live unit's `RTSUnitLink` (`[mNext, mPrev]`)
+    let pair = unsafe { *std::ptr::with_exposed_provenance::<[usize; 2]>(node as usize) };
+    (pair[0] as u64, pair[1] as u64)
+}
+
 /// Safe view of a live player handle (returns `None` when `player == 0`).
 pub(crate) fn player_view<'t>(t: &'t WorldRead, player: u64) -> Option<crate::world::PlayerView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live player
