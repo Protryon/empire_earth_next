@@ -12,7 +12,7 @@ pub const WATER_GRID: usize = 33;
 pub fn water_texture_indices(texture_count: i32) -> Vec<Vec<u32>> {
     let mut random = ee_base::random::URandom::new(0);
     let last = texture_count.wrapping_sub(1);
-    let mut grid = vec![vec![0 as u32; WATER_GRID]; WATER_GRID];
+    let mut grid = vec![vec![0u32; WATER_GRID]; WATER_GRID];
     for row in grid.iter_mut() {
         for cell in row.iter_mut() {
             let mut index = lrintf(random.generate() * (last.wrapping_add(1)) as f32) as i32;
