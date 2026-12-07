@@ -17,6 +17,7 @@ use crate::rect::{um_floor, UiRect};
 
 /// The control types `CreateControl` dispatches on (`UIDbControlType`; private: the generated header would clash with
 /// wingdi's BITMAP).
+#[cfg(test)]
 const BITMAP: u32 = T::kDbControlBitmap as u32;
 const EDITABLE_COMBO_BOX: u32 = T::kDbControlEditableComboBox as u32;
 const COMBO_BOX: u32 = T::kDbControlComboBox as u32;
@@ -169,6 +170,7 @@ pub struct Table {
 
 /// The default constructor's fields: an empty bitmap description. The C++ left `mStringTableID`, `mPageSize`,
 /// `mAlwaysDirty`, `mFitRectToText`, `mScaleToControl` and `mLoopMovie` unset; they are zero here.
+#[cfg(test)]
 pub fn init() -> TableFields {
     TableFields {
         background_opacity: 0.0,
@@ -220,7 +222,7 @@ fn texture_rect(left: i32, top: i32, right: i32, bottom: i32) -> UiRect {
 
 /// The record constructor: every field, the layout, the colours and the texture rectangles from a database record
 /// (the five file and sound names are the C++'s `UString`s). A help string id at or below zero is none.
-pub fn from_record(r: &DbControl) -> Table {
+pub(crate) fn from_record(r: &DbControl) -> Table {
     let layout = Layout {
         left_offset: r.left_offset,
         right_offset: r.right_offset,
@@ -280,7 +282,7 @@ pub fn from_record(r: &DbControl) -> Table {
 }
 
 /// `Create` keeps a record: its id is not negative.
-pub fn record_is_control(id: i32) -> bool {
+pub(crate) fn record_is_control(id: i32) -> bool {
     id >= 0
 }
 
@@ -307,7 +309,7 @@ pub trait TablesHost {
 
 /// `AddControlLike`'s searches: the slot of the template (the last table with that id) when no table has the new
 /// id and no table of the template's form has the form index; `None` is `kErrorNotFound`.
-pub fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form_index: i32) -> Option<usize> {
+pub(crate) fn find_template(h: &impl TablesHost, template_id: i32, id: i32, form_index: i32) -> Option<usize> {
     let mut template = None;
     for i in 0..h.len() {
         if let Some(k) = h.key(i) {
@@ -369,7 +371,7 @@ pub fn like(
 
 /// `MoveControlsHorizontally`: the deltas added to the left and right offsets of the form's controls with a form
 /// index in `first..=last` whose left and right are fractions of the window -> how many moved.
-pub fn move_horizontally(
+pub(crate) fn move_horizontally(
     h: &mut impl TablesHost,
     form_id: i32,
     first: i32,
@@ -397,7 +399,7 @@ pub fn move_horizontally(
 
 /// `SetupFont`: a scaled font's size follows the window (not the control) when asked, and always for the controls
 /// with lines of text (combo boxes, multi-line edit boxes and labels, list boxes, the scrolling label).
-pub fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
+pub(crate) fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
     scale_to_window
         || matches!(
             control_type,
@@ -416,18 +418,18 @@ pub fn font_scales_to_window(control_type: u32, scale_to_window: bool) -> bool {
 }
 
 /// A font scaled to the control: the control's height less twice the border.
-pub fn control_font_size(height: f32, border: i32) -> i32 {
+pub(crate) fn control_font_size(height: f32, border: i32) -> i32 {
     um_floor(height - border.wrapping_mul(2) as f32)
 }
 
 /// A font scaled to the window: the table font's height by the window's height over the form's designed height.
-pub fn window_font_size(font_height: i32, window_height: u32, designed_height: u32) -> i32 {
+pub(crate) fn window_font_size(font_height: i32, window_height: u32, designed_height: u32) -> i32 {
     um_floor(font_height as f32 * window_height as f32 / designed_height as f32)
 }
 
 /// `SetupStringArray`: the strings `begin..=end` of the string table, none unless `begin` is positive and `end` not
 /// before it -> their count.
-pub fn string_count(begin: i32, end: i32) -> u32 {
+pub(crate) fn string_count(begin: i32, end: i32) -> u32 {
     if begin > 0 && end >= begin {
         (end - begin + 1) as u32
     } else {
@@ -437,14 +439,14 @@ pub fn string_count(begin: i32, end: i32) -> u32 {
 
 /// `CreateControl`'s and `RelayoutControl`'s parent: the window, one pixel short on the right and bottom unless the
 /// form uses exclusive coordinates.
-pub fn parent_rect(window_width: u32, window_height: u32, exclusive: bool) -> UiRect {
+pub(crate) fn parent_rect(window_width: u32, window_height: u32, exclusive: bool) -> UiRect {
     let offset = if exclusive { 0.0 } else { 1.0 };
     UiRect::new(0.0, 0.0, window_width as f32 - offset, window_height as f32 - offset)
 }
 
 /// The rectangle a control's font is sized from: the control's, one pixel wider and taller under exclusive
 /// coordinates.
-pub fn font_rect(rect: &UiRect, exclusive: bool) -> UiRect {
+pub(crate) fn font_rect(rect: &UiRect, exclusive: bool) -> UiRect {
     let mut r = *rect;
     if exclusive {
         r.right += 1.0;
@@ -468,12 +470,12 @@ pub fn combo_list(rect: &UiRect, scale_to_control: bool, font_height: i32, borde
 
 /// `CreateFileComboBox`: the box's width (one more than the rectangle's) and height (the rectangle's, floored, plus
 /// one).
-pub fn file_combo_size(rect: &UiRect) -> (f32, i32) {
+pub(crate) fn file_combo_size(rect: &UiRect) -> (f32, i32) {
     (rect.width() + 1.0, um_floor(rect.height()) + 1)
 }
 
 /// `CreateScrollBar`: a bar's length, one more than the rectangle's height (vertical) or width.
-pub fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
+pub(crate) fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
     if vertical {
         rect.height() + 1.0
     } else {
@@ -482,7 +484,7 @@ pub fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
 }
 
 /// `CreateSlider`: the page size, capped below the range.
-pub fn slider_page_size(start_range: i32, end_range: i32, page_size: i32) -> i32 {
+pub(crate) fn slider_page_size(start_range: i32, end_range: i32, page_size: i32) -> i32 {
     let range = end_range.wrapping_sub(start_range);
     if page_size >= range {
         range.wrapping_sub(1)

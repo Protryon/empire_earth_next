@@ -525,7 +525,7 @@ pub(crate) fn status_string(status: i32) -> isize {
 }
 
 /// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
-pub fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
+pub(crate) fn ee_won_lobby_status_string(status: i32) -> *mut EeWonGstr {
     status_string(status) as *mut EeWonGstr
 }
 

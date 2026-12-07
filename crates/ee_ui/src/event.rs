@@ -50,7 +50,7 @@ pub trait EventsHost {
 }
 
 /// `UIEvent::CreateControlEvents` and `CreateFormEvents`.
-pub fn create_events(h: &mut impl EventsHost) -> i32 {
+pub(crate) fn create_events(h: &mut impl EventsHost) -> i32 {
     let mut count: u32 = 0;
     h.open();
     let mut result = h.read_count(&mut count);
@@ -95,7 +95,7 @@ pub fn initialize(h: &mut impl EventCountHost) -> i32 {
 
 /// `UIEvent::Uninitialize`: the last user uninitialises it; a success counts one user less, kept: also from a count
 /// already at 0 (it wraps).
-pub fn uninitialize(h: &mut impl EventCountHost) -> i32 {
+pub(crate) fn uninitialize(h: &mut impl EventCountHost) -> i32 {
     let mut result = ERROR_OK;
     if h.count() == 1 {
         result = h.uninitialize_event();
