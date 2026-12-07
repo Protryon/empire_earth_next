@@ -222,27 +222,6 @@ impl EESMEffect {
     }
 }
 
-/// An id list (an object's units, an effect's objects) becomes the `count` ids at `ids`.
-///
-/// # Safety
-/// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
-pub unsafe fn ee_scenario_ids_assign(list: *mut EeScenarioObjectUnits, ids: *const u32, count: usize) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let ids = if count == 0 { &[][..] } else { std::slice::from_raw_parts(ids, count) };
-        (*list).assign(ids);
-    }
-}
-
-/// `list.push_back(id)`.
-///
-/// # Safety
-/// `list` is a live list.
-pub unsafe fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, id: u32) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).push(id) };
-}
-
 /// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): a Rust-owned
 /// array of boxed entries (an entry's address stays the same while the editor holds it).
 #[derive(Debug)]
@@ -383,12 +362,8 @@ impl Default for EESMDialogMessage {
 }
 
 /// `new EESMDialogMessage(*m)` (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-///
-/// # Safety
-/// `m` is a live message.
-pub unsafe fn ee_scenario_message_clone(m: *const EESMDialogMessage) -> *mut EESMDialogMessage {
-    // SAFETY: the caller's contract
-    Box::into_raw(Box::new(unsafe { (*m).clone_of() }))
+pub fn ee_scenario_message_clone(m: &EESMDialogMessage) -> *mut EESMDialogMessage {
+    Box::into_raw(Box::new(m.clone_of()))
 }
 
 /// `delete m` of a message [`ee_scenario_message_clone`] made (NULL: nothing).
@@ -463,15 +438,6 @@ impl EeScenarioMessages {
     }
 }
 
-/// The manager's destructor's: every message destroyed, the storage freed.
-///
-/// # Safety
-/// `m` is the manager's live array.
-pub unsafe fn ee_scenario_messages_free(m: *mut EeScenarioMessages) {
-    // SAFETY: the caller's contract
-    unsafe { (*m).free() };
-}
-
 /// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS
 /// round 4): a Rust-owned array.
 #[derive(Debug)]
@@ -544,28 +510,10 @@ impl EeScenarioStrings {
     }
 }
 
-/// `list.push_back(UWideString(text))`.
-///
-/// # Safety
-/// `list` is a live list, `text` a C string.
-pub unsafe fn ee_scenario_strings_push_text(list: *mut EeScenarioStrings, text: *const std::ffi::c_char) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).push(std::ffi::CStr::from_ptr(text).to_bytes()) };
-}
-
-/// `list.clear()`.
-///
-/// # Safety
-/// `list` is a live list.
-pub unsafe fn ee_scenario_strings_clear(list: *mut EeScenarioStrings) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).clear() };
-}
-
 /// The scenario manager's strings and lists (were `EEScenarioManager`'s members until scenario/RTS round 4): the
 /// export file name and the last chat line (C++-made `UWideString`s: the manager's member constructs and destroys
 /// them), the unit classes whose media `Prepare` loaded, the trigger text import's errors (Rust arrays, freed by
-/// [`ee_scenario_manager_data_free`]).
+/// [`EeScenarioManagerData::free`]).
 #[derive(Debug)]
 pub struct EeScenarioManagerData {
     /// the editor's trigger text file name (the manager's save, string 0)
@@ -582,15 +530,6 @@ impl EeScenarioManagerData {
         self.mUnitClassMedia.free();
         self.mImportErrors.free();
     }
-}
-
-/// The manager's destructor's: the two arrays freed (the strings are the C++ member's).
-///
-/// # Safety
-/// `d` is the manager's live record.
-pub unsafe fn ee_scenario_manager_data_free(d: *mut EeScenarioManagerData) {
-    // SAFETY: the caller's contract
-    unsafe { (*d).free() };
 }
 
 /// A scenario's seven media strings (`EESMMediaStrings`, ee/EESMMediaStrings.h until scenario/RTS round 5; the
@@ -633,15 +572,6 @@ impl EESMMediaStrings {
             _ => &mut self.mInstructions,
         }
     }
-}
-
-/// `m->GetSection(k)`: the address of the media strings' section `k` (a `UWideString`).
-///
-/// # Safety
-/// `m` is live media strings.
-pub unsafe fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: u32) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { core::ptr::from_mut((*m).section(k as usize)).cast() }
 }
 
 /// The element at `p` as its record (`T` the list's), borrowed until the next call that may free it.

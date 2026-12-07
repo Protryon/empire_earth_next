@@ -224,22 +224,9 @@ pub fn ee_path_request_done(h: *const c_void) -> bool {
     with_request(h as u64, |q| q.r.done).unwrap_or(false)
 }
 
-/// `mPath.size()`; with `out` non-NULL its tiles (x, y pairs of `long`) up to `cap` into it.
-///
-/// # Safety
-/// `h` a live request; `out` NULL or writable for `cap` pairs.
-pub unsafe fn ee_path_request_tiles(h: *const c_void, out: *mut i32, cap: u32) -> u32 {
-    let path = with_request(h as u64, |q| q.path.clone()).unwrap_or_default();
-    if !out.is_null() && cap > 0 {
-        let count = path.len().min(cap as usize);
-        // SAFETY: caller guarantees `out` is writable for `cap` pairs.
-        let dst = std::slice::from_raw_parts_mut(out, 2 * count);
-        for (k, t) in path.iter().take(count).enumerate() {
-            dst[2 * k] = t[0];
-            dst[2 * k + 1] = t[1];
-        }
-    }
-    path.len() as u32
+/// The request's finished path tiles (`mPath`).
+pub fn path_tiles(h: u64) -> Vec<[i32; 2]> {
+    with_request(h, |q| q.path.clone()).unwrap_or_default()
 }
 
 // ---- the game's manager's calls for a request (pm.rs `call`)
@@ -344,17 +331,8 @@ mod tests {
         let h = new(1, 1, [0, 0], [9, 9], &[true; 17]);
         add_ref(h);
         set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
-        // SAFETY: live until the last release
-        unsafe {
-            assert!(ee_path_request_done(core::ptr::with_exposed_provenance(h as usize)));
-            assert_eq!(
-                ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), std::ptr::null_mut(), 0),
-                3
-            );
-            let mut out = [0_i32; 4];
-            assert_eq!(ee_path_request_tiles(core::ptr::with_exposed_provenance(h as usize), out.as_mut_ptr(), 2), 3);
-            assert_eq!(out, [1, 1, 5, 6]);
-        }
+        assert!(ee_path_request_done(core::ptr::with_exposed_provenance(h as usize)));
+        assert_eq!(path_tiles(h), vec![[1, 1], [5, 6], [9, 9]]);
         assert_eq!(record_of(h).r.length, 42);
         release(h);
         // still one reference

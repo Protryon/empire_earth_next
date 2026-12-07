@@ -17,8 +17,7 @@ use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::cinematic::*;
 use ee_sim::scenario::elements::{
-    ee_scenario_media_section, ee_scenario_message_clone, ee_scenario_strings_push_text, EESMMediaStrings,
-    EeScenarioManagerData, EeScenarioMessages,
+    ee_scenario_message_clone, EESMMediaStrings, EeScenarioManagerData, EeScenarioMessages,
 };
 use ee_sim::scenario::entry::{
     manager_lists, EeScenarioStreamContext, EeScenarioTextContext, EE_SCENARIO_EN_CAMPAIGN_PREFIX,
@@ -69,7 +68,7 @@ mod sys {
     pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
     pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
-    pub(crate) use ee_sim::astar::area_ops::ee_astar_area_get_tiles;
+    pub(crate) use ee_sim::astar::area_ops::area_get_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_area_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager_save;
@@ -239,7 +238,7 @@ pub(crate) unsafe fn round_op(mgr: *mut c_void, op: u32, a: i64, _b: i64, _time:
             #[cfg(not(test))]
             {
                 let msg = (*m).mMessages.mData.add(a as usize);
-                let cloned = ee_scenario_message_clone(msg);
+                let cloned = ee_scenario_message_clone(&*msg);
                 sys::ee_screens_ui_post(g::get!(gUserInterface).cast(), 0x422, cloned.cast(), null_mut());
             }
             0
@@ -360,16 +359,16 @@ pub(crate) unsafe fn text_op(
             TEXT_MSG.with(|msg| {
                 let b = msg.borrow();
                 let p = if b.is_empty() { c"".as_ptr() } else { b.as_ptr().cast() };
-                ee_scenario_strings_push_text(&mut (*m).mData.mImportErrors, p);
+                (*m).mData.mImportErrors.push(std::ffi::CStr::from_ptr(p).to_bytes());
             });
             null_mut()
         }
         EE_SCENARIO_TEXT_OP_MEDIA => {
-            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as u32) as *const EeUWideStringObj;
+            let sec = (*m).mMediaStrings.section(slot as usize) as *const EeUWideStringObj;
             ee_uwstring_text((*sec).rec) as *mut c_void
         }
         EE_SCENARIO_TEXT_OP_SET_MEDIA => {
-            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, slot as u32) as *mut EeUWideStringObj;
+            let sec = (*m).mMediaStrings.section(slot as usize) as *mut EeUWideStringObj;
             ee_uwstring_assign_text((*sec).rec, text);
             null_mut()
         }
@@ -518,7 +517,7 @@ pub(crate) unsafe fn capture(op: u32, p: *const c_void, a: i64, b: i64) -> i64 {
         }
         EE_SCENARIO_CAP_MEDIA_SECTION => {
             let m = ptr::<EeScenarioManagerLayout>(p as usize);
-            let sec = ee_scenario_media_section(&mut (*m).mMediaStrings, a as u32) as *const EeUWideStringObj;
+            let sec = (*m).mMediaStrings.section(a as usize) as *const EeUWideStringObj;
             ee_uwstring_text((*sec).rec) as usize as i64
         }
         EE_SCENARIO_CAP_LAST_SUM => {
@@ -1433,7 +1432,7 @@ pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: &[i64; 6]) -> i64 {
             let a = args(1);
             let eff = eff(head());
             let mgr = g_fields().mScenarioManager as *mut EeScenarioManagerLayout;
-            let sec = ee_scenario_media_section(&mut (*mgr).mMediaStrings, a[0] as u32) as *mut EeUWideStringObj;
+            let sec = (*mgr).mMediaStrings.section(a[0] as usize) as *mut EeUWideStringObj;
             let mut text = wstr::bytes(sec as P);
             text.push(b'\n');
             text.extend_from_slice(&wstr::bytes(&eff.mDescription as *const _ as P));
@@ -1503,11 +1502,6 @@ pub(crate) unsafe fn world_y(ctx: *mut c_void, op: u32, a: &[i64; 6]) -> i64 {
         }
         _ => 0,
     }
-}
-
-extern "C" fn wz_tiles_push(ctx: *mut c_void, x: i32, y: i32) {
-    // SAFETY: ctx is &mut Vec<[c_long; 2]> from world_object
-    unsafe { (*(ctx as *mut Vec<[i32; 2]>)).push([x, y]) };
 }
 
 /// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
@@ -1661,7 +1655,9 @@ pub(crate) unsafe fn world_object(hctx: &ee_sim::scenario::entry::EeScenarioHost
                 ) as *const ee_sim::astar::area::EeAStarAreaRecord;
                 let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
                 let n = tiles.len();
-                sys::ee_astar_area_get_tiles(town.cast(), n, core::ptr::from_mut(&mut tiles).cast(), wz_tiles_push);
+                for t in sys::area_get_tiles(&*town, n) {
+                    tiles.push([t.x, t.y]);
+                }
                 WZ_TILES.with(|t| *t.borrow_mut() = tiles);
             }
             0

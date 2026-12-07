@@ -103,7 +103,7 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
-    use ee_sim::combat::captured::ee_combat_effect_weapon_point;
+    use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
         EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
     };
@@ -1324,12 +1324,7 @@ mod imp {
                         input.chain = chain.len() as i32;
                     }
                     let mut start = [0.0f32; 3];
-                    ee_combat_effect_weapon_point(
-                        site,
-                        &input,
-                        if chain.is_empty() { std::ptr::null() } else { chain.as_ptr() },
-                        start.as_mut_ptr(),
-                    );
+                    effect_weapon_point(site, &input, &chain, &mut start);
                     *out_start = Ge3DPoint { x: start[0], y: start[1], z: start[2] };
                     0
                 }

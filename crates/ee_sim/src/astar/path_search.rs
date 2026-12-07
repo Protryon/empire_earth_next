@@ -20,10 +20,11 @@ use crate::astar::pm::*;
 use crate::astar::pm_bounded::*;
 use crate::astar::search_note::*;
 use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind, NIL};
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // ---- the C++ host's operations the searches ask (pm.rs's numbering continued)
@@ -142,8 +143,8 @@ pub struct PathSearch {
     goal_map: u64,
     st: Storage,
     pub m: MachineState,
-    /// the goal (modifiers hold its address)
-    goal: *mut EeAStarPathGoalRec,
+    /// the goal (modifiers share it via `Rc<RefCell<_>>`)
+    goal: Rc<RefCell<EeAStarPathGoalRec>>,
     modifier: Option<modifier_obj::Modifier>,
     bounded_modifier: Option<modifier_obj::Modifier>,
     /// `mBlockedTiles`, `mUnitTiles`
@@ -158,15 +159,14 @@ pub struct PathSearch {
 struct PathHost<'a> {
     bounded: bool,
     m: &'a mut MachineState,
-    goal: *mut EeAStarPathGoalRec,
+    goal: &'a Rc<RefCell<EeAStarPathGoalRec>>,
     bounded_modifier: Option<&'a modifier_obj::Modifier>,
     view: CView<'a>,
 }
 
 impl PathHost<'_> {
     fn g(&self) -> EeAStarPathGoalRec {
-        // SAFETY: the record lives as long as the search; C++ writes it only during the calls below
-        unsafe { *self.goal }
+        *self.goal.borrow()
     }
     /// `PathState`: the goal's state for `path_goals`, read afresh (a modifier may have moved the goal tile)
     fn goal_state(&self) -> EeAStarPathGoal {
@@ -225,10 +225,10 @@ impl Host for PathHost<'_> {
     fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
         let mut s = self.goal_state();
         path_goals::search_done(&mut s, &mut self.view, current, has_open);
-        // SAFETY: as `g`
-        unsafe {
-            (*self.goal).flags[FAILED] = s.search_failed;
-            (*self.goal).flags[TOOK_NEAREST] = s.took_nearest;
+        {
+            let mut g = self.goal.borrow_mut();
+            g.flags[FAILED] = s.search_failed;
+            g.flags[TOOK_NEAREST] = s.took_nearest;
         }
         note(EV_SEARCH_DONE, i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0, 0);
     }
@@ -269,13 +269,6 @@ impl Host for PathHost<'_> {
     }
 }
 
-impl Drop for PathSearch {
-    fn drop(&mut self) {
-        // SAFETY: the record was made by `new` and is freed only here
-        drop(unsafe { Box::from_raw(self.goal) });
-    }
-}
-
 impl PathSearch {
     /// `new EEPathMachine(type, map)` / `new EEBoundedPathMachine(4, map)`.
     pub fn new(bounded: bool, machine_type: i32, map: u64) -> PathSearch {
@@ -286,7 +279,7 @@ impl PathSearch {
             goal_map: 0,
             st: Storage::new(if bounded { StorageKind::Bounded } else { StorageKind::Hashed }),
             m: MachineState::default(),
-            goal: Box::into_raw(Box::new(EeAStarPathGoalRec::new())),
+            goal: Rc::new(RefCell::new(EeAStarPathGoalRec::new())),
             modifier: None,
             bounded_modifier: None,
             blocked: Vec::new(),
@@ -296,14 +289,12 @@ impl PathSearch {
         }
     }
 
-    /// The goal record (its address is the C++ modifiers' goal).
+    /// The goal record (shared with any attached modifiers).
     pub fn goal(&self) -> EeAStarPathGoalRec {
-        // SAFETY: as `PathHost::g`
-        unsafe { *self.goal }
+        *self.goal.borrow()
     }
-    fn goal_mut(&mut self) -> &mut EeAStarPathGoalRec {
-        // SAFETY: as `PathHost::g`; no host call is made while the reference lives
-        unsafe { &mut *self.goal }
+    fn goal_mut(&mut self) -> RefMut<'_, EeAStarPathGoalRec> {
+        self.goal.borrow_mut()
     }
 
     /// The machine and the goal released: the C++ machine's dtor (the goal base's dtor drops the unit and its
@@ -334,7 +325,7 @@ impl PathSearch {
         call(raw, EE_PATH_UNIT_REFERENCE, &[unit], &[]);
         self.goal_mut().offset = [0.5, 0.5];
         let (_, io) = ask(raw, EE_PATH_GOAL_UNIT, &[unit], &[]);
-        let g = self.goal_mut();
+        let mut g = self.goal_mut();
         g.continent = io.i[0] as u16;
         g.avoid_units = io.i[1] != 0;
     }
@@ -363,8 +354,8 @@ impl PathSearch {
         self.goal_mut().modifier = mod_ptr;
         // SAFETY: the caller's live modifier (or none)
         let Some(m) = (unsafe { modifier_obj::clone_from_handle(mod_ptr) }) else { return };
-        m.attach(self.goal, false);
-        if self.bounded && m.attach(self.goal, true) {
+        m.attach(&self.goal, false);
+        if self.bounded && m.attach(&self.goal, true) {
             self.goal_mut().bounded_modifier = mod_ptr;
             self.bounded_modifier = Some(m.clone());
         }
@@ -373,7 +364,7 @@ impl PathSearch {
 
     /// A new modifier of the machine type for this goal (sea, space), set and its own reference dropped.
     fn type_modifier(&mut self, raw: &mut Raw, machine_type: i64) {
-        if let Some(m) = modifier_obj::new_for_machine(machine_type, self.bounded, self.goal) {
+        if let Some(m) = modifier_obj::new_for_machine(machine_type, self.bounded, &self.goal) {
             self.set_modifier(raw, modifier_obj::handle(&m));
         }
     }
@@ -383,7 +374,7 @@ impl PathSearch {
         self.set_unit(raw, 0);
         self.blocked.clear();
         self.unit_tiles.clear();
-        let g = self.goal_mut();
+        let mut g = self.goal_mut();
         g.l64 = 0;
         g.goal_bounds.clear();
         g.bounds24.clear();
@@ -404,7 +395,7 @@ impl PathSearch {
         self.release_modifier(raw);
         self.blocked.clear();
         let bounded = self.bounded;
-        let g = self.goal_mut();
+        let mut g = self.goal_mut();
         g.start_bounds.clear();
         g.goal_bounds.clear();
         // EEAIAStarGoalBase::Reset
@@ -459,7 +450,7 @@ impl PathSearch {
             self.st.mark_tile(p.x as u32, p.y as u32, false);
         }
         let bounded = self.bounded;
-        let g = self.goal_mut();
+        let mut g = self.goal_mut();
         g.start_bounds = around(g.start, 3);
         g.goal_bounds = around(g.goal, 3);
         if bounded {
@@ -503,7 +494,7 @@ impl PathSearch {
             let mut host = PathHost {
                 bounded: self.bounded,
                 m: &mut self.m,
-                goal: self.goal,
+                goal: &self.goal,
                 bounded_modifier: self.bounded_modifier.as_ref(),
                 view: CView(cb),
             };
@@ -627,7 +618,7 @@ impl PathSearch {
         self.blocked = lists.blocked.iter().map(|p| EePoint { x: p[0], y: p[1] }).collect();
         self.unit_tiles = lists.unit_tiles.iter().map(|p| EePoint { x: p[0], y: p[1] }).collect();
         let rect = |r: [i32; 4]| AStarRect { bottom: r[0], left: r[1], right: r[2], top: r[3] };
-        let g = self.goal_mut();
+        let mut g = self.goal_mut();
         g.start = EePoint { x: s.start[0], y: s.start[1] };
         g.goal = EePoint { x: s.goal[0], y: s.goal[1] };
         g.rev_limit = s.rev_limit;
@@ -708,7 +699,7 @@ fn points_out(list: u64, points: &[EePathPoint]) {
 }
 
 /// Appends tiles to a tile list of the bounded search's caller (pm_entry.rs: a `Vec<EePoint>`).
-fn tiles_out(_raw: &mut Raw, vector: u64, tiles: &[EePoint]) {
+fn tiles_out(vector: u64, tiles: &[EePoint]) {
     // SAFETY: the list is the caller's live `Vec<EePoint>`
     unsafe { (*ptr::with_exposed_provenance_mut::<Vec<EePoint>>(vector as usize)).extend_from_slice(tiles) };
 }
@@ -767,7 +758,7 @@ pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw)
             let (from, to) = (tile(&i, 0), tile(&i, 2));
             s.cancel();
             {
-                let g = s.goal_mut();
+                let mut g = s.goal_mut();
                 g.rev_limit = i[4] as i32;
                 g.max_revs = i[5] as i32;
                 g.start = from;
@@ -848,9 +839,11 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
         EE_PATH_BM_SET_MODIFIER => s.set_modifier(raw, h[1]),
         EE_PATH_BM_SET_UNIT => s.set_unit(raw, h[1]),
         EE_PATH_BM_ENDS => {
-            let g = s.goal_mut();
-            g.start = tile(i, 0);
-            g.goal = tile(i, 2);
+            {
+                let mut g = s.goal_mut();
+                g.start = tile(i, 0);
+                g.goal = tile(i, 2);
+            }
             if i[4] != 0 {
                 s.m.tile_x = i[2] as i32;
                 s.m.tile_y = i[3] as i32;
@@ -871,16 +864,16 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
         EE_PATH_BM_RESET => s.reset(raw),
         EE_PATH_BM_PATH => {
             let path = s.path();
-            tiles_out(raw, h[1], &path);
+            tiles_out(h[1], &path);
             if h[2] != 0 {
                 let visited = s.visited();
-                tiles_out(raw, h[2], &visited);
+                tiles_out(h[2], &visited);
             }
         }
         EE_PATH_BM_BOUNDED_START => {
             s.cancel();
             {
-                let g = s.goal_mut();
+                let mut g = s.goal_mut();
                 g.max_revs = i[0] as i32;
                 g.start = tile(i, 1);
                 g.goal = tile(i, 3);
@@ -895,7 +888,7 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
             s.goal_mut().max_revs = i[0] as i32;
             s.set_unit(raw, h[1]);
             {
-                let g = s.goal_mut();
+                let mut g = s.goal_mut();
                 g.flags[ACCEPT_NEAREST] = true;
                 g.start = tile(i, 1);
                 g.goal = tile(i, 3);
@@ -910,14 +903,6 @@ fn bounded_op(s: &mut PathSearch, op: i32, h: &[u64; 4], i: &[i64; 12], io: &mut
         _ => {}
     }
     0
-}
-
-/// Appends a tile to a search's tile list (the host's `EE_PATH_BLOCKED_TILES`, `EE_PATH_UNIT_TILES`).
-///
-/// # Safety
-/// `list` the `Vec<EePoint>` the operation was given.
-pub unsafe fn ee_astar_tiles_push(list: *mut c_void, x: i32, y: i32) {
-    (*list.cast::<Vec<EePoint>>()).push(EePoint { x, y });
 }
 
 /// A search's members as the path manager's dumps and its PMRQ capture read them.
@@ -1044,9 +1029,7 @@ mod tests {
                 0
             }
             EE_PATH_BLOCKED_TILES => {
-                for p in &fake.blocked {
-                    unsafe { ee_astar_tiles_push(core::ptr::with_exposed_provenance_mut(io.h[1] as usize), p.x, p.y) };
-                }
+                tiles_out(io.h[1], &fake.blocked);
                 0
             }
             EE_PATH_UNIT_TILES => 0,

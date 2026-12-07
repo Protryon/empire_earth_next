@@ -167,6 +167,18 @@ impl AreaPayload {
         }
     }
 
+    fn area_base(&self) -> Option<&EeAStarAreaObj> {
+        match self {
+            Self::Continent(b) => Some(&b.base),
+            Self::PathArea(b) => Some(&b.base),
+            Self::Forest(b) => Some(&b.base),
+            Self::Hill(b) => Some(&b.base),
+            Self::Choke(b) => Some(&b.base),
+            Self::Rect(b) => Some(&b.base),
+            Self::Sector(_) | Self::SubSector(_) => None,
+        }
+    }
+
     fn area_base_mut(&mut self) -> Option<&mut EeAStarAreaObj> {
         match self {
             Self::Continent(b) => Some(&mut b.base),
@@ -514,6 +526,34 @@ pub(crate) fn with_area<R>(handle: u64, f: impl FnOnce(&mut EeAStarAreaRecord, &
     };
     let obj = raw_mut::<EeAStarAreaObj>(ptr);
     Some(f(&mut obj.area, &mut obj.tiles))
+}
+
+fn area_ref_in(store: &AreaTable, handle: u64) -> Option<&EeAStarAreaObj> {
+    if handle == 0 {
+        return None;
+    }
+    if let Some(&id) = store.by_handle.get(&handle) {
+        return store.arena.get(id)?.payload.area_base();
+    }
+    let ptr = if let Some(&id) = store.herd_by_handle.get(&handle) {
+        *store.herds.get(id)?
+    } else if let Some(&id) = store.town_by_handle.get(&handle) {
+        *store.towns.get(id)?
+    } else {
+        return None;
+    };
+    Some(raw_ref::<EeAStarAreaObj>(ptr))
+}
+
+pub(crate) fn with_two_areas<R>(
+    a: u64,
+    b: u64,
+    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray, &EeAStarAreaRecord, &EeSparseArray) -> R,
+) -> Option<R> {
+    let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let oa = area_ref_in(&store, a)?;
+    let ob = area_ref_in(&store, b)?;
+    Some(f(&oa.area, &oa.tiles, &ob.area, &ob.tiles))
 }
 
 pub(crate) fn with_continent<R>(handle: u64, f: impl FnOnce(&mut EeAStarContinentRecord) -> R) -> Option<R> {

@@ -434,15 +434,15 @@ pub unsafe fn uc_host(
         EE_UNITS_UC_CHAIN_CAPTURE => {
             UC_CHAIN.with(|ch| {
                 let chain = ch.borrow();
-                ee_sim::combat::captured::ee_combat_chain_capture(
-                    a as u32,
+                let inp = core::slice::from_raw_parts(
                     core::ptr::with_exposed_provenance::<u8>(b as usize),
                     core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchIn>(),
-                    chain.as_ptr(),
-                    chain.len(),
+                );
+                let out = core::slice::from_raw_parts(
                     core::ptr::with_exposed_provenance::<u8>(c as usize),
                     core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchOut>(),
                 );
+                ee_sim::combat::captured::chain_capture(a as u32, inp, &chain, out);
             });
             0
         }

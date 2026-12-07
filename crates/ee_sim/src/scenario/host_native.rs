@@ -126,8 +126,17 @@ pub unsafe fn world(
                 &mut *ctx.cast::<u8>().add(std::mem::size_of::<EeScenarioHostContext>()).cast::<EeScenarioRunState>()
             };
             let effect = || &*context().effect.cast::<EeScenarioEffectFields>();
-            // `static_cast<EEComputerPlayer*>(player)`'s record
-            let cp = |player: u64| &mut *crate::cp::fields::fields_of(player);
+            let with_cp = |player: u64, f: &dyn Fn(&mut crate::cp::fields::EeCpFields)| {
+                write_world(|w| {
+                    if let Some(cp) = w
+                        .player_id_of_addr(player as usize)
+                        .and_then(|id| w.player_mut(id))
+                        .and_then(|p| p.computer.as_deref_mut())
+                    {
+                        f(&mut cp.fields);
+                    }
+                });
+            };
             // `EEUnitClassOfKind<kind>(class)`: the class when its category's kinds have the bit, else NULL
             let class_of_kind = |class: u64, kind: u64| {
                 if class == 0 {
@@ -225,7 +234,12 @@ pub unsafe fn world(
                     if player == 0 {
                         0
                     } else {
-                        crate::cp::fields::fields_of(player) as i64
+                        write_world(|w| {
+                            w.player_id_of_addr(player as usize)
+                                .and_then(|id| w.player_mut(id))
+                                .and_then(|p| p.computer.as_deref_mut())
+                                .map_or(0, |cp| core::ptr::from_mut(&mut cp.fields) as usize as i64)
+                        })
                     }
                 }
                 EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW => {
@@ -272,26 +286,26 @@ pub unsafe fn world(
                     let on = a[1] != 0;
                     match x - EE_SCENARIO_WX_AI_TOGGLE {
                         0 => sys::ee_cp_pl_set_active(player, on),
-                        1 => cp(player).mIsCheating = on,
-                        2 => cp(player).mCanAttack = on,
-                        3 => cp(player).mCanDefend = on,
-                        4 => cp(player).mCanBuild = on,
-                        5 => cp(player).mCanExplore = on,
-                        6 => cp(player).mIgnoreOthers = on,
-                        _ => cp(player).mCanGather = on,
+                        1 => with_cp(player, &|c| c.mIsCheating = on),
+                        2 => with_cp(player, &|c| c.mCanAttack = on),
+                        3 => with_cp(player, &|c| c.mCanDefend = on),
+                        4 => with_cp(player, &|c| c.mCanBuild = on),
+                        5 => with_cp(player, &|c| c.mCanExplore = on),
+                        6 => with_cp(player, &|c| c.mIgnoreOthers = on),
+                        _ => with_cp(player, &|c| c.mCanGather = on),
                     }
                     0
                 }
                 EE_SCENARIO_WX_AI_FAVORITE_AIR => {
-                    cp(player_at(a[0])).mFavoriteAirType = a[1] as u32;
+                    with_cp(player_at(a[0]), &|c| c.mFavoriteAirType = a[1] as u32);
                     0
                 }
                 EE_SCENARIO_WX_AI_FAVORITE_LAND => {
-                    cp(player_at(a[0])).mFavoriteLandType = a[1] as u32;
+                    with_cp(player_at(a[0]), &|c| c.mFavoriteLandType = a[1] as u32);
                     0
                 }
                 EE_SCENARIO_WX_AI_FAVORITE_SEA => {
-                    cp(player_at(a[0])).mFavoriteSeaType = a[1] as u32;
+                    with_cp(player_at(a[0]), &|c| c.mFavoriteSeaType = a[1] as u32);
                     0
                 }
                 EE_SCENARIO_WX_U0DC_X => bits(read_complex(unit(a[0]), |_, u| u.complex.mU0DC.x)),
@@ -1221,12 +1235,9 @@ unsafe fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
 
 /// The host read `op` (`EE_SCENARIO_READ_*`, EEScenarioManager.cpp's `ee_scenariocpp_host_read` and its object reads)
 /// answered from a record or a Rust export, or None for the C++ host's.
-///
-/// # Safety
-/// As [`world`]: `ctx` the live host context.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn read(
-    ctx: *mut c_void,
+pub fn read(
+    ctx: &EeScenarioHostContext,
     op: u32,
     a: i32,
     b: i32,
@@ -1257,7 +1268,7 @@ pub unsafe fn read(
         // SAFETY (the calls): the C++ statement's call on the same live objects
         unsafe {
             Some(match op {
-                EE_SCENARIO_READ_CONTEXT_UNIT => (*ctx.cast::<EeScenarioHostContext>()).unit as i64,
+                EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
                 EE_SCENARIO_READ_WORLD => WorldView::global(t).map_or(0, |w| w.handle() as i64),
                 EE_SCENARIO_READ_PLAYER_HUMAN => human() as i64,
                 EE_SCENARIO_READ_TIME => bits((*crate::scenario::entry::manager_fields()).mTime),
@@ -1292,17 +1303,14 @@ pub unsafe fn read(
 }
 
 /// The host write `op` (`EE_SCENARIO_WRITE_*`) made in Rust, or false for the C++ host's.
-///
-/// # Safety
-/// As [`world`]: `ctx` the live host context.
-pub unsafe fn write(ctx: *mut c_void, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
+pub fn write(ctx: &EeScenarioHostContext, op: u32, player: i32, b: i64, c: i64, d: i64) -> bool {
     use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
     if op != EE_SCENARIO_WRITE_SET_ATTRIBUTE {
         return false;
     }
-    // SAFETY: the host context (its effect: the plan's)
-    let effect = unsafe { (*ctx.cast::<EeScenarioHostContext>()).effect };
-    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(effect, player, b as u32, c as i32, d as i32);
+    crate::scenario::entry::ee_scenario_en_effect_set_player_attribute(
+        ctx.effect, player, b as u32, c as i32, d as i32,
+    );
     true
 }
 

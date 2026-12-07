@@ -13,22 +13,21 @@
 use crate::combat::damage::EeCombatDamageCall;
 use std::cell::Cell;
 
-/// The query context's plain members (cg_context.rs's `QueryContext`, the record first; until units round 21
-/// EECombatGoals.cpp's `EEQueryContext`): the call's unit, goal and class, Attacked's goal
-/// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
-/// world hosts' `ctx` is this record (cg_view.rs answers its statements).
-#[repr(C)]
-#[allow(non_snake_case)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeUnitsQueryFields {
-    pub mUnit: *mut crate::world::unit_fields::EeCxxComplexUnit,
-    pub mGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
-    pub mClass: *mut crate::world::unit_fields::EeCxxUnitClass,
-    pub mAttackedGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
-    pub mHelpGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
-    pub mEffect: *mut crate::world::unit_class_fields::EeCxxGraphicEffect,
-    pub mTile: [i32; 2],
-    pub mPoint: ee_base::math::types::Ge3DPoint,
+/// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
+/// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
+/// EEIsSeenBy's footprint tiles.
+#[derive(Clone, Debug, Default)]
+pub struct QueryContext {
+    pub unit: u64,
+    pub goal: u64,
+    pub class: u64,
+    pub attacked_goal: u64,
+    pub help_goal: u64,
+    pub effect: u64,
+    pub tile: [i32; 2],
+    pub point: ee_base::math::types::Ge3DPoint,
+    pub near: Vec<u64>,
+    pub footprint: Vec<[i32; 2]>,
 }
 
 /// `EECombatHostReadScope`'s slots
@@ -508,21 +507,15 @@ mod facing {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod rust_calls {
-    pub use crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile;
     pub use crate::units::uc_rest::game::ee_units_uc_rest;
 }
 
 /// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
 /// of `object`'s footprint nearest to the context's unit, `mUnit->GetNearestFootprintTile(object, &x, &y)`.
-/// # Safety
-/// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit.
 #[cfg(not(test))]
-pub unsafe fn ee_units_cgq_footprint_tile(context: *mut std::ffi::c_void, object: u64) -> [i32; 2] {
-    use rust_calls::ee_units_eu_nearest_footprint_tile;
-    let (mut x, mut y): (i32, i32) = (0, 0);
-    // SAFETY: the caller's contract (the context's first word is its unit's address)
-    let unit = *context.cast::<*mut std::ffi::c_void>();
-    ee_units_eu_nearest_footprint_tile(unit, core::ptr::with_exposed_provenance_mut(object as usize), &mut x, &mut y);
+pub fn footprint_tile(ctx: Option<&std::cell::RefCell<QueryContext>>, object: u64) -> [i32; 2] {
+    let unit = ctx.map_or(0, |c| c.borrow().unit);
+    let (x, y) = crate::units::eu_body::game::run_nearest_footprint_tile(unit, object);
     [x, y]
 }
 
@@ -541,10 +534,10 @@ mod game {
     use crate::combat::world::EeCombatWorldHost;
 
     /// `f` over a query context and host of `unit`, `goal` and `class` (cg_context.rs: one per call).
-    fn with<R>(unit: u64, goal: u64, class: u64, f: impl FnOnce(&EeCombatWorldHost) -> R) -> R {
+    fn with<R>(unit: u64, goal: u64, class: u64, f: impl FnOnce(&EeCombatWorldHost<'_>) -> R) -> R {
         let mut f = Some(f);
         let mut r = None;
-        let body = &mut |h: &EeCombatWorldHost| r = Some((f.take().expect("called once"))(h));
+        let body = &mut |h: &EeCombatWorldHost<'_>| r = Some((f.take().expect("called once"))(h));
         crate::combat::cg_context::with_context(unit, goal, class, body);
         r.expect("the trampoline called the body")
     }
