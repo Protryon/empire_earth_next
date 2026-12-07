@@ -22,7 +22,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn state(s: &EeUWideString) -> String {
-    let bytes = unsafe { std::slice::from_raw_parts(s.string.cast::<u8>(), s.capacity as usize) };
+    let bytes = &s.buf()[..s.capacity as usize];
     format!(" = {} {} {} {}", s.byte_length, s.length, s.capacity, hex(bytes))
 }
 
@@ -68,14 +68,14 @@ impl Replay {
             "new" => {
                 let s = match f[2] {
                     "d" => fresh(|p| ee_uwstring_init(p)),
-                    "n" => fresh(|p| ee_uwstring_init_characters(p, n(3))),
+                    "n" => EeUWideString::with_characters(n(3)),
                     "s" => {
                         let t = c_text(f[3]);
                         fresh(|p| ee_uwstring_init_text(p, t.as_ptr()))
                     }
                     _ => {
                         let j = self.slot(f[3]);
-                        fresh(|p| ee_uwstring_init_copy(p, j))
+                        (*j).clone_record()
                     }
                 };
                 self.replace(f[1], s)
@@ -119,31 +119,29 @@ impl Replay {
             "at" => format!(" = {}", ee_uwstring_at(self.slot(f[1]), f[2].parse().unwrap()) as i8),
             "size" => {
                 let k = self.slot(f[1]);
-                format!(" = {} {}", ee_uwstring_bytes_to_save(k), ee_uwstring_export_size(k))
+                format!(" = {} {}", (*k).bytes_to_save(), (*k).export_size())
             }
             "find" | "finds" => {
                 let k = self.slot(f[1]);
                 let r = if f[0] == "finds" {
                     let t = c_text(f[2]);
-                    ee_uwstring_find_text(k, t.as_ptr(), n(3))
+                    (*k).find_bytes(t.as_bytes(), n(3))
                 } else {
-                    ee_uwstring_find(k, self.slot(f[2]), n(3))
+                    (*k).find_wide(&*self.slot(f[2]), n(3))
                 };
                 format!(" = {r}")
             }
             "tok" => {
                 let (k, j) = (self.slot(f[1]), self.slot(f[2]));
-                let mut pairs = vec![0u32; 2 * ((*k).length as usize + 1)];
-                let count = ee_uwstring_tokenize(k, j, pairs.as_mut_ptr());
+                let pairs = (*k).tokenize(&*j);
                 let mut out = format!("tok {} {} =", f[1], f[2]);
-                for t in 0..count as usize {
-                    let (first, last) = (pairs[2 * t], pairs[2 * t + 1]);
+                for (first, last) in pairs {
                     // push_back copies the substring (the copy holds the text up to its terminator)
-                    let mut s = fresh(|p| ee_uwstring_indexed_substring(p, k, first, last));
-                    let mut c = fresh(|p| ee_uwstring_init_copy(p, &s));
+                    let mut s = (*k).indexed_substring(first, last);
+                    let mut c = s.clone_record();
                     out += &state(&c);
-                    ee_uwstring_free(&mut s);
-                    ee_uwstring_free(&mut c);
+                    s.free_buffer();
+                    c.free_buffer();
                 }
                 return out;
             }
@@ -154,8 +152,8 @@ impl Replay {
             }
             "exp" => {
                 let k = self.slot(f[1]);
-                let mut data = vec![0xeeu8; ee_uwstring_export_size(k) as usize + 3];
-                ee_uwstring_export(k, data.as_mut_ptr());
+                let mut data = vec![0xeeu8; (*k).export_size() as usize + 3];
+                (*k).export(&mut data);
                 return format!("exp {} = {}", f[1], hex(&data));
             }
             "sum" => {
@@ -171,7 +169,7 @@ impl Replay {
                 if f[0] == "clr" {
                     ee_uwstring_clear(k)
                 } else {
-                    ee_uwstring_reallocate(k, n(2))
+                    (*k).reallocate(n(2))
                 }
                 state(&*k)
             }
@@ -181,13 +179,13 @@ impl Replay {
                 let (mode, size, data) = (f[2], n(3), unhex(f[4]));
                 let mut result: i64 = if mode == "0" { 5 } else { 0 };
                 if result == 0 {
-                    let buffer = ee_uwstring_load_buffer(k, size);
+                    let buffer = (*k).load_buffer(size);
                     if mode == "2" {
                         result = 5;
                     } else {
                         let read = (size as usize).min(data.len());
-                        std::ptr::copy_nonoverlapping(data.as_ptr(), buffer.cast::<u8>(), read);
-                        ee_uwstring_load_end(k, size);
+                        buffer[..read].copy_from_slice(&data[..read]);
+                        (*k).load_end(size);
                         if read as u32 != size {
                             result = 9;
                         }
@@ -201,7 +199,7 @@ impl Replay {
             "save" => {
                 let k = self.slot(f[1]);
                 let mode = f[2];
-                let size = ee_uwstring_bytes_to_save(k) - 4;
+                let size = (*k).bytes_to_save() - 4;
                 let mut written = Vec::new();
                 let result = if mode == "1" {
                     5
@@ -211,7 +209,7 @@ impl Replay {
                         5
                     } else {
                         let w = if mode == "3" { size - 1 } else { size };
-                        written.extend_from_slice(std::slice::from_raw_parts((*k).string.cast::<u8>(), w as usize));
+                        written.extend_from_slice(&(*k).buf()[..w as usize]);
                         if w < size {
                             9
                         } else {
@@ -227,10 +225,7 @@ impl Replay {
                 let mut text = t.as_bytes().to_vec();
                 text.extend_from_slice(format!("|{}", f[3]).as_bytes());
                 let size = text.len() as u32 + 1;
-                let buffer = ee_uwstring_format_buffer(k, size);
-                text.push(0);
-                std::ptr::copy(text.as_ptr(), buffer.cast::<u8>(), text.len());
-                ee_uwstring_format_end(k, buffer, size);
+                (*k).format_bytes(&text);
                 format!(" = {}{}", size - 1, state(&*k))
             }
             other => panic!("unknown line {other}"),
@@ -263,7 +258,7 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
         if f[0] == "seq" {
             for s in r.slots.iter_mut() {
                 if !s.string.is_null() {
-                    unsafe { ee_uwstring_free(s) };
+                    s.free_buffer();
                 }
             }
         }
@@ -277,7 +272,7 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
     }
     for s in r.slots.iter_mut() {
         if !s.string.is_null() {
-            unsafe { ee_uwstring_free(s) };
+            s.free_buffer();
         }
     }
     (count, failed, first)

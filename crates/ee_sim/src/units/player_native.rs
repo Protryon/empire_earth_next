@@ -483,16 +483,13 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     )?,
                     EE_UNITS_PLAYER_BODY_STATS_CLEAR => {
                         let st = crate::units::player_objects::statistics_of(p);
-                        ee_base::ustring::ee_uwstring_assign_text((*st).mName.rec, c"".as_ptr());
+                        (*st).mName.assign_str("");
                         (*st).mEndTime = 0;
                         (*(*st).mStats).clear();
                     }
                     EE_UNITS_PLAYER_BODY_STATS_NAME => {
                         let st = crate::units::player_objects::statistics_of(p);
-                        ee_base::ustring::ee_uwstring_assign(
-                            (*st).mName.rec,
-                            (*crate::units::player_objects::names_of(p)).mName.rec,
-                        );
+                        (*st).mName.assign(&(*crate::units::player_objects::names_of(p)).mName);
                     }
                     #[cfg(not(test))]
                     pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA | pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA => {
@@ -717,7 +714,9 @@ fn owner_of(u: u64) -> u64 {
 /// `UWideString::operator=(const char*)` on a live C++ string (lle/UWideString.h: one pointer to its Rust record).
 unsafe extern "C" fn assign_wide(target: *mut c_void, text: *const std::ffi::c_char) {
     // SAFETY: the caller's live string, a C string
-    unsafe { ee_base::ustring::ee_uwstring_assign_text(*(target as *const *mut ee_base::ustring::EeUWideString), text) }
+    unsafe {
+        (*target.cast::<ee_base::ustring::EeUWideStringObj>()).assign_bytes(std::ffi::CStr::from_ptr(text).to_bytes());
+    }
 }
 
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {

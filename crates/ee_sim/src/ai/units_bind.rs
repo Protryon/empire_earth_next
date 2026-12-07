@@ -1067,10 +1067,9 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
         {
-            // SAFETY: a live player's name record; its text is NULL when the record was never made
+            // SAFETY: a live player's name record; empty when the record was never made
             let names = crate::units::player_objects::names_of(other.handle());
-            let text = unsafe { ee_base::ustring::ee_uwstring_text((*names).mName.rec) };
-            let name = if text.is_null() { c"" } else { unsafe { CStr::from_ptr(text) } };
+            let name = unsafe { (*names).mName.as_cstr() };
             set_str(l, c"name", name);
         }
         // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)

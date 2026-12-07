@@ -55,10 +55,11 @@ pub unsafe fn ee_units_statistics_file(
 ) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
+        let mut cpp_file = ee_base::fs::CppFile(file);
         let r = if save {
-            ee_base::ustring::ee_uwstring_save_file((*s).mName.rec, file)
+            (*s).mName.as_record().map_or(0, |rec| ee_base::ustring::uwstring_save(rec, &mut cpp_file))
         } else {
-            ee_base::ustring::ee_uwstring_load_file((*s).mName.rec, file)
+            (*s).mName.as_record_mut().map_or(0, |rec| ee_base::ustring::uwstring_load(rec, &mut cpp_file))
         };
         if r != 0 {
             r as i32
@@ -136,12 +137,16 @@ pub unsafe fn answer(
             EE_UNITS_PLAYER_SAVE_CIV_SAVE => {
                 (crate::host::game().ee_gamecpp_civ_save)(std::ptr::from_mut(&mut pl.civilization).cast(), f) as i32
             }
-            EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => {
-                ee_base::ustring::ee_ustring_load_file(pl.names.mCivilizationFile.rec, f) as i32
-            }
-            EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => {
-                ee_base::ustring::ee_ustring_save_file(pl.names.mCivilizationFile.rec, f) as i32
-            }
+            EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD => pl
+                .names
+                .mCivilizationFile
+                .as_record_mut()
+                .map_or(0, |rec| ee_base::ustring::ustring_load(rec, &mut ee_base::fs::CppFile(f))),
+            EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE => pl
+                .names
+                .mCivilizationFile
+                .as_record()
+                .map_or(0, |rec| ee_base::ustring::ustring_save(rec, &mut ee_base::fs::CppFile(f))),
             EE_UNITS_PLAYER_SAVE_EVENTS_LOAD | EE_UNITS_PLAYER_SAVE_EVENTS_SAVE => {
                 crate::units::player_events::ee_units_events_file(&pl.events, f, file_primitive, save)
             }
@@ -176,7 +181,6 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
     unsafe {
         let pl = &mut *(p as usize as *mut Player);
         let color = std::ptr::from_mut(&mut pl.objects.mColor).cast();
-        let name = pl.names.mName.rec;
         Some(match op {
             #[allow(clippy::unnecessary_cast)]
             EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color, f) as i32,
@@ -189,8 +193,16 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
                 pl.objects.mShadeColor.blue = c.blue * 0.6;
                 0
             }
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => ee_base::ustring::ee_uwstring_load_file(name, f) as i32,
-            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => ee_base::ustring::ee_uwstring_save_file(name, f) as i32,
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => pl
+                .names
+                .mName
+                .as_record_mut()
+                .map_or(0, |rec| ee_base::ustring::uwstring_load(rec, &mut ee_base::fs::CppFile(f))),
+            EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => pl
+                .names
+                .mName
+                .as_record()
+                .map_or(0, |rec| ee_base::ustring::uwstring_save(rec, &mut ee_base::fs::CppFile(f))),
             EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING => {
                 (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, pl.objects.mGroupLists.cast(), true, false);
                 0

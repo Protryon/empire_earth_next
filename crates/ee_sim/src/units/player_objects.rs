@@ -111,9 +111,9 @@ impl Default for EeUnitsPlayerNames {
     /// null handles (no text: the test fakes' state; the C++ constructors make the records)
     fn default() -> Self {
         EeUnitsPlayerNames {
-            mName: EeUWideStringObj { rec: std::ptr::null_mut() },
-            mCivilizationFile: EeUStringObj { rec: std::ptr::null_mut() },
-            mHumanName: EeUWideStringObj { rec: std::ptr::null_mut() },
+            mName: EeUWideStringObj::null(),
+            mCivilizationFile: EeUStringObj::null(),
+            mHumanName: EeUWideStringObj::null(),
         }
     }
 }

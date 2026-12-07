@@ -8,7 +8,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_new, ee_uwstring_new_copy, EeUWideStringObj};
+use ee_base::ustring::EeUWideStringObj;
 
 use crate::scenario::area_fields::{EeScenarioAreaFields, EeScenarioAreaPoint};
 use crate::scenario::fields::{
@@ -25,20 +25,18 @@ use crate::world::unit_arrays::RawArray;
 
 /// `UWideString()`.
 fn wide() -> EeUWideStringObj {
-    EeUWideStringObj { rec: ee_uwstring_new() }
+    EeUWideStringObj::new()
 }
 
-/// Safe wrapper for `ee_uwstring_assign` on two live `EeUWideStringObj` handles.
+/// Safe wrapper for assigning one live `EeUWideStringObj` handle to another.
 pub(crate) fn assign_wide(dst: &mut EeUWideStringObj, src: &EeUWideStringObj) {
-    // SAFETY: both `EeUWideStringObj` references are live.
-    unsafe { ee_uwstring_assign(dst.rec, src.rec) };
+    dst.assign(src);
 }
 
-/// Safe wrapper for `ee_uwstring_clear` on a live `EeUWideStringObj` handle.
+/// Safe wrapper for clearing a live `EeUWideStringObj` handle.
 #[cfg(not(test))]
 pub(crate) fn clear_wide(dst: &mut EeUWideStringObj) {
-    // SAFETY: `dst` is a live `EeUWideStringObj`.
-    unsafe { ee_base::ustring::ee_uwstring_clear(dst.rec) };
+    dst.clear();
 }
 
 /// Safe wrapper for freeing a Rust-owned `EeUWideStringObj` handle (idempotent: sets `rec` to null).
@@ -364,7 +362,7 @@ impl EESMDialogMessage {
     /// The copy constructor's (member-wise: the strings copied).
     pub fn clone_of(&self) -> EESMDialogMessage {
         // SAFETY: the message's live strings
-        let copy = |s: &EeUWideStringObj| EeUWideStringObj { rec: unsafe { ee_uwstring_new_copy(s.rec) } };
+        let copy = |s: &EeUWideStringObj| s.clone_handle();
         EESMDialogMessage { mFields: self.mFields, mText: copy(&self.mText), mSound: copy(&self.mSound) }
     }
     /// The strings in the save's order (text, sound).

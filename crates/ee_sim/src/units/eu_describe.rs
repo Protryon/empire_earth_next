@@ -78,12 +78,8 @@ pub(crate) mod game {
     /// # Safety
     /// `text` is a live `UWideString`.
     pub(crate) fn append(text: u64, s: &str) {
-        let s = std::ffi::CString::new(s).unwrap_or_default();
-        // SAFETY: the caller's contract
-        unsafe {
-            let state = *(text as usize as *const *mut ee_base::ustring::EeUWideString);
-            ee_base::ustring::ee_uwstring_append(state, s.as_ptr());
-        }
+        // SAFETY: the caller's contract: `text` is a live `EeUWideStringObj`.
+        unsafe { (*(text as usize as *mut ee_base::ustring::EeUWideStringObj)).append_str(s) };
     }
 
     /// `EEUnit::Describe(text)` (`long` false) or `DescribeLong(text)` on `unit`.

@@ -271,7 +271,6 @@ pub mod game {
     use crate::scenario::{cinematic, objeval, placement, save, text, trigger_members};
     use crate::world::unit_arrays::RawArray;
     use ee_base::ustring::EeUWideStringObj;
-    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
 
     mod sys {
 
@@ -779,7 +778,7 @@ pub mod game {
                     if get {
                         c.mChatText.string().cast()
                     } else {
-                        ee_uwstring_assign_text(c.mChatText.rec, text.as_ptr());
+                        c.mChatText.assign_bytes(text.to_bytes());
                         std::ptr::null_mut()
                     }
                 });
@@ -794,7 +793,7 @@ pub mod game {
                     if get {
                         s.string().cast()
                     } else {
-                        ee_uwstring_assign_text(s.rec, text.as_ptr());
+                        s.assign_bytes(text.to_bytes());
                         std::ptr::null_mut()
                     }
                 });
@@ -1002,11 +1001,13 @@ pub mod game {
                     EE_SCENARIO_LIST_OP_DESTROY => elements::free(list, element),
                     EE_SCENARIO_LIST_OP_NAME => return elements::name(list, element).string().cast(),
                     EE_SCENARIO_LIST_OP_SET_NAME if list == EE_SCENARIO_LIST_OBJECTS => {
-                        let mut name = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new_text(text) };
+                        let mut name = EeUWideStringObj::from_bytes(std::ffi::CStr::from_ptr(text).to_bytes());
                         ee_scenario_en_object_set_name(element, core::ptr::from_ref(&name).cast());
                         elements::free_wide(&mut name);
                     }
-                    EE_SCENARIO_LIST_OP_SET_NAME => ee_uwstring_assign_text(elements::name(list, element).rec, text),
+                    EE_SCENARIO_LIST_OP_SET_NAME => {
+                        elements::name(list, element).assign_bytes(std::ffi::CStr::from_ptr(text).to_bytes());
+                    }
                     EE_SCENARIO_LIST_OP_ID => {
                         return core::ptr::with_exposed_provenance_mut(*elements::id(list, element) as usize)
                     }
@@ -1068,17 +1069,19 @@ pub mod game {
         use crate::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
         use crate::scenario::manager_compose::*;
         use crate::scenario::stream::*;
-        use ee_base::ustring::{ee_uwstring_load_file, ee_uwstring_save_file, EeUWideStringObj};
+        use ee_base::fs::CppFile;
+        use ee_base::ustring::{uwstring_load, uwstring_save, EeUWideStringObj};
         // SAFETY: the caller's contract: the string slots are the element's `UWideString`s
         unsafe {
             match op {
                 EE_SCENARIO_IO_LOAD_STRING | EE_SCENARIO_IO_SAVE_STRING => {
-                    let s = (*(*c.strings.add(slot as usize)).cast::<EeUWideStringObj>()).rec;
+                    let s = &mut *(*c.strings.add(slot as usize)).cast::<EeUWideStringObj>();
+                    let mut file = CppFile(c.file);
                     return Some(if op == EE_SCENARIO_IO_LOAD_STRING {
-                        ee_uwstring_load_file(s, c.file)
+                        s.as_record_mut().map_or(0, |r| uwstring_load(r, &mut file))
                     } else {
-                        ee_uwstring_save_file(s, c.file)
-                    } as i32);
+                        s.as_record().map_or(0, |r| uwstring_save(r, &mut file))
+                    });
                 }
                 EE_SCENARIO_IO_MESSAGES_COUNT => {
                     *value.cast::<u32>() = messages_of(c.manager).mCount as u32;
@@ -1482,7 +1485,7 @@ pub mod game {
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     pub fn ee_scenario_en_object_set_name(o: *mut c_void, name: *const c_void) {
         // SAFETY: the C++ hands a live `UWideString`
-        with_object(o, |obj| unsafe { ee_uwstring_assign(obj.mName.rec, (*name.cast::<EeUWideStringObj>()).rec) });
+        with_object(o, |obj| obj.mName.assign(unsafe { &*name.cast::<EeUWideStringObj>() }));
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 0, 0, o);

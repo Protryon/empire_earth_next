@@ -9,7 +9,7 @@
 use std::mem::{offset_of, size_of};
 use std::sync::RwLock;
 
-use ee_base::ustring::{ee_ustring_assign_text, ee_ustring_delete, ee_ustring_new, EeUString, EeUStringObj};
+use ee_base::ustring::{ee_ustring_delete, ee_ustring_new, EeUString, EeUStringObj};
 
 use crate::ids::ClassId;
 use crate::world::heads::UnitClassHead;
@@ -174,11 +174,8 @@ impl UnitClass {
 
     fn assign_ustring(slot: *mut EeUString, raw: &[u8]) -> String {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        let mut nul = Vec::with_capacity(len + 1);
-        nul.extend_from_slice(&raw[..len]);
-        nul.push(0);
-        // SAFETY: `slot` is owned by `self` and `nul` is NUL-terminated.
-        unsafe { ee_ustring_assign_text(slot, nul.as_ptr().cast()) };
+        // SAFETY: `slot` is owned by `self` and lives until `Drop`.
+        unsafe { (*slot).assign_bytes(&raw[..len]) };
         String::from_utf8_lossy(&raw[..len]).into_owned()
     }
 
