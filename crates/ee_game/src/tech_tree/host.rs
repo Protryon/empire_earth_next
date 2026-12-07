@@ -324,11 +324,13 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
 /// Effect `i` of the node's researched event (a record of gEventEffects, copied out).
 fn effect(node: P, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
     let event = event_ref(node_data(node).mResearchedEvent).expect("live researched event");
-    // SAFETY: the event's effects array (`GetEffect(i)`: 100000 past its effects)
-    let id = if (i as u32) < event.mNumEffects { unsafe { *event.mEffects.add(i as usize) } } else { 100000 };
+    let id = if (i as u32) < event.mNumEffects {
+        *crate::gamecpp::records::at_head_mut::<i32>(event.mEffects.wrapping_add(i as usize) as usize, 0)
+    } else {
+        100000
+    };
     let at = ee_sim::scenario::event::ee_scenario_ev_effect_at(id as u32) as usize;
-    // SAFETY: the event's effect record (gEventEffects' element)
-    unsafe { *(at as *const ee_sim::scenario::event::EeScenarioEvEffect) }
+    *crate::gamecpp::records::at_head_mut::<ee_sim::scenario::event::EeScenarioEvEffect>(at, 0)
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
@@ -460,9 +462,11 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
         let variant = world_variant_ref();
         // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
         let set = ee_sim::app::unit_sets::ee_unit_sets_get(variant.mCostSet as usize);
-        // SAFETY: a live set
-        input.in_cost_set =
-            !set.is_null() && ee_sim::app::unit_sets::ee_unit_set_contains(unsafe { &*set }, d.mUnitClass as u32);
+        input.in_cost_set = !set.is_null()
+            && ee_sim::app::unit_sets::ee_unit_set_contains(
+                crate::gamecpp::records::at_head_mut(set as usize, 0),
+                d.mUnitClass as u32,
+            );
         if input.in_cost_set {
             input.cost_set_factor = variant.mCostSetFactor;
         }

@@ -22,8 +22,7 @@ pub(crate) fn tree_fields(tree: P) -> *mut EeTechTreeFields {
 }
 
 pub(crate) fn tf<'a>(tree: P) -> &'a mut EeTechTreeFields {
-    // SAFETY: a live tree's record
-    unsafe { &mut *tree_fields(tree) }
+    crate::gamecpp::records::at_head_mut(tree, 0)
 }
 
 pub(crate) fn node_fields(node: P) -> *mut EeTechNodeFields {
@@ -31,8 +30,7 @@ pub(crate) fn node_fields(node: P) -> *mut EeTechNodeFields {
 }
 
 pub(crate) fn nf<'a>(node: P) -> &'a mut EeTechNodeFields {
-    // SAFETY: a live node's record
-    unsafe { &mut *node_fields(node) }
+    crate::gamecpp::records::at_head_mut(node, 0)
 }
 
 /// The node's data record (NULL without data, or for a NULL node).
@@ -48,8 +46,7 @@ pub(crate) fn nd<'a>(node: P) -> &'a EeTechNodeDataFields {
 }
 
 pub(crate) fn nd_mut<'a>(node: P) -> &'a mut EeTechNodeDataFields {
-    // SAFETY: a live node with its data
-    unsafe { &mut *node_data(node) }
+    crate::gamecpp::records::at_head_mut(node_data(node) as P, 0)
 }
 
 /// The node's tree (`mTree`).

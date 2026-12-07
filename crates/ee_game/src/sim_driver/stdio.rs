@@ -28,7 +28,7 @@ mod crt {
     }
     #[cfg(windows)]
     extern "C" {
-        fn __acrt_iob_func(index: c_uint) -> *mut CFile;
+        pub fn __acrt_iob_func(index: c_uint) -> *mut CFile;
         pub fn _putenv_s(name: *const c_char, value: *const c_char) -> c_int;
         pub fn _dup(fd: c_int) -> c_int;
         pub fn _dup2(from: c_int, to: c_int) -> c_int;
@@ -47,40 +47,13 @@ mod crt {
     }
     #[cfg(target_os = "macos")]
     extern "C" {
-        static __stdoutp: *mut CFile;
-        static __stderrp: *mut CFile;
+        pub static __stdoutp: *mut CFile;
+        pub static __stderrp: *mut CFile;
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     extern "C" {
-        static stdout: *mut CFile;
-        static stderr: *mut CFile;
-    }
-
-    /// The C library's `stdout` (1) or `stderr` (2).
-    ///
-    /// # Safety
-    /// The C library is initialised (always, once the game runs).
-    pub unsafe fn stream(which: c_int) -> *mut CFile {
-        #[cfg(windows)]
-        {
-            __acrt_iob_func(which as c_uint)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            if which == 1 {
-                __stdoutp
-            } else {
-                __stderrp
-            }
-        }
-        #[cfg(all(not(windows), not(target_os = "macos")))]
-        {
-            if which == 1 {
-                stdout
-            } else {
-                stderr
-            }
-        }
+        pub static stdout: *mut CFile;
+        pub static stderr: *mut CFile;
     }
 }
 
@@ -122,35 +95,29 @@ pub fn dup_stderr() -> i32 {
     -1
 }
 
-/// stderr (descriptor 2) made a copy of the descriptor, the streams flushed first (the C++ flushed stderr only).
-///
-/// # Safety
-/// `fd` is an open descriptor.
-#[cfg(not(test))]
-unsafe fn redirect_stderr(fd: std::ffi::c_int) {
-    crt::fflush(std::ptr::null_mut());
-    #[cfg(windows)]
-    crt::_dup2(fd, 2);
-    #[cfg(not(windows))]
-    crt::dup2(fd, 2);
-}
-
 /// HostSetStderr: stderr (descriptor 2) to the file, opened for writing, or (no file) back to the descriptor.
 pub fn set_stderr(file: Option<&str>, fd: i32) {
     #[cfg(not(test))]
     // SAFETY: the C library's file and descriptor calls on a file this function opens and closes
     unsafe {
+        let redirect = |target: std::ffi::c_int| {
+            crt::fflush(std::ptr::null_mut());
+            #[cfg(windows)]
+            crt::_dup2(target, 2);
+            #[cfg(not(windows))]
+            crt::dup2(target, 2);
+        };
         let Some(file) = file else {
-            redirect_stderr(fd);
+            redirect(fd);
             return;
         };
         let name = c(file);
         let err = crt::fopen(name.as_ptr(), c"w".as_ptr());
         if !err.is_null() {
             #[cfg(windows)]
-            redirect_stderr(crt::_fileno(err));
+            redirect(crt::_fileno(err));
             #[cfg(not(windows))]
-            redirect_stderr(crt::fileno(err));
+            redirect(crt::fileno(err));
             crt::fclose(err);
         }
     }
@@ -172,7 +139,13 @@ pub fn write(stream: i32, bytes: &[u8], flush: bool) {
             let _ = crt::write(stream - 3, bytes.as_ptr().cast(), bytes.len());
             return;
         }
-        let out = crt::stream(if stream == 1 { 1 } else { 2 });
+        let which = if stream == 1 { 1 } else { 2 };
+        #[cfg(windows)]
+        let out = crt::__acrt_iob_func(which as std::ffi::c_uint);
+        #[cfg(target_os = "macos")]
+        let out = if which == 1 { crt::__stdoutp } else { crt::__stderrp };
+        #[cfg(all(not(windows), not(target_os = "macos")))]
+        let out = if which == 1 { crt::stdout } else { crt::stderr };
         if !bytes.is_empty() {
             crt::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), out);
         }

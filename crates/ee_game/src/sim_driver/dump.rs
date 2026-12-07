@@ -9,7 +9,6 @@ use crate::gamecpp as gc;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
-use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
 fn pg_id(group: usize) -> i64 {
@@ -292,11 +291,6 @@ fn dump_players(o: &mut Out) {
     }
 }
 
-/// The complex unit's Rust record (`static_cast<EeUnitsComplexUnitFields*>`).
-pub(super) fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
-    gc::records::cx_fields(c)
-}
-
 /// A player's saved numbers (`static_cast<EeUnitsPlayerSaved*>`).
 fn pl_saved<'a>(p: usize) -> &'a EeUnitsPlayerSaved {
     gc::records::saved(p)
@@ -493,8 +487,7 @@ fn dump_regions(o: &mut Out) {
     if table.is_null() {
         return;
     }
-    // SAFETY: the map's live region table, under the world's lock
-    let order = ee_sim::combat::regions::regions_order(unsafe { table.as_ref() });
+    let order = ee_sim::combat::regions::regions_order(Some(crate::gamecpp::records::at_head_mut(table as usize, 0)));
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;

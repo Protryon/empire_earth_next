@@ -22,8 +22,7 @@ use super::mouse::EeRtsVideoMode;
 
 /// A `GESurface*`'s object.
 fn cs<'a>(surface: usize) -> &'a mut CppSurface {
-    // SAFETY: a live GESurface (the callers' contract)
-    unsafe { &mut *(surface as *mut CppSurface) }
+    crate::gamecpp::records::at_head_mut(surface, 0)
 }
 
 /// A `GESurface*`'s Rust surface (`mDX7`).
@@ -33,8 +32,7 @@ pub(crate) fn sf(surface: usize) -> *mut EeDx7Surface {
 
 /// A `GESurface*`'s Rust surface reference.
 fn sf_ref<'a>(surface: usize) -> &'a mut EeDx7Surface {
-    // SAFETY: a live surface's Rust DX7 surface
-    unsafe { &mut *sf(surface) }
+    crate::gamecpp::records::at_head_mut(sf(surface) as usize, 0)
 }
 
 /// A surface's description (`GetSurfaceDescription()`).
@@ -44,8 +42,7 @@ pub(crate) fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
 
 /// A `GEScreen*`'s object.
 fn cpp_screen<'a>(screen: usize) -> &'a CppScreen {
-    // SAFETY: a live GEScreen
-    unsafe { &*(screen as *const CppScreen) }
+    crate::gamecpp::records::at_head_mut(screen, 0)
 }
 
 /// A `GEScreen*`'s Rust screen (`mDX7`).
@@ -55,20 +52,17 @@ pub(crate) fn screen_dx7(screen: usize) -> *mut EeDx7Screen {
 
 /// A `GEScreen*`'s Rust screen reference.
 fn screen_dx7_ref<'a>(screen: usize) -> &'a EeDx7Screen {
-    // SAFETY: a live GEScreen's Rust DX7 screen
-    unsafe { &*screen_dx7(screen) }
+    crate::gamecpp::records::at_head_mut(screen_dx7(screen) as usize, 0)
 }
 
 /// A `GERasterizer*`'s DX7 rasterizer (`mDX7`, after `mRust`).
 pub(crate) fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
-    // SAFETY: a live GERasterizer
-    unsafe { *((rasterizer + core::mem::size_of::<usize>()) as *const *mut EeDx7Rasterizer) }
+    *crate::gamecpp::records::at_head_mut(rasterizer, core::mem::size_of::<usize>())
 }
 
 /// A `GERasterizer*`'s DX7 rasterizer reference.
 fn dx7r_ref<'a>(rasterizer: usize) -> &'a EeDx7Rasterizer {
-    // SAFETY: a live GERasterizer's DX7 rasterizer
-    unsafe { &*dx7r(rasterizer) }
+    crate::gamecpp::records::at_head_mut(dx7r(rasterizer) as usize, 0)
 }
 
 /// The rasterizer's screen `screen`'s state (`GetScreen`, `GetViewport`, the surfaces).
@@ -232,8 +226,7 @@ pub fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) {
             pixel_format: m.mPixelFormat,
         })
     };
-    // SAFETY: the caller's out
-    unsafe { *out = mode };
+    *crate::gamecpp::records::at_head_mut(out as usize, 0) = mode;
 }
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
 pub fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 {
@@ -283,8 +276,7 @@ pub fn mouse_fields(mouse: usize) -> *mut super::mouse::EeRtsMouseFields {
 }
 
 fn mouse<'a>(m: usize) -> &'a mut super::mouse::EeRtsMouseFields {
-    // SAFETY: a live mouse (the callers' contract)
-    unsafe { &mut *mouse_fields(m) }
+    crate::gamecpp::records::at_head_mut(m, 0)
 }
 
 /// `gMouse`.
@@ -345,9 +337,8 @@ pub fn mouse_restore_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
     frame_call(m, 3, surface, origin, false);
 }
 /// `*outPosition = inMouse->mPosition`.
-pub fn mouse_position(m: usize, out: *mut Ge2DPoint) {
-    // SAFETY: the caller's out
-    unsafe { *out = mouse(m).mPosition }
+pub fn mouse_position(m: usize, out: &mut Ge2DPoint) {
+    *out = mouse(m).mPosition;
 }
 /// `ee_rts_mouse_begin_frame(inMouse)`.
 pub fn mouse_begin_frame(m: usize) {
@@ -362,8 +353,7 @@ pub fn mouse_update() {
     super::mouse::update_direct(g_mouse())
 }
 fn input_lock<'a>() -> &'a ee_base::ts::EeTsSection {
-    // SAFETY: the game's mouse's live input lock
-    unsafe { &*(mouse(g_mouse()).mInputLock as *const ee_base::ts::EeTsSection) }
+    crate::gamecpp::records::at_head_mut(mouse(g_mouse()).mInputLock as usize, 0)
 }
 /// `gMouse->mInputLock->Enter()`.
 pub fn mouse_input_enter() {
@@ -449,8 +439,7 @@ pub fn surf_load_png(surface: usize, file: usize) -> i32 {
     unsafe { ee_render::openformats::surface_file::surf_load(surface as *mut c_void, file as *mut c_void, 4) }
 }
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {
-    // SAFETY: the global's storage holds the constructed UString's handle
-    unsafe { &*(raw as *const ee_base::ustring::EeUStringObj) }
+    crate::gamecpp::records::at_head_mut(raw as usize, 0)
 }
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {

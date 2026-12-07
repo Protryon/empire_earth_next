@@ -1463,17 +1463,12 @@ pub fn ticks_done() -> Option<u64> {
 fn scenario<'a>() -> &'a mut ee_sim::scenario::manager::EeScenarioManagerFields {
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
     let m = crate::gamecpp::records::g_fields().mScenarioManager as u64;
-    // SAFETY: the world's live scenario manager's record, used before the next C++ call
-    unsafe { &mut *(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut _) }
+    crate::gamecpp::records::at_head_mut(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize, 0)
 }
 
 /// The world's live effect manager (its Rust object is the first member).
 fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    // SAFETY: the world's live effect manager
-    unsafe {
-        *(crate::gamecpp::records::g_fields().mEffectManager
-            as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
-    }
+    *crate::gamecpp::records::at_head_mut(crate::gamecpp::records::g_fields().mEffectManager as usize, 0)
 }
 
 fn tick(p: P) {
