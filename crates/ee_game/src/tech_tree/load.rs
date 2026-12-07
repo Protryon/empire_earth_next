@@ -16,9 +16,9 @@ use std::ffi::c_void;
 use ee_sim::tech::capture_rec::ee_tech_capture_walk_begin;
 use ee_sim::tech::ffi::{ee_tech_epoch_build_time, ee_tech_needs_unit_media};
 use ee_sim::tech::nodes::{
-    ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields,
-    EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG, EE_TECH_HOST_WRITE_BOOL,
-    EE_TECH_HOST_WRITE_LONG,
+    assign as ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields,
+    EeTechNodeFields, EeTechTreeOp, EeTechTreeRecord, EE_TECH_HOST_READ_BOOL, EE_TECH_HOST_READ_LONG,
+    EE_TECH_HOST_WRITE_BOOL, EE_TECH_HOST_WRITE_LONG,
 };
 use ee_sim::tech::nodes_capture::ee_tech_capture_node_walk;
 use ee_sim::tech::tech_ids::{ee_tech_epoch_count, ee_tech_epoch_of, ee_tech_register_node, ee_tech_set_epoch_title};
@@ -176,7 +176,7 @@ pub fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c_void) -> *
         // shared data was a self-assignment, dropped); the shared block already holds the class cost tables
         ob::share(n, o);
         // SAFETY: two distinct live nodes' records
-        unsafe { ee_tech_node_assign(node_fields(n), node_fields(o), false) };
+        unsafe { ee_tech_node_assign(&mut *node_fields(n), &*node_fields(o), false) };
     }
     node
 }
@@ -187,7 +187,9 @@ pub fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const c_void) ->
     let (e, o) = (epoch as P, other as P);
     ob::share(e, o);
     // SAFETY: the two epochs' records (the record's fields, counting off: ee_tech nodes.rs assign)
-    unsafe { ee_tech_node_assign(node_fields(e), node_fields(o), true) };
+    if e != o {
+        unsafe { ee_tech_node_assign(&mut *node_fields(e), &*node_fields(o), true) };
+    }
     ee_gamecpp_tech_epoch_delete_nodes(epoch, false);
     for node in epoch_nodes(o) {
         let copy = ob::node_new();
@@ -339,12 +341,12 @@ pub fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bo
         unsafe {
             ee_tech_capture_node_walk(
                 10,
-                std::ptr::null(),
+                None,
                 -1,
-                node_fields(n),
-                node_data(n),
-                tree_fields(tree),
-                unit_class as i32,
+                node_fields(n).as_ref(),
+                node_data(n).as_ref(),
+                tree_fields(tree).as_ref(),
+                unit_class,
                 family.unwrap_or(-1),
                 result as i32,
             )
@@ -361,20 +363,7 @@ pub fn ee_gamecpp_tech_epoch_build_time(epoch: *mut c_void) -> i32 {
     let build_time = data_of(e).mBuildTime as i32;
     let result = ee_tech_epoch_build_time(human, build_time);
     ee_tech_capture_walk_begin(); // TNMT (TEST ONLY)
-                                  // SAFETY: no records (the epoch's kind 6 carries its values only)
-    unsafe {
-        ee_tech_capture_node_walk(
-            6,
-            std::ptr::null(),
-            -1,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            human,
-            build_time,
-            result,
-        )
-    };
+    ee_tech_capture_node_walk(6, None, -1, None, None, None, human, build_time, result);
     result as i32
 }
 

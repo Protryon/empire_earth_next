@@ -202,14 +202,10 @@ fn record(kind: u32, values: &[i64]) {
 }
 
 /// One decision's record (the Rust bodies' `EE_NETMSG_OP_DECISION`).
-///
-/// # Safety
-/// `values` points to `count` values.
-pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u32) {
+pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
     if !capture::ee_app_capture_active() {
         return;
     }
-    let values = if count == 0 { &[][..] } else { std::slice::from_raw_parts(values, count as usize) };
     record(kind, values);
 }
 
@@ -217,13 +213,13 @@ pub unsafe fn ee_netmsg_capture_decision(kind: u32, values: *const i64, count: u
 /// `rates` holds the world table's trade rates by resource (7 of them; `EEGetTradePrice`'s, 1 for gold).
 ///
 /// # Safety
-/// `rates` points to 7 values; the caller holds the world.
-pub unsafe fn ee_netmsg_capture_decision_sweep(rates: *const f32) {
+/// The caller holds the world.
+pub unsafe fn ee_netmsg_capture_decision_sweep(rates: &[f32; 7]) {
     static TABLES_DONE: AtomicBool = AtomicBool::new(false);
     if !capture::ee_app_capture_active() {
         return;
     }
-    let rates = *rates.cast::<[f32; 7]>();
+    let rates = *rates;
     let mut out = record;
     let mut d = Decisions { out: &mut out };
     if !TABLES_DONE.swap(true, Ordering::SeqCst) {

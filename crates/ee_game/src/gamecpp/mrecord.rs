@@ -261,20 +261,19 @@ pub fn execute(m: P, framing: u8) {
     let (list, len) = list_bytes(m);
     // SAFETY: a live game record: its selection id, record and list
     unsafe {
-        // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
-        let host = core::mem::transmute::<
-            unsafe extern "C" fn(u32, *mut c_void) -> i64,
-            ee_sim::netmsg::bodies::EeNetMsgHostFn,
-        >(super::msg_host::ee_gamecpp_netmsg_host);
+        let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| {
+            super::msg_host::ee_gamecpp_netmsg_host(op, (call as *mut ee_sim::netmsg::bodies::EeNetMsgCall).cast())
+        };
+        let rec = &mut *record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>();
+        let list_slice = if len == 0 { &[] } else { core::slice::from_raw_parts(list, len) };
         ee_sim::netmsg::bodies::ee_netmsg_execute(
             host,
-            m as *mut c_void,
+            m as u64,
             message_type(m),
             crate::lle::nemsg::originating_slot(m),
             *fast,
-            record(m),
-            list,
-            len,
+            rec,
+            list_slice,
             framing,
         )
     }

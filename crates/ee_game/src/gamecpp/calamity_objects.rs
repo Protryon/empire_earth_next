@@ -291,8 +291,7 @@ pub fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     ee_gamecpp_calamity_release_sound(c as *mut c_void, false);
     ee_gamecpp_calamity_release_sound(c as *mut c_void, true);
     *effect_handle(c) = 0;
-    // SAFETY: the calamity's live record
-    unsafe { ee_sim::tech::calamity_record::ee_calamity_record_reset(crate::gamecpp::records::cal_fields(c)) };
+    ee_sim::tech::calamity_record::reset(cal(c));
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -603,8 +602,7 @@ impl Record {
         self
     }
     fn commit(self) {
-        // SAFETY: our payload
-        unsafe { ee_sim::app::capture::ee_app_capture_commit(self.0, self.1.as_ptr(), self.1.len()) };
+        ee_sim::app::capture::commit(self.0, &self.1);
     }
 }
 
@@ -748,17 +746,7 @@ pub fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> i32 {
     let c = c as P;
     let at = target_location(c);
     let tile = super::records::cal_tile(c);
-    // SAFETY: the calamity's live record
-    unsafe {
-        ee_sim::tech::calamity_record::ee_calamity_record_checksum(
-            crate::gamecpp::records::cal_fields(c),
-            at.x,
-            at.y,
-            at.z,
-            tile[0],
-            tile[1],
-        )
-    }
+    ee_sim::tech::calamity_record::checksum(cal(c), [at.x, at.y, at.z], tile)
 }
 
 /// `IsCalamityActive`: a calamity of the class is active.
@@ -1018,8 +1006,7 @@ pub unsafe fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, data: *const
     let kl = kl as P;
     // SAFETY: the caller's contract
     let d = unsafe { *data };
-    // SAFETY: the class's live record
-    unsafe { cc::ee_calamity_class_initialize_base(super::records::kl_fields(kl), &d) };
+    cc::initialize_base(klass(kl), &d);
     let ids = [
         d.mGraphicEffectID1,
         d.mGraphicEffectID2,
@@ -1049,8 +1036,7 @@ pub unsafe fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, data: *const
         }
     }
     let m = media(kl);
-    // SAFETY: as above
-    unsafe { cc::ee_calamity_class_fill(super::records::kl_fields(kl), &d, &m) };
+    cc::fill(klass(kl), &d, &m);
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
         klass(kl).mFunctor = functor_new(kl, kind) as *mut _;
@@ -1066,8 +1052,7 @@ pub fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void, which: u32
         let variant = options_variant();
         m.quake_damage_factor = crate::gamecpp::gameops_direct::variant_quake_factor_f(0, &[variant], &[]) as f32;
     }
-    // SAFETY: the class's live record
-    let run = unsafe { cc::ee_calamity_class_run(super::records::kl_fields(kl), &m, which) };
+    let run = cc::run(klass(kl), &m, which);
     if which == cc::EE_CALAMITY_RUN_STOP && !run.runs {
         return 0;
     }
@@ -1106,8 +1091,7 @@ pub fn ee_gamecpp_calamity_class_reset(kl: *mut c_void, c: *mut c_void) {
     let tile = super::records::cal_tile(c);
     r.tile_x = tile[0] as i32;
     r.tile_y = tile[1] as i32;
-    // SAFETY: our record
-    unsafe { cc::ee_calamity_class_reset(klass(kl).mClassEnum as i32, &mut r) };
+    cc::reset(klass(kl).mClassEnum, &mut r);
     let f = cal(c);
     f.mBoolPlaceHolder1 = r.bool1;
     f.mBoolPlaceHolder2 = r.bool2;
@@ -1224,9 +1208,7 @@ pub unsafe fn ee_gamecpp_calamity_class_can_cast(
 pub fn ee_gamecpp_calamity_class_valid_location(kl: *mut c_void, cx: *mut c_void, x: u32, y: u32) -> bool {
     let kl = kl as P;
     let mut cast = cast_of(kl, cx as P, x, y);
-    // SAFETY: the class's live record; our cast
-    let unit_class_index =
-        unsafe { cc::ee_calamity_class_cast_fields(super::records::kl_fields(kl), &mut cast, CAL_O_TERRAIN_SPACE) };
+    let unit_class_index = cc::cast_fields(klass(kl), &mut cast, CAL_O_TERRAIN_SPACE);
     valid_location(kl, &cast, cx as P, unit_class_index)
 }
 
@@ -1737,10 +1719,14 @@ fn cast_of(kl: P, cx: P, x: u32, y: u32) -> EeCalamityCast {
     }
 }
 
-fn with_cast_host<R>(host: CastHost, run: impl FnOnce(&ee_sim::tech::ffi::EeCalamityHostFfi) -> R) -> R {
-    let mut host = host;
-    let ffi = ee_sim::tech::ffi::EeCalamityHostFfi { ctx: core::ptr::from_mut(&mut host).cast(), call: cast_call };
-    run(&ffi)
+fn make_cast_call(host: &mut CastHost) -> impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply + '_ {
+    let ctx = core::ptr::from_mut(host).cast::<c_void>();
+    move |state, call| {
+        let mut reply = EeCalamityReply::default();
+        // SAFETY: live CastHost and valid call/reply pointers for this call
+        unsafe { cast_call(ctx, state, call, &mut reply) };
+        reply
+    }
 }
 
 /// `EECalamityCanCastAt`: CanCastAt as the override of `mode` runs it (0 allowed, 1 refused, 2 protected).
@@ -1749,23 +1735,20 @@ fn can_cast_at(kl: P, mode: EeCalamityCastMode, cx: P, x: u32, y: u32, check: bo
     cast.mode = mode;
     cast.check = check;
     cast.cost = klass(kl).mCost as i64 as i32;
-    let host = CastHost { class: kl, unit: cx, target_unit, target: 0, unit_class_index: 0, units: Vec::new() };
-    // SAFETY: our cast and host
-    with_cast_host(host, |ffi| unsafe { ee_sim::tech::ffi::ee_calamity_can_cast_at(&cast, ffi) }) as i32
+    let mut host = CastHost { class: kl, unit: cx, target_unit, target: 0, unit_class_index: 0, units: Vec::new() };
+    ee_sim::tech::ffi::ee_calamity_can_cast_at(&cast, make_cast_call(&mut host))
 }
 
 fn valid_target(kl: P, cx: P, target_unit: P) -> bool {
     let cast = cast_of(kl, cx, 0, 0);
-    let host =
+    let mut host =
         CastHost { class: kl, unit: cx, target_unit, target: target_unit, unit_class_index: 0, units: Vec::new() };
-    // SAFETY: our cast and host
-    with_cast_host(host, |ffi| unsafe { ee_sim::tech::ffi::ee_calamity_valid_target(&cast, ffi) })
+    ee_sim::tech::ffi::ee_calamity_valid_target(&cast, make_cast_call(&mut host))
 }
 
 fn valid_location(kl: P, cast: &EeCalamityCast, cx: P, unit_class_index: i32) -> bool {
-    let host = CastHost { class: kl, unit: cx, target_unit: 0, target: 0, unit_class_index, units: Vec::new() };
-    // SAFETY: our cast and host
-    with_cast_host(host, |ffi| unsafe { ee_sim::tech::ffi::ee_calamity_valid_location(cast, ffi) })
+    let mut host = CastHost { class: kl, unit: cx, target_unit: 0, target: 0, unit_class_index, units: Vec::new() };
+    ee_sim::tech::ffi::ee_calamity_valid_location(cast, make_cast_call(&mut host))
 }
 
 #[cfg(test)]

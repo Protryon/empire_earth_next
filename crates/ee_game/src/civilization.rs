@@ -206,34 +206,16 @@ fn allow_custom() -> bool {
 pub fn ee_gamecpp_civ_can_afford(civilization: *mut c_void, upgrade: u32, out_cost: *mut u32) -> bool {
     let cv = civilization as P;
     let list = purchased(cv);
-    // SAFETY: the copied list; the caller's cost or null
-    unsafe {
-        ee_sim::tech::civilization::ee_tech_civ_can_afford(
-            upgrade,
-            list.as_ptr(),
-            list.len(),
-            *available(cv),
-            allow_custom(),
-            out_cost,
-        )
-    }
+    // SAFETY: the caller's cost or null
+    let out = if out_cost.is_null() { None } else { Some(unsafe { &mut *out_cost }) };
+    ee_sim::tech::civilization::ee_tech_civ_can_afford(upgrade, &list, *available(cv), allow_custom(), out)
 }
 
 /// `CanAffordAll`: every upgrade of the list (`count` at `items`) affordable in turn.
 pub fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, items: *const u32, count: usize) -> bool {
     let cv = civilization as P;
     let (bought, list) = (purchased(cv), upgrades(items, count));
-    // SAFETY: the copied lists
-    unsafe {
-        ee_sim::tech::civilization::ee_tech_civ_can_afford_all(
-            bought.as_ptr(),
-            bought.len(),
-            list.as_ptr(),
-            list.len(),
-            *available(cv),
-            allow_custom(),
-        )
-    }
+    ee_sim::tech::civilization::ee_tech_civ_can_afford_all(&bought, &list, *available(cv), allow_custom())
 }
 
 /// `Buy`: an upgrade applied to a player, first paid for and recorded when buying; whether it applied.

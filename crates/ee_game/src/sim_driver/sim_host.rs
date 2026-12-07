@@ -841,7 +841,7 @@ pub fn sweep(kind: i32, arg: i32) {
             ];
             // SAFETY: the seven rates; the sweeps over the world views
             unsafe {
-                sys::ee_netmsg_capture_decision_sweep(rates.as_ptr());
+                sys::ee_netmsg_capture_decision_sweep(&rates);
                 sys::ee_units_select_pick_sweep(); // the box selection's pick over every player's units
                 sys::ee_units_fill_sweep(); // the active groups' Fill test over every player's units
             }

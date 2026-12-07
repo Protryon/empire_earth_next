@@ -15,7 +15,7 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::c_char;
 use std::sync::Mutex;
 
 use ee_base::plat_core::utf8;
@@ -1308,30 +1308,15 @@ pub fn ee_rmap_generator_text(index: u32, display: bool) -> *const c_char {
     }
 }
 
-/// `EERMFindGenerator`: 0 and the index in `out`, else 3.
-///
-/// # Safety
-/// `name` is a C string; `out` is writable.
-pub unsafe fn ee_rmap_find_generator(name: *const c_char, out: *mut u32) -> i32 {
-    match find_generator(&generators(), CStr::from_ptr(name).to_bytes()) {
-        Some(index) => {
-            *out = index as u32;
-            0
-        }
-        None => 3,
-    }
+/// `EERMFindGenerator`: `Some(index)` if found, else `None`.
+pub fn find_generator_index(name: &[u8]) -> Option<u32> {
+    find_generator(&generators(), name).map(|index| index as u32)
 }
 
-/// `EERMGetGeneratorDisplayName(name)`: the named generator's display name, else `name` itself.
-///
-/// # Safety
-/// `name` is a C string.
-pub unsafe fn ee_rmap_generator_display(name: *const c_char) -> *const c_char {
+/// `EERMGetGeneratorDisplayName(name)`: the named generator's display name C string, else `None`.
+pub fn generator_display_cstr(name: &[u8]) -> Option<*const c_char> {
     let list = generators();
-    match find_generator(&list, CStr::from_ptr(name).to_bytes()) {
-        Some(index) => list[index].display.as_ptr().cast(),
-        None => name,
-    }
+    find_generator(&list, name).map(|index| list[index].display.as_ptr().cast())
 }
 
 /// `EEClearRandomMapGenerators` (the shutdown's): 0.
@@ -1345,24 +1330,10 @@ pub fn ee_rmap_initialize_generators() {
     initialize_generators()
 }
 
-/// The static `EERandomMap::CreateRandomMap`: the generator found by name (`generator` the C++'s `UWideString*`,
-/// compared as the C++ did); 7 (`kErrorNoMoreFiles`) when its script names another generator, else the map made and
-/// its start location in `out` -> 0.
-///
-/// # Safety
-/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
-/// `options` the game's live `EEGameOptions`.
-pub unsafe fn ee_rmap_create_random_map(
-    context: *mut c_void,
-    map: *mut c_void,
-    options: *mut c_void,
-    player: u32,
-    generator: *const c_char,
-    seed: u32,
-    out: *mut f32,
-) -> i32 {
+/// The static `EERandomMap::CreateRandomMap`: the generator found by name; 7 (`kErrorNoMoreFiles`) when its script
+/// names another generator, else the map made and its start location in `out` -> 0.
+pub fn create_random_map_by_name(world: World, player: u32, generator: &[u8], seed: u32, out: &mut [f32; 3]) -> i32 {
     let found = {
-        let generator = CStr::from_ptr(generator).to_bytes();
         // port: "Age of AI" (mapgen.c) is registered as its own generator (stage 1) and its map is made by our own
         // post-processing in create(); keep the name so stages 2-7 see it. The stage-1 .rmv parameter fallback is in
         // set_up (it runs the Default generator with Continental's parameters).
@@ -1377,13 +1348,7 @@ pub unsafe fn ee_rmap_create_random_map(
         return 7;
     }
     let script = Generator::text(&found.name).to_vec();
-    let location = create_random_map(
-        World { context: context as usize, map: map as usize, options: options as usize },
-        player,
-        &script,
-        seed,
-    );
-    std::ptr::copy_nonoverlapping(location.as_ptr(), out, 3);
+    *out = create_random_map(world, player, &script, seed);
     0
 }
 

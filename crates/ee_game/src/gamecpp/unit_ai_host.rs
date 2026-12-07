@@ -639,7 +639,11 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 let Some(f) = io_f else {
                     return 0;
                 };
-                i64::from(ee_sim::tech::civ::ee_tech_civ_category_level(upg >> 16, upg & 0xffff, &mut f[0], &mut f[1]))
+                let (mut v, mut b) = (f[0], f[1]);
+                let ok = ee_sim::tech::civ::ee_tech_civ_category_level(upg >> 16, upg & 0xffff, &mut v, &mut b);
+                f[0] = v;
+                f[1] = b;
+                i64::from(ok)
             }
             EE_UNITS_UB_CATEGORY_NAME_ID => {
                 let cat = UB_SCRATCH.with(|s| s.borrow().attr[0] as u32);

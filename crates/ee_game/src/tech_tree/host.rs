@@ -8,7 +8,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::tech::ffi::{ee_tech_sum_costs, EeTechSumCostsCallbacks, EeTechSumNode};
+use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::{EE_TECH_HOST_MEDIA, EE_TECH_HOST_MEDIA_EFFECT};
 use ee_sim::tech::nodes::{
     EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, EE_TECH_HOST_ASSERT,
@@ -20,6 +20,7 @@ use ee_sim::tech::nodes::{
 use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
 use ee_sim::tech::tree::{node_cost, EeTechCostInput};
+use ee_sim::tech::tree::{SumCostsNode, SumCostsView};
 
 use super::load;
 use super::objects as ob;
@@ -410,50 +411,39 @@ pub unsafe fn ee_gamecpp_tech_node_ids(
     ids.len()
 }
 
-unsafe extern "C" fn sum_node(tree: *mut c_void, id: i32, out: *mut EeTechSumNode) -> bool {
-    let node = ob::get(tree as P, id as i32);
-    if node == 0 {
-        return false;
-    }
-    let d = node_data(node);
-    let n = node_fields(node);
-    let unit_class = ob::unit_class(node, 0) as i32;
-    let available = ob::is_available(node);
-    // SAFETY: the caller's record
-    unsafe {
-        *out = EeTechSumNode {
-            id: d.mID as i32,
+struct TreeSumView(P);
+
+impl SumCostsView for TreeSumView {
+    fn node(&mut self, id: i32) -> Option<SumCostsNode> {
+        let node = ob::get(self.0, id);
+        if node == 0 {
+            return None;
+        }
+        let d = node_data(node);
+        let n = node_fields(node);
+        let unit_class = ob::unit_class(node, 0);
+        let available = ob::is_available(node);
+        Some(SumCostsNode {
+            id: d.mID,
             unit_class,
-            prerequisites: [
-                d.mPrerequisite1 as i32,
-                d.mPrerequisite2 as i32,
-                d.mPrerequisite3 as i32,
-                d.mPrerequisite4 as i32,
-            ],
+            prerequisites: [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4],
             available,
             researched: n.mIsResearched,
-            pad: [0, 0],
-        };
+        })
     }
-    true
-}
-
-unsafe extern "C" fn sum_cost(tree: *mut c_void, id: i32, resource: i32, unit_class: i32) -> i32 {
-    let node = ob::get(tree as P, id as i32);
-    ob::ee_gamecpp_tech_obj_cost(node as *mut c_void, resource as i32, unit_class as i32, 1.0) as i32
-}
-
-unsafe extern "C" fn sum_class_technology(_tree: *mut c_void, unit_class: i32) -> i32 {
-    ob::class_technology(unit_class as i64) as i32
+    fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
+        let node = ob::get(self.0, id);
+        ob::ee_gamecpp_tech_obj_cost(node as *mut c_void, resource, unit_class, 1.0)
+    }
+    fn class_technology(&mut self, unit_class: i32) -> i32 {
+        ob::class_technology(unit_class as i64) as i32
+    }
 }
 
 /// EETechTree::SumCostsUncaptured: the resource costs of a tech and every unresearched prerequisite and upgrade path
 /// to it (ee_sim's sum over the tree's nodes).
 pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
-    let callbacks =
-        EeTechSumCostsCallbacks { ctx: tree, node: sum_node, cost: sum_cost, class_technology: sum_class_technology };
-    // SAFETY: the callbacks and the 7-element array
-    unsafe { ee_tech_sum_costs(&callbacks, id, unit_class, costs.as_mut_ptr()) };
+    ee_tech_sum_costs(&mut TreeSumView(tree as P), id, unit_class, costs);
 }
 
 /// EETechTreeNode::GetCostUncaptured: the node's cost in a resource for a unit class (the class's own costs when it

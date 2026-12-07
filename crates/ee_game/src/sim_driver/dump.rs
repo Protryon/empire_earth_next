@@ -174,10 +174,7 @@ pub fn dump_state(path: &str) {
     ));
     // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
     for (l, name) in ["UPDATE", "ACTIVATE", "DEACTIVATE"].iter().enumerate() {
-        // SAFETY: the counting call, then a buffer of that many ids
-        let n = unsafe { ee_sim::app::active_ffi::ee_app_active_list(l as u32, std::ptr::null_mut(), 0) };
-        let mut ids = vec![0u32; n];
-        unsafe { ee_sim::app::active_ffi::ee_app_active_list(l as u32, ids.as_mut_ptr(), ids.len()) };
+        let ids = ee_sim::app::active_ffi::active_list(l as u32);
         let mut s = format!("{name} {}:", ids.len());
         for id in ids {
             s.push_str(&format!(" {}", lu(h(O::DmActiveUnitId, 0, &[i64::from(id)]))));

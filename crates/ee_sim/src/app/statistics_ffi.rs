@@ -1,6 +1,4 @@
-//! `RecordStatistics`' C ABI (rust/sim/app.h), called by EEWorld.cpp.
-
-use std::ffi::c_void;
+//! `RecordStatistics` host bridge, called by `ee_game::gamecpp::world_stats`.
 
 use super::statistics::{record_statistics, StatsHost, StatsPlayer, StatsWorld};
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -47,39 +45,26 @@ pub struct EeAppStatsRecord {
     pub play_time: i32,
 }
 
-/// The C++ calls: the physics random draw, `mSavedGroups.Set`, `mResourceCaps` read and written.
+/// The host calls: the physics random draw, `mSavedGroups.Set`, `mResourceCaps` read and written.
 #[derive(Clone, Copy)]
 pub struct EeAppStatsHost {
-    pub ctx: *mut c_void,
-    pub random: unsafe extern "C" fn(*mut c_void, f32, f32) -> f32,
-    pub set: unsafe extern "C" fn(*mut c_void, u32, i32, i32),
-    pub cap: unsafe extern "C" fn(*mut c_void, u32, u32) -> i32,
-    pub set_cap: unsafe extern "C" fn(*mut c_void, u32, u32, i32),
+    pub random: fn(f32, f32) -> f32,
+    pub set: fn(u32, i32, i32),
+    pub cap: fn(u32, u32) -> i32,
+    pub set_cap: fn(u32, u32, i32),
 }
 
-struct Host<'a> {
+struct Host<'a, 'b> {
     host: EeAppStatsHost,
-    players: &'a [EeAppStatsPlayer],
+    stats: &'a mut [&'b mut EeUnitsPlayerStats],
 }
 
-impl Host<'_> {
-    fn stats(&self, slot: usize) -> &EeUnitsPlayerStats {
-        // SAFETY: each player's statistics object is live for the call's duration
-        unsafe { &*self.players[slot].stats }
-    }
-    fn stats_mut(&mut self, slot: usize) -> &mut EeUnitsPlayerStats {
-        // SAFETY: each player's statistics object is live for the call's duration
-        unsafe { &mut *self.players[slot].stats }
-    }
-}
-
-// SAFETY (every call): the C++'s live callbacks and the players' live statistics objects for the call's duration
-impl StatsHost for Host<'_> {
+impl StatsHost for Host<'_, '_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
-        unsafe { (self.host.random)(self.host.ctx, lo, hi) }
+        (self.host.random)(lo, hi)
     }
     fn value(&self, slot: usize, what: u32, series: u32) -> u32 {
-        let s = self.stats(slot);
+        let s = &*self.stats[slot];
         let i = series as usize;
         match what {
             0 => s.max(i),
@@ -90,40 +75,30 @@ impl StatsHost for Host<'_> {
         }
     }
     fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
-        let s = self.stats(slot);
+        let s = &*self.stats[slot];
         s.series.get(series as usize).map_or_else(Vec::new, |x| x.points.iter().map(|p| (p.time, p.value)).collect())
     }
     fn compact(&mut self, slot: usize) {
-        self.stats_mut(slot).compact_epochs();
+        self.stats[slot].compact_epochs();
     }
     fn set(&mut self, slot: usize, series: i32, value: i32) {
-        unsafe { (self.host.set)(self.host.ctx, slot as u32, series, value) }
+        (self.host.set)(slot as u32, series, value)
     }
     fn cap(&self, slot: usize, r: usize) -> i32 {
-        unsafe { (self.host.cap)(self.host.ctx, slot as u32, r as u32) }
+        (self.host.cap)(slot as u32, r as u32)
     }
     fn set_cap(&mut self, slot: usize, r: usize, value: i32) {
-        unsafe { (self.host.set_cap)(self.host.ctx, slot as u32, r as u32, value) }
+        (self.host.set_cap)(slot as u32, r as u32, value)
     }
 }
 
-/// `EEWorld::RecordStatistics`' decisions over the world's players: the records in their order into `out` (at most
-/// `cap`) -> their count; `current_index` the local record's (-1: kept), `is_scenario` the history's flag after.
-///
-/// # Safety
-/// `world`, `players` (`count` of them, each with a live statistics object), `host` and the out values are valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_app_record_statistics(
-    world: *const EeAppStatsWorld,
-    players: *const EeAppStatsPlayer,
-    count: usize,
-    host: *const EeAppStatsHost,
-    out: *mut EeAppStatsRecord,
-    cap: usize,
-    current_index: *mut i32,
-    is_scenario: *mut bool,
-) -> usize {
-    let (w, players, host) = (*world, std::slice::from_raw_parts(players, count), *host);
+/// `EEWorld::RecordStatistics`' decisions over the world's players: returns `(records, current_index, is_scenario)`.
+pub fn record_world_statistics(
+    w: &EeAppStatsWorld,
+    players: &[EeAppStatsPlayer],
+    stats: &mut [&mut EeUnitsPlayerStats],
+    host: &EeAppStatsHost,
+) -> (Vec<EeAppStatsRecord>, i32, bool) {
     let world = StatsWorld {
         players: players
             .iter()
@@ -142,11 +117,12 @@ pub unsafe fn ee_app_record_statistics(
         base: w.base,
         level: w.level,
     };
-    let r = record_statistics(&mut Host { host, players }, &world);
-    *current_index = r.current_index.map_or(-1, |i| i as i32);
-    *is_scenario = r.is_scenario;
-    for (k, rec) in r.records.iter().take(cap).enumerate() {
-        *out.add(k) = EeAppStatsRecord {
+    let r = record_statistics(&mut Host { host: *host, stats }, &world);
+    let current_index = r.current_index.map_or(-1, |i| i as i32);
+    let records = r
+        .records
+        .iter()
+        .map(|rec| EeAppStatsRecord {
             slot: rec.slot as u32,
             score: rec.score,
             economy_score: rec.economy_score,
@@ -158,7 +134,7 @@ pub unsafe fn ee_app_record_statistics(
             is_human: rec.is_human,
             has_play_time: rec.play_time.is_some(),
             play_time: rec.play_time.unwrap_or(0),
-        };
-    }
-    r.records.len().min(cap)
+        })
+        .collect();
+    (records, current_index, r.is_scenario)
 }

@@ -16,7 +16,6 @@
 
 use crate::tech::civ::{self, find_attribute, find_power_rule, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK, POWER_FIRST};
 use ee_data::generated::rules_gen::*;
-use std::ffi::c_void;
 
 /// The host's operations (`EeTechCivCall::op`): whether unit set `a` exists
 pub const EE_TECH_CIV_OP_SET_EXISTS: u32 = 1;
@@ -134,24 +133,9 @@ pub struct EeTechCivReply {
     pub stats: EeTechCivStats,
 }
 
-/// The world, as the C++ answers (a test host in the tests).
+/// The world, as the host answers (a test host in the tests).
 pub trait CivHost {
     fn call(&mut self, call: &EeTechCivCall) -> EeTechCivReply;
-}
-
-/// The C++ host: a callback.
-pub struct EeTechCivHost {
-    pub ctx: *mut c_void,
-    pub call: unsafe extern "C" fn(ctx: *mut c_void, call: *const EeTechCivCall, reply: *mut EeTechCivReply),
-}
-
-impl CivHost for EeTechCivHost {
-    fn call(&mut self, call: &EeTechCivCall) -> EeTechCivReply {
-        let mut reply = EeTechCivReply::default();
-        // SAFETY: the C++ host answers every op on its own objects
-        unsafe { (self.call)(self.ctx, call, &mut reply) };
-        reply
-    }
 }
 
 fn ask<H: CivHost>(h: &mut H, op: u32, player: i32, a: i64, b: i64, real: f32) -> EeTechCivReply {

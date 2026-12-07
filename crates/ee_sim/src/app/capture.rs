@@ -124,15 +124,6 @@ pub fn commit(tag: u32, payload: &[u8]) {
     let _ = writer.write_all(&bytes);
 }
 
-/// `Commit()`: the record of `tag` with `size` payload bytes.
-///
-/// # Safety
-/// `data` points to `size` bytes (or `size` is 0).
-pub unsafe fn ee_app_capture_commit(tag: u32, data: *const u8, size: usize) {
-    let payload = if size == 0 || data.is_null() { &[][..] } else { std::slice::from_raw_parts(data, size) };
-    commit(tag, payload);
-}
-
 /// `Flush()`: the stream's buffer written out (EE-SIM's Quit, before the process ends).
 pub fn ee_app_capture_flush() {
     let Some(f) = stream() else { return };

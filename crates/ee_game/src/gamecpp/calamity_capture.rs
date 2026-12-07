@@ -53,8 +53,7 @@ impl Record {
     }
     /// The record under a tag's number (EECaptureTag's value).
     pub(crate) fn commit_tag(self, tag: u32) {
-        // SAFETY: our payload
-        unsafe { ee_sim::app::capture::ee_app_capture_commit(tag, self.0.as_ptr(), self.0.len()) };
+        ee_sim::app::capture::commit(tag, &self.0);
     }
 }
 

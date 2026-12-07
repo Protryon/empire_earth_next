@@ -343,60 +343,21 @@ pub(crate) struct FfiIo(pub(crate) EeCalamityIoFfi);
 impl CalamityIo for FfiIo {
     fn io(&mut self, op: u32, value: *mut c_void) -> i32 {
         match self.0.call {
-            // SAFETY: the C++ callback's contract: `value` points at the op's type or is null for a part
+            // SAFETY: the callback's contract: `value` points at the op's type or is null for a part
             Some(call) => unsafe { call(self.0.ctx, op, value) },
             None => 1,
         }
     }
 }
 
-// ---- the C ABI (`EECalamity.cpp`) ----------------------------------------------------------------------------------
-// SAFETY (every function below): the caller passes valid, aligned pointers; the record is copied in and out.
-
-/// [`reset`] of `*fields`.
-///
-/// # Safety
-/// `fields` valid for reads and writes.
-pub unsafe fn ee_calamity_record_reset(fields: *mut EeCalamityFields) {
-    let mut f = *fields;
-    reset(&mut f);
-    *fields = f;
+/// [`load`] over `io`; the first error.
+pub fn load_ffi(fields: &mut EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
+    load(&mut FfiIo(io), fields)
 }
 
-/// [`checksum`].
-///
-/// # Safety
-/// `fields` valid for reads.
-pub unsafe fn ee_calamity_record_checksum(
-    fields: *const EeCalamityFields,
-    target_x: f32,
-    target_y: f32,
-    target_z: f32,
-    tile_x: u32,
-    tile_y: u32,
-) -> i32 {
-    let f = *fields;
-    checksum(&f, [target_x, target_y, target_z], [tile_x, tile_y])
-}
-
-/// [`load`] into `*fields` over `io`; the first error.
-///
-/// # Safety
-/// `fields` valid for reads and writes; `io`'s callback valid, not touching `*fields`.
-pub unsafe fn ee_calamity_record_load(fields: *mut EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
-    let mut f = *fields;
-    let result = load(&mut FfiIo(io), &mut f);
-    *fields = f;
-    result
-}
-
-/// [`save`] of `*fields` over `io`; the first error.
-///
-/// # Safety
-/// `fields` valid for reads; `io`'s callback valid.
-pub unsafe fn ee_calamity_record_save(fields: *const EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
-    let f = *fields;
-    save(&mut FfiIo(io), &f)
+/// [`save`] over `io`; the first error.
+pub fn save_ffi(fields: &EeCalamityFields, io: EeCalamityIoFfi) -> i32 {
+    save(&mut FfiIo(io), fields)
 }
 
 #[cfg(test)]

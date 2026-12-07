@@ -11,7 +11,7 @@ use ee_render::ge::tmobj::{
     ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_point_edit, ee_ge_tm_tile_edit, EeGeTerrainMesh,
 };
 use ee_sim::rmap::object::EeRmapCpp as O;
-use ee_sim::rmap::rmv::{ee_rmap_script_bytes_push, EeRmapScriptBytes};
+use ee_sim::rmap::rmv::EeRmapScriptBytes;
 use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_BUILT;
 
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
@@ -66,7 +66,7 @@ fn startup(directory: bool) -> *const EeFsString {
 
 fn push_bytes(sink: i64, bytes: &[u8]) {
     // SAFETY: `sink` is the live `EeRmapScriptBytes` of `object.rs::text`
-    unsafe { ee_rmap_script_bytes_push(sink as *mut EeRmapScriptBytes, bytes.as_ptr(), bytes.len()) };
+    unsafe { (*(sink as *mut EeRmapScriptBytes)).push(bytes) };
 }
 
 fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
@@ -97,18 +97,10 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
-    // SAFETY: live options, map, generator C string, and 3-float out_location
-    unsafe {
-        ee_sim::rmap::object::ee_rmap_create_random_map(
-            core::ptr::from_mut(&mut world).cast(),
-            map as *mut c_void,
-            options as *mut c_void,
-            local_index,
-            generator,
-            seed,
-            out_location.as_mut_ptr(),
-        )
-    }
+    // SAFETY: live generator C string
+    let generator_bytes = unsafe { std::ffi::CStr::from_ptr(generator) }.to_bytes();
+    let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, options };
+    ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator_bytes, seed, out_location)
 }
 
 /// The answer to the random map's operation `op` (`p` the world it makes the map in, an `RmapWorld*`, or the object

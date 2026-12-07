@@ -4,7 +4,6 @@
 //! apply through `EECivilizationManager::ApplyUpgrade` (the callback), which is Rust's `civ_apply` behind the C++'s
 //! capture hooks.
 use super::civ::{tables, EeTechCivLevel, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK};
-use std::ffi::c_void;
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
 /// player 0 (`ApplyLevel21ToWorld`): the population limit's.
@@ -71,26 +70,18 @@ pub fn apply_all(upgrades: &[EeTechCivUpgrade], mut apply: impl FnMut(EeTechCivU
     upgrades.iter().all(|&u| apply(u))
 }
 
-/// A C++ apply step: `EECivilizationManager::ApplyUpgrade(upgrade, player)`.
-pub type EeTechCivApply = extern "C" fn(context: *mut c_void, upgrade: EeTechCivUpgrade) -> bool;
-
-/// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when not null); whether it is affordable (always with
+/// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when `Some`); whether it is affordable (always with
 /// custom civilizations off).
-///
-/// # Safety
-/// `list` names `count` upgrades; `out_cost` is writable or null.
-pub unsafe fn ee_tech_civ_can_afford(
+pub fn ee_tech_civ_can_afford(
     upgrade: EeTechCivUpgrade,
-    list: *const EeTechCivUpgrade,
-    count: usize,
+    list: &[EeTechCivUpgrade],
     available: u32,
     allow_custom: bool,
-    out_cost: *mut u32,
+    out_cost: Option<&mut u32>,
 ) -> bool {
-    let list = if count == 0 { &[] } else { std::slice::from_raw_parts(list, count) };
     let cost = cost_now(list, upgrade);
-    if !out_cost.is_null() {
-        *out_cost = cost;
+    if let Some(out) = out_cost {
+        *out = cost;
     }
     cost <= available || !allow_custom
 }
@@ -101,20 +92,13 @@ pub fn ee_tech_civ_base_cost(upgrade: EeTechCivUpgrade) -> i32 {
 }
 
 /// [`can_afford_all`] with the loaded tables.
-///
-/// # Safety
-/// `purchased` and `upgrades` name `purchased_count` and `count` upgrades.
-pub unsafe fn ee_tech_civ_can_afford_all(
-    purchased: *const EeTechCivUpgrade,
-    purchased_count: usize,
-    upgrades: *const EeTechCivUpgrade,
-    count: usize,
+pub fn ee_tech_civ_can_afford_all(
+    purchased: &[EeTechCivUpgrade],
+    upgrades: &[EeTechCivUpgrade],
     available: u32,
     allow_custom: bool,
 ) -> bool {
-    let p = if purchased_count == 0 { &[] } else { std::slice::from_raw_parts(purchased, purchased_count) };
-    let u = if count == 0 { &[] } else { std::slice::from_raw_parts(upgrades, count) };
-    can_afford_all(p, u, available, allow_custom, cost_now)
+    can_afford_all(purchased, upgrades, available, allow_custom, cost_now)
 }
 
 #[cfg(test)]

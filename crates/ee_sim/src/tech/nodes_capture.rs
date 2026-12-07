@@ -256,24 +256,21 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
     }
 }
 
-/// TNWK / TNMT of a walk the C++ asks for (a node's NeedsUnitMedia, kind 10; an epoch's GetBuildTime, 6): `node` and
-/// `data` may be null (no node's state), `tree` too (no tree's state, player -1).
-///
-/// # Safety
-/// Each pointer is live or null.
+/// TNWK / TNMT of a walk (a node's NeedsUnitMedia, kind 10; an epoch's GetBuildTime, 6): `node` and `data` may be
+/// `None` (no node's state), `tree` too (no tree's state, player -1).
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_tech_capture_node_walk(
+pub fn ee_tech_capture_node_walk(
     kind: i32,
-    tree: *const EeTechTreeFields,
+    tree: Option<&EeTechTreeFields>,
     player: i32,
-    node: *const EeTechNodeFields,
-    data: *const EeTechNodeDataFields,
-    node_tree: *const EeTechTreeFields,
+    node: Option<&EeTechNodeFields>,
+    data: Option<&EeTechNodeDataFields>,
+    node_tree: Option<&EeTechTreeFields>,
     a: i32,
     b: i32,
     result: i32,
 ) {
-    let (tree, node) = (tree.as_ref(), node.as_ref().map(|n| (n, data.as_ref(), node_tree.as_ref())));
+    let node = node.map(|n| (n, data, node_tree));
     walk_record(kind, player, crate::tech::tech_ids::epoch_count(), tree, node, a, b, result);
 }
 

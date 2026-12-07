@@ -230,11 +230,8 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
     game_options::assign(&mut target, &source, &l);
     *fields(o) = target;
     let map_type = src + gobj::OPT_MAP_TYPE;
-    let mut index: u32 = 0;
-    let name = std::ffi::CString::new(wstr::bytes(map_type)).unwrap_or_default();
-    // SAFETY: a C string, our out value
-    if source.mLoadType != 0 || unsafe { ee_sim::rmap::object::ee_rmap_find_generator(name.as_ptr(), &mut index) } == 0
-    {
+    let name = wstr::bytes(map_type);
+    if source.mLoadType != 0 || ee_sim::rmap::object::find_generator_index(&name).is_some() {
         wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
     } else {
         first_generator(o);
