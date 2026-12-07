@@ -558,16 +558,17 @@ pub unsafe fn ee_dx7r_draw_terrain_highlight(
     draw_terrain::draw_terrain_highlight(host, &view, rect, color, opacity, &viewport, orthographic)
 }
 
-/// `Light`: the base's computed ambient colour.
+/// `Light`: the base's computed ambient colour; the lights gathered (the new renderer's terrain lights its points
+/// with them; None with no visible tile row).
 pub unsafe fn ee_dx7r_light_terrain(
     rast: *mut EeDx7Rasterizer,
     screen: u32,
     mesh: *mut EeGeTerrainMesh,
     terrain: &TerrainField,
-) {
+) -> Option<crate::renderer::terrain::TerrainLights> {
     let view = mesh_view(mesh, terrain);
     let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
-    draw_terrain::light_terrain(&mut Host::with_terrain(rast, screen, terrain), &view, [c.red, c.green, c.blue]);
+    draw_terrain::light_terrain(&mut Host::with_terrain(rast, screen, terrain), &view, [c.red, c.green, c.blue])
 }
 
 /// `TransformToCamera`: `viewport` is the `GEViewport` given; the base's water ripple and the water clock.
@@ -579,7 +580,7 @@ pub unsafe fn ee_dx7r_transform_to_camera(
     scale: f32,
     water_only: bool,
     orthographic: bool,
-) {
+) -> (crate::renderer::terrain::Ripple, f32) {
     let (view, mut terrain_materials, mut water) =
         (mesh_view(mesh, terrain), material_views(mesh, false), material_views(mesh, true));
     let mut ripple = [0.0f32; 3];
@@ -600,8 +601,14 @@ pub unsafe fn ee_dx7r_transform_to_camera(
             orthographic,
             ripple,
             water_time,
-        )
-    });
+        );
+        let ripple = crate::renderer::terrain::Ripple {
+            time_rate: ripple.time_rate,
+            water_height: ripple.water_height,
+            terrain_height: ripple.terrain_height,
+        };
+        (ripple, *water_time)
+    })
 }
 // ---- the terrain mesh's views, read off its Rust object (`ee_ge::tmobj`)
 
