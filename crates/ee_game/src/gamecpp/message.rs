@@ -306,20 +306,9 @@ fn gate_class(class: P) -> P {
     }
 }
 
-/// A gate's second or fourth part of `unit` (`what`: ee_units_uc_rest's `EE_UNITS_UC_DO_R_*_PART`), or 0.
+/// A gate's second or fourth part of `unit` (`what`: `EE_UNITS_UC_DO_R_*_PART`), or 0.
 fn gate_part(what: i32, gate: P, unit: P) -> P {
-    // SAFETY: the gate's class (or NULL, as the C++ passed it) and its live unit
-    unsafe {
-        units_sys::ee_units_uc_rest(
-            what,
-            gate as *mut c_void,
-            std::ptr::null_mut(),
-            unit as u64,
-            0,
-            0,
-            std::ptr::null_mut(),
-        ) as P
-    }
+    units_sys::uc_rest_call(what, (gate as u64, 0), (unit as u64, 0, 0)) as P
 }
 
 /// ee_sim units' exports of private modules, and the C++ formation's.
@@ -327,8 +316,8 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
 mod units_sys {
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
 
-    pub(crate) use ee_sim::units::uc_create::game::ee_units_uc_call;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    pub(crate) use ee_sim::units::uc_create::game::call as ee_units_uc_call;
+    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
@@ -387,8 +376,7 @@ fn change_formation(m: P) {
     if saved != 0 {
         group_set_formation(saved, formation);
     }
-    // SAFETY: the formation made above (the groups hold their own references)
-    unsafe { ee_sim::formations::units::formation_dereference(formation as u64) };
+    ee_sim::formations::units::formation_dereference(formation as u64);
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -957,18 +945,17 @@ pub unsafe fn ee_gamecpp_msg_world_act(m: *mut c_void, i: *const i64, f: *const 
             // the EETileCoordinate (two longs) the C++ takes by reference
             let tile: [i32; 2] = [f[0] as i32, f[1] as i32];
             // EEBuildGate(tile, player, technology, direction)
-            // SAFETY: the simulation thread's gate build
-            unsafe {
-                units_sys::ee_units_ucb_gate(
-                    ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
+            units_sys::ee_units_ucb_gate(
+                ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
+                (0, 0),
+                (
                     i[1] as i32 as u64,
                     (tile[0] as u32 as i64) | ((tile[1] as u32 as i64) << 32),
                     (i[2] as i32 as u32 as i64) | ((i[3] as i32 as u32 as i64) << 32),
-                    0.0,
-                )
-            };
+                ),
+                0.0,
+                None,
+            );
         }
         EE_NETMSG_WACT_EDICT => {
             md::voting_propose(i[1] as u16);
@@ -1365,19 +1352,13 @@ pub unsafe fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, u: *mut c_v
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            // SAFETY: the live farm, its class and the player (EEUnitClass's ReplantFarm)
-            unsafe {
-                units_sys::ee_units_uc_call(
-                    ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
-                    unit_class(u) as *mut c_void,
-                    u as *mut c_void,
-                    a as u64,
-                    0,
-                    0,
-                    std::ptr::null(),
-                    std::ptr::null(),
-                )
-            };
+            units_sys::ee_units_uc_call(
+                ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
+                [unit_class(u) as u64, u as u64, a as u64],
+                [0, 0],
+                None,
+                None,
+            );
         }
         EE_NETMSG_ACT_HOME_BASE => {
             cu(EE_UNITS_CU_DO_SET_HOME_BASE, u, pa(a));

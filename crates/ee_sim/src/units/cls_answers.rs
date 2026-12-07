@@ -140,15 +140,12 @@ pub fn ee_units_cls_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitCla
     u8::from(can_enter(c, other))
 }
 
-/// # Safety
-/// The pointer arguments are live (the caller's contract).
-pub unsafe fn ee_units_cls_can_move_on_terrain(
-    c: *const EeUnitsUnitClassFields,
-    stats: *const EeUnitsUnitClassUpgradeFields,
+pub fn ee_units_cls_can_move_on_terrain(
+    c: &EeUnitsUnitClassFields,
+    stats: Option<&EeUnitsUnitClassUpgradeFields>,
     terrain: i32,
 ) -> u8 {
-    // SAFETY: live class record; stats live or null
-    u8::from(unsafe { can_move_on_terrain(&*c, stats.as_ref(), terrain) })
+    u8::from(can_move_on_terrain(c, stats, terrain))
 }
 
 #[cfg(test)]

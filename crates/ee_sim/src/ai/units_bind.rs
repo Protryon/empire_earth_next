@@ -248,7 +248,7 @@ impl StateRef {
 
 fn read_token() -> WorldRead {
     // SAFETY: simulation thread world read
-    unsafe { WorldRead::begin() }
+    crate::units::rec::read_token()
 }
 
 // ---------------------------------------------------------------------------------------------------------------

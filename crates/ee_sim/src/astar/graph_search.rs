@@ -360,7 +360,7 @@ impl GraphSearch {
         let mod_ptr = ptr::with_exposed_provenance_mut::<c_void>(modifier as usize);
         self.goal.modifier = mod_ptr;
         // SAFETY: the caller's live route planner (or none)
-        self.modifier = unsafe { modifier_obj::clone_from_handle(mod_ptr) };
+        self.modifier = modifier_obj::clone_from_handle(mod_ptr);
     }
 
     /// The goal's `Reset` (its base's, the unit and planner released, the ends and flags cleared).

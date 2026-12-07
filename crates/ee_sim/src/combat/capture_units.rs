@@ -206,12 +206,11 @@ pub(crate) mod game {
 
     /// `EECombatCaptureHostRead(func, unit, target, result, extras)` (CBQR; `which` 0) and `EECombatCaptureXRead`
     /// (CBXR; 1, the first two extras).
-    pub fn ee_combat_capture_read(which: u32, func: u32, unit: u64, target: u64, result: i32, extra: *const [u32; 3]) {
+    pub fn ee_combat_capture_read(which: u32, func: u32, unit: u64, target: u64, result: i32, extra: &[u32; 3]) {
         if !active() {
             return;
         }
-        // SAFETY: three extras
-        let e = unsafe { *extra };
+        let e = *extra;
         let (unit_id, target_id) = read_world(|w| (id_in(w, unit), id_in(w, target)));
         let head = [func, unit_id, target_id, result as u32];
         if which == 0 {

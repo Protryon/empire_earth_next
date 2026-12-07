@@ -307,19 +307,8 @@ pub mod game {
 
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
-    pub unsafe fn ee_units_cu_set_transformation(unit: *mut c_void, transformation: *const c_void, update_tiles: bool) {
-        // SAFETY: the caller's contract (the matrix is the transformation's first member)
-        let m = unsafe { &*(transformation as *const [[f32; 4]; 4]) };
-        set_transformation(
-            &mut Game,
-            unit as usize as u64,
-            transformation as usize as u64,
-            [m[0][3], m[1][3]],
-            update_tiles,
-        );
+    pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
+        set_transformation(&mut Game, unit, std::ptr::from_ref(m) as usize as u64, [m[0][3], m[1][3]], update_tiles);
     }
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.

@@ -623,7 +623,7 @@ mod imp {
     use ee_sim::units::player_rest::game::ee_units_player_rest;
     use ee_sim::units::player_units::ee_units_player_units;
     use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-    use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    use ee_sim::units::uc_rest::game::call as uc_rest_call;
     use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     use ee_sim::units::uck_kinds::game::ee_units_uck_call;
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at;
@@ -1586,12 +1586,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn combat_find_drop(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                ee_units_cgq_find_drop_location(p as u64, a[0] as u64, at::<[f32; 3]>(a[1])) as i64
-            }
-        }
+        ee_units_cgq_find_drop_location(p as u64, a[0] as u64, &mut *at::<[f32; 3]>(a[1])) as i64
     }
 
     /// `NewAttackGround`.
@@ -1773,59 +1768,30 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let last = ee_units_uc_rest(
-                    EE_UNITS_UC_DO_R_LAST_LINKED,
-                    v(p),
-                    std::ptr::null_mut(),
-                    a[0] as u64,
-                    0,
-                    0,
-                    std::ptr::null_mut(),
-                );
-                rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
-            }
-        }
+        let last = uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0));
+        rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
     }
 
     /// `UcLastLinked`.
     #[allow(unused_variables)]
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            ee_units_uc_rest(
-                EE_UNITS_UC_DO_R_LAST_LINKED,
-                v(p),
-                std::ptr::null_mut(),
-                a[0] as u64,
-                0,
-                0,
-                std::ptr::null_mut(),
-            )
-        }
+        uc_rest_call(EE_UNITS_UC_DO_R_LAST_LINKED, (p as u64, 0), (a[0] as u64, 0, 0))
     }
 
     /// `PlCanAfford`.
     #[allow(unused_variables)]
     pub(crate) fn pl_can_afford(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                let r = refs(p);
-                (ee_units_player_virtual(
-                    std::ptr::from_ref(&r).cast(),
-                    EE_UNITS_PLAYER_CAN_AFFORD,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    l(a[1]) as i64,
-                    l(a[2]) as i64,
-                    false,
-                ) != 0) as i64
-            }
-        }
+        let r = refs(p);
+        (ee_units_player_virtual(
+            &r,
+            EE_UNITS_PLAYER_CAN_AFFORD,
+            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
+            l(a[1]) as i64,
+            l(a[2]) as i64,
+            false,
+        ) != 0) as i64
     }
 
     /// `PlPay`.
@@ -1887,7 +1853,7 @@ mod imp {
     pub(crate) fn pl_off_map_info(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { ee_units_off_map_info(super::super::pobj(p).mLists.cast(), a[0] as u64) as i64 }
+        ee_units_off_map_info(unsafe { &mut *super::super::pobj(p).mLists.cast() }, a[0] as u64) as i64
     }
 
     /// `OffMapSetReason`.
@@ -2025,20 +1991,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn tile_free(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            {
-                (ee_units_uc_rest(
-                    EE_UNITS_UC_DO_R_TILE_FREE,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
-                    a[0] as u32 as i64,
-                    a[1] as u32 as i64,
-                    std::ptr::null_mut(),
-                ) != 0) as i64
-            }
-        }
+        (uc_rest_call(EE_UNITS_UC_DO_R_TILE_FREE, (0, 0), (0, a[0] as u32 as i64, a[1] as u32 as i64)) != 0) as i64
     }
 
     /// `AeHas`.
@@ -2440,21 +2393,18 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe {
-            f64::from(ee_units_cu_more(
-                EE_UNITS_CUM_DO_EFFECT_HEIGHT,
-                v(p),
-                b(a[0]) as i64,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            ))
-        }
+        f64::from(ee_units_cu_more(
+            EE_UNITS_CUM_DO_EFFECT_HEIGHT,
+            p as u64,
+            b(a[0]) as i64,
+            0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            None,
+            None,
+        ))
     }
 
     /// `CxMaxVelocity`.

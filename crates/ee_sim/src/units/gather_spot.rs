@@ -171,8 +171,6 @@ pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::cm_io;
-    use crate::astar::sector_rec::EeAStarSubSectorRecord;
     use crate::units::uu::UuHost;
     use crate::units::uu_host::Game as UuGame;
     use crate::world::{WorldRead, WorldView};
@@ -214,12 +212,10 @@ mod game {
             if start == 0 {
                 return false;
             }
-            // SAFETY: a live sub sector's record (its handle)
-            unsafe { &*(start as usize as *const EeAStarSubSectorRecord) }.neighbors().contains(&other)
+            crate::astar::objects::with_sub(start, |s, _| s.neighbors().contains(&other)).unwrap_or(false)
         }
         fn kind(&mut self, sub: u64) -> i64 {
-            // SAFETY: a live sub sector
-            unsafe { cm_io::sub(sub).kind as i64 }
+            crate::astar::objects::with_sub(sub, |s, _| s.kind as i64).unwrap_or(0)
         }
         fn terrain_flags(&mut self, unit: u64) -> [bool; 17] {
             unit_terrain_flags(self.t, unit)

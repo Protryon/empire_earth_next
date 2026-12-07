@@ -324,7 +324,6 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use std::os::raw::c_void;
 
     pub(crate) use crate::units::uc_body::game::uc_host;
 
@@ -349,22 +348,11 @@ pub(crate) mod game {
         }
     }
 
-    /// The shots' body `what` (`EE_UNITS_UCS_DO_*`) of `class` on `unit`: `a` an object, `f` a point (or NULL);
+    /// The shots' body `what` (`EE_UNITS_UCS_DO_*`) of `objs.0` (class) on `objs.1` (unit): `a` an object, `f` a point;
     /// the choice, or 0.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass` (or NULL), `unit` a live `EEComplexUnit`, `f` NULL or live, on the simulation
-    /// thread.
-    pub unsafe fn ee_units_ucs_call(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        f: *const [f32; 3],
-    ) -> i64 {
-        // SAFETY: the caller's point
-        let point = if f.is_null() { [0.0; 3] } else { unsafe { *f } };
-        run(&mut GameS, what, class as usize as u64, unit as usize as u64, a, point)
+    pub fn ee_units_ucs_call(what: i32, objs: (u64, u64), a: u64, f: Option<&[f32; 3]>) -> i64 {
+        let point = f.copied().unwrap_or([0.0; 3]);
+        run(&mut GameS, what, objs.0, objs.1, a, point)
     }
 }
 

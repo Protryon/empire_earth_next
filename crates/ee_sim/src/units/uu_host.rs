@@ -240,12 +240,11 @@ impl UuHost for Game {
         if virtual_call {
             return surrounding_tiles_of(class, target, 1);
         }
-        let _ = crate::combat::cg_query::rust_calls::ee_units_uc_rest;
         with_tile_vec(|list| {
             crate::units::uc_rest::game::call(
                 crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
-                [class, target, list],
-                [1, 0],
+                (class, target),
+                (list, 1, 0),
             );
         })
     }
@@ -259,8 +258,8 @@ impl UuHost for Game {
         };
         crate::units::uc_rest::game::call(
             crate::units::uc_rest::EE_UNITS_UC_DO_R_CONTAINER_CONTINENT,
-            [cls, cx, unit],
-            [0, 0],
+            (cls, cx),
+            (unit, 0, 0),
         ) as u64
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them

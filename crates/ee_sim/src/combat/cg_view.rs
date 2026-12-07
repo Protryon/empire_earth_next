@@ -234,7 +234,7 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
                     ClassView::of(t, class.projectile_class_handle()).map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
                 } else {
                     let behavior = crate::world::unit_fields::behavior_ptr(read_unit(object, |u| u.complex.mBehavior)?);
-                    crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32
+                    u32::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*behavior).mCanTargetEnemies)))
                 }
             }
         }
@@ -422,7 +422,7 @@ pub(crate) fn world_context(
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;
-                crate::units::ucs_shots::game::ee_units_ucs_call(what, class, p(object), 0, std::ptr::null());
+                crate::units::ucs_shots::game::ee_units_ucs_call(what, (class as usize as u64, object), 0, None);
                 0
             }
             EE_COMBAT_W_RELOAD => {
@@ -441,9 +441,9 @@ pub(crate) fn world_context(
                 crate::units::uu_line::game::ee_units_lf_line_blocked(
                     object,
                     other,
-                    ptr_mut(a[0] as u64),
-                    ptr_mut(a[1] as u64),
-                    ptr_mut(a[2] as u64),
+                    &mut *ptr_mut(a[0] as u64),
+                    &mut *ptr_mut(a[1] as u64),
+                    &mut *ptr_mut(a[2] as u64),
                 ) != 0,
             ),
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
@@ -454,8 +454,13 @@ pub(crate) fn world_context(
                 };
                 let pt = ctx.borrow().point;
                 let arr = [pt.x, pt.y, pt.z];
-                let none = std::ptr::null();
-                crate::units::uc_create::game::ee_units_uc_call(what, class, p(object), other, 0, 0, &arr, none);
+                crate::units::uc_create::game::call(
+                    what,
+                    [class as usize as u64, object, other],
+                    [0, 0],
+                    Some(arr),
+                    None,
+                );
                 0
             }
             EE_COMBAT_W_ATTACK_REACHABLE => {

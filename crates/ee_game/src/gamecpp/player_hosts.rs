@@ -203,8 +203,7 @@ pub(crate) mod hosts {
 
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
-        // SAFETY: a live player's array of the classes' upgrades
-        unsafe { *player_mut(p).objects.mUnitClassUpgrades.as_ptr().add(k) as P }
+        player_mut(p).objects.upgrades.get(k).copied().unwrap_or(0) as P
     }
 
     /// An upgrade's `mImprovement`: its sixteen levels, then `mTotalCost`.
@@ -396,10 +395,10 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
-                    *player_mut(p).objects.mUnitClassUpgrades.as_ptr().add(b as usize) = if class != 0 {
-                        ptr(ee_units_upgrade_call(UPGRADE_NEW, std::ptr::null_mut(), 0, ptr(class)) as P).cast()
+                    player_mut(p).objects.upgrades[b as usize] = if class != 0 {
+                        ee_units_upgrade_call(UPGRADE_NEW, std::ptr::null_mut(), 0, ptr(class))
                     } else {
-                        std::ptr::null_mut()
+                        0
                     };
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {

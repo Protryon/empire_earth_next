@@ -323,7 +323,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_SET_PATROL => (*town(a)).mPatrolGroup = ptr(b as u64),
             EE_UNITS_PLAYER_BODY_WORLD_LONG => return Some(world_long(b)),
             EE_UNITS_PLAYER_BODY_TEAM_COUNT => {
-                return Some(crate::app::teams_ffi::ee_app_teams_get(usize::MAX, std::ptr::null_mut(), 0) as i64)
+                return Some(crate::app::teams_ffi::ee_app_teams_get(usize::MAX, &mut []) as i64)
             }
             EE_UNITS_PLAYER_BODY_TEAM_HAS => {
                 return Some(i64::from(crate::app::teams_ffi::ee_app_teams_contains(b as usize, c as u32)))
@@ -350,13 +350,12 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_HULL_COUNT
             | crate::units::player_rest::EE_UNITS_PLAYER_BODY_HULL_POINT => {
-                let area = cptr::<crate::astar::area::EeAStarAreaRecord>(a);
-                let mut n = 0usize;
-                let points = crate::astar::area::ee_astar_area_hull_points(area, &mut n);
+                let area = &*cptr::<crate::astar::area::EeAStarAreaRecord>(a);
+                let points = crate::astar::area::ee_astar_area_hull_points(area);
                 return Some(if op == crate::units::player_rest::EE_UNITS_PLAYER_BODY_HULL_COUNT {
-                    n as u32 as i64
+                    points.len() as u32 as i64
                 } else {
-                    let pt = *points.add(b as i32 as usize);
+                    let pt = points[b as i32 as usize];
                     ((u64::from(pt.x as u32) << 32) | u64::from(pt.y as u32)) as i64
                 });
             }
@@ -372,7 +371,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // the unit sets (ee_sim app unit_sets.rs; EEUnitSetManager.h): set `a` holds type b, set c holds type b
             EE_UNITS_PLAYER_BODY_SET_HAS => {
-                return Some(i64::from(crate::app::unit_sets::ee_unit_set_contains(cptr(a), b as u32)))
+                return Some(i64::from(crate::app::unit_sets::ee_unit_set_contains(&*cptr(a), b as u32)))
             }
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS => {
                 return Some(i64::from(crate::app::unit_sets::ee_unit_sets_contains(c as u32 as usize, b as u32)))
@@ -398,7 +397,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let (table, _) = crate::astar::modifier_obj::mod_host_influence();
                 let table = ptr::<crate::cp::influence::EeCpInfluence>(table as u64);
                 if !table.is_null() {
-                    crate::cp::ffi::ee_cp_influence_unit(table, false, a, b as i32, c as i32);
+                    crate::cp::ffi::ee_cp_influence_unit(&mut *table, false, a, b as i32, c as i32);
                 }
             }
             // a town made with id b, town `a` deleted (player/tech round 12: a Rust object, cp town_game.rs), town
@@ -515,17 +514,7 @@ pub fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                             let class = (*cptr::<crate::world::UnitClassUpgrade>(a)).class_handle();
                             (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class)
                         };
-                        let class = ptr(class);
-                        crate::units::uc_create::game::ee_units_uc_call(
-                            what,
-                            class,
-                            null(),
-                            0,
-                            0,
-                            0,
-                            std::ptr::null(),
-                            std::ptr::null(),
-                        );
+                        crate::units::uc_create::game::call(what, [class, 0, 0], [0, 0], None, None);
                     }
                     pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
                         if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
@@ -1072,7 +1061,7 @@ pub unsafe fn player(
             crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => {
                 let set = crate::app::unit_sets::ee_unit_sets_get(a0 as u32 as usize);
                 return Some(i64::from(
-                    !set.is_null() && crate::app::unit_sets::ee_unit_set_contains(set, io.i[1] as u32 as u32),
+                    !set.is_null() && crate::app::unit_sets::ee_unit_set_contains(&*set, io.i[1] as u32 as u32),
                 ));
             }
             crate::units::player_units::EE_UNITS_PLAYER_HEALED_SET => {
@@ -1198,7 +1187,7 @@ pub unsafe fn player(
             }
             crate::units::player_areas::EE_UNITS_PLAYER_TOWN_CONTAINS => {
                 let (x, y) = (io.i[1] as i32, io.i[2] as i32);
-                let area = a0 as usize as *const crate::astar::area::EeAStarAreaRecord;
+                let area = &*(a0 as usize as *const crate::astar::area::EeAStarAreaRecord);
                 let point = crate::astar::hull::EeHullPoint::new(x as _, y as _);
                 return Some(i64::from(
                     crate::astar::area_ops::ee_astar_area_hull_contains(area, point)
@@ -1226,7 +1215,7 @@ pub unsafe fn player(
             EE_UNITS_PLAYER_X_TOWN_MERGE => {
                 let (t, ar, f) = town_parts(a0 as u64);
                 let other = io.i[1] as u64;
-                crate::cp::town_game::ee_cp_town_merge(t, ar, f, other, town(other));
+                crate::cp::town_game::ee_cp_town_merge(t, ar, f, other, &*town(other));
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_TOWN_REFRESH_PATROL => {
@@ -1434,7 +1423,7 @@ pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeU
                 let set = (*objects(p)).mHealedUnitSet.cast();
                 let t = WorldRead::begin();
                 let unit_type = crate::units::rec::unit_view(&t, io.i as u64)?.class()?.unit_type();
-                return Some(i32::from(crate::app::unit_sets::ee_unit_set_contains(set, unit_type as u32)));
+                return Some(i32::from(crate::app::unit_sets::ee_unit_set_contains(&*set, unit_type as u32)));
             }
             EE_UNITS_PLAYER_TICK_X_HEAL_AMOUNT => io.i = world_long(W::kWorldWonderHealAmount as i64),
             EE_UNITS_PLAYER_TICK_X_HEAL_STEP => io.i = world_long(W::kWorldWonderHealEpochStep as i64),

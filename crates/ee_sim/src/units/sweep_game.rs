@@ -157,7 +157,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP => {
                 let player = crate::units::group_obj::player_of(a);
                 let groups = (*crate::world::player_fields::objects_of(player)).mGroupLists.as_ptr();
-                ee_units_player_groups_push(groups, PENDING, a as usize as *mut EeUnitsGroup);
+                ee_units_player_groups_push(&mut *groups, PENDING, a as usize as *mut EeUnitsGroup);
                 0
             }
             EE_UNITS_SWEEP_OP_PLAN => {
@@ -181,7 +181,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             }
             EE_UNITS_SWEEP_OP_PENDING_GROUPS => {
                 let groups = (*crate::world::player_fields::objects_of(a)).mGroupLists.as_ptr();
-                ee_units_player_groups_len(groups, PENDING) as i64
+                ee_units_player_groups_len(&*groups, PENDING) as i64
             }
             EE_UNITS_SWEEP_OP_TELL => {
                 let at = [pt[0], pt[1], pt[2]];
@@ -201,13 +201,13 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
                 pt[2],
             )),
             EE_UNITS_SWEEP_OP_GOAL_GATHER => {
-                goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, null_mut()))
+                goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, None))
             }
             EE_UNITS_SWEEP_OP_GOAL_HEAL => {
-                goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, null_mut()))
+                goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, None))
             }
             EE_UNITS_SWEEP_OP_GOAL_EXPLORE => {
-                goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, null_mut()))
+                goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, None))
             }
             EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(ee_units_goal_new_call(
                 KIND_UNLOAD,
@@ -221,7 +221,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             )),
             EE_UNITS_SWEEP_OP_GOAL_PATROL => {
                 let last = crate::units::patrol_group::game_last(b);
-                goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, null_mut()))
+                goal(ee_units_goal_new_io(KIND_PATROL, true, EE_UNITS_GOAL_NEW_PATROL, b, last, None))
             }
             _ => 0,
         }

@@ -69,9 +69,10 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             }
             EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED => {
                 let mut tile = BLOCK_TILE.get();
+                let mut blocker = BLOCKER.get();
                 let [x, y] = &mut tile;
-                let blocked =
-                    crate::units::uu_line::game::ee_units_lf_line_blocked(a, b, BLOCKER.with(|c| c.as_ptr()), x, y);
+                let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(a, b, &mut blocker, x, y);
+                BLOCKER.set(blocker);
                 BLOCK_TILE.set(tile);
                 return Some(i64::from(blocked != 0));
             }
@@ -163,8 +164,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             EE_UNITS_GOAL_HOST_SET_HIT_POINTS => set_hit_points(a, long(i0)),
             EE_UNITS_GOAL_HOST_FACE_TARGET => {
                 let w = crate::units::cu_more::EE_UNITS_CUM_DO_FACE_TARGET;
-                let n = std::ptr::null_mut();
-                crate::units::cu_more::game::ee_units_cu_more(w, p(a), b as i64, 0, 0, 0.0, 0.0, 0.0, n, n);
+                crate::units::cu_more::game::ee_units_cu_more(w, a, b as i64, 0, 0, 0.0, 0.0, 0.0, None, None);
                 0
             }
             EE_UNITS_GOAL_HOST_X_PART_FINISHED => {

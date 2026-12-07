@@ -12,7 +12,7 @@ use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit::Unit;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::{UnitView, WorldRead, WorldView};
 use ee_data::tables::EeDataGraphicObjectFields;
 
@@ -232,32 +232,21 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 }
 
 /// `mUnitClass`'s record.
-///
-/// # Safety
-/// A live `EEUnit` with a class.
-pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
+pub fn class(u: u64) -> *mut EeUnitsUnitClassFields {
     let cls = unit_class_handle(u) as usize;
-    let cls = if cls != 0 { cls } else { class_handle(unsafe { (*unit(u)).mUnitClass }) as usize };
+    if cls == 0 {
+        return std::ptr::null_mut();
+    }
     at(cls, std::mem::offset_of!(crate::world::UnitClass, fields) as u64)
 }
 
 /// `mStats`' record.
-///
-/// # Safety
-/// A live `EEUnit` with stats.
-pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
-    let st = with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats))
-        .unwrap_or_else(|| unsafe { crate::ids::StatsHandle::opt_raw((*unit(u)).mStats) });
+pub fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
+    let st = with_unit(u, |unit| crate::ids::StatsHandle::opt_raw(unit.unit.mStats)).unwrap_or(0);
+    if st == 0 {
+        return std::ptr::null_mut();
+    }
     at(st, std::mem::offset_of!(crate::world::UnitClassUpgrade, fields) as u64)
-}
-
-/// A `bool` member as the C++ `return` of it: 0 or 1 (any non-zero byte is true).
-///
-/// # Safety
-/// `field` points to a live member.
-pub unsafe fn flag(field: *const bool) -> i64 {
-    // SAFETY: the caller's contract
-    i64::from(unsafe { bool_byte(field) })
 }
 
 pub(crate) fn read_token() -> WorldRead {
@@ -292,8 +281,7 @@ pub(crate) fn class_view<'t>(t: &'t WorldRead, class_obj: u64) -> Option<crate::
 
 /// Safe view of a live group handle (returns `None` when `group == 0`).
 pub(crate) fn group_view<'t>(t: &'t WorldRead, group: u64) -> Option<crate::world::GroupView<'t>> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live group
-    unsafe { crate::world::GroupView::of(t, group) }
+    crate::world::GroupView::of(t, group)
 }
 
 /// Safe view of a live stats handle (returns `None` when `stats == 0`).
@@ -421,13 +409,4 @@ pub(crate) unsafe fn node_data(n: u64) -> *mut EeTechNodeDataFields {
 /// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).
 pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
     crate::world::game_hooks::graphic_object_fields(object)
-}
-
-/// Element `index` of a record's array member, as the C++ subscript (no bounds check: the C++ had none).
-///
-/// # Safety
-/// `index` is inside the array.
-pub(crate) unsafe fn item<T: Copy, const N: usize>(array: *const [T; N], index: i64) -> T {
-    // SAFETY: the caller's contract
-    unsafe { *array.cast::<T>().offset(index as isize) }
 }

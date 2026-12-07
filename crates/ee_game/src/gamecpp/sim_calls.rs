@@ -12,7 +12,7 @@ mod sys {
     pub(crate) use ee_ui::bgtableobj::ee_ui_initialize;
 
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::uu_cloak::game::ee_units_ck_body;
@@ -43,7 +43,7 @@ pub fn create_unit_classes() {
 pub fn release_unit_classes() {
     use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_RELEASE_CLASSES as OP;
     // SAFETY: the classes made (main thread)
-    unsafe { sys::ee_units_uc_rest(OP, std::ptr::null_mut(), std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut()) };
+    sys::uc_rest_call(OP, (0, 0), (0, 0, 0));
 }
 
 /// `ee_units_unit_call(what, unit, a, 0, 0, 0)` (the unit's once-virtual calls: LoadMedia, SightOnHere, ...)

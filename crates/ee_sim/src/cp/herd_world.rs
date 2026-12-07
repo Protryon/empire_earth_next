@@ -247,10 +247,14 @@ pub mod game {
                     })
                     .unwrap_or((0, 0));
                     let t = WorldRead::begin();
-                    let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
-                    let stats = crate::world::StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
+                    let Some(class) = ClassView::of(&t, class_h) else { return 0 };
+                    let stats = crate::world::StatsView::of(&t, stats_h);
                     return i64::from(
-                        crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v[0] as i32) != 0,
+                        crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
+                            class.fields().get(),
+                            stats.map(|s| s.fields().get()),
+                            v[0] as i32,
+                        ) != 0,
                     );
                 }
                 EE_CP_HERD_TILE_AT => {
@@ -631,8 +635,7 @@ pub mod game {
             }),
             EE_CP_HERD_BASE_POINT => {
                 // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
-                // SAFETY: `area` is a live `EEAIArea*`
-                let p = unsafe { crate::astar::cm_world::ee_astar_area_random_point(area) };
+                let p = crate::astar::cm_world::ee_astar_area_random_point(area);
                 (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
             }
             _ => return None,
@@ -693,50 +696,48 @@ pub mod game {
         let units = &io.input;
         let (list, list2) = (&mut io.list, &mut io.list2);
         // the formation's members are its Rust record (formations/units.rs; units round 14)
-        // SAFETY: the new formation and input units are live until DEREF
-        unsafe {
-            let fields = || crate::formations::units::formation_fields(f);
-            let mut place = || {
-                // the input units placed: the units (Place leaves them as they came) into list2, the slots into list
-                let slots = crate::formations::units::formation_place(f, units);
-                for &u in units {
-                    list2.push([u as i64, 0, 0, 0]);
-                }
-                for s in &slots {
-                    let b = |v: f32| i64::from(v.to_bits());
-                    list.push([b(s.position[0]), b(s.position[1]), b(s.position[2]), b(s.heading)]);
-                }
-            };
-            match io.v[0] {
-                0 => {
-                    // Chase (the original never released this formation)
-                    fields().mCenter = center;
-                    let r = random_radius();
-                    fields().mMinRadius = r;
+        let mut place = || {
+            // the input units placed: the units (Place leaves them as they came) into list2, the slots into list
+            let slots = crate::formations::units::formation_place(f, units);
+            for &u in units {
+                list2.push([u as i64, 0, 0, 0]);
+            }
+            for s in &slots {
+                let b = |v: f32| i64::from(v.to_bits());
+                list.push([b(s.position[0]), b(s.position[1]), b(s.position[2]), b(s.heading)]);
+            }
+        };
+        match io.v[0] {
+            0 => {
+                // Chase (the original never released this formation)
+                crate::formations::units::with_formation_fields(f, |fields| fields.mCenter = center);
+                let r = random_radius();
+                crate::formations::units::with_formation_fields(f, |fields| fields.mMinRadius = r);
+                place();
+            }
+            1 => {
+                // MoveTo
+                if io.v[1] != 0 {
+                    crate::formations::units::with_formation_fields(f, |fields| {
+                        fields.mCenter = center;
+                        fields.mMinRadius = io.f[3];
+                    });
                     place();
-                }
-                1 => {
-                    // MoveTo
-                    if io.v[1] != 0 {
-                        fields().mCenter = center;
-                        fields().mMinRadius = io.f[3];
-                        place();
-                    } else {
-                        // nothing placed: the units as they came, no slots
-                        for &u in units {
-                            list2.push([u as i64, 0, 0, 0]);
-                        }
+                } else {
+                    // nothing placed: the units as they came, no slots
+                    for &u in units {
+                        list2.push([u as i64, 0, 0, 0]);
                     }
-                    set(EE_CP_HERD_FORM_DEREF, &[]);
                 }
-                _ => {
-                    // Surround
-                    fields().mCenter = center;
-                    let r = random_radius();
-                    fields().mMinRadius = r;
-                    place();
-                    set(EE_CP_HERD_FORM_DEREF, &[]);
-                }
+                set(EE_CP_HERD_FORM_DEREF, &[]);
+            }
+            _ => {
+                // Surround
+                crate::formations::units::with_formation_fields(f, |fields| fields.mCenter = center);
+                let r = random_radius();
+                crate::formations::units::with_formation_fields(f, |fields| fields.mMinRadius = r);
+                place();
+                set(EE_CP_HERD_FORM_DEREF, &[]);
             }
         }
     }

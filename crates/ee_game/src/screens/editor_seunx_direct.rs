@@ -105,12 +105,10 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let what = EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS;
                 ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
                     what,
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    player,
-                    g.wall_type as i32 as i64,
-                    0,
+                    (0, 0),
+                    (player, g.wall_type as i32 as i64, 0),
                     0.0,
+                    None,
                 );
             }
             EE_SCREENS_SEUN_OP_CARGO_ADD => {
@@ -218,20 +216,27 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => {
                 let m = mouse();
                 let what = EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT;
-                let a = core::ptr::from_ref(&m).cast::<c_void>();
-                sys::ee_units_ghost_body(what, core::ptr::null_mut(), a, core::ptr::null_mut());
+                sys::ee_units_ghost_body(what, (0, core::ptr::from_ref(&m) as usize as u64), None);
             }
             EE_SCREENS_SEUNX_PREVIEW_GATE => {
                 let m = mouse();
                 let what = EE_UNITS_GHOST_DO_PREVIEW_GATE;
-                let a = core::ptr::from_ref(&m).cast::<c_void>();
-                sys::ee_units_ghost_body(what, core::ptr::null_mut(), a, p[2] as *mut i32);
+                sys::ee_units_ghost_body(
+                    what,
+                    (0, core::ptr::from_ref(&m) as usize as u64),
+                    Some(&mut *(p[2] as *mut i32)),
+                );
             }
             EE_SCREENS_SEUNX_FIND_GATE_WALL => {
                 let tile = (i[0] as i32 as u32 as i64) | ((i[1] as i32 as u32 as i64) << 32);
                 let what = EE_UNITS_UCB_DO_FIND_GATE_WALL;
-                let n = core::ptr::null_mut();
-                let r = ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, n, n, p[2] as u64, tile, 0, 0.0);
+                let r = ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
+                    what,
+                    (0, 0),
+                    (0, tile, 0),
+                    0.0,
+                    Some(&mut *(p[2] as *mut i32)),
+                );
                 return Some((r != 0) as i32);
             }
             EE_SCREENS_SEUNX_CREATE_GATE => {

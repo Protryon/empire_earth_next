@@ -275,7 +275,6 @@ pub fn run<H: CuMoreHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::os::raw::c_void;
 
     impl CuMoreHost for Game {
         fn capture_active(&mut self) -> bool {
@@ -300,32 +299,26 @@ pub mod game {
     }
 
     /// out returned and written to `out_x` (the second to `out_y`) when given.
-    ///
-    /// # Safety
-    /// `unit` is a live `EEComplexUnit`, the outs null or writable, on the simulation thread.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_units_cu_more(
+    pub fn ee_units_cu_more(
         what: i32,
-        unit: *mut c_void,
+        unit: u64,
         a: i64,
         b: i64,
         c: i64,
         x: f32,
         y: f32,
         z: f32,
-        out_x: *mut f32,
-        out_y: *mut f32,
+        out_x: Option<&mut f32>,
+        out_y: Option<&mut f32>,
     ) -> f32 {
         let mut f = [x, y, z, 0.0];
-        run(&mut Game, what, unit as usize as u64, a, b, c, &mut f);
-        // SAFETY: the caller's outs (null: none)
-        unsafe {
-            if !out_x.is_null() {
-                *out_x = f[0];
-            }
-            if !out_y.is_null() {
-                *out_y = f[1];
-            }
+        run(&mut Game, what, unit, a, b, c, &mut f);
+        if let Some(ox) = out_x {
+            *ox = f[0];
+        }
+        if let Some(oy) = out_y {
+            *oy = f[1];
         }
         f[0]
     }

@@ -9,10 +9,11 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_char, c_void, CStr};
 use std::sync::Mutex;
 
+#[cfg(not(test))]
 use crate::ai::CpHandle;
+#[cfg(not(test))]
 use crate::world::view::WorldView;
 
 /// The manager running now (`gCPTraceManager`; "-" outside every scope).
@@ -48,6 +49,7 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
 }
 
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
+#[cfg(not(test))]
 pub(crate) fn trace_out(player: CpHandle, event: &[u8], text: &[u8]) {
     let Some((time, id, caps)) = crate::ai::ai_world_read(|t| {
         let time = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
@@ -69,15 +71,6 @@ pub(crate) fn trace_out(player: CpHandle, event: &[u8], text: &[u8]) {
     super::next_game::debug_and_log(player, &c);
     #[cfg(test)]
     let _ = c;
-}
-
-/// `EECPTraceOut` for the C++ (its `printf` already done into `text`).
-///
-/// # Safety
-/// `player` is a live computer player's `EEPlayer*`; `event` and `text` NUL-terminated strings.
-pub unsafe fn ee_ai_trace_out(player: *mut c_void, event: *const c_char, text: *const c_char) {
-    let (e, x) = (CStr::from_ptr(event), CStr::from_ptr(text));
-    trace_out(CpHandle::from_ptr(player), e.to_bytes(), x.to_bytes());
 }
 
 #[cfg(test)]

@@ -502,11 +502,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             {
                 let cx = rec::complex_ptr(p as usize);
                 let tr = SEAX.with(|s| s.borrow().t);
-                ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(
-                    cx,
-                    core::ptr::from_ref(&tr).cast(),
-                    true,
-                );
+                ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as usize as u64, &tr.m, true);
             }
             0
         }

@@ -499,21 +499,18 @@ pub(crate) fn mf_population() -> i64 {
 /// `ee_units_player_econ(EEPlayerRefs(player), kind, NULL, a, b, 0, 0, 0, 0.0f, NULL)`.
 fn econ(player: usize, kind: u32, a: i64, b: i64) -> i64 {
     let refs = ee_sim::units::player::ee_units_player_refs(player as *const c_void);
-    // SAFETY: the live player's references
-    unsafe {
-        ee_sim::units::player_econ::game::ee_units_player_econ(
-            &refs,
-            kind,
-            core::ptr::null_mut(),
-            a,
-            b,
-            0,
-            0,
-            0,
-            0.0,
-            core::ptr::null_mut(),
-        )
-    }
+    ee_sim::units::player_econ::game::ee_units_player_econ(
+        &refs,
+        kind,
+        core::ptr::null_mut(),
+        a,
+        b,
+        0,
+        0,
+        0,
+        0.0,
+        core::ptr::null_mut(),
+    )
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
 pub(crate) fn sb_count_queued(call: usize, improvement: i64, kind: i64) -> i64 {
@@ -720,18 +717,7 @@ pub(crate) fn pl_main_cancel() {
 /// `ee_units_ucb_gate(what, NULL, NULL, gWorld.GetPlayer(player), wall_type, 0, 0.0f)`.
 fn gate_walls(what: i32, player: i32, wall_type: i32) {
     let p = r::g_player(player as usize) as u64;
-    // SAFETY: the world's live player
-    unsafe {
-        ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
-            what,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            p,
-            wall_type as i64,
-            0,
-            0.0,
-        )
-    };
+    ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, (0, 0), (p, wall_type as i64, 0), 0.0, None);
 }
 pub(crate) fn pl_gate_highlight(player: i32, wall_type: i32) {
     gate_walls(ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS, player, wall_type)
@@ -895,21 +881,18 @@ fn up_econ(call: usize, unit: i64, kind: u32, unit_type: i64, text: *mut c_void)
         r::unit_player(unit as usize),
     ));
     let none = core::ptr::null_mut();
-    // SAFETY: the live player's references; the call's live text (or NULL)
-    unsafe {
-        ee_sim::units::player_econ::game::ee_units_player_econ(
-            &refs,
-            kind,
-            none,
-            unit_type,
-            up_attribute(call),
-            0,
-            0,
-            0,
-            0.0,
-            text,
-        )
-    }
+    ee_sim::units::player_econ::game::ee_units_player_econ(
+        &refs,
+        kind,
+        none,
+        unit_type,
+        up_attribute(call),
+        0,
+        0,
+        0,
+        0.0,
+        text,
+    )
 }
 pub(crate) fn upx_can_buy(call: usize, a: i64, _b: i64) -> i64 {
     let unit_type = r::uc(class_of(a as usize)).mUnitType as i32 as i64;

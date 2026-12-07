@@ -271,15 +271,15 @@ fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> 
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
                 crate::units::cu_more::game::ee_units_cu_more(
                     crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
-                    std::ptr::with_exposed_provenance_mut(unit as usize),
+                    unit,
                     io.i as i32 as u32 as i64,
                     0,
                     0,
                     0.0,
                     0.0,
                     0.0,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
+                    None,
+                    None,
                 );
                 0
             }

@@ -854,13 +854,6 @@ pub mod game {
         }
     }
 
-    /// Safe handle-based entry point for Rust callers.
-    pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2]) -> i64 {
-        let mut local = [0.0f32; 4];
-        let mut h = GameR { buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
-        run(&mut h, stmt, objs[0], objs[1], objs[2], args[0], args[1], &mut local, None)
-    }
-
     /// Safe handle-based float entry point for Rust callers.
     pub(crate) fn call_f(stmt: i32, objs: [u64; 3], pt: [f32; 3]) -> f32 {
         let mut f = [pt[0], pt[1], pt[2], 0.0];
@@ -869,45 +862,28 @@ pub mod game {
         f[0]
     }
 
-    /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` (see [`run`]).
-    ///
-    /// # Safety
-    /// `class` a live `EEUnitClass` (or NULL for the table's bodies), `unit` a live `EEComplexUnit` (or NULL), `a`
-    /// a live object of the body's, `f` four writable floats, on the simulation thread.
-    pub unsafe fn ee_units_uc_rest(
-        what: i32,
-        class: *mut c_void,
-        unit: *mut c_void,
-        a: u64,
-        b: i64,
-        c: i64,
-        f: *mut [f32; 4],
-    ) -> i64 {
-        let mut local = [0.0f32; 4];
-        let mut h = GameR { buildings: what == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
-        // SAFETY: the caller's contract
-        unsafe {
-            let f = if f.is_null() { &mut local } else { &mut *f };
-            let out_target = if what == EE_UNITS_UC_DO_R_FIND_TARGET_NEAR {
-                Some(&mut *std::ptr::with_exposed_provenance_mut::<u64>(c as usize))
-            } else {
-                None
-            };
-            run(&mut h, what, class as usize as u64, unit as usize as u64, a, b, c, f, out_target)
-        }
-    }
-
-    /// Safe internal entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
-    pub(crate) fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
+    /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
+    pub fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
         let mut h = GameR { buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
         run(&mut h, action, objs.0, objs.1, args.0, args.1, args.2, f, None)
     }
 
+    /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that need neither float I/O nor an out-target pointer.
+    pub fn call(action: i32, objs: (u64, u64), args: (u64, i64, i64)) -> i64 {
+        let mut local = [0.0f32; 4];
+        run_rest(action, objs, args, &mut local)
+    }
+
+    /// Safe entry for `EE_UNITS_UC_DO_R_FIND_TARGET_NEAR`.
+    pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
+        let mut local = [0.0f32; 4];
+        let mut h = GameR { buildings: false };
+        run(&mut h, EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, objs.0, objs.1, 0, sight_bits, 0, &mut local, Some(out_target))
+            != 0
+    }
+
     /// The class body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit` that answers a float (`a` its object,
     /// (`x`, `y`, `z`) its point).
-    ///
-    /// # Safety
-    /// As [`ee_units_uc_rest`].
     pub fn ee_units_uc_rest_f(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, x: f32, y: f32, z: f32) -> f32 {
         call_f(what, [class as usize as u64, unit as usize as u64, a], [x, y, z])
     }

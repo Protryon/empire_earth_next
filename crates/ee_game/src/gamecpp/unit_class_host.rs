@@ -46,7 +46,7 @@ mod sys {
     pub(crate) use ee_sim::units::save_prim::game::ee_units_save_primitive;
     pub(crate) use ee_sim::units::script::game::ee_units_script_get;
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
-    pub(crate) use ee_sim::units::uc_rest::game::ee_units_uc_rest;
+    pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
     pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
 }
 
@@ -314,7 +314,7 @@ pub unsafe fn uc_host(
                 let pl = rec::unit_player(unit_p) as u64;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
                     sys::ee_units_player_virtual(
-                        core::ptr::from_ref(&refs).cast(),
+                        &refs,
                         ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
                         null_mut(),
                         0,
@@ -468,13 +468,15 @@ pub unsafe fn uc_host(
         }
         EE_UNITS_UCS_CAPTURE_IMPACT => {
             let tag = if b != 0 { u32::from_le_bytes(*b"CBWI") } else { u32::from_le_bytes(*b"CBGI") };
-            ee_sim::combat::captured::ee_combat_capture(
-                tag,
+            let inp = core::slice::from_raw_parts(
                 core::ptr::with_exposed_provenance::<u8>(a as usize),
                 core::mem::size_of::<ee_sim::combat::impact::EeCombatImpactIn>(),
+            );
+            let out = core::slice::from_raw_parts(
                 core::ptr::with_exposed_provenance::<u8>(c as usize),
                 core::mem::size_of::<ee_sim::combat::impact::EeCombatImpactOut>(),
             );
+            ee_sim::combat::captured::ee_combat_capture(tag, inp, out);
             0
         }
         EE_UNITS_UCP_REMOVAL_EFFECT => {
@@ -498,13 +500,15 @@ pub unsafe fn uc_host(
             0
         }
         EE_UNITS_UCP_CAN_CONVERT_CAPTURE => {
-            ee_sim::combat::captured::ee_combat_capture(
-                u32::from_le_bytes(*b"CBCN"),
+            let inp = core::slice::from_raw_parts(
                 core::ptr::with_exposed_provenance::<u8>(a as usize),
                 core::mem::size_of::<ee_sim::combat::decide::EeCombatCanConvertIn>(),
+            );
+            let out = core::slice::from_raw_parts(
                 core::ptr::with_exposed_provenance::<u8>(b as usize),
                 core::mem::size_of::<ee_sim::combat::decide::EeCombatCanConvertOut>(),
             );
+            ee_sim::combat::captured::ee_combat_capture(u32::from_le_bytes(*b"CBCN"), inp, out);
             0
         }
         EE_UNITS_UCB_R_VOLCANO_VERIFY => {
@@ -591,14 +595,10 @@ pub unsafe fn upgrade_call(op: i32, upgrade: *mut c_void, arg: i32, value: *mut 
             let cls_id = ee_sim::world::unit_class::class_id_of_handle(value as usize as u64);
             let raw = Box::into_raw(UnitClassUpgrade::new(cls_id));
             #[cfg(not(test))]
-            sys::ee_units_uc_rest(
+            sys::uc_rest_call(
                 ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
-                null_mut(),
-                null_mut(),
-                raw as usize as u64,
-                0,
-                0,
-                null_mut(),
+                (0, 0),
+                (raw as usize as u64, 0, 0),
             );
             raw as usize as u64
         }

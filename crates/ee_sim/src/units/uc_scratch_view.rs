@@ -354,7 +354,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // a gate's first part's `GetCommandType()` (uc_rest.rs)
         crate::units::uck_dispatch::EE_UNITS_UCK_D_FIRST_PART_COMMAND => {
             let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIRST_PART;
-            let first = crate::units::uc_rest::game::call(w, [0, 0, x.unit], [0, 0]);
+            let first = crate::units::uc_rest::game::call(w, (0, 0), (x.unit, 0, 0));
             i64::from(unit_view(x.t, first as u64)?.command_type())
         }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
@@ -386,35 +386,21 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         | EE_UNITS_UC_MODEL_FRAME_TIME
         | EE_UNITS_UC_MODEL_SOUND1_FRAME
         | EE_UNITS_UC_MODEL_SOUND2_FRAME => {
-            use std::ptr::addr_of;
             let g = crate::units::rec::graphic(unit_model(x)?);
-            // SAFETY: the unit's live model's record; the C++ subscripts had no check either
+            let i = b as usize;
+            // SAFETY: the unit's live model's record
             unsafe {
                 match op {
-                    EE_UNITS_UC_MODEL_LOOPS => i64::from(crate::units::rec::item(addr_of!((*g).mLoops), b)),
-                    EE_UNITS_UC_MODEL_SPEED_SCALED => {
-                        i64::from(crate::units::rec::item(addr_of!((*g).mIsSpeedScaled), b))
-                    }
-                    EE_UNITS_UC_MODEL_SHARES_FRAMES => {
-                        i64::from(crate::units::rec::item(addr_of!((*g).mSharesFrames), b))
-                    }
-                    EE_UNITS_UC_MODEL_HOLD_TIME => crate::units::rec::item(addr_of!((*g).mHoldTimes), b) as u64 as i64,
-                    EE_UNITS_UC_MODEL_START_FRAME => {
-                        crate::units::rec::item(addr_of!((*g).mStartFrames), b) as u64 as i64
-                    }
-                    EE_UNITS_UC_MODEL_LAST_FRAME => {
-                        crate::units::rec::item(addr_of!((*g).mLastFrames), b) as u64 as i64
-                    }
-                    EE_UNITS_UC_MODEL_FRAME_COUNT => {
-                        crate::units::rec::item(addr_of!((*g).mFrameCounts), b) as u64 as i64
-                    }
-                    EE_UNITS_UC_MODEL_FRAME_TIME => {
-                        crate::units::rec::item(addr_of!((*g).mFrameTimes), b) as u64 as i64
-                    }
-                    EE_UNITS_UC_MODEL_SOUND1_FRAME => {
-                        crate::units::rec::item(addr_of!((*g).mSound1Frames), b) as u64 as i64
-                    }
-                    _ => crate::units::rec::item(addr_of!((*g).mSound2Frames), b) as u64 as i64,
+                    EE_UNITS_UC_MODEL_LOOPS => i64::from((*g).mLoops[i]),
+                    EE_UNITS_UC_MODEL_SPEED_SCALED => i64::from((*g).mIsSpeedScaled[i]),
+                    EE_UNITS_UC_MODEL_SHARES_FRAMES => i64::from((*g).mSharesFrames[i]),
+                    EE_UNITS_UC_MODEL_HOLD_TIME => (*g).mHoldTimes[i] as u64 as i64,
+                    EE_UNITS_UC_MODEL_START_FRAME => (*g).mStartFrames[i] as u64 as i64,
+                    EE_UNITS_UC_MODEL_LAST_FRAME => (*g).mLastFrames[i] as u64 as i64,
+                    EE_UNITS_UC_MODEL_FRAME_COUNT => (*g).mFrameCounts[i] as u64 as i64,
+                    EE_UNITS_UC_MODEL_FRAME_TIME => (*g).mFrameTimes[i] as u64 as i64,
+                    EE_UNITS_UC_MODEL_SOUND1_FRAME => (*g).mSound1Frames[i] as u64 as i64,
+                    _ => (*g).mSound2Frames[i] as u64 as i64,
                 }
             }
         }

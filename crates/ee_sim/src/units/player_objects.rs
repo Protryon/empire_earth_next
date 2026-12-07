@@ -159,7 +159,7 @@ impl UWideStringHandle {
 }
 
 /// `EEPlayer`'s plain handle members.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
     pub mFirstUnit: UnitPtrHandle,
@@ -189,10 +189,9 @@ pub struct EeUnitsPlayerObjects {
     /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
     pub mColor: GeColor,
     pub mShadeColor: GeColor,
-    /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
-    /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
-    pub mUnitClassUpgrades: UnitClassUpgradesHandle,
-    pub mUnitClassUpgradeCount: usize,
+    /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`),
+    /// resized by `Reset` and cleared on destroy.
+    pub upgrades: Vec<u64>,
 }
 
 /// `GEColor()`: (1, 1, 1)
@@ -218,8 +217,7 @@ impl Default for EeUnitsPlayerObjects {
             mSelectedViewedUnit: RtsUnitHandle::NONE,
             mColor: WHITE,
             mShadeColor: WHITE,
-            mUnitClassUpgrades: UnitClassUpgradesHandle::NONE,
-            mUnitClassUpgradeCount: 0,
+            upgrades: Vec::new(),
         }
     }
 }

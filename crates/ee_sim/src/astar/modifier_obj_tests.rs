@@ -9,13 +9,13 @@ fn ptr_of(m: &Modifier) -> *const c_void {
 fn a_modifier_lives_until_its_last_reference() {
     let m = new(Kind::WallsDoNotBlock);
     assert_eq!(Rc::strong_count(&m), 1);
-    let m2 = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
+    let m2 = clone_from_handle(ptr_of(&m)).unwrap();
     assert_eq!(Rc::strong_count(&m), 2);
     drop(m2);
     assert_eq!(Rc::strong_count(&m), 1);
     // null is no modifier
-    assert!(unsafe { clone_from_handle(ptr::null()) }.is_none());
-    assert!(unsafe { from_handle(ptr::null()) }.is_none());
+    assert!(clone_from_handle(ptr::null()).is_none());
+    assert!(with_handle(ptr::null(), |_| ()).is_none());
     assert_eq!(handle_of(None), 0);
     assert_eq!(handle_of(Some(&m)), handle(&m));
 }
@@ -24,11 +24,11 @@ fn a_modifier_lives_until_its_last_reference() {
 fn the_attackable_modifier_drops_both_units_last() {
     cpp::UNIT_REFS.with(|r| r.borrow_mut().clear());
     let m = new(Kind::Attackable { unit: 0x10, target: 0x20, range_squared: 25.0 });
-    let m2 = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
+    let m2 = clone_from_handle(ptr_of(&m)).unwrap();
     drop(m2);
     assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
     // a goal's reference outlives the maker's
-    let held = unsafe { clone_from_handle(ptr_of(&m)) }.unwrap();
+    let held = clone_from_handle(ptr_of(&m)).unwrap();
     drop(m);
     assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
     drop(held);

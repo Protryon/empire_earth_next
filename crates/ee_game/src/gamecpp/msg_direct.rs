@@ -311,21 +311,18 @@ pub(crate) fn player_econ(pl: P, kind: u32, object: P, a: i64, b: i64, c: i64, f
     #[cfg(not(test))]
     {
         let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
-        // SAFETY: a live player's refs; the object and text the caller's live C++ objects
-        unsafe {
-            ee_sim::units::player_econ::game::ee_units_player_econ(
-                &refs,
-                kind,
-                object as *mut c_void,
-                a,
-                b,
-                c,
-                0,
-                0,
-                f,
-                text as *mut c_void,
-            )
-        }
+        ee_sim::units::player_econ::game::ee_units_player_econ(
+            &refs,
+            kind,
+            object as *mut c_void,
+            a,
+            b,
+            c,
+            0,
+            0,
+            f,
+            text as *mut c_void,
+        )
     }
     #[cfg(test)]
     {
@@ -348,16 +345,13 @@ pub(crate) fn can_buy_civilization() -> bool {
 
 /// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
 pub(crate) fn group_formation_type(group: P) -> i32 {
-    // SAFETY: a live group's record (at its address)
     let formation = ee_sim::units::group_obj::formation_of(group as u64);
-    // SAFETY: the group's live formation
-    unsafe { ee_sim::formations::units::formation_fields(formation).mType }
+    ee_sim::formations::units::with_formation_fields(formation, |f| f.mType)
 }
 
 /// `formation->mB5C = flag`.
 pub(crate) fn formation_set_b5c(formation: P, flag: bool) {
-    // SAFETY: a live formation
-    unsafe { ee_sim::formations::units::formation_fields(formation as u64).mB5C = flag };
+    ee_sim::formations::units::with_formation_fields(formation as u64, |f| f.mB5C = flag);
 }
 
 // ---- the goals (stored in ee_sim::world::goal::Goals)

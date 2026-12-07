@@ -244,16 +244,14 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0]))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
-                let stats = if a != 0 {
-                    crate::ids::StatsHandle::opt_raw((*rec::unit(a)).mStats) as *const _
-                } else {
-                    std::ptr::null()
-                };
                 let t = rec::read_token();
-                let class =
-                    rec::class_view(&t, rec::unit_class_handle(a)).map_or(std::ptr::null(), |c| c.fields().ptr());
-                let ok =
-                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, io.i[0] as i32 as i32);
+                let stats = rec::unit_view(&t, a).and_then(|u| u.stats());
+                let Some(class) = rec::class_view(&t, rec::unit_class_handle(a)) else { return Some(0) };
+                let ok = crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
+                    class.fields().get(),
+                    stats.map(|s| s.fields().get()),
+                    io.i[0] as i32,
+                );
                 i64::from(ok != 0)
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET => {
@@ -271,7 +269,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_FREE => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_TILE_FREE;
                 let (x, y) = (io.i[0] as i32 as u32 as i64, io.i[1] as i32 as u32 as i64);
-                let r = crate::units::uc_rest::game::ee_units_uc_rest(w, null_mut(), p(a), 0, x, y, null_mut());
+                let r = crate::units::uc_rest::game::call(w, (0, a), (0, x, y));
                 i64::from(r != 0)
             }
             // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (the tiles at `text`)
@@ -458,10 +456,8 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE => {
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE;
                 let units = GOAL_UNITS.with_borrow(Vec::clone);
-                let (class, i0) = (p(class_of(a)), io.i[0] as i32 as i64);
-                with_units_vector(&units, |v| {
-                    crate::units::uc_rest::game::ee_units_uc_rest(w, class, p(a), b, i0, v as i64, null_mut())
-                })
+                let (class, i0) = (class_of(a), io.i[0] as i32 as i64);
+                with_units_vector(&units, |v| crate::units::uc_rest::game::call(w, (class, a), (b, i0, v as i64)))
             }
             gm::EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND => {
                 let units = GOAL_UNITS.with_borrow(Vec::clone);

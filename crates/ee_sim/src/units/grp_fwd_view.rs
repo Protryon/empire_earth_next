@@ -141,9 +141,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             }
             // calamity class `b`'s `mClassEnum`, `mIsCastByAllSelected` (its record at its address: no vtable)
             EE_UNITS_UH_CLASS_ENUM => (*(b as *const EeCalamityClassFields)).mClassEnum as i32 as i64,
-            EE_UNITS_UH_CAST_BY_ALL => {
-                crate::units::rec::flag(std::ptr::addr_of!((*(b as *const EeCalamityClassFields)).mIsCastByAllSelected))
-            }
+            EE_UNITS_UH_CAST_BY_ALL => i64::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
+                (*(b as *const EeCalamityClassFields)).mIsCastByAllSelected
+            ))),
             // `ee_units_ag_split_calamity_casters(ActiveOf(a), b, node c, d == -1 ? NULL : UnitOf(d))`
             EE_UNITS_UH_SPLIT_CASTERS => {
                 let target = if d as u32 != u32::MAX { crate::units::goal_spec::resolve(d as u32) } else { 0 };
@@ -160,9 +160,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 )
             }
             // node `b`'s `mData->mMakesUnit`
-            EE_UNITS_UH_NODE_MAKES_UNIT => {
-                crate::units::rec::flag(std::ptr::addr_of!((*crate::units::rec::node_data(b)).mMakesUnit))
-            }
+            EE_UNITS_UH_NODE_MAKES_UNIT => i64::from(crate::world::unit_fields::bool_byte(std::ptr::addr_of!(
+                (*crate::units::rec::node_data(b)).mMakesUnit
+            ))),
             // `EEIsEpochID(c)`
             EE_UNITS_UH_IS_EPOCH => {
                 i64::from(long(c) >= 0 && long(c) < i64::from(crate::tech::tech_ids::ee_tech_epoch_count()))
@@ -182,7 +182,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
             EE_UNITS_UH_TOWN_PATROL_GROUP => (*crate::astar::objects::town_fields_ptr(b)).mPatrolGroup as usize as i64,
             EE_UNITS_UH_ADD_PATROL_GROUP => {
-                let lists = (*crate::world::player_fields::objects_of(a)).mLists.as_ptr();
+                let lists = &mut *(*crate::world::player_fields::objects_of(a)).mLists.as_ptr();
                 crate::units::player_lists::ee_units_lists_add(
                     lists,
                     crate::units::player_lists::EE_UNITS_LISTS_PATROLS,

@@ -448,11 +448,8 @@ impl PmHost for Game {
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
         let model = model_of(obj);
-        // SAFETY: the unit's live model's record; the animation is a state index, as the C++ subscript
-        unsafe {
-            let times = std::ptr::addr_of!((*crate::units::rec::graphic(model)).mFrameTimes);
-            crate::units::rec::item(times, animation as i64) as u32
-        }
+        // SAFETY: the unit's live model's record; the animation is a state index
+        unsafe { (*crate::units::rec::graphic(model)).mFrameTimes[animation as usize] as u32 }
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         with_unit(obj, |u| u.tile().map_or(0, |t| t.handle()))
@@ -880,7 +877,7 @@ impl FlightHost for Game {
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
         // SAFETY: live unit on the simulation thread
-        unsafe { crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p) };
+        crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p);
         p
     }
     fn set_velocity(&mut self, obj: u64, v: f32) {

@@ -62,7 +62,7 @@ mod game {
     use crate::astar::world_view::{read_unit, unit_id_in, unit_view, write_world};
     use crate::units::goal_obj;
     use crate::units::waypoints as wp;
-    use crate::world::{MapView, UnitView, WorldRead, WorldView};
+    use crate::world::{UnitView, WorldRead};
 
     type Raw<'a> = &'a mut dyn FnMut(i32, &mut EePathIo) -> i64;
 
@@ -206,13 +206,11 @@ mod game {
     /// world's).
     #[allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
     pub fn clamp(raw: Raw<'_>, map: u64, x: i64, y: i64) -> (i64, i64) {
-        let (map, on) = {
-            let t = token();
-            let map =
-                if map != 0 { map } else { WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle()) };
-            // SAFETY: the live map of the operation
-            (map, unsafe { MapView::of(&t, map) }.is_some_and(|m| m.tile(x, y).is_some()))
-        };
+        let (map, on) = crate::world::game_hooks::with_world(|w| {
+            let Some(m) = w.map() else { return (map, false) };
+            let h = if map != 0 { map } else { m.as_handle() };
+            (h, h == m.as_handle() && m.tile(x, y).is_some())
+        });
         if on {
             return (x, y);
         }

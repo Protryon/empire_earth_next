@@ -254,29 +254,27 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
         }
         _ => {
             // the attacker's player's attack count and combat state
-            let p = u.player()?;
-            let fields = p.fields().ptr().cast_mut();
-            let saved = p.saved().ptr().cast_mut();
-            // SAFETY: a live player's records, no other reference held
-            unsafe {
-                let attacks = (*fields).mNumAttacks;
+            let pid = u.player()?.handle();
+            drop(t);
+            crate::units::rec::with_player_mut(pid, |pl| {
+                let attacks = pl.fields.mNumAttacks;
                 if a[0] == 1 {
                     if attacks == 0 {
-                        (*saved).mCombatState = 2;
+                        pl.saved.mCombatState = 2;
                     }
-                    (*fields).mNumAttacks = attacks.wrapping_add(1);
+                    pl.fields.mNumAttacks = attacks.wrapping_add(1);
                 } else if a[0] == -1 {
-                    (*fields).mNumAttacks = attacks.wrapping_sub(1);
-                    if (*fields).mNumAttacks == 0 {
-                        (*saved).mCombatState = 1;
+                    pl.fields.mNumAttacks = attacks.wrapping_sub(1);
+                    if pl.fields.mNumAttacks == 0 {
+                        pl.saved.mCombatState = 1;
                     }
                 } else {
                     if attacks == 0 && a[1] == 0 {
-                        (*saved).mCombatState = 2;
+                        pl.saved.mCombatState = 2;
                     }
-                    (*fields).mNumAttacks = attacks.wrapping_add(1);
+                    pl.fields.mNumAttacks = attacks.wrapping_add(1);
                 }
-            }
+            });
             Some(0)
         }
     }

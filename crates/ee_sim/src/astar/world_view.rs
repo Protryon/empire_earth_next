@@ -726,8 +726,7 @@ fn can_enter(v: &EeAStarWorldView, modifier: *mut c_void, x: i32, y: i32, at_goa
         let t = token();
         tile(&t, v, x, y).map_or(0, |tl| tl.handle())
     };
-    // SAFETY: the goal's live modifier, attached to it
-    let a = unsafe { modifier_obj::from_handle(modifier) }.is_some_and(|m| m.can_enter(tl, x, y, at_goal));
+    let a = modifier_obj::with_handle(modifier, |m| m.can_enter(tl, x, y, at_goal)).unwrap_or(false);
     note_bool(v, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
 }
 
@@ -742,8 +741,7 @@ fn modifier_cost(
     px: i32,
     py: i32,
 ) -> i32 {
-    // SAFETY: the goal's live modifier, attached to it
-    let cost = unsafe { modifier_obj::from_handle(modifier) }.map_or(0, |m| m.cost(fx, fy, x, y, px, py));
+    let cost = modifier_obj::with_handle(modifier, |m| m.cost(fx, fy, x, y, px, py)).unwrap_or(0);
     note(v, Q_MODIFIER_COST, x, y, cost, fx, fy);
     note(v, Q_MODIFIER_COST, x, y, cost, px, py)
 }

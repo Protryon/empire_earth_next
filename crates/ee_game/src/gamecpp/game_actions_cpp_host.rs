@@ -513,7 +513,7 @@ pub unsafe extern "C" fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64
                 let ut = (*rec::uc_fields(cls)).mUnitType as i32;
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
                     sys::ee_units_player_econ(
-                        core::ptr::from_ref(&refs).cast(),
+                        &refs,
                         ee_sim::units::player_econ::EE_UNITS_ECON_APPLY_IMPROVEMENT,
                         null_mut(),
                         i64::from(ut),

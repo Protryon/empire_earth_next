@@ -121,8 +121,7 @@ fn put_rec<T, V: Copy>(record: Record<'_, T>, f: impl FnOnce(&mut T) -> V) -> V 
 
 /// Begins a read token for the simulation thread's world views.
 pub(crate) fn token() -> WorldRead {
-    // SAFETY: simulation-thread read of the live world
-    unsafe { WorldRead::begin() }
+    crate::units::rec::read_token()
 }
 
 /// Begin a read token for the simulation thread's world views.

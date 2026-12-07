@@ -704,18 +704,16 @@ pub mod game {
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
-            unsafe {
-                crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
-                    player.0 as usize as u64,
-                    0,
-                    unit_type as i32,
-                    x as i32,
-                    y as i32,
-                    0,
-                    1,
-                    std::ptr::null_mut(),
-                ) != 0
-            }
+            crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
+                player.0 as usize as u64,
+                0,
+                unit_type as i32,
+                x as i32,
+                y as i32,
+                0,
+                1,
+                None,
+            ) != 0
         }
         fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
             uh::make_building(&mut UhGame, player.0 as usize as u64, unit_type, x, y)
@@ -1359,16 +1357,13 @@ pub(crate) mod tests {
             }
             let kind = spec.kind()?;
             self.live += 1;
-            GoalHandle::from_ptr(Box::into_raw(Box::new(kind)) as *mut c_void)
+            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-            // SAFETY: a goal this host boxed
-            unsafe { *(goal.as_ptr() as *const u8) }
+            ((goal.as_ptr() as usize) - 1) as u8
         }
-        fn goal_release(&mut self, goal: GoalHandle) {
+        fn goal_release(&mut self, _goal: GoalHandle) {
             self.live -= 1;
-            // SAFETY: as above, released once
-            drop(unsafe { Box::from_raw(goal.as_ptr() as *mut u8) });
         }
         fn active_group_new(&mut self, player: HostRef) -> HostRef {
             self.made += 1;
@@ -1683,7 +1678,7 @@ pub(crate) mod tests {
             let kind = self.goal_kind(goal);
             self.calls.push(Call::Clone(kind));
             self.live += 1;
-            GoalHandle::from_ptr(Box::into_raw(Box::new(kind)) as *mut c_void)
+            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
         }
         fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
             if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
@@ -1766,7 +1761,7 @@ pub(crate) mod tests {
             self.calls.push(Call::GoalStateClone(unit));
             let kind = self.units.get(&unit).map_or(0, |u| u.goal_kind as u8);
             self.live += 1;
-            GoalHandle::from_ptr(Box::into_raw(Box::new(kind)) as *mut c_void)
+            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
         }
         fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
             self.calls.push(Call::GarrisonLoad(garrison));
@@ -1774,7 +1769,7 @@ pub(crate) mod tests {
                 return None;
             }
             self.live += 1;
-            GoalHandle::from_ptr(Box::into_raw(Box::new(12u8)) as *mut c_void)
+            GoalHandle::from_ptr(std::ptr::without_provenance_mut(12 + 1))
         }
         fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord> {
             self.calls.push(Call::ObjectRecord(unit));
@@ -1823,7 +1818,7 @@ pub(crate) mod tests {
         fn load_goal_clone(&mut self, _goal: HostRef) -> Option<GoalHandle> {
             self.calls.push(Call::Clone(7));
             self.live += 1;
-            GoalHandle::from_ptr(Box::into_raw(Box::new(7u8)) as *mut c_void)
+            GoalHandle::from_ptr(std::ptr::without_provenance_mut(7 + 1))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
             self.calls.push(Call::TakeLoadGoal(unit, goal.0 as usize));

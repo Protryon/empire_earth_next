@@ -250,7 +250,13 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
                 use crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
                 let goal = unit(object, |u| Some(u.active_goal_handle())).unwrap_or(0);
                 let point = ptr_mut::<[f32; 3]>(a[0] as u64);
-                crate::units::goal_calls::ee_units_goal_point(EE_UNITS_GOAL_LOCATION, ptr_of(goal), 0, point, true);
+                crate::units::goal_calls::ee_units_goal_point(
+                    EE_UNITS_GOAL_LOCATION,
+                    ptr_of(goal),
+                    0,
+                    &mut *point,
+                    true,
+                );
                 0
             }
             // units round 22 (were the C++ host's)

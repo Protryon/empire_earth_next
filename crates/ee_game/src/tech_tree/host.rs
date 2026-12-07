@@ -477,7 +477,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
         let set = ee_sim::app::unit_sets::ee_unit_sets_get(variant.mCostSet as usize);
         // SAFETY: a live set
         input.in_cost_set =
-            !set.is_null() && unsafe { ee_sim::app::unit_sets::ee_unit_set_contains(set, d.mUnitClass as u32) };
+            !set.is_null() && ee_sim::app::unit_sets::ee_unit_set_contains(unsafe { &*set }, d.mUnitClass as u32);
         if input.in_cost_set {
             input.cost_set_factor = variant.mCostSetFactor;
         }

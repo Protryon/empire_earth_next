@@ -57,9 +57,9 @@ pub(crate) fn civh_put_range(up: usize, v: f32) {
     // SAFETY: the live upgrade's, its class's and its projectile class's records
     unsafe {
         ee_sim::units::improve::ee_units_upgrade_set_range(
-            fields as *mut _,
-            class as *const _,
-            projectile as *const _,
+            &mut *(fields as *mut _),
+            &*(class as *const _),
+            if projectile == 0 { None } else { Some(&*(projectile as *const _)) },
             v,
         )
     }
@@ -69,7 +69,9 @@ pub(crate) fn civh_put_range(up: usize, v: f32) {
 pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
     let (fields, class, _) = upgrade_records(up);
     // SAFETY: the live upgrade's and its class's records
-    unsafe { ee_sim::units::stats::ee_units_upgrade_set_max_velocity(fields as *mut _, class as *const _, v) }
+    unsafe {
+        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut *(fields as *mut _), &*(class as *const _), v)
+    }
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
@@ -1022,17 +1024,14 @@ pub(crate) fn civh_population_limit(player: i32) -> i64 {
         return 0;
     }
     let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
-    // SAFETY: live player
-    unsafe {
-        cb_sys::ee_units_player_virtual(
-            core::ptr::from_ref(&refs).cast(),
-            ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-            core::ptr::null_mut(),
-            0,
-            0,
-            false,
-        ) as i32 as i64
-    }
+    cb_sys::ee_units_player_virtual(
+        &refs,
+        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+        core::ptr::null_mut(),
+        0,
+        0,
+        false,
+    ) as i32 as i64
 }
 
 pub(crate) fn civh_sound(kind: i64) -> usize {
@@ -1070,7 +1069,7 @@ pub(crate) fn civh_add_effect(player: i32, effect: usize) {
     unsafe {
         let lists = (*objects_of(p)).mLists;
         cb_sys::ee_units_lists_add(
-            lists.cast(),
+            &mut *lists.cast(),
             ee_sim::units::player_lists::EE_UNITS_LISTS_MEDIA,
             effect_to_media(effect) as u64,
         );

@@ -221,7 +221,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn cap(&self, resource: i32) -> i32 {
         usize::try_from(resource).ok().and_then(|r| self.saved_ref(|s| s.mResourceCaps.get(r).copied())).unwrap_or(0)
     }
-    fn fields_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
+    pub(crate) fn fields_ref<R>(&self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
         // SAFETY: as cap (borrows end before any host call)
         f(unsafe { &*self.fields })
     }

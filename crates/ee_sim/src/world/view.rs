@@ -1018,10 +1018,7 @@ impl<'t> GroupView<'t> {
         (object != 0).then_some(GroupView { object, _t: PhantomData })
     }
     /// The view of the group `handle` (an `EEGroup*`; None for 0).
-    ///
-    /// # Safety
-    /// `handle` is 0 or a live group while `token` lives.
-    pub unsafe fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
+    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
         let _ = token;
         Self::at(handle as usize)
     }
@@ -1399,8 +1396,7 @@ pub fn world_options(lobby: bool) -> EeAppOptionsFields {
     if !crate::world::game_hooks::is_installed() {
         return EeAppOptionsFields::default();
     }
-    // SAFETY: a read of the one live world's members
-    let t = unsafe { WorldRead::begin() };
+    let t = crate::units::rec::read_token();
     WorldView::global(&t).map_or_else(EeAppOptionsFields::default, |w| {
         let r = if lobby { w.lobby_options() } else { w.game_options() };
         *r.get()

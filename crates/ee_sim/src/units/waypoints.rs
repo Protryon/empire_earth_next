@@ -313,7 +313,6 @@ mod game {
         }
     }
     fn sector_center(h: u64) -> (i64, i64) {
-        let _ = crate::astar::cm_io::sector;
         crate::astar::objects::with_sector(h, |s| (s.center.x as i64, s.center.y as i64)).unwrap_or((0, 0))
     }
     fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {

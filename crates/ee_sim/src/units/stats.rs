@@ -149,16 +149,12 @@ pub fn set_max_velocity(u: &mut EeUnitsUnitClassUpgradeFields, c: &EeUnitsUnitCl
 }
 
 /// `SetMaxVelocity` ([`set_max_velocity`]).
-///
-/// # Safety
-/// `upgrade` and `class` point to live records; no other reference to them is held during the call.
-pub unsafe fn ee_units_upgrade_set_max_velocity(
-    upgrade: *mut EeUnitsUnitClassUpgradeFields,
-    class: *const EeUnitsUnitClassFields,
+pub fn ee_units_upgrade_set_max_velocity(
+    upgrade: &mut EeUnitsUnitClassUpgradeFields,
+    class: &EeUnitsUnitClassFields,
     value: f32,
 ) {
-    // SAFETY: the caller's contract
-    unsafe { set_max_velocity(&mut *upgrade, &*class, value) }
+    set_max_velocity(upgrade, class, value);
 }
 
 #[cfg(test)]

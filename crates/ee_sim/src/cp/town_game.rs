@@ -119,9 +119,9 @@ fn area_op(area: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
             if y != 0 {
                 let (mut this, mut other) = (EeHullPoint::new(0, 0), EeHullPoint::new(0, 0));
                 // SAFETY: `c` and `area` are live areas on the simulation thread.
-                io.v[2] = i64::from(unsafe {
-                    crate::astar::area_continent::ee_astar_area_closest_points_of(c, area, &mut this, &mut other)
-                });
+                io.v[2] = i64::from(crate::astar::area_continent::ee_astar_area_closest_points_of(
+                    c, area, &mut this, &mut other,
+                ));
                 io.v[3] = this.x as i64;
                 io.v[4] = this.y as i64;
                 io.v[5] = other.x as i64;
@@ -156,16 +156,7 @@ pub(crate) fn can_take(town: *mut c_void, area: *mut c_void, f: *mut EeTownField
 }
 
 /// `EETown::Merge` of the town `other` (its record `o`).
-///
-/// # Safety
-/// `town`, `area`, `f`, and `other`/`o` are live town objects.
-pub unsafe fn ee_cp_town_merge(
-    town: *mut c_void,
-    area: *mut c_void,
-    f: *mut EeTownFields,
-    other: u64,
-    o: *const EeTownFields,
-) {
+pub fn ee_cp_town_merge(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields, other: u64, o: &EeTownFields) {
     let o = *o;
     with_town(town as u64, area as u64, f, |t| t.merge(other, &o))
 }
@@ -187,10 +178,7 @@ pub fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: 
 
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
 /// area's own). Was EEAIRectangleArea.cpp's.
-///
-/// # Safety
-/// `area` a live `EEAIArea*` owned by `AreaTable`.
-pub unsafe fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
+pub fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::objects::{area_kind_of, town_fields_ptr, AreaKind};
     let h = area as u64;
@@ -213,7 +201,8 @@ pub(crate) fn area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize
             let slice = if n == 0 { &[][..] } else { std::slice::from_raw_parts(tiles, n) };
             super::herd_game::herd_create(h, slice);
         } else {
-            crate::astar::cm_host::ee_astar_area_create_of(h, tiles.cast(), n);
+            let slice = if n == 0 || tiles.is_null() { &[][..] } else { std::slice::from_raw_parts(tiles.cast(), n) };
+            crate::astar::cm_host::ee_astar_area_create_of(h, slice);
         }
     }
 }

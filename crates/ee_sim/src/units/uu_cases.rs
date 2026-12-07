@@ -342,7 +342,7 @@ pub(crate) mod calls {
                 }
                 EE_UNITS_SR_FOOTPRINT_TILE => {
                     let tile = ptr_mut::<i32>(c as u64);
-                    ee_units_eu_nearest_footprint_tile(p(unit), p(a), tile, tile.add(1));
+                    ee_units_eu_nearest_footprint_tile(unit, a, &mut *tile, &mut *tile.add(1));
                     0
                 }
                 _ => return None,
@@ -433,9 +433,9 @@ pub(crate) mod calls {
                     ee_units_lf_line_blocked(
                         a,
                         b,
-                        ptr_mut::<u64>(c as u64),
-                        ptr_mut::<i32>(d as u64),
-                        ptr_mut::<i32>(e as u64),
+                        &mut *ptr_mut::<u64>(c as u64),
+                        &mut *ptr_mut::<i32>(d as u64),
+                        &mut *ptr_mut::<i32>(e as u64),
                     ) != 0,
                 ),
                 EE_UNITS_UB_CAN_CONVERT => {

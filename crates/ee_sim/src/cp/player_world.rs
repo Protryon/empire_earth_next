@@ -267,9 +267,13 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                     }
                     (EE_CP_PLAYER_CAN_MOVE_ON, UnitRead::ClassStats(class_h, stats_h)) => {
                         let t = WorldRead::begin();
-                        let class = ClassView::of(&t, class_h).map_or(std::ptr::null(), |c| c.fields().ptr());
-                        let stats = StatsView::of(&t, stats_h).map_or(std::ptr::null(), |s| s.fields().ptr());
-                        b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, v0 as i32) != 0)
+                        let Some(class) = ClassView::of(&t, class_h) else { return Some(0) };
+                        let stats = StatsView::of(&t, stats_h);
+                        b(crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
+                            class.fields().get(),
+                            stats.map(|s| s.fields().get()),
+                            v0 as i32,
+                        ) != 0)
                     }
                     (EE_CP_PLAYER_GOAL_STATE_KIND, UnitRead::UnitId(id)) => {
                         let t = WorldRead::begin();
@@ -341,7 +345,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 b(a == me || PlayerView::of(&t, me).is_some_and(|m| m.enemy(id as usize) == 0))
             }
             EE_CP_PLAYER_ADD_STRANDED => {
-                let lists = (*crate::units::player_objects::objects_of(me)).mLists.as_ptr();
+                let lists = &mut *(*crate::units::player_objects::objects_of(me)).mLists.as_ptr();
                 crate::units::player_lists::ee_units_lists_add(
                     lists,
                     crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
@@ -513,7 +517,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 })
             }
             EE_CP_PLACE_CONTINENT_AT => cm().continent_at(v0, v1) as i64,
-            EE_CP_PLACE_CONTINENT_ID => i64::from(crate::astar::cm_io::continent(a).id),
+            EE_CP_PLACE_CONTINENT_ID => i64::from(crate::astar::objects::with_continent(a, |c| c.id).unwrap_or(0)),
             EE_CP_PLACE_CONTINENT_FLAG => {
                 let r = cm();
                 b(r.adjacent(v0 as usize, v1 as usize))
@@ -550,7 +554,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             }
             EE_CP_CENTER_WORLD_COMPLEX => crate::world::game_hooks::world_complex(v[0] as u32) as i64,
             EE_CP_CENTER_EFFECT_DIRTY => {
-                crate::tech::area_effect::ee_area_effect_mark_dirty(ptr_mut(
+                crate::tech::area_effect::ee_area_effect_mark_dirty(&mut *ptr_mut(
                     b_ + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields) as u64,
                 ));
                 0

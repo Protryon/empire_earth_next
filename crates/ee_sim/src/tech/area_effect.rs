@@ -841,11 +841,8 @@ pub fn checksum(e: &EeAreaEffectFields, location: Ge2DPoint, unit_id: i32) -> i3
 }
 
 /// [`mark_dirty`].
-///
-/// # Safety
-/// `e` must be valid.
-pub unsafe fn ee_area_effect_mark_dirty(e: *mut EeAreaEffectFields) {
-    mark_dirty(&mut *e);
+pub fn ee_area_effect_mark_dirty(e: &mut EeAreaEffectFields) {
+    mark_dirty(e);
 }
 
 #[cfg(test)]

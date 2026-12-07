@@ -34,8 +34,11 @@ const SIGHT_SNAPSHOT: u32 = 19;
 /// `EESimCaptureRecord::Only(tag)` (0 clears it).
 fn capture_only(tag: i64) {
     let tag = tag as u32;
-    // SAFETY: one tag
-    unsafe { cap::ee_app_capture_only(&tag, (tag != 0) as u32) };
+    if tag != 0 {
+        cap::ee_app_capture_only(&[tag]);
+    } else {
+        cap::ee_app_capture_only(&[]);
+    }
 }
 
 /// `EECombatCaptureFlush`.
@@ -539,8 +542,7 @@ fn tag(name: &[u8; 4]) -> i64 {
 
 fn capture_only_list(tags: &[i64]) {
     let list: Vec<u32> = tags.iter().map(|&t| t as u32).collect();
-    // SAFETY: the list's tags
-    unsafe { cap::ee_app_capture_only(list.as_ptr(), list.len() as u32) };
+    cap::ee_app_capture_only(&list);
 }
 
 /// The combat formulas' sweep's host: EECanHeal, a unit's position, a class's projectile's acceleration.

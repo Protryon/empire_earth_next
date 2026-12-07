@@ -105,52 +105,37 @@ use ee_sim as _;
 /// imports C++): the record of the unit object (an `EEUnit*`'s address: ee_units' object index) into `out`; a unit
 /// the store has no record of (one out of every player's list) filled from the object by the store's own C++ fill.
 /// False for no object (always in a test binary, which has no store's host).
-///
-/// # Safety
-/// `out` must point to a writable record; `object` is 0 or a live unit.
-pub unsafe extern "C" fn ee_combat_store_unit_of(
-    object: u64,
-    out: *mut ee_sim::combat::store::EeCombatStoredUnit,
-) -> bool {
+pub fn ee_combat_store_unit_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredUnit> {
     #[cfg(not(test))]
     {
         if object == 0 {
-            return false;
+            return None;
         }
         let r = match ee_sim::units::store::with_store(|s| s.by_object(object).copied()) {
             Some(r) => r,
             None => {
                 let mut r = ee_sim::units::store::EeUnitRecord::default();
-                // SAFETY: the C++ fills one record of the live unit
                 host::ee_combat_host_unit_record(object, &mut r);
                 r
             }
         };
-        // SAFETY: the function's contract
-        unsafe { *out = combat_stored(&r) };
-        true
+        Some(combat_stored(&r))
     }
     #[cfg(test)]
     {
-        let _ = (object, out);
-        false
+        let _ = object;
+        None
     }
 }
 
 /// The bridge of the stats (ee_combat store.rs, ee_units stats.rs): the record of the stats object (an
-/// `EEUnitClassUpgrade*`'s address, a unit record's `stats`), read in place, into `out`. False for none (always
+/// `EEUnitClassUpgrade*`'s address, a unit record's `stats`), read in place. None for absent (always
 /// in a test binary).
-///
-/// # Safety
-/// `out` must point to a writable record.
-pub unsafe extern "C" fn ee_combat_store_stats_of(
-    object: u64,
-    out: *mut ee_sim::combat::store::EeCombatStoredStats,
-) -> bool {
+pub fn ee_combat_store_stats_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredStats> {
     #[cfg(not(test))]
     {
-        let Some(s) = ee_sim::units::stats::stats_of(object) else { return false };
-        let stats = ee_sim::combat::store::EeCombatStoredStats {
+        let s = ee_sim::units::stats::stats_of(object)?;
+        Some(ee_sim::combat::store::EeCombatStoredStats {
             scale: s.scale,
             range: s.range,
             max_velocity: s.max_velocity,
@@ -161,49 +146,37 @@ pub unsafe extern "C" fn ee_combat_store_stats_of(
             healing_points: s.healing_points,
             armor: s.armor,
             can_fire_over_walls: s.can_fire_over_walls,
-        };
-        // SAFETY: the function's contract
-        unsafe { *out = stats };
-        true
+        })
     }
     #[cfg(test)]
     {
-        let _ = (object, out);
-        false
+        let _ = object;
+        None
     }
 }
 
-/// The bridge of the players' tables (ee_combat store.rs): the table of the player object (an `EEPlayer*`'s address)
-/// into `out`; one without a table read from the object by the C++. False for no object (always in a test binary).
-///
-/// # Safety
-/// `out` must point to a writable table; `object` is 0 or a live player.
-pub unsafe extern "C" fn ee_combat_store_player_of(
-    object: u64,
-    out: *mut ee_sim::combat::store::EeCombatStoredPlayer,
-) -> bool {
+/// The bridge of the players' tables (ee_combat store.rs): the table of the player object (an `EEPlayer*`'s address);
+/// one without a table read from the object by the C++. None for no object (always in a test binary).
+pub fn ee_combat_store_player_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredPlayer> {
     #[cfg(not(test))]
     {
         if object == 0 {
-            return false;
+            return None;
         }
         let table = match ee_sim::units::players::with_players(|p| p.get(object).copied()) {
             Some(p) => ee_sim::combat::store::EeCombatStoredPlayer { id: p.id, enemies: p.enemies },
             None => {
                 let mut t = ee_sim::combat::store::EeCombatStoredPlayer::default();
-                // SAFETY: the C++ reads the live player's id and 17 stances
                 host::ee_combat_host_player_table(object, &mut t.id, &mut t.enemies);
                 t
             }
         };
-        // SAFETY: the function's contract
-        unsafe { *out = table };
-        true
+        Some(table)
     }
     #[cfg(test)]
     {
-        let _ = (object, out);
-        false
+        let _ = object;
+        None
     }
 }
 

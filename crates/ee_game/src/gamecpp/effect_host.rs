@@ -814,11 +814,10 @@ pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len:
         EeGfxCaptureOp::Only => {
             if !data.is_null() {
                 // SAFETY: the caller's tags
-                unsafe { ee_app_capture_only(data as *const u32, len) };
+                let tags = unsafe { core::slice::from_raw_parts(data as *const u32, len as usize) };
+                ee_app_capture_only(tags);
             } else {
-                let none = 0u32;
-                // SAFETY: Only(0): the tag's word, none
-                unsafe { ee_app_capture_only(&none, 0) };
+                ee_app_capture_only(&[]);
             }
             0
         }

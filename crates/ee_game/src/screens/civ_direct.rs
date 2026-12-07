@@ -473,7 +473,7 @@ pub(crate) fn civh_recompute_area_effects(player: i32) {
 pub(crate) fn civh_add_sound(player: i32, sound: usize) {
     let lists = player_lists::player_lists(player_handle(player as i64) as u64);
     // SAFETY: the live player's lists
-    unsafe { player_lists::ee_units_lists_add(lists, player_lists::EE_UNITS_LISTS_MEDIA, sound as u64) };
+    player_lists::ee_units_lists_add(unsafe { &mut *lists }, player_lists::EE_UNITS_LISTS_MEDIA, sound as u64);
 }
 
 /// `unit->mNext`.
@@ -1146,7 +1146,7 @@ pub(crate) fn civc_class_upgrade(player: usize, kind: i64) -> usize {
 /// `gWorld.mPlayers[player]->GetTechTree()`.
 fn player_tree(player: i32) -> usize {
     // SAFETY: a live player of the world's table
-    unsafe { ee_sim::tech::tree_objects::player_tree(player_handle(player as i64)) }
+    ee_sim::tech::tree_objects::player_tree(player_handle(player as i64))
 }
 
 /// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.

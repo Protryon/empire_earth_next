@@ -141,9 +141,8 @@ mod game {
                             push(io, -1, 0);
                             continue;
                         }
-                        let center = cm_io::area(town).hull_center;
-                        let fields = crate::astar::objects::town_fields_ptr(town);
-                        let continent = (*fields).mContinent;
+                        let center = crate::astar::objects::with_area(town, |ar, _| ar.hull_center).unwrap_or_default();
+                        let continent = crate::astar::objects::with_town_fields(town, |f| f.mContinent).unwrap_or(0);
                         push(
                             io,
                             i64::from(continent),
@@ -238,19 +237,17 @@ mod game {
                     0
                 }
                 pg::EE_CP_PLACE_SHORE_TILES => {
-                    let tiles: Vec<(i64, i64)> = cm_io::continent(a)
-                        .lists()
-                        .map_or(&[][..], |l| l.shore())
-                        .iter()
-                        .map(|p| (p.x as i64, p.y as i64))
-                        .collect();
+                    let tiles: Vec<(i64, i64)> = crate::astar::objects::with_continent(a, |c| {
+                        c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| (p.x as i64, p.y as i64)).collect()
+                    })
+                    .unwrap_or_default();
                     for (x, y) in tiles {
                         push(io, x, y);
                     }
                     0
                 }
                 pg::EE_CP_PLACE_HULL_CENTER => {
-                    let c = cm_io::area(a).hull_center;
+                    let c = crate::astar::objects::with_area(a, |ar, _| ar.hull_center).unwrap_or_default();
                     io.v[0] = c.x as i64;
                     io.v[1] = c.y as i64;
                     0
@@ -265,7 +262,7 @@ mod game {
                     0
                 }
                 pg::EE_CP_PLACE_HULL_BOUNDS => {
-                    let b = cm_io::area(a).hull_bounds;
+                    let b = crate::astar::objects::with_area(a, |ar, _| ar.hull_bounds).unwrap_or_default();
                     io.v[0] = b.left as i64;
                     io.v[1] = b.top as i64;
                     io.v[2] = b.right as i64;
@@ -273,12 +270,8 @@ mod game {
                     0
                 }
                 pg::EE_CP_PLACE_CHOKE_TILES => {
-                    let mut n = 0;
-                    let points = ee_base::sparse::ee_sparse_points(cm_io::area_tiles(a), false, 1, &mut n);
-                    let points: Vec<(i64, i64)> =
-                        (0..n).map(|k| *points.add(k)).map(|p| (p.x as i64, p.y as i64)).collect();
-                    for (x, y) in points {
-                        push(io, x, y);
+                    for p in cm_io::area_tile_points(a) {
+                        push(io, p.x as i64, p.y as i64);
                     }
                     0
                 }

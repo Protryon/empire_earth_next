@@ -223,12 +223,10 @@ pub fn ee_netmsg_register_builder(first: u8, last: u8, builder: Option<EeNetMsgB
 /// `NEMessage::GetHeaderSlots`: the header's four one-byte members as the codec's first four slots, from the first of
 /// them (`mType` at +0x08; then `mForSpecificSlot`, `mOriginatingSlot`, `mReserved`): the wire order is reserved,
 /// type, target slot, originating slot.
-///
-/// # Safety
-/// `ty` points at the four consecutive header bytes; `out` has room for four slots.
-pub unsafe fn ee_netmsg_header_slots(ty: *mut u8, out: *mut crate::netmsg::ffi::EeNetMsgSlot) {
+pub fn ee_netmsg_header_slots(ty: &mut [u8; 4], out: &mut [crate::netmsg::ffi::EeNetMsgSlot; 4]) {
+    let base = ty.as_mut_ptr();
     for (k, member) in [3usize, 0, 1, 2].into_iter().enumerate() {
-        *out.add(k) = crate::netmsg::ffi::EeNetMsgSlot { data: ty.add(member), size: 1, count: 0, offset: 0 };
+        out[k] = crate::netmsg::ffi::EeNetMsgSlot { data: base.wrapping_add(member), size: 1, count: 0, offset: 0 };
     }
 }
 
@@ -254,8 +252,7 @@ mod tests {
         let base = header.as_mut_ptr();
         let empty = crate::netmsg::ffi::EeNetMsgSlot { data: std::ptr::null_mut(), size: 9, count: 9, offset: 9 };
         let mut slots = [empty, empty, empty, empty];
-        // SAFETY: four bytes, four slots
-        unsafe { super::ee_netmsg_header_slots(base, slots.as_mut_ptr()) };
+        super::ee_netmsg_header_slots(&mut header, &mut slots);
         for (k, member) in [3usize, 0, 1, 2].into_iter().enumerate() {
             assert_eq!(slots[k].data, base.wrapping_add(member));
             assert_eq!((slots[k].size, slots[k].count, slots[k].offset), (1, 0, 0));

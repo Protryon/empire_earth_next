@@ -209,7 +209,6 @@ pub mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
-    use crate::world::WorldRead;
     use std::ffi::c_void;
 
     struct GameEcon {
@@ -273,12 +272,9 @@ pub mod game {
     }
 
     /// The member `kind` (`EE_UNITS_ECON_*`) of the player of `refs` with its arguments (see [`decide`]).
-    ///
-    /// # Safety
-    /// As player.rs's `with`; `object` and `text` are live objects of the member (or 0).
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn ee_units_player_econ(
-        refs: *const EeUnitsPlayerRefs,
+    pub fn ee_units_player_econ(
+        refs: &EeUnitsPlayerRefs,
         kind: u32,
         object: *mut c_void,
         a: i64,
@@ -290,9 +286,7 @@ pub mod game {
         text: *mut c_void,
     ) -> i64 {
         let x = EconArgs { object: object as u64, a, b, c, d, e, f, text: text as u64 };
-        // SAFETY: the caller's contract
-        let r = unsafe { *refs };
-        run_econ(&r, kind, &x)
+        run_econ(refs, kind, &x)
     }
 
     /// EEPlayer's virtuals GetHeroCount, GetPopulationLimit, CanAfford and ScaleCost (`op` the player host's
@@ -300,11 +294,8 @@ pub mod game {
     /// `a` the unit type, `b` the count; SCALE_COST `a` the cost): EEComputerPlayer's overrides (cp player_game.rs)
     /// when the player is a computer player (`mComputerPlayer` set), else, or with `base` (`EEPlayer::CanAfford`'s
     /// qualified calls), EEPlayer's own.
-    ///
-    /// # Safety
-    /// As [`ee_units_player_econ`].
-    pub unsafe fn ee_units_player_virtual(
-        refs: *const EeUnitsPlayerRefs,
+    pub fn ee_units_player_virtual(
+        refs: &EeUnitsPlayerRefs,
         op: i32,
         object: *mut c_void,
         a: i64,
@@ -315,33 +306,30 @@ pub mod game {
         use crate::units::player::{
             EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT, EE_UNITS_PLAYER_POPULATION_LIMIT,
         };
-        // SAFETY: the caller's contract: a live player and its records
-        unsafe {
-            let p = (*refs).player as u64;
-            let computer = !base && crate::units::player_kind::is_computer(p);
-            let econ = |kind: u32| ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut());
-            match op {
-                EE_UNITS_PLAYER_HERO_COUNT if computer => cp::ee_cp_pl_hero_count(p, a != 0, b != 0) as i64,
-                EE_UNITS_PLAYER_HERO_COUNT => econ(EE_UNITS_ECON_NUM_HEROES) as i32 as i64,
-                EE_UNITS_PLAYER_POPULATION_LIMIT if computer => cp::ee_cp_pl_population_limit(p, a as i32) as i64,
-                EE_UNITS_PLAYER_POPULATION_LIMIT => {
-                    // mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
-                    let f = &*((*refs).fields);
-                    let t = WorldRead::begin();
-                    let world = crate::world::WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-                    f.mPopulationLimitBonus.wrapping_add(f.mShareBonus).wrapping_add(world as i32) as i64
-                }
-                EE_UNITS_PLAYER_CAN_AFFORD if computer => {
-                    i64::from(cp::ee_cp_pl_can_afford(p, object as u64, a as i32, b as i32))
-                }
-                EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
-                // SCALE_COST
-                _ if computer => crate::units::host_fwd::with_player(p, |pl| {
-                    pl.computer.as_deref().map_or(a, |cp| cp.fields.scale_cost(a as i32) as i64)
-                })
-                .unwrap_or(a),
-                _ => a,
+        let p = refs.player as u64;
+        let computer = !base && crate::units::player_kind::is_computer(p);
+        let econ = |kind: u32| ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut());
+        match op {
+            EE_UNITS_PLAYER_HERO_COUNT if computer => cp::ee_cp_pl_hero_count(p, a != 0, b != 0) as i64,
+            EE_UNITS_PLAYER_HERO_COUNT => econ(EE_UNITS_ECON_NUM_HEROES) as i32 as i64,
+            EE_UNITS_PLAYER_POPULATION_LIMIT if computer => cp::ee_cp_pl_population_limit(p, a as i32) as i64,
+            EE_UNITS_PLAYER_POPULATION_LIMIT => {
+                // mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
+                let bonus = with_ref(refs, |pl| pl.fields_ref(|f| f.mPopulationLimitBonus.wrapping_add(f.mShareBonus)));
+                let t = crate::units::rec::read_token();
+                let world = crate::world::WorldView::global(&t).map_or(0, |w| w.player_population_limit());
+                bonus.wrapping_add(world as i32) as i64
             }
+            EE_UNITS_PLAYER_CAN_AFFORD if computer => {
+                i64::from(cp::ee_cp_pl_can_afford(p, object as u64, a as i32, b as i32))
+            }
+            EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
+            // SCALE_COST
+            _ if computer => crate::units::host_fwd::with_player(p, |pl| {
+                pl.computer.as_deref().map_or(a, |cp| cp.fields.scale_cost(a as i32) as i64)
+            })
+            .unwrap_or(a),
+            _ => a,
         }
     }
 }

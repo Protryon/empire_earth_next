@@ -43,10 +43,7 @@ impl<'t> PlayerView<'t> {
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.
-    ///
-    /// # Safety
-    /// The player object is a computer player (`computer.is_some()`).
-    pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
+    pub fn computer_fields(&self) -> Record<'t, EeCpFields> {
         let cp = self.player().computer.as_ref().expect("ee_sim::world: player is not a computer player");
         Record::from_ref(&cp.fields)
     }

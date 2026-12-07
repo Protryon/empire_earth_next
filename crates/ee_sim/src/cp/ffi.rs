@@ -26,12 +26,8 @@ pub unsafe fn ee_cp_influence_free(t: *mut EeCpInfluence) {
 }
 
 /// `AddUnit` (`add`) or `RemoveUnit`: the unit's class influence for its owner at tile (x, y).
-///
-/// # Safety
-/// `t` is a live table; `unit` a live unit's handle (its `EEUnit*`) while the caller holds the world.
-pub unsafe fn ee_cp_influence_unit(t: *mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
-    let (t, read) = (&mut *t, influence::unit_influence(unit));
-    if let Some((player, value)) = read {
+pub fn ee_cp_influence_unit(t: &mut EeCpInfluence, add: bool, unit: u64, x: i32, y: i32) {
+    if let Some((player, value)) = influence::unit_influence(unit) {
         if add {
             t.add(player, value, x, y);
         } else {

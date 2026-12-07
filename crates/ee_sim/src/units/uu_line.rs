@@ -337,19 +337,13 @@ pub(crate) mod game {
     }
 
     /// `EEIsLineToUnitBlocked`: `blocker` written only when a tile was asked; `x`, `y` the last tile reached.
-    ///
-    /// # Safety
-    /// `blocker` points to a pointer, `x` and `y` to longs.
-    pub unsafe fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: *mut u64, x: *mut i32, y: *mut i32) -> u8 {
+    pub fn ee_units_lf_line_blocked(unit: u64, target: u64, blocker: &mut u64, x: &mut i32, y: &mut i32) -> u8 {
         let (blocked, wall, last_x, last_y) = line_to_unit_blocked(&mut Game, unit, target);
-        // SAFETY: the caller's contract
-        unsafe {
-            if let Some(w) = wall {
-                *blocker = w;
-            }
-            *x = last_x as i32;
-            *y = last_y as i32;
+        if let Some(w) = wall {
+            *blocker = w;
         }
+        *x = last_x as i32;
+        *y = last_y as i32;
         u8::from(blocked)
     }
 }

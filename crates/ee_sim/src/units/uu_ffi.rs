@@ -536,11 +536,8 @@ pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>
 }
 
 /// `EECanPlaceUnitOnTile` (49): `flag` written as the C++ wrote it (only when the tile's blockers were asked).
-///
-/// # Safety
-/// `flag` a live byte or null (the tile's blockers' answer not wanted).
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_units_uu_can_place_unit_on_tile(
+pub fn ee_units_uu_can_place_unit_on_tile(
     player: u64,
     unit: u64,
     unit_type: i32,
@@ -548,7 +545,7 @@ pub unsafe fn ee_units_uu_can_place_unit_on_tile(
     y: i32,
     skip_player_checks: u8,
     ignore_owner: i32,
-    flag: *mut u8,
+    flag: Option<&mut u8>,
 ) -> u8 {
     let (ok, f) = can_place_unit_on_tile(PlaceTileCheck {
         player,
@@ -558,9 +555,8 @@ pub unsafe fn ee_units_uu_can_place_unit_on_tile(
         skip_player_checks: skip_player_checks != 0,
         ignore_owner: ignore_owner != 0,
     });
-    if let (Some(f), false) = (f, flag.is_null()) {
-        // SAFETY: the caller's contract
-        unsafe { *flag = u8::from(f) };
+    if let (Some(f), Some(out)) = (f, flag) {
+        *out = u8::from(f);
     }
     u8::from(ok)
 }

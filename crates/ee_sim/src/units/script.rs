@@ -75,9 +75,10 @@ pub struct Script {
 
 struct Scripts {
     by_name: BTreeMap<Vec<u8>, Box<Script>>,
+    by_action: BTreeMap<u64, (Vec<u8>, i32)>,
 }
 
-static SCRIPTS: Mutex<Scripts> = Mutex::new(Scripts { by_name: BTreeMap::new() });
+static SCRIPTS: Mutex<Scripts> = Mutex::new(Scripts { by_name: BTreeMap::new(), by_action: BTreeMap::new() });
 
 /// `EEStripScript`: the comments (a slash to the line's end) out, white space folded into single blanks (none
 /// leading), a comma before the closing bracket of each `anyof(`/`allof(` list.
@@ -328,7 +329,11 @@ pub fn get_script(name: &[u8], source: &mut dyn ScriptSource) -> u64 {
     link(&mut script);
     script.actions.entry(ACTION_IDLE).or_insert_with(|| new_action(ACTION_IDLE));
     let handle = std::ptr::from_ref(script.as_ref()) as u64;
-    scripts.by_name.insert(name.to_vec(), script);
+    let key = name.to_vec();
+    for (&id, act) in &script.actions {
+        scripts.by_action.insert(action_addr(act), (key.clone(), id));
+    }
+    scripts.by_name.insert(key, script);
     handle
 }
 
@@ -337,9 +342,13 @@ pub fn find_action(script: u64, id: i32) -> u64 {
     if script == 0 {
         return 0;
     }
-    // SAFETY: a handle from `get_script`, live until `delete_all`
-    let s = unsafe { &*(script as *const Script) };
-    s.actions.get(&id).map_or(0, |a| action_addr(a))
+    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+    scripts
+        .by_name
+        .values()
+        .find(|s| std::ptr::from_ref(s.as_ref()) as u64 == script)
+        .and_then(|s| s.actions.get(&id))
+        .map_or(0, |a| action_addr(a))
 }
 
 /// The trigger `index` of an action as the AI step reads it.
@@ -347,8 +356,9 @@ pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>
     if action == 0 {
         return None;
     }
-    // SAFETY: an action of a live script (a unit's command)
-    let a = unsafe { &*(action as *const Action) };
+    let scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+    let (name, id) = scripts.by_action.get(&action)?;
+    let a = scripts.by_name.get(name)?.actions.get(id)?;
     let t = a.triggers.get(index as usize)?;
     let view = EeUnitsTrigger {
         conditions: std::ptr::null(),
@@ -367,6 +377,7 @@ pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>
 pub fn delete_all() {
     let mut scripts = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
     scripts.by_name.clear();
+    scripts.by_action.clear();
 }
 
 // ---- the C++ seam

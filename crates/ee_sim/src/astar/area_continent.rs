@@ -80,14 +80,11 @@ pub fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, EeHullPo
 }
 
 /// `EEAIArea::GetClosestPoints` / `EEAIContinent::GetClosestPoints` for the C++ (the slot of `this`'s kind).
-///
-/// # Safety
-/// `this`, `other` live areas; the outputs writable.
-pub unsafe fn ee_astar_area_closest_points_of(
+pub fn ee_astar_area_closest_points_of(
     this: u64,
     other: u64,
-    out_this: *mut EeHullPoint,
-    out_other: *mut EeHullPoint,
+    out_this: &mut EeHullPoint,
+    out_other: &mut EeHullPoint,
 ) -> bool {
     let (r, (a, b)) = closest_points_of(this, other);
     *out_this = a;

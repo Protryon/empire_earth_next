@@ -1124,53 +1124,25 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 {
                     return Some(0);
                 }
-                let mut len = 0usize;
-                // SAFETY: p is a live EEAIArea* (headed by EeAStarAreaRecord)
-                {
-                    ee_sim::astar::area::ee_astar_area_hull_points(
-                        cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p),
-                        &mut len,
-                    );
-                }
-                len as u32 as i64
+                let pts =
+                    ee_sim::astar::area::ee_astar_area_hull_points(&*cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p));
+                pts.len() as u32 as i64
             }
             O::DmTownHullX => {
                 if p == 0 || a[0] < 0 {
                     return Some(0);
                 }
-                let mut len = 0usize;
-                // SAFETY: p is a live EEAIArea*; bounds checked against len below
-                {
-                    let ptr = ee_sim::astar::area::ee_astar_area_hull_points(
-                        cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p),
-                        &mut len,
-                    );
-                    let idx = a[0] as u32 as usize;
-                    if ptr.is_null() || idx >= len {
-                        0
-                    } else {
-                        (*ptr.add(idx)).x as i64
-                    }
-                }
+                let pts =
+                    ee_sim::astar::area::ee_astar_area_hull_points(&*cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p));
+                pts.get(a[0] as u32 as usize).map_or(0, |pt| pt.x as i64)
             }
             O::DmTownHullY => {
                 if p == 0 || a[0] < 0 {
                     return Some(0);
                 }
-                let mut len = 0usize;
-                // SAFETY: p is a live EEAIArea*; bounds checked against len below
-                {
-                    let ptr = ee_sim::astar::area::ee_astar_area_hull_points(
-                        cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p),
-                        &mut len,
-                    );
-                    let idx = a[0] as u32 as usize;
-                    if ptr.is_null() || idx >= len {
-                        0
-                    } else {
-                        (*ptr.add(idx)).y as i64
-                    }
-                }
+                let pts =
+                    ee_sim::astar::area::ee_astar_area_hull_points(&*cptr::<ee_sim::astar::area::EeAStarAreaRecord>(p));
+                pts.get(a[0] as u32 as usize).map_or(0, |pt| pt.y as i64)
             }
             O::DmCxCommand => {
                 if p == 0 {

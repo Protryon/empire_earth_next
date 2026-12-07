@@ -80,7 +80,10 @@ pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
 /// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
 pub(crate) fn influence_add_unit(table: P, unit: P, x: i32, y: i32) {
     // SAFETY: the world's live influence table and a live unit
-    unsafe { ee_sim::cp::ffi::ee_cp_influence_unit(*(table as *const *mut _), true, unit as u64, x as i32, y as i32) };
+    unsafe {
+        let t = *(table as *const *mut ee_sim::cp::influence::EeCpInfluence);
+        ee_sim::cp::ffi::ee_cp_influence_unit(&mut *t, true, unit as u64, x as i32, y as i32);
+    }
 }
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
@@ -186,7 +189,7 @@ pub(crate) fn random_town(player: P) -> P {
 /// `ee_cp_area_random_point(area)` as a `U2DPoint<long>`.
 pub(crate) fn area_random_point(area: P) -> [i32; 2] {
     // SAFETY: a live area
-    let q = unsafe { ee_sim::cp::town_game::ee_cp_area_random_point(area as *mut c_void) };
+    let q = ee_sim::cp::town_game::ee_cp_area_random_point(area as *mut c_void);
     [q.mX, q.mY]
 }
 

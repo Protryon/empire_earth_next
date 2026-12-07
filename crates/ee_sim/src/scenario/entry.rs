@@ -1732,19 +1732,14 @@ pub mod game {
     }
 
     /// TEST ONLY: SMCU (`kind`, the 7 longs at `args`, the unit, player and upgrade, the seed) with the save version.
-    ///
-    /// # Safety
-    /// `args` must hold 7 longs; the objects as `ee_scenario_cap_unit_change` takes them.
-    pub unsafe fn ee_scenario_en_cap_unit_change(
+    pub fn ee_scenario_en_cap_unit_change(
         kind: i32,
-        args: *const i32,
+        args: &[i32; 7],
         unit: *const c_void,
         player: *const c_void,
         upgrade: *const c_void,
         seed: u32,
     ) {
-        // SAFETY: the caller's contract
-        let args = unsafe { &*args.cast::<[i32; 7]>() };
         cap::ee_scenario_cap_unit_change(kind, args, unit, player, upgrade, seed, save_version());
     }
 
@@ -1819,8 +1814,7 @@ pub mod game {
             match media_file(&name, none, kind, campaign.as_deref(), &mut find) {
                 Ok(Some(file)) => {
                     let mut bytes = std::ffi::CString::new(file).unwrap_or_default().into_bytes_with_nul();
-                    // SAFETY: a NUL-terminated buffer
-                    unsafe { ee_base::plat_core::string::PlatMbsLwr(bytes.as_mut_ptr()) };
+                    bytes.make_ascii_lowercase();
                     en(EE_SCENARIO_EN_STRINGS_PUSH_TEXT, files, bytes.as_ptr() as usize as i64, 0);
                 }
                 Ok(None) => {}

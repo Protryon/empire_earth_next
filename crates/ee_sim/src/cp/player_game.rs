@@ -129,10 +129,7 @@ fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<
 }
 
 fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> {
-    world_read(|t| {
-        // SAFETY: `node` is 0 or a live tech node for this read
-        unsafe { NodeView::of(t, node) }.map(f)
-    })
+    world_read(|t| crate::units::rec::node_view(t, node).map(f))
 }
 
 fn node_data_unit_class(n: NodeView<'_>) -> i64 {
@@ -751,14 +748,10 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
 
 /// `UnitsSwapped`: the script's held set and ids follow the new units; a replacing drop site is offered to the
 /// centres; then the player's.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `swaps` holds `count` swaps of the vector `vector`.
-pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, count: usize, vector: u64) {
+pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
-    s.i(count as i64);
-    let swaps = if count == 0 { &[][..] } else { std::slice::from_raw_parts(swaps, count) };
+    s.i(swaps.len() as i64);
     let units = cp.units_state();
     if !units.is_null() {
         let now = cp.now() as i32;
@@ -799,7 +792,8 @@ pub unsafe fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpUnitSwap, co
             pg::centers_adopt(&cp.ctx, w.new);
         }
     }
-    pk::own_units_swapped(player, swaps.as_ptr().cast(), swaps.len(), vector);
+    let pairs: Vec<[usize; 2]> = swaps.iter().map(|w| [w.old as usize, w.new as usize]).collect();
+    pk::own_units_swapped(player, &pairs, vector);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.

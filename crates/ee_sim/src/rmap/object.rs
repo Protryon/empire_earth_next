@@ -501,10 +501,7 @@ impl GameHost for PassHost<'_> {
     }
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
         let tile = views::tile(self.world.map, x as i64, y as i64);
-        // SAFETY: the map's live `Tile`
-        if let Some(t) = unsafe { crate::world::map::tile_mut(tile as u64) } {
-            t.set_height(height);
-        }
+        crate::units::rec::with_tile_mut(tile as u64, |t| t.set_height(height));
     }
     fn unit_class_count(&mut self) -> u32 {
         views::class_count()
@@ -537,11 +534,7 @@ impl GameHost for PassHost<'_> {
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             if !views::unit(complex).paid_for {
-                // SAFETY: the new complex unit is a live arena `Unit`
-                unsafe {
-                    (*std::ptr::with_exposed_provenance_mut::<crate::world::unit::Unit>(complex)).complex.mIsPaidFor =
-                        true
-                };
+                crate::units::rec::with_unit_mut(complex as u64, |u| u.complex.mIsPaidFor = true);
             }
             return -1;
         }
@@ -1150,11 +1143,11 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        // SAFETY: the world's live `Map` (`(unsigned long)` of the 32-bit value)
-        unsafe {
-            (*std::ptr::with_exposed_provenance_mut::<crate::world::Map>(world.map)).fields.mMapCharacteristics =
-                self.sc.map_characteristics as u32 as i64 as u32
-        };
+        crate::world::game_hooks::with_world_mut(|w| {
+            if let Some(m) = w.map_mut() {
+                m.fields.mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as u32;
+            }
+        });
         true
     }
 

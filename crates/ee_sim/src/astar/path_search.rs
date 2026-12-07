@@ -353,7 +353,7 @@ impl PathSearch {
         let mod_ptr = ptr::with_exposed_provenance_mut::<c_void>(modifier as usize);
         self.goal_mut().modifier = mod_ptr;
         // SAFETY: the caller's live modifier (or none)
-        let Some(m) = (unsafe { modifier_obj::clone_from_handle(mod_ptr) }) else { return };
+        let Some(m) = modifier_obj::clone_from_handle(mod_ptr) else { return };
         m.attach(&self.goal, false);
         if self.bounded && m.attach(&self.goal, true) {
             self.goal_mut().bounded_modifier = mod_ptr;
