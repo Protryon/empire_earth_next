@@ -376,7 +376,7 @@ impl AreaTable {
     pub fn alloc_herd(&mut self, area_type: i32) -> (AreaId, u64) {
         let mut area = EeAStarAreaObj::default();
         area.area.area_type = area_type;
-        let herd = EeHerdFields { mLists: crate::cp::herd::new_lists(), ..EeHerdFields::default() };
+        let herd = EeHerdFields::default();
         let ptr = boxed(EeCpHerdObj { area, herd });
         let handle = ptr as u64;
         let id = self.herds.insert(ptr);
@@ -677,6 +677,17 @@ pub fn town_fields_ptr(handle: u64) -> *mut EeTownFields {
     std::ptr::with_exposed_provenance_mut(handle as usize + TOWN_FIELDS)
 }
 
+/// Runs `f` on the `EeHerdFields` of a live herd handle owned by `AREA_STORE`.
+pub(crate) fn with_herd_fields<R>(handle: u64, f: impl FnOnce(&EeHerdFields) -> R) -> Option<R> {
+    if handle == 0 {
+        return None;
+    }
+    let store = AREA_STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let id = *store.herd_by_handle.get(&handle)?;
+    let ptr = *store.herds.get(id)?;
+    Some(f(&raw_ref::<EeCpHerdObj>(ptr).herd))
+}
+
 /// Runs `f` on the `EeTownFields` of a live town handle owned by `AREA_STORE`.
 #[cfg(not(test))]
 pub(crate) fn with_town_fields<R>(handle: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
@@ -786,8 +797,7 @@ mod tests {
 
         let herd = table.remove_herd(h_herd).expect("herd removed");
         assert_eq!(table.area_kind_of(h_herd), None);
-        // SAFETY: herd just removed from table.
-        unsafe { crate::cp::herd::free_lists(herd.herd.mLists) };
+        drop(herd);
 
         let town = table.remove_town(h_town).expect("town removed");
         assert_eq!(table.area_kind_of(h_town), None);

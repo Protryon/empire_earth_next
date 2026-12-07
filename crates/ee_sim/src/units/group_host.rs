@@ -221,7 +221,7 @@ fn unit_of(v: &UnitView) -> GroupUnit {
 }
 
 /// Runs `f` on a live player's group lists (`mGroupLists`).
-fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
+pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
     // SAFETY: live player on the simulation thread; borrow ends before any host call
     f(unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists.as_ptr() })
 }

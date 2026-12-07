@@ -766,18 +766,15 @@ fn step_blocker(v: &EeAStarWorldView, walker: Unit, sea: bool, x: i32, y: i32) -
 fn unit_region_state(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
     let t = token();
     let Some(m) = map(&t, v) else { return -1 };
-    let regions = m.unit_regions();
-    // SAFETY: the map's live region table
-    unsafe {
-        let size = (*regions).size();
-        let n = (*regions).region((x / size) as u32, (y / size) as u32).map_or(-1, |r| r.len() as i32);
-        if n < 0 {
-            -1
-        } else if n == 0 {
-            0
-        } else {
-            1
-        }
+    let Some(regions) = m.unit_regions_ref() else { return -1 };
+    let size = regions.size();
+    let n = regions.region((x / size) as u32, (y / size) as u32).map_or(-1, |r| r.len() as i32);
+    if n < 0 {
+        -1
+    } else if n == 0 {
+        0
+    } else {
+        1
     }
 }
 

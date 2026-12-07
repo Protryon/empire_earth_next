@@ -47,10 +47,21 @@ pub fn node(n: usize) -> *mut EeTechNodeFields {
     core::ptr::with_exposed_provenance_mut(n)
 }
 
+/// Runs `f` mutably on a live node handle.
+pub fn with_node_mut<R>(n: usize, f: impl FnOnce(&mut EeTechNodeFields) -> R) -> R {
+    // SAFETY: `n` is a live node handle on the simulation thread
+    f(unsafe { &mut *node(n) })
+}
+
 /// Reads fields of a live node handle.
 pub fn with_node<R>(n: usize, f: impl FnOnce(&EeTechNodeFields) -> R) -> R {
-    // SAFETY: `n` is a live node handle on the simulation thread
-    f(unsafe { &*node(n) })
+    with_node_mut(n, |nf| f(nf))
+}
+
+/// Runs `f` mutably on a live tech tree handle.
+pub fn with_tree_mut<R>(t: usize, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
+    // SAFETY: `t` is a live `EeTechTreeFields` handle on the simulation thread.
+    f(unsafe { &mut *core::ptr::with_exposed_provenance_mut::<EeTechTreeFields>(t) })
 }
 
 /// Reads fields of a live node's data record, if non-null.
@@ -135,8 +146,7 @@ pub fn tree_get(t: usize, id: i32) -> *mut EeTechNodeFields {
     if t == 0 {
         return std::ptr::null_mut();
     }
-    // SAFETY: `t` is a live `EeTechTreeFields` handle on the simulation thread.
-    unsafe { (*core::ptr::with_exposed_provenance::<EeTechTreeFields>(t)).get(id) }
+    with_tree_mut(t, |tree| tree.get(id))
 }
 
 /// The player's tree (`mTechnologies`; 0 for no player or no tree).

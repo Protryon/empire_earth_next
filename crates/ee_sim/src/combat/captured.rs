@@ -17,7 +17,7 @@ fn slice_bytes<T>(values: &[T]) -> &[u8] {
     }
 }
 
-fn bytes_of<T>(value: &T) -> &[u8] {
+pub(crate) fn bytes_of<T>(value: &T) -> &[u8] {
     slice_bytes(std::slice::from_ref(value))
 }
 

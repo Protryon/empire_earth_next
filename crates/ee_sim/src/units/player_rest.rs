@@ -192,8 +192,8 @@ pub trait RestHost {
     /// the player's media warnings (`mMediaWarnings`): one pushed, all of them
     fn media_warning(&mut self, p: u64, text: Vec<u8>);
     fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString>;
-    /// the player's saved record (`EeUnitsPlayerSaved`, read and written in place)
-    fn saved(&mut self, p: u64) -> *mut EeUnitsPlayerSaved;
+    /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
+    fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
     /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
     /// `mInfluence`
     fn is_complex(&mut self, u: u64) -> bool;
@@ -272,8 +272,14 @@ pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, sam
 }
 
 fn with_saved<H: RestHost + ?Sized, R>(h: &mut H, p: u64, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
-    // SAFETY: the live player's record (reference does not escape `f`)
-    f(unsafe { &mut *h.saved(p) })
+    let mut f = Some(f);
+    let mut out = None;
+    h.with_saved_mut(p, &mut |s| {
+        if let Some(func) = f.take() {
+            out = Some(func(s));
+        }
+    });
+    out.expect("RestHost::with_saved_mut did not invoke callback")
 }
 
 /// `GetChecksum(io)`: `RTSPlayer`'s, then the resources and population summed (unsigned), the tech tree's, and the
@@ -845,8 +851,8 @@ pub mod game {
         fn media_warnings(&mut self, p: u64) -> Vec<std::ffi::CString> {
             crate::units::player_lists::with_lists_mut(p, |l| l.warnings.clone())
         }
-        fn saved(&mut self, p: u64) -> *mut EeUnitsPlayerSaved {
-            crate::world::player_fields::saved_of(p)
+        fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
+            crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
         }
         fn is_complex(&mut self, u: u64) -> bool {
             crate::units::rec::with_unit(u, |v| v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
@@ -893,11 +899,8 @@ pub mod game {
             crate::units::uu_ffi::block_ring(0, x, y, size, size, tiles, false, true);
         }
         fn herd_units(&mut self, herd: u64) -> Vec<u64> {
-            // SAFETY: the player's live herd and its lists
-            let ids: Vec<u32> = unsafe {
-                let f = &*crate::astar::objects::herd_fields_ptr(herd);
-                (*f.mLists).units.clone()
-            };
+            let ids: Vec<u32> =
+                crate::astar::objects::with_herd_fields(herd, |f| f.mLists.units.clone()).unwrap_or_default();
             ids.into_iter().map(crate::units::goal_spec::resolve).collect()
         }
         fn can_stand_on(&mut self, x: i32, y: i32, u: u64) -> bool {

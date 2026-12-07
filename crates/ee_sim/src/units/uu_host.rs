@@ -62,8 +62,7 @@ pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
 pub(crate) fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
     read(|t| {
         let map = WorldView::global(t)?.map()?;
-        // SAFETY: the map's live table (the map owns it)
-        unsafe { map.unit_regions().as_ref() }.map(f)
+        map.unit_regions_ref().map(f)
     })
 }
 

@@ -137,13 +137,9 @@ pub mod game {
     }
 
     /// `herd->GetAnimal()`'s record (`herd` a live `EEHerd*`; units round 21: the unit AI's herd flags)
-    ///
-    /// # Safety
-    /// A live herd of a live animal.
-    pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
-        let f = crate::cp::herd_game::ee_cp_herd_record(herd);
-        // SAFETY: the caller's contract
-        let p = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize;
+    pub(crate) fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
+        let animal = crate::astar::objects::with_herd_fields(herd, |f| f.mAnimal).unwrap_or(0);
+        let p = (crate::host::game().ee_cp_animal_host)(EE_CP_ANIMAL_FIELDS, animal) as usize;
         std::ptr::with_exposed_provenance(p)
     }
 
@@ -849,8 +845,7 @@ pub mod game {
         let (width, height) = (dims.v[0] as u32, dims.v[1] as u32);
         let Some(candidates): Option<Vec<u64>> = world_read(|t| {
             let map = WorldView::global(t).and_then(|w| w.map())?;
-            // SAFETY: the map's live regions table
-            let regions = unsafe { map.unit_regions().as_ref()? };
+            let regions = map.unit_regions_ref()?;
             let (l, tp, r, b) = regions.rect(left, top, right, bottom);
             let mut out = Vec::new();
             for x in l..=r {

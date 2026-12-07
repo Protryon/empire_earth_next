@@ -647,7 +647,6 @@ pub mod game {
                 return v;
             }
             use crate::units::rec;
-            use std::ptr::addr_of;
             // SAFETY: the search runs inside the C++ call that handed over its live objects (the record
             // members first: units round 15)
             unsafe {
@@ -680,19 +679,11 @@ pub mod game {
                             &mut *tile.add(1),
                         ))
                     }
-                    EE_UNITS_SR_DISABLED => {
-                        i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::complex(a)).mIsDisabled)))
-                    }
+                    EE_UNITS_SR_DISABLED => i64::from((*rec::complex(a)).mIsDisabled),
                     EE_UNITS_SR_LAUNCHER => i64::from((*rec::complex(a)).mLauncherClass.is_some()),
-                    EE_UNITS_SR_MELEE => {
-                        i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::class(unit)).mIsMelee)))
-                    }
-                    EE_UNITS_SR_SHOOTS_HIGH => {
-                        i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::class(unit)).mShootsHigh)))
-                    }
-                    EE_UNITS_SR_OVER_WALLS => {
-                        i64::from(crate::world::unit_fields::bool_byte(addr_of!((*rec::stats(unit)).mCanFireOverWalls)))
-                    }
+                    EE_UNITS_SR_MELEE => i64::from((*rec::class(unit)).mIsMelee),
+                    EE_UNITS_SR_SHOOTS_HIGH => i64::from((*rec::class(unit)).mShootsHigh),
+                    EE_UNITS_SR_OVER_WALLS => i64::from((*rec::stats(unit)).mCanFireOverWalls),
                     EE_UNITS_SR_TILE_X => (*rec::rts(unit)).mTileX as i64,
                     EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
                     EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
@@ -747,10 +738,6 @@ pub mod game {
         }
     }
 
-    fn regions(r: u64) -> *const crate::combat::regions::EeCombatUnitRegions {
-        r as usize as *const _
-    }
-
     /// `EESearchTarget` (the area left, top, right, bottom; the scale's bits).
     #[allow(clippy::too_many_arguments)]
     pub fn ee_units_sr_search_target(
@@ -764,26 +751,25 @@ pub mod game {
         scale: f32,
     ) -> u64 {
         let area = [left as i32, top as i32, right as i32, bottom as i32];
-        search_target(&mut Game, unit, area, x as i32, y as i32, scale, &mut |i, r, calls| {
-            crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: regions(r), calls })
+        search_target(&mut Game, unit, area, x as i32, y as i32, scale, &mut |i, _r, calls| {
+            crate::units::uu_host::with_regions(|unit_regions| {
+                crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(unit_regions), calls })
+            })
+            .unwrap_or_default()
         })
     }
 
     /// `EESearchTargetAlongList` (`unit` the searching unit, as an `EEUnit*` in the list).
     pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64 {
         search_along_list(&mut Game, unit, x as i32, y as i32, scale, &mut |i, _r, calls| {
-            crate::combat::search::search_along_list(
-                i,
-                unit,
-                &mut SearchWorld { unit_regions: std::ptr::null(), calls },
-            )
+            crate::combat::search::search_along_list(i, unit, &mut SearchWorld { unit_regions: None, calls })
         })
     }
 
     /// `EEGetPursuerOf`
     pub fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
         pursuer_of(&mut Game, unit, &mut |u, x, y, calls| {
-            crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: std::ptr::null(), calls })
+            crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: None, calls })
         })
     }
 
@@ -811,11 +797,14 @@ pub mod game {
             radius as i32,
             skip_kind != 0,
             i64::from(ignore_argument),
-            &mut |i, r, calls| {
-                let mut w = TargetWorld { unit_regions: regions(r), calls };
-                let units = crate::combat::walks::units_in_area(i, &mut w);
-                let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
-                (units, choice)
+            &mut |i, _r, calls| {
+                crate::units::uu_host::with_regions(|unit_regions| {
+                    let mut w = TargetWorld { unit_regions, calls };
+                    let units = crate::combat::walks::units_in_area(i, &mut w);
+                    let choice = crate::combat::walks::choose_target(&units, i.skip_kind != 0, &mut w);
+                    (units, choice)
+                })
+                .unwrap_or_default()
             },
         ))
     }
