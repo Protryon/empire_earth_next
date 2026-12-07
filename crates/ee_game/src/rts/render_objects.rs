@@ -116,9 +116,8 @@ pub fn post_fade_in(value: u32) {
 pub fn post(message: u32, first: usize) {
     #[cfg(not(test))]
     {
-        let graphics = crate::gamecpp::globals::get!(gGraphics);
-        // SAFETY: gGraphics is live while the game posts its render objects
-        unsafe { super::graphics::post(graphics, message, first, 0) };
+        let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
+        super::graphics::post_direct(graphics, message, (first, 0));
     }
     #[cfg(test)]
     let _ = (message, first);

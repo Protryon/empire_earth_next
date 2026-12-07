@@ -403,23 +403,9 @@ pub fn stderr(text: &str) {
     eprint!("{text}");
 }
 
-/// The C library's `exit(code)` (its handlers and the streams' flush run, as the C++ fixture's call).
+/// The process's `exit(code)` (its handlers and the streams' flush run, as the C++ fixture's call).
 pub fn exit(code: i32) -> ! {
-    #[cfg(not(test))]
-    // SAFETY: the C library's exit
-    unsafe {
-        crt::exit(code)
-    }
-    #[cfg(test)]
     std::process::exit(code)
-}
-
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod crt {
-    extern "C" {
-        pub fn exit(code: std::ffi::c_int) -> !;
-    }
 }
 
 /// The world's read lock taken for the closure's time (none when the world has no lock: the closure is not run).

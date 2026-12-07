@@ -7,7 +7,6 @@
 //! shims of `RTSMouse.cpp` ([`PointerCpp`]).
 
 use core::ffi::{c_char, c_void};
-use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use ee_base::math::types::Ge2DPoint;
@@ -32,11 +31,11 @@ ee_base::cpp_shims! {
 /// The pointer thread's object (were `RTSMousePointer`'s members, the vtable pointer's 0x20 bytes).
 pub struct Pointer {
     /// +0x08 the thread (a `TSThread`)
-    pub thread: *mut c_void,
+    pub thread: AtomicUsize,
     /// +0x0c the thread's start event
-    pub created: *mut c_void,
+    pub created: Option<Box<ee_base::ts::EeTsEvent>>,
     /// +0x10 the thread's end event
-    pub done: *mut c_void,
+    pub done: Option<Box<ee_base::ts::EeTsEvent>>,
     /// +0x04 the surface the pointer is drawn on (a `GESurface*`, message 0x405)
     pub surface: AtomicUsize,
     /// +0x14 the `RTSMouse*`
@@ -53,9 +52,9 @@ impl Pointer {
     /// Hidden with no surface, no thread yet.
     pub fn new(mouse: usize, window: usize) -> Self {
         Pointer {
-            thread: core::ptr::null_mut(),
-            created: core::ptr::null_mut(),
-            done: core::ptr::null_mut(),
+            thread: AtomicUsize::new(0),
+            created: None,
+            done: None,
             surface: AtomicUsize::new(0),
             mouse,
             window,
@@ -67,11 +66,11 @@ impl Pointer {
 
 /// The platform's calls (Thread System, floating-point control, sleep).
 pub trait PointerPlat {
-    fn event_new(&mut self, slot: *mut *mut c_void) -> i32;
-    fn event_free(&mut self, event: *mut c_void);
-    fn event_set(&mut self, event: *mut c_void);
-    fn event_wait(&mut self, event: *mut c_void);
-    fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> i32;
+    fn event_new(&mut self, slot: &mut Option<Box<ee_base::ts::EeTsEvent>>) -> i32;
+    fn event_free(&mut self, event: Option<Box<ee_base::ts::EeTsEvent>>);
+    fn event_set(&mut self, event: Option<&ee_base::ts::EeTsEvent>);
+    fn event_wait(&mut self, event: Option<&ee_base::ts::EeTsEvent>);
+    fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32;
     fn thread_free(&mut self, thread: *mut c_void);
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
@@ -86,56 +85,38 @@ const OK: i32 = 0;
 const MESSAGE_QUIT: u32 = 0x401;
 
 /// `RTSMousePointer::RTSMousePointer`: the events, the thread (waited for).
-///
-/// # Safety
-/// `pointer` is the object made by [`Pointer::new`], at its final address (the thread is given it).
-pub unsafe fn construct<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: *mut Pointer, priority: i32) {
-    unsafe {
-        let r = p.event_new(addr_of_mut!((*pointer).created));
-        p.verify(r == OK, 44, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-        let r = p.event_new(addr_of_mut!((*pointer).done));
-        p.verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
-        let r = p.thread_new(addr_of_mut!((*pointer).thread), pointer as usize);
-        p.verify(
-            r == OK,
-            54,
-            b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK",
-        );
-        let thread = core::ptr::read_volatile(addr_of!((*pointer).thread));
-        let r = p.thread_set_priority(thread, priority as i32);
-        p.verify(r == OK, 55, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-        p.event_wait((*pointer).created);
-        p.thread_set_name(thread, c.thread_name());
-    }
+pub fn construct<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: &mut Pointer, priority: i32) {
+    let r = p.event_new(&mut pointer.created);
+    p.verify(r == OK, 44, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
+    let r = p.event_new(&mut pointer.done);
+    p.verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
+    let mut thread = core::ptr::null_mut();
+    let param = core::ptr::from_mut(pointer) as usize;
+    let r = p.thread_new(&mut thread, param);
+    pointer.thread.store(thread as usize, Ordering::Release);
+    p.verify(r == OK, 54, b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK");
+    let r = p.thread_set_priority(thread, priority);
+    p.verify(r == OK, 55, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
+    p.event_wait(pointer.created.as_deref());
+    p.thread_set_name(thread, c.thread_name());
 }
 
 /// `RTSMousePointer::~RTSMousePointer`: the events and the thread.
-///
-/// # Safety
-/// `pointer` is a constructed object whose thread has ended.
-pub unsafe fn destruct<P: PointerPlat>(p: &mut P, pointer: *mut Pointer) {
-    unsafe {
-        p.event_free((*pointer).created);
-        p.event_free((*pointer).done);
-        p.thread_free((*pointer).thread);
-    }
+pub fn destruct<P: PointerPlat>(p: &mut P, pointer: &mut Pointer) {
+    p.event_free(pointer.created.take());
+    p.event_free(pointer.done.take());
+    p.thread_free(pointer.thread.load(Ordering::Acquire) as *mut c_void);
 }
 
 /// `RTSMousePointer::Main`: while shown with a surface, the input mouse updated and, when the pointer moved, the
 /// pointer redrawn (restore, save, draw: at the window's client origin unless full screen); every 25 ms.
-///
-/// # Safety
-/// `pointer` is the live object.
-pub unsafe fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: *mut Pointer) -> u32 {
+pub fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, me: &Pointer) -> u32 {
     let mut last = Ge2DPoint { x: -1.0, y: -1.0 };
-    let (mut message, mut first, mut second) = (0 as u32, 0usize, 0usize);
-    // SAFETY: the caller's live object; its thread, events, mouse and window are not written while it runs
-    let me = unsafe { &*pointer };
-    p.event_set(me.created);
+    let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
+    p.event_set(me.created.as_deref());
     p.fp_precision53();
     while !me.quit.load(Ordering::Acquire) {
-        // the slot the constructor's thread_new filled (it may still be writing it when the thread starts)
-        let thread = unsafe { core::ptr::read_volatile(addr_of!((*pointer).thread)) };
+        let thread = me.thread.load(Ordering::Acquire) as *mut c_void;
         let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
         p.fp_check53();
         if r == OK {
@@ -165,7 +146,7 @@ pub unsafe fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, poi
         }
         p.sleep(0x19);
     }
-    p.event_set(me.done);
+    p.event_set(me.done.as_deref());
     0
 }
 
@@ -185,18 +166,26 @@ fn current() -> *mut Pointer {
     crate::gamecpp::globals::get!(gMousePointer).cast()
 }
 
+/// The live pointer reference (callers require `exists()`).
+fn current_ref() -> &'static Pointer {
+    // SAFETY: `gMousePointer` is live while the pointer thread exists
+    unsafe { &*current() }
+}
+
 /// `gMousePointer != NULL`.
 pub fn exists() -> bool {
     !current().is_null()
 }
 
+fn thread_ref(thread: *mut c_void) -> &'static ee_base::ts::EeTsThread {
+    // SAFETY: live thread created by `thread_new`
+    unsafe { &*(thread as *const ee_base::ts::EeTsThread) }
+}
+
 /// `gMousePointer->mThread->Post(message, first, NULL, true)`.
 pub fn post(message: u32, first: *mut c_void) {
-    let pointer = current();
-    // SAFETY: the live pointer's thread (the callers post only while it exists, as the C++ did)
-    unsafe {
-        ee_base::ts::ee_ts_thread_post((*pointer).thread.cast(), message as u32, first, core::ptr::null_mut(), true)
-    };
+    let thread = current_ref().thread.load(Ordering::Acquire) as *mut c_void;
+    thread_ref(thread).post(&ee_base::ts::PlatHost, message, first, core::ptr::null_mut(), true);
 }
 
 /// `gMousePointer->mThread->Post(message, NULL, NULL, true)`.
@@ -206,15 +195,16 @@ pub fn post_message(message: u32) {
 
 /// `gMousePointer->mIsShown`.
 pub fn shown() -> bool {
-    // SAFETY: the live pointer
-    unsafe { (*current()).shown.load(Ordering::Acquire) }
+    current_ref().shown.load(Ordering::Acquire)
 }
 
 /// The thread's Shutdown: the quit message posted, its end awaited.
 pub fn shutdown() {
-    let pointer = current();
+    let pointer = current_ref();
+    let thread = pointer.thread.load(Ordering::Acquire) as *mut c_void;
+    let done = pointer.done.as_deref().map_or(core::ptr::null_mut(), |e| core::ptr::from_ref(e).cast_mut().cast());
     // SAFETY: the live pointer's thread and end event
-    unsafe { crate::gamecpp::startup::ee_gamecpp_startup_quit_thread((*pointer).thread, (*pointer).done) };
+    unsafe { crate::gamecpp::startup::ee_gamecpp_startup_quit_thread(thread, done) };
 }
 
 /// `new RTSMousePointer(gMouse, gGameWindow, 0)` into `gMousePointer`.
@@ -223,7 +213,7 @@ pub fn create() {
     use crate::gamecpp::globals::{get, set};
     let pointer = Box::into_raw(Box::new(Pointer::new(get!(gMouse) as usize, get!(gGameWindow) as usize)));
     // SAFETY: the new object at its final address
-    unsafe { construct(&mut ee_base::shim::ShimFfi, &mut ffi::Plat, pointer, 0) };
+    construct(&mut ee_base::shim::ShimFfi, &mut ffi::Plat, unsafe { &mut *pointer }, 0);
     set!(gMousePointer, pointer.cast());
 }
 
@@ -233,10 +223,8 @@ pub fn delete() {
     let pointer = current();
     crate::gamecpp::globals::set!(gMousePointer, core::ptr::null_mut());
     // SAFETY: the object create made, its thread ended
-    unsafe {
-        destruct(&mut ffi::Plat, pointer);
-        drop(Box::from_raw(pointer));
-    }
+    let mut boxed = unsafe { Box::from_raw(pointer) };
+    destruct(&mut ffi::Plat, &mut boxed);
 }
 
 /// The tests run no C++ (and make no thread).
@@ -262,45 +250,51 @@ mod ffi {
 
     pub(super) struct Plat;
     impl PointerPlat for Plat {
-        fn event_new(&mut self, slot: *mut *mut c_void) -> i32 {
-            // SAFETY: the C++ object's event slot
-            unsafe { ee_base::ts::ee_ts_event_new(slot.cast(), true) }
-        }
-        fn event_free(&mut self, event: *mut c_void) {
-            // SAFETY: an event the constructor made
-            unsafe { ee_base::ts::ee_ts_event_free(event.cast()) }
-        }
-        fn event_set(&mut self, event: *mut c_void) {
-            // SAFETY: a live event
-            unsafe { ee_base::ts::ee_ts_event_set(event.cast()) };
-        }
-        fn event_wait(&mut self, event: *mut c_void) {
-            // SAFETY: a live event
-            unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), u32::MAX) };
-        }
-        fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> i32 {
-            // SAFETY: the C++ object's thread slot
-            unsafe {
-                ee_base::ts::ee_ts_thread_new(
-                    slot.cast(),
-                    Some(ee_rts_mouse_pointer_main),
-                    parameter as *mut c_void,
-                    0,
-                    false,
-                )
+        fn event_new(&mut self, slot: &mut Option<Box<ee_base::ts::EeTsEvent>>) -> i32 {
+            match ee_base::ts::EeTsEvent::create(&ee_base::ts::PlatHost, true) {
+                Ok(ev) => {
+                    *slot = Some(ev);
+                    OK
+                }
+                Err(code) => code,
             }
         }
+        fn event_free(&mut self, event: Option<Box<ee_base::ts::EeTsEvent>>) {
+            if let Some(ev) = event {
+                ev.destroy(&ee_base::ts::PlatHost);
+            }
+        }
+        fn event_set(&mut self, event: Option<&ee_base::ts::EeTsEvent>) {
+            if let Some(ev) = event {
+                ev.set(&ee_base::ts::PlatHost);
+            }
+        }
+        fn event_wait(&mut self, event: Option<&ee_base::ts::EeTsEvent>) {
+            if let Some(ev) = event {
+                ev.wait(&ee_base::ts::PlatHost, u32::MAX);
+            }
+        }
+        fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32 {
+            let mut raw: *mut ee_base::ts::EeTsThread = core::ptr::null_mut();
+            let r = ee_base::ts::SCHEDULER.create_thread_into(
+                &ee_base::ts::PlatHost,
+                &mut raw,
+                Some(ee_rts_mouse_pointer_main),
+                parameter as *mut c_void,
+                0,
+                false,
+            );
+            *slot = raw.cast();
+            r
+        }
         fn thread_free(&mut self, thread: *mut c_void) {
-            // SAFETY: the constructor's thread
-            unsafe { ee_base::ts::ee_ts_thread_free(thread.cast()) };
+            ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
         }
         fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
-            // SAFETY: a live thread
-            unsafe { ee_base::ts::ee_ts_thread_set_priority(thread.cast(), priority) }
+            thread_ref(thread).set_priority(&ee_base::ts::PlatHost, priority)
         }
-        fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char) {
-            // SAFETY: a live thread, a C string
-            unsafe { ee_base::ts::ee_ts_thread_set_name(thread.cast(), name) }
+        fn thread_set_name(&mut self, thread: *mut c_void, _name: *const c_char) {
+            thread_ref(thread).set_name(crate::rts::ge_direct::pointer_thread_name_str().as_bytes());
         }
         fn thread_receive(
             &mut self,
@@ -309,11 +303,12 @@ mod ffi {
             first: &mut usize,
             second: &mut usize,
         ) -> i32 {
-            let (mut a, mut b) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
-            // SAFETY: a live thread
-            let r = unsafe { ee_base::ts::ee_ts_thread_receive(thread.cast(), message, &mut a, &mut b) };
-            *first = a as usize;
-            *second = b as usize;
+            let (r, taken) = thread_ref(thread).receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
+            if let Some(m) = taken {
+                *message = m.message;
+                *first = m.parameter1 as usize;
+                *second = m.parameter2 as usize;
+            }
             r
         }
         fn fp_precision53(&mut self) {
@@ -342,7 +337,8 @@ mod ffi {
     /// # Safety
     /// `pointer` is the live object.
     pub unsafe extern "C" fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> u32 {
-        unsafe { main_loop(&mut ee_base::shim::ShimFfi, &mut Plat, pointer.cast()) }
+        // SAFETY: `pointer` is the live `Pointer` passed by `construct`
+        main_loop(&mut ee_base::shim::ShimFfi, &mut Plat, unsafe { &*(pointer as *const Pointer) })
     }
 }
 
