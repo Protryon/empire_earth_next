@@ -240,20 +240,23 @@ fn hud_reads_over_the_views() {
         ee_sim::units::goal_obj::goal_set_id_in(w, g, 3);
         g
     });
-    let (container_id, container_h) = sim_world.units_mut().insert(
-        {
-            let mut u = Box::new(Unit::new(true));
-            u.rts.mObjectKind.mValue = 2;
-            u.physical_model.location.m[0][3] = 4.0;
-            u.physical_model.location.m[1][3] = 6.0;
-            u
-        },
-        false,
-    );
+    let container_id = ee_sim::world::game_hooks::with_world_mut(|w| {
+        let (id, _) = w.units_mut().insert(
+            {
+                let mut u = Box::new(Unit::new(true));
+                u.rts.mObjectKind.mValue = 2;
+                u.physical_model.location.m[0][3] = 4.0;
+                u.physical_model.location.m[1][3] = 6.0;
+                u
+            },
+            false,
+        );
+        id
+    });
     {
         let t = token();
-        let cv = UnitView::of_id_in(&t, &sim_world, container_id).expect("arena container view");
-        assert_eq!(cv.location_in(&sim_world), [4.0, 6.0, 0.0]);
+        let cv = UnitView::of_id(&t, container_id).expect("arena container view");
+        assert_eq!(cv.location(), [4.0, 6.0, 0.0]);
     }
     let (_, dead_h) = sim_world.units_mut().insert(
         {
@@ -271,7 +274,7 @@ fn hud_reads_over_the_views() {
         citizen.rts.mTile = 0x40 as *mut _;
         citizen.complex.mGoalState = goal as usize as *mut _;
         citizen.complex.mCommand = addr(&*action) as *mut _;
-        citizen.complex.mContainer = container_h as usize as *mut _;
+        citizen.complex.mContainer = Some(container_id);
         citizen.complex.mIsCommandable = true;
         citizen.rts.mTileX = -10000;
     }
@@ -306,5 +309,8 @@ fn hud_reads_over_the_views() {
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());
     // SAFETY: the test's group
     ee_sim::units::group_obj::free_detached(group);
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.units_mut().remove(container_id);
+    });
     drop((selection, cargo_list, queue));
 }

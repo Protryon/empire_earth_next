@@ -159,10 +159,10 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
                 0
             }
             EE_UNITS_UPD_DEPLETE_MINE => {
-                let mine = (*crate::units::rec::complex(uh)).mMine;
+                let mine = crate::units::rec::unit_handle((*crate::units::rec::complex(uh)).mMine);
                 crate::units::eu_body::game::ee_units_eu_body(
                     EE_UNITS_EU_DO_DEPLETE_RESOURCE,
-                    mine as *mut c_void,
+                    std::ptr::with_exposed_provenance_mut(mine as usize),
                     1,
                     0,
                     0,

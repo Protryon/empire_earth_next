@@ -410,11 +410,20 @@ fn dump_unit(o: &mut Out, u: usize) {
     }
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
+    let (attacker_h, owner_h, holder_h) = crate::gamecpp::records::with_units(|units| {
+        units.get_by_handle(x as u64).map_or((0, 0, 0), |u| {
+            (
+                units.handle_of_opt(u.complex.mLastAttacker) as usize,
+                units.handle_of_opt(u.complex.mOwner) as usize,
+                units.handle_of_opt(u.complex.mHolder) as usize,
+            )
+        })
+    });
     s.push_str(&format!(
         " attacker={} owner={} holder={} ae={}/{}",
-        unit_id(unsafe { (*r).mLastAttacker } as usize),
-        unit_id(unsafe { (*r).mOwner } as usize),
-        unit_id(unsafe { (*r).mHolder } as usize),
+        unit_id(attacker_h),
+        unit_id(owner_h),
+        unit_id(holder_h),
         ae as u64,
         affecting as u64
     ));

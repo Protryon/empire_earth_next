@@ -39,6 +39,24 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
+/// Resolves a transitional `u64` handle to a [`UnitId`](crate::ids::UnitId) via the global `Units` arena.
+#[inline]
+pub(crate) fn unit_id(handle: u64) -> Option<crate::ids::UnitId> {
+    if handle == 0 {
+        return None;
+    }
+    with_units(|units| units.id_of_handle(handle))
+}
+
+/// Resolves an `Option<UnitId>` to its transitional `u64` handle (`0` when `None` or absent) via the global `Units` arena.
+#[inline]
+pub(crate) fn unit_handle(id: Option<crate::ids::UnitId>) -> u64 {
+    let Some(id) = id else {
+        return 0;
+    };
+    with_units(|units| units.handle_of(id).unwrap_or(0))
+}
+
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {

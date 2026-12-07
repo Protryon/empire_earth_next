@@ -147,7 +147,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UB_IS_WALL => i64::from(kf(a as usize).mIsWall),
         EE_UNITS_UB_IS_TOWER => i64::from(kf(a as usize).mIsTower),
         EE_UNITS_UB_CATEGORY => kf(a as usize).mCategory as i64,
-        EE_UNITS_UB_PREVIOUS_PART => with_unit(a, |u| u.complex.mPreviousPart as usize as i64).unwrap_or(0),
+        EE_UNITS_UB_PREVIOUS_PART => crate::units::rec::with_units(|units| {
+            units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mPreviousPart))
+        }) as i64,
         EE_UNITS_UB_PRODUCTION_TIME => with_unit(a, |u| u.complex.mProductionTime as i64).unwrap_or(0),
         EE_UNITS_UB_CLEAR_PRODUCTION_TIME => {
             with_unit_mut(a, |u| u.complex.mProductionTime = 0);
@@ -157,7 +159,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UB_TILE_Y => with_unit(a, |u| u.rts.mTileY as i64).unwrap_or(0),
         EE_UNITS_UB_MAX_HIT_POINTS => stats(a).mMaxHitPoints as i64,
         EE_UNITS_UB_PLAYER_OF => player(a) as i64,
-        EE_UNITS_UB_NEXT_PART => with_unit(a, |u| u.complex.mNextPart as usize as i64).unwrap_or(0),
+        EE_UNITS_UB_NEXT_PART => crate::units::rec::with_units(|units| {
+            units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mNextPart))
+        }) as i64,
         EE_UNITS_UB_HIT_POINTS => with_unit(a, |u| u.unit.mHitPoints as i64).unwrap_or(0),
         EE_UNITS_UB_IS_PAID_FOR => with_unit(a, |u| i64::from(u.complex.mIsPaidFor)).unwrap_or(0),
         EE_UNITS_UB_SET_PAID_FOR => {
@@ -213,7 +217,9 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
 pub(crate) fn world(which: i32, a: u64, x: i32) -> Option<u64> {
     Some(match which {
         41 => kf(class_table(i64::from(x))).mWeight as i64 as u64,
-        12 => with_unit(a, |u| u.complex.mLastResource as usize as u64).unwrap_or(0),
+        12 => crate::units::rec::with_units(|units| {
+            units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mLastResource))
+        }),
         20 => {
             if a == 0 {
                 -2i64 as u64

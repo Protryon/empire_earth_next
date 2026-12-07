@@ -59,7 +59,7 @@ pub fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i
     let cx = unit as P;
     let mut at = Ge3DPoint::default();
     crate::gamecpp::gameops_direct::un_position(cx, &[ptr(&mut at)], &[]);
-    if !crate::gamecpp::records::cx(cx).mContainer.is_null() {
+    if crate::gamecpp::records::cx(cx).mContainer.is_some() {
         return 0;
     }
     // EEGetUnitsInRectangle(area, units, EEAnyUnit(), true)

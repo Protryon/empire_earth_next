@@ -1307,7 +1307,7 @@ pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     while u != 0 {
         let cx = complex(u);
         let skip = cx == 0
-            || !crate::gamecpp::records::cx(cx).mPreviousPart.is_null()
+            || crate::gamecpp::records::cx(cx).mPreviousPart.is_some()
             || rts(cx).mTileX == -10000
             || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT
             || (ucf(unit_class(u)).mIsInactive && !(uf(cx).mHitPoints <= 0));
@@ -1580,7 +1580,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         let mut u = pobj(player(world, index)).mFirstUnit as P;
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
-            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && !crate::gamecpp::records::cx(cx).mContainer.is_null()) {
+            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && crate::gamecpp::records::cx(cx).mContainer.is_some()) {
                 selected = u;
             }
             u = next_unit(u);

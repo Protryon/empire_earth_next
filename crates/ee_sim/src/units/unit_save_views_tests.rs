@@ -48,8 +48,8 @@ const NONE_ID: i64 = u32::MAX as i64;
 fn ids_from_pointer_members() {
     let mut world = crate::World::new();
     let (u_id, _) = insert_unit(&mut world, 5, 2);
-    let (_, base_h) = insert_unit(&mut world, 9, 2);
-    let (transport_id, transport_h) = insert_unit(&mut world, 11, 2);
+    let (base_id, _) = insert_unit(&mut world, 9, 2);
+    let (transport_id, _) = insert_unit(&mut world, 11, 2);
     let mut tclass = UnitClass::new();
     tclass.fields.mTransportCapacity = 4;
     world.units_mut().get_mut(transport_id).unwrap().unit.mUnitClass =
@@ -64,8 +64,8 @@ fn ids_from_pointer_members() {
     herd.herd.mID = 321;
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.complex.mHomeBase = std::ptr::with_exposed_provenance_mut(base_h as usize);
-        u.complex.mContainer = std::ptr::with_exposed_provenance_mut(transport_h as usize);
+        u.complex.mHomeBase = Some(base_id);
+        u.complex.mContainer = Some(transport_id);
         u.complex.mHerd = std::ptr::with_exposed_provenance_mut(addr(&*herd));
         u.physical_model.frame = 6;
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
@@ -226,11 +226,13 @@ fn load_stores_in_place() {
     // the scale's rule and the actions are the C++ host's
     set(EE_UNITS_UNIT_LOAD_SET_SCALE, 0);
     set(EE_UNITS_UNIT_LOAD_SET_ACTION, 3);
-    // reinterpret_cast of the unsigned long; USavedPointer sign-extends the low 32 bits
+    // saved unit ids are stored in pending_load_refs until RepairPointers resolves them to Option<UnitId>
     let u = world.units().get(u_id).unwrap();
-    assert_eq!(u.complex.mHomeBase as usize, 0xffff_ffffu32 as usize);
-    assert_eq!(u.complex.mOwner as usize, usize::MAX);
-    assert_eq!(u.complex.mMine as usize, usize::MAX);
+    let pending = u.pending_load_refs().expect("pending load refs");
+    assert_eq!(pending.home_base, 0xffff_ffff);
+    assert_eq!(pending.owner, 0xffff_ffff);
+    assert_eq!(pending.mine, u32::MAX);
+    assert!(u.complex.mHomeBase.is_none() && u.complex.mOwner.is_none() && u.complex.mMine.is_none());
     assert_eq!((u.complex.mCollisionTile.mY, u.physical_model.frame, u.complex.mHerd as usize), (-7, 4, 12));
     assert_eq!(
         rec.ops.iter().map(|o| o.1).collect::<Vec<_>>(),

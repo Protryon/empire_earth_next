@@ -56,7 +56,7 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
                 }
                 EE_UNITS_CLS_MV_BLOCKING_UNIT => w.units().get(id?)?.complex.mBlockingUnit as usize as i64,
                 EE_UNITS_CLS_MV_CLEAR_LAST_ATTACKER => {
-                    w.units_mut().get_mut(id?)?.complex.mLastAttacker = std::ptr::null_mut();
+                    w.units_mut().get_mut(id?)?.complex.mLastAttacker = None;
                     0
                 }
                 EE_UNITS_CLS_MV_BOUNDED | EE_UNITS_CLS_MV_PUSH_BOUNDED => {

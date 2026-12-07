@@ -577,20 +577,26 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
                 let linked =
                     crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), null_mut(), unit, 0, 0, null_mut());
-                let carrier = if linked == 0 {
-                    0
+                let v = f32::from_bits(a as u32);
+                let found = if linked == 0 {
+                    false
                 } else {
-                    with_unit(linked as u64, |u| u.complex.mPreviousPart as usize as u64).unwrap_or(0)
+                    crate::units::rec::with_units_mut(|units| {
+                        let Some(carrier_id) = units.get_by_handle(linked as u64).and_then(|u| u.complex.mPreviousPart)
+                        else {
+                            return false;
+                        };
+                        if let Some(u) = units.get_mut(carrier_id) {
+                            if u.complex.mOpenFraction != v {
+                                u.complex.mOpenFraction = v;
+                            }
+                        }
+                        true
+                    })
                 };
-                if carrier == 0 {
+                if !found {
                     return None;
                 }
-                let v = f32::from_bits(a as u32);
-                with_unit_mut(carrier, |u| {
-                    if u.complex.mOpenFraction != v {
-                        u.complex.mOpenFraction = v;
-                    }
-                });
                 0
             }
             EE_UNITS_ACT_NEXT_WAYPOINT => {

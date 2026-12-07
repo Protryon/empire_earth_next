@@ -768,7 +768,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-            let attacker = if cx != 0 { cxf(cx).mLastAttacker as P } else { 0 };
+            let attacker = if cx != 0 { crate::gamecpp::records::unit_handle_opt(cxf(cx).mLastAttacker) } else { 0 };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }

@@ -189,10 +189,10 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.physical_model.location.m[2][3] = 30.0;
     f.soldier.complex.mCommand = fake(action_addr);
     f.soldier.complex.mGoalState = fake(f.goal as usize);
-    f.soldier.complex.mContainer = fake(tree_addr);
+    f.soldier.complex.mContainer = Some(crate::ids::UnitId::from_parts(1, 1));
     f.soldier.complex.mBuildQueue =
         crate::world::unit_fields::EeUnitsProductionArray { mData: fake(qb), mCount: 2, mCapacity: 0 };
-    f.soldier.complex.mNextPart = fake(cargo_addr);
+    f.soldier.complex.mNextPart = Some(crate::ids::UnitId::from_parts(2, 1));
     f.soldier.complex.mCurrentResearch = 40;
     f.soldier.complex.mCargo =
         crate::world::unit_fields::EeUnitsComplexUnitArray { mData: cargo_data, mCount: 2, mCapacity: 0 };
@@ -261,7 +261,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     assert_eq!(s.location(), [10.0, 20.0, 30.0]);
     assert_eq!((s.command_type(), s.goal(), s.active_goal()), (5000, Some((11, 0x1234)), None));
     assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
-    assert_eq!(s.container().map(|u| u.id()), Some(0x0100_0001));
+    assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
     assert_eq!(
         (s.cargo_len(), s.cargo(0).map(|u| u.id()), s.cargo_handle(1), s.cargo_handle(2)),
         (2, Some(0x0100_0003), 0, 0)
@@ -269,7 +269,10 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
     let c = s.class().unwrap();
     assert_eq!((c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()), (6, 0x2e7, 9, 4.5, 2.0));
     assert_eq!((s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)), (2, Some(41), None));
-    assert_eq!((s.previous_part_handle(), s.next_part_handle(), s.current_research()), (0, addr(&*f.cargo) as u64, 40));
+    assert_eq!(
+        (s.previous_part_id(), s.next_part_id(), s.current_research()),
+        (None, Some(crate::ids::UnitId::from_parts(2, 1)), 40)
+    );
     assert_eq!((c.technology(), c.wall(), c.tree(), c.vital()), (12, true, false, false));
     let st = s.stats().unwrap();
     assert_eq!((st.range(), st.scale(), st.max_hit_points()), (5.5, 1.25, 150));

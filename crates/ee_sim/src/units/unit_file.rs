@@ -196,11 +196,11 @@ fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> 
                 0
             }
             EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER => {
-                crate::units::cu_fwd_view::unit_dereference((*cx).mLastAttacker as usize as u64);
+                crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle((*cx).mLastAttacker));
                 0
             }
             EE_UNITS_DOPS_DEREFERENCE_OWNER => {
-                crate::units::cu_fwd_view::unit_dereference((*cx).mOwner as usize as u64);
+                crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle((*cx).mOwner));
                 0
             }
             EE_UNITS_DOPS_WAYPOINTS_CLEAR => {

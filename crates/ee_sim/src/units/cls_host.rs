@@ -153,7 +153,8 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
         }
         EE_UNITS_CLS_CARGO | EE_UNITS_CLS_CONTAINER | EE_UNITS_CLS_HOME_BASE => {
             use crate::world::unit_arrays::RawArray;
-            return crate::units::rec::with_unit(a, |u| {
+            return crate::units::rec::with_units(|units| {
+                let u = units.get_by_handle(a)?;
                 if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     return None;
                 }
@@ -163,11 +164,10 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
                         let idx = usize::try_from(c).ok()?;
                         (*cargo.get(idx)?) as i64
                     }
-                    EE_UNITS_CLS_CONTAINER => u.complex.mContainer as i64,
-                    _ => u.complex.mHomeBase as i64,
+                    EE_UNITS_CLS_CONTAINER => units.handle_of_opt(u.complex.mContainer) as i64,
+                    _ => units.handle_of_opt(u.complex.mHomeBase) as i64,
                 })
-            })
-            .flatten();
+            });
         }
         EE_UNITS_CLS_COMMAND_TYPE | EE_UNITS_CLS_TURN_SPEEDS => {}
         _ => return None,

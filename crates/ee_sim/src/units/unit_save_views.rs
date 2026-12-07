@@ -50,9 +50,28 @@ fn unit_view_at<'t>(t: &'t WorldRead, world: Option<&crate::World>, handle: u64)
     }
 }
 
-/// The id of the unit a pointer member names (`(unsigned long)-1` when none).
-fn unit_id_or_none(t: &WorldRead, world: Option<&crate::World>, handle: u64) -> u32 {
-    unit_view_at(t, world, handle).map_or(NONE, |o| id_of(&o))
+/// Resolves a live or dying [`UnitId`](crate::ids::UnitId) to a [`UnitView`] in `world` (or the global `Units` arena when `None`).
+fn unit_view_by_id<'t>(
+    t: &'t WorldRead,
+    world: Option<&crate::World>,
+    id: Option<crate::ids::UnitId>,
+) -> Option<UnitView<'t>> {
+    let id = id?;
+    match world {
+        Some(w) => UnitView::of_id_in(t, w, id),
+        None => UnitView::of_id(t, id),
+    }
+}
+
+/// The saved `mUnitID` of the unit referenced by `id` (`(unsigned long)-1` when `None` or absent).
+fn unit_id_or_none_by_id(world: Option<&crate::World>, id: Option<crate::ids::UnitId>) -> u32 {
+    let Some(id) = id else {
+        return NONE;
+    };
+    match world {
+        Some(w) => w.units().get(id).map_or(NONE, |o| o.rts.mUnitID),
+        None => crate::units::rec::with_units(|units| units.get(id).map_or(NONE, |o| o.rts.mUnitID)),
+    }
 }
 
 /// `EEUnitBehavior::sTable[i]`'s handle (the db list's entry; 0: none).
@@ -110,18 +129,18 @@ pub(crate) fn query(
                     // a live unit's patrol group is live while it points to it (patrol_group.rs' object)
                     g => crate::units::patrol_group::group_fields(g).id as u32,
                 },
-                EE_UNITS_UNIT_SAVE_ID_PREVIOUS_PART => unit_id_or_none(t, world, u.previous_part_handle()),
-                EE_UNITS_UNIT_SAVE_ID_NEXT_PART => unit_id_or_none(t, world, u.next_part_handle()),
-                EE_UNITS_UNIT_SAVE_ID_HOME_BASE => unit_id_or_none(t, world, u.home_base_handle()),
-                EE_UNITS_UNIT_SAVE_ID_CONTAINER => match unit_view_at(t, world, u.container_handle()) {
+                EE_UNITS_UNIT_SAVE_ID_PREVIOUS_PART => unit_id_or_none_by_id(world, u.previous_part_id()),
+                EE_UNITS_UNIT_SAVE_ID_NEXT_PART => unit_id_or_none_by_id(world, u.next_part_id()),
+                EE_UNITS_UNIT_SAVE_ID_HOME_BASE => unit_id_or_none_by_id(world, u.home_base_id()),
+                EE_UNITS_UNIT_SAVE_ID_CONTAINER => match unit_view_by_id(t, world, u.container_id()) {
                     Some(c) if c.class()?.unit_class().fields.mTransportCapacity != 0 => id_of(&c),
                     _ => NONE,
                 },
                 EE_UNITS_UNIT_SAVE_ID_COMMAND => u.command_type() as u32,
-                EE_UNITS_UNIT_SAVE_ID_GATHERED_RESOURCE => unit_id_or_none(t, world, u.gathered_resource_handle()),
-                EE_UNITS_UNIT_SAVE_ID_LAST_ATTACKER => unit_id_or_none(t, world, u.last_attacker_handle()),
-                EE_UNITS_UNIT_SAVE_ID_OWNER => unit_id_or_none(t, world, u.owner_handle()),
-                EE_UNITS_UNIT_SAVE_ID_MINE => unit_id_or_none(t, world, u.mine_handle()),
+                EE_UNITS_UNIT_SAVE_ID_GATHERED_RESOURCE => unit_id_or_none_by_id(world, u.gathered_resource_id()),
+                EE_UNITS_UNIT_SAVE_ID_LAST_ATTACKER => unit_id_or_none_by_id(world, u.last_attacker_id()),
+                EE_UNITS_UNIT_SAVE_ID_OWNER => unit_id_or_none_by_id(world, u.owner_id()),
+                EE_UNITS_UNIT_SAVE_ID_MINE => unit_id_or_none_by_id(world, u.mine_id()),
                 EE_UNITS_UNIT_SAVE_ID_HERD => match u.herd_handle() {
                     0 => 0,
                     // SAFETY: a live unit's herd is a live EeCpHerdObj while it points to it
@@ -129,12 +148,12 @@ pub(crate) fn query(
                         (*std::ptr::with_exposed_provenance::<crate::cp::herd::EeCpHerdObj>(h as usize)).herd.mID
                     }),
                 },
-                EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none(t, world, u.holder_handle()),
+                EE_UNITS_UNIT_SAVE_ID_HOLDER => unit_id_or_none_by_id(world, u.holder_id()),
                 EE_UNITS_UNIT_SAVE_ID_BEHAVIOR => {
                     let b = u.behavior_handle();
                     (0..8).find(|&i| behavior(i) == b).unwrap_or(8) as u32
                 }
-                EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => unit_id_or_none(t, world, u.last_resource_handle()),
+                EE_UNITS_UNIT_SAVE_ID_LAST_RESOURCE => unit_id_or_none_by_id(world, u.last_resource_id()),
                 EE_UNITS_UNIT_SAVE_ID_CONVERSION_EFFECT => {
                     io.i = u.conversion_effect() as i32 as i64;
                     return Some(io);
@@ -345,43 +364,54 @@ fn load_set_unit(u: &mut crate::world::unit::Unit, index: u32, io: &EeUnitsUnitS
             u.complex.mPatrolGroup = saved_pointer(v);
         }
         EE_UNITS_UNIT_LOAD_SET_PREVIOUS_PART => {
-            u.complex.mPreviousPart = as_pointer(v);
+            u.complex.mPreviousPart = None;
+            u.pending_load_refs_mut().previous_part = v;
         }
         EE_UNITS_UNIT_LOAD_SET_NEXT_PART => {
-            u.complex.mNextPart = as_pointer(v);
+            u.complex.mNextPart = None;
+            u.pending_load_refs_mut().next_part = v;
         }
         EE_UNITS_UNIT_LOAD_SET_HOME_BASE => {
-            u.complex.mHomeBase = as_pointer(v);
+            u.complex.mHomeBase = None;
+            u.pending_load_refs_mut().home_base = v;
         }
         EE_UNITS_UNIT_LOAD_SET_CONTAINER => {
-            u.complex.mContainer = as_pointer(v);
+            u.complex.mContainer = None;
+            u.pending_load_refs_mut().container = v;
         }
         EE_UNITS_UNIT_LOAD_SET_GATHERED_RESOURCE => {
-            u.complex.mGatheredResource = as_pointer(v);
+            u.complex.mGatheredResource = None;
+            u.pending_load_refs_mut().gathered_resource = v;
         }
         EE_UNITS_UNIT_LOAD_SET_LAST_ATTACKER => {
-            u.complex.mLastAttacker = as_pointer(v);
+            u.complex.mLastAttacker = None;
+            u.pending_load_refs_mut().last_attacker = v;
         }
         EE_UNITS_UNIT_LOAD_SET_OWNER => {
-            u.complex.mOwner = saved_pointer(v);
+            u.complex.mOwner = None;
+            u.pending_load_refs_mut().owner = v;
         }
         EE_UNITS_UNIT_LOAD_SET_MINE => {
-            u.complex.mMine = saved_pointer(v);
+            u.complex.mMine = None;
+            u.pending_load_refs_mut().mine = v;
         }
         EE_UNITS_UNIT_LOAD_SET_MINE_UNSET => {
-            u.complex.mMine = std::ptr::with_exposed_provenance_mut(usize::MAX);
+            u.complex.mMine = None;
+            u.pending_load_refs_mut().mine = u32::MAX;
         }
         EE_UNITS_UNIT_LOAD_SET_HERD => {
             u.complex.mHerd = as_pointer(v);
         }
         EE_UNITS_UNIT_LOAD_SET_HOLDER => {
-            u.complex.mHolder = saved_pointer(v);
+            u.complex.mHolder = None;
+            u.pending_load_refs_mut().holder = v;
         }
         EE_UNITS_UNIT_LOAD_SET_BEHAVIOR => {
             u.complex.mBehavior = as_pointer(v);
         }
         EE_UNITS_UNIT_LOAD_SET_LAST_RESOURCE => {
-            u.complex.mLastResource = as_pointer(v);
+            u.complex.mLastResource = None;
+            u.pending_load_refs_mut().last_resource = v;
         }
         _ => return false,
     }

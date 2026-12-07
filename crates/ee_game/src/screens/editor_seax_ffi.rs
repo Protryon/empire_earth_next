@@ -89,11 +89,13 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
                 0
             }
             IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => (*un_rts(p)).mIsEditorSelected as isize,
-            NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => (*cx_fields(p)).mNextPart as isize,
-            CONTAINER => (*cx_fields(p)).mContainer as isize,
-            EE_SCREENS_SEAX_UNIT_PREVIOUS_PART => {
-                (*cx_fields((*un_fields(p)).mComplexUnit as usize)).mPreviousPart as isize
+            NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => {
+                crate::gamecpp::records::unit_handle_opt((*cx_fields(p)).mNextPart) as isize
             }
+            CONTAINER => crate::gamecpp::records::unit_handle_opt((*cx_fields(p)).mContainer) as isize,
+            EE_SCREENS_SEAX_UNIT_PREVIOUS_PART => crate::gamecpp::records::unit_handle_opt(
+                (*cx_fields((*un_fields(p)).mComplexUnit as usize)).mPreviousPart,
+            ) as isize,
             #[cfg(not(test))]
             EE_SCREENS_SEAX_GRAPHICS_PAUSED => {
                 use crate::rts::graphics::GraphicsCpp;

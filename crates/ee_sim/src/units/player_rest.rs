@@ -993,7 +993,9 @@ pub mod game {
             });
         }
         fn next_part(&mut self, u: u64) -> u64 {
-            crate::units::rec::with_unit(u, |v| v.complex.mNextPart as u64).unwrap_or(0)
+            crate::units::rec::with_units(|units| {
+                units.get_by_handle(u).map_or(0, |v| units.handle_of_opt(v.complex.mNextPart))
+            })
         }
     }
 

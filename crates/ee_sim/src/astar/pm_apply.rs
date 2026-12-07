@@ -151,7 +151,7 @@ mod game {
     fn count_request_id_in(w: &mut crate::World, id: crate::ids::UnitId) -> Option<(crate::ids::UnitId, bool, bool)> {
         let u = w.units_mut().get_mut(id)?;
         u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
-        Some((id, u.complex.mIsDetachedFromAI, !u.complex.mPreviousPart.is_null()))
+        Some((id, u.complex.mIsDetachedFromAI, u.complex.mPreviousPart.is_some()))
     }
 
     /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer

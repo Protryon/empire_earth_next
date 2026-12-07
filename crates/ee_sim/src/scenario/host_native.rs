@@ -598,16 +598,24 @@ pub unsafe fn world(
                     let is_wx = op == EE_SCENARIO_WX_REFUEL;
                     write_world(|w| {
                         let u = if is_wx { complex_in(w, base) } else { base };
-                        let Some((_, cid)) = unit_id_in(w, u).and_then(|id| complex_of_id_in(w, id)) else {
+                        let Some(uid) = unit_id_in(w, u) else {
                             return;
                         };
+                        let Some((_, cid)) = complex_of_id_in(w, uid) else {
+                            return;
+                        };
+                        let stats_ptr = w.units().get(uid).map_or(std::ptr::null_mut(), |unit| unit.unit.mStats);
+                        if stats_ptr.is_null() {
+                            return;
+                        }
+                        let stats = &(*stats_ptr.cast::<crate::world::UnitClassUpgrade>()).fields;
                         if op == EE_SCENARIO_WC_SET_POWER {
-                            let power = (*crate::units::rec::stats(u)).mPower;
+                            let power = stats.mPower;
                             if let Some(unit) = w.units_mut().get_mut(cid) {
                                 unit.complex.mPower = power;
                             }
                         } else {
-                            let ft = (*crate::units::rec::stats(u)).mFlightTime;
+                            let ft = stats.mFlightTime;
                             if let Some(unit) = w.units_mut().get_mut(cid) {
                                 unit.complex.mFlightTime = ft;
                             }
@@ -620,10 +628,17 @@ pub unsafe fn world(
                     let is_wx = op == EE_SCENARIO_WX_REARM;
                     write_world(|w| {
                         let u = if is_wx { complex_in(w, base) } else { base };
-                        let Some((_, cid)) = unit_id_in(w, u).and_then(|id| complex_of_id_in(w, id)) else {
+                        let Some(uid) = unit_id_in(w, u) else {
                             return;
                         };
-                        let ammo = (*crate::units::rec::class(u)).mAmmunition as u32;
+                        let Some((_, cid)) = complex_of_id_in(w, uid) else {
+                            return;
+                        };
+                        let class_h = w.units().get(uid).map_or(0, |unit| unit.unit.mUnitClass as u64);
+                        let Some(cls) = w.unit_classes().by_handle(class_h) else {
+                            return;
+                        };
+                        let ammo = cls.fields.mAmmunition as u32;
                         if let Some(unit) = w.units_mut().get_mut(cid) {
                             unit.complex.mAmmunition = ammo;
                         }
@@ -974,8 +989,11 @@ pub unsafe fn world(
                     0
                 }
                 EE_SCENARIO_WX_UNLOAD_CARGO => {
-                    let (id, container) =
-                        read_complex(unit(a[0]), |_, u| (u.rts.mUnitID as i64, u.complex.mContainer.cast::<c_void>()));
+                    let (id, container_id) =
+                        read_complex(unit(a[0]), |_, u| (u.rts.mUnitID as i64, u.complex.mContainer));
+                    let container = std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_handle(
+                        container_id,
+                    ) as usize);
                     let t = core::ptr::from_ref(&run_state().mTransformation) as i64;
                     sys::ee_units_cu_body(
                         crate::units::cu_world::EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID,

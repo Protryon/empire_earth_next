@@ -266,7 +266,9 @@ pub mod game {
                         .map_or(0, |tile| tile.handle() as i64);
                 }
                 EE_CP_HERD_RELEASE_HELD => {
-                    let holder = with_unit(a, |u| u.complex.mHolder as usize as u64).unwrap_or(0);
+                    let holder = crate::units::rec::with_units(|units| {
+                        units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
+                    });
                     crate::units::cu_body::game::ee_units_cu_body(
                         crate::units::cu_world::EE_UNITS_CU_DO_RELEASE_HELD,
                         p(holder),
@@ -525,12 +527,15 @@ pub mod game {
 
     fn take_complex_ptr(id: crate::ids::UnitId, last_attacker: bool) -> u64 {
         crate::cp::cp_world_mut(|w| {
-            let Some(u) = w.units_mut().get_mut(id) else { return 0 };
-            if last_attacker {
-                std::mem::replace(&mut u.complex.mLastAttacker, std::ptr::null_mut()) as usize as u64
-            } else {
-                std::mem::replace(&mut u.complex.mHolder, std::ptr::null_mut()) as usize as u64
-            }
+            let taken = {
+                let Some(u) = w.units_mut().get_mut(id) else { return 0 };
+                if last_attacker {
+                    u.complex.mLastAttacker.take()
+                } else {
+                    u.complex.mHolder.take()
+                }
+            };
+            w.units().handle_of_opt(taken)
         })
     }
 
@@ -761,7 +766,7 @@ pub mod game {
             let units = w.units();
             let handle_holder = crate::cp::unit_id_in(w, handle)
                 .and_then(|id| units.get(id))
-                .map_or(0, |u| u.complex.mHolder as usize as u64);
+                .map_or(0, |u| units.handle_of_opt(u.complex.mHolder));
             let info: Vec<(u64, u64, u64)> = nodes
                 .into_iter()
                 .map(|(node, node_id)| {
@@ -770,7 +775,7 @@ pub mod game {
                     let owner_holder = if owner != 0 {
                         crate::cp::unit_id_in(w, owner)
                             .and_then(|oid| units.get(oid))
-                            .map_or(0, |u| u.complex.mHolder as usize as u64)
+                            .map_or(0, |u| units.handle_of_opt(u.complex.mHolder))
                     } else {
                         0
                     };

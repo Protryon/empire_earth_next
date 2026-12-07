@@ -454,9 +454,12 @@ fn gather_type(goal: P) -> u64 {
 
 /// Who took a unit: 0 a human's unit, 1 a computer player's, 2 none or the world's (player 0).
 fn killer(unit: P) -> usize {
-    let attacker =
-        crate::gamecpp::records::cx(crate::gamecpp::records::un(unit).mComplexUnit as usize).mLastAttacker as usize;
-    let owner = if attacker != 0 { crate::gamecpp::gameops_direct::un_player(attacker, &[], &[]) as usize } else { 0 };
+    let owner = crate::gamecpp::records::with_units(|units| {
+        let cx_h = units.get_by_handle(unit as u64)?.unit.mComplexUnit as u64;
+        let attacker_id = units.get_by_handle(cx_h)?.complex.mLastAttacker?;
+        Some(units.get(attacker_id)?.rts.mPlayer as usize)
+    })
+    .unwrap_or(0);
     if owner == 0 || player_id(owner) == 0 {
         2
     } else if crate::gamecpp::records::player_is_human(owner) {

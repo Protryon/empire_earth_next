@@ -269,16 +269,20 @@ pub fn outer_part_with_id_in(
     if carrier == 0 {
         return (unit, id);
     }
-    let mut cur = carrier;
-    let mut cur_id = unit_id_in(units, cur).expect("live carrier");
-    loop {
-        let prev = units.get(cur_id).expect("live carrier").complex.mPreviousPart as u64;
-        if prev == 0 {
-            return (cur as P, cur_id);
-        }
-        cur = prev;
-        cur_id = unit_id_in(units, cur).expect("live carrier");
+    let mut cur_id = unit_id_in(units, carrier).expect("live carrier");
+    while let Some(prev_id) = units.get(cur_id).expect("live carrier").complex.mPreviousPart {
+        cur_id = prev_id;
     }
+    let cur = units.handle_of(cur_id).expect("live carrier") as P;
+    (cur, cur_id)
+}
+
+/// Resolves an `Option<UnitId>` to its transitional handle (`0` when `None` or absent).
+pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
+    let Some(id) = id else {
+        return 0;
+    };
+    with_units(|units| units.handle_of(id).unwrap_or(0) as P)
 }
 
 /// Walks a complex unit's `mPreviousPart` chain to its outermost carrier inside an already-held `Units` borrow.
@@ -338,15 +342,12 @@ pub fn gate_is_side_part(gate: P) -> bool {
     with_units(|units| {
         let gid = unit_id_in(units, gate as u64).expect("live gate");
         let g = units.get(gid).expect("live gate");
-        let (next, previous) = (g.complex.mNextPart as u64, g.complex.mPreviousPart as u64);
-        previous != 0
-            && (next == 0
-                || unit_id_in(units, next)
-                    .and_then(|nid| units.get(nid))
-                    .expect("live gate next")
-                    .complex
-                    .mNextPart
-                    .is_null())
+        let (next, previous) = (g.complex.mNextPart, g.complex.mPreviousPart);
+        previous.is_some()
+            && match next {
+                None => true,
+                Some(nid) => units.get(nid).expect("live gate next").complex.mNextPart.is_none(),
+            }
     })
 }
 

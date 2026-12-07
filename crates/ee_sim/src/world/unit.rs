@@ -52,6 +52,21 @@ pub enum UnitLife {
     Dying,
 }
 
+/// Temporary saved unit IDs read during `EEComplexUnit::Load` before `RepairPointers` resolves them to `Option<UnitId>`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PendingComplexUnitRefs {
+    pub previous_part: u32,
+    pub next_part: u32,
+    pub home_base: u32,
+    pub container: u32,
+    pub gathered_resource: u32,
+    pub last_attacker: u32,
+    pub owner: u32,
+    pub mine: u32,
+    pub holder: u32,
+    pub last_resource: u32,
+}
+
 /// Owned simulation unit (`EEUnit` or `EEComplexUnit`) stored in [`Units`].
 #[derive(Debug)]
 pub struct Unit {
@@ -67,6 +82,8 @@ pub struct Unit {
     pub waypoints: Option<Box<crate::units::waypoints::EeUnitsWaypoints>>,
     /// Embedded `GEPhysicalModel` (`location`, `model`, `scale`, `frame`).
     pub physical_model: UnitPhysicalModel,
+    /// Temporary saved unit IDs loaded before `RepairPointers` resolves them to [`UnitId`]s.
+    pub pending_load_refs: Option<Box<PendingComplexUnitRefs>>,
     /// Owned goal-queue pointers.
     goal_queues_buf: Vec<usize>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
@@ -90,6 +107,7 @@ impl Unit {
             complex,
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),
+            pending_load_refs: None,
             goal_queues_buf: Vec::new(),
             contacts: Vec::new(),
             is_complex_alloc,
@@ -173,6 +191,18 @@ impl Unit {
     /// Clears all contacts from this unit (`EE_UNITS_CU_CONTACTS_CLEAR`).
     pub fn clear_contacts(&mut self) {
         self.contacts.clear();
+    }
+
+    /// Returns the pending load-time saved unit IDs, if any were populated by `Load`.
+    #[inline]
+    pub fn pending_load_refs(&self) -> Option<&PendingComplexUnitRefs> {
+        self.pending_load_refs.as_deref()
+    }
+
+    /// Lazily initializes and returns mutable access to the pending load-time saved unit IDs.
+    #[inline]
+    pub fn pending_load_refs_mut(&mut self) -> &mut PendingComplexUnitRefs {
+        self.pending_load_refs.get_or_insert_with(|| Box::new(PendingComplexUnitRefs::default()))
     }
 }
 
@@ -367,6 +397,12 @@ impl Units {
     #[inline]
     pub fn handle_of(&self, id: UnitId) -> Option<u64> {
         self.arena.get(id).map(UnitEntry::handle)
+    }
+
+    /// Returns the transitional `u64` unit handle for `id`, or `0` when `None` or absent.
+    #[inline]
+    pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {
+        id.and_then(|id| self.handle_of(id)).unwrap_or(0)
     }
 
     /// Looks up a unit by transitional `u64` handle.
