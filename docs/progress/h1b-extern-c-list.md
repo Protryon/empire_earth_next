@@ -3,10 +3,10 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 223
+- **Total `extern "C" fn` definitions:** 218
 - **(a) Foreign callbacks (keep):** 13
-- **(b) Rust-only seams (burn down):** 210
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 79
+- **(b) Rust-only seams (burn down):** 205
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 74
   - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_ui`, `ee_won_gui`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 131
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
@@ -34,7 +34,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Active core crates
 
-#### `ee_game` (53)
+#### `ee_game` (48)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -42,11 +42,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/app_direct_ops.rs` | `build_ee_msg` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/calamity_io.rs` | `calamity_io_call` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/cheats.rs` | `sweep_parse` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/cheats.rs` | `sweep_apply` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/cheats.rs` | `sweep_set_enabled` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/cheats.rs` | `sweep_levels` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/cheats.rs` | `sweep_camera` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/db_media.rs` | `lock_enter` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/db_media.rs` | `lock_leave` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/db_media.rs` | `lock_sleep` | former C++ callback / host seam (only called by Rust) |
@@ -136,7 +131,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_net/src/net/ffi_protocol.rs` | `shutdown` | former C++ callback / host seam (only called by Rust) |
+| `ee_net/src/net/ffi_protocol.rs` | `protocol_shutdown_hook` | former C++ callback / host seam (only called by Rust) |
 
 ### Legacy UI / WON / render crates
 

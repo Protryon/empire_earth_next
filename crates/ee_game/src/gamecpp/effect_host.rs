@@ -76,14 +76,17 @@ const FX_SURFACE_SYSTEM_MEMORY: u32 = 4;
 
 /// The effect of an answer's context (the call's `EeGfxEffectAsk`).
 fn eff(ask: *mut c_void) -> EffectPtr {
-    // SAFETY: the context of every answer is the live ask of the effect's call
-    unsafe { (*(ask as *const EeGfxEffectAsk)).effect }
+    super::records::at_head_mut::<EeGfxEffectAsk>(ask as P, 0).effect
 }
 
 /// The effect's head, read or written in place (no C++ call while it is held).
 fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
-    // SAFETY: a live effect (the C++ `EEEffect` is this head)
-    unsafe { &mut *e }
+    super::records::at_head_mut(e as P, 0)
+}
+
+/// The effect's record (`(*head(e).record)`).
+fn rec<'a>(e: EffectPtr) -> &'a mut ee_render::gfx::effect_state::EeGfxEffectRecord {
+    super::records::at_head_mut(head(e).record as P, 0)
 }
 
 use crate::gamecpp::records::{outer_part_with_id_in, unit_id_in, with_unit, with_unit_mut, with_units};
@@ -164,15 +167,14 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
     if sound == 0 {
         return;
     }
-    // SAFETY: the effect's record
-    let (at, radius) = unsafe { (position(&(*head(e).record).transformation), (*head(e).record).bounding_radius) };
+    let r = rec(e);
+    let (at, radius) = (position(&r.transformation), r.bounding_radius);
     let mut out = [0f32; 3];
     let [o0, o1, o2] = &mut out;
     hf(O::FxComputeSound, 0, &[cptr(&at), ptr(o0), ptr(o1), ptr(o2)], &[1.0, radius * 5.0]);
     let (mut v, pan, pitch) = (out[0], out[1], out[2]);
     v *= volume;
-    // SAFETY: as above
-    if unsafe { (*head(e).record).storm.elapsed } < EE_GFX_RAIN_FADE_TIME {
+    if rec(e).storm.elapsed < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
     let sm = super::globals::get!(gSoundManager) as usize;
@@ -314,7 +316,8 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     let record = head(e).record;
     let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
     // SAFETY: the effect's record
-    let area = unsafe { (*record).volcano.area };
+    let area =
+        super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
     let description = SurfaceDescription {
@@ -390,7 +393,11 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     let tp = if triangles.is_empty() { std::ptr::null_mut() } else { triangles.as_mut_ptr() };
     h(O::FxStoreMesh, model, &[vp as i64, vertices.len() as i64, tp as i64, triangles.len() as i64]);
     // SAFETY: the effect's record (no C++ call between)
-    unsafe { (*record).volcano.area.center.z = built.center_z };
+    super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)
+        .volcano
+        .area
+        .center
+        .z = built.center_z;
     let maximum = built.maximum;
     h(O::FxModelComputeNormals, model, &[]);
     h(O::FxModelComputeBounds, model, &[]);
@@ -408,7 +415,8 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         radius = bound;
     }
     // SAFETY: the effect's record
-    unsafe { (*record).bounding_radius = radius };
+    super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).bounding_radius =
+        radius;
     if result == 0 {
         h(O::FxModelSetTexture, model, &[head(e).graphic_object as i64]);
     }
@@ -475,7 +483,7 @@ pub fn ee_gamecpp_fx_ground_point(_: *mut c_void, point: *const Ge3DPoint) -> Ge
 pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
     let e = eff(ask);
     // SAFETY: the effect's record
-    let ids = unsafe { (*head(e).record).storm.sounds };
+    let ids = rec(e).storm.sounds;
     if start {
         let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[ids[0] as i64], &[]) as usize;
         if sound != 0 {
@@ -612,7 +620,7 @@ pub fn ee_gamecpp_fx_damaged_tick(e: EffectPtr) -> EeGfxDamagedTick {
     tick.param2 = hd(O::FxGeffParam2, geff, &[], &[]);
     let mut unit = head(e).unit as P;
     // SAFETY: the effect's record
-    if unit != 0 && !unsafe { (*head(e).record).damaged.finished } {
+    if unit != 0 && !rec(e).damaged.finished {
         tick.has_unit = true;
         unit = with_units(|units| {
             let uid = unit_id_in(units, unit as u64).expect("live damaged unit");

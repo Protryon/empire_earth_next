@@ -63,13 +63,11 @@ const MX_EDIT_PAINT: u32 = 4;
 const MX_EDIT_PAINT_RECT: u32 = 5;
 
 fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
-    // SAFETY: a live map's record
-    unsafe { &mut *super::map::map_rts(m) }
+    super::map::rts(m)
 }
 
 fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
-    // SAFETY: a live map's record
-    unsafe { &mut *super::map::map_fields(m) }
+    super::map::fields(m)
 }
 
 // ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
@@ -267,11 +265,7 @@ pub fn ee_gamecpp_mx_sight(
     if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
         // MAPS (TEST ONLY): the world map's
         // SAFETY: a live player's record
-        let id = if player.is_null() {
-            0xffff_ffff
-        } else {
-            unsafe { (*super::records::pl_rts(player as P)).mPlayerID as u32 }
-        };
+        let id = if player.is_null() { 0xffff_ffff } else { super::records::pl_rts_mut(player as P).mPlayerID as u32 };
         // SAFETY: the world map's live mesh
         unsafe {
             crate::app::map_capture::ee_app_capture_sight(

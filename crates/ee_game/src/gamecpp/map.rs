@@ -57,11 +57,11 @@ fn map_mut<'a>(m: P) -> &'a mut ee_sim::world::Map {
     unsafe { crate::rts::map::map_mut(m) }
 }
 
-fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
+pub(crate) fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
     &mut map_mut(m).rts
 }
 
-fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
+pub(crate) fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     &mut map_mut(m).fields
 }
 
@@ -105,12 +105,6 @@ pub(crate) fn map_rts(m: P) -> *mut EeUnitsRtsMapFields {
     // SAFETY: a live map
     let t = crate::gamecpp::records::world_read();
     { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
-}
-
-pub(crate) fn map_fields(m: P) -> *mut EeUnitsMapFields {
-    // SAFETY: as above
-    let t = crate::gamecpp::records::world_read();
-    { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.fields().ptr() as *mut EeUnitsMapFields)
 }
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
@@ -296,10 +290,39 @@ fn mesh(m: P) -> *mut EeGeTerrainMesh {
     super::rast::mesh_of(m) as *mut EeGeTerrainMesh
 }
 
+#[derive(Clone, Copy)]
+struct MeshRef(*mut EeGeTerrainMesh);
+
+impl MeshRef {
+    fn point(self, xy: (u32, u32)) -> &'static ee_render::ge::terrain::GeTmPoint {
+        // SAFETY: live terrain mesh
+        unsafe { &*ee_ge_tm_point(self.0, xy.0, xy.1) }
+    }
+    fn tile(self, xy: (u32, u32)) -> &'static ee_render::ge::terrain_mesh::GeTmTile {
+        // SAFETY: live terrain mesh
+        unsafe { &*ee_ge_tm_tile(self.0, xy.0, xy.1) }
+    }
+    fn valid(self, xy: (u32, u32), tile: bool) -> bool {
+        // SAFETY: live terrain mesh
+        unsafe { ee_ge_tm_is_valid(self.0, xy.0, xy.1, tile) }
+    }
+    fn get(self, val: EeGeTmVal) -> u32 {
+        // SAFETY: live terrain mesh
+        unsafe { ee_ge_tm_get(self.0, val) }
+    }
+    fn point_edit(self, xy: (u32, u32), op_val: (u32, u32), f: f32) {
+        // SAFETY: live terrain mesh
+        unsafe { ee_ge_tm_point_edit(self.0, xy.0, xy.1, op_val.0, op_val.1, f) }
+    }
+    fn tile_edit(self, xy: (u32, u32), op_val: (u32, u32)) {
+        // SAFETY: live terrain mesh
+        unsafe { ee_ge_tm_tile_edit(self.0, xy.0, xy.1, op_val.0, op_val.1) }
+    }
+}
+
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
 fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
-    // SAFETY: the map's mesh and a tile of it
-    u32::from(unsafe { (*ee_ge_tm_tile(mesh(m), x, y)).texture_set_id })
+    u32::from(MeshRef(mesh(m)).tile((x, y)).texture_set_id)
 }
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
@@ -339,7 +362,7 @@ pub fn ee_gamecpp_map_area_outlines(areas: &[[i32; 4]], continents: &[u16]) {
         return;
     }
     // SAFETY: the map's live mesh
-    let space = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::SpaceTileCount) > 0 };
+    let space = MeshRef(mesh(m)).get(EeGeTmVal::SpaceTileCount) > 0;
     let rects: Vec<ee_render::ge::map_raise::EeGeAreaRect> = areas[..count]
         .iter()
         .map(|a| ee_render::ge::map_raise::EeGeAreaRect { bottom: a[0], left: a[1], right: a[2], top: a[3] })
@@ -374,15 +397,13 @@ pub fn map_destroy(m: P) {
     #[cfg(not(test))]
     map_delete_tiles(m);
     // SAFETY: the map's mesh
-    let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
+    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
     terrain_mesh(m, water as i64, false);
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
         for y in 0..n {
             // SAFETY: the map's mesh
-            if unsafe { ee_ge_tm_is_valid(mesh(m), x, y, true) }
-                && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0
-            {
+            if MeshRef(mesh(m)).valid((x, y), true) && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0 {
                 terrain_mesh(m, texture_set_id(m, x, y) as i64, false);
             }
         }
@@ -572,7 +593,7 @@ pub fn map_initialize(m: P) {
     map_register_terrain_sets(m);
     fields(m).mMapCharacteristics = 0;
     // SAFETY: the map's mesh
-    let water = unsafe { ee_ge_tm_get(mesh(m), EeGeTmVal::GlobalWaterSetId) };
+    let water = MeshRef(mesh(m)).get(EeGeTmVal::GlobalWaterSetId);
     terrain_mesh(m, water as i64, true);
 }
 
@@ -584,7 +605,7 @@ fn map_set_tile_terrain(m: P, x: i32, y: i32, set: i32, unload: bool) {
     terrain_mesh(m, set as i64, true);
     let id = db_media::terrain_texture_set_id(db_media::terrain_get(set)) as u32;
     // SAFETY: the map's mesh
-    unsafe { ee_ge_tm_tile_edit(mesh(m), x as u32, y as u32, 3, id) };
+    MeshRef(mesh(m)).tile_edit((x as u32, y as u32), (3, id));
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
@@ -861,34 +882,35 @@ impl MapHost for MapIoHost {
         super::tile::tile_checksum(tile, rts(self.map).mU19561C as u32)
     }
     fn z(&mut self, x: u32, y: u32) -> f32 {
-        unsafe { (*ee_ge_tm_point(self.mesh, x, y)).z }
+        MeshRef(self.mesh).point((x, y)).z
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
-        unsafe { *(*ee_ge_tm_point(self.mesh, x, y)).normal }
+        // SAFETY: live terrain mesh point normal
+        unsafe { *MeshRef(self.mesh).point((x, y)).normal }
     }
     fn texture_set(&mut self, x: u32, y: u32) -> u32 {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).texture_set_id as u32 }
+        MeshRef(self.mesh).tile((x, y)).texture_set_id as u32
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, true) }
+        MeshRef(self.mesh).valid((x, y), true)
     }
     fn valid_point(&mut self, x: u32, y: u32) -> bool {
-        unsafe { ee_ge_tm_is_valid(self.mesh, x, y, false) }
+        MeshRef(self.mesh).valid((x, y), false)
     }
     fn water_tile(&mut self, x: u32, y: u32) -> bool {
-        unsafe { (*ee_ge_tm_tile(self.mesh, x, y)).water_info & 0x7f != 0 }
+        MeshRef(self.mesh).tile((x, y)).water_info & 0x7f != 0
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
         unsafe { ee_ge_tm_is_space_tile(self.mesh, x, y) }
     }
     fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 2, set, 0.0) }
+        MeshRef(self.mesh).point_edit((x, y), (2, set), 0.0)
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
-        unsafe { ee_ge_tm_point_edit(self.mesh, x, y, 3, 0, 0.0) }
+        MeshRef(self.mesh).point_edit((x, y), (3, 0), 0.0)
     }
     fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        unsafe { ee_ge_tm_tile_edit(self.mesh, x, y, if on { 0 } else { 1 }, 0) }
+        MeshRef(self.mesh).tile_edit((x, y), (if on { 0 } else { 1 }, 0))
     }
     fn sight_enabled(&mut self) -> bool {
         crate::gamecpp::globals::get!(gSightUpdatesEnabled)
@@ -967,7 +989,7 @@ pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
     let dm = dims(m);
     let mut host = MapIoHost::new(m, 0);
     // SAFETY: the map's record (read and written by the checksum in place)
-    let sum = app_map::compute_checksum(&mut host, &dm, unsafe { &mut (*super::map::map_fields(m)).mChecksumCursor });
+    let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
     ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
     sum
 }

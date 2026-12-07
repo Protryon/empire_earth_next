@@ -398,7 +398,7 @@ pub fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: u32) {
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
-    unsafe { (*crate::gamecpp::records::cal_fields(copy)).mOriginatingUnitID = 0 }; // (no caster unit and an id: the destructor leaves the class's media alone)
+    crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
     super::calamity_objects::calamity_delete(copy);
     r.commit(b"CALK");
     h(O::MemFileDelete, file, &[]);
@@ -529,7 +529,7 @@ fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> 
 fn unit_id(u: P) -> u32 {
     if u != 0 {
         // SAFETY: a live unit's record
-        unsafe { (*crate::gamecpp::records::un_rts(u)).mUnitID as u32 }
+        crate::gamecpp::records::rts(u).mUnitID as u32
     } else {
         0xffff_ffff
     }
@@ -701,10 +701,10 @@ pub fn ee_gamecpp_capture_calamity_sweep() {
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     // SAFETY: the live world's map's record
-    let size = unsafe { (*super::map::map_rts(super::records::world_rts(world).mMap as P)).mSize };
+    let size = super::map::rts(super::records::world_rts(world).mMap as P).mSize;
     let tile = |u: P| {
         // SAFETY: a live unit's record
-        let t = unsafe { *crate::gamecpp::records::un_rts(u) };
+        let t = *crate::gamecpp::records::rts(u);
         (t.mTileX, t.mTileY)
     };
     for row in 0..super::calamity_objects::mgr(m).mCalamityClasses.len() as u32 {
@@ -981,7 +981,7 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
                 create(m as *mut c_void, 2, row, cid, unit_id(target) as u32, 0, 0, player);
             } else if kind == 2 {
                 // SAFETY: a live unit's record
-                let t = unsafe { *crate::gamecpp::records::un_rts(target) };
+                let t = *crate::gamecpp::records::rts(target);
                 create(m as *mut c_void, 1, row, cid, 0, t.mTileX, t.mTileY, player);
             } else if kind == 1 {
                 create(m as *mut c_void, 0, row, cid, 0, 0, 0, player);

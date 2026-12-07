@@ -2,11 +2,14 @@
 //! saved game and scenario loaded and saved again as "UPDATED <name>", a log written beside the exe, each original
 //! deleted once its conversion succeeded. The C++ calls are EECommandLine.cpp's EECommandLineOp cases.
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_void, CStr, CString};
 
+use ee_base::fs::spec::{EeFsSpec, EeFsString};
+use ee_base::fs::CppFile;
 use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
+use ee_base::ustring::ee_ustring_startup_path;
 
-use super::{h, hp, pa, Owned, O, P};
+use super::{h, pa, Owned, O, P};
 
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
 pub fn saved_games_log_start(t: &EeTimeOfDay) -> String {
@@ -37,14 +40,20 @@ pub fn saved_games_verdict(status: i64) -> &'static str {
 
 fn puts(log: P, text: &[u8]) {
     let text = CString::new(text.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).unwrap_or_default();
-    h(O::UsgPuts, log, &[pa(text.as_ptr() as P)]);
-    h(O::UsgFlush, log, &[]);
+    // SAFETY: live `FSFileSpec*` and its open `FILE*` stream
+    unsafe {
+        let fp = (*(log as *const EeFsSpec)).stream;
+        if !fp.is_null() {
+            libc::fputs(text.as_ptr(), fp.cast());
+            libc::fflush(fp.cast());
+        }
+    }
 }
 
 /// A spec at the start-up volume and `directory` under the start-up directory.
 fn at(spec: P, directory: &CStr) {
     h(O::FileSpecSetVolumeStartup, spec, &[]);
-    h(O::UsgSetDirectory, spec, &[pa(directory.as_ptr() as P)]);
+    super::spec_set_startup_dir(spec, directory.to_bytes());
 }
 
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
@@ -70,10 +79,19 @@ fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
 fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
     let mut names: Vec<CString> = Vec::new();
     at(search, directory);
-    if h(O::UsgFirstFile, search, &[pa(pattern.as_ptr() as P), pa(file)]) == 0 {
+    // SAFETY: live `FSFileSpec*` objects and startup path globals
+    let first_ok = unsafe {
+        CppFile(search as *mut c_void).as_file_mut().first_file(
+            pattern,
+            &mut *(file as *mut EeFsSpec),
+            &*(ee_ustring_startup_path(false) as *const EeFsString),
+            &*(ee_ustring_startup_path(true) as *const EeFsString),
+        )
+    };
+    if first_ok == 0 {
         loop {
-            // SAFETY: the spec's own file name, read before its next C++ call
-            let name = unsafe { CStr::from_ptr(hp(O::UsgFileName, file, &[]) as *const c_char) };
+            // SAFETY: the spec's own file name
+            let name = unsafe { CStr::from_ptr((*(file as *const EeFsSpec)).file.string()) };
             if saved_games_wanted(name.to_bytes()) {
                 names.push(name.to_owned());
             }
@@ -97,7 +115,7 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
         }
         at(file, directory);
         super::spec_set_file(file, name.as_ptr());
-        h(O::UsgDelete, file, &[]);
+        super::spec_delete(file);
     }
 }
 
@@ -116,9 +134,9 @@ pub fn ee_gamecpp_update_saved_games() {
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     at(log.0, c"");
     super::spec_set_file(log.0, c"saved game conversion.log".as_ptr());
-    h(O::UsgDelete, log.0, &[]);
-    h(O::UsgCreate, log.0, &[]);
-    if h(O::UsgFOpenWrite, log.0, &[]) == 0 {
+    super::spec_delete(log.0);
+    super::spec_create(log.0);
+    if CppFile(log.0 as *mut c_void).as_file_mut().fopen(c"w") == 0 {
         puts(log.0, saved_games_log_start(&time).as_bytes());
         folder(log.0, search.0, file.0, c"Data\\Saved Games\\", c"*.ees");
         folder(log.0, search.0, file.0, c"Data\\Scenarios\\", c"*.scn");

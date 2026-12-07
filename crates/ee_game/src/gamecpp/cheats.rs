@@ -16,7 +16,7 @@ use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
-use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
+use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
 use super::{h, Owned, O, P};
@@ -148,7 +148,7 @@ fn research_all(pl: P) {
             }
         }
         // SAFETY: the player's live queued improvements
-        let queued = unsafe { &mut (*super::records::pl_fields(pl)).mQueued };
+        let queued = &mut super::records::pl_fields_mut(pl).mQueued;
         ee_sim::units::player::ee_units_queued_op(queued, 0, i as u32, 0);
     }
 }
@@ -345,40 +345,46 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
     unsafe { *(super::globals::get!(gCheatCodes) as *const *const EeAppCheats) }
 }
 
-unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut i32, parameter: *mut i32) {
-    // SAFETY: the sweep's text and outputs
-    unsafe { ee_gamecpp_cheats_parse(game_cheats(), line, code, parameter) };
-}
+struct SweepHost;
 
-unsafe extern "C" fn sweep_apply(_: *mut c_void, code: i32, player: i32, parameter: i32) {
-    // SAFETY: the game's cheats
-    unsafe { ee_gamecpp_cheats_apply(game_cheats(), code, player, parameter) };
-}
-
-unsafe extern "C" fn sweep_set_enabled(_: *mut c_void, on: bool) -> bool {
-    std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
-}
-
-unsafe extern "C" fn sweep_levels(_: *mut c_void, player: u64, index: u32, out: *mut i32) -> i32 {
-    let pl = player as P;
-    if index as i64 >= ee_sim::units::player_upgrades::slots(pl as u64) as i64 {
-        return -1;
+impl CheatSweepHost for SweepHost {
+    fn parse(&mut self, line: &str) -> (i32, i32) {
+        let text = CString::new(line).unwrap_or_default();
+        let (mut code, mut parameter) = (0i32, 0i32);
+        // SAFETY: live game cheats and local outputs
+        unsafe { ee_gamecpp_cheats_parse(game_cheats(), text.as_ptr(), &mut code, &mut parameter) };
+        (code, parameter)
     }
-    let upgrade = ee_sim::units::player_upgrades::at(pl as u64, index as usize) as P;
-    if upgrade == 0 {
-        return 0;
-    }
-    for j in 0..0x10 {
-        // SAFETY: the sweep's 16 levels
-        unsafe { *out.add(j) = upgrade_level(upgrade, j) };
-    }
-    1
-}
 
-unsafe extern "C" fn sweep_camera(_: *mut c_void, out: *mut f32) {
-    let location = super::camera_io::location();
-    // SAFETY: the sweep's three floats
-    unsafe { std::ptr::copy_nonoverlapping([location.x, location.y, location.z].as_ptr(), out, 3) };
+    fn apply(&mut self, cheat: CheatCall) {
+        // SAFETY: live game cheats
+        unsafe { ee_gamecpp_cheats_apply(game_cheats(), cheat.code, cheat.player, cheat.parameter) };
+    }
+
+    fn set_enabled(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
+    }
+
+    fn levels(&mut self, player: u64, index: u32) -> Option<Option<[i32; 16]>> {
+        let pl = player as P;
+        if index as i64 >= ee_sim::units::player_upgrades::slots(pl as u64) as i64 {
+            return None;
+        }
+        let upgrade = ee_sim::units::player_upgrades::at(pl as u64, index as usize) as P;
+        if upgrade == 0 {
+            return Some(None);
+        }
+        let mut out = [0i32; 16];
+        for (j, slot) in out.iter_mut().enumerate() {
+            *slot = upgrade_level(upgrade, j);
+        }
+        Some(Some(out))
+    }
+
+    fn camera(&mut self) -> [f32; 3] {
+        let location = super::camera_io::location();
+        [location.x, location.y, location.z]
+    }
 }
 
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
@@ -386,16 +392,7 @@ pub fn ee_gamecpp_capture_cheat_sweep() {
     if !ee_sim::app::capture::ee_app_capture_active() || !crate::gamecpp::globals::have!(gCheatCodes) {
         return;
     }
-    let host = EeAppCheatSweepHost {
-        ctx: std::ptr::null_mut(),
-        parse: sweep_parse,
-        apply: sweep_apply,
-        set_enabled: sweep_set_enabled,
-        levels: sweep_levels,
-        camera: sweep_camera,
-    };
-    // SAFETY: our host, live for the call
-    unsafe { ee_app_capture_cheat_sweep(&host) };
+    capture_cheat_sweep(&mut SweepHost);
 }
 
 #[cfg(test)]

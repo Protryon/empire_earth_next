@@ -16,7 +16,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile_edit
 
 use ee_sim::units::dop_calls::{ee_units_dop_call, EE_UNITS_DC_SAVE};
 
-use super::{fwrite_bytes, h, hp, O, P};
+use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
@@ -37,8 +37,7 @@ const TL_SPACE: i32 = 12;
 
 /// The tile's building images.
 fn images(tile: P) -> Vec<P> {
-    let count = h(O::MmTileDoppCount, tile, &[]) as u32;
-    (0..count).map(|i| hp(O::MmTileDopp, tile, &[i as i64])).collect()
+    super::map::tile_doppelgangers(tile).to_vec()
 }
 
 /// A building image's unit's id.

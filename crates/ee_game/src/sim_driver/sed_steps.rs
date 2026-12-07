@@ -251,7 +251,7 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
         let file = x::spec_in(DIRECTORY);
         hs(O::SpecSetFile, file, &format!("{name}{extension}"));
-        gc::h(gc::O::UsgCreate, file, &[]);
+        gc::spec_create(file);
         let mut written: u32 = 0;
         if h(O::SpecOpenWrite, file, &[]) == 0 {
             h(O::SpecWrite, file, &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut u32 as i64]);

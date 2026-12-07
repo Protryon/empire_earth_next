@@ -239,15 +239,12 @@ pub enum EeGameCpp {
     GraphicsReleaseScene,
     HumanGetName,
     HumanSetName,
-    LobbyCampaignNameLength,
-    LogAfterGone,
     LogSkipRemoved,
     MemFileDelete,
     MemFileNew,
     MemFileRewind,
     MiniMapDelete,
     MusicSetIntensity,
-    MusicStart,
     OptionsPlayerDelete,
     OptionsPlayerNew,
     PickerLock,
@@ -269,12 +266,10 @@ pub enum EeGameCpp {
     PlHerdsPush,
     PlClassName,
     PlDumpCount,
-    ReportGameLoaded,
     SightRevealScopeNew,
     SightScopeDelete,
     SoundObjectLoad,
     SoundObjectUnload,
-    SoundSetMuted,
     StPlayerIsLocalName,
     StrComputerName,
     StrFree,
@@ -285,8 +280,6 @@ pub enum EeGameCpp {
     UiPostPauseInformation,
     UiPostUpdateBackground,
     UnIsFoundation,
-    WCampaignNameLength,
-    WCopyGameOptions,
     WCreateInfluenceTable,
     WCreateMiniMap,
     WDeleteEnvironment,
@@ -302,47 +295,27 @@ pub enum EeGameCpp {
     // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
     // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
-    StChecksumReset,
     StDeleteMap,
     StDeleteScenario,
     StDeleteEffects,
     StDeleteEnvironment,
-    StNewMap,
     StNewEmptyMap,
     StNewScenarioManager,
     StNewEffectManager,
     StNewEnvironmentManager,
     OptPlayer,
     OptPlayerAssign,
-    OptMapType,
-    OptCampaignNameLength,
-    OptCopyCampaignName,
-    OptCopyScenarioName,
-    OptSetMapName,
-    OptAssign,
     ResString,
-    ResStringVerify,
-    StrFormatFileError,
-    StrAssignEmpty,
     ArchiveNew,
     ArchiveDelete,
     ArchiveSet,
-    DataPathAddArchive,
     DataPathFindFile,
-    UiSetLoadingText,
     FileSpecNew,
     FileSpecSetVolumeStartup,
     FileSpecSetStartupData,
-    FileSpecSetFileW,
     CampaignNew,
     CampaignDelete,
-    CampaignFileName,
-    CampaignLoad,
-    ValidateSaveGameFile,
-    PlSetNameFromSlot,
-    PlSetCivilizationPoints,
     RulesSpeedFactor,
-    LobbyMapTypeScenDefault,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
     NewChatAction,
 
@@ -466,8 +439,6 @@ pub enum EeGameCpp {
     FileSpecCreateDirectory,
     FileSpecSetUserCivilizationsDir,
     GfxEffectsSortMedia,
-    TileSetUnitListPool,
-    SoundsPoolInit,
     DoppelgangerSetPool,
     DoppelgangerSetComplexPool,
     NewMouse,
@@ -483,10 +454,7 @@ pub enum EeGameCpp {
     DeleteUIManager,
     DeleteMouse,
     TileReleaseUnitListPool,
-    MusicObjectsClear,
     TerrainTypesUnload,
-    WorldTableClear,
-    CalamityManagerDestroy,
     DeleteResource,
     NodePoolDumpStats,
     UStrHasSoundExtension,
@@ -689,24 +657,6 @@ pub enum EeGameCpp {
     MpViewYCenter,
     MpViewFrontClip,
     MpViewRearClip,
-    MmUnitLock,
-    MmUnitUnlock,
-    MmUnitMemory,
-    MmUnitBytesPerRow,
-    MmUnitCopyToWorld,
-    MmUnitClear,
-    MmTerrainLock,
-    MmTerrainUnlock,
-    MmTerrainMemory,
-    MmTerrainBytesPerRow,
-    MmUiUpdate,
-    MmPackDark,
-    MmPackColor2,
-    MmPackShade,
-    MmPackPlayerColor,
-    MmTileDoppCount,
-    MmTileDopp,
-    MmTerrainColor,
     FxGeffParam2,
     //
     //
@@ -740,7 +690,6 @@ pub enum EeGameCpp {
     EntrySpecFullPath,
     EntryUStrData,
     EntryUStrSet,
-    EntryNeInitialize,
     EntryRegisterNeMessages,
     EntryRegisterEeMessages,
     EntryArchiveCount,
@@ -819,53 +768,8 @@ pub enum EeGameCpp {
     //
     // ---- round 10, lane D (EECore10OpD's cases)
     // EEGameUtilities.cpp (utilities.rs)
-    DuPlaySound,
-    DuNewChecksum,
-    DuWorldChecksum,
-    DuChecksumTotal,
-    DuErrorsNew,
-    DuErrorsDelete,
-    DuChecksumCompare,
-    DuChecksumVerbose,
-    DuErrorCount,
-    DuErrorAt,
-    DuChecksumDelete,
-    DuSetErrorString,
     DuDebugOut,
-    DuSound1Frame,
-    DuSound1,
-    DuSound2Frame,
-    DuSound2,
-    DuNodeSample,
-    DuNodeLooping,
-    DuNodeSetParameters,
-    DuNodeStop,
-    DuCameraInverseApply,
-    DuCameraNormalize,
-    DuIsClient,
-    DuClientConnected,
-    DuNotifyDisconnect,
-    DuServerState,
     // EEEMStorm.cpp (weather.rs)
-    DsLargestLand,
-    DsLargestAny,
-    DsLargestWater,
-    DsRandomCliff,
-    DsRandomHill,
-    DsPointsNew,
-    DsPointsDelete,
-    DsFindPath,
-    DsCreateWeather,
-    DsEffectReference,
-    DsCancelRequest,
-    DsRequestPath,
-    DsEffectRelease,
-    DsRectLoad,
-    DsPointLoad,
-    DsRectSave,
-    DsPointSave,
-    DsEffectHandle,
-    DsTileCount,
     // EEEnvironmentManager.cpp (weather.rs)
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)
@@ -877,14 +781,6 @@ pub enum EeGameCpp {
     // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
     // the start screen (start_screen.rs; PrefFullScreen)
     // update_saved_games (saved_games.rs; EECommandLine.cpp's EECommandLineOp)
-    UsgSetDirectory,
-    UsgDelete,
-    UsgCreate,
-    UsgFOpenWrite,
-    UsgPuts,
-    UsgFlush,
-    UsgFirstFile,
-    UsgFileName,
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
     WsPlayer,
     WsStatsSet,
@@ -1222,6 +1118,27 @@ pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
         let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
         (*(spec as *mut ee_base::fs::spec::EeFsSpec)).file.assign_bytes(bytes);
     }
+}
+
+/// `spec->SetDirectory(gStartupDirectory + subdir)`.
+pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
+    // SAFETY: live `FSFileSpec*` and startup path global
+    unsafe {
+        let startup_dir = ee_base::ustring::ee_ustring_startup_path(true) as *const ee_base::fs::spec::EeFsString;
+        let mut dir = (*startup_dir).bytes().to_vec();
+        dir.extend_from_slice(subdir);
+        (*(spec as *mut ee_base::fs::spec::EeFsSpec)).directory.assign_bytes(&dir);
+    }
+}
+
+/// `((FSFileSpec*)spec)->Delete()`.
+pub(crate) fn spec_delete(spec: P) {
+    ee_base::fs::CppFile(spec as *mut std::ffi::c_void).delete();
+}
+
+/// `((FSFileSpec*)spec)->Create()`.
+pub(crate) fn spec_create(spec: P) {
+    ee_base::fs::CppFile(spec as *mut std::ffi::c_void).create();
 }
 
 /// A transformation's position.
