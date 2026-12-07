@@ -31,42 +31,46 @@ impl Image {
         })
     }
 
-    /// The next MIP level: half the size each way (at least 1), each texel the rounded mean of its 2 x 2 (or fewer)
-    /// source texels.
+    /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
+    /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
+        use crate::dx7::filter::{copy_with_filter, Rect};
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                let xs: &[u32] = if self.width > 1 { &[x * 2, x * 2 + 1] } else { &[0] };
-                let ys: &[u32] = if self.height > 1 { &[y * 2, y * 2 + 1] } else { &[0] };
-                let count = (xs.len() * ys.len()) as u32;
-                for c in 0..4 {
-                    let mut sum = 0u32;
-                    for &sy in ys {
-                        for &sx in xs {
-                            sum += u32::from(self.rgba[((sy * self.width + sx) * 4 + c) as usize]);
-                        }
-                    }
-                    rgba.push(((sum + count / 2) / count) as u8);
-                }
-            }
-        }
+        let mut out = vec![0u32; (width * height) as usize];
+        let rect = |w: u32, h: u32| Rect { left: 0.0, top: 0.0, right: w as f32, bottom: h as f32 };
+        // the texels as A8R8G8B8 words, the classic surfaces' format (GE's pixel format 0)
+        let source: Vec<u32> =
+            self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
+        copy_with_filter(
+            &crate::dx7::surfobj::FormatOps(crate::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32),
+            rect(self.width, self.height),
+            rect(width, height),
+            self.width,
+            width,
+            |i| source[i as usize],
+            |i, v| out[i as usize] = v,
+        );
+        let rgba = out.iter().map(|v| v.to_le_bytes()).flat_map(|[b, g, r, a]| [r, g, b, a]).collect();
         Image { width, height, rgba }
     }
 }
 
-/// How a texture is loaded: the MIP levels dropped from the top (the settings' texture detail), and whether the
-/// passes sample a MIP chain (trilinear filtering) or the top level only.
+/// How a texture is loaded: the MIP levels dropped from the top (the settings' texture detail), whether the passes
+/// sample a MIP chain (trilinear filtering) or the top level only, and whether its file's alpha is ignored (a
+/// surface without alpha: every texel opaque).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextureLoad {
     pub drop_levels: u32,
     pub mip_maps: bool,
+    pub opaque: bool,
 }
 
 /// A texture's levels: the top first (after the dropped ones), then the MIP chain down to 1 x 1 when asked for.
 pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
     let mut top = image;
+    if load.opaque {
+        top.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    }
     for _ in 0..load.drop_levels {
         if top.width == 1 && top.height == 1 {
             break;

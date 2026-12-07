@@ -541,7 +541,8 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         }
         if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
             apply_lighting(EeGfxLighting::Terrain);
-            rast().light_terrain(world_mesh(), world_terrain());
+            let lights = rast().light_terrain(world_mesh(), world_terrain());
+            super::ro_views::te_terrain_lights(lights);
         }
     }
     let hidden = h(O::RoHiddenUnitsMode, 0, &[]) as i32;
@@ -587,11 +588,12 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             );
         }
         apply_lighting(EeGfxLighting::Terrain);
-        rast().light_terrain(world_mesh(), world_terrain());
+        let lights = rast().light_terrain(world_mesh(), world_terrain());
+        super::ro_views::te_terrain_lights(lights);
     }
     if !super::globals::get!(gCameraFollowing) || elapsed >= 100 {
         let following = super::globals::get!(gCameraFollowing);
-        rast().transform_to_camera(
+        let ripple = rast().transform_to_camera(
             world_mesh(),
             world_terrain(),
             viewport,
@@ -599,6 +601,7 @@ pub fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
             following,
             orthographic(),
         );
+        super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
     super::globals::set!(gCameraFollowing, true);
@@ -711,9 +714,26 @@ pub(crate) fn sky_lights() -> (f32, EeGfxColor) {
     (fade, with_env(|e| color(e.color54)))
 }
 
-fn apply_lighting(kind: EeGfxLighting) {
+/// The scene's fog (`SceneFog`'s ops): (start, end, colour), None when it is off (the orthographic view).
+#[cfg(not(test))]
+pub(crate) fn scene_fog() -> Option<(f32, f32, [f32; 3])> {
+    let ops = lighting(EeGfxLighting::SceneFog, &lighting_inputs());
+    let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
+    for op in ops.as_slice() {
+        match op.kind {
+            EeGfxRasterOpKind::Fog => on = op.value != 0,
+            EeGfxRasterOpKind::FogRange => range = (op.f[0], op.f[1]),
+            EeGfxRasterOpKind::FogColor => color = op.f,
+            _ => {}
+        }
+    }
+    on.then_some((range.0, range.1, color))
+}
+
+/// The lighting's inputs as the frame has them.
+fn lighting_inputs() -> EeGfxLightingInputs {
     let (fog, sun, fade) = light_reads();
-    let input = with_env(|e| EeGfxLightingInputs {
+    with_env(|e| EeGfxLightingInputs {
         light_fade: fade,
         fog_color: color(fog),
         orthographic: h(O::RoOrthographic, 0, &[]) != 0,
@@ -732,8 +752,11 @@ fn apply_lighting(kind: EeGfxLighting) {
         unit_ambient_intensity: e.unit_ambient_intensity,
         unit_light_intensity: e.unit_light_intensity,
         sun,
-    });
-    let ops = lighting(kind, &input);
+    })
+}
+
+fn apply_lighting(kind: EeGfxLighting) {
+    let ops = lighting(kind, &lighting_inputs());
     let r = rast();
     for op in ops.as_slice() {
         let (v, f) = (op.value, &op.f[..]);
