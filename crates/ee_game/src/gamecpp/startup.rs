@@ -1235,8 +1235,8 @@ pub fn ee_gamecpp_startup_game_objects() {
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     h(O::NewCheatCodes, 0, &[]);
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
-    let timer = ee_base::time::ee_time_timer_new(0, 0, true) as usize as i64;
-    GAME_TIMER.store(timer as usize, Ordering::Relaxed);
+    let timer = ee_base::time::timer_new(0, 0, true);
+    GAME_TIMER.store(timer, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let r = register_shutdown(delete_game_objects);
     verify(r == KESE_OK, 0x51f);
@@ -1245,10 +1245,7 @@ pub fn ee_gamecpp_startup_game_objects() {
 /// EEDeleteGameObjects: the game timer, the AI, the cheat codes, the UI manager, the mouse and the mini map deleted
 /// and the world and the game state cleared.
 pub fn ee_gamecpp_startup_delete_game_objects() {
-    // SAFETY: the game timer made at start-up (or null)
-    unsafe {
-        ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
-    };
+    ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
     super::app_direct::continents_shutdown();
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);

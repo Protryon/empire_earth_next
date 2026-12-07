@@ -274,8 +274,7 @@ pub fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
         ee_gamecpp_minimap_set_map(mm as *mut c_void, map);
     }
     let mut light = GeVector { x: 0.0, y: 1.5, z: 1.0 };
-    // SAFETY: a local vector
-    unsafe { ee_base::math::ffi::ee_ge_vector_normalize(&mut light) };
+    light.normalize();
     *LIGHT.lock().unwrap() = [light.x, light.y, light.z];
 }
 

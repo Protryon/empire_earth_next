@@ -90,9 +90,7 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
     }
     use crate::ge::cppobj;
     use crate::ge::texset::{ee_ge_tset_get, ee_ge_tset_size, EeGeTextureSet};
-    use ee_base::util::fractal::{
-        ee_util_fractal_compute, ee_util_fractal_free, ee_util_fractal_new, ee_util_fractal_value, EeUtilFractal,
-    };
+    use ee_base::util::fractal::EeUtilFractal;
     let fractal = obj as *mut EeUtilFractal;
     // SAFETY (every use): the caller's contract
     let set = || unsafe { cppobj::plain::<EeGeTextureSet>(obj) };
@@ -101,20 +99,22 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
         Some(match op {
             EeGeTmOp::Time => ee_base::time::ee_time_get() as isize,
             EeGeTmOp::FractalNew => {
-                let f = ee_util_fractal_new(64);
-                ee_util_fractal_compute(f, 0.0, 10.5, a as u32);
-                f as isize
+                let mut f = Box::new(EeUtilFractal::new(64));
+                f.compute(0.0, 10.5, a as u32);
+                Box::into_raw(f) as isize
             }
             EeGeTmOp::FractalDelete => {
-                ee_util_fractal_free(fractal);
+                if !fractal.is_null() {
+                    drop(Box::from_raw(fractal));
+                }
                 0
             }
             EeGeTmOp::FractalValue => {
-                *(a as *mut f32) = ee_util_fractal_value(fractal, (b >> 16) as u32, (b & 0xffff) as u32);
+                *(a as *mut f32) = (*fractal).value((b >> 16) as u32, (b & 0xffff) as u32);
                 0
             }
             EeGeTmOp::FractalCompute => {
-                ee_util_fractal_compute(fractal, 0.0, 10.5, a as u32);
+                (*fractal).compute(0.0, 10.5, a as u32);
                 0
             }
             EeGeTmOp::SetWidth => ee_ge_tset_size(set(), 0) as isize,
@@ -122,13 +122,13 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
             EeGeTmOp::SetCoverage => ee_ge_tset_size(set(), 2) as isize,
             EeGeTmOp::SetTexture => ee_ge_tset_get(set(), a as u32, b as u32, true) as isize,
             EeGeTmOp::SetTextureAt => ee_ge_tset_get(set(), a as u32, b as u32, false) as isize,
-            EeGeTmOp::Quantize => {
-                let q = ee_base::math::ffi::ee_ge_vector_quantized(a as *const GeVector);
-                if q.is_null() {
+            EeGeTmOp::Quantize => match ee_base::math::ffi::quantized_vector(*(a as *const GeVector)) {
+                Some(q) => core::ptr::from_ref(q) as isize,
+                None => {
                     ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
+                    0
                 }
-                q as isize
-            }
+            },
             EeGeTmOp::TexReference => {
                 cppobj::reference(obj);
                 0
