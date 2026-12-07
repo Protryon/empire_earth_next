@@ -670,49 +670,49 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
 /// On the simulation thread, with the world live.
 pub fn out_of_synch_dump() -> Vec<u8> {
     let mut text = next_host::areas_line();
-    // SAFETY: called on the simulation thread during out-of-synch dump
-    let t = unsafe { WorldRead::begin() };
-    if let Some(world) = WorldView::global(&t) {
-        for i in 0..world.num_players() {
-            let Some(p) = world.player(i as usize) else { continue };
-            let caps: [i32; 7] = p.player().saved.mResourceCaps;
-            let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
-            let cp = computer_of(&p);
-            if !cp.is_null() {
-                line.push_str(&format!(" popcap={}", next_host::population(cp, next_host::PopQuery::Cap)));
-                if let Some((x, y)) = town(cp) {
-                    line.push_str(&format!(" town={x},{y}"));
-                }
-                line.push_str(&format!(" danger={} rc=", next_host::danger_count(cp)));
-                let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
-                    .map(|k| {
-                        let (unit, active, units) = rc(cp, k);
-                        (unit, active, units.len())
-                    })
-                    .collect();
-                let (ids, started): (Vec<u32>, bool) = crate::ai::ai_world(|w| {
-                    let units = w.units();
-                    let ids = rcs
-                        .iter()
-                        .map(|&(unit, _, _)| {
-                            crate::ai::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or(0, |u| u.rts.mUnitID)
+    crate::ai::ai_world_read(|t| {
+        if let Some(world) = WorldView::global(t) {
+            for i in 0..world.num_players() {
+                let Some(p) = world.player(i as usize) else { continue };
+                let caps: [i32; 7] = p.player().saved.mResourceCaps;
+                let mut line = format!("AI {} res={},{},{},{},{}", p.id(), caps[2], caps[3], caps[4], caps[5], caps[6]);
+                let cp = computer_of(&p);
+                if !cp.is_null() {
+                    line.push_str(&format!(" popcap={}", next_host::population(cp, next_host::PopQuery::Cap)));
+                    if let Some((x, y)) = town(cp) {
+                        line.push_str(&format!(" town={x},{y}"));
+                    }
+                    line.push_str(&format!(" danger={} rc=", next_host::danger_count(cp)));
+                    let rcs: Vec<(u64, bool, usize)> = (0..rc_count(cp))
+                        .map(|k| {
+                            let (unit, active, units) = rc(cp, k);
+                            (unit, active, units.len())
                         })
                         .collect();
-                    let started = w
-                        .player_id_of_addr(cp.0 as usize)
-                        .and_then(|pid| w.computer_player(pid))
-                        .is_some_and(|c| c.fields.mIsStarted);
-                    (ids, started)
-                });
-                for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
-                    line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
+                    let (ids, started): (Vec<u32>, bool) = crate::ai::ai_world(|w| {
+                        let units = w.units();
+                        let ids = rcs
+                            .iter()
+                            .map(|&(unit, _, _)| {
+                                crate::ai::unit_id_in(w, unit).and_then(|id| units.get(id)).map_or(0, |u| u.rts.mUnitID)
+                            })
+                            .collect();
+                        let started = w
+                            .player_id_of_addr(cp.0 as usize)
+                            .and_then(|pid| w.computer_player(pid))
+                            .is_some_and(|c| c.fields.mIsStarted);
+                        (ids, started)
+                    });
+                    for (k, (&(_, active, len), id)) in rcs.iter().zip(ids).enumerate() {
+                        line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, len));
+                    }
+                    line.push_str(&format!(" started={}", started as i64));
                 }
-                line.push_str(&format!(" started={}", started as i64));
+                line.push('\n');
+                text.extend_from_slice(line.as_bytes());
             }
-            line.push('\n');
-            text.extend_from_slice(line.as_bytes());
         }
-    }
+    });
     text
 }
 

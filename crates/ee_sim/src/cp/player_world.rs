@@ -82,15 +82,6 @@ pub(crate) unsafe fn total_population(player: u64, a: bool, b: bool) -> i64 {
     n as i32 as i64
 }
 
-/// `EEPlayer::` virtual `op` with `base` (the qualified call).
-///
-/// # Safety
-/// `player` a live player; `object` the member's object.
-unsafe fn base_virtual(player: u64, op: i32, object: u64, a: i64, b: i64) -> i64 {
-    let r = refs(player);
-    crate::units::player_econ::ee_units_player_virtual(&r, op, p(object), a, b, true)
-}
-
 /// `EEComplexUnit::QueueGoal(goal, 0)`.
 fn queue_goal(unit: u64, goal: u64) {
     crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
@@ -99,44 +90,6 @@ fn queue_goal(unit: u64, goal: u64) {
 /// `gContinentManager`'s record (the continent manager's queries take it).
 fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::registered()
-}
-
-/// Player/tech round 10 (fork C): the operations whose EEPlayer.cpp statement called ee_game's body or wrote a tech
-/// node's record (were `ee_cp_player_host`'s cases); None: not one of them.
-///
-/// # Safety
-/// As [`cpp_op`].
-unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
-    let v = io.v;
-    let tree = || (*crate::units::player_objects::objects_of(me)).mTechnologies.cast::<c_void>();
-    Some(match op {
-        EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
-        EE_CP_PLAYER_NODE_OBSOLETE => b((crate::host::game().ee_gamecpp_tech_obj_obsolete)((crate::host::game()
-            .ee_gamecpp_tech_obj_get)(
-            tree(), v[0] as i32
-        ))),
-        EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
-            me as usize,
-            crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
-        )),
-        EE_CP_PLAYER_RESET_SOL => {
-            let t = tree().cast::<crate::tech::nodes::EeTechTreeFields>();
-            (*crate::tech::tree_objects::tree_get(t, (*t).mCurrentEpoch)).mCurrentSOL = 0;
-            0
-        }
-        super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
-            io.f[0] = (crate::host::game().ee_screens_ae_radius)(b_ as usize);
-            0
-        }
-        super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
-            (crate::host::game().ee_screens_ae_recount)(b_ as usize, 0.0);
-            0
-        }
-        super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
-            (crate::host::game().ee_screens_ae_level)(b_ as usize) as i32 as i64
-        }
-        _ => return None,
-    })
 }
 
 enum UnitRead {
@@ -157,10 +110,37 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
     let (v0, v1) = (v[0] as i32, v[1] as i32);
     // SAFETY: `ctx`, `a`, `b_` are live simulation objects for the requested op.
     unsafe {
-        if let Some(r) = game_op(me, op, b_, io) {
-            return Some(r);
-        }
+        let base_virtual = |player: u64, op: i32, object: u64, a: i64, b: i64| -> i64 {
+            let r = refs(player);
+            crate::units::player_econ::ee_units_player_virtual(&r, op, p(object), a, b, true)
+        };
+        let tree = || (*crate::units::player_objects::objects_of(me)).mTechnologies.cast::<c_void>();
         Some(match op {
+            EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
+            EE_CP_PLAYER_NODE_OBSOLETE => b((crate::host::game().ee_gamecpp_tech_obj_obsolete)((crate::host::game()
+                .ee_gamecpp_tech_obj_get)(
+                tree(), v[0] as i32
+            ))),
+            EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
+                me as usize,
+                crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
+            )),
+            EE_CP_PLAYER_RESET_SOL => {
+                let t = tree().cast::<crate::tech::nodes::EeTechTreeFields>();
+                (*crate::tech::tree_objects::tree_get(t, (*t).mCurrentEpoch)).mCurrentSOL = 0;
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
+                io.f[0] = (crate::host::game().ee_screens_ae_radius)(b_ as usize);
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
+                (crate::host::game().ee_screens_ae_recount)(b_ as usize, 0.0);
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
+                (crate::host::game().ee_screens_ae_level)(b_ as usize) as i32 as i64
+            }
             // ---- the computer player's (EE_CP_PLAYER_*)
             EE_CP_PLAYER_BEHAVIOR_FLOAT => {
                 io.f[0] = ee_data::tables::cp_behavior(v0 as usize).mFloatValue;

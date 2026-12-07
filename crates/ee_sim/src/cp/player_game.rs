@@ -12,7 +12,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::sync::Mutex;
 
 use super::fields::EeCpFields;
@@ -1180,12 +1180,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    let p = cp.player().names.mCivilizationFile.as_obj().string().cast::<c_char>();
-    if p.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the player's UString's text, copied at once
-    unsafe { CStr::from_ptr(p) }.to_bytes().to_vec()
+    cp.player().names.mCivilizationFile.as_obj().bytes().to_vec()
 }
 
 fn choose_civilization(cp: &Cp) {
@@ -1513,34 +1508,26 @@ fn make_save_file<'a>(c: &'a SaveCtx) -> super::file::SaveFile<'a> {
 }
 
 /// `Save`: the player's, then ee_sim::cp::save's block.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `file` is a live `FSFile`.
-pub unsafe fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
+pub fn ee_cp_pl_save(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_SAVE, file, 0, &[major as i64, minor as i64]) as i32;
-    let now = cp.now() as u32;
-    let fields = &*cp.ctx.fields;
+    let now = cp.now();
     let primitive = primitive();
-    let c = SaveCtx { cp, file, major: major as u32, minor: minor as u32, primitive };
+    let c = SaveCtx { cp, file, major, minor, primitive };
     let mut sf = make_save_file(&c);
-    save::save(&mut sf, fields, major as u32, minor as u32, now, r) as i32
+    save::save(&mut sf, c.cp.fields(), major, minor, now, r)
 }
 
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
-///
-/// # Safety
-/// As [`ee_cp_pl_save`].
-pub unsafe fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
+pub fn ee_cp_pl_load(player: u64, major: u32, minor: u32, file: u64) -> i32 {
     let cp = Cp::of(player);
     let r = cp.q(EE_CP_PLAYER_BASE_LOAD, file, 0, &[major as i64, minor as i64]) as i32;
-    let fields = cp.ctx.fields;
     let primitive = primitive();
-    let c = SaveCtx { cp, file, major: major as u32, minor: minor as u32, primitive };
+    let c = SaveCtx { cp, file, major, minor, primitive };
     let mut loaded = EeCpLoaded::default();
     let mut sf = make_save_file(&c);
-    let r = save::load(&mut sf, &mut *fields, major as u32, minor as u32, r, &mut loaded) as i32;
+    let r = save::load(&mut sf, c.cp.fields(), major, minor, r, &mut loaded);
     // the id the base Load read (the context was made before it)
     let cp = Cp::of(player);
     let id = cp.ctx.player_id;

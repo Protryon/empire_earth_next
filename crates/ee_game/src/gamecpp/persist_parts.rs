@@ -221,8 +221,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     r = if pl == 0 {
         PF_FAILED
     } else if ee_sim::units::player_kind::is_computer(pl as u64) {
-        // SAFETY: a live computer player and the open file
-        unsafe { ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64 }
+        ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64
     } else {
         super::player_hosts::player_load(pl, major as u32, minor as u32, file.0) as i64
     };
@@ -264,10 +263,9 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 252) {
         let (rr, bytes) = read_block(file, PP_STATE_LIMIT, false, 0);
         r = rr;
-        // SAFETY: the loaded computer player and the block's bytes
         if r == PF_OK
             && !bytes.is_empty()
-            && !unsafe { ee_sim::ai::next_game::ee_ai_next_load(cp as *mut c_void, bytes.as_ptr(), bytes.len()) }
+            && !ee_sim::ai::next_game::next_load(ee_sim::ai::CpHandle::from(cp as u64), &bytes)
         {
             r = PF_FAILED;
         }
@@ -276,10 +274,9 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
     if r == PF_OK && kind == 1 && cp != 0 && ee_sim::save_versions::EESaveHasUnitsLuaState(major, minor) {
         let (rr, bytes) = read_block(file, PP_STATE_LIMIT, false, b' ');
         r = rr;
-        // SAFETY: as above
         if r == PF_OK
             && !bytes.is_empty()
-            && !unsafe { ee_sim::ai::units_bind::ee_ai_units_load(cp as *mut c_void, bytes.as_ptr(), bytes.len()) }
+            && !ee_sim::ai::units_bind::units_load(ee_sim::ai::CpHandle::from(cp as u64), &bytes)
         {
             r = PF_FAILED;
         }
@@ -327,8 +324,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         r = file.write_long(kind);
         if r == PF_OK {
             r = if ee_sim::units::player_kind::is_computer(pl as u64) {
-                // SAFETY: a live computer player and the open file
-                unsafe { ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64 }
+                ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64
             } else {
                 super::player_hosts::player_save(pl, major as u32, minor as u32, file.0) as i64
             };
@@ -349,16 +345,13 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         if r == PF_OK && kind == 1 {
             // port: the next engine's state (Load: from 0.252); a script's failure is logged, its state goes
             let mut bytes = Vec::new();
-            // SAFETY: the live computer player
-            unsafe { ee_sim::ai::next_game::next_save(cp as *mut c_void, &mut bytes) };
+            ee_sim::ai::next_game::next_save(ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
             r = write_block(file, &bytes);
         }
         if r == PF_OK && kind == 1 {
             // port: the per-unit Lua interface's state (Load: from 0.280)
             let mut bytes = Vec::new();
-            let units = cpo(cp).mUnitsState.as_ptr();
-            // SAFETY: the live computer player and its per-unit state (or null)
-            unsafe { ee_sim::ai::units_bind::units_save(cp as *mut c_void, units, &mut bytes) };
+            ee_sim::ai::units_bind::units_save(ee_sim::ai::CpHandle::from(cp as u64), &mut bytes);
             r = write_block(file, &bytes);
         }
         i += 1;

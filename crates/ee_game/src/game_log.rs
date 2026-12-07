@@ -542,8 +542,7 @@ pub fn ee_units_order_log_host(op: u8, key: i64, text: &mut [u8]) -> usize {
         }
         return 0;
     }
-    // SAFETY: `text` has `text.len()` writable bytes
-    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text.as_mut_ptr(), text.len()) }
+    ee_sim::ai::names_db::name_copy(op, key, text)
 }
 
 /// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource
