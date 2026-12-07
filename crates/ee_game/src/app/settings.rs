@@ -131,6 +131,12 @@ pub struct EeAppSettingsFields {
     pub mIcedLoadSave: bool,
     /// port: the scenario picker screen drawn by iced (config.yaml `ui_iced: scenario_picker`)
     pub mIcedScenarioPicker: bool,
+    /// port: the in-game pause/options menu drawn by iced (config.yaml `ui_iced: pause_menu`)
+    pub mIcedPauseMenu: bool,
+    /// port: the in-game chat log dialog drawn by iced (config.yaml `ui_iced: chat_log`)
+    pub mIcedChatLog: bool,
+    /// port: the post-game summary screen drawn by iced (config.yaml `ui_iced: post_game`)
+    pub mIcedPostGame: bool,
 }
 
 impl Default for EeAppSettingsFields {
@@ -231,6 +237,9 @@ impl Default for EeAppSettingsFields {
             mIcedCampaign: false,
             mIcedLoadSave: false,
             mIcedScenarioPicker: false,
+            mIcedPauseMenu: false,
+            mIcedChatLog: false,
+            mIcedPostGame: false,
         }
     }
 }
@@ -406,6 +415,9 @@ fn setting_rows() -> Vec<Row> {
         flag("ui_iced", "campaign", s!(mIcedCampaign)),
         flag("ui_iced", "load_save", s!(mIcedLoadSave)),
         flag("ui_iced", "scenario_picker", s!(mIcedScenarioPicker)),
+        flag("ui_iced", "pause_menu", s!(mIcedPauseMenu)),
+        flag("ui_iced", "chat_log", s!(mIcedChatLog)),
+        flag("ui_iced", "post_game", s!(mIcedPostGame)),
         row("input", "mouse_sensitivity", Percent, s!(mMouseSensitivity), 1, ANY_MAXIMUM, true),
         flag("input", "right_hand_mouse", s!(mRightHandMouseOrientation)),
         row("input.scroll", "side_speed", Percent, s!(mSideScrollSpeed), 1, ANY_MAXIMUM, true),

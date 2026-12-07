@@ -20,6 +20,7 @@ pub const GOLD_BUTTON_TEXTURE: &str = "eegenericbutton_gold";
 pub const GENERIC_BACK_TEXTURE: &str = "eegenericback";
 /// The gold-framed panel texture (`dbuiback.csv`: `textures\EEGenericBack_gold.sst`).
 pub const GENERIC_BACK_GOLD_TEXTURE: &str = "eegenericback_gold";
+pub const GOLD_PANEL_TEXTURE: &str = "eegenericback_gold";
 /// The shared UI controls sprite sheet (`textures\uicontrols.png`, 128 x 128, 20 x 20 cells).
 pub const UI_CONTROLS_TEXTURE: &str = "uicontrols";
 /// The stretched middle columns (`mNormalLeft`..`mNormalRight`) and frame rows (`mNormalTop`..`mNormalBottom`,
@@ -275,6 +276,27 @@ fn synthetic_panel_skin_tinted(edge: [u8; 3], small: [u8; 3], large: [u8; 3]) ->
                 [small[0], small[1], small[2], 255]
             } else if x < 28 && y < 38 {
                 [large[0], large[1], large[2], 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            pixels.extend_from_slice(&color);
+        }
+    }
+    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
+}
+
+/// Synthetic `EEGenericBack_gold` panel skin (64 x 64) for unit tests.
+#[cfg(test)]
+pub(crate) fn synthetic_gold_panel_skin() -> PanelSkin {
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let color = if x >= 57 {
+                [215, 180, 75, 255]
+            } else if (49..56).contains(&x) && y < 7 {
+                [240, 210, 110, 255]
+            } else if x < 28 && y < 38 {
+                [225, 190, 85, 255]
             } else {
                 [0, 0, 0, 0]
             };

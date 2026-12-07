@@ -147,7 +147,7 @@ pub mod campaign_model;
 mod campaign_model_ffi;
 pub mod chat;
 #[cfg(not(test))]
-mod chat_ffi;
+pub(crate) mod chat_ffi;
 pub mod chat_line;
 pub mod chat_log;
 #[cfg(not(test))]
@@ -340,7 +340,7 @@ pub mod main_game;
 mod main_game_ffi;
 pub mod main_game_options;
 #[cfg(not(test))]
-mod main_game_options_ffi;
+pub(crate) mod main_game_options_ffi;
 pub mod main_group;
 pub(crate) mod main_group_calls;
 #[cfg(not(test))]
@@ -370,7 +370,7 @@ pub mod portrait;
 pub(crate) mod portrait_ffi;
 pub mod post_game;
 #[cfg(not(test))]
-mod post_game_ffi;
+pub(crate) mod post_game_ffi;
 #[cfg(not(test))]
 pub(crate) mod question_answers_ffi;
 pub mod save_load;

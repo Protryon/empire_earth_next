@@ -18,7 +18,10 @@
 
 pub mod campaign;
 pub mod file_picker;
+pub mod chat_log;
 pub mod main_menu;
+pub mod pause_menu;
+pub mod post_game;
 pub mod random_map;
 pub mod settings;
 pub mod single_player;
@@ -51,6 +54,12 @@ pub const FORM_CAMPAIGN: u32 = 8;
 pub const FORM_SP_LOAD: u32 = 13;
 /// The scenario picker form (`dbuiforms.csv`, `scenario_load_screen`).
 pub const FORM_SCENARIO_LOAD: u32 = 20;
+/// The in-game pause/options menu (`dbuiforms.csv`, `in_game_options_form`).
+pub const FORM_PAUSE_MENU: u32 = 28;
+/// The in-game chat log / previous messages dialog (`dbuiforms.csv`, `chat_log_form`).
+pub const FORM_CHAT_LOG: u32 = 29;
+/// The post-game summary screen (`dbuiforms.csv`, `post_game_summary_screen`).
+pub const FORM_POST_GAME: u32 = 25;
 
 /// Screens implemented in iced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +71,9 @@ pub enum ScreenId {
     Campaign,
     LoadSave,
     ScenarioPicker,
+    PauseMenu,
+    ChatLog,
+    PostGame,
 }
 
 #[cfg(not(test))]
@@ -73,6 +85,9 @@ const ALL_SCREENS: [ScreenId; 7] = [
     ScreenId::Campaign,
     ScreenId::LoadSave,
     ScreenId::ScenarioPicker,
+    ScreenId::PauseMenu,
+    ScreenId::ChatLog,
+    ScreenId::PostGame,
 ];
 
 impl ScreenId {
@@ -85,6 +100,9 @@ impl ScreenId {
             ScreenId::Campaign => FORM_CAMPAIGN,
             ScreenId::LoadSave => FORM_SP_LOAD,
             ScreenId::ScenarioPicker => FORM_SCENARIO_LOAD,
+            ScreenId::PauseMenu => FORM_PAUSE_MENU,
+            ScreenId::ChatLog => FORM_CHAT_LOG,
+            ScreenId::PostGame => FORM_POST_GAME,
         }
     }
 
@@ -97,6 +115,9 @@ impl ScreenId {
             FORM_CAMPAIGN => Some(ScreenId::Campaign),
             FORM_SP_LOAD => Some(ScreenId::LoadSave),
             FORM_SCENARIO_LOAD => Some(ScreenId::ScenarioPicker),
+            FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
+            FORM_CHAT_LOG => Some(ScreenId::ChatLog),
+            FORM_POST_GAME => Some(ScreenId::PostGame),
             _ => None,
         }
     }
@@ -110,6 +131,9 @@ impl ScreenId {
             ScreenId::Campaign => &FAILED_CAMPAIGN,
             ScreenId::LoadSave => &FAILED_LOAD_SAVE,
             ScreenId::ScenarioPicker => &FAILED_SCENARIO_PICKER,
+            ScreenId::PauseMenu => &FAILED_PAUSE_MENU,
+            ScreenId::ChatLog => &FAILED_CHAT_LOG,
+            ScreenId::PostGame => &FAILED_POST_GAME,
         }
     }
 
@@ -128,6 +152,9 @@ impl ScreenId {
             ScreenId::Campaign => s.mIcedCampaign,
             ScreenId::LoadSave => s.mIcedLoadSave,
             ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
+            ScreenId::PauseMenu => s.mIcedPauseMenu,
+            ScreenId::ChatLog => s.mIcedChatLog,
+            ScreenId::PostGame => s.mIcedPostGame,
         };
         flag && !self.failed_flag().load(Ordering::SeqCst)
     }
@@ -141,6 +168,9 @@ impl ScreenId {
             ScreenId::Campaign => "campaign picker",
             ScreenId::LoadSave => "load game screen",
             ScreenId::ScenarioPicker => "scenario picker",
+            ScreenId::PauseMenu => "pause menu",
+            ScreenId::ChatLog => "chat log dialog",
+            ScreenId::PostGame => "post-game summary screen",
         }
     }
 }
@@ -155,6 +185,9 @@ static FAILED_RANDOM_MAP: AtomicBool = AtomicBool::new(false);
 static FAILED_CAMPAIGN: AtomicBool = AtomicBool::new(false);
 static FAILED_LOAD_SAVE: AtomicBool = AtomicBool::new(false);
 static FAILED_SCENARIO_PICKER: AtomicBool = AtomicBool::new(false);
+static FAILED_PAUSE_MENU: AtomicBool = AtomicBool::new(false);
+static FAILED_CHAT_LOG: AtomicBool = AtomicBool::new(false);
+static FAILED_POST_GAME: AtomicBool = AtomicBool::new(false);
 
 /// Texts read on the UI thread when a screen (re)opens.
 #[cfg_attr(test, allow(dead_code))]
@@ -165,6 +198,9 @@ enum OpenedTexts {
     RandomMap(Box<random_map::Snapshot>),
     Campaign(campaign::Texts),
     FilePicker(file_picker::FilePickerKind, file_picker::Snapshot),
+    PauseMenu(pause_menu::Texts),
+    ChatLog(chat_log::Texts),
+    PostGame(Box<post_game::Texts>),
 }
 
 /// Unified message type for [`ee_iced::Overlay`] across all iced screens.
@@ -176,6 +212,9 @@ enum ScreenMessage {
     RandomMap(random_map::Message),
     Campaign(campaign::Message),
     FilePicker(file_picker::Message),
+    PauseMenu(pause_menu::Message),
+    ChatLog(chat_log::Message),
+    PostGame(post_game::Message),
 }
 
 /// Actions sent from the graphics thread back to the UI thread.
@@ -190,6 +229,9 @@ enum ScreenAction {
     LobbyCheckbox { control: u32, checked: bool, event: u32 },
     SaveLoadEvent(u32),
     ListSelect { form: u32, control: u32, line: u32 },
+    PauseMenuEvent(u32),
+    ChatEvent(u32),
+    PostGameEvent(u32),
 }
 
 /// What the threads hand each other.
@@ -230,6 +272,9 @@ enum Screen {
     RandomMap(random_map::RandomMap),
     Campaign(Box<campaign::CampaignPicker>),
     FilePicker(Box<file_picker::FilePicker>),
+    PauseMenu(pause_menu::PauseMenu),
+    ChatLog(chat_log::ChatLogDialog),
+    PostGame(Box<post_game::PostGameScreen>),
 }
 
 impl Screen {
@@ -244,6 +289,9 @@ impl Screen {
                 file_picker::FilePickerKind::LoadGame => ScreenId::LoadSave,
                 file_picker::FilePickerKind::Scenario => ScreenId::ScenarioPicker,
             },
+            Screen::PauseMenu(_) => ScreenId::PauseMenu,
+            Screen::ChatLog(_) => ScreenId::ChatLog,
+            Screen::PostGame(_) => ScreenId::PostGame,
         }
     }
 
@@ -255,6 +303,9 @@ impl Screen {
             Screen::RandomMap(r) => r.view::<ee_iced::Renderer>(size).map(ScreenMessage::RandomMap),
             Screen::Campaign(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::Campaign),
             Screen::FilePicker(f) => f.view::<ee_iced::Renderer>(size).map(ScreenMessage::FilePicker),
+            Screen::PauseMenu(p) => p.view::<ee_iced::Renderer>(size).map(ScreenMessage::PauseMenu),
+            Screen::ChatLog(c) => c.view::<ee_iced::Renderer>(size).map(ScreenMessage::ChatLog),
+            Screen::PostGame(g) => g.view::<ee_iced::Renderer>(size).map(ScreenMessage::PostGame),
         }
     }
 
@@ -300,6 +351,15 @@ impl Screen {
                     }
                 })
                 .collect(),
+            (Screen::PauseMenu(p), ScreenMessage::PauseMenu(msg)) => {
+                p.update(msg).map(ScreenAction::PauseMenuEvent).into_iter().collect()
+            }
+            (Screen::ChatLog(c), ScreenMessage::ChatLog(msg)) => {
+                c.update(msg).map(ScreenAction::ChatEvent).into_iter().collect()
+            }
+            (Screen::PostGame(g), ScreenMessage::PostGame(msg)) => {
+                g.update(msg).map(ScreenAction::PostGameEvent).into_iter().collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -315,6 +375,9 @@ struct Runtime {
     random_map_assets: Option<random_map::Assets>,
     campaign_assets: Option<campaign::Assets>,
     file_picker_assets: Option<file_picker::Assets>,
+    pause_menu_assets: Option<pause_menu::Assets>,
+    chat_log_assets: Option<chat_log::Assets>,
+    post_game_assets: Option<post_game::Assets>,
     active: Option<Screen>,
 }
 
@@ -329,6 +392,9 @@ impl Runtime {
             random_map_assets: None,
             campaign_assets: None,
             file_picker_assets: None,
+            pause_menu_assets: None,
+            chat_log_assets: None,
+            post_game_assets: None,
             active: None,
         }
     }
@@ -444,6 +510,52 @@ impl Runtime {
                     }
                 };
                 self.active = Some(Screen::FilePicker(Box::new(file_picker::FilePicker::new(kind, assets, snap))));
+            OpenedTexts::PauseMenu(t) => {
+                if let Some(Screen::PauseMenu(p)) = self.active.as_mut() {
+                    p.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.pause_menu_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = pause_menu::Assets::load().map_err(|e| (ScreenId::PauseMenu, e))?;
+                        self.pause_menu_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::PauseMenu(pause_menu::PauseMenu::new(assets, t)));
+                Ok(())
+            }
+            OpenedTexts::ChatLog(t) => {
+                if let Some(Screen::ChatLog(c)) = self.active.as_mut() {
+                    c.set_texts(t);
+                    return Ok(());
+                }
+                let assets = match self.chat_log_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = chat_log::Assets::load().map_err(|e| (ScreenId::ChatLog, e))?;
+                        self.chat_log_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::ChatLog(chat_log::ChatLogDialog::new(assets, t)));
+                Ok(())
+            }
+            OpenedTexts::PostGame(t) => {
+                if let Some(Screen::PostGame(g)) = self.active.as_mut() {
+                    g.set_texts(*t);
+                    return Ok(());
+                }
+                let assets = match self.post_game_assets.clone() {
+                    Some(a) => a,
+                    None => {
+                        let loaded = post_game::Assets::load().map_err(|e| (ScreenId::PostGame, e))?;
+                        self.post_game_assets = Some(loaded.clone());
+                        loaded
+                    }
+                };
+                self.active = Some(Screen::PostGame(Box::new(post_game::PostGameScreen::new(assets, *t))));
                 Ok(())
             }
         }
@@ -511,6 +623,9 @@ pub fn pump_begin() {
                 last_fp = Some(snap.clone());
                 OpenedTexts::FilePicker(file_picker::FilePickerKind::Scenario, snap)
             }
+            ScreenId::PauseMenu => OpenedTexts::PauseMenu(pause_menu::Texts::read(&mut host)),
+            ScreenId::ChatLog => OpenedTexts::ChatLog(chat_log::Texts::read(&mut host)),
+            ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
         };
         mailbox(|m| {
             m.events.clear();
@@ -601,6 +716,17 @@ pub fn pump_begin() {
             ScreenAction::ListSelect { form: form_id, control, line } => {
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 host.op(file_picker::OP_FORM_LIST_SELECT, form_id, control, line, 0);
+            ScreenAction::PauseMenuEvent(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::main_game_options_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::ChatEvent(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::chat_ffi::dispatch(&mut host, event);
+            }
+            ScreenAction::PostGameEvent(event) => {
+                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+                crate::screens::post_game_ffi::dispatch(&mut host, event);
             }
         }
         direct::manager_call(manager, EeUiManagerCall::LockForCopy, 1, 0, 0);
@@ -733,6 +859,9 @@ mod tests {
         assert_eq!(ScreenId::from_form(FORM_CAMPAIGN), Some(ScreenId::Campaign));
         assert_eq!(ScreenId::from_form(FORM_SP_LOAD), Some(ScreenId::LoadSave));
         assert_eq!(ScreenId::from_form(FORM_SCENARIO_LOAD), Some(ScreenId::ScenarioPicker));
+        assert_eq!(ScreenId::from_form(FORM_PAUSE_MENU), Some(ScreenId::PauseMenu));
+        assert_eq!(ScreenId::from_form(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
+        assert_eq!(ScreenId::from_form(FORM_POST_GAME), Some(ScreenId::PostGame));
         assert_eq!(ScreenId::from_form(0), None);
         assert_eq!(ScreenId::from_form(999), None);
         assert_eq!(ScreenId::MainMenu.form_id(), FORM_MAIN_MENU);
@@ -742,5 +871,8 @@ mod tests {
         assert_eq!(ScreenId::Campaign.form_id(), FORM_CAMPAIGN);
         assert_eq!(ScreenId::LoadSave.form_id(), FORM_SP_LOAD);
         assert_eq!(ScreenId::ScenarioPicker.form_id(), FORM_SCENARIO_LOAD);
+        assert_eq!(ScreenId::PauseMenu.form_id(), FORM_PAUSE_MENU);
+        assert_eq!(ScreenId::ChatLog.form_id(), FORM_CHAT_LOG);
+        assert_eq!(ScreenId::PostGame.form_id(), FORM_POST_GAME);
     }
 }
