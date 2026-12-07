@@ -1045,13 +1045,12 @@ pub(crate) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
                 ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, text) as i64
             }
             O::RunFsInitialize => {
-                let mut empty = ee_base::fs::spec::EeFsString::blank();
+                let empty = ee_base::ustring::OwnedUString::with_capacity(0);
                 ee_base::fs::spec::ee_fs_initialize(
                     &empty,
-                    ee_base::ustring::ee_ustring_startup_path(false).cast(),
-                    ee_base::ustring::ee_ustring_startup_path(true).cast(),
+                    &mut *ee_base::ustring::ee_ustring_startup_path(false),
+                    &mut *ee_base::ustring::ee_ustring_startup_path(true),
                 );
-                empty.free();
                 0
             }
             O::DuPlaySound => {
