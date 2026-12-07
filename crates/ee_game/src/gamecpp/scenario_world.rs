@@ -190,8 +190,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             drop(unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<EeAppCameraKey>(a[0] as usize)) })
         }
         EE_SCENARIO_WC_FLUSH => {
-            // SAFETY: the live world, on the simulation thread
-            unsafe { crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world) };
+            crate::rts::world::ffi::ee_rts_world_flush_queued_placements(world);
         }
         // `gWorld.mMap->PlaceUnitOnGround(unit)` (a0 the unit)
         EE_SCENARIO_WC_PLACE_ON_GROUND => {

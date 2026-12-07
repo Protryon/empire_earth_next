@@ -823,7 +823,8 @@ pub(crate) mod ffi {
         pub fn release_pending(player: usize) {
             let o = ee_sim::world::player_fields::objects_of(player as u64);
             // SAFETY: the live player's group lists
-            unsafe { super::ee_rts_eeplayer_release_pending_units(pv(player), (*o).mGroupLists.cast()) }
+            let groups = unsafe { &mut *(*o).mGroupLists };
+            super::ee_rts_eeplayer_release_pending_units(pv(player), groups);
         }
 
         pub fn removing_unit(player: usize, unit: usize) {
@@ -903,24 +904,22 @@ pub(crate) mod ffi {
     ///
     /// # Safety
     /// `groups` is the player's live group lists.
-    pub unsafe fn ee_rts_eeplayer_add_pending_units(
+    pub fn ee_rts_eeplayer_add_pending_units(
         player: *mut c_void,
-        groups: *mut c_void,
+        groups: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
         keep_id: bool,
         release: bool,
     ) {
-        // SAFETY: the caller's contract
-        unsafe { ee_sim::units::group_obj::ee_units_player_groups_do(groups.cast(), 0) };
+        ee_sim::units::group_obj::ee_units_player_groups_do(groups, 0);
         add_pending_units(&mut Ffi, player as usize, keep_id, release)
     }
 
     /// `EEPlayer::ReleasePendingUnits`: the pending groups cleared, then `RTSPlayer`'s.
-    ///
-    /// # Safety
-    /// As [`ee_rts_eeplayer_add_pending_units`].
-    pub unsafe fn ee_rts_eeplayer_release_pending_units(player: *mut c_void, groups: *mut c_void) {
-        // SAFETY: the caller's contract
-        unsafe { ee_sim::units::group_obj::ee_units_player_groups_do(groups.cast(), 1) };
+    pub fn ee_rts_eeplayer_release_pending_units(
+        player: *mut c_void,
+        groups: &mut ee_sim::units::group_obj::EeUnitsPlayerGroups,
+    ) {
+        ee_sim::units::group_obj::ee_units_player_groups_do(groups, 1);
         release_pending_units(&mut Ffi, player as usize)
     }
 

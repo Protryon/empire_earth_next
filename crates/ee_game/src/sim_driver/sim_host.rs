@@ -825,7 +825,7 @@ pub fn sweep(kind: i32, arg: i32) {
         EE_SIM_DRIVER_SWEEP_FIVE_MINUTES => {
             // every five game minutes of a captured game
             // SAFETY: the simulation thread holds the world
-            unsafe { ee_sim::formations::units::capture_sweep() };
+            ee_sim::formations::units::capture_sweep();
             combat_capture_sweep();
             tech_capture::ee_gamecpp_tech_capture_sweep(); // the tech trees' sweep (ee/EETechCapture.h)
             calamity_capture::ee_gamecpp_capture_calamity_sweep(); // CanCastAt over every calamity class (ee/EETechCapture.h)

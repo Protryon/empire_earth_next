@@ -1257,10 +1257,9 @@ pub fn ee_gamecpp_calamity_class_valid_target(kl: *mut c_void, cx: *mut c_void, 
 ///
 /// # Safety
 /// `center` and `out` are three floats each.
-pub unsafe fn ee_gamecpp_calamity_class_random_location(kl: *mut c_void, center: *const [f32; 3], out: *mut [f32; 3]) {
+pub unsafe fn ee_gamecpp_calamity_class_random_location(kl: *mut c_void, center: &[f32; 3], out: &mut [f32; 3]) {
     let kl = kl as P;
-    // SAFETY: the caller's contract
-    let (center, o) = unsafe { (*center, *out) };
+    let (center, o) = (*center, *out);
     let center = Ge3DPoint::new(center[0], center[1], center[2]);
     let mut o = Ge3DPoint::new(o[0], o[1], o[2]);
     let mut tile;
@@ -1282,8 +1281,7 @@ pub unsafe fn ee_gamecpp_calamity_class_random_location(kl: *mut c_void, center:
         }
     }
     o.z = crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32;
-    // SAFETY: the caller's contract
-    unsafe { *out = [o.x, o.y, o.z] };
+    *out = [o.x, o.y, o.z];
 }
 
 /// `Place`: the volcano makes units step aside from its site at the tile; nothing for the other classes.

@@ -2097,9 +2097,7 @@ pub unsafe fn ee_units_player_groups_push(p: *mut EeUnitsPlayerGroups, list: u32
 ///
 /// # Safety
 /// As [`ee_units_player_groups_len`].
-pub unsafe fn ee_units_player_groups_do(p: *mut EeUnitsPlayerGroups, op: u32) {
-    // SAFETY: the caller's contract
-    let l = unsafe { &mut *p };
+pub fn ee_units_player_groups_do(l: &mut EeUnitsPlayerGroups, op: u32) {
     match op {
         0 => l.start_pending(),
         1 => l.clear(EE_UNITS_PLAYER_GROUPS_PENDING),

@@ -47,7 +47,7 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as i32,
         EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as i32,
         EE_CALAMITY_IO_RECTANGLE => {
-            let r = &raw mut crate::gamecpp::records::cal_links(c).mRectangle;
+            let r = &mut crate::gamecpp::records::cal_links(c).mRectangle;
             if l {
                 ee_ge_rect_load(r, file)
             } else {
@@ -91,9 +91,9 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
-        ee_ge_3d_point_load(p, file)
+        ee_ge_3d_point_load(&mut *p, file)
     } else {
-        ee_ge_3d_point_save(p, file)
+        ee_ge_3d_point_save(&*p, file)
     }
 }
 

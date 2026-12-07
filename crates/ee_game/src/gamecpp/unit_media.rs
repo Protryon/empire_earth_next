@@ -98,11 +98,7 @@ pub unsafe fn ee_units_snd_play_node(sound: *const c_void, vol: f32, pan: f32, p
 /// `SESMInstanceNode` / `gSoundManager` node operations:
 /// 0=Reference, 1=Dereference, 2=Stop(false), 3=Stop(!GetIsLooping), 4=GetIsLooping,
 /// 5=UIsNone32(GetInstanceID), 6=GetSampleID, 7=SetSoundParameters(f0, f1, f2).
-///
-/// # Safety
-/// `node` is a live `SESMInstanceNode*` (or null where the sound manager accepts null).
-pub unsafe fn ee_units_snd_node_op(node: *mut c_void, op: i32, f0: f32, f1: f32, f2: f32) -> i64 {
-    let n = node as usize;
+pub fn ee_units_snd_node_op(n: usize, op: i32, f0: f32, f1: f32, f2: f32) -> i64 {
     let m = sound_manager();
     match op {
         0 => {

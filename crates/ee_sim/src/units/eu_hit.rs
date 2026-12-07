@@ -357,7 +357,7 @@ pub mod game {
                 if let Some(v) = crate::units::cu_view::eu_view(op, unit, a, b, c) {
                     return v;
                 }
-                (crate::host::game().ee_units_eu_host)(op, unit as usize as *mut c_void, a, b, c)
+                (crate::host::game().ee_units_eu_host)(op, unit as usize as *mut c_void)
             }
         }
     }

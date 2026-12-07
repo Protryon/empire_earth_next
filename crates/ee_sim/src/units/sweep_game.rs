@@ -22,8 +22,6 @@ use crate::units::rust_goal::{
     EE_UNITS_GOAL_NEW_UNLOAD,
 };
 use crate::units::unit_sweep::*;
-use crate::world::WorldRead;
-use crate::world::WorldView;
 
 /// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
 use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
@@ -101,14 +99,12 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
                 )
             }
             EE_UNITS_SWEEP_OP_ADD_PENDING => {
-                let groups = (*crate::world::player_fields::objects_of(a)).mGroupLists;
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), groups.cast(), false, true);
+                let groups = &mut *(*crate::world::player_fields::objects_of(a)).mGroupLists;
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), groups, false, true);
                 0
             }
             EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
-                let t = WorldRead::begin();
-                let world = WorldView::global(&t).map_or(0, |w| w.handle());
-                (crate::host::game().ee_rts_world_flush_queued_placements)(p(world));
+                (crate::host::game().ee_rts_world_flush_queued_placements)();
                 0
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {

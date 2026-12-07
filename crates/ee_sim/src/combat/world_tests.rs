@@ -771,7 +771,7 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
     fn location(_: *mut c_void, _: u64) -> [f32; 16] {
         [0.0; 16]
     }
-    unsafe fn intersects(_: *mut c_void, _: u64, _: *const [f32; 6], _: i32, _: u32, _: f32) -> i32 {
+    unsafe fn intersects(_: *mut c_void, _: u64, _: Option<&[f32; 6]>, _: u32, _: f32) -> i32 {
         0
     }
     unsafe fn footprint(_: *mut c_void, _: u64) -> [i32; 2] {

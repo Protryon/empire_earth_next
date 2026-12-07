@@ -668,9 +668,10 @@ pub fn ee_ai_out_of_synch_checksum() -> u32 {
 ///
 /// # Safety
 /// On the simulation thread, with the world live.
-pub unsafe fn out_of_synch_dump() -> Vec<u8> {
+pub fn out_of_synch_dump() -> Vec<u8> {
     let mut text = next_host::areas_line();
-    let t = WorldRead::begin();
+    // SAFETY: called on the simulation thread during out-of-synch dump
+    let t = unsafe { WorldRead::begin() };
     if let Some(world) = WorldView::global(&t) {
         for i in 0..world.num_players() {
             let Some(p) = world.player(i as usize) else { continue };

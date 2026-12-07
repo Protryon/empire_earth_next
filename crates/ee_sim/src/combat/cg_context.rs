@@ -350,13 +350,18 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         near: Vec::new(),
         footprint: Vec::new(),
     };
+    unsafe fn intersects(ctx: *mut c_void, candidate: u64, line: Option<&[f32; 6]>, lod: u32, scale: f32) -> i32 {
+        let a = &*(*ctx.cast::<*const crate::world::unit::Unit>());
+        let b = &*(std::ptr::with_exposed_provenance::<crate::world::unit::Unit>(candidate as usize));
+        (crate::host::game().ee_units_cgq_intersects)(a, b, line, lod, scale)
+    }
     let query = EeCombatQueryHost {
         ctx: std::ptr::from_mut(&mut c).cast(),
         read,
         handle,
         act,
         location,
-        intersects: (crate::host::game().ee_units_cgq_intersects),
+        intersects,
         footprint_tile: crate::combat::cg_query::ee_units_cgq_footprint_tile,
     };
     body(&EeCombatWorldHost { query, op, class });

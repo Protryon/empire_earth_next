@@ -738,20 +738,18 @@ pub fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -> i32 {
         r = f.read_long(&mut ef(m).mInterval);
         r == 0
     } && {
-        r = unsafe {
-            ee_render::geval::values::ee_ge_color_load(
-                (&raw mut (*super::records::env_fields(m)).mC24).cast(),
-                f.0 as *mut c_void,
-            )
-        } as _;
+        let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
+        r = ee_render::geval::values::ee_ge_color_load(&mut c, f.0 as *mut c_void) as _;
+        ef(m).mC24.red = c[0];
+        ef(m).mC24.green = c[1];
+        ef(m).mC24.blue = c[2];
         r == 0
     } && {
-        r = unsafe {
-            ee_render::geval::values::ee_ge_color_load(
-                (&raw mut (*super::records::env_fields(m)).mC18).cast(),
-                f.0 as *mut c_void,
-            )
-        } as _;
+        let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
+        r = ee_render::geval::values::ee_ge_color_load(&mut c, f.0 as *mut c_void) as _;
+        ef(m).mC18.red = c[0];
+        ef(m).mC18.green = c[1];
+        ef(m).mC18.blue = c[2];
         r == 0
     } {
         r = f.read_ulong(&mut ef(m).mL50);
@@ -809,20 +807,12 @@ pub fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -> i32 {
         r = f.write_long(ef(m).mInterval);
         r == 0
     } && {
-        r = unsafe {
-            ee_render::geval::values::ee_ge_color_save(
-                (&raw mut (*super::records::env_fields(m)).mC24).cast(),
-                f.0 as *mut c_void,
-            )
-        } as _;
+        let c = ef(m).mC24;
+        r = ee_render::geval::values::ee_ge_color_save(&[c.red, c.green, c.blue], f.0 as *mut c_void) as _;
         r == 0
     } && {
-        r = unsafe {
-            ee_render::geval::values::ee_ge_color_save(
-                (&raw mut (*super::records::env_fields(m)).mC18).cast(),
-                f.0 as *mut c_void,
-            )
-        } as _;
+        let c = ef(m).mC18;
+        r = ee_render::geval::values::ee_ge_color_save(&[c.red, c.green, c.blue], f.0 as *mut c_void) as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);

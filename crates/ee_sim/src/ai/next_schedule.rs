@@ -50,10 +50,7 @@ fn computer(p: &PlayerView<'_>) -> u64 {
 
 /// `Update` (the physics tick): the game log's tick, the sim hash, the micro step, then the computer player whose
 /// turn it is.
-///
-/// # Safety
-/// The simulation thread, the game set up.
-pub unsafe fn ee_ai_update() {
+pub fn ee_ai_update() {
     let time = now();
     host(EE_AI_NEXT_HOST_GAME_LOG_TICK, CpHandle::NULL, time as i64, 0, 0);
     let count = schedule().players.len();
@@ -94,7 +91,7 @@ pub unsafe fn ee_ai_update() {
 ///
 /// # Safety
 /// `next_player` and `next_time` are writable.
-pub unsafe fn ee_ai_schedule_get(next_player: *mut i64, next_time: *mut i64) -> i64 {
+pub fn ee_ai_schedule_get(next_player: &mut i64, next_time: &mut i64) -> i64 {
     let s = schedule();
     *next_player = s.next_player as i64;
     *next_time = s.next_time as i64;

@@ -412,13 +412,13 @@ pub unsafe fn uu_host_units_len(units: *const c_void) -> u32 {
 
 /// `ee_units_uu_host_units_get` (was `EEFOFindNewTargetNearOldTarget.cpp`).
 /// cbindgen:ignore
-pub unsafe fn uu_host_units_get(units: *const c_void, out: *mut u64) {
+pub unsafe fn uu_host_units_get(units: *const c_void, out: &mut [u64]) {
     let ptrs = units as *const *const usize;
     let (begin, end) = (*ptrs, *ptrs.add(1));
     if !begin.is_null() && end > begin {
-        let len = end.offset_from(begin) as usize;
-        for i in 0..len {
-            *out.add(i) = *begin.add(i) as u64;
+        let len = (end.offset_from(begin) as usize).min(out.len());
+        for (dst, i) in out.iter_mut().zip(0..len) {
+            *dst = *begin.add(i) as u64;
         }
     }
 }
@@ -427,7 +427,7 @@ pub unsafe fn uu_host_units_get(units: *const c_void, out: *mut u64) {
 
 /// `ee_units_upgrade_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
-pub unsafe fn upgrade_host(op: i32, _upgrade: *mut c_void, _object: *mut c_void, _player: *mut c_void) -> i32 {
+pub fn upgrade_host(op: i32) -> i32 {
     use ee_sim::units::upgrade_media::{
         EE_UNITS_UPGRADE_OP_DATABASE_ENTER, EE_UNITS_UPGRADE_OP_DATABASE_LEAVE, EE_UNITS_UPGRADE_OP_UPGRADE_ENTER,
         EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE,
@@ -437,12 +437,15 @@ pub unsafe fn upgrade_host(op: i32, _upgrade: *mut c_void, _object: *mut c_void,
     let lock = |cell: &std::sync::OnceLock<usize>| {
         *cell.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize) as *const ee_base::ts::EeTsSection
     };
-    match op {
-        EE_UNITS_UPGRADE_OP_DATABASE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&DB_LOCK)),
-        EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&DB_LOCK)),
-        EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&UPG_LOCK)),
-        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&UPG_LOCK)),
-        _ => {}
+    // SAFETY: static `OnceLock` sections created by `ee_ts_section_new`
+    unsafe {
+        match op {
+            EE_UNITS_UPGRADE_OP_DATABASE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&DB_LOCK)),
+            EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&DB_LOCK)),
+            EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => ee_base::ts::ee_ts_section_enter(lock(&UPG_LOCK)),
+            EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => ee_base::ts::ee_ts_section_leave(lock(&UPG_LOCK)),
+            _ => {}
+        }
     }
     0
 }

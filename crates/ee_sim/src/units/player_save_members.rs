@@ -175,13 +175,20 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
     // SAFETY (every arm): the caller's contract; the members are the live player's
     unsafe {
         let pl = &mut *(p as usize as *mut Player);
-        let color = std::ptr::from_mut(&mut pl.objects.mColor).cast();
         let name = pl.names.mName.rec;
         Some(match op {
-            #[allow(clippy::unnecessary_cast)]
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => (crate::host::game().ee_ge_color_load)(color, f) as i32,
-            #[allow(clippy::unnecessary_cast)]
-            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => (crate::host::game().ee_ge_color_save)(color, f) as i32,
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => {
+                let mut rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
+                let r = (crate::host::game().ee_ge_color_load)(&mut rgb, f);
+                pl.objects.mColor.red = rgb[0];
+                pl.objects.mColor.green = rgb[1];
+                pl.objects.mColor.blue = rgb[2];
+                r
+            }
+            EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => {
+                let rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
+                (crate::host::game().ee_ge_color_save)(&rgb, f)
+            }
             EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
                 let c = pl.objects.mColor;
                 pl.objects.mShadeColor.red = c.red * 0.6;
@@ -192,7 +199,7 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
             EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD => ee_base::ustring::ee_uwstring_load_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE => ee_base::ustring::ee_uwstring_save_file(name, f) as i32,
             EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING => {
-                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, pl.objects.mGroupLists.cast(), true, false);
+                (crate::host::game().ee_rts_eeplayer_add_pending_units)(pv, &mut *pl.objects.mGroupLists, true, false);
                 0
             }
             #[allow(clippy::unnecessary_cast)]
