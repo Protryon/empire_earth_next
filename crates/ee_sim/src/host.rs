@@ -8,13 +8,13 @@
 
 #![allow(clippy::type_complexity)]
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
 #[cfg(not(test))]
 use crate::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
 use crate::records::EeAreaEffectList;
-use crate::scenario::entry::{EeScenarioHostContext, EeScenarioStreamContext, EeScenarioTextContext};
+use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
 use crate::scenario::host::EeScenarioTiles;
 use crate::tech::area_effect::EeCxxAreaEffect;
 #[cfg(not(test))]
@@ -52,25 +52,29 @@ pub struct GameHost {
     pub ee_gamecpp_tech_tree_player: fn(*mut c_void) -> *mut c_void,
     pub ee_screens_aem_has_area_effect: fn(i32, i32, i32, i32) -> bool,
     pub ee_screens_aem_template_radius: fn(u32) -> f32,
-    pub ee_scenariocpp_entry: unsafe fn(u32, *mut c_void, i64, i64) -> i64,
+    pub ee_scenariocpp_entry: fn(u32, u64, i64, EeScenarioEntryIo<'_>) -> i64,
     pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
     pub ee_scenariocpp_host_players: fn(i32, bool, i32, Option<&[i32]>, u32),
     pub ee_scenariocpp_host_write: fn(u32, i32, i64, i64, i64),
     pub ee_scenariocpp_host_tiles: fn(u32, i32, i32, i32, &mut EeScenarioTiles),
-    pub ee_scenariocpp_host_world: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_cu: unsafe fn(&EeScenarioHostContext, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_cu: fn(u64, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_class: fn(u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_read: fn(u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_y: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_object: unsafe fn(&EeScenarioHostContext, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_create: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_atom: unsafe fn(*mut c_void, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_y: fn(
+        crate::scenario::entry::EeScenarioYCtx<'_>,
+        u32,
+        &[i64; 6],
+        Option<&mut crate::scenario::elements::EESMDialogMessage>,
+    ) -> i64,
+    pub ee_scenariocpp_world_object: fn(Option<&crate::scenario::elements::EESMCondition>, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
+    pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_host_object: fn(i32) -> *const crate::scenario::fields::EeScenarioObjectFields,
-    pub ee_scenariocpp_stream_io: unsafe fn(&mut EeScenarioStreamContext, u32, u32, u32, *mut c_void) -> i32,
+    pub ee_scenariocpp_stream_io: fn(u64, EeScenarioStreamIo<'_>) -> i32,
     pub ee_scenariocpp_list_op: fn(u32, u32, usize) -> *mut c_void,
-    pub ee_scenariocpp_round_op: unsafe fn(*mut c_void, u32, i64, i64, f32) -> i64,
-    pub ee_scenariocpp_text_op:
-        unsafe fn(&mut EeScenarioTextContext, u32, u32, i32, *mut c_void, *const c_char, *const c_char) -> *mut c_void,
+    pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
+    pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
     pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
     pub ee_screenscpp_civh_variant_factor: fn(i64) -> f32,
     pub ee_screenscpp_civl_open: fn(usize) -> i32,
@@ -79,10 +83,10 @@ pub struct GameHost {
     pub ee_screens_ui_post: fn(u32, *mut c_void, *mut c_void) -> i32,
     pub ee_units_upgrade_call: unsafe fn(i32, *mut c_void, i32, *mut c_void) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
-    pub ee_scenariocpp_capture: unsafe fn(u32, *const c_void, i64, i64) -> i64,
+    pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
     /// One float read.
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
-    pub ee_contagion_world: unsafe fn(u32, u64, u64, u64, f32, *mut c_void) -> i64,
+    pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     pub ee_units_cls_cond_host: fn(i32, u64, u64, i64, i64) -> i64,
     pub ee_units_dm_host: fn(i32, u64, i64, i64) -> i64,
     pub ee_units_dop_host: fn(i32, u64, u64, i64, i64) -> i64,

@@ -193,9 +193,10 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             )
             .unwrap_or_else(|| {
                 (crate::host::game().ee_scenariocpp_world_y)(
-                    core::ptr::null_mut(),
+                    crate::scenario::entry::EeScenarioYCtx::None,
                     crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_OBJECT,
                     &[a[0], a[1], a[2], a[3], 0, 0],
+                    None,
                 )
             }),
             EE_SCENARIO_EV_PLAY => {
@@ -207,9 +208,10 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 .is_none()
                 {
                     (crate::host::game().ee_scenariocpp_world_y)(
-                        core::ptr::null_mut(),
+                        crate::scenario::entry::EeScenarioYCtx::None,
                         crate::scenario::effect_text::EE_SCENARIO_WY_SOUND_PLAY,
                         &[a[0], a[1], a[2], a[3], 0, 0],
+                        None,
                     );
                 }
                 0
