@@ -24,9 +24,10 @@ pub(super) fn is_lobby_form(form: u32) -> bool {
     [FORM_LAN_LOBBY, FORM_WON_INTERNET, FORM_WON_DIALOGS, FORM_WON_STAGING].contains(&form)
 }
 
-/// An iced screen covers the WON lobby: the graphics thread draws it in place of the lobby's frame (any thread).
+/// An iced screen covers the WON lobby (the top of the screen stack is one of its screens): the graphics thread
+/// draws it in place of the lobby's frame (any thread).
 pub fn lobby_covered() -> bool {
-    is_lobby_form(super::ACTIVE.load(std::sync::atomic::Ordering::SeqCst))
+    super::mailbox(|m| m.stack.last().is_some_and(|s| is_lobby_form(s.form_id())))
 }
 
 /// What the lobby shows (read on the UI thread).

@@ -1136,13 +1136,13 @@ pub struct EffControls {
 /// The condition screen's controls.
 pub fn condition_controls() -> &'static CondControls {
     // SAFETY: the screen's shared controls (EESETSConditionControls, pointers only), alive while the editor is
-    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1), 0) as usize, 0)
+    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1), 0), 0)
 }
 
 /// The effect screen's controls.
 pub fn effect_controls() -> &'static EffControls {
     // SAFETY: as condition_controls
-    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2), 0) as usize, 0)
+    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2), 0), 0)
 }
 
 // ------------------------------------------------------------------------------------------------ the actions

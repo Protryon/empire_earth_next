@@ -769,6 +769,11 @@ mod tests {
             assert_eq!(super::of_io_error(&e), code);
             assert_eq!(super::io_kind(super::of_io_error(&e)), Some(k));
         }
+        // an error with only a kind (tokio's not-ready WouldBlock) maps by its kind on every system
+        for k in kinds {
+            let s = super::of_io_error(&Error::from(k));
+            assert_eq!(super::io_kind(s), Some(k), "{k:?} -> {s}");
+        }
         assert_eq!(super::io_kind(super::WS_WSAEMSGSIZE), Some(K::Other));
         assert_eq!(super::io_kind(super::WS_Success), None);
     }

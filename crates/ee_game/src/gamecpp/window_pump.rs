@@ -82,8 +82,10 @@ pub fn pump() -> bool {
             ee_base::error::debug_out(line.as_bytes());
         }
         let (key, mouse, text) = (event.data.key, event.data.mouse, event.data.text);
-        if crate::iced_ui::offer(event.event_type, mouse.button, mouse.wheel) {
-            return true; // an iced screen's (its buttons and wheel; the pointer's moves stay the game's)
+        if crate::iced_ui::offer(event.event_type, &key, &mouse, &text) {
+            // an iced screen's (its buttons and wheel, and keys while one of its text inputs has the focus; the
+            // pointer's moves stay the game's)
+            return true;
         }
         ee_base::input::ffi::ee_input_handle_event(
             event.event_type,

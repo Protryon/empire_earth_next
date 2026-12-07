@@ -36,6 +36,28 @@ impl Operation for Probe {
     }
 }
 
+/// The operation that finds whether a widget holds the keyboard focus (a text input being typed into): the game's
+/// keys then go to the screen, not to the game.
+#[derive(Default)]
+pub struct FocusProbe {
+    pub focused: bool,
+}
+
+impl Operation for FocusProbe {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        _id: Option<&iced_core::widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn iced_core::widget::operation::Focusable,
+    ) {
+        self.focused |= state.is_focused();
+    }
+}
+
 use iced_core::layout::{self, Layout};
 use iced_core::widget::tree::{self, Tree};
 use iced_core::widget::Widget;

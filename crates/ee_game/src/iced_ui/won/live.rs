@@ -2,20 +2,25 @@
 //! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
 
 use std::cell::Cell;
-use std::sync::atomic::Ordering;
 
 use ee_base::plat_ui::event::PlatInput;
 use ee_iced::events::{self, KeyInput, TextInput};
 
-use super::super::{won_dialogs, won_internet, ScreenId, ACTIVE};
+use super::super::{won_dialogs, won_internet, ScreenId};
 use super::{lobby_covered, LobbyState};
 
 // ---- the lobby bridge: the WON lobby owns the UI thread while it is open and runs its own message loops (the
 // lobby's, each modal dialog's), which never reach the game's window pump. The platform's wait filter stands in
-// for the pump there: each wait of those loops runs `pump_begin` (the screen chosen, its snapshot read, its actions
-// run), and while an iced screen covers the lobby, its buttons, wheel, keys and text go to the screen (the pointer's
-// moves still go to the lobby's windows, which are not drawn). A modal dialog of the lobby's own uncovers it: the
-// lobby's frame is shown again with the dialog, and the dialog gets the input.
+// for the pump there: each wait of those loops runs `pump_begin` (the screen stack chosen, here the lobby's one
+// screen; its snapshot read, its actions run), and while an iced screen covers the lobby, the events go through the
+// screen stack's own routing (`offer_mouse` for buttons and the wheel, `deliver_key` for keys, text, the IME and a
+// paste into the focused input), with one difference from a game screen: every key and text event is the screen's,
+// as the lobby's windows under it are not drawn (the pointer's moves still go to them). A modal dialog of the
+// lobby's own uncovers it: the stack is emptied, the lobby's frame shown again with the dialog, which gets the input.
+//
+// Why a filter and not the game's pump: the lobby's loops wait in `ee_base` (`PlatWindowWaitEvent`), which cannot
+// call up into `ee_game`; the filter is that one call up, a function pointer set once when the lobby first opens
+// (`OnceLock`, never changed after: no mutable state). The state it acts on is the screen stack's mailbox.
 
 thread_local! {
     /// The UI thread is inside `pump_begin` (an action it runs may enter one of the lobby's modal loops, whose
@@ -54,7 +59,9 @@ fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
         if PUMPING.get() {
             // a modal loop entered from an action: a dialog of the lobby's uncovers it
             if lobby_covered() && lobby_modal_open() {
-                ACTIVE.store(0, Ordering::SeqCst);
+                // the stack emptied here (the pump does not run inside the action): the next pump opens the
+                // lobby's screen again once the dialog is gone
+                super::super::mailbox(|m| m.stack.clear());
             }
         } else {
             PUMPING.set(true);
@@ -66,27 +73,30 @@ fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
     if !lobby_covered() {
         return false;
     }
-    match *input {
+    // the screen stack's routing (`offer`'s): buttons and the wheel by the screen's hit test; keys and text to the
+    // screen, with its focused input's paste. Unlike over a game screen, every key is the screen's: the lobby's own
+    // windows under it are not shown, so none of their (invisible) inputs may take one.
+    let event = match *input {
         PlatInput::Mouse { event_type, button, wheel } => {
-            matches!(
-                event_type,
-                events::PLAT_EVENT_MOUSE_DOWN | events::PLAT_EVENT_MOUSE_UP | events::PLAT_EVENT_MOUSE_WHEEL
-            ) && super::super::offer(event_type, button, wheel)
+            return events::mouse_event(event_type, button, wheel).is_some_and(super::super::offer_mouse);
         }
         PlatInput::Key { event_type, virtual_key, modifiers, repeat } => {
-            push_event(events::key_event(KeyInput { event_type, virtual_key, modifiers, repeat }))
+            events::key_event(KeyInput { event_type, virtual_key, modifiers, repeat })
         }
         PlatInput::Text { event_type, text, cursor, length } => {
-            push_event(events::text_event(TextInput { event_type, bytes: text, cursor, length }))
+            events::text_event(TextInput { event_type, bytes: text, cursor, length })
         }
-        PlatInput::Other { .. } => false,
-    }
-}
-
-/// An iced event for the screen (at the pointer); false for none.
-fn push_event(event: Option<iced_core::Event>) -> bool {
+        PlatInput::Other { event_type } => {
+            // the window's focus: the screen's too, and still the lobby's
+            if let Some(event) = events::window_event(event_type) {
+                super::super::deliver_key(event, false);
+            }
+            return false;
+        }
+    };
     let Some(event) = event else { return false };
-    super::super::mailbox(|m| m.events.push((event, None)));
+    let focused = super::super::mailbox(|m| m.text_focused);
+    super::super::deliver_key(event, focused);
     true
 }
 

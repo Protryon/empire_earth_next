@@ -11,11 +11,11 @@ use crate::plat_sys::native_path::{to_game_form, to_native_bytes};
 use crate::plat_sys::text_mode::{translate_mode, CrLfFilter};
 use crate::plat_sys::wildcard::{compare_no_case, wildcard_match};
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
+use std::ffi::{c_int, c_void, CStr, CString, OsStr};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::ptr::{null, null_mut, without_provenance_mut};
 use std::sync::Mutex;
@@ -66,13 +66,9 @@ static FILES: Mutex<HandleTable<PlatFile>> = Mutex::new(HandleTable::new());
 static MAPPINGS: Mutex<HandleTable<PlatFileMapping>> = Mutex::new(HandleTable::new());
 static FINDS: Mutex<HandleTable<PlatFind>> = Mutex::new(HandleTable::new());
 
-fn is_directory(stat: &libc::stat) -> bool {
-    stat.st_mode & libc::S_IFMT == libc::S_IFDIR
-}
-
-fn attributes_of(stat: &libc::stat, name: &[u8]) -> u32 {
-    let mut attributes = if is_directory(stat) { PLAT_ATTR_DIRECTORY } else { PLAT_ATTR_ARCHIVE };
-    if stat.st_mode & libc::S_IWUSR == 0 {
+fn attributes_of(meta: &std::fs::Metadata, name: &[u8]) -> u32 {
+    let mut attributes = if meta.is_dir() { PLAT_ATTR_DIRECTORY } else { PLAT_ATTR_ARCHIVE };
+    if meta.mode() & 0o200 == 0 {
         attributes |= PLAT_ATTR_READONLY;
     }
     if name.first() == Some(&b'.') && name != b"." && name != b".." {
@@ -114,63 +110,64 @@ pub fn file_time(seconds: i64, nanoseconds: i64) -> u64 {
     ((seconds + 11_644_473_600) as u64) * 10_000_000 + (nanoseconds / 100) as u64
 }
 
-pub unsafe fn PlatPathGetAttributes(path: *const c_char) -> u32 {
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return PLAT_ATTR_INVALID;
+pub fn path_get_attributes(path: &CStr) -> u32 {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return PLAT_ATTR_INVALID };
+    match std::fs::metadata(Path::new(OsStr::from_bytes(native.as_bytes()))) {
+        Ok(meta) => attributes_of(&meta, base_name(native.as_bytes())),
+        Err(e) => {
+            fail_path(native.as_bytes(), e.raw_os_error().unwrap_or(libc::ENOENT));
+            PLAT_ATTR_INVALID
+        }
     }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return PLAT_ATTR_INVALID };
-    let mut stat: libc::stat = std::mem::zeroed();
-    if libc::stat(native.as_ptr(), &mut stat) != 0 {
-        fail_path(native.as_bytes(), last_error::errno());
-        return PLAT_ATTR_INVALID;
-    }
-    attributes_of(&stat, base_name(native.as_bytes()))
 }
 
-pub unsafe fn PlatPathSetAttributes(path: *const c_char, attributes: u32) -> i32 {
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return 0;
-    }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return 0 };
-    let mut stat: libc::stat = std::mem::zeroed();
-    if libc::stat(native.as_ptr(), &mut stat) != 0 {
-        return fail_path(native.as_bytes(), last_error::errno());
-    }
+pub fn path_set_attributes(path: &CStr, attributes: u32) -> bool {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return false };
+    let p = Path::new(OsStr::from_bytes(native.as_bytes()));
+    let meta = match std::fs::metadata(p) {
+        Ok(m) => m,
+        Err(e) => {
+            fail_path(native.as_bytes(), e.raw_os_error().unwrap_or(libc::ENOENT));
+            return false;
+        }
+    };
     // only the read-only bit has a native meaning: it is the owner's write permission
-    let mut mode = stat.st_mode & 0o7777;
+    let mut mode = meta.mode() & 0o7777;
     if attributes & PLAT_ATTR_READONLY != 0 {
-        mode &= !(libc::S_IWUSR | libc::S_IWGRP | libc::S_IWOTH);
+        mode &= !0o222;
     } else {
-        mode |= libc::S_IWUSR;
+        mode |= 0o200;
     }
-    if libc::chmod(native.as_ptr(), mode) != 0 {
-        return fail_errno();
+    if let Err(e) = std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)) {
+        fail(last_error::from_errno(e.raw_os_error().unwrap_or(libc::EIO)));
+        return false;
     }
-    1
+    true
 }
 
-pub unsafe fn PlatDeleteFile(path: *const c_char) -> i32 {
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return 0;
+pub fn delete_file(path: &CStr) -> bool {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return false };
+    let p = Path::new(OsStr::from_bytes(native.as_bytes()));
+    let meta = match std::fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) => {
+            fail_path(native.as_bytes(), e.raw_os_error().unwrap_or(libc::ENOENT));
+            return false;
+        }
+    };
+    if meta.is_dir() {
+        fail(ERROR_ACCESS_DENIED); // DeleteFile on a directory
+        return false;
     }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return 0 };
-    let mut stat: libc::stat = std::mem::zeroed();
-    if libc::lstat(native.as_ptr(), &mut stat) != 0 {
-        return fail_path(native.as_bytes(), last_error::errno());
+    if meta.mode() & 0o200 == 0 {
+        fail(ERROR_ACCESS_DENIED); // Win32 refuses to delete a read-only file
+        return false;
     }
-    if is_directory(&stat) {
-        return fail(ERROR_ACCESS_DENIED); // DeleteFile on a directory
+    if let Err(e) = std::fs::remove_file(p) {
+        fail(last_error::from_errno(e.raw_os_error().unwrap_or(libc::EIO)));
+        return false;
     }
-    if stat.st_mode & libc::S_IWUSR == 0 {
-        return fail(ERROR_ACCESS_DENIED); // Win32 refuses to delete a read-only file
-    }
-    if libc::unlink(native.as_ptr()) != 0 {
-        return fail_errno();
-    }
-    1
+    true
 }
 
 pub fn copy_file(source: &CStr, destination: &CStr, fail_if_exists: bool) -> bool {
@@ -227,22 +224,20 @@ pub fn copy_file(source: &CStr, destination: &CStr, fail_if_exists: bool) -> boo
     true
 }
 
-pub unsafe fn PlatCreateDirectory(path: *const c_char) -> PlatFileResult {
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return PlatFileResult::NativeError;
+pub fn create_directory(path: &CStr) -> PlatFileResult {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return PlatFileResult::NativeError };
+    match std::fs::create_dir(Path::new(OsStr::from_bytes(native.as_bytes()))) {
+        Ok(()) => PlatFileResult::Ok,
+        Err(e) => {
+            let error = e.raw_os_error().unwrap_or(libc::EIO);
+            if error == libc::EEXIST {
+                set_last_error(ERROR_ALREADY_EXISTS);
+                return PlatFileResult::Exists;
+            }
+            fail_path(native.as_bytes(), error);
+            PlatFileResult::NativeError
+        }
     }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return PlatFileResult::NativeError };
-    if libc::mkdir(native.as_ptr(), 0o777) == 0 {
-        return PlatFileResult::Ok;
-    }
-    let error = last_error::errno();
-    if error == libc::EEXIST {
-        set_last_error(ERROR_ALREADY_EXISTS);
-        return PlatFileResult::Exists;
-    }
-    fail_path(native.as_bytes(), error);
-    PlatFileResult::NativeError
 }
 
 pub fn remove_directory(path: &CStr) -> bool {
@@ -270,18 +265,13 @@ fn copy_or_needed(text: &[u8], out: &mut [u8]) -> u32 {
     text.len() as u32
 }
 
-pub unsafe fn PlatGetCurrentDirectory(path: *mut c_char, size: u32) -> u32 {
+pub fn get_current_directory(out: &mut [u8]) -> u32 {
     let Ok(dir) = std::env::current_dir() else {
         fail_errno();
         return 0;
     };
     let Ok(native) = CString::new(dir.as_os_str().as_bytes()) else { return 0 };
     let Some(game) = to_game_form(&native) else { return 0 };
-    let out = if size == 0 || path.is_null() {
-        &mut []
-    } else {
-        std::slice::from_raw_parts_mut(path.cast::<u8>(), size as usize)
-    };
     copy_or_needed(&game, out)
 }
 
@@ -354,12 +344,8 @@ pub fn create_temp_file(directory: &CStr, prefix: &CStr, out: &mut [u8]) -> bool
 
 // ---- files
 
-pub unsafe fn PlatFileOpen(path: *const c_char, access: u32) -> *mut PlatFile {
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return null_mut();
-    }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return null_mut() };
+pub fn file_open(path: &CStr, access: u32) -> *mut PlatFile {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return null_mut() };
     let mut opts = std::fs::OpenOptions::new();
     match (access & PLAT_FILE_WRITE != 0, access & PLAT_FILE_READ != 0) {
         (true, true) => {
@@ -410,19 +396,13 @@ fn filter_crlf(raw: &[u8]) -> Vec<u8> {
     data
 }
 
-pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::c_void {
-    if mode.is_null() {
-        return null_mut();
-    }
-    if path.is_null() {
-        set_last_error(ERROR_PATH_NOT_FOUND);
-        return null_mut();
-    }
-    let Some(native) = to_native_bytes(CStr::from_ptr(path).to_bytes()) else { return null_mut() };
-    let (translated, text_read) = translate_mode(CStr::from_ptr(mode).to_bytes());
+pub fn fopen(path: &CStr, mode: &CStr) -> *mut c_void {
+    let Some(native) = to_native_bytes(path.to_bytes()) else { return null_mut() };
+    let (translated, text_read) = translate_mode(mode.to_bytes());
     if !text_read {
         let Ok(translated) = CString::new(translated) else { return null_mut() };
-        let stream = libc::fopen(native.as_ptr(), translated.as_ptr());
+        // SAFETY: `native` and `translated` are NUL-terminated C strings.
+        let stream = unsafe { libc::fopen(native.as_ptr(), translated.as_ptr()) };
         if stream.is_null() {
             fail_errno();
             return null_mut();
@@ -441,18 +421,21 @@ pub unsafe fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut libc::
         }
     };
     let data = filter_crlf(&raw);
-    let tmp = libc::tmpfile();
-    if tmp.is_null() {
-        fail_errno();
-        return null_mut();
+    // SAFETY: `tmpfile`, `fwrite`, `fclose`, `rewind` on the freshly created temporary stdio stream.
+    unsafe {
+        let tmp = libc::tmpfile();
+        if tmp.is_null() {
+            fail_errno();
+            return null_mut();
+        }
+        if !data.is_empty() && libc::fwrite(data.as_ptr().cast(), 1, data.len(), tmp) != data.len() {
+            fail_errno();
+            libc::fclose(tmp);
+            return null_mut();
+        }
+        libc::rewind(tmp);
+        tmp.cast()
     }
-    if !data.is_empty() && libc::fwrite(data.as_ptr().cast(), 1, data.len(), tmp) != data.len() {
-        fail_errno();
-        libc::fclose(tmp);
-        return null_mut();
-    }
-    libc::rewind(tmp);
-    tmp.cast()
 }
 
 pub fn file_create_new(path: &CStr) -> PlatFileResult {
@@ -488,10 +471,6 @@ pub fn file_close(file: *mut PlatFile) -> bool {
         return false;
     }
     true
-}
-
-pub unsafe fn PlatFileClose(file: *mut PlatFile) -> i32 {
-    i32::from(file_close(file))
 }
 
 pub fn file_read(file: *mut PlatFile, out: &mut [u8]) -> (bool, u32) {
@@ -557,10 +536,6 @@ pub fn file_get_size(file: *mut PlatFile) -> u32 {
             0xFFFF_FFFF
         }
     }
-}
-
-pub unsafe fn PlatFileGetSize(file: *mut PlatFile) -> u32 {
-    file_get_size(file)
 }
 
 pub fn file_seek(file: *mut PlatFile, offset: i32, origin: i32) -> u32 {
@@ -634,16 +609,6 @@ pub fn file_get_write_time(file: *mut PlatFile) -> Option<u64> {
     }
 }
 
-pub unsafe fn PlatFileGetWriteTime(file: *mut PlatFile, time: *mut u64) -> i32 {
-    match file_get_write_time(file) {
-        Some(t) => {
-            *time = t;
-            1
-        }
-        None => 0,
-    }
-}
-
 pub fn file_map(file: *mut PlatFile) -> (*mut PlatFileMapping, *const c_void) {
     let table = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(f) = table.slots.get(&(file as usize)) else {
@@ -689,13 +654,13 @@ pub fn file_unmap(mapping: *mut PlatFileMapping, _view: *const c_void) {
 
 // ---- directory search
 
-pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *mut PlatFind {
-    if pattern.is_null() || *pattern == 0 {
+pub fn find_first(pattern: &CStr, out: &mut PlatFindData) -> *mut PlatFind {
+    let text = pattern.to_bytes();
+    if text.is_empty() {
         set_last_error(ERROR_FILE_NOT_FOUND);
         return null_mut();
     }
     // split the pattern into its directory and its name pattern (the last component)
-    let text = CStr::from_ptr(pattern).to_bytes();
     let separator = text.iter().rposition(|&c| c == b'\\' || c == b'/');
     let (directory, name): (Vec<u8>, &[u8]) = match separator {
         Some(at) => (text[..=at].to_vec(), &text[at + 1..]),
@@ -711,41 +676,39 @@ pub unsafe fn PlatFindFirst(pattern: *const c_char, out: *mut PlatFindData) -> *
         return null_mut();
     }
     let Some(native) = to_native_bytes(&directory) else { return null_mut() };
-    let dir = libc::opendir(native.as_ptr());
-    if dir.is_null() {
-        let error = last_error::errno();
-        if error == libc::ENOENT || error == libc::ENOTDIR {
-            set_last_error(ERROR_PATH_NOT_FOUND);
-        } else {
-            set_last_error(last_error::from_errno(error));
+    let dir_path = Path::new(OsStr::from_bytes(native.as_bytes()));
+    let read_dir = match std::fs::read_dir(dir_path) {
+        Ok(rd) => rd,
+        Err(e) => {
+            let error = e.raw_os_error().unwrap_or(libc::ENOENT);
+            if error == libc::ENOENT || error == libc::ENOTDIR {
+                set_last_error(ERROR_PATH_NOT_FOUND);
+            } else {
+                set_last_error(last_error::from_errno(error));
+            }
+            return null_mut();
         }
-        return null_mut();
-    }
+    };
     let wild = name.iter().any(|&c| c == b'*' || c == b'?');
     let mut entries: Vec<PlatFindData> = Vec::new();
-    loop {
-        let entry = libc::readdir(dir);
-        if entry.is_null() {
-            break;
-        }
-        let entry_name = CStr::from_ptr((*entry).d_name.as_ptr()).to_bytes();
+    let mut push_entry = |entry_name: &[u8], full_path: &Path| {
         let matched = if wild { wildcard_match(name, entry_name) } else { compare_no_case(name, entry_name) == 0 };
         if !matched || entry_name.len() >= PLAT_MAX_PATH {
-            continue;
+            return;
         }
-        let mut entry_path = native.as_bytes().to_vec();
-        entry_path.push(b'/');
-        entry_path.extend_from_slice(entry_name);
-        let Ok(entry_path) = CString::new(entry_path) else { continue };
-        let mut stat: libc::stat = std::mem::zeroed();
-        if libc::stat(entry_path.as_ptr(), &mut stat) != 0 {
-            continue; // a dangling link
-        }
-        let mut data = PlatFindData { mName: [0; PLAT_MAX_PATH], mAttributes: attributes_of(&stat, entry_name) };
+        let Ok(meta) = std::fs::metadata(full_path) else {
+            return; // a dangling link
+        };
+        let mut data = PlatFindData { mName: [0; PLAT_MAX_PATH], mAttributes: attributes_of(&meta, entry_name) };
         data.mName[..entry_name.len()].copy_from_slice(entry_name);
         entries.push(data);
+    };
+    push_entry(b".", dir_path);
+    push_entry(b"..", &dir_path.join(".."));
+    for item in read_dir.flatten() {
+        let fname = item.file_name();
+        push_entry(fname.as_bytes(), &item.path());
     }
-    libc::closedir(dir);
     entries.sort_by(|a, b| {
         let (left, right) = (name_of(a), name_of(b));
         let c = compare_no_case(left, right);
@@ -787,18 +750,10 @@ pub fn find_next(find: *mut PlatFind, out: &mut PlatFindData) -> PlatFileResult 
     PlatFileResult::Ok
 }
 
-pub unsafe fn PlatFindNext(find: *mut PlatFind, out: *mut PlatFindData) -> PlatFileResult {
-    find_next(find, &mut *out)
-}
-
 pub fn find_close(find: *mut PlatFind) {
     // touches no error state: a failed find_next's error survives
     let id = find as usize;
     if id != 0 {
         FINDS.lock().unwrap_or_else(|e| e.into_inner()).slots.remove(&id);
     }
-}
-
-pub unsafe fn PlatFindClose(find: *mut PlatFind) {
-    find_close(find);
 }
