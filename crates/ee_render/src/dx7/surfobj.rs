@@ -79,55 +79,52 @@ pub(crate) unsafe fn direct_op(host: EeDx7ObjHostFn, op: EeDx7ObjOp, obj: H, a: 
     }
     use crate::ge::cppobj::{self, CppSurface};
     let cpp = obj as usize;
-    // SAFETY (each read and call): the caller's contract
-    unsafe {
-        Some(match op {
-            EeDx7ObjOp::NameNew => cppobj::owned::str_new_copy(cpp) as isize,
-            EeDx7ObjOp::NameDelete => {
-                cppobj::owned::str_delete(cpp);
+    Some(match op {
+        EeDx7ObjOp::NameNew => cppobj::owned::str_new_copy(cpp) as isize,
+        EeDx7ObjOp::NameDelete => {
+            cppobj::owned::str_delete(cpp);
+            0
+        }
+        EeDx7ObjOp::SurfaceNew => {
+            #[cfg(not(test))]
+            {
+                cppobj::made::surface_make(host, obj, a as *const SurfaceDescription, b as *mut c_void) as isize
+            }
+            #[cfg(test)]
+            {
+                let _ = (host, b);
                 0
             }
-            EeDx7ObjOp::SurfaceNew => {
-                #[cfg(not(test))]
-                {
-                    cppobj::made::surface_make(host, obj, a as *const SurfaceDescription, b as *mut c_void) as isize
-                }
-                #[cfg(test)]
-                {
-                    let _ = (host, b);
-                    0
-                }
-            }
-            EeDx7ObjOp::SurfaceDereference => {
-                cppobj::release(cpp);
-                0
-            }
-            EeDx7ObjOp::SurfaceObject => cppobj::counted::<EeDx7Surface>(cpp) as isize,
-            EeDx7ObjOp::SurfaceReference => {
-                cppobj::reference(cpp);
-                0
-            }
-            EeDx7ObjOp::SurfaceAllocatedSize => EeDx7Surface::allocated_size(cppobj::counted(cpp)) as isize,
-            EeDx7ObjOp::SurfaceMetrics => {
-                let c = &*(cpp as *const CppSurface);
-                let d = (*(c.counted.rust as *const EeDx7Surface)).desc;
-                *(a as *mut LogicalMetrics) = LogicalMetrics {
-                    logical_width: c.logical_width as u32,
-                    logical_height: c.logical_height as u32,
-                    pixel_width: d.mWidth as u32,
-                    pixel_height: d.mHeight as u32,
-                    logical_shift: c.logical_shift as u32,
-                };
-                0
-            }
-            EeDx7ObjOp::WindowOs => crate::ge::smallobj::ee_ge_win_os(cppobj::plain(cpp)) as isize,
-            EeDx7ObjOp::DispatchEvents => {
-                ee_base::ts::ee_ts_dispatch_window_events();
-                0
-            }
-            _ => return None,
-        })
-    }
+        }
+        EeDx7ObjOp::SurfaceDereference => {
+            cppobj::release(cpp);
+            0
+        }
+        EeDx7ObjOp::SurfaceObject => cppobj::counted::<EeDx7Surface>(cpp) as isize,
+        EeDx7ObjOp::SurfaceReference => {
+            cppobj::reference(cpp);
+            0
+        }
+        EeDx7ObjOp::SurfaceAllocatedSize => EeDx7Surface::allocated_size(cppobj::counted(cpp)) as isize,
+        EeDx7ObjOp::SurfaceMetrics => {
+            let c = &*(cpp as *const CppSurface);
+            let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
+            *(a as *mut LogicalMetrics) = LogicalMetrics {
+                logical_width: c.logical_width,
+                logical_height: c.logical_height,
+                pixel_width: d.mWidth,
+                pixel_height: d.mHeight,
+                logical_shift: c.logical_shift,
+            };
+            0
+        }
+        EeDx7ObjOp::WindowOs => crate::ge::smallobj::ee_ge_win_os(cppobj::plain(cpp)) as isize,
+        EeDx7ObjOp::DispatchEvents => {
+            ee_base::ts::ee_ts_dispatch_window_events();
+            0
+        }
+        _ => return None,
+    })
 }
 
 /// `GEUnpack*`/`GEPackColor` of the bilinear copy: the Graphics Engine's format tables (`ee_ge::pixel`).
@@ -403,8 +400,8 @@ impl EeDx7Surface {
             let ops = FormatOps(sf(p).desc.mPixelFormat);
             let (source, target) = (sf(p).memory, sf(t).memory);
             if wide {
-                let (sp, tp) = ((sf(p).bytes_per_row / 4) as u32, (sf(t).bytes_per_row / 4) as u32);
-                let (source, target) = (source as *const u32, target as *mut u32);
+                let (sp, tp) = (sf(p).bytes_per_row / 4, sf(t).bytes_per_row / 4);
+                let (source, target) = (source.cast::<u32>(), target.cast::<u32>());
                 copy_with_filter(
                     &ops,
                     s,
@@ -415,8 +412,8 @@ impl EeDx7Surface {
                     |i, v| *target.add(i as usize) = v,
                 );
             } else {
-                let (sp, tp) = ((sf(p).bytes_per_row / 2) as u32, (sf(t).bytes_per_row / 2) as u32);
-                let (source, target) = (source as *const u16, target as *mut u16);
+                let (sp, tp) = (sf(p).bytes_per_row / 2, sf(t).bytes_per_row / 2);
+                let (source, target) = (source.cast::<u16>(), target.cast::<u16>());
                 copy_with_filter(
                     &ops,
                     s,
@@ -481,7 +478,7 @@ impl EeDx7Surface {
     pub fn lock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
         if let Some(m) = self.store.as_mut() {
             m.lock_count += 1;
-            self.memory = m.pixels.as_mut_ptr() as *mut c_void;
+            self.memory = m.pixels.as_mut_ptr().cast();
             self.locked = true;
             return K_OK;
         }
@@ -581,27 +578,25 @@ mod ffi {
         description: *const SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut EeDx7Surface {
-        let p = EeDx7Surface::create(host, owner, gx, unsafe { *description }, parent);
+        let p = EeDx7Surface::create(host, owner, gx, *description, parent);
         if crate::dx7::surfstore::on() {
-            unsafe { crate::dx7::surfstore::init(p) };
+            crate::dx7::surfstore::init(p);
         }
         p
     }
 
     pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
-        unsafe { EeDx7Surface::destroy(p, &mut RawGx) }
+        EeDx7Surface::destroy(p, &mut RawGx)
     }
 
     pub unsafe fn ee_dx7sf_attach(p: *mut EeDx7Surface, surface: *mut c_void) -> i32 {
-        unsafe { EeDx7Surface::attach(p, &mut RawGx, &mut RawHost, surface) }
+        EeDx7Surface::attach(p, &mut RawGx, &mut RawHost, surface)
     }
 
     /// `rect`: a `GERectangle` or NULL (the whole surface); `color`: a `GEColor`.
     pub unsafe fn ee_dx7sf_clear(p: *mut EeDx7Surface, rect: *const f32, color: *const f32, alpha: f32) -> i32 {
-        unsafe {
-            let color = [*color, *color.add(1), *color.add(2)];
-            EeDx7Surface::clear(p, &mut RawGx, &mut RawHost, rect, color, alpha)
-        }
+        let color = [*color, *color.add(1), *color.add(2)];
+        EeDx7Surface::clear(p, &mut RawGx, &mut RawHost, rect, color, alpha)
     }
 
     pub unsafe fn ee_dx7sf_copy_to(
@@ -611,7 +606,7 @@ mod ffi {
         destination: *const f32,
         transparent: bool,
     ) -> i32 {
-        unsafe { EeDx7Surface::copy_to(p, &mut RawGx, &mut RawHost, target, source, destination, transparent) }
+        EeDx7Surface::copy_to(p, &mut RawGx, &mut RawHost, target, source, destination, transparent)
     }
 
     pub unsafe fn ee_dx7sf_copy_with_filter(
@@ -620,30 +615,28 @@ mod ffi {
         source: *const f32,
         destination: *const f32,
     ) -> i32 {
-        unsafe { EeDx7Surface::copy_with_filter(p, &mut RawGx, &mut RawHost, target, source, destination) }
+        EeDx7Surface::copy_with_filter(p, &mut RawGx, &mut RawHost, target, source, destination)
     }
 
     pub unsafe fn ee_dx7sf_flip(p: *mut EeDx7Surface, wait: bool) -> i32 {
-        unsafe { (&*p).flip(&mut RawGx, &mut RawHost, wait) }
+        (&*p).flip(&mut RawGx, &mut RawHost, wait)
     }
 
     pub unsafe fn ee_dx7sf_lock(p: *mut EeDx7Surface) -> i32 {
-        unsafe { (&mut *p).lock(&mut RawGx, &mut RawHost) }
+        (&mut *p).lock(&mut RawGx, &mut RawHost)
     }
 
     pub unsafe fn ee_dx7sf_unlock(p: *mut EeDx7Surface) -> i32 {
-        unsafe { (&mut *p).unlock(&mut RawGx, &mut RawHost) }
+        (&mut *p).unlock(&mut RawGx, &mut RawHost)
     }
 
     pub unsafe fn ee_dx7sf_set_transparency_color(p: *mut EeDx7Surface, color: *const f32) {
-        unsafe {
-            let color = [*color, *color.add(1), *color.add(2)];
-            (&mut *p).set_transparency_color(&mut RawGx, color);
-        }
+        let color = [*color, *color.add(1), *color.add(2)];
+        (&mut *p).set_transparency_color(&mut RawGx, color);
     }
 
     pub unsafe fn ee_dx7sf_text_lock(p: *mut EeDx7Surface, lock: bool) -> i32 {
-        let s = unsafe { &mut *p };
+        let s = &mut *p;
         if lock {
             s.text_lock()
         } else {
@@ -653,7 +646,7 @@ mod ffi {
 
     /// `GetRenderScale`: the GX surface's (1 without one).
     pub unsafe fn ee_dx7sf_render_scale(p: *mut EeDx7Surface) -> f32 {
-        let s = unsafe { sf(p).gx };
+        let s = sf(p).gx;
         if s.is_null() {
             1.0
         } else {
@@ -663,32 +656,32 @@ mod ffi {
 
     /// `mDescription` (`GetSurfaceDescription` and the getters of its fields).
     pub unsafe fn ee_dx7sf_description(p: *mut EeDx7Surface) -> *const SurfaceDescription {
-        unsafe { &sf(p).desc }
+        &sf(p).desc
     }
 
     /// `mAttachedSurfaces[index]` (NULL past the list).
     pub unsafe fn ee_dx7sf_attached(p: *mut EeDx7Surface, index: u32) -> *mut c_void {
-        unsafe { sf(p).attached.get(index as usize).copied().unwrap_or(NULL) }
+        sf(p).attached.get(index as usize).copied().unwrap_or(NULL)
     }
 
     pub unsafe fn ee_dx7sf_attached_count(p: *mut EeDx7Surface) -> u32 {
-        unsafe { sf(p).attached.len() as u32 }
+        sf(p).attached.len() as u32
     }
 
     /// `mSurface` (the `GXSurface*`).
     pub unsafe fn ee_dx7sf_gx(p: *mut EeDx7Surface) -> *mut c_void {
-        unsafe { sf(p).gx }
+        sf(p).gx
     }
 
     pub unsafe fn ee_dx7sf_parent(p: *mut EeDx7Surface) -> *mut c_void {
-        unsafe { sf(p).parent }
+        sf(p).parent
     }
 
     pub unsafe fn ee_dx7sf_memory(p: *mut EeDx7Surface) -> *mut u8 {
-        unsafe { sf(p).memory as *mut u8 }
+        sf(p).memory.cast()
     }
 
     pub unsafe fn ee_dx7sf_bytes_per_row(p: *mut EeDx7Surface) -> u32 {
-        unsafe { sf(p).bytes_per_row }
+        sf(p).bytes_per_row
     }
 }

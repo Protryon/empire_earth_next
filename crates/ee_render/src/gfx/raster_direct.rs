@@ -119,7 +119,7 @@ pub(crate) fn set_vertex_point(m: EeGfxModel, index: u32, p: &Ge3DPoint) {
 
 pub(crate) fn opacity(m: EeGfxModel, opacity: f32) {
     // SAFETY: a live model
-    unsafe { crate::ge::modobj::EeGeModel::set_opacity(model(m), opacity) }
+    unsafe { (*model(m)).set_opacity(opacity) }
 }
 
 pub(crate) fn transform(m: EeGfxModel, t: &GeTransformation) {
@@ -156,8 +156,9 @@ pub(crate) fn frame(m: EeGfxModel, frame: u32) {
 pub(crate) fn tween(m: EeGfxModel, next: u32, fraction: f32) {
     // SAFETY: a live model
     unsafe {
-        crate::ge::modobj::EeGeModel::set_next_frame(model(m), next as u32);
-        crate::ge::modobj::EeGeModel::set_fractional(model(m), fraction);
+        let model = &mut *model(m);
+        model.set_next_frame(next);
+        model.set_fractional(fraction);
     }
 }
 

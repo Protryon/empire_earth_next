@@ -306,8 +306,7 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 /// # Safety
 /// `p` is a live object from `ee_ge_rast_new`.
 unsafe fn rs<'a>(p: *mut EeGeRasterizer) -> &'a mut EeGeRasterizer {
-    // SAFETY: the caller's contract; the reference is not held across a host call
-    unsafe { &mut *p }
+    &mut *p
 }
 
 /// `GEViewport::NormalizePerspectiveCameraPoint`'s x and w.
@@ -368,138 +367,130 @@ unsafe fn direct_op(owner: usize, op: EeGeRastOp, obj: usize, a: isize, b: isize
         ee_ge_text_color, ee_ge_text_location, ee_ge_text_set_alignment, ee_ge_text_set_font,
         ee_ge_text_set_transparent, EeGeText,
     };
-    // SAFETY (every use): the caller's contract
-    let text = || unsafe { cppobj::plain::<EeGeText>(obj) };
-    let model = || unsafe { cppobj::counted::<EeGeModel>(obj) };
-    let ptr = |field: EeGeModPtr| unsafe { ee_ge_mod_ptr(model(), field) };
-    let placed = || unsafe { &*(obj as *const PlacedModel) };
-    // SAFETY (each call and read): the caller's contract
-    unsafe {
-        Some(match op {
-            EeGeRastOp::NameNew => cppobj::owned::str_new_copy(a as usize) as isize,
-            EeGeRastOp::NameDelete => {
-                cppobj::owned::str_delete(obj);
-                0
+    let text = || cppobj::plain::<EeGeText>(obj);
+    let model = || cppobj::counted::<EeGeModel>(obj);
+    let ptr = |field: EeGeModPtr| ee_ge_mod_ptr(model(), field);
+    let placed = || &*(obj as *const PlacedModel);
+    Some(match op {
+        EeGeRastOp::NameNew => cppobj::owned::str_new_copy(a as usize) as isize,
+        EeGeRastOp::NameDelete => {
+            cppobj::owned::str_delete(obj);
+            0
+        }
+        EeGeRastOp::Verify => {
+            if a == 0 {
+                ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
             }
-            EeGeRastOp::Verify => {
-                if a == 0 {
-                    ee_base::error::ee_error_verify(c"GERasterizer".as_ptr(), b as u32, c"a != 0".as_ptr());
-                }
-                0
-            }
-            EeGeRastOp::FontNew => {
-                let mut name =
-                    cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(c"Arial Bold".as_ptr()) };
-                let f = cppobj::made::font_make(
-                    (&name as *const cppobj::CppUString).cast(),
-                    9,
-                    0,
-                    crate::gestate::GEFontQuality::kFontQualityAntialiased as u32,
-                );
-                name.free();
-                f as isize
-            }
-            EeGeRastOp::FontDereference | EeGeRastOp::SurfaceDereference => {
-                cppobj::release(obj);
-                0
-            }
-            EeGeRastOp::TextureDereference => {
-                crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
-                0
-            }
-            EeGeRastOp::TextNew => cppobj::made::ee_ge_text_make(a as *mut c_void) as isize,
-            EeGeRastOp::TextDelete => {
-                cppobj::made::ee_ge_text_free(obj as *mut c_void);
-                0
-            }
-            EeGeRastOp::ActivateRasterizer => {
-                #[cfg(not(test))]
-                {
-                    let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
-                    if !dx7.is_null() {
-                        crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
-                    } else {
-                        0
-                    }
-                }
-                #[cfg(test)]
-                {
+            0
+        }
+        EeGeRastOp::FontNew => {
+            let mut name = cppobj::CppUString { rec: ee_base::ustring::ee_ustring_new_text(c"Arial Bold".as_ptr()) };
+            let f = cppobj::made::font_make(
+                std::ptr::from_ref(&name).cast(),
+                9,
+                0,
+                crate::gestate::GEFontQuality::kFontQualityAntialiased as u32,
+            );
+            name.free();
+            f as isize
+        }
+        EeGeRastOp::FontDereference | EeGeRastOp::SurfaceDereference => {
+            cppobj::release(obj);
+            0
+        }
+        EeGeRastOp::TextureDereference => {
+            crate::ge::texobj_tex::ee_ge_tex_dereference(cppobj::counted(obj));
+            0
+        }
+        EeGeRastOp::TextNew => cppobj::made::ee_ge_text_make(a as *mut c_void) as isize,
+        EeGeRastOp::TextDelete => {
+            cppobj::made::ee_ge_text_free(obj as *mut c_void);
+            0
+        }
+        EeGeRastOp::ActivateRasterizer => {
+            #[cfg(not(test))]
+            {
+                let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
+                if !dx7.is_null() {
+                    crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
+                } else {
                     0
                 }
             }
-            EeGeRastOp::FontBitmapNew => {
-                cppobj::made::font_bitmap_make(owner as *mut c_void, a as *mut c_void, b as u32);
+            #[cfg(test)]
+            {
                 0
             }
-            EeGeRastOp::TextSetAlignment => {
-                ee_ge_text_set_alignment(text(), a as u32);
-                0
-            }
-            EeGeRastOp::TextSetFgColor | EeGeRastOp::TextSetBgColor => {
-                let color = ee_ge_text_color(text(), op == EeGeRastOp::TextSetFgColor);
-                std::ptr::copy_nonoverlapping(a as *const f32, color, 3);
-                0
-            }
-            EeGeRastOp::TextSetFont => {
-                ee_ge_text_set_font(text(), a as *mut c_void);
-                0
-            }
-            EeGeRastOp::TextSetIsTransparent => {
-                ee_ge_text_set_transparent(text(), a != 0);
-                0
-            }
-            EeGeRastOp::TextSetLocation => {
-                let location = &mut *ee_ge_text_location(text());
-                location.x = f32::from_bits(a as u32);
-                location.y = f32::from_bits(b as u32);
-                0
-            }
-            EeGeRastOp::ModelCenter => {
-                *(a as *mut Ge3DPoint) = *(ptr(EeGeModPtr::Center) as *const Ge3DPoint);
-                0
-            }
-            EeGeRastOp::ModelBoundingRadius => {
-                (*(ptr(EeGeModPtr::BoundingRadii) as *const f32).add(a as usize)).to_bits() as isize
-            }
-            EeGeRastOp::ModelGraphicsRadius => {
-                let frame = ee_ge_mod_get(model(), EeGeModVal::CurrentFrame) as u32 as usize;
-                (*(ptr(EeGeModPtr::BoundingRadii) as *const f32).add(frame)).to_bits() as isize
-            }
-            EeGeRastOp::ModelGraphicsBox => {
-                *(a as *mut GeBoundingBox) = *(ptr(EeGeModPtr::GraphicsBoundingBox) as *const GeBoundingBox);
-                0
-            }
-            EeGeRastOp::ModelSetClip => {
-                ee_ge_mod_set_clip(model(), a as u32, b != 0);
-                0
-            }
-            EeGeRastOp::ModelInternalTransform => {
-                *(b as *mut GeTransformation) =
-                    *(ptr(EeGeModPtr::InternalTransforms) as *const GeTransformation).add(a as usize);
-                0
-            }
-            EeGeRastOp::PlacedScale => placed().scale.to_bits() as isize,
-            EeGeRastOp::PlacedFrame => placed().frame as isize,
-            EeGeRastOp::PlacedModel => placed().model as isize,
-            EeGeRastOp::PlacedLocation => {
-                *(a as *mut GeTransformation) = placed().location;
-                0
-            }
-            _ => return None,
-        })
-    }
+        }
+        EeGeRastOp::FontBitmapNew => {
+            cppobj::made::font_bitmap_make(owner as *mut c_void, a as *mut c_void, b as u32);
+            0
+        }
+        EeGeRastOp::TextSetAlignment => {
+            ee_ge_text_set_alignment(text(), a as u32);
+            0
+        }
+        EeGeRastOp::TextSetFgColor | EeGeRastOp::TextSetBgColor => {
+            let color = ee_ge_text_color(text(), op == EeGeRastOp::TextSetFgColor);
+            std::ptr::copy_nonoverlapping(a as *const f32, color, 3);
+            0
+        }
+        EeGeRastOp::TextSetFont => {
+            ee_ge_text_set_font(text(), a as *mut c_void);
+            0
+        }
+        EeGeRastOp::TextSetIsTransparent => {
+            ee_ge_text_set_transparent(text(), a != 0);
+            0
+        }
+        EeGeRastOp::TextSetLocation => {
+            let location = &mut *ee_ge_text_location(text());
+            location.x = f32::from_bits(a as u32);
+            location.y = f32::from_bits(b as u32);
+            0
+        }
+        EeGeRastOp::ModelCenter => {
+            *(a as *mut Ge3DPoint) = *ptr(EeGeModPtr::Center).cast::<Ge3DPoint>();
+            0
+        }
+        EeGeRastOp::ModelBoundingRadius => {
+            (*ptr(EeGeModPtr::BoundingRadii).cast::<f32>().add(a as usize)).to_bits() as isize
+        }
+        EeGeRastOp::ModelGraphicsRadius => {
+            let frame = ee_ge_mod_get(model(), EeGeModVal::CurrentFrame) as u32 as usize;
+            (*ptr(EeGeModPtr::BoundingRadii).cast::<f32>().add(frame)).to_bits() as isize
+        }
+        EeGeRastOp::ModelGraphicsBox => {
+            *(a as *mut GeBoundingBox) = *ptr(EeGeModPtr::GraphicsBoundingBox).cast::<GeBoundingBox>();
+            0
+        }
+        EeGeRastOp::ModelSetClip => {
+            ee_ge_mod_set_clip(model(), a as u32, b != 0);
+            0
+        }
+        EeGeRastOp::ModelInternalTransform => {
+            *(b as *mut GeTransformation) =
+                *ptr(EeGeModPtr::InternalTransforms).cast::<GeTransformation>().add(a as usize);
+            0
+        }
+        EeGeRastOp::PlacedScale => placed().scale.to_bits() as isize,
+        EeGeRastOp::PlacedFrame => placed().frame as isize,
+        EeGeRastOp::PlacedModel => placed().model as isize,
+        EeGeRastOp::PlacedLocation => {
+            *(a as *mut GeTransformation) = placed().location;
+            0
+        }
+        _ => return None,
+    })
 }
 
 impl EeGeRasterizer {
-    /// A host call made by rasterizer `p`.
+    /// A host call made by this rasterizer.
     ///
     /// # Safety
-    /// `p` is live; the operation's arguments are as `EeGeRastOp` describes.
-    unsafe fn op(p: *mut Self, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract (host and owner are copied out before the call)
-        let (host, owner) = unsafe { (rs(p).host, rs(p).owner) };
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(owner, op, obj, a, b) } {
+    /// The operation's arguments are as `EeGeRastOp` describes.
+    unsafe fn op(&self, op: EeGeRastOp, obj: usize, a: isize, b: isize) -> isize {
+        if let Some(r) = direct_op(self.owner, op, obj, a, b) {
             return r;
         }
         // the drawing lock's creation and destruction end in ee_base (TSScheduler's one call each; the creation is
@@ -508,29 +499,25 @@ impl EeGeRasterizer {
             use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
             match op {
                 EeGeRastOp::LockCreate => {
-                    // SAFETY: `a` is the lock's out pointer
-                    unsafe { *(a as *mut usize) = ee_ts_section_new() as usize };
+                    *(a as *mut usize) = ee_ts_section_new() as usize;
                     return 0;
                 }
                 EeGeRastOp::LockDestroy => {
-                    // SAFETY: the lock is the one LockCreate made
-                    unsafe { ee_ts_section_free(obj as *mut EeTsSection) };
+                    ee_ts_section_free(obj as *mut EeTsSection);
                     return 0;
                 }
                 _ => {}
             }
         }
-        // SAFETY: the host's contract
-        unsafe { host(owner as *mut c_void, op, obj as *mut c_void, a, b) }
+        (self.host)(self.owner as *mut c_void, op, obj as *mut c_void, a, b)
     }
 
     /// A float a host call answered as its bits.
     ///
     /// # Safety
     /// As `op`.
-    unsafe fn float(p: *mut Self, op: EeGeRastOp, obj: usize, a: isize) -> f32 {
-        // SAFETY: the caller's contract
-        f32::from_bits(unsafe { Self::op(p, op, obj, a, 0) } as u32)
+    unsafe fn float(&self, op: EeGeRastOp, obj: usize, a: isize) -> f32 {
+        f32::from_bits(self.op(op, obj, a, 0) as u32)
     }
 
     /// `GERasterizer(inName)`: the name, the drawing lock, the white-on-black Arial 9 debug text; not activated,
@@ -539,7 +526,7 @@ impl EeGeRasterizer {
     /// # Safety
     /// `host` answers every operation for `owner`; `name` is a C++ `UString`.
     pub unsafe fn create(host: EeGeRastHostFn, owner: usize, name: usize) -> *mut Self {
-        let p = Box::into_raw(Box::new(EeGeRasterizer {
+        let mut r = Box::new(EeGeRasterizer {
             host,
             owner,
             ambient_color: WHITE,
@@ -555,34 +542,30 @@ impl EeGeRasterizer {
             is_activated: false,
             name: 0,
             screen_id: 0,
-        }));
-        // SAFETY: p is live; the host's contract
-        unsafe {
-            rs(p).name = Self::op(p, EeGeRastOp::NameNew, 0, name as isize, 0) as usize;
-            let mut lock: usize = 0;
-            let result = Self::op(p, EeGeRastOp::LockCreate, 0, &mut lock as *mut usize as isize, 0);
-            rs(p).drawing_access = lock;
-            Self::op(p, EeGeRastOp::Verify, 0, (result == ERROR_OK) as isize, 41);
-            let font = Self::op(p, EeGeRastOp::FontNew, 0, 0, 0) as usize;
-            rs(p).debug_font = font;
-            let text = Self::op(p, EeGeRastOp::TextNew, 0, font as isize, 0) as usize;
-            rs(p).debug_text = text;
-            Self::op(p, EeGeRastOp::TextSetAlignment, text, TEXT_ALIGN_LEFT, 0);
-            let white = WHITE;
-            Self::op(p, EeGeRastOp::TextSetFgColor, text, &white as *const EeGeRastColor as isize, 0);
-            let black = EeGeRastColor { red: 0.0, green: 0.0, blue: 0.0 };
-            Self::op(p, EeGeRastOp::TextSetBgColor, text, &black as *const EeGeRastColor as isize, 0);
-            Self::op(p, EeGeRastOp::TextSetFont, text, font as isize, 0);
-            Self::op(p, EeGeRastOp::TextSetIsTransparent, text, 0, 0);
-            Self::op(p, EeGeRastOp::TextSetLocation, text, 0.0f32.to_bits() as isize, 0.0f32.to_bits() as isize);
-            let r = rs(p);
-            r.is_activated = false;
-            r.is_poly_area_profiling = false;
-            r.culling = CULL_CCW;
-            r.screen_id = 1;
-            r.water_ripple = [0.0; 3];
-        }
-        p
+        });
+        r.name = r.op(EeGeRastOp::NameNew, 0, name as isize, 0) as usize;
+        let mut lock: usize = 0;
+        let result = r.op(EeGeRastOp::LockCreate, 0, std::ptr::from_mut(&mut lock) as isize, 0);
+        r.drawing_access = lock;
+        r.op(EeGeRastOp::Verify, 0, (result == ERROR_OK) as isize, 41);
+        let font = r.op(EeGeRastOp::FontNew, 0, 0, 0) as usize;
+        r.debug_font = font;
+        let text = r.op(EeGeRastOp::TextNew, 0, font as isize, 0) as usize;
+        r.debug_text = text;
+        r.op(EeGeRastOp::TextSetAlignment, text, TEXT_ALIGN_LEFT, 0);
+        let white = WHITE;
+        r.op(EeGeRastOp::TextSetFgColor, text, std::ptr::from_ref(&white) as isize, 0);
+        let black = EeGeRastColor { red: 0.0, green: 0.0, blue: 0.0 };
+        r.op(EeGeRastOp::TextSetBgColor, text, std::ptr::from_ref(&black) as isize, 0);
+        r.op(EeGeRastOp::TextSetFont, text, font as isize, 0);
+        r.op(EeGeRastOp::TextSetIsTransparent, text, 0, 0);
+        r.op(EeGeRastOp::TextSetLocation, text, 0.0f32.to_bits() as isize, 0.0f32.to_bits() as isize);
+        r.is_activated = false;
+        r.is_poly_area_profiling = false;
+        r.culling = CULL_CCW;
+        r.screen_id = 1;
+        r.water_ripple = [0.0; 3];
+        Box::into_raw(r)
     }
 
     /// `~GERasterizer()`: the debug font and text and the drawing lock released, then the name. The screen records
@@ -591,15 +574,13 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
-        let (font, text, lock) = (rs(p).debug_font, rs(p).debug_text, rs(p).drawing_access);
-        Self::op(p, EeGeRastOp::FontDereference, font, 0, 0);
-        if text != 0 {
-            Self::op(p, EeGeRastOp::TextDelete, text, 0, 0);
-        }
-        Self::op(p, EeGeRastOp::LockDestroy, lock, 0, 0);
-        let name = rs(p).name;
-        Self::op(p, EeGeRastOp::NameDelete, name, 0, 0);
         let b = Box::from_raw(p);
+        b.op(EeGeRastOp::FontDereference, b.debug_font, 0, 0);
+        if b.debug_text != 0 {
+            b.op(EeGeRastOp::TextDelete, b.debug_text, 0, 0);
+        }
+        b.op(EeGeRastOp::LockDestroy, b.drawing_access, 0, 0);
+        b.op(EeGeRastOp::NameDelete, b.name, 0, 0);
         for &s in &b.screens {
             drop(Box::from_raw(s));
         }
@@ -610,7 +591,7 @@ impl EeGeRasterizer {
     /// # Safety
     /// `p` is live.
     pub unsafe fn activate(p: *mut Self) -> isize {
-        let result = Self::op(p, EeGeRastOp::ActivateRasterizer, 0, 0, 0);
+        let result = (&*p).op(EeGeRastOp::ActivateRasterizer, 0, 0, 0);
         let activated = result == ERROR_OK;
         rs(p).is_activated = activated;
         ACTIVE.store(if activated { rs(p).owner } else { 0 }, Ordering::SeqCst);
@@ -632,7 +613,7 @@ impl EeGeRasterizer {
                 (EeGeRastOp::TextureDereference, state.texture),
             ] {
                 if !obj.is_null() {
-                    Self::op(p, op, obj as usize, 0, 0);
+                    (&*p).op(op, obj as usize, 0, 0);
                 }
             }
         }
@@ -641,39 +622,34 @@ impl EeGeRasterizer {
     }
 
     /// The record of screen `screen`, or NULL past the screens.
-    ///
-    /// # Safety
-    /// `p` is live.
-    unsafe fn screen(p: *mut Self, screen: u32) -> *mut EeGeRastScreen {
-        // SAFETY: the caller's contract
-        unsafe { rs(p).screens.get(screen as usize).copied().unwrap_or(std::ptr::null_mut()) }
+    fn screen(&self, screen: u32) -> *mut EeGeRastScreen {
+        self.screens.get(screen as usize).copied().unwrap_or(std::ptr::null_mut())
     }
 
     /// A model's camera-space centre: `transform` then the viewport's camera inverse.
     ///
     /// # Safety
-    /// `p` is live; `model` is a C++ model.
-    unsafe fn camera_center(p: *mut Self, model: usize, v: &GeViewport, t: &GeTransformation) -> Ge3DPoint {
+    /// `model` is a C++ model.
+    unsafe fn camera_center(&self, model: usize, v: &GeViewport, t: &GeTransformation) -> Ge3DPoint {
         let mut center = Ge3DPoint::default();
-        // SAFETY: the caller's contract
-        unsafe { Self::op(p, EeGeRastOp::ModelCenter, model, &mut center as *mut Ge3DPoint as isize, 0) };
+        self.op(EeGeRastOp::ModelCenter, model, std::ptr::from_mut(&mut center) as isize, 0);
         v.camera_inverse.apply_point(t.apply_point(center))
     }
 
     /// `GetPixelSize(model, viewport, transformation, scale, orthographic)`: frame 0's radius.
     ///
     /// # Safety
-    /// `p` is live; `model` is a C++ model.
+    /// `model` is a C++ model.
     pub unsafe fn pixel_size(
-        p: *mut Self,
+        &self,
         model: usize,
         v: &GeViewport,
         t: &GeTransformation,
         scale: f32,
         orthographic: bool,
     ) -> f32 {
-        let camera = Self::camera_center(p, model, v, t);
-        let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, 0) * scale;
+        let camera = self.camera_center(model, v, t);
+        let radius = self.float(EeGeRastOp::ModelBoundingRadius, model, 0) * scale;
         pixel_width(v, camera, radius, orthographic)
     }
 
@@ -681,15 +657,15 @@ impl EeGeRasterizer {
     /// scaled about its location, and its frame's radius.
     ///
     /// # Safety
-    /// `p` is live; `placed` is a C++ `GEPhysicalModel` with a model.
-    pub unsafe fn placed_pixel_size(p: *mut Self, placed: usize, v: &GeViewport, orthographic: bool) -> f32 {
-        let scale = Self::float(p, EeGeRastOp::PlacedScale, placed, 0);
-        let frame = Self::op(p, EeGeRastOp::PlacedFrame, placed, 0, 0);
-        let model = Self::op(p, EeGeRastOp::PlacedModel, placed, 0, 0) as usize;
+    /// `placed` is a C++ `GEPhysicalModel` with a model.
+    pub unsafe fn placed_pixel_size(&self, placed: usize, v: &GeViewport, orthographic: bool) -> f32 {
+        let scale = self.float(EeGeRastOp::PlacedScale, placed, 0);
+        let frame = self.op(EeGeRastOp::PlacedFrame, placed, 0, 0);
+        let model = self.op(EeGeRastOp::PlacedModel, placed, 0, 0) as usize;
         let mut location = GeTransformation::IDENTITY;
-        Self::op(p, EeGeRastOp::PlacedLocation, placed, &mut location as *mut GeTransformation as isize, 0);
+        self.op(EeGeRastOp::PlacedLocation, placed, std::ptr::from_mut(&mut location) as isize, 0);
         let mut internal = GeTransformation::IDENTITY;
-        Self::op(p, EeGeRastOp::ModelInternalTransform, model, frame, &mut internal as *mut GeTransformation as isize);
+        self.op(EeGeRastOp::ModelInternalTransform, model, frame, std::ptr::from_mut(&mut internal) as isize);
         let mut t = location.compose(&internal);
         if scale != 1.0 {
             t.scale(scale, scale, scale);
@@ -697,8 +673,8 @@ impl EeGeRasterizer {
             t.m[1][3] = location.m[1][3];
             t.m[2][3] = location.m[2][3];
         }
-        let camera = Self::camera_center(p, model, v, &t);
-        let radius = Self::float(p, EeGeRastOp::ModelBoundingRadius, model, frame) * scale;
+        let camera = self.camera_center(model, v, &t);
+        let radius = self.float(EeGeRastOp::ModelBoundingRadius, model, frame) * scale;
         pixel_width(v, camera, radius, orthographic)
     }
 
@@ -706,19 +682,13 @@ impl EeGeRasterizer {
     /// orthographic rectangle, plane by plane; each plane crossed is set on the model as a clip plane.
     ///
     /// # Safety
-    /// `p` is live; `model` is a C++ model.
-    pub unsafe fn orthographic_visible(
-        p: *mut Self,
-        model: usize,
-        v: &GeViewport,
-        t: &GeTransformation,
-    ) -> (bool, bool) {
+    /// `model` is a C++ model.
+    pub unsafe fn orthographic_visible(&self, model: usize, v: &GeViewport, t: &GeTransformation) -> (bool, bool) {
         let front = v.front_clipping_distance;
         let rear = v.rear_clipping_distance;
         let camera = v.camera_inverse.compose(t);
         let mut source = GeBoundingBox::default();
-        // SAFETY: the caller's contract
-        unsafe { Self::op(p, EeGeRastOp::ModelGraphicsBox, model, &mut source as *mut GeBoundingBox as isize, 0) };
+        self.op(EeGeRastOp::ModelGraphicsBox, model, std::ptr::from_mut(&mut source) as isize, 0);
         let b = source.transform(&camera);
         let rect = v.orthographic_rectangle;
         let y_clip = -v.y_clipping_plane;
@@ -737,15 +707,13 @@ impl EeGeRasterizer {
                 return (false, clipped);
             }
             let crosses = !(low >= minimum);
-            // SAFETY: the caller's contract
-            unsafe { Self::op(p, EeGeRastOp::ModelSetClip, model, min_plane, crosses as isize) };
+            self.op(EeGeRastOp::ModelSetClip, model, min_plane, crosses as isize);
             clipped |= crosses;
             if !(low <= maximum) {
                 return (false, clipped);
             }
             let crosses = !(high <= maximum);
-            // SAFETY: the caller's contract
-            unsafe { Self::op(p, EeGeRastOp::ModelSetClip, model, max_plane, crosses as isize) };
+            self.op(EeGeRastOp::ModelSetClip, model, max_plane, crosses as isize);
             clipped |= crosses;
         }
         (true, clipped)
@@ -755,9 +723,9 @@ impl EeGeRasterizer {
     /// when visible, each plane the sphere crosses is set on the model as a clip plane.
     ///
     /// # Safety
-    /// `p` is live; `model` is a C++ model.
+    /// `model` is a C++ model.
     pub unsafe fn perspective_visible(
-        p: *mut Self,
+        &self,
         model: usize,
         scale: f32,
         v: &GeViewport,
@@ -765,10 +733,8 @@ impl EeGeRasterizer {
     ) -> (bool, bool) {
         let planes = [v.left_plane, v.right_plane, v.top_plane, v.bottom_plane];
         let mut normals = planes.map(|plane| plane.normal);
-        // SAFETY: the caller's contract
-        let center = unsafe { Self::camera_center(p, model, v, t) };
-        // SAFETY: the caller's contract
-        let radius = unsafe { Self::float(p, EeGeRastOp::ModelGraphicsRadius, model, 0) } * scale;
+        let center = self.camera_center(model, v, t);
+        let radius = self.float(EeGeRastOp::ModelGraphicsRadius, model, 0) * scale;
         for n in &mut normals {
             *n = scaled(*n, radius);
         }
@@ -783,8 +749,7 @@ impl EeGeRasterizer {
         }
         let mut count = 0u32;
         let mut clip = |plane: isize, crosses: bool| {
-            // SAFETY: the caller's contract
-            unsafe { Self::op(p, EeGeRastOp::ModelSetClip, model, plane, crosses as isize) };
+            self.op(EeGeRastOp::ModelSetClip, model, plane, crosses as isize);
             count += crosses as u32;
         };
         clip(RAST_CLIP_FRONT, center.y - radius < v.front_clipping_distance);
@@ -810,8 +775,7 @@ impl EeGeRasterizer {
 /// # Safety
 /// `host` answers every operation for `owner`; `name` is a C++ `UString`.
 pub unsafe fn ee_ge_rast_new(host: EeGeRastHostFn, owner: *mut c_void, name: *const c_void) -> *mut EeGeRasterizer {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::create(host, owner as usize, name as usize) }
+    EeGeRasterizer::create(host, owner as usize, name as usize)
 }
 
 /// `GERasterizer(name)` whole: the rasterizer, then the 2D draw list's executor and vertex host set (the game's;
@@ -826,8 +790,7 @@ pub unsafe fn ee_ge_rast_new_drawing(
     exec: crate::ge::list2d::EeGeDraw2DExecFn,
     vertex_host: crate::ge::list2d::EeGeDraw2DVertexHost,
 ) -> *mut EeGeRasterizer {
-    // SAFETY: the caller's contract
-    let p = unsafe { ee_ge_rast_new(host, owner, name) };
+    let p = ee_ge_rast_new(host, owner, name);
     if exec.is_some() || vertex_host.is_some() {
         crate::ge::list2d::ee_ge_draw2d_init(exec, vertex_host);
     }
@@ -840,8 +803,7 @@ pub unsafe fn ee_ge_rast_new_drawing(
 /// `p` is live.
 pub unsafe fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void) {
     let record = Box::into_raw(Box::new(EeGeRastScreen::new(screen)));
-    // SAFETY: the caller's contract
-    unsafe { rs(p).screens.push(record) };
+    rs(p).screens.push(record);
 }
 
 /// `CreateFontBitmap(inFont, inScreen)`: a font bitmap (it registers itself).
@@ -849,8 +811,7 @@ pub unsafe fn ee_ge_rast_add_screen(p: *mut EeGeRasterizer, screen: *mut c_void)
 /// # Safety
 /// `p` is live; `font` is a C++ font.
 pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c_void, screen: u32) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::op(p, EeGeRastOp::FontBitmapNew, 0, font as isize, screen as isize) };
+    (&*p).op(EeGeRastOp::FontBitmapNew, 0, font as isize, screen as isize);
 }
 
 /// `GetScreenState(inScreen)`: the screen's record (`GERScreenState`'s layout), NULL past the screens.
@@ -858,8 +819,7 @@ pub unsafe fn ee_ge_rast_create_font_bitmap(p: *mut EeGeRasterizer, font: *mut c
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: u32) -> *mut EeGeRastScreen {
-    // SAFETY: the caller's contract
-    unsafe { EeGeRasterizer::screen(p, screen) }
+    (&*p).screen(screen)
 }
 
 /// A field read (the header's accessors).
@@ -867,8 +827,7 @@ pub unsafe fn ee_ge_rast_screen(p: *mut EeGeRasterizer, screen: u32) -> *mut EeG
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isize {
-    // SAFETY: the caller's contract
-    let r = unsafe { rs(p) };
+    let r = rs(p);
     match field {
         EeGeRastVal::AmbientIntensity => r.ambient_intensity.to_bits() as isize,
         EeGeRastVal::Culling => r.culling as isize,
@@ -888,8 +847,7 @@ pub unsafe fn ee_ge_rast_get(p: *mut EeGeRasterizer, field: EeGeRastVal) -> isiz
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: isize) {
-    // SAFETY: the caller's contract
-    let r = unsafe { rs(p) };
+    let r = rs(p);
     match field {
         EeGeRastVal::Culling => r.culling = value as u32,
         EeGeRastVal::IsPolyAreaProfiling => r.is_poly_area_profiling = value != 0,
@@ -903,8 +861,7 @@ pub unsafe fn ee_ge_rast_set(p: *mut EeGeRasterizer, field: EeGeRastVal, value: 
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_color(p: *mut EeGeRasterizer, computed: bool) -> *const EeGeRastColor {
-    // SAFETY: the caller's contract
-    let r = unsafe { rs(p) };
+    let r = rs(p);
     if computed {
         &r.computed_ambient_color
     } else {
@@ -927,8 +884,7 @@ pub unsafe fn ee_ge_rast_set_ambient_color(p: *mut EeGeRasterizer, color: *const
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_ambient_intensity(p: *mut EeGeRasterizer) -> f32 {
-    // SAFETY: the caller's contract
-    unsafe { rs(p) }.ambient_intensity
+    rs(p).ambient_intensity
 }
 
 /// `SetAmbientIntensity(inIntensity, ...)` (the screen is ignored).
@@ -936,8 +892,7 @@ pub unsafe fn ee_ge_rast_ambient_intensity(p: *mut EeGeRasterizer) -> f32 {
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_set_ambient_intensity(p: *mut EeGeRasterizer, intensity: f32) {
-    // SAFETY: the caller's contract
-    let r = unsafe { rs(p) };
+    let r = rs(p);
     r.ambient_intensity = intensity;
     r.compute_ambient();
 }
@@ -959,8 +914,7 @@ pub unsafe fn ee_ge_rast_ripple(p: *mut EeGeRasterizer, ripple: *mut [f32; 3], s
 /// # Safety
 /// `p` is live.
 pub unsafe fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32, r2: f32) {
-    // SAFETY: the caller's contract
-    unsafe { rs(p).water_ripple = [r0, r1, r2] };
+    rs(p).water_ripple = [r0, r1, r2];
 }
 
 /// One of the base's render state setters on screen `screen` (floats as their bits).
@@ -968,8 +922,7 @@ pub unsafe fn ee_ge_rast_ripple_values(p: *mut EeGeRasterizer, r0: f32, r1: f32,
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
 pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: u32, state: EeGeRastState, value: isize) {
-    // SAFETY: the caller's contract
-    let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
+    let s = &mut *(&*p).screen(screen);
     let v = value as u32;
     let f = f32::from_bits(value as u32);
     match state {
@@ -999,8 +952,7 @@ pub unsafe fn ee_ge_rast_screen_set(p: *mut EeGeRasterizer, screen: u32, state: 
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
 pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: u32, source: u32, destination: u32) {
-    // SAFETY: the caller's contract
-    let s = unsafe { &mut *EeGeRasterizer::screen(p, screen) };
+    let s = &mut *(&*p).screen(screen);
     s.blend_source = source;
     s.blend_destination = destination;
 }
@@ -1010,8 +962,7 @@ pub unsafe fn ee_ge_rast_set_blending(p: *mut EeGeRasterizer, screen: u32, sourc
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `color` is valid.
 pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: u32, color: *const EeGeRastColor) {
-    // SAFETY: the caller's contract
-    unsafe { (*EeGeRasterizer::screen(p, screen)).fog.color = *color };
+    (*(&*p).screen(screen)).fog.color = *color;
 }
 
 /// `SetFogRange(inStart, inEnd, inScreen)`: the range and its scale `1 / (end - start)`.
@@ -1019,8 +970,7 @@ pub unsafe fn ee_ge_rast_set_fog_color(p: *mut EeGeRasterizer, screen: u32, colo
 /// # Safety
 /// `p` is live; `screen` is one of its screens.
 pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: u32, start: f32, end: f32) {
-    // SAFETY: the caller's contract
-    let fog = unsafe { &mut (*EeGeRasterizer::screen(p, screen)).fog };
+    let fog = &mut (*(&*p).screen(screen)).fog;
     fog.start = start;
     fog.end = end;
     fog.scale = 1.0 / (end - start);
@@ -1031,8 +981,7 @@ pub unsafe fn ee_ge_rast_set_fog_range(p: *mut EeGeRasterizer, screen: u32, star
 /// # Safety
 /// `p` is live; `screen` is one of its screens; `viewport` is valid.
 pub unsafe fn ee_ge_rast_set_viewport(p: *mut EeGeRasterizer, screen: u32, viewport: *const GeViewport) {
-    // SAFETY: the caller's contract
-    unsafe { (*EeGeRasterizer::screen(p, screen)).viewport = *viewport };
+    (*(&*p).screen(screen)).viewport = *viewport;
 }
 
 /// `GetPixelSize(inModel, inViewport, inTransformation, inScale, inOrthographic)`.
@@ -1048,7 +997,7 @@ pub unsafe fn ee_ge_rast_pixel_size(
     orthographic: bool,
 ) -> f32 {
     let (v, t) = (*viewport, *transformation);
-    EeGeRasterizer::pixel_size(p, model as usize, &v, &t, scale, orthographic)
+    (&*p).pixel_size(model as usize, &v, &t, scale, orthographic)
 }
 
 /// `GetPixelSize(inModel, inViewport, inOrthographic)` of a placed model.
@@ -1062,7 +1011,7 @@ pub unsafe fn ee_ge_rast_placed_pixel_size(
     orthographic: bool,
 ) -> f32 {
     let v = *viewport;
-    EeGeRasterizer::placed_pixel_size(p, placed as usize, &v, orthographic)
+    (&*p).placed_pixel_size(placed as usize, &v, orthographic)
 }
 
 /// `IsPerspectiveModelVisible` (`orthographic` false, `scale` used) or `IsOrthographicModelVisible`.
@@ -1082,9 +1031,9 @@ pub unsafe fn ee_ge_rast_model_visible(
 ) {
     let (v, t) = (*viewport, *transformation);
     let (visible, clipped) = if orthographic {
-        EeGeRasterizer::orthographic_visible(p, model as usize, &v, &t)
+        (&*p).orthographic_visible(model as usize, &v, &t)
     } else {
-        EeGeRasterizer::perspective_visible(p, model as usize, scale, &v, &t)
+        (&*p).perspective_visible(model as usize, scale, &v, &t)
     };
     *out_visible = visible;
     *out_clipped = clipped;

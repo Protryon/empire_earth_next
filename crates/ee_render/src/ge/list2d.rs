@@ -49,7 +49,6 @@ pub enum EeGeDraw2DKind {
 }
 
 /// One command as the executor reads it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeGeDraw2D {
     pub kind: EeGeDraw2DKind,
@@ -235,8 +234,8 @@ pub struct Shape {
 impl Shape {
     fn make(make: impl FnOnce(EeGeBmpHostFn, *mut c_void) -> *mut EeGePrim, vertices: u32) -> Option<Shape> {
         let host = vertex_host()?;
-        let mut cell = Box::new(core::ptr::null_mut());
-        let owner = &mut *cell as *mut *mut EeGePrim as *mut c_void;
+        let mut cell = Box::new(core::ptr::null_mut::<EeGePrim>());
+        let owner = core::ptr::from_mut(&mut *cell).cast::<c_void>();
         *cell = make(host, owner);
         Some(Shape { cell, vertices })
     }
@@ -255,14 +254,14 @@ impl Shape {
 
     /// The C++ object's address (`GERhombus*`, `GELine*`).
     pub fn handle(&self) -> usize {
-        &*self.cell as *const *mut EeGePrim as usize
+        core::ptr::from_ref(&*self.cell) as usize
     }
 
     /// `SetColor`: every vertex.
     pub fn set_color(&mut self, color: Color) -> &mut Self {
         for i in 0..self.vertices {
             // SAFETY: a live primitive; the colour lives for the call
-            unsafe { ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i, color.as_ptr() as *mut c_void) };
+            unsafe { ee_ge_prim_vertex(*self.cell, EeGeBmpOp::VertexSetColor, i, color.as_ptr().cast_mut().cast()) };
         }
         self
     }
@@ -307,24 +306,14 @@ impl Drop for Shape {
 // ---- the GE objects' members by their C++ pointer (`GERhombus*`, `GELine*`, `GEBitmap*`), as the C++ inlines make
 // them: the callers' C++ objects (a cell holding the primitive's Rust object; a reference-counted bitmap)
 
-fn prim_of(handle: usize) -> *mut EeGePrim {
-    // SAFETY: the callers' contract: `handle` is a live C++ primitive (one pointer, its Rust object)
-    unsafe { *(handle as *const *mut EeGePrim) }
-}
-
-fn bitmap_of(handle: usize) -> *mut EeGeBitmap {
-    // SAFETY: the callers' contract: `handle` is a live GEBitmap
-    unsafe { cppobj::counted(handle) }
-}
-
 /// `SetColor` of a rhombus (`vertices` 4) or a line (2): every vertex.
 ///
 /// # Safety
 /// `handle` is a live C++ primitive.
 pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
+    let prim: *mut EeGePrim = cppobj::plain(handle);
     for i in 0..vertices {
-        // SAFETY: the caller's contract; the colour lives for the call
-        unsafe { ee_ge_prim_vertex(prim_of(handle), EeGeBmpOp::VertexSetColor, i, color.as_ptr() as *mut c_void) };
+        ee_ge_prim_vertex(prim, EeGeBmpOp::VertexSetColor, i, color.as_ptr().cast_mut().cast());
     }
 }
 
@@ -333,9 +322,9 @@ pub unsafe fn prim_set_color(handle: usize, vertices: u32, color: Color) {
 /// # Safety
 /// As [`prim_set_color`].
 pub unsafe fn prim_set_opacity(handle: usize, vertices: u32, opacity: f32) {
+    let prim: *mut EeGePrim = cppobj::plain(handle);
     for i in 0..vertices {
-        // SAFETY: the caller's contract
-        unsafe { ee_ge_prim_set_opacity(prim_of(handle), i, opacity) };
+        ee_ge_prim_set_opacity(prim, i, opacity);
     }
 }
 
@@ -344,8 +333,7 @@ pub unsafe fn prim_set_opacity(handle: usize, vertices: u32, opacity: f32) {
 /// # Safety
 /// `handle` is a live `GERhombus`.
 pub unsafe fn rhombus_set_rectangle(handle: usize, rect: GeRectangle) {
-    // SAFETY: the caller's contract
-    unsafe { ee_ge_prim_place(prim_of(handle), &rect, 0.0) };
+    ee_ge_prim_place(cppobj::plain(handle), &rect, 0.0);
 }
 
 /// `GERhombus::GetRectangle`.
@@ -353,8 +341,7 @@ pub unsafe fn rhombus_set_rectangle(handle: usize, rect: GeRectangle) {
 /// # Safety
 /// As [`rhombus_set_rectangle`].
 pub unsafe fn rhombus_rectangle(handle: usize) -> GeRectangle {
-    // SAFETY: the caller's contract
-    unsafe { *ee_ge_prim_rectangle(prim_of(handle)) }
+    *ee_ge_prim_rectangle(cppobj::plain(handle))
 }
 
 /// `*target = *source` of two `GERhombus`es.
@@ -362,8 +349,7 @@ pub unsafe fn rhombus_rectangle(handle: usize) -> GeRectangle {
 /// # Safety
 /// Both are live.
 pub unsafe fn rhombus_assign(target: usize, source: usize) {
-    // SAFETY: the caller's contract
-    unsafe { crate::ge::prim::ee_ge_prim_assign(prim_of(target), prim_of(source)) };
+    crate::ge::prim::ee_ge_prim_assign(cppobj::plain(target), cppobj::plain(source));
 }
 
 /// `GELine::SetStartPoint` (0) / `SetEndPoint` (1).
@@ -371,8 +357,7 @@ pub unsafe fn rhombus_assign(target: usize, source: usize) {
 /// # Safety
 /// `handle` is a live `GELine`.
 pub unsafe fn line_set_point(handle: usize, index: u32, point: Ge2DPoint) {
-    // SAFETY: the caller's contract
-    unsafe { crate::ge::prim::ee_ge_prim_set_xy(prim_of(handle), index, &point) };
+    crate::ge::prim::ee_ge_prim_set_xy(cppobj::plain(handle), index, &point);
 }
 
 /// `GEBitmap::SetLocation`.
@@ -380,8 +365,7 @@ pub unsafe fn line_set_point(handle: usize, index: u32, point: Ge2DPoint) {
 /// # Safety
 /// `handle` is a live `GEBitmap`.
 pub unsafe fn bitmap_set_location(handle: usize, point: Ge2DPoint) {
-    // SAFETY: the caller's contract
-    unsafe { crate::ge::bmpobj::ee_ge_bmp_set_location(bitmap_of(handle), &point) };
+    crate::ge::bmpobj::ee_ge_bmp_set_location(cppobj::counted(handle), &point);
 }
 
 /// `GEBitmap::SetXYScale`.
@@ -389,8 +373,7 @@ pub unsafe fn bitmap_set_location(handle: usize, point: Ge2DPoint) {
 /// # Safety
 /// As [`bitmap_set_location`].
 pub unsafe fn bitmap_set_scale(handle: usize, x: f32, y: f32) {
-    // SAFETY: the caller's contract
-    unsafe { crate::ge::bmpobj::ee_ge_bmp_set_xy_scale(bitmap_of(handle), x, y) };
+    crate::ge::bmpobj::ee_ge_bmp_set_xy_scale(cppobj::counted(handle), x, y);
 }
 
 /// `GEBitmap::GetXScale`, `GetYScale`.
@@ -399,13 +382,8 @@ pub unsafe fn bitmap_set_scale(handle: usize, x: f32, y: f32) {
 /// As [`bitmap_set_location`].
 pub unsafe fn bitmap_scale(handle: usize) -> (f32, f32) {
     use crate::ge::bmpobj::{ee_ge_bmp_getf, EeGeBmpFloat};
-    // SAFETY: the caller's contract
-    unsafe {
-        (
-            ee_ge_bmp_getf(bitmap_of(handle), EeGeBmpFloat::XScale),
-            ee_ge_bmp_getf(bitmap_of(handle), EeGeBmpFloat::YScale),
-        )
-    }
+    let bmp: *mut EeGeBitmap = cppobj::counted(handle);
+    (ee_ge_bmp_getf(bmp, EeGeBmpFloat::XScale), ee_ge_bmp_getf(bmp, EeGeBmpFloat::YScale))
 }
 
 /// `GEBitmap::ComputeStretchedCoordsAndScale(texture, source, destination, screen)`.
@@ -419,8 +397,7 @@ pub unsafe fn bitmap_stretch(
     destination: GeRectangle,
     screen: u32,
 ) {
-    // SAFETY: the caller's contract; the rectangles live for the call
-    unsafe { crate::ge::bmpobj::ee_ge_bmp_stretch(bitmap_of(handle), &texture, &source, &destination, screen) };
+    crate::ge::bmpobj::ee_ge_bmp_stretch(cppobj::counted(handle), &texture, &source, &destination, screen);
 }
 
 /// `GEBitmap::SetOpacity`: every corner.
@@ -428,8 +405,7 @@ pub unsafe fn bitmap_stretch(
 /// # Safety
 /// As [`bitmap_set_location`].
 pub unsafe fn bitmap_set_opacity(handle: usize, opacity: f32) {
-    // SAFETY: the caller's contract
-    unsafe { crate::ge::bmpobj::ee_ge_bmp_set_opacities(bitmap_of(handle), &[opacity; 4]) };
+    crate::ge::bmpobj::ee_ge_bmp_set_opacities(cppobj::counted(handle), &[opacity; 4]);
 }
 
 // ---- the C++'s immediates: a temporary primitive drawn once (the C++ built it on its stack)
@@ -443,8 +419,7 @@ pub unsafe fn ee_ge_draw2d_fill(
     color: *const f32,
     opacity: f32,
 ) -> i32 {
-    // SAFETY: the caller's: a live rectangle and colour
-    let (rect, color) = unsafe { (*rect, [*color, *color.add(1), *color.add(2)]) };
+    let (rect, color) = (*rect, [*color, *color.add(1), *color.add(2)]);
     fill(Target { rasterizer: rasterizer as usize, screen }, rect, color, opacity)
 }
 
