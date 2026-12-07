@@ -41,36 +41,30 @@ const TB_PREHISTORIC_AGE: i32 = 30145;
 
 /// The tree's player index (`mPlayerIndex`).
 pub(crate) fn player_index(tree: P) -> i32 {
-    // SAFETY: the tree's record
-    unsafe { (*tree_fields(tree)).mPlayerIndex }
+    ob::tf(tree).mPlayerIndex
 }
 
 /// The tree's player pointer (`mPlayer`; 0 when none is set).
 pub(crate) fn player_pointer(tree: P) -> P {
-    // SAFETY: the tree's record
-    unsafe { (*tree_fields(tree)).mPlayer as P }
+    ob::tf(tree).mPlayer as P
 }
 
 pub(crate) use super::objects::{node_data, node_fields, tree_fields};
 
 pub(crate) fn data_of(node: P) -> EeTechNodeDataFields {
-    // SAFETY: a node with data: its record, copied out
-    unsafe { *node_data(node) }
+    *ob::nd(node)
 }
 
 pub(crate) fn node_record(node: P) -> EeTechNodeFields {
-    // SAFETY: the node's record, copied out
-    unsafe { *node_fields(node) }
+    *ob::nf(node)
 }
 
 /// The node's unit classes (its data's class table's; none without data).
 fn unit_classes(node: P) -> Vec<u32> {
-    let d = node_data(node);
-    // SAFETY: the node's data record when it has one
-    if d.is_null() {
+    if node_data(node).is_null() {
         Vec::new()
     } else {
-        unsafe { (*d).unit_classes().to_vec() }
+        ob::nd(node).unit_classes().to_vec()
     }
 }
 
@@ -88,11 +82,8 @@ fn read_record(node: P, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
     for class in classes.iter_mut() {
         f.read_ulong(class);
     }
-    // SAFETY: the node's records are live
-    unsafe {
-        (*node_data(node)).class_table_mut().classes = classes;
-        fill_from_record(&mut *node_fields(node), &mut *node_data(node), &record, epoch);
-    }
+    ob::nd_mut(node).class_table_mut().classes = classes;
+    fill_from_record(ob::nf(node), ob::nd_mut(node), &record, epoch);
     (record, result)
 }
 
@@ -112,16 +103,14 @@ pub fn ee_gamecpp_tech_node_load(node: *mut c_void, file: *mut c_void, tree: *mu
         let factors = [record.mFactor1, record.mFactor2, record.mFactor3, record.mFactor4];
         let table = class_costs(&base, class_cost_factor(k as u32, &factors));
         // the map's insert: keyed by the class as a long, a key already there kept
-        // SAFETY: the node's data record
-        let costs = unsafe { &mut (*node_data(node)).class_table_mut().costs };
+        let costs = &mut ob::nd_mut(node).class_table_mut().costs;
         if !costs.iter().any(|&(key, _)| key == class as i32) {
             costs.push((class as i32, table));
         }
     }
     // a node's epoch: set by its epoch's Load (the block holding it)
     let epoch = ee_tech_epoch_of(data.mID as i32) as i32;
-    // SAFETY: the node's record
-    unsafe { (*node_fields(node)).mEpoch = epoch };
+    ob::nf(node).mEpoch = epoch;
     ob::set_button_id(node, record.mButton as i32);
     result as i32
 }
@@ -155,8 +144,7 @@ pub fn ee_gamecpp_tech_epoch_load(epoch: *mut c_void, file: *mut c_void, tree: *
             let id = data_of(node).mID;
             if result == TB_OK && id >= TB_FIRST_NODE_ID {
                 // the node belongs to the epoch whose block holds it (the original: id / 1000 - 1)
-                // SAFETY: the node's record
-                unsafe { (*node_fields(node)).mEpoch = data.mID };
+                ob::nf(node).mEpoch = data.mID;
                 ee_tech_register_node(id as i32, data.mID as i32);
                 epoch_insert(epoch, node);
             } else {
@@ -175,8 +163,7 @@ pub fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c_void) -> *
         // the record's fields: ee_tech nodes.rs assign (the original's copy of mData->mMakesUnit onto the same
         // shared data was a self-assignment, dropped); the shared block already holds the class cost tables
         ob::share(n, o);
-        // SAFETY: two distinct live nodes' records
-        unsafe { ee_tech_node_assign(&mut *node_fields(n), &*node_fields(o), false) };
+        ee_tech_node_assign(ob::nf(n), ob::nf(o), false);
     }
     node
 }
@@ -186,9 +173,8 @@ pub fn ee_gamecpp_tech_node_assign(node: *mut c_void, other: *const c_void) -> *
 pub fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const c_void) -> *mut c_void {
     let (e, o) = (epoch as P, other as P);
     ob::share(e, o);
-    // SAFETY: the two epochs' records (the record's fields, counting off: ee_tech nodes.rs assign)
     if e != o {
-        unsafe { ee_tech_node_assign(&mut *node_fields(e), &*node_fields(o), true) };
+        ee_tech_node_assign(ob::nf(e), ob::nf(o), true);
     }
     ee_gamecpp_tech_epoch_delete_nodes(epoch, false);
     for node in epoch_nodes(o) {
@@ -203,20 +189,19 @@ pub fn ee_gamecpp_tech_epoch_assign(epoch: *mut c_void, other: *const c_void) ->
 /// The EETechTree constructor's body: every epoch, the prehistoric one current, the end the last.
 pub fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
     let tree = tree as P;
-    let t = tree_fields(tree);
-    // SAFETY: the new tree's record
-    unsafe {
-        (*t).mCurrentEpoch = 0;
-        (*t).mStartEpoch = 0;
-        (*t).mEndEpoch = ee_tech_epoch_count() as i32 - 1;
-        (*t).mMediaID = 0;
-        (*t).mEpochNameID = TB_PREHISTORIC_AGE;
-        (*t).mIsLoaded = false;
-        (*t).mSaved = None;
-        (*t).mEpochsBeforeWonders = 1;
-        (*t).mPlayerIndex = 0;
-        (*t).mPlayer = std::ptr::null_mut();
-        (*t).mEpochs = None;
+    {
+        let t = ob::tf(tree);
+        t.mCurrentEpoch = 0;
+        t.mStartEpoch = 0;
+        t.mEndEpoch = ee_tech_epoch_count() as i32 - 1;
+        t.mMediaID = 0;
+        t.mEpochNameID = TB_PREHISTORIC_AGE;
+        t.mIsLoaded = false;
+        t.mSaved = None;
+        t.mEpochsBeforeWonders = 1;
+        t.mPlayerIndex = 0;
+        t.mPlayer = std::ptr::null_mut();
+        t.mEpochs = None;
     }
     ob::epochs_resize(tree, ee_tech_epoch_count() as i64);
 }
@@ -224,14 +209,17 @@ pub fn ee_gamecpp_tech_tree_init(tree: *mut c_void) {
 /// EETechTree::operator=: another tree's epochs (deep copies), epoch range and player; the copy is not loaded.
 pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_void) -> *mut c_void {
     let (t, o) = (tree as P, other as P);
-    let (tf, of) = (tree_fields(t), tree_fields(o));
-    // SAFETY: the two trees' records
-    unsafe {
-        (*tf).mCurrentEpoch = (*of).mCurrentEpoch;
-        (*tf).mStartEpoch = (*of).mStartEpoch;
-        (*tf).mEndEpoch = (*of).mEndEpoch;
-        (*tf).mPlayerIndex = (*of).mPlayerIndex;
-        (*tf).mPlayer = (*of).mPlayer;
+    {
+        let (cur, start, end, idx, pl) = {
+            let of = ob::tf(o);
+            (of.mCurrentEpoch, of.mStartEpoch, of.mEndEpoch, of.mPlayerIndex, of.mPlayer)
+        };
+        let tf = ob::tf(t);
+        tf.mCurrentEpoch = cur;
+        tf.mStartEpoch = start;
+        tf.mEndEpoch = end;
+        tf.mPlayerIndex = idx;
+        tf.mPlayer = pl;
     }
     let count = ob::epoch_count(o);
     ob::epochs_resize(t, count);
@@ -240,20 +228,16 @@ pub(crate) fn ee_gamecpp_tech_tree_assign(tree: *mut c_void, other: *const c_voi
         ob::set_tree(epoch, t);
         ee_gamecpp_tech_epoch_assign(epoch as *mut c_void, ob::epoch_at(o, i) as *const c_void);
     }
-    // SAFETY: the tree's record
-    unsafe { (*tf).mIsLoaded = false };
+    ob::tf(t).mIsLoaded = false;
     tree
 }
 
 /// EETechTree::SetPlayer: the tree's player and, for a player, its index.
 pub(crate) fn ee_gamecpp_tech_set_player(tree: *mut c_void, player: *mut c_void) {
-    let t = tree_fields(tree as P);
-    // SAFETY: the tree's record
-    unsafe { (*t).mPlayer = player.cast() };
+    ob::tf(tree as P).mPlayer = player.cast();
     if !player.is_null() {
         let index = ob::player_id(player as P) as i32;
-        // SAFETY: as above
-        unsafe { (*t).mPlayerIndex = index };
+        ob::tf(tree as P).mPlayerIndex = index;
     }
 }
 
@@ -281,8 +265,7 @@ pub fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
     if node_data(n).is_null() {
         return;
     }
-    // SAFETY: the node's (maybe shared) data record
-    unsafe { (*node_data(n)).class_table_mut().costs.clear() };
+    ob::nd_mut(n).class_table_mut().costs.clear();
 }
 
 /// Player `player`'s swap of unit class `class`'s button `old` for `new` (0: none; the player's
@@ -325,8 +308,7 @@ pub fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bo
     let (_, family) = class_family();
     let f = node_record(n);
     let tree = ob::tree_of(n);
-    // SAFETY: the node's tree's record
-    let start = unsafe { (*tree_fields(tree)).mStartEpoch };
+    let start = ob::tf(tree).mStartEpoch;
     let result = ee_tech_needs_unit_media(
         family.is_some(),
         family.unwrap_or(-1),
@@ -337,20 +319,10 @@ pub fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: bool) -> bo
     if captured {
         ee_tech_capture_walk_begin(); // TNMT (TEST ONLY: ee_sim tech nodes_capture.rs)
         let (unit_class, family) = class_family();
-        // SAFETY: the node's, its data's and its tree's records
-        unsafe {
-            ee_tech_capture_node_walk(
-                10,
-                None,
-                -1,
-                node_fields(n).as_ref(),
-                node_data(n).as_ref(),
-                tree_fields(tree).as_ref(),
-                unit_class,
-                family.unwrap_or(-1),
-                result as i32,
-            )
-        };
+        let nf = (n != 0).then(|| &*ob::nf(n));
+        let nd = (!node_data(n).is_null()).then(|| ob::nd(n));
+        let tf = (tree != 0).then(|| &*ob::tf(tree));
+        ee_tech_capture_node_walk(10, None, -1, nf, nd, tf, unit_class, family.unwrap_or(-1), result as i32);
     }
     result
 }

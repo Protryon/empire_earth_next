@@ -38,10 +38,10 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
     let (c, f, l) = (io.calamity, io.file, io.loading);
     let file = f.0 as *mut c_void;
     match op {
-        EE_CALAMITY_IO_READ_ULONG => f.read_ulong(value as *mut u32) as i32,
-        EE_CALAMITY_IO_READ_LONG => f.read_long(value as *mut i32) as i32,
-        EE_CALAMITY_IO_READ_FLOAT => f.read_f32(value as *mut f32) as i32,
-        EE_CALAMITY_IO_READ_BOOL => f.read_bool(value as *mut bool) as i32,
+        EE_CALAMITY_IO_READ_ULONG => f.read_ulong(&mut *(value as *mut u32)) as i32,
+        EE_CALAMITY_IO_READ_LONG => f.read_long(&mut *(value as *mut i32)) as i32,
+        EE_CALAMITY_IO_READ_FLOAT => f.read_f32(&mut *(value as *mut f32)) as i32,
+        EE_CALAMITY_IO_READ_BOOL => f.read_bool(&mut *(value as *mut bool)) as i32,
         EE_CALAMITY_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)) as i32,
         EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const i32)) as i32,
         EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as i32,
@@ -214,9 +214,9 @@ fn float_bits(v: f32) -> i64 {
 /// `value` points at the number of the op's type.
 unsafe fn contagion_file(f: Pf, op: u64, value: *mut c_void) -> i64 {
     match op as u32 {
-        EE_CONTAGION_IO_READ_ULONG => f.read_ulong(value as *mut u32),
-        EE_CONTAGION_IO_READ_LONG => f.read_long(value as *mut i32),
-        EE_CONTAGION_IO_READ_FLOAT => f.read_f32(value as *mut f32),
+        EE_CONTAGION_IO_READ_ULONG => f.read_ulong(&mut *(value as *mut u32)),
+        EE_CONTAGION_IO_READ_LONG => f.read_long(&mut *(value as *mut i32)),
+        EE_CONTAGION_IO_READ_FLOAT => f.read_f32(&mut *(value as *mut f32)),
         EE_CONTAGION_IO_WRITE_ULONG => f.write_ulong(*(value as *const u32)),
         EE_CONTAGION_IO_WRITE_LONG => f.write_long(*(value as *const i32)),
         EE_CONTAGION_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)),

@@ -100,11 +100,16 @@ pub fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void 
     o.random = [1, 0x343fd, 0x8000_0000, 0x269ec3];
     o.members.mLists = Box::into_raw(Box::<Lists>::default()) as *mut c_void;
     let p = Box::into_raw(o) as *mut c_void;
-    // SAFETY: the new object; the caller's graphics and timer
     #[cfg(not(test))]
-    unsafe {
-        crate::rts::physics::ee_rts_physics_construct(p, graphics.cast(), timer.cast(), 1, 0xf)
-    };
+    crate::rts::physics::physics_construct(
+        p as usize,
+        crate::rts::physics::PhysicsConfig {
+            graphics: graphics as usize,
+            timer: timer as usize,
+            default_ticks_per_second: 1,
+            priority: 0xf,
+        },
+    );
     #[cfg(test)]
     let _ = (graphics, timer);
     ee_physics_construct(p);
@@ -124,7 +129,7 @@ pub unsafe fn ee_physics_delete(p: *mut c_void) {
     unsafe {
         ee_base::ts::ee_ts_section_free((*o).members.mSaveGameLock.cast());
         #[cfg(not(test))]
-        crate::rts::physics::ee_rts_physics_destruct(p);
+        crate::rts::physics::physics_destruct(p as usize);
         drop(Box::from_raw((*o).members.mLists as *mut Lists));
         drop(Box::from_raw(o));
     }
@@ -201,9 +206,7 @@ use EePhysCpp as O;
 mod sys {
     pub use super::answers::ee_physcpp;
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
-    pub use crate::rts::physics::{
-        ee_rts_physics_handle_message, ee_rts_physics_load, ee_rts_physics_save, ee_rts_physics_set_speed,
-    };
+    pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
     // the game's Rust the C++ cases called (not built in the tests)
     pub use crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units;
     pub use crate::screens::area_effect_ffi::ee_screens_aem_tick;
@@ -440,16 +443,16 @@ mod sys {
     pub fn ee_physcpp(op: EePhysCpp, _: usize, _: &[i64; 6]) -> i64 {
         panic!("no C++ in the tests ({op:?})")
     }
-    pub unsafe fn ee_rts_physics_handle_message(_: *mut core::ffi::c_void, _: u32) {
+    pub fn physics_handle_message(_: usize, _: u32) {
         panic!("no engine in the tests")
     }
-    pub unsafe fn ee_rts_physics_load(_: *mut core::ffi::c_void, _: *mut core::ffi::c_void) -> i32 {
+    pub fn physics_load(_: usize, _: usize) -> i32 {
         panic!("no engine in the tests")
     }
-    pub unsafe fn ee_rts_physics_save(_: *mut core::ffi::c_void, _: *mut core::ffi::c_void) -> i32 {
+    pub fn physics_save(_: usize, _: usize) -> i32 {
         panic!("no engine in the tests")
     }
-    pub unsafe fn ee_rts_physics_set_speed(_: *mut core::ffi::c_void, _: f32) {
+    pub fn physics_set_speed(_: usize, _: f32) {
         panic!("no engine in the tests")
     }
     pub fn ee_units_us_check(_: u64) -> u64 {
@@ -589,14 +592,12 @@ fn can_buy_civilization() -> bool {
 
 /// `RTSPhysics::SetSpeed` (rts physics.rs)
 fn set_speed(p: P, speed: f32) {
-    // SAFETY: the live physics
-    unsafe { sys::ee_rts_physics_set_speed(p as *mut c_void, speed) }
+    sys::physics_set_speed(p, speed)
 }
 
 /// `RTSPhysics::HandleMessage` (rts physics.rs): the engine's messages (the timer, the speed, the quit)
 fn rts_handle_message(p: P, message: u32) {
-    // SAFETY: the live physics
-    unsafe { sys::ee_rts_physics_handle_message(p as *mut c_void, message as u32) }
+    sys::physics_handle_message(p, message as u32)
 }
 
 type P = usize;
@@ -981,14 +982,8 @@ unsafe fn save_operation(
     // SAFETY: `load`'s or `save`'s local
     let c = unsafe { &*(context as *const SaveFile) };
     match op {
-        // SAFETY: the live physics and file
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => unsafe {
-            sys::ee_rts_physics_load(c.physics as *mut c_void, c.file) as i32
-        },
-        // SAFETY: as the load
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => unsafe {
-            sys::ee_rts_physics_save(c.physics as *mut c_void, c.file) as i32
-        },
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(c.physics, c.file as usize),
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(c.physics, c.file as usize),
         // SAFETY: the live file; io lives for the call
         _ => unsafe { ee_sim::units::save_prim::game::ee_units_save_primitive(c.file, op, io) },
     }
@@ -996,40 +991,26 @@ unsafe fn save_operation(
 
 /// `EEPhysics::Load`: the record's two era bodies (ee_units physics_save.rs); the loaded seed comes back at the first
 /// tick.
-///
-/// # Safety
-/// `p` is the live physics; `file` a live `FSFile`.
-pub unsafe fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> i32 {
-    let p = this(p);
-    let c = SaveFile { physics: p, file };
-    // SAFETY: the record is the physics'; `c` outlives the call
-    let result = {
-        ee_sim::units::physics_save::ee_units_physics_load(
-            &c as *const SaveFile as *mut c_void,
-            save_operation,
-            rec(p),
-            major,
-            minor,
-        )
-    };
+pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
+    let c = SaveFile { physics: p, file: file as *mut c_void };
+    let result = ee_sim::units::physics_save::ee_units_physics_load(
+        &c as *const SaveFile as *mut c_void,
+        save_operation,
+        rec(p),
+        version.0,
+        version.1,
+    );
     if result == 0 {
         ee_physics_loaded_seed(random_seed(p));
     }
     result as i32
 }
 
-/// `EEPhysics::Save`: as [`ee_physics_load`].
-///
-/// # Safety
-/// As [`ee_physics_load`].
-pub unsafe fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> i32 {
-    let p = this(p);
-    let c = SaveFile { physics: p, file };
-    // SAFETY: as `ee_physics_load`
-    let result = {
-        ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, rec(p))
-    };
-    result as i32
+/// `EEPhysics::Save`: as [`physics_load`].
+pub fn physics_save(p: usize, file: usize) -> i32 {
+    let c = SaveFile { physics: p, file: file as *mut c_void };
+    ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, rec(p))
+        as i32
 }
 
 static LOADED_SEED: AtomicU32 = AtomicU32::new(0);

@@ -38,7 +38,7 @@ fn physics() -> usize {
 #[cfg(not(test))]
 fn physics_random_range(min: i32, max: i32) -> i32 {
     // SAFETY: the live physics
-    unsafe { crate::rts::physics::ee_rts_physics_random_range(physics() as *mut c_void, min, max) }
+    crate::rts::physics::physics_random_range(physics(), (min, max))
 }
 
 #[cfg(test)]

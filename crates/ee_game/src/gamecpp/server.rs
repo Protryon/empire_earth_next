@@ -769,7 +769,7 @@ fn start(v: &[i64; 8]) {
         {
             let physics = super::globals::get!(gPhysics);
             // SAFETY: the live physics
-            unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, 0, 0x7fff_ffff) };
+            crate::rts::physics::physics_random_range(physics as usize, (0, 0x7fff_ffff));
         }
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::ee_net_pr_status(protocol);

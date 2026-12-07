@@ -387,10 +387,10 @@ pub(crate) unsafe fn stream_io(
 ) -> i32 {
     let pf = Pf(stream.file as usize);
     match op {
-        EE_SCENARIO_IO_READ_ULONG => pf.read_ulong(io_value as *mut u32) as i32,
-        EE_SCENARIO_IO_READ_LONG => pf.read_long(io_value as *mut i32) as i32,
-        EE_SCENARIO_IO_READ_FLOAT => pf.read_f32(io_value as *mut f32) as i32,
-        EE_SCENARIO_IO_READ_BOOL => pf.read_bool(io_value as *mut bool) as i32,
+        EE_SCENARIO_IO_READ_ULONG => pf.read_ulong(&mut *(io_value as *mut u32)) as i32,
+        EE_SCENARIO_IO_READ_LONG => pf.read_long(&mut *(io_value as *mut i32)) as i32,
+        EE_SCENARIO_IO_READ_FLOAT => pf.read_f32(&mut *(io_value as *mut f32)) as i32,
+        EE_SCENARIO_IO_READ_BOOL => pf.read_bool(&mut *(io_value as *mut bool)) as i32,
         EE_SCENARIO_IO_WRITE_ULONG => pf.write_ulong(*(io_value as *const u32)) as i32,
         EE_SCENARIO_IO_WRITE_LONG => pf.write_long(*(io_value as *const i32)) as i32,
         EE_SCENARIO_IO_WRITE_FLOAT => pf.write_f32(*(io_value as *const f32)) as i32,
@@ -689,7 +689,8 @@ pub(crate) unsafe fn world_cu(ctx: &ee_sim::scenario::entry::EeScenarioHostConte
         EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_PAUSED, EE_SCENARIO_CU_SCALE, EE_SCENARIO_WORLD_CU_RANDOM,
     };
     if op == EE_SCENARIO_WORLD_CU_RANDOM {
-        return crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a[0] as i32, a[1] as i32) as i64;
+        return crate::rts::physics::physics_random_range(g::get!(gPhysics) as usize, (a[0] as i32, a[1] as i32))
+            as i64;
     }
     let unit = ctx.unit as usize;
     let complex = crate::gamecpp::records::complex_of(unit);
@@ -754,7 +755,7 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
     unsafe {
         match op {
             EE_SCENARIO_READ_RANDOM => {
-                crate::rts::physics::ee_rts_physics_random_range(g::get!(gPhysics), a as i32, b as i32) as i64
+                crate::rts::physics::physics_random_range(g::get!(gPhysics) as usize, (a as i32, b as i32)) as i64
             }
             EE_SCENARIO_READ_POPULATION => {
                 let pl = player_or_null(a);

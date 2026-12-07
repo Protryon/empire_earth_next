@@ -13,7 +13,6 @@
 
 use crate::gamecpp::pobj;
 use std::ffi::c_void;
-use std::ptr::addr_of_mut;
 
 use ee_base::fs::CppFile;
 use ee_base::math::types::GeTransformation;
@@ -187,26 +186,24 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
 pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *mut c_void) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
     super::teams::helper_load(helper, major, minor, file);
-    let f = fields(helper);
-    // SAFETY: the helper's members, each address taken for one read
-    unsafe {
-        file.read_ulong(addr_of_mut!((*f).mNumberOfWondersToWin));
-        file.read_f32(addr_of_mut!((*f).mTimeOfDay));
-        file.read_i8(addr_of_mut!((*f).mC36));
-        file.read_f32(addr_of_mut!((*f).mZoom));
-        file.read_ulong(addr_of_mut!((*f).mPopulationLimit));
-        file.read_f32(addr_of_mut!((*f).mGameSpeed));
-        file.read_bool(addr_of_mut!((*f).mVictoryEnabled));
-        file.read_bool(addr_of_mut!((*f).mUnitImprovementsAllowed));
-        file.read_bool(addr_of_mut!((*f).mTeamsLocked));
-        file.read_bool(addr_of_mut!((*f).mCheatsEnabled));
-        file.read_long(addr_of_mut!((*f).mTownIDCounter));
-        file.read_u16(addr_of_mut!((*f).mHerdIDCounter));
-        if major <= 0 && minor < 0xef {
-            (*f).mUsingCarbon = false;
-        } else {
-            file.read_bool(addr_of_mut!((*f).mUsingCarbon));
-        }
+    // SAFETY: the helper's live record
+    let f = unsafe { &mut *fields(helper) };
+    file.read_ulong(&mut f.mNumberOfWondersToWin);
+    file.read_f32(&mut f.mTimeOfDay);
+    file.read_i8(&mut f.mC36);
+    file.read_f32(&mut f.mZoom);
+    file.read_ulong(&mut f.mPopulationLimit);
+    file.read_f32(&mut f.mGameSpeed);
+    file.read_bool(&mut f.mVictoryEnabled);
+    file.read_bool(&mut f.mUnitImprovementsAllowed);
+    file.read_bool(&mut f.mTeamsLocked);
+    file.read_bool(&mut f.mCheatsEnabled);
+    file.read_long(&mut f.mTownIDCounter);
+    file.read_u16(&mut f.mHerdIDCounter);
+    if major <= 0 && minor < 0xef {
+        f.mUsingCarbon = false;
+    } else {
+        file.read_bool(&mut f.mUsingCarbon);
     }
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
@@ -226,13 +223,13 @@ fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
     #[cfg(not(test))]
     {
         let f = crate::gamecpp::records::main_form().expect("the main game form");
-        let (info, button) = (addr_of_mut!(f.mInfoBlinking), addr_of_mut!(f.mIsButtonBlinking));
         if save {
-            // SAFETY: the live form's flags
-            let (info, button) = unsafe { (*info, *button) };
-            crate::screens::hud_more_ffi::ee_screens_mff_save(info, button, file.0) as i32
+            crate::screens::hud_more_ffi::ee_screens_mff_save(f.mInfoBlinking, f.mIsButtonBlinking, file.0) as i32
         } else {
-            let (info, button) = (info as usize, button as usize);
+            let (info, button) = (
+                std::ptr::from_mut(&mut f.mInfoBlinking) as usize,
+                std::ptr::from_mut(&mut f.mIsButtonBlinking) as usize,
+            );
             crate::screens::hud_more_ffi::ee_screens_mff_load(info, button, major as u32, minor as u32, file.0) as i32
         }
     }

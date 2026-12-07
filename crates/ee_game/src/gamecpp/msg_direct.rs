@@ -221,7 +221,7 @@ pub(crate) fn physics_set_slow_playback(slow: bool) {
     {
         let physics = get!(gPhysics) as *mut c_void;
         // SAFETY: the live physics
-        unsafe { crate::rts::physics::ee_rts_physics_set_speed(physics, speed) };
+        crate::rts::physics::physics_set_speed(physics as usize, speed);
     }
     #[cfg(test)]
     let _ = speed;

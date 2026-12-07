@@ -80,7 +80,7 @@ pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: i
     let values = [size as u8 as i64, 0, 0, unit_type as i32 as i64].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind as u8, &values);
     // SAFETY: the new record; the buffer's `size` bytes
-    unsafe { super::mrecord::list_assign(message, buffer.as_ptr(), usize::from(size)) };
+    super::mrecord::list_assign_slice(message, &buffer[..usize::from(size)]);
     // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
     // SAFETY: the record's member and the caller's rectangle
     unsafe {

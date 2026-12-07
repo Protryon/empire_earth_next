@@ -11,11 +11,11 @@ use std::ffi::c_void;
 use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::{EE_TECH_HOST_MEDIA, EE_TECH_HOST_MEDIA_EFFECT};
 use ee_sim::tech::nodes::{
-    EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, EE_TECH_HOST_ASSERT,
-    EE_TECH_HOST_CLASS_TYPE, EE_TECH_HOST_EFFECT, EE_TECH_HOST_EFFECT_COUNT, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS,
-    EE_TECH_HOST_EPOCH_NODES, EE_TECH_HOST_EVENTS_ENABLED, EE_TECH_HOST_IS_LOCAL, EE_TECH_HOST_NEEDS_UNIT_MEDIA,
-    EE_TECH_HOST_NODE, EE_TECH_HOST_ON_RESEARCHED, EE_TECH_HOST_SHOW_EPOCH_NAME, EE_TECH_HOST_STATISTIC,
-    EE_TECH_HOST_TRIGGER, EE_TECH_HOST_UNLOAD_UNIT_MEDIA, EE_TECH_HOST_UPDATE_INTERFACE,
+    EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EE_TECH_HOST_ASSERT, EE_TECH_HOST_CLASS_TYPE,
+    EE_TECH_HOST_EFFECT, EE_TECH_HOST_EFFECT_COUNT, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS, EE_TECH_HOST_EPOCH_NODES,
+    EE_TECH_HOST_EVENTS_ENABLED, EE_TECH_HOST_IS_LOCAL, EE_TECH_HOST_NEEDS_UNIT_MEDIA, EE_TECH_HOST_NODE,
+    EE_TECH_HOST_ON_RESEARCHED, EE_TECH_HOST_SHOW_EPOCH_NAME, EE_TECH_HOST_STATISTIC, EE_TECH_HOST_TRIGGER,
+    EE_TECH_HOST_UNLOAD_UNIT_MEDIA, EE_TECH_HOST_UPDATE_INTERFACE,
 };
 use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
@@ -43,18 +43,12 @@ const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i64 = 0x13;
 
-fn tree_fields(tree: P) -> *mut EeTechTreeFields {
-    ob::tree_fields(tree)
-}
-
 fn node_fields(node: P) -> EeTechNodeFields {
-    // SAFETY: the node's record, copied out
-    unsafe { *ob::node_fields(node) }
+    *ob::nf(node)
 }
 
 fn node_data(node: P) -> EeTechNodeDataFields {
-    // SAFETY: the node's data record, copied out
-    unsafe { *ob::node_data(node) }
+    *ob::nd(node)
 }
 
 /// The media mask's media kinds (ee_sim tech node_media.rs EE_TECH_MEDIA_*): one media call on the player's behalf.
@@ -144,12 +138,9 @@ pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) 
 
 /// The epoch's name (the current epoch's, or `epoch`'s) posted, then the group panel refreshed.
 fn show_epoch_name(tree: P, epoch: Option<i64>) {
-    let t = tree_fields(tree);
-    // SAFETY: the tree's record, no C++ call while read
-    let epoch = epoch.unwrap_or_else(|| unsafe { (*t).mCurrentEpoch } as i64);
+    let epoch = epoch.unwrap_or_else(|| ob::tf(tree).mCurrentEpoch as i64);
     let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as i32;
-    // SAFETY: as above
-    unsafe { (*t).mEpochNameID = title };
+    ob::tf(tree).mEpochNameID = title;
     // gUserInterface->PostShowEpochName()
     crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
@@ -366,12 +357,11 @@ pub fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> i32 {
         count += 1;
     }
     ee_tech_set_epoch_count(count as i32);
-    let t = tree_fields(tree);
-    // SAFETY: the tree's record
-    unsafe {
-        (*t).mStartEpoch = 0;
-        (*t).mIsLoaded = false;
-        (*t).mEndEpoch = (count - 1) as i32;
+    {
+        let t = ob::tf(tree);
+        t.mStartEpoch = 0;
+        t.mIsLoaded = false;
+        t.mEndEpoch = (count - 1) as i32;
     }
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as i32
@@ -466,8 +456,7 @@ pub fn ee_gamecpp_tech_node_cost(node: *mut c_void, resource: i32, unit_class: i
         let epoch = node_fields(node).mEpoch;
         input.wonder_epoch_scaled = d.mKind == 4 && epoch != 0;
         if input.wonder_epoch_scaled {
-            // SAFETY: the tree's record
-            input.epochs_since = (unsafe { (*tree_fields(tree)).mCurrentEpoch } - epoch) as i32;
+            input.epochs_since = ob::tf(tree).mCurrentEpoch - epoch;
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
@@ -517,12 +506,7 @@ fn capture_cost(node: P, kind: i32, resource: i32, unit_class: i32, scale: f32, 
         return;
     }
     let tree = ob::tree_of(node);
-    let (player, epoch) = if tree != 0 {
-        // SAFETY: the tree's record
-        (load::player_index(tree) as i64 as i32, unsafe { (*tree_fields(tree)).mCurrentEpoch })
-    } else {
-        (-1, -1)
-    };
+    let (player, epoch) = if tree != 0 { (load::player_index(tree), ob::tf(tree).mCurrentEpoch) } else { (-1, -1) };
     ee_tech_capture_cost(kind, player, node_data(node).mID, epoch, resource, unit_class, scale, cost);
 }
 
@@ -538,9 +522,8 @@ pub fn ee_gamecpp_tech_node_get_cost(node: *mut c_void, resource: i32, unit_clas
 pub fn ee_gamecpp_tech_epoch_get_cost(epoch: *mut c_void, resource: i32, unit_class: i32, scale: f32) -> i32 {
     // SAFETY: the game variant's record (EEGameVariant's base), copied out
     let v = unsafe { *world_variant() };
-    let t = tree_fields(ob::tree_of(epoch as P));
-    // SAFETY: the epoch's tree's record
-    let epochs = unsafe { (*t).mCurrentEpoch.wrapping_sub((*t).mStartEpoch) } as u32;
+    let t = ob::tf(ob::tree_of(epoch as P));
+    let epochs = t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32;
     let s = ee_tech_epoch_cost_scale(
         epochs,
         v.mEpochCostFactor,
