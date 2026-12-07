@@ -423,7 +423,7 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
             result = "iced-clicked";
         }
     } else if op == "itype" && (on_form || crate::iced_ui::lobby_covered()) {
-        // one character typed into the focused iced input (0: its text selected and deleted)
+        // one character typed into the focused iced input (0: its text deleted)
         if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != ' ')) {
             result = "iced-typed";
         }

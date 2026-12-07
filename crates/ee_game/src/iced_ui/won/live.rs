@@ -28,8 +28,6 @@ pub fn install_lobby_filter() {
     ee_base::plat_ui::window::set_wait_filter(lobby_wait_filter);
 }
 
-/// The forms of the iced screens that stand in for the lobby's windows.
-
 /// The lobby's window manager has a modal dialog up (UI thread).
 fn lobby_modal_open() -> bool {
     use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmField};

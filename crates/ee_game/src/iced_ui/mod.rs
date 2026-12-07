@@ -3023,8 +3023,11 @@ pub fn fixture_click(form: u32, n: usize) -> bool {
     })
 }
 
+/// The characters the fixture's `itype` clear deletes (more than any input takes).
+const MAX_FIXTURE_CLEAR: usize = 64;
+
 /// The fixture's `itype`: a character typed into the focused input of the active screen `form` (a key press with its
-/// text), or, for `None`, the input's text selected and deleted (Ctrl+A, Backspace); false when `form` is not shown.
+/// text), or, for `None`, the input's text deleted (End, then Backspace); false when `form` is not shown.
 pub fn fixture_type(form: u32, ch: Option<char>) -> bool {
     use iced_core::keyboard::{self, key, Key, Location, Modifiers};
     if form == 0 || ACTIVE.load(Ordering::SeqCst) != form {
@@ -3046,10 +3049,11 @@ pub fn fixture_type(form: u32, ch: Option<char>) -> bool {
             let s = c.to_string();
             vec![press(Key::Character(s.as_str().into()), Some(&s), Modifiers::empty())]
         }
-        None => vec![
-            press(Key::Character("a".into()), None, Modifiers::CTRL),
-            press(Key::Named(key::Named::Backspace), None, Modifiers::empty()),
-        ],
+        // the cursor to the end, then the text deleted back to its start (a select-all's Ctrl+A needs the key's
+        // physical code, which a typed event has not)
+        None => std::iter::once(press(Key::Named(key::Named::End), None, Modifiers::empty()))
+            .chain((0..MAX_FIXTURE_CLEAR).map(|_| press(Key::Named(key::Named::Backspace), None, Modifiers::empty())))
+            .collect(),
     };
     mailbox(|m| m.events.extend(events.into_iter().map(|e| (e, None))));
     true
