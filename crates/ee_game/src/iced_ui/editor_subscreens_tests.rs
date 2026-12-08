@@ -20,6 +20,9 @@ struct FakeSubscreensHost {
     checked: BTreeSet<u32>,
     visible: BTreeSet<u32>,
     active_tab: usize,
+    diplomacy: BTreeMap<(usize, usize), DiplomaticStance>,
+    player_colors: BTreeMap<usize, [u8; 3]>,
+    area_state: ([f32; 4], [f32; 2], u32),
 }
 
 impl FakeSubscreensHost {
@@ -48,7 +51,10 @@ impl FakeSubscreensHost {
         h.selections.insert(CTL_AREA_ENTRY_LIST, 0);
         h.labels.insert(CTL_AREA_NAME_EDIT, "Start Camp".into());
         h.lists.insert(CTL_TECH_ENABLED_LIST, vec!["Clubman".into(), "Granary".into()]);
+        h.selections.insert(CTL_TECH_ENABLED_LIST, 0);
         h.lists.insert(CTL_TECH_DISABLED_LIST, vec!["Catapult".into()]);
+        h.player_colors.insert(0, [0, 0, 255]);
+        h.player_colors.insert(1, [255, 0, 0]);
         h
     }
 }
@@ -80,6 +86,18 @@ impl EditorSubscreensHost for FakeSubscreensHost {
 
     fn active_tab_index(&mut self) -> usize {
         self.active_tab
+    }
+
+    fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<DiplomaticStance> {
+        self.diplomacy.get(&(a, b)).copied()
+    }
+
+    fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
+        self.player_colors.get(&player_idx).copied().unwrap_or([0, 0, 0])
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        self.area_state
     }
 }
 
@@ -130,6 +148,51 @@ fn snapshot_reads_host_and_maps_form_tabs() {
     assert_eq!(snap_empty.selected_tech, None);
     assert!(snap_empty.status_text.is_empty());
     assert!(snap_empty.help_text.is_empty());
+    // No hardcoded MAP_SIZES fallback when live map width combo is empty
+    assert_eq!(snap_empty.map_props[0].value, PropertyValue::Cycle { options: Vec::new(), selected: 0 });
+    // No hardcoded area coords when no area is selected
+    assert_eq!(snap_empty.area_props.len(), 1);
+}
+
+#[test]
+fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
+    let mut h = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
+    h.diplomacy.insert((0, 1), DiplomaticStance::Enemy);
+    h.diplomacy.insert((1, 0), DiplomaticStance::Enemy);
+    h.diplomacy.insert((0, 2), DiplomaticStance::Ally);
+    h.player_colors.insert(0, [12, 34, 56]);
+    h.player_colors.insert(1, [200, 100, 50]);
+    h.area_state = ([10.0, 20.0, 80.0, 90.0], [0.0, 0.0], 1 | 2);
+    // Live map sizes from combo
+    h.lists.insert(CTL_MAP_WIDTH, vec!["50".into(), "100".into()]);
+    h.selections.insert(CTL_MAP_WIDTH, 1);
+    // Live tech selection on disabled list (no enabled selection)
+    h.selections.remove(&CTL_TECH_ENABLED_LIST);
+    h.selections.insert(CTL_TECH_DISABLED_LIST, 0);
+    // Live epochs for player 0 (start = index 2 -> epoch 3, end = index 9 -> epoch 10)
+    let row0 = CTL_PLAYERS_ROW_BASE;
+    h.selections.insert(row0 + 7, 2);
+    h.selections.insert(row0 + 6, 9);
+    // Localized string table labels
+    h.strings.insert(EE_SCREENS_SEPL_IDS_SE_HUMAN, "Mensch".into());
+    h.strings.insert(EE_SCREENS_SEPL_IDS_SE_PLAYER, "Spieler".into());
+    h.strings.insert(EE_SCREENS_SEPL_IDS_START_EPOCH, "Startepoche".into());
+
+    let snap = Snapshot::read(&mut h);
+    assert_eq!(snap.diplomacy[0][1], DiplomaticStance::Enemy);
+    assert_eq!(snap.diplomacy[0][2], DiplomaticStance::Ally);
+    assert_eq!(snap.player_rows[0].color_rgb, [12, 34, 56]);
+    assert_eq!(snap.player_rows[1].color_rgb, [200, 100, 50]);
+    assert_eq!(snap.player_rows[0].title, "Mensch");
+    assert_eq!(snap.player_rows[1].title, "Spieler 2");
+    assert_eq!(snap.map_props[0].value, PropertyValue::Cycle { options: vec!["50".into(), "100".into()], selected: 1 });
+    assert_eq!(snap.area_props.len(), 5);
+    assert_eq!(snap.area_props[1].value, PropertyValue::Number { value: 10, min: 0, max: 400, step: 1 });
+    assert_eq!(snap.area_props[4].value, PropertyValue::Number { value: 90, min: 0, max: 400, step: 1 });
+    assert_eq!(snap.selected_tech, Some(2));
+    assert_eq!(snap.tech_epoch_props[0].label, "Startepoche");
+    assert_eq!(snap.tech_epoch_props[0].value, PropertyValue::Number { value: 3, min: 1, max: 14, step: 1 });
+    assert_eq!(snap.tech_epoch_props[1].value, PropertyValue::Number { value: 10, min: 1, max: 14, step: 1 });
 }
 
 #[test]

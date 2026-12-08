@@ -233,6 +233,55 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     fn active_tab_index(&mut self) -> usize {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
+
+    fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<editor_subscreens::DiplomaticStance> {
+        if a == b {
+            return Some(editor_subscreens::DiplomaticStance::Ally);
+        }
+        if a >= 16 || b >= 16 {
+            return None;
+        }
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        let idx = crate::screens::editor_players::pair_index((lo + 1) as u32) + (hi - lo - 1) as u32;
+        let ctl = control_by_id(self.0, editor_subscreens::CTL_PLAYERS_DIPLOMACY_BASE + idx);
+        if ctl.is_null() {
+            return None;
+        }
+        let state = crate::sim_driver::sed_host::shell_op(
+            ctl as usize,
+            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
+            0,
+            0,
+        );
+        Some(match state {
+            0 => editor_subscreens::DiplomaticStance::Ally,
+            1 => editor_subscreens::DiplomaticStance::Enemy,
+            _ => editor_subscreens::DiplomaticStance::Neutral,
+        })
+    }
+
+    fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
+        let base =
+            editor_subscreens::CTL_PLAYERS_ROW_BASE + (player_idx as u32) * editor_subscreens::CTL_PLAYERS_ROW_STRIDE;
+        let ctl = control_by_id(self.0, base + 10);
+        let color_idx = if ctl.is_null() {
+            player_idx
+        } else {
+            crate::sim_driver::sed_host::shell_op(ctl as usize, crate::screens::shells::EE_SCREENS_SKOP_COLOR, 0, 0)
+                .max(0) as usize
+        };
+        let mut rgb = [0.0f32; 3];
+        ee_data::tables::ee_data_player_color(color_idx, 0, &mut rgb);
+        [
+            (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        ]
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        read_area_state()
+    }
 }
 
 #[cfg(not(test))]
