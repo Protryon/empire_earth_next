@@ -324,7 +324,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
         (runs, &*mesh)
     };
     snapshot().grid_runs = runs;
-    ee_gamecpp_sn_take_terrain();
+    sn_take_terrain();
     #[cfg(not(test))]
     te_terrain_frame(&frame, mesh);
     #[cfg(test)]
@@ -723,7 +723,7 @@ pub fn ee_gamecpp_sn_take() {
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
-pub fn ee_gamecpp_sn_take_terrain() {
+fn sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
     if map != 0 {

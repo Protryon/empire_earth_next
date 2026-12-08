@@ -1,9 +1,7 @@
-//! The units' scene's models through the new renderer (render.engine wgpu, docs/progress/renderer-simplification-plan.md
-//! R3.4 / R4.1b). The classic scene (ee_render gfx ro_units.rs `render_scene`) keeps its order and its decisions:
-//! around its models' block it asks [`scene_models`] to record (true) and to draw what it recorded (false). In between,
-//! each model draw ([`record`]) walks the renderer-owned [`ee_render::renderer::model_store::ModelStore`] directly
-//! (preloaded glTF hierarchies + synced procedural models), using preloaded `MeshId`s without `GeModels::new` or
-//! per-frame `ge_mesh_key` hashing.
+//! The units' scene's models through the wgpu renderer (docs/progress/renderer-simplification-plan.md
+//! R3.4 / R4.1b). Around each scene block it asks [`scene_models`] / [`scene_shadows`] / [`scene_effects`] to record
+//! (true) and draw what was recorded (false). In between, each model draw ([`record`]) walks the renderer-owned
+//! [`ee_render::renderer::model_store::ModelStore`] directly (preloaded glTF hierarchies + synced procedural models).
 
 /// The ground shadows' block begins (true: record from now when the new renderer draws the ground shadows) or ends
 /// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
@@ -32,23 +30,20 @@ pub fn scene_effects(on: bool) {
     let _ = on;
 }
 
-/// A flushed effect quad batch (`batch_draw`): recorded for the new renderer (true), or not (false: classic draws it).
+/// Records a flushed effect quad batch (`batch_draw`) into `Pass::Effects`.
 pub fn record_batch(
     batch: ee_render::renderer::effects::EffectBatchKind,
     vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
     texture: usize,
-) -> bool {
+) {
     #[cfg(not(test))]
-    return live::record_batch(batch, vertices, texture);
+    live::record_batch(batch, vertices, texture);
     #[cfg(test)]
-    {
-        let _ = (batch, vertices, texture);
-        false
-    }
+    let _ = (batch, vertices, texture);
 }
 
-/// A model draw of the units' scene (`model_draw(model, detail)`): recorded for the new renderer (true), or not
-/// (false: the classic path draws it).
+/// Records a model draw of the active scene (`model_draw(model, detail)`). Returns `false` when no scene block is
+/// currently recording (so standalone callers draw immediately via [`draw_model`]).
 pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
     #[cfg(not(test))]
     return live::record(model, detail);
@@ -60,7 +55,7 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
 }
 
 /// Draws a single standalone model through `Pass::Models`. Used by `screens/cu_direct.rs::cu_model_draw` (the
-/// right-click command-target arrow).
+/// right-click command-target arrow) and standalone `ro_raster::model_draw` callers.
 pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, screen: u32, orthographic: bool) {
     #[cfg(not(test))]
     live::draw_model(model, detail, screen, orthographic);
@@ -68,45 +63,35 @@ pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, screen
     let _ = (model, detail, screen, orthographic);
 }
 
-/// R3.7 in-world 2D bar slot update: recorded when `Pass::World2d` is on the new path (true), else classic.
+/// R3.7 in-world 2D bar slot update (`Pass::World2d`).
 pub fn bar_set(
     slot: ee_render::renderer::world2d::BarSlot,
     rect: Option<ee_base::math::types::GeRectangle>,
     colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
-) -> bool {
+) {
     #[cfg(not(test))]
-    return live::bar_set(slot, rect, colors);
+    live::bar_set(slot, rect, colors);
     #[cfg(test)]
-    {
-        let _ = (slot, rect, colors);
-        false
-    }
+    let _ = (slot, rect, colors);
 }
 
-/// R3.7 in-world 2D bar draw: recorded when `Pass::World2d` is on the new path (true), else classic.
-pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) -> bool {
+/// R3.7 in-world 2D bar draw (`Pass::World2d`).
+pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
     #[cfg(not(test))]
-    return live::bar_draw(slot);
+    live::bar_draw(slot);
     #[cfg(test)]
-    {
-        let _ = slot;
-        false
-    }
+    let _ = slot;
 }
 
-/// R3.7 in-world 2D building placement lines: recorded and flushed when `Pass::World2d` is on the new path (true).
-pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) -> bool {
+/// R3.7 in-world 2D building placement lines (`Pass::World2d`).
+pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) {
     #[cfg(not(test))]
-    return live::record_placement_lines(lines, start_u, end_u);
+    live::record_placement_lines(lines, start_u, end_u);
     #[cfg(test)]
-    {
-        let _ = (lines, start_u, end_u);
-        false
-    }
+    let _ = (lines, start_u, end_u);
 }
 
-/// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text): recorded when `Pass::World2d` is on the
-/// new path (true).
+/// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
 pub fn record_label(
     text: &[u8],
     x: f32,
@@ -114,14 +99,11 @@ pub fn record_label(
     color: [f32; 3],
     font_kind: u8,
     clips: &[ee_base::math::types::GeRectangle],
-) -> bool {
+) {
     #[cfg(not(test))]
-    return live::record_label(text, x, y, color, font_kind, clips);
+    live::record_label(text, x, y, color, font_kind, clips);
     #[cfg(test)]
-    {
-        let _ = (text, x, y, color, font_kind, clips);
-        false
-    }
+    let _ = (text, x, y, color, font_kind, clips);
 }
 
 /// R3.7 in-world 2D drag selection box (`EEUICSelectUnits`' 8 lines): recorded and flushed when `Pass::World2d` is
@@ -243,12 +225,9 @@ mod live {
         batch: ee_render::renderer::effects::EffectBatchKind,
         vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
         texture: usize,
-    ) -> bool {
-        if with_renderer(|r| r.recording()) != RecordTarget::Effects {
-            return false;
-        }
-        if vertices.len() < 4 {
-            return true;
+    ) {
+        if with_renderer(|r| r.recording()) != RecordTarget::Effects || vertices.len() < 4 {
+            return;
         }
         let (_, dx7) = rast::rasterizer_objects();
         let screen = rast::screen_index();
@@ -270,7 +249,6 @@ mod live {
                 named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
             frame.effects.push_quad_batch(batch, &verts, tex_id, state, lod_bias, address_mode, color_mode, alpha_mode);
         });
-        true
     }
 
     /// A model's texture as the classic loads it: `<name>.png` (and its frames) on the data path, as named or by its
@@ -603,15 +581,14 @@ mod live {
         slot: ee_render::renderer::world2d::BarSlot,
         rect: Option<ee_base::math::types::GeRectangle>,
         colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
-    ) -> bool {
+    ) {
         let rect =
             rect.map(|r| ee_render::renderer::frame::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top));
         let colors = colors.map(|cs| cs.map(|c| ee_render::renderer::frame::Rgba::new(c.red, c.green, c.blue, 1.0)));
         with_renderer(|r| r.set_bar_slot(slot, rect, colors));
-        true
     }
 
-    pub(super) fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) -> bool {
+    pub(super) fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) {
         let r_ = rast::frame_viewport_mut().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         with_renderer(|r| {
@@ -620,14 +597,9 @@ mod live {
             }
             r.push_bar_slot(slot);
         });
-        true
     }
 
-    pub(super) fn record_placement_lines(
-        lines: &[ee_render::gfx::raster::EeGfxScreenLine],
-        start_u: f32,
-        end_u: f32,
-    ) -> bool {
+    pub(super) fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) {
         let r_ = rast::frame_viewport_mut().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
@@ -649,7 +621,6 @@ mod live {
             }
         });
         crate::rts::frame::flush_world2d();
-        true
     }
 
     pub(super) fn record_label(
@@ -659,7 +630,7 @@ mod live {
         color: [f32; 3],
         font_kind: u8,
         clips: &[ee_base::math::types::GeRectangle],
-    ) -> bool {
+    ) {
         let font_height = match font_kind {
             1 => 12,
             2 => 16,
@@ -667,7 +638,7 @@ mod live {
         };
         let label_text = String::from_utf8_lossy(text).into_owned();
         if label_text.is_empty() {
-            return true;
+            return;
         }
         let clip_rects = clips
             .iter()
@@ -689,7 +660,6 @@ mod live {
                 f.world2d.push_label(label);
             }
         });
-        true
     }
 
     pub(super) fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {

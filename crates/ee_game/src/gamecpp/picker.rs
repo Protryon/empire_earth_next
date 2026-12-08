@@ -8,7 +8,6 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::ts::{ee_ts_section_new, EeTsSection};
 use ee_render::ge::modobj::{ee_ge_pm_assign, ee_ge_pm_set_model, PlacedModel};
-use ee_render::ge::physical_walk::ee_ge_physical_table;
 use ee_render::ge::rastobj::ee_ge_rast_placed_pixel_size;
 #[cfg(test)]
 use ee_render::ge::rastobj::{EeGeRastColor, EeGeRastFog};
@@ -144,15 +143,7 @@ enum PickCmd<'a> {
     PmSetModel(*mut *mut c_void, *mut c_void),
     PmAssign(*mut c_void, *const c_void),
     PlacedPixelSize(usize, *const c_void, &'a GeViewport, bool, &'a mut f32),
-    FindUnit(
-        &'a EeGfxPickHost,
-        *const ee_render::ge::physical_walk::EeGePhysicalModels,
-        *mut EeGfxPickEntry,
-        u32,
-        &'a EeGfxPickView,
-        *const Ge2DPoint,
-        bool,
-    ),
+    FindUnit(&'a EeGfxPickHost, *mut EeGfxPickEntry, u32, &'a EeGfxPickView, *const Ge2DPoint, bool),
 }
 
 fn exec_pick(cmd: PickCmd<'_>) -> P {
@@ -171,8 +162,8 @@ fn exec_pick(cmd: PickCmd<'_>) -> P {
                 *out = ee_ge_rast_placed_pixel_size(ee_render::ge::cppobj::plain(rast_p), entry, vp, ortho);
                 0
             }
-            PickCmd::FindUnit(host, models, e, n, view, point, prefer) => {
-                ee_gfx_pick_find_unit(host, models, e, n, view, point, prefer) as P
+            PickCmd::FindUnit(host, e, n, view, point, prefer) => {
+                ee_gfx_pick_find_unit(host, e, n, view, point, prefer) as P
             }
         }
     }
@@ -411,9 +402,8 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
         window_width: *super::records::at_head_mut::<u32>(super::global_objects::gGameWindowWidth.0 as P, 0),
     };
     let (e, n) = entries(picker);
-    let models = ee_ge_physical_table();
-    // SAFETY: the picker's entries under its lock, the model table, the caller's point
-    exec_pick(PickCmd::FindUnit(&host, models, e, n, &view, point, prefer_resources != 0))
+    // SAFETY: the picker's entries under its lock, the caller's point
+    exec_pick(PickCmd::FindUnit(&host, e, n, &view, point, prefer_resources != 0))
 }
 
 fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
@@ -467,9 +457,8 @@ pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *
         );
     }
     let p = if n > 0 { planes.as_ptr() } else { std::ptr::null() };
-    let models = ee_ge_physical_table();
     let out = std::ptr::addr_of_mut!(ids) as *mut c_void;
-    ee_gfx_pick_box(&host, models, e, n, p, all, player, kind as u32, out);
+    ee_gfx_pick_box(&host, e, n, p, all, player, kind as u32, out);
     picker_lock(picker, false);
     ids
 }
