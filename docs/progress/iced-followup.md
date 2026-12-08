@@ -81,18 +81,27 @@ family.
 
 ### 4. The LAN and WON screens (branch `iced-won`)
 
-- Pushed at `24e1f38c7` (not on `rust`): the LAN/WON hosts moved to `iced_ui/won/`; `ee_won_lobby::lanview` (typed
-  LAN reads and actions); a lobby bridge (iced pumps and draws inside the WON lobby's own loops); the LAN lobby and
-  staging screens on the real LAN logic; `lobbystrings` (lobby texts by the old GUI's ids, en and de tested); LAN
-  texts translated; `lan_game.py --config ui_iced.lan_lobby=true` drives both ends through iced. Fixed on the way:
-  the LAN game list never refreshed; the LAN games tab opened staging.
-- Its merge with the screen stack was in progress when the lane stopped (see the lane's final report, below, if
-  added). Reconcile the bridge with the stack's input routing.
-- Left: prove the LAN gate with the iced lobby on (host, join, ready, start, 60 s of play); translations for
-  staging, Internet and dialogs; the WON dialogs as iced dialogs in the stack (the lobby's message box / yes-no /
-  status calls, `lobbyops.rs` 69-77); the Internet screens on the real login logic (real failure states, no fake
-  data); and **parity with the original lobby screens** (the round-1 rewrite removed controls: confirm against the
-  original `.cfg` screens and match them).
+- On `rust` (merge of `iced-won` 270913e79): the LAN/WON hosts in `iced_ui/won/`; `ee_won_lobby::lanview` (typed
+  LAN reads and actions); the lobby bridge on the screen stack (while the WON lobby is up the stack is its one iced
+  screen, or empty while one of the lobby's own modal dialogs is up; a set-once wait filter pumps iced inside the
+  lobby's own message loops; lobby actions run outside the UI lock because they can enter those loops); the LAN
+  lobby screen on the real LAN logic; `lobbystrings` (lobby texts by the old GUI's ids, en and de tested); LAN texts
+  translated; `lan_game.py --config ui_iced.lan_lobby=true` drives both ends through iced (host, join, ready, start,
+  60 s of play: PASS on the branch). Fixed on the way: the LAN game list never refreshed; the LAN games tab opened
+  staging. Known cosmetic: the "Player Options" heading overlaps the panel's corner ornament.
+- On `origin/iced-won-wip` (never run in the game, not merged): translations for `won_staging`, `won_internet`,
+  `won_dialogs`, each with a no-literal-English test. They also dropped controls as "invented" (civilization per
+  slot, AI difficulty, the population picker, Victory, cheats/record, fake MOTD/news): check every drop against the
+  original screen before merging. Found there: Start Game never launched on `won_staging` (no countdown tick was ever
+  sent; now `StartCountdown` starts, the countdown is leftover to remove); `lobbystrings::parse` does not join
+  `"..."+\` continuation lines (`GettingStartedCtrl.DescText` is cut short); the Internet list header reads
+  "Games: 3 ((No Filter))"; the dialogs' connection-state words borrow the nearest ids.
+- Left: merge and run the WIP (rebuild; the LAN gate with `ui_iced.lan_lobby=true ui_iced.won_staging=true`;
+  `gates.sh`; the rust gate; the ratchet); the WON dialogs as iced dialogs in the stack (the lobby's
+  `Op::MessageBox | MessageBoxRows | YesNo` and `RunOpWithStatus*` in `lobbyops.rs`); the Internet screens on the
+  real routing/login logic (real failure states, no fake data, no invented protocol); and **parity with the original
+  lobby screens** (`ee_won_gui`'s `.cfg` screens): the LAN layout is its own design so far; compare each screen with
+  the gate and match it.
 
 ### 5. Remaining review items (from the iced review)
 

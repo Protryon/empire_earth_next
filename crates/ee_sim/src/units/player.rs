@@ -225,8 +225,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.fields_mut(|fl| f(fl))
     }
     fn queued(&mut self) -> &mut EeUnitsQueued {
-        // SAFETY: as `fields_ref`
-        unsafe { &mut (*self.fields).mQueued }
+        &mut crate::world::unit_arrays::mut_at::<EeUnitsPlayerFields>(self.fields as usize).mQueued
     }
 
     pub(crate) fn node(&mut self, tech: i32) -> i64 {
@@ -831,8 +830,7 @@ pub(crate) fn with_player_mut<R>(player: u64, f: impl FnOnce(&mut crate::world::
     if player == 0 {
         return None;
     }
-    // SAFETY: live `Player` allocation on the simulation thread
-    Some(f(unsafe { &mut *(player as usize as *mut crate::world::player::Player) }))
+    Some(f(crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize)))
 }
 
 /// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a

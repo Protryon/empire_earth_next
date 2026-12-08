@@ -77,9 +77,7 @@ macro_rules! get {
 }
 macro_rules! set {
     ($r:expr, $f:ident, $v:expr) => {{
-        let v = $v;
-        // SAFETY: as get!
-        unsafe { std::ptr::addr_of_mut!((*$r.0).$f).write(v) }
+        crate::world::unit_arrays::mut_at::<EeUnitsPhysicsSaved>($r.0 as usize).$f = $v;
     }};
 }
 /// A primitive read into a field (the field's value in, the read value out).

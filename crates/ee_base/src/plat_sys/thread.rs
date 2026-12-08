@@ -20,10 +20,6 @@ mod platform;
 pub mod imp {
     pub use super::platform::*;
 
-    pub unsafe fn PlatCurrentThreadId() -> u32 {
-        current_thread_id()
-    }
-
     pub unsafe fn PlatMutexCreate() -> *mut PlatMutex {
         mutex_create()
     }

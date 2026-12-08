@@ -44,6 +44,10 @@ pub mod settings;
 pub mod single_player;
 pub mod splash;
 pub mod theme;
+mod won;
+#[cfg(not(test))]
+pub use won::install_lobby_filter;
+pub use won::lobby_covered;
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;
@@ -1734,7 +1738,15 @@ pub fn pump_begin() {
     let drawn =
         ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
     ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
-    let top_form = stack.last().map_or(0, |&(_, form)| form_id_of(form));
+    // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
+    // stack entry carries the toolkit's form under the lobby), so it names its own
+    let top_form = stack.last().map_or(0, |&(screen, form)| {
+        if won::is_lobby_screen(screen) {
+            screen.toolkit_form().unwrap_or(0)
+        } else {
+            form_id_of(form)
+        }
+    });
     let was = mailbox(|m| m.stack.clone());
     let mut opened = Vec::new();
     for &(screen, form) in &stack {
@@ -1795,18 +1807,10 @@ fn form_id_of(form: Cpp) -> u32 {
 /// form is drawn by the toolkit (iced draws after the toolkit, so it cannot draw under it): their ids come second.
 #[cfg(not(test))]
 fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
-    let (top, _) = top_form();
-    if ScreenId::WonInternet.is_enabled()
-        && (ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
-            || ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2)
-    {
-        return (vec![(ScreenId::WonInternet, top)], Vec::new());
-    }
-    if ScreenId::WonStaging.is_enabled() && ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0 {
-        return (vec![(ScreenId::WonStaging, top)], Vec::new());
-    }
-    if ScreenId::LanLobby.is_enabled() && ee_won_lobby::gameprv::lan_is_active() {
-        return (vec![(ScreenId::LanLobby, top)], Vec::new());
+    if let Some(lobby) = won::lobby_screen() {
+        // the WON lobby is up: one of its iced screens alone, or none (its own windows)
+        let (top, _) = top_form();
+        return (lobby.map(|screen| (screen, top)).into_iter().collect(), Vec::new());
     }
     let manager = ui_manager();
     if manager.is_null() {
@@ -1971,19 +1975,19 @@ fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::EditorTriggers(Box::new(snap))
         }
         ScreenId::LanLobby => {
-            let snap = read_lan_lobby_snapshot();
+            let snap = won::read_lan_lobby_snapshot();
             OpenedTexts::LanLobby(Box::new(snap))
         }
         ScreenId::WonInternet => {
-            let snap = read_won_internet_snapshot();
+            let snap = won::read_won_internet_snapshot();
             OpenedTexts::WonInternet(Box::new(snap))
         }
         ScreenId::WonDialogs => {
-            let snap = read_won_dialogs_snapshot().unwrap_or_default();
+            let snap = won::read_won_dialogs_snapshot().unwrap_or_default();
             OpenedTexts::WonDialogs(Box::new(snap))
         }
         ScreenId::WonStaging => {
-            let snap = read_won_staging_snapshot();
+            let snap = won::read_won_staging_snapshot();
             OpenedTexts::WonStaging(Box::new(snap))
         }
     }
@@ -2115,7 +2119,7 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::LanLobby {
-        let snap = read_lan_lobby_snapshot();
+        let snap = won::read_lan_lobby_snapshot();
         mailbox(|m| {
             if m.last_lan_lobby.as_ref() != Some(&snap) {
                 m.last_lan_lobby = Some(snap.clone());
@@ -2123,7 +2127,7 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::WonInternet {
-        let snap = read_won_internet_snapshot();
+        let snap = won::read_won_internet_snapshot();
         mailbox(|m| {
             if m.last_won_internet.as_ref() != Some(&snap) {
                 m.last_won_internet = Some(snap.clone());
@@ -2131,7 +2135,7 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::WonDialogs {
-        if let Some(snap) = read_won_dialogs_snapshot() {
+        if let Some(snap) = won::read_won_dialogs_snapshot() {
             mailbox(|m| {
                 if m.last_won_dialogs.as_ref() != Some(&snap) {
                     m.last_won_dialogs = Some(snap.clone());
@@ -2140,7 +2144,7 @@ fn poll_screen(screen: ScreenId, form: Cpp) {
             });
         }
     } else if screen == ScreenId::WonStaging {
-        let snap = read_won_staging_snapshot();
+        let snap = won::read_won_staging_snapshot();
         mailbox(|m| {
             if m.last_won_staging.as_ref() != Some(&snap) {
                 m.last_won_staging = Some(snap.clone());
@@ -2170,6 +2174,14 @@ fn dispatch_actions(sender: (ScreenId, Cpp)) {
             if action.plays_click_sound() {
                 theme::play_button_click_sound();
             }
+            // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the UI's lock
+            let action = match action {
+                ScreenAction::LanLobby(act) => return won::dispatch_lan_lobby_action(act),
+                ScreenAction::WonInternet(act) => return won::dispatch_won_internet_action(act),
+                ScreenAction::WonDialogs(act) => return won::dispatch_won_dialogs_action(act),
+                ScreenAction::WonStaging(act) => return won::dispatch_won_staging_action(act),
+                other => other,
+            };
             let _lock = UiLock::take(manager);
             run_action(form, action);
         },
@@ -2390,10 +2402,11 @@ fn run_action(form: Cpp, action: ScreenAction) {
         ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
         ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
         ScreenAction::EditorTriggers(act) => dispatch_editor_triggers_action(form, act),
-        ScreenAction::LanLobby(act) => dispatch_lan_lobby_action(act),
-        ScreenAction::WonInternet(act) => dispatch_won_internet_action(act),
-        ScreenAction::WonDialogs(act) => dispatch_won_dialogs_action(act),
-        ScreenAction::WonStaging(act) => dispatch_won_staging_action(act),
+        // dispatched before the UI's lock (dispatch_actions): the lobby's actions may run its modal loops
+        ScreenAction::LanLobby(_)
+        | ScreenAction::WonInternet(_)
+        | ScreenAction::WonDialogs(_)
+        | ScreenAction::WonStaging(_) => unreachable!("the lobby's actions are dispatched outside the UI lock"),
     }
 }
 
@@ -2842,52 +2855,6 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 }
 
 #[cfg(not(test))]
-struct LiveLanLobbyHost;
-
-#[cfg(not(test))]
-impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
-    fn player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        Vec::new()
-    }
-
-    fn chat_log(&mut self) -> Vec<lan_lobby::ChatEntry> {
-        Vec::new()
-    }
-
-    fn in_staging(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() != 0
-    }
-
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
-    }
-
-    fn is_ready(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_ready()
-    }
-
-    fn staging_players(&mut self) -> Vec<lan_lobby::StagingPlayer> {
-        Vec::new()
-    }
-
-    fn game_settings(&mut self) -> lan_lobby::GameSettingsSummary {
-        lan_lobby::GameSettingsSummary::default()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_active() {
-            String::from("LAN Discovery Active")
-        } else {
-            String::from("Disconnected")
-        }
-    }
-}
-
-#[cfg(not(test))]
 fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::Snapshot {
     editor_subscreens::Snapshot::read(&mut LiveScenarioEditorHost(form))
 }
@@ -3119,255 +3086,6 @@ fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     }
 }
 
-#[cfg(not(test))]
-fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
-}
-
-#[cfg(not(test))]
-fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
-    match action {
-        lan_lobby::Action::SetPlayerName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
-        lan_lobby::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
-        lan_lobby::Action::HostGame { .. } => ee_won_lobby::gameprv::lan_host_game(),
-        lan_lobby::Action::SetReady(_) | lan_lobby::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        lan_lobby::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        lan_lobby::Action::ExitLobby => ee_won_lobby::gameprv::lan_exit_lobby(),
-        lan_lobby::Action::JoinGame { .. }
-        | lan_lobby::Action::SendChat(_)
-        | lan_lobby::Action::KickPlayer(_)
-        | lan_lobby::Action::SetPlayerTeam { .. }
-        | lan_lobby::Action::SetPlayerCiv { .. }
-        | lan_lobby::Action::SetPlayerColor { .. } => {}
-    }
-}
-
-#[cfg(not(test))]
-struct LiveWonInternetHost;
-
-#[cfg(not(test))]
-impl won_internet::WonInternetHost for LiveWonInternetHost {
-    fn connection_status(&mut self) -> won_internet::ConnectionStatus {
-        if ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2 {
-            won_internet::ConnectionStatus::Authenticated
-        } else if ee_won_lobby::gameprv::ee_won_lobby_on_login_screen() {
-            won_internet::ConnectionStatus::Connected
-        } else {
-            won_internet::ConnectionStatus::Disconnected
-        }
-    }
-
-    fn motd(&mut self) -> String {
-        String::from("Welcome to Empire Earth Online (WON.net).")
-    }
-
-    fn server_news(&mut self) -> String {
-        String::from("All regions online.")
-    }
-
-    fn username(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn is_logged_in(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2
-    }
-
-    fn is_moderator(&mut self) -> bool {
-        false
-    }
-
-    fn tou_text(&mut self) -> String {
-        won_internet::DEFAULT_TOU_TEXT.to_owned()
-    }
-
-    fn credits_text(&mut self) -> String {
-        won_internet::DEFAULT_CREDITS_TEXT.to_owned()
-    }
-
-    fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
-        Vec::new()
-    }
-
-    fn games(&mut self) -> Vec<won_internet::WonGameRow> {
-        Vec::new()
-    }
-
-    fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
-        Vec::new()
-    }
-
-    fn bad_users(&mut self) -> Vec<won_internet::BadUserEntry> {
-        Vec::new()
-    }
-
-    fn chat_log(&mut self) -> Vec<won_internet::WonChatEntry> {
-        Vec::new()
-    }
-}
-
-#[cfg(not(test))]
-struct LiveWonDialogsHost;
-
-#[cfg(not(test))]
-impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
-    fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
-        None
-    }
-}
-
-#[cfg(not(test))]
-fn read_won_internet_snapshot() -> won_internet::Snapshot {
-    won_internet::Snapshot::read(&mut LiveWonInternetHost)
-}
-
-#[cfg(not(test))]
-fn dispatch_won_internet_action(action: won_internet::Action) {
-    match action {
-        won_internet::Action::BackToMainMenu => ee_won_lobby::gameprv::lan_exit_lobby(),
-        won_internet::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
-        won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
-        won_internet::Action::SelectRootTab(_)
-        | won_internet::Action::OpenOptions
-        | won_internet::Action::Login { .. }
-        | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::AcceptTou
-        | won_internet::Action::DeclineTou
-        | won_internet::Action::JoinRoom { .. }
-        | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::JoinGame { .. }
-        | won_internet::Action::SendRoomChat(_)
-        | won_internet::Action::SendWhisper { .. }
-        | won_internet::Action::AddFriend(_)
-        | won_internet::Action::ToggleIgnore { .. }
-        | won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_)
-        | won_internet::Action::Logout => {}
-    }
-}
-
-#[cfg(not(test))]
-fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
-    won_dialogs::Snapshot::read(&mut LiveWonDialogsHost)
-}
-
-#[cfg(not(test))]
-fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
-    match action {
-        won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
-        won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        won_dialogs::Action::DirectConnect { .. }
-        | won_dialogs::Action::DirectConnectSaveHistory(_)
-        | won_dialogs::Action::SetLanPort(_)
-        | won_dialogs::Action::SubmitPassword(_)
-        | won_dialogs::Action::AddFriend(_)
-        | won_dialogs::Action::SelectNetworkAdapter(_)
-        | won_dialogs::Action::SaveLobbyOptions(_)
-        | won_dialogs::Action::AbortLaunch
-        | won_dialogs::Action::LoadSavedGame { .. }
-        | won_dialogs::Action::DeleteSavedGame { .. }
-        | won_dialogs::Action::CancelStatus
-        | won_dialogs::Action::ConfirmAccepted
-        | won_dialogs::Action::RetryLobby
-        | won_dialogs::Action::DismissDialog => {}
-    }
-}
-
-#[cfg(not(test))]
-struct LiveWonStagingHost;
-
-#[cfg(not(test))]
-impl won_staging::WonStagingHost for LiveWonStagingHost {
-    fn local_player_id(&mut self) -> u16 {
-        1
-    }
-
-    fn local_player_name(&mut self) -> String {
-        ee_won_lobby::gameprv::lan_player_name()
-    }
-
-    fn is_host(&mut self) -> bool {
-        ee_won_lobby::gameprv::lan_is_captain()
-    }
-
-    fn slots(&mut self) -> Vec<won_staging::PlayerSlot> {
-        let mut slots: Vec<won_staging::PlayerSlot> =
-            (0..won_staging::MAX_PLAYER_SLOTS as u8).map(won_staging::PlayerSlot::open).collect();
-        let is_host = ee_won_lobby::gameprv::lan_is_captain();
-        let name = ee_won_lobby::gameprv::lan_player_name();
-        slots[0].kind = won_staging::SlotKind::Human {
-            player_id: 1,
-            name: if name.is_empty() { String::from("Player") } else { name },
-            ping_ms: 0,
-            is_host,
-            is_local: true,
-        };
-        slots[0].ready = is_host || ee_won_lobby::gameprv::lan_is_ready();
-        slots
-    }
-
-    fn observers(&mut self) -> Vec<won_staging::ObserverSlot> {
-        (0..won_staging::MAX_OBSERVER_SLOTS as u8).map(won_staging::ObserverSlot::open).collect()
-    }
-
-    fn settings(&mut self) -> won_staging::GameSettings {
-        won_staging::GameSettings::default()
-    }
-
-    fn file_transfer(&mut self) -> Option<won_staging::FileTransferState> {
-        None
-    }
-
-    fn chat_log(&mut self) -> Vec<won_staging::ChatEntry> {
-        Vec::new()
-    }
-
-    fn status_banner(&mut self) -> String {
-        if ee_won_lobby::gameprv::lan_is_captain() {
-            String::from("Hosting Game")
-        } else {
-            String::from("In Staging Room")
-        }
-    }
-}
-
-#[cfg(not(test))]
-fn read_won_staging_snapshot() -> won_staging::Snapshot {
-    won_staging::Snapshot::read(&mut LiveWonStagingHost)
-}
-
-#[cfg(not(test))]
-fn dispatch_won_staging_action(action: won_staging::Action) {
-    match action {
-        won_staging::Action::SetReady(_) | won_staging::Action::LaunchGame => {
-            ee_won_lobby::gameprv::lan_toggle_ready_or_start()
-        }
-        won_staging::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
-        won_staging::Action::SetSlotKind { .. }
-        | won_staging::Action::SetSlotCiv { .. }
-        | won_staging::Action::SetSlotTeam { .. }
-        | won_staging::Action::SetSlotColor { .. }
-        | won_staging::Action::KickPlayer { .. }
-        | won_staging::Action::SetObserverKind { .. }
-        | won_staging::Action::SetGameMode(_)
-        | won_staging::Action::BrowseGameFile(_)
-        | won_staging::Action::SetMapType(_)
-        | won_staging::Action::SetMapSize(_)
-        | won_staging::Action::SetEpochRange { .. }
-        | won_staging::Action::SetResources(_)
-        | won_staging::Action::SetPopLimit(_)
-        | won_staging::Action::SetGameSpeed(_)
-        | won_staging::Action::SetVictory(_)
-        | won_staging::Action::SetDifficulty(_)
-        | won_staging::Action::SetFlag { .. }
-        | won_staging::Action::SendChat(_)
-        | won_staging::Action::StartCountdown(_)
-        | won_staging::Action::CancelCountdown => {}
-    }
-}
-
 /// Whether the top screen takes a mouse `event` (the game then does not see it). A screen over the whole of the
 /// game takes them all; one that passes through (the HUD, the editors) takes those over its panels (`over_panel`),
 /// and the release of a press it took (`captured`, kept across events).
@@ -3431,15 +3149,21 @@ pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &P
     if !route.deliver {
         return false;
     }
-    // the platform's clipboard is read here, on the window's thread, for a paste into a focused input
-    let pasted = (focused && events::is_paste(&event)).then(ee_base::plat_sdl::exports::clipboard_text).flatten();
+    deliver_key(event, focused);
+    route.consume
+}
+
+/// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the
+/// platform's clipboard is read here, on the window's thread.
+fn deliver_key(event: Event, focused: bool) {
+    let pasted =
+        (focused && ee_iced::events::is_paste(&event)).then(ee_base::plat_sdl::exports::clipboard_text).flatten();
     mailbox(|m| {
         if pasted.is_some() {
             m.clipboard_in = pasted;
         }
         m.events.push((event, None));
     });
-    route.consume
 }
 
 fn offer_mouse(event: Event) -> bool {
@@ -3784,6 +3508,44 @@ pub fn fixture_click(form: u32, n: usize) -> bool {
         }
         let Some(centre) = m.probed.get(n).map(|p| p.bounds.center()) else { return false };
         m.events.extend(ee_iced::events::click_at(centre).into_iter().map(|e| (e, Some(centre))));
+        true
+    })
+}
+
+/// The characters the fixture's `itype` clear deletes (more than any input takes).
+const MAX_FIXTURE_CLEAR: usize = 64;
+
+/// The fixture's `itype`: a character typed into the focused input of the top screen `form` (a key press with its
+/// text), or, for `None`, the input's text deleted (End, then Backspace); false when `form` is not on top.
+pub fn fixture_type(form: u32, ch: Option<char>) -> bool {
+    use iced_core::keyboard::{self, key, Key, Location, Modifiers};
+    let press = |key: Key, text: Option<&str>| {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::empty(),
+            text: text.map(Into::into),
+            repeat: false,
+        })
+    };
+    let events: Vec<Event> = match ch {
+        Some(c) => {
+            let s = c.to_string();
+            vec![press(Key::Character(s.as_str().into()), Some(&s))]
+        }
+        // the cursor to the end, then the text deleted back to its start (a select-all's Ctrl+A needs the key's
+        // physical code, which a typed event has not)
+        None => std::iter::once(press(Key::Named(key::Named::End), None))
+            .chain((0..MAX_FIXTURE_CLEAR).map(|_| press(Key::Named(key::Named::Backspace), None)))
+            .collect(),
+    };
+    mailbox(|m| {
+        if form == 0 || m.stack.is_empty() || m.top_form != form {
+            return false;
+        }
+        m.events.extend(events.into_iter().map(|e| (e, None)));
         true
     })
 }

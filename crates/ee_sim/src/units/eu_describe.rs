@@ -78,8 +78,7 @@ pub(crate) mod game {
     /// # Safety
     /// `text` is a live `UWideString`.
     pub(crate) fn append(text: u64, s: &str) {
-        // SAFETY: the caller's contract: `text` is a live `EeUWideStringObj`.
-        unsafe { (*(text as usize as *mut ee_base::ustring::EeUWideStringObj)).append_str(s) };
+        crate::world::unit_arrays::mut_at::<ee_base::ustring::EeUWideStringObj>(text as usize).append_str(s);
     }
 
     /// `EEUnit::Describe(text)` (`long` false) or `DescribeLong(text)` on `unit`.

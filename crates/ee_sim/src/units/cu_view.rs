@@ -27,7 +27,7 @@ use crate::world::unit_fields::{
     EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsWheel,
 };
 use crate::world::WorldRead;
-use std::ptr::{addr_of, addr_of_mut};
+use std::ptr::addr_of;
 
 /// `kCivPowerInsurance`
 const KCIV_POWER_INSURANCE: i32 = 45;
@@ -2196,65 +2196,72 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 /// As the host's: `a` the statement's live object.
 pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_cloak::*;
+    use crate::world::unit_arrays::{mut_at, ref_at};
     let o = U(a);
-    // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
-    let v = unsafe {
-        match op {
-            EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
-            EE_UNITS_CK_ROT_FRACTION => {
-                bits((*o.complex().cx()).mRottingAwayTime as f32 / (*o.class()).mRottingTime as f32)
-            }
-            EE_UNITS_CK_HAS_ROTTING_TIME => i64::from((*o.class()).mRottingTime != 0),
-            EE_UNITS_CK_IS_CLOAKABLE => i64::from(flag!(o.cx(), mIsCloakable)),
-            EE_UNITS_CK_IS_CLOAKED => i64::from(flag!(o.cx(), mIsCloaked)),
-            EE_UNITS_CK_OPACITY => bits((*o.cx()).mOpacity),
-            EE_UNITS_CK_CURRENT_PLAYER => current_player()? as i64,
-            EE_UNITS_CK_PLAYER => o.player() as i64,
-            EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player()).enemy_of(P(current_player()?))),
-            EE_UNITS_CK_OBSERVER => i64::from(flag!(P(current_player()?).rts(), mObserverMode)),
-            EE_UNITS_CK_SET_FLOAT => {
-                *at::<f32>(a, 0) = f[0];
-                0
-            }
-            EE_UNITS_CK_CLOAKED => long((*o.cx()).mCloaked as i32),
-            EE_UNITS_CK_CLEAR_CLOAKED => {
-                (*o.cx()).mCloaked = 0;
-                0
-            }
-            EE_UNITS_CK_KEEP_CLOAK => {
-                (*o.cx()).mCloaked = c as u32;
-                0
-            }
-            EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
-                0 => -1,
-                tile => rec::with_tile_mut(tile as u64, |t| i64::from(t.terrain_type())).unwrap_or(-1),
-            },
-            EE_UNITS_CK_IS_EDGE => {
-                let t = WorldRead::begin();
-                let m = crate::world::MapView::of(&t, world_map())?;
-                let r = &m.as_map().rts;
-                let (x, y) = (c as i32, d as i32);
-                i64::from(
-                    x.wrapping_add(y) == r.mL195608
-                        || y.wrapping_sub(x) == r.mL195610
-                        || x.wrapping_add(y) == r.mL19560C
-                        || x.wrapping_sub(y) == r.mL195610,
-                )
-            }
-            EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
-            EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
-            EE_UNITS_CK_NEXT_UNIT => *at::<usize>(o.tile_node(), 0) as i64,
-            EE_UNITS_CK_TILE_X => long((*o.rts()).mTileX),
-            EE_UNITS_CK_TILE_Y => long((*o.rts()).mTileY),
-            EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
-            EE_UNITS_CK_DOMAINS => i64::from((*o.class()).mDomains),
-            EE_UNITS_CK_UNIT_TYPE => ulong((*o.class()).mUnitType),
-            EE_UNITS_CK_SET_PLANET => {
-                (*o.cx()).mPlanetID = c as u16;
-                0
-            }
-            _ => return None,
+    let bool_at = |b: &bool| *ref_at::<u8>(std::ptr::from_ref(b) as usize) != 0;
+    let v = match op {
+        EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
+        EE_UNITS_CK_ROT_FRACTION => {
+            let rot = ref_at::<EeUnitsComplexUnitFields>(o.complex().cx() as usize).mRottingAwayTime as f32;
+            let time = ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mRottingTime as f32;
+            bits(rot / time)
         }
+        EE_UNITS_CK_HAS_ROTTING_TIME => {
+            i64::from(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mRottingTime != 0)
+        }
+        EE_UNITS_CK_IS_CLOAKABLE => {
+            i64::from(bool_at(&ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mIsCloakable))
+        }
+        EE_UNITS_CK_IS_CLOAKED => i64::from(bool_at(&ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mIsCloaked)),
+        EE_UNITS_CK_OPACITY => bits(ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mOpacity),
+        EE_UNITS_CK_CURRENT_PLAYER => current_player()? as i64,
+        EE_UNITS_CK_PLAYER => o.player() as i64,
+        EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player()).enemy_of(P(current_player()?))),
+        EE_UNITS_CK_OBSERVER => {
+            i64::from(bool_at(&ref_at::<EeUnitsRtsPlayerFields>(P(current_player()?).rts() as usize).mObserverMode))
+        }
+        EE_UNITS_CK_SET_FLOAT => {
+            *mut_at::<f32>(a as usize) = f[0];
+            0
+        }
+        EE_UNITS_CK_CLOAKED => long(ref_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked as i32),
+        EE_UNITS_CK_CLEAR_CLOAKED => {
+            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked = 0;
+            0
+        }
+        EE_UNITS_CK_KEEP_CLOAK => {
+            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mCloaked = c as u32;
+            0
+        }
+        EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
+            0 => -1,
+            tile => rec::with_tile_mut(tile as u64, |t| i64::from(t.terrain_type())).unwrap_or(-1),
+        },
+        EE_UNITS_CK_IS_EDGE => {
+            let t = WorldRead::begin();
+            let m = crate::world::MapView::of(&t, world_map())?;
+            let r = &m.as_map().rts;
+            let (x, y) = (c as i32, d as i32);
+            i64::from(
+                x.wrapping_add(y) == r.mL195608
+                    || y.wrapping_sub(x) == r.mL195610
+                    || x.wrapping_add(y) == r.mL19560C
+                    || x.wrapping_sub(y) == r.mL195610,
+            )
+        }
+        EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
+        EE_UNITS_CK_FIRST_UNIT => crate::world::game_hooks::world_units_first() as i64,
+        EE_UNITS_CK_NEXT_UNIT => *ref_at::<usize>(o.tile_node() as usize) as i64,
+        EE_UNITS_CK_TILE_X => long(ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize).mTileX),
+        EE_UNITS_CK_TILE_Y => long(ref_at::<EeUnitsRtsUnitFields>(o.rts() as usize).mTileY),
+        EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
+        EE_UNITS_CK_DOMAINS => i64::from(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mDomains),
+        EE_UNITS_CK_UNIT_TYPE => ulong(ref_at::<EeUnitsUnitClassFields>(o.class() as usize).mUnitType),
+        EE_UNITS_CK_SET_PLANET => {
+            mut_at::<EeUnitsComplexUnitFields>(o.cx() as usize).mPlanetID = c as u16;
+            0
+        }
+        _ => return None,
     };
     Some(v)
 }
@@ -2436,15 +2443,15 @@ pub(crate) fn upd_act_view(
     use crate::units::actions::*;
     use crate::units::upd_split::*;
     use crate::units::update::*;
-    // SAFETY: the caller's contract; each statement reads or writes members of live objects, as its C++ did
-    unsafe {
+    use crate::world::unit_arrays::{mut_at, ref_at, slice_at_mut};
+    {
         let u = U(ctx_ref.mUnit as u64);
         let unit = u.0;
         Some(match code {
             // units round 16: the goal's start time (its head record)
             EE_UNITS_ACT_GOAL_START_TIME => {
                 crate::units::goal_obj::goal_set_start_time(
-                    (*u.cx()).mGoalState.map_or(0, GoalId::to_raw),
+                    with_unit(unit, |x| x.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0),
                     game_time() as u32,
                 );
                 0
@@ -2488,57 +2495,63 @@ pub(crate) fn upd_act_view(
             }
             EE_UNITS_UPD_X_OPEN_FRACTION => {
                 let v = float(a);
-                if (*u.cx()).mOpenFraction != v {
-                    (*u.cx()).mOpenFraction = v;
-                }
+                with_unit_mut(unit, |x| {
+                    if x.complex.mOpenFraction != v {
+                        x.complex.mOpenFraction = v;
+                    }
+                });
                 0
             }
             EE_UNITS_UPD_X_LOCATION_MATRIX => {
-                *pm::<ee_base::math::types::GeTransformation>(a as u64) = u.transform();
+                *mut_at::<ee_base::math::types::GeTransformation>(a as usize) = u.transform();
                 0
             }
             EE_UNITS_UPD_X_LOCATION => {
-                let out = a as usize as *mut f32;
-                for i in 0..3 {
-                    *out.add(i) = u.location(i);
+                let out = slice_at_mut::<f32>(a as usize, 3);
+                for (i, slot) in out.iter_mut().enumerate() {
+                    *slot = u.location(i);
                 }
                 0
             }
             EE_UNITS_UPD_X_SET_CONTACT_LOCATION => {
-                let (to, from) = (
-                    addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>(),
-                    *(a as usize as *const [f32; 3]),
-                );
-                let now = *to;
-                if !(now[0] == from[0] && now[1] == from[1] && now[2] == from[2]) {
-                    *to = from;
-                }
+                let from = *ref_at::<[f32; 3]>(a as usize);
+                with_unit_mut(unit, |x| {
+                    let cur = &mut x.complex.mInitialContactLocation;
+                    if !(cur.x == from[0] && cur.y == from[1] && cur.z == from[2]) {
+                        (cur.x, cur.y, cur.z) = (from[0], from[1], from[2]);
+                    }
+                });
                 0
             }
             EE_UNITS_UPD_X_CONTACT_LOCATION => {
-                *(a as usize as *mut [f32; 3]) = *addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>();
+                let cur = with_unit(unit, |x| x.complex.mInitialContactLocation).unwrap_or_default();
+                *mut_at::<[f32; 3]>(a as usize) = [cur.x, cur.y, cur.z];
                 0
             }
             EE_UNITS_UPD_X_STORE_CONTACT_LOCATION => {
-                *addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>() = *(a as usize as *const [f32; 3]);
+                let from = *ref_at::<[f32; 3]>(a as usize);
+                with_unit_mut(unit, |x| {
+                    x.complex.mInitialContactLocation =
+                        ee_base::math::types::Ge3DPoint { x: from[0], y: from[1], z: from[2] };
+                });
                 0
             }
-            EE_UNITS_UPD_X_CONTACT_HEADING => bits((*u.cx()).mInitialContactHeading),
+            EE_UNITS_UPD_X_CONTACT_HEADING => {
+                bits(with_unit(unit, |x| x.complex.mInitialContactHeading).unwrap_or(0.0))
+            }
             EE_UNITS_UPD_X_STORE_CONTACT_HEADING => {
-                (*u.cx()).mInitialContactHeading = float(a);
+                with_unit_mut(unit, |x| x.complex.mInitialContactHeading = float(a));
                 0
             }
             EE_UNITS_UPD_X_UNIT => unit as i64,
-            EE_UNITS_UPD_X_NEXT_PART_OF => uh((*U(a as u64).cx()).mNextPart),
+            EE_UNITS_UPD_X_NEXT_PART_OF => uh(with_unit(a as u64, |x| x.complex.mNextPart).flatten()),
             EE_UNITS_UPD_X_CLEAR_HEALEE => {
                 ctx_ref.mHealee = std::ptr::null_mut();
                 0
             }
             EE_UNITS_UPD_X_DEATH_SOUND => {
-                (*at::<crate::world::UnitClassUpgrade>(crate::ids::StatsHandle::opt_u64((*u.uf()).mStats), 0))
-                    .links
-                    .mDeathSound
-                    .raw() as i64
+                let st = with_unit(unit, |x| crate::ids::StatsHandle::opt_u64(x.unit.mStats)).unwrap_or(0);
+                ref_at::<crate::world::UnitClassUpgrade>(st as usize).links.mDeathSound.raw() as i64
             }
             _ => return None,
         })
