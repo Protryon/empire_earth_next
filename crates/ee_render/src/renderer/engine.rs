@@ -5,8 +5,8 @@
 /// targets (docs/progress/renderer-simplification-plan.md R2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Engine {
-    #[default]
     Classic,
+    #[default]
     Wgpu,
 }
 

@@ -1222,43 +1222,25 @@ def ai_game(g, a, summary):
     summary['result'] = 'PASS'
 
 
-def _x11_drag_start(x0, y0, x1, y1, steps=10):
-    """Linux/X11: move pointer to (x0, y0), press button 1 and drag to (x1, y1), leaving button 1 held -> cleanup fn."""
-    import ctypes
-    if not sys.platform.startswith('linux'):
-        raise RuntimeError('scene drag capture requires Linux/X11 (XTest)')
-    x11 = ctypes.CDLL('libX11.so.6')
-    xtst = ctypes.CDLL('libXtst.so.6')
-    x11.XOpenDisplay.restype = ctypes.c_void_p
-    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-    x11.XFlush.argtypes = [ctypes.c_void_p]
-    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-    xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
-    xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-    dpy = x11.XOpenDisplay(None)
-    if not dpy:
-        raise RuntimeError('scene drag: XOpenDisplay failed (is DISPLAY set / xvfb-run active?)')
-    xtst.XTestFakeMotionEvent(dpy, -1, int(x0), int(y0), 0)
-    x11.XFlush(dpy)
-    time.sleep(0.15)
-    xtst.XTestFakeButtonEvent(dpy, 1, 1, 0)
-    x11.XFlush(dpy)
-    time.sleep(0.15)
-    for k in range(1, steps + 1):
-        mx = int(x0 + (x1 - x0) * k / steps)
-        my = int(y0 + (y1 - y0) * k / steps)
-        xtst.XTestFakeMotionEvent(dpy, -1, mx, my, 0)
-        x11.XFlush(dpy)
-        time.sleep(0.03)
-    time.sleep(0.3)
+def _fixture_drag_start(g, form, x0, y0, x1, y1):
+    """Cross-platform fixture drag: press button 1 at (x0, y0) and drag to (x1, y1) through the game's own input path,
+    holding button 1 down until the returned release function sends `dragrelease`."""
+    seq = g.command(f'draghold {form} {int(x0)} {int(y0)} {int(x1)} {int(y1)}')
+    end = time.monotonic() + 30
+    done = ('drag-held', 'drag-stalled', 'box-busy', 'rejected')
+    while g.verdict(seq) not in done and time.monotonic() < end:
+        g.check_alive()
+        time.sleep(0.1)
+    verdict = g.verdict(seq)
+    if verdict != 'drag-held':
+        raise RuntimeError(f'scene drag: the fixture says {verdict!r} for draghold {x0},{y0}->{x1},{y1}')
 
     def release():
-        try:
-            xtst.XTestFakeButtonEvent(dpy, 1, 0, 0)
-            x11.XFlush(dpy)
+        rseq = g.command(f'dragrelease {form} 0')
+        rend = time.monotonic() + 20
+        while g.verdict(rseq) not in ('drag-released', 'rejected') and time.monotonic() < rend:
+            g.check_alive()
             time.sleep(0.1)
-        finally:
-            x11.XCloseDisplay(dpy)
     return release
 
 
@@ -1402,11 +1384,11 @@ def scenes(g, a, summary):
                     fx0, fy0, fx1, fy1 = step['drag']
                     x0, y0 = int(left + fx0 * vw), int(top + fy0 * vh)
                     x1, y1 = int(left + fx1 * vw), int(top + fy1 * vh)
-                    command(f'pointer {form} {x0} {y0} 0', ('pointer-moved',))
+                    drag_release = _fixture_drag_start(g, form, x0, y0, x1, y1)
                     time.sleep(0.3)
-                    drag_release = _x11_drag_start(x0, y0, x1, y1)
                 else:
-                    pf = step.get('pointer', rs.PARK)
+                    default_park = rs.EDITOR_PARK if session.get('editor') else rs.PARK
+                    pf = step.get('pointer', default_park)
                     px, py = int(pf[0] * window[0]), int(pf[1] * window[1])
                     command(f'pointer {form} {px} {py} 60000', ('pointer-moved',))
                     time.sleep(2.0)

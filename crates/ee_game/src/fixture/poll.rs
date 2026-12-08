@@ -440,6 +440,11 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "boxselect" && on_form {
         hold_release();
         result = super::boxsel::start(seq, line, form);
+    } else if op == "draghold" && on_form {
+        hold_release();
+        result = super::boxsel::start_hold(seq, line, form);
+    } else if op == "dragrelease" && on_form {
+        result = super::boxsel::release_hold(seq);
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
         std::thread::spawn(move || super::cast::run(b as i64, c as i64));
         result = "cast-started";
