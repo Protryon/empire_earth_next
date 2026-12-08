@@ -171,7 +171,7 @@ pub struct GameHost {
     pub ee_rts_eeplayer_add_pending_units:
         fn(*mut c_void, &mut crate::units::group_obj::EeUnitsPlayerGroups, bool, bool),
     pub ee_gamecpp_tech_obj_unit_class: fn(*mut c_void, u32) -> i32,
-    pub ee_ge_pm_set_model: unsafe fn(*mut *mut c_void, *mut c_void),
+    pub ee_ge_pm_set_model: unsafe fn(*mut *mut c_void, *mut c_void) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
     pub ee_screens_aem_find: fn(*mut c_void, i32, f32, f32, u32, bool, *mut c_void) -> *mut c_void,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,

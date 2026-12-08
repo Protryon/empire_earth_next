@@ -13,6 +13,7 @@
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
 use crate::astar::objects::{Area, AreaTable};
+use crate::geom::collision::CollisionStore;
 use crate::ids::{AreaId, ClassId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
@@ -49,6 +50,8 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
+    /// Sim-owned collision geometry registry indexed by generational [`crate::geom::collision::CollisionModelId`].
+    collision: CollisionStore,
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
 }
@@ -66,6 +69,7 @@ impl Default for World {
             groups: Groups::new(),
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
+            collision: CollisionStore::new(),
             tick_count: 0,
         }
     }
@@ -93,7 +97,18 @@ impl World {
         self.groups.clear();
         self.patrol_groups.clear();
         let _ = self.units.drain_all();
+        self.collision.clear();
         self.tick_count = 0;
+    }
+
+    /// Shared access to the world-owned [`CollisionStore`].
+    pub fn collision(&self) -> &CollisionStore {
+        &self.collision
+    }
+
+    /// Mutable access to the world-owned [`CollisionStore`].
+    pub fn collision_mut(&mut self) -> &mut CollisionStore {
+        &mut self.collision
     }
 
     // ---- WP-B: Players and computer players ----
