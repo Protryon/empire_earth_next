@@ -775,6 +775,8 @@ pub(crate) fn load_test_fonts() {
     ONCE.call_once(|| {
         builtin_faces().for_each(ee_iced::load_font);
         ee_iced::forget_system_fonts();
+        // the toolkit's faces, for the screens' text laid out the toolkit's way (toolkit_text.rs)
+        ee_base::plat_ui::font::PlatFontRegisterBuiltIn();
     });
 }
 

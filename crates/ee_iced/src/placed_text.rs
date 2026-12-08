@@ -79,6 +79,18 @@ impl PlacedText {
         &self.glyphs
     }
 
+    /// The text of each line in order (glyphs sharing a baseline, trailing spaces dropped).
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines: Vec<(f32, String)> = Vec::new();
+        for g in &self.glyphs {
+            match lines.last_mut() {
+                Some((baseline, line)) if *baseline == g.baseline => line.push(g.ch),
+                _ => lines.push((g.baseline, g.ch.to_string())),
+            }
+        }
+        lines.into_iter().map(|(_, l)| l.trim_end().to_owned()).collect()
+    }
+
     /// Where the line box of a glyph on `baseline` starts (see the module note). The text's position is taken to
     /// a whole pixel and the baseline (that plus the ascent) rounded, so a whole-pixel top a rounded ascent above a
     /// whole-pixel baseline lands the glyph exactly on it at every size.
@@ -127,6 +139,19 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for PlacedText {
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
         layout::Node::new(limits.resolve(self.width, self.height, Size::ZERO))
+    }
+
+    /// Reports each line (the glyphs of one baseline, trailing spaces dropped) as a text, as iced's text widget does.
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &R,
+        operation: &mut dyn iced_core::widget::Operation,
+    ) {
+        for line in self.lines() {
+            operation.text(None, layout.bounds(), &line);
+        }
     }
 
     fn draw(

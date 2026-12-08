@@ -92,3 +92,23 @@ fn a_shadow_draws_the_text_again_offset() {
     assert_eq!(shadowed.1.last().map(|x| x - 2), plain.1.last().copied());
     assert_eq!(shadowed.0.last().map(|y| y - 2), plain.0.last().copied());
 }
+
+#[test]
+fn lines_are_reported_as_texts() {
+    let (bytes, font) = sans();
+    let m = LineMetrics::from_face(bytes).expect("a face");
+    let mut glyphs = Vec::new();
+    for (i, ch) in "ab ".chars().enumerate() {
+        glyphs.push(PlacedGlyph { ch, x: i as f32 * 8.0, baseline: 12.0 });
+    }
+    glyphs.push(PlacedGlyph { ch: 'c', x: 0.0, baseline: 24.0 });
+    let text = PlacedText::new(glyphs, font, 12.0, m, Color::WHITE);
+    assert_eq!(text.lines(), vec!["ab".to_owned(), "c".to_owned()]);
+    let mut ui = iced_test::simulator::Simulator::with_size(
+        iced_core::Settings::default(),
+        Size::new(W as f32, H as f32),
+        Element::<'_, (), iced_core::Theme, Cpu>::from(text),
+    );
+    assert!(ui.find("ab").is_ok());
+    assert!(ui.find("c").is_ok());
+}

@@ -8,6 +8,7 @@ use iced_core::{Color, ContentFit, Length, Size};
 use iced_widget::{container, image, mouse_area, scrollable, text, Space, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::{self, Face};
 use crate::screens::scenario_screens::{
     ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
     EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
@@ -42,6 +43,12 @@ const IDS_NO_DESCRIPTION: u32 = 7124;
 const RECT_UPPER_PANEL: [f32; 4] = [0.0, 0.0, 1.0, 0.79632723];
 const RECT_LOWER_PANEL: [f32; 4] = [0.0, 0.79799664, 1.0, 1.0];
 const RECT_HELP_PANEL: [f32; 4] = [0.37421778, 0.7462437, 0.62578225, 0.79632723];
+
+/// The title's and the body's fonts (`dbuifonts.csv` `tahoma_24`, `tahoma_16_bold`) and the form's designed height
+/// (`dbuiforms.csv`: 800 x 600), which the body's font scales by.
+const TITLE_PX: u32 = 24;
+const BODY_TABLE_PX: u32 = 16;
+const FORM_DESIGNED_HEIGHT: f32 = 600.0;
 
 /// Content rectangles (`dbuicontrols.csv`).
 const RECT_TITLE: [f32; 4] = [0.018773466, 0.011686143, 0.94242805, 0.061769616];
@@ -220,6 +227,7 @@ pub struct ScenarioIntroDialog {
     snapshot: Snapshot,
     page: Page,
     hovered: Option<usize>,
+    fonts: toolkit_text::FontCache,
 }
 
 #[cfg(test)]
@@ -238,7 +246,7 @@ impl ScenarioIntroDialog {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        ScenarioIntroDialog { assets, snapshot, page: Page::Briefing, hovered: None }
+        ScenarioIntroDialog { assets, snapshot, page: Page::Briefing, hovered: None, fonts: Default::default() }
     }
 
     /// Replaces the snapshot when form 19 (re)opens.
@@ -358,38 +366,28 @@ impl ScenarioIntroDialog {
             Length::Fixed(lr.height),
         ));
 
-        // Active page title (`si_title`, control 8: `tahoma_24`, centered, white)
+        // Active page title (`si_title`, control 8: `tahoma_24`, the table's size, centred, white)
         let title_str = self.active_title();
-        if !title_str.is_empty() {
+        if let (false, Some(font)) = (title_str.is_empty(), self.fonts.get(Face::Sans, TITLE_PX, false)) {
             let tr = theme::scale_frac_rect(RECT_TITLE, size);
-            let title = container(
-                text(title_str.to_owned())
-                    .size(20.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill);
+            let title = font.text(toolkit_text::centered_label(&font, title_str, tr), Color::WHITE);
             layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
         }
 
-        // Scrollable briefing / history / hints body (`si_text_label`, control 7: `tahoma_16_bold`, transparent)
+        // Scrollable briefing / history / hints body (`si_text_label`, control 7: `tahoma_16_bold` scaled to the
+        // window as a multi-line label, white, transparent): the toolkit's lines and glyph positions. Its lines are
+        // split narrower by the scroll bar's strip even when they fit (measured at 1024 x 768: no line passes x 969)
         let body_str = self.active_body();
-        if !body_str.is_empty() {
+        let body_font = self.fonts.get(Face::Sans, BODY_TABLE_PX, true).and_then(|table| {
+            let px = toolkit_text::window_scaled_px(&table, size.height, FORM_DESIGNED_HEIGHT);
+            self.fonts.get(Face::Sans, px, true)
+        });
+        if let (false, Some(font)) = (body_str.is_empty(), body_font) {
             let br = theme::scale_frac_rect(RECT_TEXT, size);
-            let body = scrollable(
-                container(
-                    text(body_str.to_owned())
-                        .size(16.0 * sy)
-                        .line_height(text::LineHeight::Absolute((17.0 * sy).into()))
-                        .font(theme::sans(iced_core::font::Weight::Bold))
-                        .color(Color::WHITE),
-                )
-                .padding(iced_core::Padding { top: 2.0 * sy, right: 20.0 * sx, bottom: 0.0, left: 2.0 * sx })
-                .width(Length::Fill),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill);
+            let (glyphs, height) = toolkit_text::multi_line_label(&font, body_str, br, 0.0, true);
+            let body = scrollable(font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)))
+                .width(Length::Fill)
+                .height(Length::Fill);
             layers.push(theme::place(body, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
         }
 
