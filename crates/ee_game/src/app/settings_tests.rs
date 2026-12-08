@@ -96,9 +96,11 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     read(&mut f, &mut t, s.records(), d.records(), false);
     read(&mut f, &mut t, s.records(), d.records(), true);
     assert_eq!(s.settings, EeAppSettingsFields::default());
-    assert_eq!(f.writes.len(), 89 + 17);
+    assert_eq!(f.writes.len(), 91 + 17);
     assert_eq!(&f.writes[..3], &["player.name", "player.computer_difficulty", "display.screen"]);
-    assert_eq!(f.writes[89], "game_options.map.size");
+    assert_eq!(f.writes[91], "game_options.map.size");
+    assert_eq!(f.get("display", "window_width").unwrap(), "0");
+    assert_eq!(f.get("display", "window_height").unwrap(), "0");
     assert_eq!(f.get("player", "name").unwrap(), "Unknown");
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("audio.music", "volume").unwrap(), "65");
@@ -220,7 +222,7 @@ fn writes_take_whole_percents_and_flags() {
     // the clamp applies to writes too
     assert_eq!(f.get("audio", "sound_volume").unwrap(), "100");
     assert_eq!(f.get("recent", "game_file").unwrap(), "x.ees");
-    assert_eq!(f.writes.len(), 89);
+    assert_eq!(f.writes.len(), 91);
 }
 
 #[test]
@@ -235,4 +237,30 @@ fn after_load_fixes_the_texture_resolution_and_the_switches() {
     let mut s = EeAppSettingsFields { mTextureResolution: 4, ..d };
     assert!(!after_load(&mut s, &d, false));
     assert!(s.mShowBlood && s.mFullScreen && s.mWaitForVSync);
+}
+
+#[test]
+fn pinned_window_size_respects_fullscreen_and_explicit_dimensions() {
+    let mut f = File::default();
+    f.put("display", "window_width", "1024");
+    f.put("display", "window_height", "768");
+    let mut t = Text::default();
+    let mut s = Pair::new();
+    let mut d = Pair::new();
+    read(&mut f, &mut t, s.records(), d.records(), false);
+    assert_eq!((s.settings.mWindowWidth, s.settings.mWindowHeight), (1024, 768));
+
+    // Fullscreen ignores the windowed pin
+    s.settings.mFullScreen = true;
+    assert_eq!(pinned_window_size(&s.settings), None);
+
+    // Windowed with both positive dimensions uses the exact pin
+    s.settings.mFullScreen = false;
+    assert_eq!(pinned_window_size(&s.settings), Some((1024, 768)));
+
+    // Missing or zero dimension falls back to auto (None)
+    s.settings.mWindowHeight = 0;
+    assert_eq!(pinned_window_size(&s.settings), None);
+    let default_windowed = EeAppSettingsFields { mFullScreen: false, ..EeAppSettingsFields::default() };
+    assert_eq!(pinned_window_size(&default_windowed), None);
 }

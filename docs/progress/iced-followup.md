@@ -195,8 +195,9 @@ moves each screen's state and logic off the hidden toolkit forms into Rust scree
 ## Checks before each merge
 
 Both builds (`tools/build_game.py`, normal and `--test-profile`); `tools/rust_build.py gate` with Windows clippy and
-rustfmt; the census ratchet against `origin/rust`; `gates.sh` (switches off); the parity gate for every screen the
-merge touches, with every PNG looked at; for lobby work, the LAN gate with the iced switches on.
+rustfmt; the census ratchet against `origin/rust`; `gates.sh` (switches off); **`tools/gates.sh --iced` (required for
+every merge touching `iced`, with its result stated in the merge message)**, with every changed PNG looked at; for lobby
+work, the LAN gate with the iced switches on.
 
 ## Pitfalls met
 

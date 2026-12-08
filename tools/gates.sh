@@ -11,8 +11,10 @@
 # (tools/harness/lan_game.py) "RESULT PASS lan-game"; the script ends "GATES PASS".
 #
 # --iced: the iced UI visual parity gate (tools/iced_compare.py, all 29 ui_iced switches off vs on at tolerance 8,
-# --max-diff 2.0) across --exercise tour, --exercise iced, and --exercise won. Writes report.md and report.json under
-# build/gates/iced_compare/{tour,iced,won} (reports are committable without retail PNGs).
+# --max-diff 2.0, --size 1024x768) across --exercise tour, --exercise iced, and --exercise won. Writes report.md and
+# report.json under build/gates/iced_compare/{tour,iced,won} (reports are committable without retail PNGs).
+# REQUIRED merge check for every merge touching iced (crates/ee_iced, crates/ee_game/src/iced_ui, or iced harness/gate
+# tooling): run `tools/gates.sh --iced` and state its result in the merge message.
 #
 # --legacy: the debugger harness (game_session.py: record layouts, mangled names, the time shim on the Win32
 # imports), retired from the gates on 2026-12-03 (not required; kept until its guards move to the fixture driver), on the same open tree. Pass: "STOP <windowed session complete> reached",
@@ -58,7 +60,7 @@ if [ "$1" = "--iced" ]; then
   FAILED=0
   iced_gate() {   # exercise, data option
     mkdir -p "build/gates/iced_compare/$1"
-    "$P" -I tools/iced_compare.py --exercise "$1" --all-switches --tolerance 8 --max-diff 2.0 \
+    "$P" -I tools/iced_compare.py --exercise "$1" --all-switches --tolerance 8 --max-diff 2.0 --size 1024x768 \
         --out "build/gates/iced_compare/$1" $2 > "build/gates/iced_$1.log" 2>&1
     RC=$?
     grep -E "^run |^   RESULT |^COMPARE " "build/gates/iced_$1.log"
