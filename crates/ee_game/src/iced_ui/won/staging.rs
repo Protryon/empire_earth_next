@@ -60,6 +60,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
                 slot.ready = client.is_some_and(|c| c.ready || c.captain);
                 slot.team = if s.team == 0 { TeamChoice::None } else { TeamChoice::Numbered(s.team) };
                 slot.color_idx = s.color;
+                slot.citizens = if s.citizens == 0 { 5 } else { s.citizens.clamp(1, 20) };
                 slot
             })
             .collect()
@@ -93,6 +94,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
         g.lock_teams = o.get(GameOption::LockTeams) != 0;
         g.lock_speed = o.get(GameOption::LockSpeed) != 0;
         g.custom_civs_allowed = o.get(GameOption::CustomCivs) != 0;
+        g.victory_allowed = o.get(GameOption::Victory) != 0;
         g
     }
 
@@ -156,6 +158,9 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             lanview::set_slot_option(slot as u8, SlotOption::Team, team);
         }
         A::SetSlotColor { slot, color_idx } => lanview::set_slot_option(slot as u8, SlotOption::Color, color_idx),
+        A::SetSlotCitizens { slot, citizens } => {
+            lanview::set_slot_option(slot as u8, SlotOption::Citizens, citizens.clamp(1, 20))
+        }
         A::KickPlayer { player_id, ban } => lanview::kick(lanview::ClientId(player_id), ban),
         A::SetGameMode(mode) => option(
             GameOption::GameType,
@@ -183,6 +188,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
                 "lock_teams" => GameOption::LockTeams,
                 "lock_speed" => GameOption::LockSpeed,
                 "custom_civs_allowed" => GameOption::CustomCivs,
+                "victory_allowed" => GameOption::Victory,
                 _ => return,
             };
             option(flag, value as usize);

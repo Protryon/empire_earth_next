@@ -98,6 +98,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         },
         team: TeamChoice::Numbered(1),
         color_idx: 0,
+        citizens: 5,
         ready: true,
     };
     slots[1] = PlayerSlot {
@@ -111,6 +112,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         },
         team: TeamChoice::Numbered(2),
         color_idx: 1,
+        citizens: 5,
         ready: client_ready,
     };
     slots[2] = PlayerSlot {
@@ -118,6 +120,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         kind: SlotKind::Computer,
         team: TeamChoice::Numbered(2),
         color_idx: 2,
+        citizens: 5,
         ready: false,
     };
     slots[3].kind = SlotKind::Open;
@@ -182,6 +185,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         lock_teams: false,
         lock_speed: true,
         custom_civs_allowed: true,
+        victory_allowed: false,
     };
     if !with_transfer {
         settings.selected_file = None;
@@ -629,6 +633,7 @@ fn host_view_interaction_and_probes() {
     for expected in [
         "ws_slot_team_0",
         "ws_slot_color_0",
+        "ws_slot_citizens_0",
         "ws_slot_kick_1",
         "ws_slot_ban_1",
         "ws_slot_kind_3",
@@ -646,6 +651,7 @@ fn host_view_interaction_and_probes() {
         "ws_lock_teams",
         "ws_lock_speed",
         "ws_custom_civs",
+        "ws_victory",
         "ws_chat_input",
         "ws_chat_send",
         "ws_launch",
@@ -740,4 +746,57 @@ fn pixels_host_and_client_at_800x600_and_1024x768() {
     assert_ne!(host_1024, client_1024);
     assert_ne!(client_1024, client_800);
     assert_ne!(host_800, client_800);
+}
+
+#[test]
+fn victory_check_toggles_option_15_for_host_only() {
+    let mut host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    assert!(!host.snapshot().settings.victory_allowed);
+    let actions = host.update(Message::ToggleVictory);
+    assert!(host.snapshot().settings.victory_allowed);
+    assert_eq!(actions, vec![Action::SetFlag { name: "victory_allowed", value: true }]);
+
+    let actions = host.update(Message::ToggleVictory);
+    assert!(!host.snapshot().settings.victory_allowed);
+    assert_eq!(actions, vec![Action::SetFlag { name: "victory_allowed", value: false }]);
+
+    let mut client = WonStagingScreen::new(Assets::synthetic(), sample_client_snapshot(false, None));
+    assert!(client.update(Message::ToggleVictory).is_empty());
+    assert!(!client.snapshot().settings.victory_allowed);
+}
+
+#[test]
+fn citizen_combo_displays_live_count_and_updates_host_in_random_map() {
+    let mut snap = sample_host_snapshot(false, true);
+    snap.slots[0].citizens = 12;
+    snap.slots[2].citizens = 20;
+    let mut host = WonStagingScreen::new(Assets::synthetic(), snap);
+
+    // Displays live citizen count instead of hardcoded "5"
+    theme::load_test_fonts();
+    {
+        let mut ui = simulator(&host, SIZE_1024);
+        ui.find("12").expect("live citizen count 12 on slot 0");
+        ui.find("20").expect("live citizen count 20 on slot 2");
+    }
+
+    // Host cycles slot 0 from 12 -> 13 and slot 2 wraps 20 -> 1
+    assert_eq!(host.update(Message::CycleSlotCitizens(0)), vec![Action::SetSlotCitizens { slot: 0, citizens: 13 }]);
+    assert_eq!(host.snapshot().slots[0].citizens, 13);
+    assert_eq!(host.update(Message::CycleSlotCitizens(2)), vec![Action::SetSlotCitizens { slot: 2, citizens: 1 }]);
+    assert_eq!(host.snapshot().slots[2].citizens, 1);
+
+    // Out-of-range values clamp to 1..=20; inactive slots ignored
+    assert_eq!(host.update(Message::SetSlotCitizens(0, 99)), vec![Action::SetSlotCitizens { slot: 0, citizens: 20 }]);
+    assert_eq!(host.snapshot().slots[0].citizens, 20);
+    assert!(host.update(Message::CycleSlotCitizens(3)).is_empty(), "open slot has no citizens combo");
+
+    // Non-RandomMap mode disables citizen changes (matching lobbyctl.rs:2924)
+    let mut scen = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(true, true));
+    assert!(scen.update(Message::CycleSlotCitizens(0)).is_empty());
+
+    // Non-host client cannot change citizens
+    let mut client = WonStagingScreen::new(Assets::synthetic(), sample_client_snapshot(false, None));
+    assert!(client.update(Message::CycleSlotCitizens(0)).is_empty());
+    assert!(client.update(Message::SetSlotCitizens(1, 8)).is_empty());
 }
