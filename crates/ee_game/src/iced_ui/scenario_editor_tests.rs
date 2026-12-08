@@ -250,14 +250,51 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
         assert!(keys.contains(&expected), "missing probed key {expected} in {keys:?}");
     }
 
-    // Simulator clicks on Terrain tab: click "Large" brush and "Deep Ocean" terrain
+    // Simulator clicks on Terrain tab: click "Large" brush, "Deep Ocean" terrain, "Save" toolbar, and "Tech" tab
+    let save_center =
+        probed.iter().find(|p| p.key == "se_btn_save").map(|p| p.bounds.center()).expect("se_btn_save bounds probed");
+    let tech_center =
+        probed.iter().find(|p| p.key == "se_tab_tech").map(|p| p.bounds.center()).expect("se_tab_tech bounds probed");
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui.click("Large").expect("brush size button found");
     ui.click("Deep Ocean").expect("terrain palette item found");
-    let msgs: Vec<Message> = ui.into_messages().collect();
+    let mut msgs: Vec<Message> = ui.into_messages().collect();
+
+    let mut ui2: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    ui2.point_at(save_center);
+    ui2.simulate(ee_iced::events::click_at(save_center));
+    ui2.point_at(tech_center);
+    ui2.simulate(ee_iced::events::click_at(tech_center));
+    msgs.extend(ui2.into_messages());
     assert!(msgs.contains(&Message::SelectBrushSize(3)), "expected brush size 3: {msgs:?}");
     assert!(msgs.contains(&Message::SelectTerrain(1)), "expected terrain 1: {msgs:?}");
+    assert!(msgs.contains(&Message::Toolbar(ToolbarAction::Save)), "expected Save: {msgs:?}");
+    assert!(msgs.contains(&Message::SelectTab(EditorTab::Tech)), "expected Tech tab: {msgs:?}");
+}
+
+#[test]
+fn minimap_snapshot_and_gpu_override_roundtrip() {
+    let mut host = FakeEditorHost::sample();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(screen.gpu_minimap_revision(), 0);
+    assert!(!screen.active_minimap().show_camera_lines);
+
+    let cpu_mm = MinimapSnapshot::from_gpu_readback(
+        16,
+        16,
+        [99, 136, 74, 255].repeat(16 * 16),
+        [[0.4, 0.4, 0.6, 0.4], [0.6, 0.4, 0.65, 0.6], [0.65, 0.6, 0.35, 0.6], [0.35, 0.6, 0.4, 0.4]],
+        false,
+    );
+    screen.set_gpu_minimap(42, cpu_mm.clone());
+    assert_eq!(screen.gpu_minimap_revision(), 42);
+    assert_eq!(screen.active_minimap(), &cpu_mm);
+    assert!(screen.active_minimap().show_camera_lines);
+
+    screen.clear_gpu_minimap();
+    assert_eq!(screen.gpu_minimap_revision(), 0);
 }
 
 #[test]

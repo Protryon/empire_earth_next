@@ -14,13 +14,13 @@
 //! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
 
 use ee_iced::{
-    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, ProbeWrap, PropertyChange,
-    PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
+    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
+    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
 };
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
-use super::hud::is_point_in_rects;
+use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
 use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::scenario_editor::{
@@ -262,10 +262,13 @@ pub trait ScenarioEditorHost {
     fn list_lines(&mut self, control: u32) -> Vec<String>;
     fn active_tab_index(&mut self) -> usize;
     fn ui_hidden(&mut self) -> bool;
+    fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
+        MinimapSnapshot::default()
+    }
 }
 
 /// Immutable snapshot of the Scenario Editor state sent from the UI thread to the graphics thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub active_tab: EditorTab,
     pub ui_hidden: bool,
@@ -288,6 +291,7 @@ pub struct Snapshot {
     pub instruction_props: Vec<PropertyRow>,
     pub status_text: String,
     pub help_text: String,
+    pub minimap: MinimapSnapshot,
 }
 
 impl Snapshot {
@@ -317,6 +321,7 @@ impl Snapshot {
                 .collect()
         };
         let selected_terrain = terrain_palette.first().map(|p| p.id);
+        let minimap = host.minimap(169.84, 169.84);
 
         Self {
             active_tab,
@@ -340,6 +345,7 @@ impl Snapshot {
             instruction_props: default_instruction_props(),
             status_text: if status_text.is_empty() { "Ready".into() } else { status_text },
             help_text,
+            minimap,
         }
     }
 }
@@ -359,13 +365,13 @@ fn categorize_terrain(name: &str) -> &'static str {
 
 fn default_terrain_palette() -> Vec<PaletteItem> {
     vec![
-        PaletteItem::new(0, "Ground", "Grass").with_subtitle("Temperate"),
-        PaletteItem::new(1, "Ground", "Dirt Road"),
-        PaletteItem::new(2, "Ground", "Desert Sand"),
-        PaletteItem::new(3, "Water", "Shallow Water"),
-        PaletteItem::new(4, "Water", "Deep Ocean"),
-        PaletteItem::new(5, "Forest", "Oak Forest").with_subtitle("Ambients"),
-        PaletteItem::new(6, "Rock", "Granite Cliff"),
+        PaletteItem::new(0, "Water", "Ambients - Aquatic"),
+        PaletteItem::new(1, "Ground", "Ambients - Beach"),
+        PaletteItem::new(2, "Ground", "Ambients - Desert"),
+        PaletteItem::new(3, "Forest", "Ambients - Forest"),
+        PaletteItem::new(4, "Water", "Ambients - Marsh"),
+        PaletteItem::new(5, "Ground", "Grass"),
+        PaletteItem::new(6, "Rock", "Rock"),
     ]
 }
 
@@ -509,6 +515,8 @@ pub struct EditorChromeAssets {
     pub tab_icons: [(iced_core::image::Handle, iced_core::image::Handle); 8],
     /// `(normal, pressed)` 32x32 sprites for the 6 `TOOLBAR_BUTTONS`.
     pub toolbar_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
+    pub scroll_up: iced_core::image::Handle,
+    pub scroll_down: iced_core::image::Handle,
     pub controls: theme::ControlSkins,
 }
 
@@ -546,10 +554,19 @@ impl EditorChromeAssets {
         } else {
             panel_rgba.handle()
         };
+        let cs = if controls_sheet.width >= 128 && controls_sheet.width.is_multiple_of(128) {
+            controls_sheet.width / 128
+        } else {
+            1
+        };
+        let scroll_up = controls_sheet.cut(60 * cs..80 * cs, 20 * cs..40 * cs).handle();
+        let scroll_down = controls_sheet.cut(100 * cs..120 * cs, 20 * cs..40 * cs).handle();
         Self {
             panel_bg,
             tab_icons: tab_icons.try_into().expect("8 tab icons"),
             toolbar_icons: toolbar_icons.try_into().expect("6 toolbar icons"),
+            scroll_up,
+            scroll_down,
             controls: theme::control_skins(controls_sheet),
         }
     }
@@ -607,8 +624,8 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         out.push(place_rect(rect, ProbeWrap::new(TAB_KEYS[i], TAB_LABELS[i], btn)));
     }
 
-    // Civ Builder icon at x = 6*44 + 32 + 12 = 308, y = 735
-    let civ_rect = Rectangle { x: 308.0 * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
+    // Civ Builder icon at x = rect(TAB_BUTTON + 6)[2] + 12 = (6*44 + 31) + 12 = 307, y = 735
+    let civ_rect = Rectangle { x: 307.0 * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
     let civ_btn = button(
         image::Image::new(chrome.tab_icons[7].0.clone())
             .width(Length::Fill)
@@ -642,18 +659,19 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     out
 }
 
-/// Renders the bottom-right editor minimap (`854.16..1024, 598.16..768`) with the default grass terrain tint.
-pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(size: Size) -> Element<'a, M, R> {
+/// Renders the bottom-right editor minimap (`854.16..1024, 598.16..768`) using the live [`HudMinimap`] widget
+/// (zero-readback GPU texture + camera viewport trapezoid under wgpu, or CPU pixel fallback).
+pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(
+    size: Size,
+    minimap: &MinimapSnapshot,
+) -> Element<'a, M, R> {
     let rect = scale_rect(RECT_MINIMAP, size);
-    let inner = container(Space::new().width(Length::Fill).height(Length::Fill))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgb8(99, 136, 74))),
-            border: Border { color: Color::from_rgb8(82, 98, 72), width: 1.0, radius: 0.0.into() },
-            ..container::Style::default()
-        });
-    place_rect(rect, inner)
+    let handle = minimap.source.to_handle();
+    let mut mm = HudMinimap::new(handle, minimap.camera_lines, minimap.show_camera_lines);
+    if let Some((view, revision)) = minimap.source.gpu_view() {
+        mm = mm.gpu_texture(view.clone(), revision);
+    }
+    place_rect(rect, mm)
 }
 
 /// GPU/CPU visual assets for [`ScenarioEditorScreen`].
@@ -733,6 +751,7 @@ pub fn is_point_over_editor_ui(point: Point, rects: &[Rectangle]) -> bool {
 pub struct ScenarioEditorScreen {
     assets: Assets,
     snapshot: Snapshot,
+    gpu_minimap: Option<(u64, MinimapSnapshot)>,
     terrain_category: Option<String>,
     terrain_filter: String,
     unit_category: Option<String>,
@@ -745,12 +764,29 @@ impl ScenarioEditorScreen {
         Self {
             assets,
             snapshot,
+            gpu_minimap: None,
             terrain_category: None,
             terrain_filter: String::new(),
             unit_category: None,
             unit_filter: String::new(),
             hovered_help: None,
         }
+    }
+
+    pub fn gpu_minimap_revision(&self) -> u64 {
+        self.gpu_minimap.as_ref().map(|(rev, _)| *rev).unwrap_or(0)
+    }
+
+    pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
+        self.gpu_minimap = Some((revision, snapshot));
+    }
+
+    pub fn clear_gpu_minimap(&mut self) {
+        self.gpu_minimap = None;
+    }
+
+    pub fn active_minimap(&self) -> &MinimapSnapshot {
+        self.gpu_minimap.as_ref().map(|(_, m)| m).unwrap_or(&self.snapshot.minimap)
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -772,6 +808,9 @@ impl ScenarioEditorScreen {
             self.snapshot.help_text = snapshot.help_text;
         }
         self.snapshot.ui_hidden = snapshot.ui_hidden;
+        if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
+            self.snapshot.minimap = snapshot.minimap;
+        }
     }
 
     /// Logical rectangles occupied by visible Scenario Editor panels, used by `iced_ui::offer` so the center 3D
@@ -955,7 +994,7 @@ impl ScenarioEditorScreen {
         ));
 
         // 4. Bottom-right minimap (`854.16..1024, 598.16..768`)
-        layers.push(view_editor_minimap::<Message, R>(size));
+        layers.push(view_editor_minimap::<Message, R>(size, self.active_minimap()));
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
@@ -971,87 +1010,94 @@ impl ScenarioEditorScreen {
         };
         let font = theme::sans(iced_core::font::Weight::Normal);
         let text_sz = (11.0 * sy).clamp(8.5, 16.0);
+        let gold = Color::from_rgb8(245, 225, 145);
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
         let arrow = &self.assets.chrome.controls.combo.arrow;
 
         let make_header = |caption: &'static str| -> Element<'_, Message, R> {
-            container(text(caption).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
+            container(text(caption).font(font).size(text_sz).color(gold))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(alignment::Horizontal::Center)
                 .align_y(alignment::Vertical::Center)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
-                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.7), width: 1.0, radius: 0.0.into() },
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
                     ..container::Style::default()
                 })
                 .into()
         };
 
         let make_combo = |value: &'static str| -> Element<'_, Message, R> {
-            container(
-                row![
-                    text(value).font(font).size(text_sz).color(Color::WHITE).width(Length::Fill),
-                    image::Image::new(arrow.clone())
-                        .width(Length::Fixed(16.0 * sx))
-                        .height(Length::Fixed(16.0 * sy))
-                        .content_fit(ContentFit::Fill),
-                ]
-                .align_y(alignment::Vertical::Center)
-                .padding([0.0, 2.0 * sx]),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.42))),
-                border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
-                ..container::Style::default()
-            })
+            row![
+                container(text(value).font(font).size(text_sz).color(gold))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(alignment::Vertical::Center)
+                    .padding([0.0, 3.0 * sx])
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    }),
+                image::Image::new(arrow.clone())
+                    .width(Length::Fixed(16.0 * sx))
+                    .height(Length::Fixed(16.0 * sy))
+                    .content_fit(ContentFit::Fill),
+            ]
+            .spacing(1.0 * sx)
+            .align_y(alignment::Vertical::Center)
             .into()
         };
 
         match self.snapshot.active_tab {
             EditorTab::Map | EditorTab::Tech => {
-                // Blank / Random / Seed radio buttons (`editor_map.rs`: x=10, y=616)
+                // Blank / Random / Seed radio buttons (`editor_map.rs`: x=25, y=616/636/656; radio icon 25..41,
+                // dark label box 45..125)
                 for (i, label) in ["Blank", "Random", "Seed"].iter().enumerate() {
                     let icon = if i == 0 { radio_on } else { radio_off };
-                    let r = container(
-                        row![
-                            image::Image::new(icon.clone())
-                                .width(Length::Fixed(16.0 * sx))
-                                .height(Length::Fixed(16.0 * sy))
-                                .content_fit(ContentFit::Fill),
-                            text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
-                        ]
-                        .spacing(4.0 * sx)
-                        .align_y(alignment::Vertical::Center),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding([0.0, 2.0 * sx])
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
-                        ..container::Style::default()
-                    });
-                    layers.push(place(10.0, 616.0 + i as f32 * 20.0, 105.0, 19.0, r.into()));
+                    let y = 616.0 + i as f32 * 20.0;
+                    layers.push(place(
+                        25.0,
+                        y + 2.0,
+                        16.0,
+                        16.0,
+                        image::Image::new(icon.clone())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .content_fit(ContentFit::Fill)
+                            .into(),
+                    ));
+                    let lbl = container(text(*label).font(font).size(text_sz).color(gold))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .padding([0.0, 3.0 * sx])
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        });
+                    layers.push(place(45.0, y, 80.0, 19.0, lbl.into()));
                 }
-                // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs`)
-                layers.push(place(130.0, 616.0, 75.0, 14.0, make_header("Map Width")));
+                // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs` exact rects)
+                layers.push(place(130.0, 616.0, 75.0, 11.0, make_header("Map Width")));
                 layers.push(place(130.0, 631.0, 75.0, 19.0, make_combo("15")));
-                layers.push(place(210.0, 616.0, 75.0, 14.0, make_header("Map Height")));
+                layers.push(place(210.0, 616.0, 75.0, 11.0, make_header("Map Height")));
                 layers.push(place(210.0, 631.0, 75.0, 19.0, make_combo("15")));
-                layers.push(place(130.0, 653.0, 155.0, 14.0, make_header("Default Terrain")));
-                layers.push(place(130.0, 668.0, 155.0, 19.0, make_combo("Grass")));
-                layers.push(place(295.0, 616.0, 200.0, 14.0, make_header("Elevation File")));
-                layers.push(place(295.0, 631.0, 200.0, 19.0, make_combo("<NONE>")));
+                layers.push(place(130.0, 654.0, 154.0, 11.0, make_header("Default Terrain")));
+                layers.push(place(130.0, 669.0, 155.0, 19.0, make_combo("Grass")));
+                layers.push(place(299.0, 616.0, 200.0, 11.0, make_header("Elevation File")));
+                layers.push(place(299.0, 631.0, 200.0, 19.0, make_combo("<NONE>")));
 
-                // Create Map button (`editor_map.rs`: 260 wide black button at x=10, y=701)
+                // Create Map button (`editor_map.rs`: x=25, y=699, w=260, h=21, black fill + gray border)
                 let create_btn = FlatButton::new(
                     FlatButtonSkin {
                         background: Color::BLACK,
                         pressed_background: Color::from_rgba(0.15, 0.15, 0.15, 0.95),
-                        border_color: Color::TRANSPARENT,
+                        border_color: Color::from_rgb8(130, 130, 130),
                         font,
                         text_size: text_sz,
                         text_color: Color::WHITE,
@@ -1060,13 +1106,14 @@ impl ScenarioEditorScreen {
                     "se_btn_create_map",
                     "Create Map",
                 );
-                layers.push(place(10.0, 701.0, 260.0, 20.0, create_btn.into()));
+                layers.push(place(25.0, 699.0, 260.0, 21.0, create_btn.into()));
             }
             EditorTab::Terrain => {
                 // Brush Size (`editor_brush.rs`: x=5, y=616)
                 self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
 
-                // Terrain / Bulldozer radio buttons (`editor_terrain.rs`: x=115, y=621)
+                // Terrain / Bulldozer radio buttons (`editor_terrain.rs`: x=115, y=621 and 645; radio icon 115..131,
+                // dark label box 135..240)
                 for (i, (mode, key, label)) in [
                     (TerrainPaintMode::Terrain, "se_terrain_mode_paint", "Terrain"),
                     (TerrainPaintMode::Bulldozer, "se_terrain_mode_bulldozer", "Bulldozer"),
@@ -1076,49 +1123,58 @@ impl ScenarioEditorScreen {
                 {
                     let active = self.snapshot.terrain_mode == mode;
                     let icon = if active { radio_on } else { radio_off };
+                    let y = 621.0 + i as f32 * 24.0;
                     let btn = button(
                         row![
                             image::Image::new(icon.clone())
                                 .width(Length::Fixed(16.0 * sx))
                                 .height(Length::Fixed(16.0 * sy))
                                 .content_fit(ContentFit::Fill),
-                            text(label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
+                            Space::new().width(Length::Fixed(4.0 * sx)),
+                            container(text(label).font(font).size(text_sz).color(gold))
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .align_y(alignment::Vertical::Center)
+                                .padding([0.0, 3.0 * sx])
+                                .style(move |_| container::Style {
+                                    background: Some(Background::Color(dark_bg)),
+                                    border: Border::default(),
+                                    ..container::Style::default()
+                                }),
                         ]
-                        .spacing(4.0 * sx)
                         .align_y(alignment::Vertical::Center),
                     )
-                    .padding([1.0 * sy, 2.0 * sx])
+                    .padding(0)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .style(|_, _| button::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                        background: None,
                         border: Border::default(),
                         ..button::Style::default()
                     })
                     .on_press(Message::SelectTerrainMode(mode));
-                    layers.push(place(
-                        115.0,
-                        621.0 + i as f32 * 24.0,
-                        120.0,
-                        20.0,
-                        ProbeWrap::new(key, label, btn).into(),
-                    ));
+                    layers.push(place(115.0, y, 125.0, 19.0, ProbeWrap::new(key, label, btn).into()));
                 }
 
-                // Terrain Type list (`editor_terrain.rs`: x=245, y=621, w=200, h=106)
-                layers.push(place(245.0, 621.0, 200.0, 14.0, make_header("Terrain Type")));
+                // Terrain Type list (`editor_terrain.rs`: header x=250, y=621, w=200, h=11; list y=636, h=85)
+                layers.push(place(250.0, 621.0, 200.0, 11.0, make_header("Terrain Type")));
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette {
                     let is_sel = self.snapshot.selected_terrain == Some(item.id);
-                    let fg = if is_sel { Color::from_rgb8(255, 240, 140) } else { Color::from_rgb8(245, 230, 165) };
-                    let bg = if is_sel { Color::from_rgba(0.18, 0.25, 0.14, 0.75) } else { Color::TRANSPARENT };
+                    let fg = gold;
+                    let border = if is_sel {
+                        Border { color: Color::from_rgb8(240, 220, 80), width: 1.0, radius: 0.0.into() }
+                    } else {
+                        Border::default()
+                    };
                     let b = button(text(item.label.as_str()).font(font).size(text_sz).color(fg))
                         .width(Length::Fill)
-                        .padding([1.0 * sy, 4.0 * sx])
+                        .height(Length::Fixed(16.8 * sy))
+                        .padding([0.0, 18.0 * sx])
                         .style(move |_, _| button::Style {
-                            background: Some(Background::Color(bg)),
+                            background: None,
                             text_color: fg,
-                            border: Border::default(),
+                            border,
                             ..button::Style::default()
                         })
                         .on_press(Message::SelectTerrain(item.id));
@@ -1127,45 +1183,67 @@ impl ScenarioEditorScreen {
                 let list_el = container(scrollable(column(rows).spacing(0.0).width(Length::Fill)).height(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
-                        border: Border { color: Color::from_rgba(0.7, 0.7, 0.7, 0.55), width: 1.0, radius: 0.0.into() },
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
                         ..container::Style::default()
                     });
                 layers.push(place(
-                    245.0,
+                    250.0,
                     636.0,
                     200.0,
-                    91.0,
+                    85.0,
                     ProbeWrap::new("se_terrain_palette", "Terrain Type", list_el).into(),
                 ));
 
-                // Terrain Color list (`editor_terrain.rs`: x=450, y=621, w=120, h=106)
-                layers.push(place(450.0, 621.0, 120.0, 14.0, make_header("Terrain Color")));
-                let color_box = container(Space::new().width(Length::Fill).height(Length::Fill))
+                // Terrain Color list (`editor_terrain.rs`: header x=455, y=621, w=120, h=11; list y=636, h=85)
+                layers.push(place(455.0, 621.0, 120.0, 11.0, make_header("Terrain Color")));
+                const SWATCHES: [Color; 5] = [
+                    Color::from_rgb(146.0 / 255.0, 141.0 / 255.0, 122.0 / 255.0),
+                    Color::from_rgb(139.0 / 255.0, 134.0 / 255.0, 93.0 / 255.0),
+                    Color::from_rgb(129.0 / 255.0, 130.0 / 255.0, 130.0 / 255.0),
+                    Color::from_rgb(146.0 / 255.0, 141.0 / 255.0, 122.0 / 255.0),
+                    Color::from_rgb(136.0 / 255.0, 147.0 / 255.0, 152.0 / 255.0),
+                ];
+                let mut swatch_rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(5);
+                for (i, col) in SWATCHES.into_iter().enumerate() {
+                    let bdr = if i == 0 {
+                        Border { color: Color::from_rgb8(240, 220, 80), width: 1.0, radius: 0.0.into() }
+                    } else {
+                        Border::default()
+                    };
+                    swatch_rows.push(
+                        container(Space::new().width(Length::Fill).height(Length::Fill))
+                            .width(Length::Fill)
+                            .height(Length::Fixed(16.8 * sy))
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(col)),
+                                border: bdr,
+                                ..container::Style::default()
+                            })
+                            .into(),
+                    );
+                }
+                let color_box = container(column(swatch_rows).width(Length::Fill).height(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.32, 0.36, 0.40, 0.65))),
-                        border: Border { color: Color::from_rgba(0.7, 0.7, 0.7, 0.55), width: 1.0, radius: 0.0.into() },
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                        border: Border::default(),
                         ..container::Style::default()
                     });
-                layers.push(place(450.0, 636.0, 120.0, 91.0, color_box.into()));
+                layers.push(place(455.0, 636.0, 104.0, 85.0, color_box.into()));
 
-                // Terrain texture preview box (`x=576..640, y=656..720`)
+                // Terrain texture preview box (`editor_terrain.rs`: x = r[2] + 10 = 584, y = 647, 64x64)
                 let preview = container(Space::new().width(Length::Fill).height(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .style(|_| container::Style {
                         background: Some(Background::Color(Color::from_rgb8(115, 130, 110))),
-                        border: Border {
-                            color: Color::from_rgba(0.3, 0.25, 0.18, 0.8),
-                            width: 1.0,
-                            radius: 0.0.into(),
-                        },
+                        border: Border::default(),
                         ..container::Style::default()
                     });
-                layers.push(place(576.0, 656.0, 64.0, 64.0, preview.into()));
+                layers.push(place(584.0, 647.0, 64.0, 64.0, preview.into()));
             }
             EditorTab::Elevation => {
                 self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
@@ -1308,7 +1386,7 @@ impl ScenarioEditorScreen {
                 background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
                 ..container::Style::default()
             });
-        layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 14.0 * sy }, hdr));
+        layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 11.0 * sy }, hdr));
 
         for (idx, label) in BRUSH_SIZES.iter().enumerate() {
             let active = self.snapshot.brush_size == idx;
@@ -1319,22 +1397,27 @@ impl ScenarioEditorScreen {
                         .width(Length::Fixed(16.0 * sx))
                         .height(Length::Fixed(16.0 * sy))
                         .content_fit(ContentFit::Fill),
-                    text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
+                    Space::new().width(Length::Fixed(4.0 * sx)),
+                    container(text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_y(alignment::Vertical::Center)
+                        .padding([0.0, 3.0 * sx])
+                        .style(|_| container::Style {
+                            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        }),
                 ]
-                .spacing(4.0 * sx)
                 .align_y(alignment::Vertical::Center),
             )
-            .padding([0.0, 2.0 * sx])
+            .padding(0)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_, _| button::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.38))),
-                border: Border::default(),
-                ..button::Style::default()
-            })
+            .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
             .on_press(Message::SelectBrushSize(idx));
             layers.push(place_rect(
-                Rectangle { x: 5.0 * sx, y: (631.0 + idx as f32 * 19.0) * sy, width: 100.0 * sx, height: 18.0 * sy },
+                Rectangle { x: 5.0 * sx, y: (628.0 + idx as f32 * 20.0) * sy, width: 100.0 * sx, height: 19.0 * sy },
                 ProbeWrap::new(BRUSH_KEYS[idx], *label, btn),
             ));
         }

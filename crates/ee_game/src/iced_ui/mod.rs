@@ -3006,6 +3006,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     fn ui_hidden(&mut self) -> bool {
         false
     }
+
+    fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
+    }
 }
 
 #[cfg(not(test))]
@@ -3335,6 +3339,10 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         use crate::screens::settings_form::SettingsHost;
         let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
         host.checkbox(control)
+    }
+
+    fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+        <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
     }
 }
 
@@ -3794,8 +3802,8 @@ pub fn draw_frame() {
         let mut logical_size = Size::ZERO;
         // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before acquiring `draw_overlay`'s lock.
         for layer in &mut rt.layers {
-            if let Screen::Hud(h) = layer {
-                match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision()) {
+            match layer {
+                Screen::Hud(h) => match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision()) {
                     crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
                     crate::rts::frame::GpuMinimapView::Unchanged => {}
                     crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
@@ -3804,7 +3812,28 @@ pub fn draw_frame() {
                             hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
                         );
                     }
-                }
+                },
+                Screen::ScenarioEditor(se) => match crate::rts::frame::poll_gpu_minimap(se.gpu_minimap_revision()) {
+                    crate::rts::frame::GpuMinimapView::Inactive => se.clear_gpu_minimap(),
+                    crate::rts::frame::GpuMinimapView::Unchanged => {}
+                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
+                        se.set_gpu_minimap(
+                            revision,
+                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
+                        );
+                    }
+                },
+                Screen::EditorTriggers(et) => match crate::rts::frame::poll_gpu_minimap(et.gpu_minimap_revision()) {
+                    crate::rts::frame::GpuMinimapView::Inactive => et.clear_gpu_minimap(),
+                    crate::rts::frame::GpuMinimapView::Unchanged => {}
+                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
+                        et.set_gpu_minimap(
+                            revision,
+                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
+                        );
+                    }
+                },
+                _ => {}
             }
         }
         let (layers, overlay) = (&rt.layers, &mut rt.overlay);
