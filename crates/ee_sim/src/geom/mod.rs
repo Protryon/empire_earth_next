@@ -7,5 +7,9 @@
 #![allow(clippy::manual_range_contains, clippy::assign_op_pattern)]
 
 pub mod collision;
+#[cfg(test)]
+mod collision_tests;
+#[cfg(test)]
+mod golden_physical;
 pub mod physical;
 pub mod physical_walk;

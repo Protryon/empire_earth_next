@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::ts::{ee_ts_section_new, EeTsSection};
-use ee_render::ge::modobj::{ee_ge_pm_assign, ee_ge_pm_set_model, PlacedModel};
+use ee_render::ge::modobj::{ee_ge_pm_set_model, PlacedModel};
 use ee_render::ge::rastobj::ee_ge_rast_placed_pixel_size;
 #[cfg(test)]
 use ee_render::ge::rastobj::{EeGeRastColor, EeGeRastFog};
@@ -18,6 +18,7 @@ use ee_render::gfx::pick_walk::{
     ee_gfx_pick_box, ee_gfx_pick_find_unit, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickHost,
     EeGfxPickView,
 };
+use ee_sim::geom::collision::CollisionModelId;
 
 use super::rast::rast;
 use super::P;
@@ -140,8 +141,7 @@ pub(crate) fn pick_default_at(at: [f32; 2], prefer_resources: i32, reference: bo
 }
 
 enum PickCmd<'a> {
-    PmSetModel(*mut *mut c_void, *mut c_void),
-    PmAssign(*mut c_void, *const c_void),
+    PmSetModel(*mut *mut c_void, *mut c_void, &'a mut CollisionModelId),
     PlacedPixelSize(usize, *const c_void, &'a GeViewport, bool, &'a mut f32),
     FindUnit(&'a EeGfxPickHost, *mut EeGfxPickEntry, u32, &'a EeGfxPickView, *const Ge2DPoint, bool),
 }
@@ -150,12 +150,8 @@ fn exec_pick(cmd: PickCmd<'_>) -> P {
     // SAFETY: live picker, placed-model, viewport, and rasterizer handles
     unsafe {
         match cmd {
-            PickCmd::PmSetModel(slot, model) => {
-                ee_ge_pm_set_model(slot, model);
-                0
-            }
-            PickCmd::PmAssign(dst, src) => {
-                ee_ge_pm_assign(dst, src);
+            PickCmd::PmSetModel(slot, model, out_id) => {
+                *out_id = ee_ge_pm_set_model(slot, model);
                 0
             }
             PickCmd::PlacedPixelSize(rast_p, entry, vp, ortho, out) => {
@@ -169,8 +165,10 @@ fn exec_pick(cmd: PickCmd<'_>) -> P {
     }
 }
 
-fn set_entry_model(slot: &mut *const c_void, model: *mut c_void) {
-    exec_pick(PickCmd::PmSetModel(core::ptr::from_mut(slot).cast(), model));
+fn set_entry_model(slot: &mut *const c_void, model: *mut c_void) -> CollisionModelId {
+    let mut id = CollisionModelId::NULL;
+    exec_pick(PickCmd::PmSetModel(core::ptr::from_mut(slot).cast(), model, &mut id));
+    id
 }
 
 /// EEUnitPicker::Clear: the entries' models released, the picker emptied.
@@ -179,7 +177,7 @@ pub fn ee_gamecpp_picker_clear(picker: *mut c_void) {
     let n = *count(picker);
     for i in 0..n {
         let e = entry_at(picker, i as usize);
-        set_entry_model(&mut e.model, std::ptr::null_mut());
+        e.collision_model = set_entry_model(&mut e.model, std::ptr::null_mut());
     }
     *count(picker) = 0;
 }
@@ -220,16 +218,17 @@ pub fn ee_gamecpp_picker_add_unit(picker: *mut c_void, unit: *mut c_void, loc: &
     entry.unit_id = super::unit_id(unit) as u32;
     if complex != 0 {
         let pm = &super::records::at_head_mut::<ee_sim::world::unit::Unit>(complex, 0).physical_model;
-        let placed = PlacedModel { location: pm.location, model: pm.model as *mut _, scale: pm.scale, frame: pm.frame };
-        // SAFETY: live picker entry and placed model
-        exec_pick(PickCmd::PmAssign((entry as *mut EeGfxPickEntry).cast(), core::ptr::from_ref(&placed).cast()));
+        let _ = set_entry_model(&mut entry.model, pm.model as *mut _);
+        entry.collision_model = pm.collision_model;
+        entry.scale = pm.scale;
+        entry.frame = pm.frame;
         entry.location = *loc;
     } else {
         entry.frame = 0;
         let model =
             ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize)
                 .model(0);
-        set_entry_model(&mut entry.model, core::ptr::with_exposed_provenance_mut(model));
+        entry.collision_model = set_entry_model(&mut entry.model, core::ptr::with_exposed_provenance_mut(model));
         let scale = rec::scale(unit);
         entry.location = *loc;
         entry.scale = scale;
@@ -318,11 +317,18 @@ fn pick_group_nonempty(_: *mut c_void) -> bool {
 fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
     let k = picker_mut(picker as P);
     let rast_p = super::globals::get!(gRasterizer) as usize;
-    // SAFETY: live rasterizer and picker entry
+    let entry = entry_at(k as *const _ as P, index as usize);
+    let placed = PlacedModel {
+        location: entry.location,
+        model: entry.model as *mut c_void,
+        scale: entry.scale,
+        frame: entry.frame,
+    };
+    // SAFETY: live rasterizer and placed model
     let mut out = 0.0;
     exec_pick(PickCmd::PlacedPixelSize(
         rast_p,
-        core::ptr::from_ref(entry_at(k as *const _ as P, index as usize)).cast(),
+        core::ptr::from_ref(&placed).cast(),
         &k.viewport,
         k.orthographic,
         &mut out,
@@ -419,6 +425,7 @@ pub fn unit_picker() -> P {
         let empty = EeGfxPickEntry {
             location: GeTransformation::IDENTITY,
             model: std::ptr::null(),
+            collision_model: CollisionModelId::NULL,
             scale: 1.0,
             frame: 0,
             unit_id: 0,

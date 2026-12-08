@@ -5,10 +5,11 @@
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
-use iced_core::{alignment, Color, Length, Size};
-use iced_widget::{container, text, Stack};
+use iced_core::{Color, Length, Size};
+use iced_widget::{container, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
 use crate::screens::settings_form::{
     SettingsHost, EE_SCREENS_GAME_NOT_KOREAN, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_AUDIO_TAB,
@@ -580,10 +581,18 @@ pub struct SettingsScreen {
     tab: Tab,
     state: InitialState,
     help: Option<String>,
+    /// The toolkit's fonts for the labels (`toolkit_text`).
+    fonts: FontCache,
 }
 
 // Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
 // converted with inclusive `ee_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
+/// The controls' fonts (`dbuicontrols.csv`, every text control scaled to its rectangle): the check boxes, radio
+/// buttons and tabs and the buttons `tahoma_14`; the combo boxes `tahoma_16`, scaled to the window.
+const TOGGLE_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+const BUTTON_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+const COMBO_FONT: ControlFont = ControlFont::tahoma(16, false, FontScale::Window);
+
 pub(crate) const RECT_TAB_PANEL: [f32; 4] = [219.0, 9.0, 806.0, 56.0];
 pub(crate) const RECT_MAIN_PANEL: [f32; 4] = [150.0, 65.0, 879.0, 721.0];
 pub(crate) const RECT_VIDEO_SUBPANEL: [f32; 4] = [240.0, 452.0, 784.0, 710.0];
@@ -604,7 +613,7 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, texts, tab: Tab::Video, state, help: None }
+        SettingsScreen { assets, texts, tab: Tab::Video, state, help: None, fonts: FontCache::default() }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
@@ -834,6 +843,11 @@ impl SettingsScreen {
         }
     }
 
+    /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
+    fn text_layout(&self, size: Size) -> TextLayout<'_> {
+        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: DESIGN.height }
+    }
+
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let mut layers: Vec<Element<'a, Message, R>> = vec![iced_widget::image(self.assets.background.clone())
@@ -881,6 +895,9 @@ impl SettingsScreen {
         let slider_skin = self.assets.controls.slider.clone();
         let bottom_btn_skin = theme::flat_button_skin(0.75, 19.0 * sy);
 
+        let tk = self.text_layout(size);
+        let px = |r: [f32; 4]| theme::scale_rect(r, size);
+
         let hover_msg = |help: &str| {
             let h = help.to_owned();
             move |over: bool| Message::Hover(if over { Some(h.clone()) } else { None })
@@ -889,6 +906,14 @@ impl SettingsScreen {
         // Tabs (controls 1, 2, 3 in toolkit order)
         layers.push(place_rect(
             SkinnedToggle::new(tab_skin.clone(), "video_tab", &self.texts.video_tab, self.tab == Tab::Video)
+                .placed_label(tk.toggle(
+                    &self.texts.video_tab,
+                    px(RECT_VIDEO_TAB),
+                    TOGGLE_FONT,
+                    0.0,
+                    true,
+                    Color::WHITE,
+                ))
                 .on_press(Message::SelectTab(Tab::Video))
                 .on_hover(hover_msg(&self.texts.help_video_tab))
                 .into(),
@@ -896,6 +921,14 @@ impl SettingsScreen {
         ));
         layers.push(place_rect(
             SkinnedToggle::new(tab_skin.clone(), "audio_tab", &self.texts.audio_tab, self.tab == Tab::Audio)
+                .placed_label(tk.toggle(
+                    &self.texts.audio_tab,
+                    px(RECT_AUDIO_TAB),
+                    TOGGLE_FONT,
+                    0.0,
+                    true,
+                    Color::WHITE,
+                ))
                 .on_press(Message::SelectTab(Tab::Audio))
                 .on_hover(hover_msg(&self.texts.help_audio_tab))
                 .into(),
@@ -903,6 +936,14 @@ impl SettingsScreen {
         ));
         layers.push(place_rect(
             SkinnedToggle::new(tab_skin, "interface_tab", &self.texts.interface_tab, self.tab == Tab::Interface)
+                .placed_label(tk.toggle(
+                    &self.texts.interface_tab,
+                    px(RECT_INTERFACE_TAB),
+                    TOGGLE_FONT,
+                    0.0,
+                    true,
+                    Color::WHITE,
+                ))
                 .on_press(Message::SelectTab(Tab::Interface))
                 .on_hover(hover_msg(&self.texts.help_interface_tab))
                 .into(),
@@ -911,22 +952,29 @@ impl SettingsScreen {
 
         // Tab-specific content
         match self.tab {
-            Tab::Video => self.view_video(&mut layers, size, sy, &radio_skin, &check_skin, &combo_skin),
+            Tab::Video => self.view_video(&mut layers, size, &radio_skin, &check_skin, &combo_skin),
             Tab::Audio => self.view_audio(&mut layers, size, sy, &radio_skin, &check_skin, &combo_skin, &slider_skin),
-            Tab::Interface => self.view_interface(&mut layers, size, sy, &radio_skin, &combo_skin, &slider_skin),
+            Tab::Interface => self.view_interface(&mut layers, size, &radio_skin, &combo_skin, &slider_skin),
         }
 
         // Bottom buttons (controls 18, 19, 60)
         layers.push(place_rect(
-            FlatButton::new(bottom_btn_skin.clone(), "ok", &self.texts.ok).on_press(Message::Ok).into(),
+            FlatButton::new(bottom_btn_skin.clone(), "ok", &self.texts.ok)
+                .placed_label(tk.button(&self.texts.ok, px(RECT_OK), BUTTON_FONT, 2.0, Color::WHITE))
+                .on_press(Message::Ok)
+                .into(),
             RECT_OK,
         ));
         layers.push(place_rect(
-            FlatButton::new(bottom_btn_skin.clone(), "cancel", &self.texts.cancel).on_press(Message::Cancel).into(),
+            FlatButton::new(bottom_btn_skin.clone(), "cancel", &self.texts.cancel)
+                .placed_label(tk.button(&self.texts.cancel, px(RECT_CANCEL), BUTTON_FONT, 2.0, Color::WHITE))
+                .on_press(Message::Cancel)
+                .into(),
             RECT_CANCEL,
         ));
         layers.push(place_rect(
             FlatButton::new(bottom_btn_skin, "restore_defaults", &self.texts.restore_defaults)
+                .placed_label(tk.button(&self.texts.restore_defaults, px(RECT_RESTORE), BUTTON_FONT, 2.0, Color::WHITE))
                 .on_press(Message::RestoreDefaults)
                 .into(),
             RECT_RESTORE,
@@ -943,7 +991,6 @@ impl SettingsScreen {
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
-        sy: f32,
         radio_skin: &ee_iced::ToggleSkin,
         check_skin: &ee_iced::ToggleSkin,
         combo_skin: &ee_iced::ComboSkin,
@@ -952,10 +999,14 @@ impl SettingsScreen {
             let r = theme::scale_rect(rect, size);
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
-        let title_label = |s: &str, sz: f32, bold: bool, align: alignment::Horizontal| -> Element<'a, Message, R> {
-            let weight = if bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal };
-            let t = text(s.to_owned()).size(sz * sy).font(theme::sans(weight)).color(Color::WHITE);
-            container(t).align_x(align).center_y(Length::Fill).width(Length::Fill).height(Length::Fill).into()
+        let tk = self.text_layout(size);
+        let px = |r: [f32; 4]| theme::scale_rect(r, size);
+        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            let font = ControlFont::tahoma(16, bold, FontScale::Control);
+            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+                Some(t) => t.into(),
+                None => Space::new().into(),
+            }
         };
         let hover = |h: &str| {
             let h = h.to_owned();
@@ -964,8 +1015,8 @@ impl SettingsScreen {
 
         // Video Settings title (idx 0)
         layers.push(place(
-            title_label(&self.texts.video_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 69.0, 1004.0, 104.0],
+            tk_label(&self.texts.video_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            [20.0, 70.0, 1004.0, 105.0],
         ));
 
         // Port display combo boxes (hidden in-game for 112..=114)
@@ -978,6 +1029,13 @@ impl SettingsScreen {
                     self.state.window_mode,
                     Message::WindowMode,
                 )
+                .placed_label(tk.combo(
+                    self.texts.window_modes.get(self.state.window_mode).map(String::as_str).unwrap_or(""),
+                    px([253.0, 123.0, 472.0, 142.0]),
+                    COMBO_FONT,
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_hover(hover(&self.texts.help_window_mode))
                 .into(),
                 [253.0, 123.0, 472.0, 142.0],
@@ -990,6 +1048,13 @@ impl SettingsScreen {
                     self.state.ui_scale,
                     Message::UiScale,
                 )
+                .placed_label(tk.combo(
+                    self.texts.ui_scales.get(self.state.ui_scale).map(String::as_str).unwrap_or(""),
+                    px([253.0, 165.0, 472.0, 184.0]),
+                    COMBO_FONT,
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_hover(hover(&self.texts.help_ui_scale))
                 .into(),
                 [253.0, 165.0, 472.0, 184.0],
@@ -1002,6 +1067,13 @@ impl SettingsScreen {
                     self.state.render_resolution,
                     Message::RenderResolution,
                 )
+                .placed_label(tk.combo(
+                    self.texts.render_resolutions.get(self.state.render_resolution).map(String::as_str).unwrap_or(""),
+                    px([253.0, 207.0, 472.0, 226.0]),
+                    COMBO_FONT,
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_hover(hover(&self.texts.help_render_res))
                 .into(),
                 [253.0, 207.0, 472.0, 226.0],
@@ -1015,6 +1087,13 @@ impl SettingsScreen {
                 self.state.texture_resolution,
                 Message::TextureResolution,
             )
+            .placed_label(tk.combo(
+                self.texts.texture_resolutions.get(self.state.texture_resolution).map(String::as_str).unwrap_or(""),
+                px([253.0, 249.0, 472.0, 268.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_texture_res))
             .into(),
             [253.0, 249.0, 472.0, 268.0],
@@ -1027,6 +1106,13 @@ impl SettingsScreen {
                 self.state.frame_rate,
                 Message::FrameRate,
             )
+            .placed_label(tk.combo(
+                self.texts.frame_rates.get(self.state.frame_rate).map(String::as_str).unwrap_or(""),
+                px([552.0, 123.0, 771.0, 142.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_frame_rate))
             .into(),
             [552.0, 123.0, 771.0, 142.0],
@@ -1039,6 +1125,13 @@ impl SettingsScreen {
                 self.state.texture_filtering,
                 Message::TextureFiltering,
             )
+            .placed_label(tk.combo(
+                self.texts.texture_filterings.get(self.state.texture_filtering).map(String::as_str).unwrap_or(""),
+                px([552.0, 165.0, 771.0, 184.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_filtering))
             .into(),
             [552.0, 165.0, 771.0, 184.0],
@@ -1051,6 +1144,13 @@ impl SettingsScreen {
                 self.state.brightness,
                 Message::Brightness,
             )
+            .placed_label(tk.combo(
+                self.texts.brightnesses.get(self.state.brightness).map(String::as_str).unwrap_or(""),
+                px([552.0, 207.0, 771.0, 226.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_brightness))
             .into(),
             [552.0, 207.0, 771.0, 226.0],
@@ -1058,12 +1158,20 @@ impl SettingsScreen {
 
         // Graphics Options section (idx 11, 13, 123)
         layers.push(place(
-            title_label(&self.texts.graphics_options_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 301.0, 1004.0, 336.0],
+            tk_label(&self.texts.graphics_options_title, true, Align::Center, [20.0, 302.0, 1004.0, 337.0]),
+            [20.0, 302.0, 1004.0, 337.0],
         ));
         if self.state.show_blood_visible {
             layers.push(place(
                 SkinnedToggle::new(check_skin.clone(), "show_blood", &self.texts.show_blood, self.state.show_blood)
+                    .placed_label(tk.toggle(
+                        &self.texts.show_blood,
+                        px([590.0, 341.0, 800.0, 361.0]),
+                        TOGGLE_FONT,
+                        0.0,
+                        false,
+                        Color::WHITE,
+                    ))
                     .on_press(Message::ShowBlood(!self.state.show_blood))
                     .on_hover(hover(&self.texts.help_show_blood))
                     .into(),
@@ -1078,6 +1186,13 @@ impl SettingsScreen {
                 self.state.quality,
                 Message::QualityPreset,
             )
+            .placed_label(tk.combo(
+                self.texts.qualities.get(self.state.quality).map(String::as_str).unwrap_or(""),
+                px([320.0, 376.0, 539.0, 395.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_quality))
             .into(),
             [320.0, 376.0, 539.0, 395.0],
@@ -1085,7 +1200,7 @@ impl SettingsScreen {
 
         // Inner detail box: Model Detail (idx 74..=77)
         layers.push(place(
-            title_label(&self.texts.model_detail, 17.8, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.model_detail, false, Align::Left, [320.0, 465.0, 540.0, 489.0]),
             [320.0, 465.0, 540.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
@@ -1095,6 +1210,7 @@ impl SettingsScreen {
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.model_detail == lvl)
+                    .placed_label(tk.toggle(label, px([320.0, y0, 500.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
                     .on_press(Message::ModelDetail(lvl))
                     .on_hover(hover(&self.texts.help_model_detail))
                     .into(),
@@ -1104,7 +1220,7 @@ impl SettingsScreen {
 
         // Effect Detail (idx 78..=81)
         layers.push(place(
-            title_label(&self.texts.effect_detail, 17.8, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.effect_detail, false, Align::Left, [590.0, 465.0, 780.0, 489.0]),
             [590.0, 465.0, 780.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
@@ -1114,6 +1230,7 @@ impl SettingsScreen {
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, label, self.state.effect_detail == lvl)
+                    .placed_label(tk.toggle(label, px([590.0, y0, 780.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
                     .on_press(Message::EffectDetail(lvl))
                     .on_hover(hover(&self.texts.help_effect_detail))
                     .into(),
@@ -1124,6 +1241,14 @@ impl SettingsScreen {
         // Checkboxes: Shadows (86), Clouds (87), Battlefield ambients (110)
         layers.push(place(
             SkinnedToggle::new(check_skin.clone(), "shadows", &self.texts.shadows, self.state.shadows)
+                .placed_label(tk.toggle(
+                    &self.texts.shadows,
+                    px([590.0, 590.0, 780.0, 610.0]),
+                    TOGGLE_FONT,
+                    0.0,
+                    false,
+                    Color::WHITE,
+                ))
                 .on_press(Message::Shadows(!self.state.shadows))
                 .on_hover(hover(&self.texts.help_shadows))
                 .into(),
@@ -1131,6 +1256,14 @@ impl SettingsScreen {
         ));
         layers.push(place(
             SkinnedToggle::new(check_skin.clone(), "clouds", &self.texts.clouds, self.state.clouds)
+                .placed_label(tk.toggle(
+                    &self.texts.clouds,
+                    px([590.0, 620.0, 780.0, 640.0]),
+                    TOGGLE_FONT,
+                    0.0,
+                    false,
+                    Color::WHITE,
+                ))
                 .on_press(Message::Clouds(!self.state.clouds))
                 .on_hover(hover(&self.texts.help_clouds))
                 .into(),
@@ -1143,6 +1276,14 @@ impl SettingsScreen {
                 &self.texts.battlefield_ambients,
                 self.state.battlefield_ambients,
             )
+            .placed_label(tk.toggle(
+                &self.texts.battlefield_ambients,
+                px([590.0, 650.0, 780.0, 670.0]),
+                TOGGLE_FONT,
+                0.0,
+                false,
+                Color::WHITE,
+            ))
             .on_press(Message::BattlefieldAmbients(!self.state.battlefield_ambients))
             .on_hover(hover(&self.texts.help_ambients))
             .into(),
@@ -1165,10 +1306,14 @@ impl SettingsScreen {
             let r = theme::scale_rect(rect, size);
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
-        let label = |s: &str, sz: f32, bold: bool, align: alignment::Horizontal| -> Element<'a, Message, R> {
-            let weight = if bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal };
-            let t = text(s.to_owned()).size(sz * sy).font(theme::sans(weight)).color(Color::WHITE);
-            container(t).align_x(align).center_y(Length::Fill).width(Length::Fill).height(Length::Fill).into()
+        let tk = self.text_layout(size);
+        let px = |r: [f32; 4]| theme::scale_rect(r, size);
+        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            let font = ControlFont::tahoma(16, bold, FontScale::Control);
+            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+                Some(t) => t.into(),
+                None => Space::new().into(),
+            }
         };
         let hover = |h: &str| {
             let h = h.to_owned();
@@ -1177,11 +1322,11 @@ impl SettingsScreen {
 
         // Music Settings (idx 23..=32)
         layers.push(place(
-            label(&self.texts.audio_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 69.0, 1004.0, 104.0],
+            tk_label(&self.texts.audio_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
-            label(&self.texts.music_volume, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.music_volume, true, Align::Center, [253.0, 120.0, 473.0, 140.0]),
             [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
@@ -1197,16 +1342,16 @@ impl SettingsScreen {
             [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
-            label(&self.texts.min, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.min, false, Align::Left, [253.0, 164.0, 362.0, 184.0]),
             [253.0, 164.0, 362.0, 184.0],
         ));
         layers.push(place(
-            label(&self.texts.max, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.max, false, Align::Right, [362.0, 164.0, 474.0, 184.0]),
             [362.0, 164.0, 474.0, 184.0],
         ));
 
         layers.push(place(
-            label(&self.texts.music_quality, 15.0, true, alignment::Horizontal::Left),
+            tk_label(&self.texts.music_quality, true, Align::Left, [552.0, 120.0, 775.0, 140.0]),
             [552.0, 120.0, 775.0, 140.0],
         ));
         for (key, lbl, q, y0, y1) in [
@@ -1216,6 +1361,7 @@ impl SettingsScreen {
         ] {
             layers.push(place(
                 SkinnedToggle::new(radio_skin.clone(), key, lbl, self.state.music_quality == q)
+                    .placed_label(tk.toggle(lbl, px([552.0, y0, 772.0, y1]), TOGGLE_FONT, 0.0, false, Color::WHITE))
                     .on_press(Message::MusicQuality(q))
                     .on_hover(hover(&self.texts.help_music_qual))
                     .into(),
@@ -1225,11 +1371,11 @@ impl SettingsScreen {
 
         // Sound Effects Settings (idx 33..=43, 65, 66, 119..=122)
         layers.push(place(
-            label(&self.texts.sound_fx_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 244.0, 1004.0, 279.0],
+            tk_label(&self.texts.sound_fx_title, true, Align::Center, [20.0, 245.0, 1004.0, 280.0]),
+            [20.0, 245.0, 1004.0, 280.0],
         ));
         layers.push(place(
-            label(&self.texts.sound_volume, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.sound_volume, true, Align::Center, [253.0, 290.0, 473.0, 310.0]),
             [253.0, 290.0, 473.0, 310.0],
         ));
         layers.push(place(
@@ -1245,17 +1391,24 @@ impl SettingsScreen {
             [253.0, 310.0, 473.0, 330.0],
         ));
         layers.push(place(
-            label(&self.texts.min, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.min, false, Align::Left, [253.0, 334.0, 362.0, 354.0]),
             [253.0, 334.0, 362.0, 354.0],
         ));
         layers.push(place(
-            label(&self.texts.max, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.max, false, Align::Right, [362.0, 334.0, 474.0, 354.0]),
             [362.0, 334.0, 474.0, 354.0],
         ));
 
         let test_btn_skin = theme::flat_button_skin(0.4, 14.0 * sy);
         layers.push(place(
             FlatButton::new(test_btn_skin, "test_sound", &self.texts.test_sound)
+                .placed_label(tk.button(
+                    &self.texts.test_sound,
+                    px([263.0, 378.0, 463.0, 403.0]),
+                    BUTTON_FONT,
+                    2.0,
+                    Color::WHITE,
+                ))
                 .on_press(Message::TestSound)
                 .on_hover(hover(&self.texts.help_test_sound))
                 .into(),
@@ -1263,7 +1416,7 @@ impl SettingsScreen {
         ));
 
         layers.push(place(
-            label(&self.texts.master_volume, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.master_volume, true, Align::Center, [253.0, 430.0, 473.0, 449.0]),
             [253.0, 430.0, 473.0, 449.0],
         ));
         layers.push(place(
@@ -1280,7 +1433,7 @@ impl SettingsScreen {
         ));
 
         layers.push(place(
-            label(&self.texts.max_sounds, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.max_sounds, true, Align::Center, [532.0, 290.0, 792.0, 310.0]),
             [532.0, 290.0, 792.0, 310.0],
         ));
         layers.push(place(
@@ -1290,19 +1443,19 @@ impl SettingsScreen {
             [552.0, 310.0, 772.0, 330.0],
         ));
         layers.push(place(
-            label(&self.texts.best, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.best, false, Align::Left, [552.0, 332.0, 662.0, 352.0]),
             [552.0, 332.0, 662.0, 352.0],
         ));
         layers.push(place(
-            label(&self.texts.performance, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.performance, false, Align::Left, [552.0, 352.0, 662.0, 372.0]),
             [552.0, 352.0, 662.0, 372.0],
         ));
         layers.push(place(
-            label(&self.texts.best, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.best, false, Align::Right, [662.0, 332.0, 772.0, 352.0]),
             [662.0, 332.0, 772.0, 352.0],
         ));
         layers.push(place(
-            label(&self.texts.audio_tab, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.audio_tab, false, Align::Right, [662.0, 352.0, 772.0, 372.0]),
             [662.0, 352.0, 772.0, 372.0],
         ));
 
@@ -1313,6 +1466,14 @@ impl SettingsScreen {
                 &self.texts.ambient_sounds,
                 self.state.ambient_sounds,
             )
+            .placed_label(tk.toggle(
+                &self.texts.ambient_sounds,
+                px([552.0, 383.0, 772.0, 403.0]),
+                TOGGLE_FONT,
+                0.0,
+                false,
+                Color::WHITE,
+            ))
             .on_press(Message::AmbientSounds(!self.state.ambient_sounds))
             .on_hover(hover(&self.texts.help_ambient_sounds))
             .into(),
@@ -1325,6 +1486,14 @@ impl SettingsScreen {
                 &self.texts.mute_in_background,
                 self.state.mute_in_background,
             )
+            .placed_label(tk.toggle(
+                &self.texts.mute_in_background,
+                px([552.0, 410.0, 772.0, 430.0]),
+                TOGGLE_FONT,
+                0.0,
+                false,
+                Color::WHITE,
+            ))
             .on_press(Message::MuteInBackground(!self.state.mute_in_background))
             .on_hover(hover(&self.texts.help_mute_bg))
             .into(),
@@ -1338,6 +1507,13 @@ impl SettingsScreen {
                 self.state.output_device,
                 Message::OutputDevice,
             )
+            .placed_label(tk.combo(
+                self.texts.output_devices.get(self.state.output_device).map(String::as_str).unwrap_or(""),
+                px([552.0, 450.0, 771.0, 469.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_output_device))
             .into(),
             [552.0, 450.0, 771.0, 469.0],
@@ -1348,7 +1524,6 @@ impl SettingsScreen {
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
-        sy: f32,
         radio_skin: &ee_iced::ToggleSkin,
         combo_skin: &ee_iced::ComboSkin,
         slider_skin: &ee_iced::SliderSkin,
@@ -1357,16 +1532,22 @@ impl SettingsScreen {
             let r = theme::scale_rect(rect, size);
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
-        let label = |s: &str, sz: f32, bold: bool, align: alignment::Horizontal| -> Element<'a, Message, R> {
-            let weight = if bold { iced_core::font::Weight::Bold } else { iced_core::font::Weight::Normal };
-            let t = text(s.to_owned()).size(sz * sy).font(theme::sans(weight)).color(Color::WHITE);
-            container(t).align_x(align).center_y(Length::Fill).width(Length::Fill).height(Length::Fill).into()
+        let tk = self.text_layout(size);
+        let px = |r: [f32; 4]| theme::scale_rect(r, size);
+        let tk_label = |s: &str, bold: bool, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
+            let font = ControlFont::tahoma(16, bold, FontScale::Control);
+            match tk.label(s, px(r), font, 0.0, align, false, Color::WHITE) {
+                Some(t) => t.into(),
+                None => Space::new().into(),
+            }
         };
-        let num_box = |s: String| -> Element<'a, Message, R> {
-            let t = text(s).size(14.0 * sy).font(theme::sans(iced_core::font::Weight::Normal)).color(Color::WHITE);
+        let num_box = |s: String, r: [f32; 4]| -> Element<'a, Message, R> {
+            let t: Element<'a, Message, R> =
+                match tk.label(&s, px(r), TOGGLE_FONT, 0.0, Align::Center, false, Color::WHITE) {
+                    Some(t) => t.into(),
+                    None => Space::new().into(),
+                };
             container(t)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
                 .style(|_| container::Style {
                     background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()),
                     ..Default::default()
@@ -1380,11 +1561,11 @@ impl SettingsScreen {
 
         // Interface Settings (idx 47..=64, 118)
         layers.push(place(
-            label(&self.texts.interface_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 69.0, 1004.0, 104.0],
+            tk_label(&self.texts.interface_title, true, Align::Center, [20.0, 70.0, 1004.0, 105.0]),
+            [20.0, 70.0, 1004.0, 105.0],
         ));
         layers.push(place(
-            label(&self.texts.side_scroll, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.side_scroll, true, Align::Center, [253.0, 120.0, 473.0, 140.0]),
             [253.0, 120.0, 473.0, 140.0],
         ));
         layers.push(place(
@@ -1400,16 +1581,16 @@ impl SettingsScreen {
             [253.0, 140.0, 473.0, 160.0],
         ));
         layers.push(place(
-            label(&self.texts.slow, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.slow, false, Align::Left, [254.0, 164.0, 363.0, 184.0]),
             [254.0, 164.0, 363.0, 184.0],
         ));
         layers.push(place(
-            label(&self.texts.fast, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.fast, false, Align::Right, [363.0, 164.0, 475.0, 184.0]),
             [363.0, 164.0, 475.0, 184.0],
         ));
 
         layers.push(place(
-            label(&self.texts.grab_scroll, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.grab_scroll, true, Align::Center, [253.0, 190.0, 473.0, 210.0]),
             [253.0, 190.0, 473.0, 210.0],
         ));
         layers.push(place(
@@ -1425,11 +1606,11 @@ impl SettingsScreen {
             [253.0, 210.0, 473.0, 230.0],
         ));
         layers.push(place(
-            label(&self.texts.slow, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.slow, false, Align::Left, [254.0, 234.0, 364.0, 254.0]),
             [254.0, 234.0, 364.0, 254.0],
         ));
         layers.push(place(
-            label(&self.texts.fast, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.fast, false, Align::Right, [364.0, 234.0, 475.0, 254.0]),
             [364.0, 234.0, 475.0, 254.0],
         ));
 
@@ -1441,13 +1622,20 @@ impl SettingsScreen {
                 self.state.zoom_out,
                 Message::ZoomOut,
             )
+            .placed_label(tk.combo(
+                self.texts.zoom_outs.get(self.state.zoom_out).map(String::as_str).unwrap_or(""),
+                px([253.0, 261.0, 472.0, 280.0]),
+                COMBO_FONT,
+                2.0,
+                Color::WHITE,
+            ))
             .on_hover(hover(&self.texts.help_zoom_out))
             .into(),
             [253.0, 261.0, 472.0, 280.0],
         ));
 
         layers.push(place(
-            label(&self.texts.mouse_sensitivity, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.mouse_sensitivity, true, Align::Center, [552.0, 120.0, 772.0, 140.0]),
             [552.0, 120.0, 772.0, 140.0],
         ));
         layers.push(place(
@@ -1463,20 +1651,28 @@ impl SettingsScreen {
             [552.0, 140.0, 772.0, 160.0],
         ));
         layers.push(place(
-            label(&self.texts.low, 12.0, false, alignment::Horizontal::Left),
+            tk_label(&self.texts.low, false, Align::Left, [553.0, 164.0, 662.0, 184.0]),
             [553.0, 164.0, 662.0, 184.0],
         ));
         layers.push(place(
-            label(&self.texts.high, 12.0, false, alignment::Horizontal::Right),
+            tk_label(&self.texts.high, false, Align::Right, [662.0, 164.0, 774.0, 184.0]),
             [662.0, 164.0, 774.0, 184.0],
         ));
 
         layers.push(place(
-            label(&self.texts.mouse_orientation, 15.0, true, alignment::Horizontal::Left),
+            tk_label(&self.texts.mouse_orientation, true, Align::Left, [552.0, 190.0, 772.0, 210.0]),
             [552.0, 190.0, 772.0, 210.0],
         ));
         layers.push(place(
             SkinnedToggle::new(radio_skin.clone(), "right_handed", &self.texts.right_handed, self.state.right_handed)
+                .placed_label(tk.toggle(
+                    &self.texts.right_handed,
+                    px([552.0, 210.0, 772.0, 230.0]),
+                    TOGGLE_FONT,
+                    0.0,
+                    false,
+                    Color::WHITE,
+                ))
                 .on_press(Message::RightHanded(true))
                 .on_hover(hover(&self.texts.help_mouse_orient))
                 .into(),
@@ -1484,6 +1680,14 @@ impl SettingsScreen {
         ));
         layers.push(place(
             SkinnedToggle::new(radio_skin.clone(), "left_handed", &self.texts.left_handed, !self.state.right_handed)
+                .placed_label(tk.toggle(
+                    &self.texts.left_handed,
+                    px([552.0, 240.0, 772.0, 260.0]),
+                    TOGGLE_FONT,
+                    0.0,
+                    false,
+                    Color::WHITE,
+                ))
                 .on_press(Message::RightHanded(false))
                 .on_hover(hover(&self.texts.help_mouse_orient))
                 .into(),
@@ -1492,11 +1696,11 @@ impl SettingsScreen {
 
         // Save Options (idx 89..=95)
         layers.push(place(
-            label(&self.texts.save_options_title, 25.8, true, alignment::Horizontal::Center),
-            [20.0, 289.0, 1004.0, 324.0],
+            tk_label(&self.texts.save_options_title, true, Align::Center, [20.0, 290.0, 1004.0, 325.0]),
+            [20.0, 290.0, 1004.0, 325.0],
         ));
         layers.push(place(
-            label(&self.texts.autosave_freq, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.autosave_freq, true, Align::Center, [402.0, 340.0, 622.0, 360.0]),
             [402.0, 340.0, 622.0, 360.0],
         ));
         layers.push(place(
@@ -1516,10 +1720,10 @@ impl SettingsScreen {
         } else {
             self.state.autosave_minutes.to_string()
         };
-        layers.push(place(num_box(freq_text), [625.0, 360.0, 675.0, 380.0]));
+        layers.push(place(num_box(freq_text, [625.0, 360.0, 675.0, 380.0]), [625.0, 360.0, 675.0, 380.0]));
 
         layers.push(place(
-            label(&self.texts.autosaves_to_keep, 15.0, true, alignment::Horizontal::Center),
+            tk_label(&self.texts.autosaves_to_keep, true, Align::Center, [402.0, 400.0, 622.0, 420.0]),
             [402.0, 400.0, 622.0, 420.0],
         ));
         layers.push(place(
@@ -1534,7 +1738,10 @@ impl SettingsScreen {
             .into(),
             [402.0, 420.0, 622.0, 440.0],
         ));
-        layers.push(place(num_box(self.state.autosave_count.to_string()), [625.0, 420.0, 675.0, 440.0]));
+        layers.push(place(
+            num_box(self.state.autosave_count.to_string(), [625.0, 420.0, 675.0, 440.0]),
+            [625.0, 420.0, 675.0, 440.0],
+        ));
     }
 }
 
