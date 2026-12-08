@@ -63,8 +63,9 @@ fn a_centered_label() {
     let rect = Rectangle { x: 0.0, y: 0.0, width: 101.0, height: 31.0 };
     let g = centered_label(&f, "Hi", rect);
     let w = f.measure("Hi") as f32;
-    assert_eq!(g[0].x, ((101.0 - w) * 0.5).round());
-    assert_eq!(g[0].baseline, 7.0 + 14.0);
+    assert_eq!(g[0].x, ((100.0 - w) * 0.5).floor());
+    // (31 - 1 - 17) / 2 = 6.5: six rows down, the baseline the ascent below
+    assert_eq!(g[0].baseline, 6.0 + 14.0);
 }
 
 #[test]

@@ -121,10 +121,12 @@ pub fn multi_line_label(
 }
 
 /// A one-line label's glyphs centred in its control rectangle `rect` (inclusive pixels), relative to the rectangle:
-/// the text's whole-pixel width centred across, its line centred down.
+/// the text's whole-pixel width and its line centred in the rectangle's extent (`UiRect::width()`, a pixel less than
+/// the inclusive count), floored. Measured on the briefing's title at 1024 x 768 (Tahoma 24 in a 946 x 39 control):
+/// its ink starts at x 453, rows 18 to 40, as the toolkit's.
 pub fn centered_label(font: &ToolkitFont, text: &str, rect: Rectangle) -> Vec<PlacedGlyph> {
-    let x = ((rect.width - font.measure(text) as f32) * 0.5).round();
-    let top = ((rect.height - font.line_height() as f32) * 0.5).round();
+    let x = ((rect.width - 1.0 - font.measure(text) as f32) * 0.5).floor();
+    let top = ((rect.height - 1.0 - font.line_height() as f32) * 0.5).floor();
     let mut glyphs = Vec::new();
     font.place(text, x, top + font.ascent() as f32, &mut glyphs);
     glyphs
