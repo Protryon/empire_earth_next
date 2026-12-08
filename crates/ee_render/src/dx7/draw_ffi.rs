@@ -18,25 +18,18 @@ use crate::dx7::state::ScreenState;
 use crate::dx7::vertex::Dx7StdColorVertex;
 use crate::ge::bmpobj::{ee_ge_bmp_texture, ee_ge_bmp_vertices};
 use crate::ge::cppobj;
-use crate::ge::modobj::{
-    ee_ge_mod_get, ee_ge_mod_getf, ee_ge_mod_ptr, EeGeModFloat, EeGeModPtr, EeGeModVal, EeGeModel,
-};
+use crate::ge::modobj::EeGeModel;
 use crate::ge::prim::{ee_ge_prim_texture, ee_ge_prim_vertices, EeGePrim};
-use crate::ge::rastobj::{
-    ee_ge_rast_get, ee_ge_rast_model_visible, ee_ge_rast_pixel_size, ee_ge_rast_ripple, EeGeRastVal,
-};
+use crate::ge::rastobj::{ee_ge_rast_get, ee_ge_rast_ripple, EeGeRastVal};
 use crate::ge::smallobj::{
-    ee_ge_font_os, ee_ge_font_value, ee_ge_mat_color, ee_ge_mat_get, ee_ge_mat_opacity, ee_ge_mat_texture,
-    ee_ge_text_alignment, ee_ge_text_color, ee_ge_text_font, ee_ge_text_location, ee_ge_text_string,
-    ee_ge_text_transparent, EeGeFont, EeGeFontValue, EeGeMat, EeGeMatField, EeGeText,
+    ee_ge_font_os, ee_ge_font_value, ee_ge_text_alignment, ee_ge_text_color, ee_ge_text_font, ee_ge_text_location,
+    ee_ge_text_string, ee_ge_text_transparent, EeGeFont, EeGeFontValue, EeGeText,
 };
 use crate::ge::texobj_tex::{
     ee_ge_tex_corner, ee_ge_tex_frame_uv_size, ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture,
 };
 use crate::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_get_f, EeGeTerrainMesh, EeGeTmVal};
-use crate::ge::viewport::GeViewport;
 use core::fmt::Write as _;
-use ee_base::math::types::GeTransformation;
 use ee_sim::terrain::TerrainField;
 
 /// cbindgen:ignore
@@ -64,12 +57,6 @@ impl Host {
     fn new(rast: &mut EeDx7Rasterizer, screen: u32) -> Host {
         let state = rast.record(screen);
         Host { rast, screen, state }
-    }
-
-    /// The screen's viewport (`GetViewport(screen)`), copied.
-    fn viewport(&self) -> GeViewport {
-        // SAFETY: the rasterizer is live for the draw call
-        unsafe { (*(&*self.rast).ge_record(self.screen)).viewport }
     }
 
     /// The drawing lock, entered or left.
@@ -142,15 +129,6 @@ unsafe fn model_obj(model: Handle) -> *mut EeGeModel {
     cppobj::counted(model as usize)
 }
 
-/// Element `index` of one of a model's pointer arrays (`GetMaterial`, `GetPolygonArray`, `GetVertexArray`,
-/// `GetSubModel`: the header's inline indexing).
-///
-/// # Safety
-/// `p` is a live model with the array and an `index` in it.
-unsafe fn model_array(p: *mut EeGeModel, which: EeGeModPtr, index: u32) -> usize {
-    *ee_ge_mod_ptr(p, which).cast::<usize>().add(index as usize)
-}
-
 /// Element `index` of a `GELine` array: each element is one pointer, its Rust object (ee_ge prim.rs).
 ///
 /// # Safety
@@ -184,97 +162,6 @@ impl Draw2DHost for Host {
             let c = *ee_ge_tex_corner(t);
             (ee_ge_tex_frame_uv_size(t), [c.u, c.v])
         }
-    }
-}
-
-impl Host {
-    /// A live model's facts for `GeModels`.
-    #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    fn model_facts(&self, model: Handle) -> crate::renderer::models::ModelFacts {
-        // SAFETY: a live model
-        unsafe {
-            let p = model_obj(model);
-            let m = &*p;
-            let get = |v| ee_ge_mod_get(p, v) as u32;
-            let transform = *(ee_ge_mod_ptr(p, EeGeModPtr::GraphicsTransform) as *const [[f32; 4]; 4]);
-            crate::renderer::models::ModelFacts {
-                material_count: m.material_count(),
-                lod_count: m.lod_count(),
-                sub_model_count: get(EeGeModVal::SubModelCount),
-                current_frame: get(EeGeModVal::CurrentFrame),
-                next_frame: get(EeGeModVal::NextFrame),
-                frame_count: m.frame_count(),
-                scale: ee_ge_mod_getf(p, EeGeModFloat::GraphicsScale),
-                opacity: ee_ge_mod_getf(p, EeGeModFloat::Opacity),
-                fraction: ee_ge_mod_getf(p, EeGeModFloat::FractionalFramePosition),
-                transform,
-            }
-        }
-    }
-
-    /// A live material's facts plus its texture stage settings for `GeModels`.
-    #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    fn material_facts(&self, model: Handle, index: u32, lod: u32) -> crate::renderer::models::MaterialFacts<Handle> {
-        use crate::renderer::models::{AddressMode, MaterialFacts, StageOp};
-        // SAFETY: a live model, its material, and its material's texture
-        unsafe {
-            let m: *mut EeGeMat = cppobj::counted(model_array(model_obj(model), EeGeModPtr::Materials, index));
-            let get = |f, l| ee_ge_mat_get(m, f, l as u32) as u32;
-            let c = ee_ge_mat_color(m);
-            let texture = ee_ge_mat_texture(m, self.screen);
-            let (mip_map_bias, address_mode, color_mode, alpha_mode) = if texture.is_null() {
-                (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
-            } else {
-                let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(texture as usize));
-                (
-                    st.mip_map_bias.clamp(-16.0, 15.99),
-                    AddressMode::from_ge(st.texture_addressing_mode),
-                    StageOp::from_ge(st.color_mode),
-                    StageOp::from_ge(st.alpha_mode),
-                )
-            };
-            MaterialFacts {
-                texture,
-                polygon_start: get(EeGeMatField::PolygonStart, lod),
-                polygon_length: get(EeGeMatField::PolygonLength, lod),
-                vertex_start: get(EeGeMatField::VertexStart, 0),
-                opacity: ee_ge_mat_opacity(m),
-                color: [*c, *c.add(1), *c.add(2)],
-                specular: [0.0; 3],
-                specular_power: 0.0,
-                mip_map_bias,
-                address_mode,
-                color_mode,
-                alpha_mode,
-            }
-        }
-    }
-
-    fn model_visible(&mut self, model: Handle, scale: f32, transform: &[[f32; 4]; 4], orthographic: bool) -> bool {
-        let (v, t) = (self.viewport(), GeTransformation { m: *transform });
-        let (mut visible, mut clipped) = (false, false);
-        // SAFETY: the rasterizer is live for the draw call
-        unsafe {
-            let base = (&*self.rast).base();
-            ee_ge_rast_model_visible(base, model, scale, &v, &t, orthographic, &mut visible, &mut clipped);
-        }
-        visible
-    }
-
-    fn pixel_size(&mut self, model: Handle, transform: &[[f32; 4]; 4], scale: f32, orthographic: bool) -> f32 {
-        let (v, t) = (self.viewport(), GeTransformation { m: *transform });
-        // SAFETY: as above (`GetPixelSize`)
-        unsafe { ee_ge_rast_pixel_size((&*self.rast).base(), model, &v, &t, scale, orthographic) }
-    }
-
-    fn view_width(&mut self) -> f32 {
-        let r = self.viewport().view_rectangle;
-        r.right - r.left
-    }
-
-    fn sub_model(&mut self, model: Handle, index: u32) -> Handle {
-        // SAFETY: a live model (`GetSubModel(index)`)
-        unsafe { model_array(model_obj(model), EeGeModPtr::SubModels, index) as Handle }
     }
 }
 
@@ -580,47 +467,7 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
     ee_dx7r_draw_text(text, &clip, surface)
 }
 
-// ---- the new renderer's reads of the models (render.engine wgpu, docs/progress/renderer-simplification-plan.md R3.4)
-
-/// The GE models as the new renderer's model walk reads them: the facts the classic `DrawModelHierarchy` reads, through
-/// the same accessors (visibility and size on the screen from the rasterizer's viewport).
-pub struct GeModels {
-    host: Host,
-    orthographic: bool,
-}
-
-impl GeModels {
-    /// The reads of screen `screen`'s models.
-    ///
-    /// # Safety
-    /// `rast` is live; `screen` is one of its screens; the models walked are live.
-    pub unsafe fn new(rast: *mut EeDx7Rasterizer, screen: u32, orthographic: bool) -> GeModels {
-        GeModels { host: Host::new(&mut *rast, screen), orthographic }
-    }
-}
-
-impl crate::renderer::models::ModelSource for GeModels {
-    type Model = Handle;
-    type Texture = Handle;
-    fn facts(&mut self, model: Handle) -> crate::renderer::models::ModelFacts {
-        self.host.model_facts(model)
-    }
-    fn visible(&mut self, model: Handle, scale: f32, transform: &[[f32; 4]; 4]) -> bool {
-        self.host.model_visible(model, scale, transform, self.orthographic)
-    }
-    fn pixel_size(&mut self, model: Handle, transform: &[[f32; 4]; 4], scale: f32) -> f32 {
-        self.host.pixel_size(model, transform, scale, self.orthographic)
-    }
-    fn view_width(&mut self) -> f32 {
-        self.host.view_width()
-    }
-    fn material(&mut self, model: Handle, index: u32, lod: u32) -> crate::renderer::models::MaterialFacts<Handle> {
-        self.host.material_facts(model, index, lod)
-    }
-    fn sub_model(&mut self, model: Handle, index: u32) -> Handle {
-        self.host.sub_model(model, index)
-    }
-}
+// ---- the new renderer's reads of dynamic models and GE screen state
 
 /// A GE model's mesh key: its name, its sub-model indices from the root, its vertex, frame and polygon counts, and a
 /// 64-bit content hash over its frame-0 vertices and LOD-0 indices so distinct models with identical node names and

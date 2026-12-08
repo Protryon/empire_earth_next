@@ -1256,11 +1256,6 @@ pub unsafe fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f32, end: f3
     (&*p).set_fog_range(start, end, screen)
 }
 
-/// `SetViewport`: `viewport` is a `GEViewport`.
-pub unsafe fn ee_dx7r_set_viewport(p: *mut EeDx7Rasterizer, viewport: *const c_void, screen: u32) {
-    (&mut *p).set_viewport(&*viewport.cast::<GeViewport>(), screen)
-}
-
 pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: u32) -> i32 {
     if crate::dx7::digest2d::enabled() {
         crate::dx7::digest2d::frame();
