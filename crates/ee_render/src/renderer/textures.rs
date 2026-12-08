@@ -97,6 +97,71 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
     out
 }
 
+/// Like [`levels`], packing the top level and filtering every MIP level in 16-bit `A4R4G4B4` (`DX7Surface` +
+/// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17`
+/// (`gx/format.rs::to_bgra`) for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
+pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
+    use crate::dx7::filter::{copy_with_filter, Rect};
+    use crate::ge::pixel;
+    const A4R4G4B4: u32 = crate::gestate::GEPixelFormatID::kPixelFormatA4R4G4B4 as u32;
+
+    if load.opaque {
+        image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    }
+    let ops = crate::dx7::surfobj::FormatOps(A4R4G4B4);
+    let mut w = image.width;
+    let mut h = image.height;
+    let mut buf: Vec<u16> = image
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[r, g, b, a]| pixel::pack(A4R4G4B4, u32::from(r), u32::from(g), u32::from(b), u32::from(a)) as u16)
+        .collect();
+    let half_a4 = |src: &[u16], sw: u32, sh: u32| -> (Vec<u16>, u32, u32) {
+        let (dw, dh) = ((sw / 2).max(1), (sh / 2).max(1));
+        let mut dst = vec![0u16; (dw * dh) as usize];
+        let rect = |rw: u32, rh: u32| Rect { left: 0.0, top: 0.0, right: rw as f32, bottom: rh as f32 };
+        copy_with_filter(
+            &ops,
+            rect(sw, sh),
+            rect(dw, dh),
+            sw,
+            dw,
+            |i| u32::from(src[i as usize]),
+            |i, v| dst[i as usize] = v as u16,
+        );
+        (dst, dw, dh)
+    };
+    let to_image = |src: &[u16], sw: u32, sh: u32| -> Image {
+        let rgba = src
+            .iter()
+            .flat_map(|&p| {
+                let a = (((p >> 12) & 0xf) * 17) as u8;
+                let r = (((p >> 8) & 0xf) * 17) as u8;
+                let g = (((p >> 4) & 0xf) * 17) as u8;
+                let b = ((p & 0xf) * 17) as u8;
+                [r, g, b, a]
+            })
+            .collect();
+        Image { width: sw, height: sh, rgba }
+    };
+    for _ in 0..load.drop_levels {
+        if w == 1 && h == 1 {
+            break;
+        }
+        (buf, w, h) = half_a4(&buf, w, h);
+    }
+    let mut out = vec![to_image(&buf, w, h)];
+    if load.mip_maps {
+        while w > 1 || h > 1 {
+            (buf, w, h) = half_a4(&buf, w, h);
+            out.push(to_image(&buf, w, h));
+        }
+    }
+    out
+}
+
 /// One texture: its levels until uploaded, then its view on the device.
 pub struct Texture {
     levels: Vec<Image>,
@@ -137,6 +202,27 @@ impl Textures {
         }
         let png = read().or_else(|| read_texture_fallback(name));
         let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
+        self.by_name.insert(key, id);
+        id
+    }
+
+    /// Like [`Textures::named`], quantizing the texture and its MIP chain to 16-bit `A4R4G4B4` (matching classic
+    /// `pixel_depth: 16, has_alpha: true` textures such as space cliffs).
+    pub fn named_a4r4g4b4(
+        &mut self,
+        name: &str,
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+    ) -> Option<TextureId> {
+        let key = (format!("{}#a4r4g4b4", name.to_ascii_lowercase()), load);
+        if let Some(id) = self.by_name.get(&key) {
+            return *id;
+        }
+        let png = read().or_else(|| read_texture_fallback(name));
+        let id = png.as_ref().and_then(Image::from_png).map(|image| {
+            let levels = levels_a4r4g4b4(image, load);
+            self.table.insert(Texture { levels, view: None })
+        });
         self.by_name.insert(key, id);
         id
     }

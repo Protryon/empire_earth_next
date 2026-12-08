@@ -166,9 +166,9 @@ fn polygons_are_drawn_by_material_in_the_map_s_order_without_the_invisible_ones(
     assert_eq!(
         draws,
         [
-            MaterialDraw { texture: None, corners: 0..3 },
-            MaterialDraw { texture: Some(grass), corners: 3..6 },
-            MaterialDraw { texture: Some(grass), corners: 6..9 },
+            MaterialDraw { texture: None, corners: 0..3, point_sample: false },
+            MaterialDraw { texture: Some(grass), corners: 3..6, point_sample: false },
+            MaterialDraw { texture: Some(grass), corners: 6..9, point_sample: false },
         ]
     );
     assert_eq!(corners[0].alpha, None, "a negative alpha is the fog's");
@@ -321,7 +321,10 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     let image = Image { width: 2, height: 1, rgba: [[0u8, 255, 0, 255], [0, 255, 0, 0]].concat() };
     let half = textures.insert(image, TextureLoad::default());
     t.corners = quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, Some(1.0)))).collect();
-    t.draws = vec![MaterialDraw { texture: None, corners: 0..6 }, MaterialDraw { texture: Some(half), corners: 6..12 }];
+    t.draws = vec![
+        MaterialDraw { texture: None, corners: 0..6, point_sample: false },
+        MaterialDraw { texture: Some(half), corners: 6..12, point_sample: false },
+    ];
     let mut pass = TerrainPass::default();
     assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
@@ -335,7 +338,10 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     t.chunks.clear();
     t.window.texels = vec![window_texel(0.25, None); 4];
     t.corners = quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, None))).collect();
-    t.draws = vec![MaterialDraw { texture: None, corners: 0..6 }, MaterialDraw { texture: None, corners: 6..12 }];
+    t.draws = vec![
+        MaterialDraw { texture: None, corners: 0..6, point_sample: false },
+        MaterialDraw { texture: None, corners: 6..12, point_sample: false },
+    ];
     assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // the layer: orange x 0.25 = (64, 32, 0); then black at alpha 191/255 over it

@@ -33,10 +33,10 @@ fn world2d_quad_and_line_vertices_match_dx7_2d_projection() {
     let (qv, qi) = build_quad_vertices(&draws.quads, (100, 100));
     assert_eq!(qv.len(), 4);
     assert_eq!(qi, vec![0, 1, 2, 2, 1, 3]);
-    assert!((qv[0].position[0] - (-0.8)).abs() < 1e-5);
-    assert!((qv[0].position[1] - 0.6).abs() < 1e-5);
-    assert!((qv[3].position[0] - 0.0).abs() < 1e-5);
-    assert!((qv[3].position[1] - 0.5).abs() < 1e-5);
+    assert!((qv[0].position[0] - ((10.0 + 0.5) / 100.0 * 2.0 - 1.0)).abs() < 1e-5);
+    assert!((qv[0].position[1] - (1.0 - (20.0 + 0.5) / 100.0 * 2.0)).abs() < 1e-5);
+    assert!((qv[3].position[0] - ((50.0 + 0.5) / 100.0 * 2.0 - 1.0)).abs() < 1e-5);
+    assert!((qv[3].position[1] - (1.0 - (25.0 + 0.5) / 100.0 * 2.0)).abs() < 1e-5);
     assert_eq!(qv[1].color, [0.2, 0.2, 0.2, 1.0]);
 
     let segs = [
@@ -57,7 +57,7 @@ fn world2d_quad_and_line_vertices_match_dx7_2d_projection() {
 
     let lv = build_line_vertices(&draws.lines[..1], (100, 100));
     assert_eq!(lv.len(), 2);
-    let expected_x = (10.0 + LINE_OFFSET) / 100.0 * 2.0 - 1.0;
+    let expected_x = (10.0 + LINE_OFFSET + 0.5) / 100.0 * 2.0 - 1.0;
     assert!((lv[0].position[0] - expected_x).abs() < 1e-6);
 }
 

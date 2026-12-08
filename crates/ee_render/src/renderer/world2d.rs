@@ -117,6 +117,9 @@ pub struct World2dLabel {
 /// All in-world 2D primitives recorded since the last `Pass::World2d` flush.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World2dDraws {
+    /// 3D scene viewport rectangle `[x, y, w, h]` in logical pixels for viewport-local in-world draws
+    /// (`depth_test_zero == true`: bars and placement lines). `None` falls back to the full target.
+    pub viewport: Option<[u32; 4]>,
     pub quads: Vec<World2dQuad>,
     pub lines: Vec<World2dLine>,
     pub labels: Vec<World2dLabel>,
@@ -185,11 +188,19 @@ impl World2dDraws {
     }
 }
 
-/// Converts a logical screen-space point `(x, y)` to clip space matching `dx7/raster.rs::set_2d_mode`.
+/// Converts a logical screen-space point `(x, y)` to clip space (exact edges, for CPU-rasterized label quads).
 pub fn screen_to_clip(x: f32, y: f32, size: (u32, u32)) -> [f32; 2] {
     let w = size.0.max(1) as f32;
     let h = size.1.max(1) as f32;
     [x / w * 2.0 - 1.0, 1.0 - y / h * 2.0]
+}
+
+/// Converts a viewport-local 2D point `(x, y)` to clip space matching `dx7/raster.rs::set_2d_mode` plus Direct3D 7's
+/// half-pixel centre shift (`gx/shaders.rs`: `clip.x += 1 / w`, `clip.y -= 1 / h`).
+pub fn screen_to_clip_d3d7(x: f32, y: f32, size: (u32, u32)) -> [f32; 2] {
+    let w = size.0.max(1) as f32;
+    let h = size.1.max(1) as f32;
+    [(x + 0.5) / w * 2.0 - 1.0, 1.0 - (y + 0.5) / h * 2.0]
 }
 
 /// Builds indexed clip-space vertices for a slice of [`World2dQuad`]s.
@@ -209,7 +220,7 @@ pub fn build_quad_vertices(quads: &[World2dQuad], size: (u32, u32)) -> (Vec<Worl
             (x1, y1, [1.0, 1.0], q.colors[3]),
         ];
         for (x, y, uv, c) in corners {
-            vertices.push(World2dVertex { position: screen_to_clip(x, y, size), uv, color: [c.r, c.g, c.b, c.a] });
+            vertices.push(World2dVertex { position: screen_to_clip_d3d7(x, y, size), uv, color: [c.r, c.g, c.b, c.a] });
         }
         for &idx in &QUAD_INDICES {
             indices.push(base + idx);
@@ -225,12 +236,12 @@ pub fn build_line_vertices(lines: &[World2dLine], size: (u32, u32)) -> Vec<World
         let sc = l.start_color;
         let ec = l.end_color;
         vertices.push(World2dVertex {
-            position: screen_to_clip(l.start[0] + LINE_OFFSET, l.start[1] + LINE_OFFSET, size),
+            position: screen_to_clip_d3d7(l.start[0] + LINE_OFFSET, l.start[1] + LINE_OFFSET, size),
             uv: l.uv_start,
             color: [sc.r, sc.g, sc.b, sc.a],
         });
         vertices.push(World2dVertex {
-            position: screen_to_clip(l.end[0] + LINE_OFFSET, l.end[1] + LINE_OFFSET, size),
+            position: screen_to_clip_d3d7(l.end[0] + LINE_OFFSET, l.end[1] + LINE_OFFSET, size),
             uv: l.uv_end,
             color: [ec.r, ec.g, ec.b, ec.a],
         });

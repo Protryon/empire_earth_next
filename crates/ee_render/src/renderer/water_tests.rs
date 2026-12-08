@@ -82,7 +82,10 @@ fn the_water_is_drawn_by_material_in_list_order_without_the_invisible_shore() {
     assert_eq!(w.color, [0.5, 0.25, 1.0]);
     assert_eq!(
         w.draws,
-        vec![MaterialDraw { texture: Some(a), corners: 0..3 }, MaterialDraw { texture: Some(b), corners: 3..6 },]
+        vec![
+            MaterialDraw { texture: Some(a), corners: 0..3, point_sample: false },
+            MaterialDraw { texture: Some(b), corners: 3..6, point_sample: false },
+        ]
     );
     assert_eq!(w.corners[0].at, CornerAt::Water(11, 21), "material 0's visible polygon first");
     assert_eq!(w.corners[3].at, CornerAt::Water(10, 20));
@@ -163,7 +166,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
     t.water = Some(WaterDraw {
         color: [0.0, 1.0, 0.0],
         corners: quad.iter().map(|&p| corner(p)).collect(),
-        draws: vec![MaterialDraw { texture: None, corners: 0..6 }],
+        draws: vec![MaterialDraw { texture: None, corners: 0..6, point_sample: false }],
     });
     assert_eq!(pass.draw_water(&t, &mut textures, &targets), 0, "no terrain drawn yet: no grid");
     pass.draw(&t, &mut textures, &targets);

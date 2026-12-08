@@ -346,7 +346,14 @@ mod live {
         if !world2d_active() {
             return false;
         }
-        with_renderer(|r| r.push_bar_slot(slot));
+        let r_ = rast::frame_viewport_mut().view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
+        with_renderer(|r| {
+            if let Some(frame) = r.frame_mut() {
+                frame.world2d.viewport = Some(pixels);
+            }
+            r.push_bar_slot(slot);
+        });
         true
     }
 
@@ -358,10 +365,13 @@ mod live {
         if !world2d_active() {
             return false;
         }
+        let r_ = rast::frame_viewport_mut().view_rectangle;
+        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
         with_renderer(|r| {
             let (_, textures, frame) = r.models_parts();
             let Some(frame) = frame else { return };
+            frame.world2d.viewport = Some(pixels);
             let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
             for l in lines {
                 let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
