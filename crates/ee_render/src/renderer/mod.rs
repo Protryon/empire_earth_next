@@ -98,6 +98,12 @@ impl Renderer {
         self.engine
     }
 
+    /// Drops every cached CPU and GPU mesh (called between games so old meshes do not accumulate).
+    pub fn clear_meshes(&mut self) {
+        self.meshes.clear();
+        self.models.clear_meshes();
+    }
+
     /// The engine switched (the settings read): the plan follows it from the next frame.
     pub fn set_engine(&mut self, engine: Engine) {
         self.engine = engine;
