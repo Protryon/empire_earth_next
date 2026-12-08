@@ -225,36 +225,40 @@ impl ChatInputDialog {
     /// when not an observer.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // Form 18 is designed at 800x600 (`dbuiforms.csv`); `EEUIBGenericBackground` scales edges to 800x600.
+        let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // Ornate silver panel (`chat_dialog_background`, opacity 0.75)
+        // Silver-framed panel (`dbuiback.csv` row 44: `attr=(1,0,0)` small corners, opacity 0.5)
         let pr = theme::scale_frac_rect(RECT_PANEL, size);
-        let panel = SkinnedPanel::new(self.assets.panel.clone(), 0.75, true, sx, sy);
+        let panel = SkinnedPanel::new(self.assets.panel.clone(), 0.5, false, psx, psy);
         layers.push(theme::place(panel, pr.x, pr.y, Length::Fixed(pr.width), Length::Fixed(pr.height)));
 
-        // Title label (`chat_title`, control 0, right-aligned)
+        // Title label (`chat_title`, control 0: `tahoma_16_bold`, right-aligned)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let title = container(
             text(self.snapshot.title.clone())
-                .size(16.0 * sy)
+                .size(18.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Bold))
                 .color(Color::WHITE)
                 .align_x(alignment::Horizontal::Right),
         )
+        .width(Length::Fill)
+        .height(Length::Fill)
         .align_x(alignment::Horizontal::Right)
         .center_y(Length::Fill)
         .padding([0.0, 4.0 * sx]);
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
-        // Chat edit box (`chat_text_edit_box`, control 1)
+        // Chat edit box (`chat_text_edit_box`, control 1: solid black fill with silver border)
         let er = theme::scale_frac_rect(RECT_EDIT, size);
         let input = text_input("", &self.snapshot.text)
-            .size(14.0 * sy)
+            .size(15.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([4.0 * sy, 6.0 * sx])
             .style(|_theme, _status| text_input::Style {
-                background: Color::from_rgba(0.0, 0.0, 0.0, 0.55).into(),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                background: Color::BLACK.into(),
+                border: Border::default(),
                 icon: Color::WHITE,
                 placeholder: Color::from_rgba(1.0, 1.0, 1.0, 0.5),
                 value: Color::WHITE,
@@ -262,7 +266,13 @@ impl ChatInputDialog {
             })
             .on_input(Message::EditText)
             .on_submit(Message::Send);
-        let input_box = container(input).width(Length::Fill).height(Length::Fill);
+        let input_box = container(input).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).style(|_| {
+            container::Style {
+                background: Some(Color::BLACK.into()),
+                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                ..Default::default()
+            }
+        });
         layers.push(theme::place(
             ProbeWrap::new("chat_input", "", input_box),
             er.x,
@@ -274,8 +284,8 @@ impl ChatInputDialog {
         // Recipient radio buttons (controls 2..=5; hidden for observers)
         if !self.snapshot.is_observer {
             let mut radio_skin = self.assets.radio.clone();
-            radio_skin.text_size = 13.0 * sy;
-            radio_skin.icon_size = 16.0 * sy;
+            radio_skin.text_size = 15.0 * sy;
+            radio_skin.icon_size = 18.0 * sy;
             for recipient in Recipient::ALL {
                 let rr = theme::scale_frac_rect(RECT_RADIOS[recipient.index()], size);
                 let checked = self.snapshot.recipient == recipient;
