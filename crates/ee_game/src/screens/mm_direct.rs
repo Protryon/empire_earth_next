@@ -221,6 +221,37 @@ mod round13 {
         // SAFETY: as mm_terrain_enter
         unsafe { ee_base::ts::ee_ts_section_leave(terrain_section()) }
     }
+
+    /// `(width, height, rgba_pixels, camera_trapezoid_lines)` captured from `EEMiniMap`.
+    pub(crate) type MinimapCapture = (u32, u32, Vec<u8>, [[f32; 4]; 4]);
+
+    /// Reads the live CPU minimap pixels (128 x 128 RGBA8) and 4 normalized camera viewport trapezoid lines
+    /// `[[x0, y0, x1, y1]; 4]` for the iced HUD minimap seam (until Renderer R3.8 supplies a GPU texture).
+    pub(crate) fn minimap_snapshot(window_w: u32, window_h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapCapture> {
+        let gm_addr = crate::gamecpp::globals::get!(gMiniMap) as usize;
+        if gm_addr == 0 {
+            return None;
+        }
+        let m = record(gm_addr);
+        let rust_addr = m.mRust as usize;
+        if rust_addr == 0 {
+            return None;
+        }
+        let app_mm: &crate::app::minimap::EeAppMiniMap = crate::gamecpp::records::at_head_mut(rust_addr, 0);
+        let pixels = app_mm.composite_rgba();
+        let (sx, sy) = ee_render::gfx::minimap::map_scale(window_w, window_h, rect_w, rect_h);
+        let inv_w = if rect_w > 0.0 { sx / rect_w } else { 1.0 / 128.0 };
+        let inv_h = if rect_h > 0.0 { sy / rect_h } else { 1.0 / 128.0 };
+        let pt = |p: Ge2DPoint| [p.x * inv_w, p.y * inv_h];
+        let (c0, c1, c2, c3) = (pt(m.mCorner0), pt(m.mCorner1), pt(m.mCorner2), pt(m.mCorner3));
+        let lines = [
+            [c0[0], c0[1], c2[0], c2[1]],
+            [c2[0], c2[1], c3[0], c3[1]],
+            [c3[0], c3[1], c1[0], c1[1]],
+            [c1[0], c1[1], c0[0], c0[1]],
+        ];
+        Some((128, 128, pixels, lines))
+    }
 }
 
 /// The mini map's bounds (`EEUIMiniMap::sBounds` of old: the last update's, read by the next).

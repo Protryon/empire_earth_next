@@ -266,6 +266,11 @@ pub fn form(form: Cpp) -> Option<FormRef> {
     get_ref(Kind::Form, form)
 }
 
+/// The form's current screen rectangle, if registered.
+pub fn form_rect(form: Cpp) -> Option<crate::rect::UiRect> {
+    self::form(form).map(|o| o.rectangle())
+}
+
 /// One of `UIForm`'s methods on `form`, with the float buffer `f`.
 pub fn form_call_f(form: Cpp, call: EeUiFormCall, a: isize, b: isize, f: &mut [f32; 4]) -> isize {
     let Some(o) = self::form(form) else {
