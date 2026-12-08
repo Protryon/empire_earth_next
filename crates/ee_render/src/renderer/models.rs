@@ -57,7 +57,9 @@ pub struct MeshData {
 }
 
 /// What finds a mesh again: the model's name, the sub-model indices from its root, its vertex, frame and polygon
-/// counts. Two models of one file are one mesh.
+/// counts, and a hash of its geometry (frame-0 vertices and LOD-0 indices). Many models (for instance the maple and
+/// spruce tree variants) share `"Scene Root"` and identical counts, and dynamic meshes such as selection rings mutate
+/// vertex colours per unit; the content hash distinguishes them without ever using an address.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MeshKey {
     pub name: Vec<u8>,
@@ -65,6 +67,45 @@ pub struct MeshKey {
     pub vertices: u32,
     pub frames: u32,
     pub polygons: u32,
+    pub content_hash: u64,
+}
+
+/// FNV-1a 64-bit hash over a mesh's identifying geometry (frame-0 vertices, LOD-0 indices, and metadata) so distinct
+/// models with identical node names and counts never collide in [`MeshTable`].
+pub struct MeshHasher(u64);
+
+impl Default for MeshHasher {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl MeshHasher {
+    #[inline]
+    pub fn write_u32(&mut self, v: u32) {
+        for b in v.to_le_bytes() {
+            self.0 ^= u64::from(b);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    #[inline]
+    pub fn write_f32(&mut self, v: f32) {
+        self.write_u32(v.to_bits());
+    }
+
+    #[inline]
+    pub fn write_u16(&mut self, v: u16) {
+        for b in v.to_le_bytes() {
+            self.0 ^= u64::from(b);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    #[inline]
+    pub fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 /// A mesh of the table: its key, its data until the pass uploads it.
@@ -121,6 +162,12 @@ impl MeshTable {
 
     pub fn is_empty(&self) -> bool {
         self.table.is_empty()
+    }
+
+    /// Drops every cached mesh (e.g. between games, so the previous game's meshes are not retained).
+    pub fn clear(&mut self) {
+        self.table = Table::default();
+        self.by_key.clear();
     }
 }
 
@@ -210,6 +257,55 @@ pub struct Lighting {
     pub lights: Vec<DirectionalLight>,
 }
 
+/// How a texture stage combines texture and diffuse colour or alpha (`GETStage` `kStageOp*`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StageOp {
+    /// texture * diffuse (`kStageOpModulate` / `kStageOpModulateCurrent`)
+    #[default]
+    Modulate,
+    /// diffuse only (`kStageOpDiffuse`)
+    Diffuse,
+    /// texture only (`kStageOpTexture`)
+    Texture,
+}
+
+impl StageOp {
+    pub fn from_ge(mode: u32) -> StageOp {
+        match mode {
+            0 => StageOp::Diffuse,
+            1 => StageOp::Texture,
+            _ => StageOp::Modulate,
+        }
+    }
+
+    pub fn bits(self) -> u32 {
+        match self {
+            StageOp::Modulate => 0,
+            StageOp::Diffuse => 1,
+            StageOp::Texture => 2,
+        }
+    }
+}
+
+/// Texture coordinate addressing mode (`GETStage` `kAddressing*`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AddressMode {
+    #[default]
+    Wrap,
+    Clamp,
+    Mirror,
+}
+
+impl AddressMode {
+    pub fn from_ge(mode: u32) -> AddressMode {
+        match mode {
+            0 => AddressMode::Clamp,
+            1 => AddressMode::Mirror,
+            _ => AddressMode::Wrap,
+        }
+    }
+}
+
 /// The state the units' scene draws a piece in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelState {
@@ -224,6 +320,8 @@ pub struct ModelState {
     pub alpha_test: Option<(Compare, f32)>,
     /// GE's culling: 0 none, 1 clockwise (the back faces of the classic winding), 2 counter-clockwise
     pub culling: u32,
+    /// GE's colour keying (`SetColorKeying`): discard texels with `t.a == 0.0`
+    pub color_key: bool,
 }
 
 /// One material of one model as drawn.
@@ -246,6 +344,13 @@ pub struct ModelPiece {
     pub ambient: [f32; 3],
     /// the piece's state: an index into [`ModelDraws::states`]
     pub state: u32,
+    /// the texture stage's MIP-map LOD bias (clamped to -16..15.99, matching GX)
+    pub mip_map_bias: f32,
+    /// the texture stage's addressing mode
+    pub address_mode: AddressMode,
+    /// the texture stage's colour and alpha combiner operations
+    pub color_mode: StageOp,
+    pub alpha_mode: StageOp,
 }
 
 /// The models drawn since the last flush, in the classic's order, with the camera they are seen by.
@@ -294,6 +399,10 @@ pub struct MaterialFacts<T> {
     pub vertex_start: u32,
     pub opacity: f32,
     pub color: [f32; 3],
+    pub mip_map_bias: f32,
+    pub address_mode: AddressMode,
+    pub color_mode: StageOp,
+    pub alpha_mode: StageOp,
 }
 
 /// The models' reads (the GE models in the game, a fake in tests). `M` a model, `T` a texture of the source.
@@ -434,11 +543,15 @@ pub fn piece<M, T>(
         diffuse: [m.color[0], m.color[1], m.color[2], m.opacity * f.opacity],
         ambient: m.color,
         state,
+        mip_map_bias: if texture.is_some() { m.mip_map_bias.clamp(-16.0, 15.99) } else { 0.0 },
+        address_mode: m.address_mode,
+        color_mode: if texture.is_some() { m.color_mode } else { StageOp::Diffuse },
+        alpha_mode: if texture.is_some() { m.alpha_mode } else { StageOp::Diffuse },
     })
 }
 
 /// A piece's words for the GPU's piece list: the world transform by columns, the diffuse colour, the ambient colour,
-/// then (fraction, state, 0, 0): 28 words.
+/// then (fraction, state, mip_map_bias, stage_flags): 28 words.
 pub fn piece_words(p: &ModelPiece) -> [u32; 28] {
     let mut out = [0u32; 28];
     for column in 0..4 {
@@ -454,6 +567,8 @@ pub fn piece_words(p: &ModelPiece) -> [u32; 28] {
     }
     out[24] = p.fraction.to_bits();
     out[25] = p.state;
+    out[26] = p.mip_map_bias.to_bits();
+    out[27] = p.color_mode.bits() | (p.alpha_mode.bits() << 2) | (u32::from(p.texture.is_some()) << 4);
     out
 }
 
@@ -482,7 +597,7 @@ pub fn state_words(s: &ModelState) -> [u32; 80] {
         out[6] = f(1.0);
         out[8..11].copy_from_slice(&fog.color.map(|c| f(f32::from(c) / 255.0)));
     }
-    out[12] = u32::from(s.vertex_color);
+    out[12] = u32::from(s.vertex_color) | (u32::from(s.color_key) << 1);
     if let Some((compare, reference)) = s.alpha_test {
         out[14] = compare.code();
         out[15] = f(reference);
@@ -511,7 +626,17 @@ pub fn instance_runs(d: &ModelDraws) -> Vec<Range<u32>> {
     let mut runs: Vec<Range<u32>> = Vec::new();
     let key = |p: &ModelPiece| {
         let s = &d.states[p.state as usize];
-        (p.mesh, p.indices.clone(), p.vertex_start, p.frame, p.next_frame, p.texture, s.blend, s.culling)
+        (
+            p.mesh,
+            p.indices.clone(),
+            p.vertex_start,
+            p.frame,
+            p.next_frame,
+            p.texture,
+            p.address_mode,
+            s.blend,
+            s.culling,
+        )
     };
     for (i, p) in d.pieces.iter().enumerate() {
         let i = i as u32;

@@ -107,7 +107,7 @@ fn the_walk_composes_transforms_and_skips_the_invisible_and_the_empty() {
 #[test]
 fn a_mesh_is_read_once_and_found_again_by_its_key() {
     let mut table = MeshTable::default();
-    let key = MeshKey { name: b"tree".to_vec(), path: vec![], vertices: 3, frames: 1, polygons: 1 };
+    let key = MeshKey { name: b"tree".to_vec(), path: vec![], vertices: 3, frames: 1, polygons: 1, content_hash: 1 };
     let loads = std::cell::Cell::new(0);
     let load = || {
         loads.set(loads.get() + 1);
@@ -116,12 +116,55 @@ fn a_mesh_is_read_once_and_found_again_by_its_key() {
     let a = table.id(key.clone(), load);
     let b = table.id(key.clone(), load);
     assert_eq!((a, loads.get()), (b, 1));
-    let other = table.id(MeshKey { path: vec![0], ..key }, load);
+    let other = table.id(MeshKey { path: vec![0], ..key.clone() }, load);
     assert_ne!(a, other, "a sub-model is its own mesh");
-    assert_eq!(loads.get(), 2);
+    let same_counts_diff_content = table.id(MeshKey { content_hash: 2, ..key }, load);
+    assert_ne!(a, same_counts_diff_content, "distinct geometry with same name and counts must not collide");
+    assert_eq!(loads.get(), 3);
     assert!(table.take_data(a).is_some());
     assert!(table.take_data(a).is_none(), "taken once, by the upload");
     assert_eq!(table.get(a).map(|e| e.lods.clone()), Some(vec![0..3]), "the ranges stay");
+    table.clear();
+    assert!(table.is_empty() && table.get(a).is_none(), "clearing drops all meshes");
+}
+
+#[test]
+fn stage_ops_address_modes_and_color_key_encode_cleanly() {
+    assert_eq!(StageOp::from_ge(0), StageOp::Diffuse);
+    assert_eq!(StageOp::from_ge(1), StageOp::Texture);
+    assert_eq!(StageOp::from_ge(2), StageOp::Modulate);
+    assert_eq!(StageOp::from_ge(3), StageOp::Modulate);
+    assert_eq!(AddressMode::from_ge(0), AddressMode::Clamp);
+    assert_eq!(AddressMode::from_ge(1), AddressMode::Mirror);
+    assert_eq!(AddressMode::from_ge(2), AddressMode::Wrap);
+    let keyed = ModelState { vertex_color: true, color_key: true, ..ModelState::default() };
+    assert_eq!(state_words(&keyed)[12], 0b11, "bit 0 vertex_color, bit 1 color_key");
+    let mut d = ModelDraws::default();
+    let s = d.state(ModelState::default());
+    let mesh = MeshTable::default().id(MeshKey::default(), MeshData::default);
+    let base = ModelPiece {
+        mesh,
+        indices: 0..3,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 0,
+        fraction: 0.0,
+        world: IDENTITY,
+        texture: None,
+        diffuse: [1.0; 4],
+        ambient: [1.0; 3],
+        state: s,
+        mip_map_bias: -1.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Texture,
+        alpha_mode: StageOp::Diffuse,
+    };
+    let w = piece_words(&base);
+    assert_eq!(f32::from_bits(w[26]), -1.0);
+    assert_eq!(w[27] & 3, StageOp::Texture.bits());
+    assert_eq!((w[27] >> 2) & 3, StageOp::Diffuse.bits());
+    d.pieces = vec![base.clone(), ModelPiece { address_mode: AddressMode::Clamp, ..base }];
+    assert_eq!(instance_runs(&d), vec![0..1, 1..2], "different address modes split instanced runs");
 }
 
 #[test]
@@ -146,6 +189,7 @@ fn a_piece_is_the_material_s_range_in_its_level_with_its_frames_and_colours() {
             vertex_start: 2,
             opacity: 0.5,
             color: [1.0, 0.5, 0.25],
+            ..MaterialFacts::default()
         },
         facts: ModelFacts { current_frame: 1, next_frame: 2, fraction: 0.25, opacity: 0.5, ..ModelFacts::default() },
         world: translate(5.0),
@@ -194,10 +238,14 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
         diffuse: [1.0, 0.0, 0.0, 0.5],
         ambient: [0.0, 1.0, 0.0],
         state: 4,
+        mip_map_bias: -1.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Modulate,
+        alpha_mode: StageOp::Modulate,
     };
     let w = piece_words(&p);
     assert_eq!(f(w[12]), 7.0, "the translation column");
-    assert_eq!((f(w[19]), f(w[21]), f(w[24]), w[25]), (0.5, 1.0, 0.5, 4));
+    assert_eq!((f(w[19]), f(w[21]), f(w[24]), w[25], f(w[26])), (0.5, 1.0, 0.5, 4, -1.0));
 }
 
 #[test]
@@ -222,6 +270,10 @@ fn like_pieces_in_a_row_are_one_instanced_draw() {
         diffuse: [1.0; 4],
         ambient: [1.0; 3],
         state: opaque,
+        mip_map_bias: 0.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Modulate,
+        alpha_mode: StageOp::Modulate,
     };
     d.pieces = vec![
         base.clone(),
@@ -312,6 +364,10 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
         diffuse: [1.0, 0.5, 0.0, 1.0],
         ambient: [1.0, 0.5, 0.0],
         state: lit,
+        mip_map_bias: 0.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Modulate,
+        alpha_mode: StageOp::Modulate,
     };
     d.pieces = vec![piece.clone()];
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]); // blue (BGRA)
@@ -383,4 +439,25 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1, "one draw call");
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(near(pixel(&pixels, size, 1, 4)[2], 191) && near(pixel(&pixels, size, 6, 4)[2], 191));
+
+    // colour key: a textured piece with alpha == 0 discards even when alpha testing is off
+    let tex_zero_alpha = textures.insert(
+        super::textures::Image { width: 1, height: 1, rgba: vec![255, 255, 255, 0] },
+        super::textures::TextureLoad::default(),
+    );
+    let keyed = d.state(ModelState {
+        color_key: true,
+        blend: Blend::Other(1, 0), // One, Zero: without discard this would overwrite blue with white
+        ..ModelState::default()
+    });
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![ModelPiece { state: keyed, texture: Some(tex_zero_alpha), ..piece.clone() }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 4, 4), [255, 0, 0, 255], "colour-keyed texel discarded");
+
+    // clear_meshes drops GPU meshes cleanly
+    pass.clear_meshes();
+    assert!(!pass.holds(mesh), "cleared from GPU");
 }

@@ -1602,6 +1602,37 @@ pub unsafe fn ee_ge_mod_set_tag_point(p: *mut EeGeModel, frame: i32, index: u32,
     }
 }
 
+impl EeGeModel {
+    /// Typed read-only accessors for the new renderer (no integer dispatch).
+    pub fn name_handle(&self) -> usize {
+        self.name
+    }
+    pub fn vertex_count(&self) -> u32 {
+        self.vertex_count
+    }
+    pub fn frame_count(&self) -> u32 {
+        self.frame_count
+    }
+    pub fn polygon_count(&self) -> u32 {
+        self.polygon_count
+    }
+    pub fn lod_count(&self) -> u32 {
+        self.lod_count
+    }
+    pub fn material_count(&self) -> u32 {
+        self.material_count
+    }
+    pub fn center(&self) -> [f32; 3] {
+        [self.center.x, self.center.y, self.center.z]
+    }
+    pub fn vertex_array_handle(&self, frame: u32) -> usize {
+        self.vertices.as_ref().and_then(|v| v.get(frame as usize).copied()).unwrap_or(0)
+    }
+    pub fn polygon_array_handle(&self, lod: u32) -> usize {
+        self.polygons.as_ref().and_then(|p| p.get(lod as usize).copied()).unwrap_or(0)
+    }
+}
+
 #[cfg(test)]
 #[path = "modobj_tests.rs"]
 mod tests;

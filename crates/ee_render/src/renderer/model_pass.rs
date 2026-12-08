@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use super::models::{
-    frame_uniforms, instance_runs, piece_words, state_words, Blend, Compare, MeshId, MeshTable, ModelDraws,
-    VERTEX_BYTES,
+    frame_uniforms, instance_runs, piece_words, state_words, AddressMode, Blend, Compare, MeshId, MeshTable,
+    ModelDraws, VERTEX_BYTES,
 };
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
@@ -54,6 +54,8 @@ struct Out {
     @location(1) uv: vec2<f32>,
     @location(2) fog: f32,
     @location(3) @interpolate(flat) state: u32,
+    @location(4) @interpolate(flat) lod_bias: f32,
+    @location(5) @interpolate(flat) stage_flags: u32,
 };
 
 @vertex
@@ -78,7 +80,7 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     var color = col;
     if (s.ambient.w != 0.0) {
         let n = normalize((p.world * vec4<f32>(normal, 0.0)).xyz);
-        let from_vertex = s.modes.x != 0u;
+        let from_vertex = (s.modes.x & 1u) != 0u;
         let md = select(p.diffuse, col, from_vertex);
         let ma = select(p.ambient.rgb, col.rgb, from_vertex);
         var acc = ma * s.ambient.rgb;
@@ -94,6 +96,8 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     out.color = color;
     out.uv = v.uv;
     out.state = p.misc.y;
+    out.lod_bias = bitcast<f32>(p.misc.z);
+    out.stage_flags = p.misc.w;
     out.fog = 1.0;
     if (s.fog.z != 0.0) {
         out.fog = clamp((s.fog.y - camera.y) / max(s.fog.y - s.fog.x, 1e-6), 0.0, 1.0);
@@ -101,8 +105,8 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     return out;
 }
 
-fn passes(code: u32, a: f32, r: f32) -> bool {
-    switch code {
+fn passes(func: u32, a: f32, r: f32) -> bool {
+    switch func {
         case 1u: { return false; }
         case 2u: { return a < r; }
         case 3u: { return a == r; }
@@ -117,11 +121,30 @@ fn passes(code: u32, a: f32, r: f32) -> bool {
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     let s = states[in.state];
-    let c = textureSample(tex, smp, in.uv) * in.color;
-    if (s.modes.z != 0u && !passes(s.modes.z, round(c.a * 255.0), bitcast<f32>(s.modes.w))) {
+    let t = textureSampleBias(tex, smp, in.uv, in.lod_bias);
+    let color_mode = in.stage_flags & 3u;
+    let alpha_mode = (in.stage_flags >> 2u) & 3u;
+    let textured = (in.stage_flags >> 4u) & 1u;
+    var rgb = t.rgb * in.color.rgb;
+    if (color_mode == 1u) {
+        rgb = in.color.rgb;
+    } else if (color_mode == 2u) {
+        rgb = t.rgb;
+    }
+    var a = t.a * in.color.a;
+    if (alpha_mode == 1u) {
+        a = in.color.a;
+    } else if (alpha_mode == 2u) {
+        a = t.a;
+    }
+    let color_key = (s.modes.x >> 1u) & 1u;
+    if (textured != 0u && color_key != 0u && t.a == 0.0) {
         discard;
     }
-    return vec4<f32>(mix(s.fog_color.rgb, c.rgb, in.fog), c.a);
+    if (s.modes.z != 0u && !passes(s.modes.z, round(a * 255.0), bitcast<f32>(s.modes.w))) {
+        discard;
+    }
+    return vec4<f32>(mix(s.fog_color.rgb, rgb, in.fog), a);
 }
 "#;
 
@@ -193,7 +216,7 @@ pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
 pub struct ModelPass {
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
-    samplers: HashMap<(bool, u16), wgpu::Sampler>,
+    samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
     meshes: HashMap<MeshId, GpuMesh>,
     white: Option<wgpu::TextureView>,
 }
@@ -326,16 +349,21 @@ impl ModelPass {
         pipeline
     }
 
-    fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler) -> wgpu::Sampler {
+    fn sampler(&mut self, device: &wgpu::Device, s: TerrainSampler, mode: AddressMode) -> wgpu::Sampler {
         self.samplers
-            .entry((s.mip_linear, s.anisotropy))
+            .entry((s.mip_linear, s.anisotropy, mode))
             .or_insert_with(|| {
                 let linear = s.mip_linear || s.anisotropy > 1;
+                let address = match mode {
+                    AddressMode::Wrap => wgpu::AddressMode::Repeat,
+                    AddressMode::Clamp => wgpu::AddressMode::ClampToEdge,
+                    AddressMode::Mirror => wgpu::AddressMode::MirrorRepeat,
+                };
                 device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("renderer models"),
-                    address_mode_u: wgpu::AddressMode::Repeat,
-                    address_mode_v: wgpu::AddressMode::Repeat,
-                    address_mode_w: wgpu::AddressMode::Repeat,
+                    address_mode_u: address,
+                    address_mode_v: address,
+                    address_mode_w: address,
                     mag_filter: wgpu::FilterMode::Linear,
                     min_filter: wgpu::FilterMode::Linear,
                     mipmap_filter: if linear { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest },
@@ -351,6 +379,11 @@ impl ModelPass {
     /// Whether the mesh is on the device.
     pub fn holds(&self, mesh: MeshId) -> bool {
         self.meshes.contains_key(&mesh)
+    }
+
+    /// Drops every uploaded mesh from the device (called with [`MeshTable::clear`] between games).
+    pub fn clear_meshes(&mut self) {
+        self.meshes.clear();
     }
 
     /// Uploads the meshes of the pieces not yet on the device (their data taken from the table).
@@ -396,7 +429,6 @@ impl ModelPass {
         let Some(depth) = targets.depth else { return 0 };
         let Some([x, y, w, h]) = scaled_viewport(draws.viewport, targets.logical, targets.physical) else { return 0 };
         self.upload(device, meshes, draws);
-        let sampler = self.sampler(device, sampler);
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
         let words = |v: Vec<u32>| -> Vec<u8> { v.into_iter().flat_map(|w| w.to_le_bytes()).collect() };
         let frame_bytes: Vec<u8> = frame_uniforms(draws).iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -417,6 +449,11 @@ impl ModelPass {
             })
             .collect();
         let pipelines: Vec<wgpu::RenderPipeline> = keys.iter().map(|&k| self.pipeline(device, k)).collect();
+        let mut samplers_by_mode: HashMap<AddressMode, wgpu::Sampler> = HashMap::new();
+        for r in &runs {
+            let mode = draws.pieces[r.start as usize].address_mode;
+            samplers_by_mode.entry(mode).or_insert_with(|| self.sampler(device, sampler, mode));
+        }
         let (frame_layout, material_layout, _, _) = self.layout.as_ref().expect("the layout");
         let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("renderer models frame"),
@@ -427,17 +464,21 @@ impl ModelPass {
                 wgpu::BindGroupEntry { binding: 2, resource: states.as_entire_binding() },
             ],
         });
-        let mut groups: HashMap<Option<super::textures::TextureId>, wgpu::BindGroup> = HashMap::new();
+        let mut groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
         for r in &runs {
-            let texture = draws.pieces[r.start as usize].texture;
-            groups.entry(texture).or_insert_with(|| {
-                let view = texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+            let p = &draws.pieces[r.start as usize];
+            let key = (p.texture, p.address_mode);
+            groups.entry(key).or_insert_with(|| {
+                let view = p.texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer models material"),
                     layout: material_layout,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&samplers_by_mode[&p.address_mode]),
+                        },
                     ],
                 })
             });
@@ -468,7 +509,7 @@ impl ModelPass {
                 let (near, far) = draws.states[p.state as usize].depth.range;
                 pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, &groups[&p.texture], &[]);
+                pass.set_bind_group(1, &groups[&(p.texture, p.address_mode)], &[]);
                 let frame_offset = |frame: u32| u64::from(frame) * u64::from(mesh.vertex_count) * VERTEX_BYTES;
                 pass.set_vertex_buffer(0, mesh.vertices.slice(frame_offset(p.frame)..));
                 pass.set_vertex_buffer(1, mesh.vertices.slice(frame_offset(p.next_frame)..));

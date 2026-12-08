@@ -102,6 +102,15 @@ pub struct Textures {
     by_name: HashMap<(String, TextureLoad), Option<TextureId>>,
 }
 
+/// Fallback disk read for a game texture name when the caller's reader returned `None` (on case-sensitive
+/// filesystems like Linux, `Data/Textures/<stem>.png` is lowercase while DB names can be mixed case).
+fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
+    let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
+    let lower = stem.to_ascii_lowercase();
+    let bytes = std::fs::read(format!("Data/Textures/{lower}.png")).ok()?;
+    ee_base::png::png_to_texture(&[&bytes]).ok()
+}
+
 impl Textures {
     /// The texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load`: found again when
     /// asked before (None when it was missing then), else decoded from `read`'s PNG.
@@ -115,7 +124,8 @@ impl Textures {
         if let Some(id) = self.by_name.get(&key) {
             return *id;
         }
-        let id = read().as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
+        let png = read().or_else(|| read_texture_fallback(name));
+        let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
         self.by_name.insert(key, id);
         id
     }
