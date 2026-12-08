@@ -18,7 +18,9 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, row, scrollable, text, text_input, Space};
 
 use super::theme::{self, DESIGN};
-use super::won::skin::{self, place_design, WonButton, WonCheck, WonCombo, WonSkinAssets};
+use super::won::skin::{
+    self, place_design, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
+};
 
 /// Synthetic form ID for the iced WON/Multiplayer Staging Room screen.
 pub const FORM_WON_STAGING: u32 = 0xEE00_24D0;
@@ -125,21 +127,21 @@ const SYSTEM_CHAT_COLOR: Color = Color::from_rgb8(0xAA, 0xAA, 0xFF);
 const STATUS_GOOD_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_WARN_COLOR: Color = Color::from_rgb8(235, 180, 65);
 const STATUS_BAD_COLOR: Color = Color::from_rgb8(230, 95, 95);
-const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
 const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
 
 /// Exact `1024x768` rectangles matching `GameStagingCtrl.cfg`, `GameOptionsCtrl.cfg`, and `PlayerOptionsCtrl.cfg`.
-const RECT_GAME_LABEL: [f32; 4] = [15.0, 108.0, 586.0, 126.0];
-const RECT_CHAT_LOG: [f32; 4] = [15.0, 128.0, 586.0, 318.0];
-const RECT_CHAT_INPUT: [f32; 4] = [15.0, 322.0, 526.0, 348.0];
-const RECT_CHAT_SEND: [f32; 4] = [530.0, 322.0, 586.0, 348.0];
-const RECT_START_BTN: [f32; 4] = [596.0, 181.0, 724.0, 230.0];
-const RECT_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 724.0, 290.0];
-const RECT_USER_LIST: [f32; 4] = [735.0, 128.0, 1008.0, 314.0];
-const RECT_KICK_BTN: [f32; 4] = [821.0, 320.0, 921.0, 348.0];
-const RECT_BOTTOM_TAB_0: [f32; 4] = [15.0, 359.0, 138.0, 385.0];
-const RECT_BOTTOM_TAB_1: [f32; 4] = [140.0, 359.0, 242.0, 385.0];
-const RECT_BOTTOM_FRAME: [f32; 4] = [15.0, 385.0, 1008.0, 680.0];
+const RECT_GAME_LABEL: [f32; 4] = [14.0, 106.0, 587.0, 123.0];
+const RECT_CHAT_LOG: [f32; 4] = [14.0, 124.0, 587.0, 319.0];
+const RECT_CHAT_INPUT_BOX: [f32; 4] = [14.0, 324.0, 587.0, 349.0];
+const RECT_CHAT_INPUT: [f32; 4] = [16.0, 326.0, 524.0, 347.0];
+const RECT_CHAT_SEND: [f32; 4] = [525.0, 326.0, 586.0, 348.0];
+const RECT_START_BTN: [f32; 4] = [596.0, 181.0, 723.0, 231.0];
+const RECT_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 723.0, 291.0];
+const RECT_USER_LIST: [f32; 4] = [735.0, 124.0, 1010.0, 315.0];
+const RECT_KICK_BTN: [f32; 4] = [822.0, 320.0, 922.0, 349.0];
+const RECT_BOTTOM_TAB_0: [f32; 4] = [14.0, 359.0, 138.0, 388.0];
+const RECT_BOTTOM_TAB_1: [f32; 4] = [141.0, 361.0, 239.0, 387.0];
+const RECT_BOTTOM_FRAME: [f32; 4] = [14.0, 387.0, 1010.0, 682.0];
 
 /// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
 /// `resource.name`). The numbered lists are the ones the game's option values index (`GameOptionsCtrl`: "keep these
@@ -1359,20 +1361,29 @@ impl WonStagingScreen {
         layers.push(place_design(
             RECT_CHAT_LOG,
             size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
+        layers.push(place_design(
+            [RECT_CHAT_LOG[0] + 2.0, RECT_CHAT_LOG[1] + 2.0, RECT_CHAT_LOG[2] - 2.0, RECT_CHAT_LOG[3] - 2.0],
+            size,
             container(scrollable(lines).width(Length::Fill).height(Length::Fill))
-                .padding([4.0 * sy, 6.0 * sx])
+                .padding([2.0 * sy, 4.0 * sx])
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .style(framed_box_style),
+                .height(Length::Fill),
         ));
 
+        layers.push(place_design(
+            RECT_CHAT_INPUT_BOX,
+            size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
         let chat_edit = text_input("", &self.chat_input)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
             .size(lbl_px)
             .font(font_norm)
-            .padding([3.0 * sy, 6.0 * sx])
-            .style(input_style);
+            .padding([2.0 * sy, 4.0 * sx])
+            .style(transparent_input_style);
         layers.push(place_design(
             RECT_CHAT_INPUT,
             size,
@@ -1381,6 +1392,7 @@ impl WonStagingScreen {
 
         let send_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.send.clone(), lbl_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::SendChat)
                 .into();
         layers.push(place_design(RECT_CHAT_SEND, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
@@ -1396,6 +1408,7 @@ impl WonStagingScreen {
         };
         let primary_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), primary_label.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .disabled(primary_disabled)
                 .on_press_maybe(primary_msg)
                 .into();
@@ -1404,6 +1417,7 @@ impl WonStagingScreen {
         let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
         let leave_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::LeaveGame)
                 .into();
         layers.push(place_design(RECT_LEAVE_BTN, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
@@ -1422,31 +1436,31 @@ impl WonStagingScreen {
         layers.push(place_design(
             RECT_USER_LIST,
             size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
+        layers.push(place_design(
+            [RECT_USER_LIST[0] + 2.0, RECT_USER_LIST[1] + 2.0, RECT_USER_LIST[2] - 2.0, RECT_USER_LIST[3] - 2.0],
+            size,
             container(scrollable(users).width(Length::Fill).height(Length::Fill))
-                .padding([4.0 * sy, 8.0 * sx])
+                .padding([2.0 * sy, 6.0 * sx])
                 .width(Length::Fill)
-                .height(Length::Fill)
-                .style(framed_box_style),
+                .height(Length::Fill),
         ));
         let can_kick = self.snapshot.is_host && kick_target.is_some();
         layers.push(place_design(
             RECT_KICK_BTN,
             size,
             WonButton::new(won.option_button.clone(), t.kick.clone(), lbl_px, sx, sy)
+                .translucent(true)
                 .disabled(!can_kick)
                 .on_press_maybe(if can_kick { kick_target.map(Message::KickPlayer) } else { None }),
         ));
 
-        // 5. BottomTabCtrl: Game Options / Team Chat tabs + frame
-        layers.push(place_design(
-            RECT_BOTTOM_TAB_0,
-            size,
-            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy).active(true),
-        ));
+        // 5. BottomTabCtrl: Game Options / Team Chat tabs + translucent TabBorder frame
         layers.push(place_design(
             RECT_BOTTOM_TAB_1,
             size,
-            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy),
+            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy).translucent(true),
         ));
         layers.push(place_design(
             RECT_BOTTOM_FRAME,
@@ -1454,7 +1468,14 @@ impl WonStagingScreen {
             container(Space::new().width(Length::Fill).height(Length::Fill))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .style(framed_box_style),
+                .style(translucent_box_style),
+        ));
+        layers.push(place_design(RECT_BOTTOM_FRAME, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
+        layers.push(place_design(
+            RECT_BOTTOM_TAB_0,
+            size,
+            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy)
+                .translucent(true),
         ));
 
         // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
@@ -1488,8 +1509,8 @@ impl WonStagingScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let is_host = self.snapshot.is_host;
-        let lbl_px = (11.0 * sy).max(8.0);
-        let val_px = (11.0 * sy).max(8.0);
+        let lbl_px = (13.0 * sy).max(8.0);
+        let val_px = (13.0 * sy).max(8.0);
 
         let mut push_combo = |x0: f32,
                               y0: f32,
@@ -1512,15 +1533,16 @@ impl WonStagingScreen {
                     .into();
             let elem: Element<'a, Message, R> =
                 if is_host { ProbeWrap::new(key, current, combo).into() } else { combo };
-            layers.push(place_design([x0, y0 + 16.0, x0 + 150.0, y0 + 38.0], size, elem));
+            let total_w = if is_host { 169.0 } else { 151.0 };
+            layers.push(place_design([x0, y0 + 16.0, x0 + total_w, y0 + 39.0], size, elem));
         };
 
         let unit_limits = unit_limit_options();
         let wonders_opts = t.wonders_options();
 
-        // Column 1 (`x = 40..190`)
+        // Column 1 (`x = 39..208`)
         push_combo(
-            40.0,
+            39.0,
             396.0,
             &t.game_type,
             "ws_game_mode",
@@ -1528,9 +1550,9 @@ impl WonStagingScreen {
             g.game_mode.index(),
             Message::GameModeSelected,
         );
-        push_combo(40.0, 434.0, &t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected);
+        push_combo(39.0, 434.0, &t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected);
         push_combo(
-            40.0,
+            39.0,
             472.0,
             &t.map_type,
             "ws_map_type",
@@ -1539,7 +1561,7 @@ impl WonStagingScreen {
             Message::MapTypeSelected,
         );
         push_combo(
-            40.0,
+            39.0,
             510.0,
             &t.resources_label,
             "ws_resources",
@@ -1548,7 +1570,7 @@ impl WonStagingScreen {
             Message::ResourcesSelected,
         );
         push_combo(
-            40.0,
+            39.0,
             548.0,
             &t.unit_limit,
             "ws_unit_limit",
@@ -1557,7 +1579,7 @@ impl WonStagingScreen {
             Message::UnitLimitSelected,
         );
         push_combo(
-            40.0,
+            39.0,
             586.0,
             &t.difficulty,
             "ws_difficulty",
@@ -1566,9 +1588,9 @@ impl WonStagingScreen {
             Message::DifficultySelected,
         );
 
-        // Column 2 (`x = 229..379`)
+        // Column 2 (`x = 228..397`)
         push_combo(
-            229.0,
+            228.0,
             396.0,
             &t.starting_epoch,
             "ws_epoch_start",
@@ -1577,7 +1599,7 @@ impl WonStagingScreen {
             Message::StartEpochSelected,
         );
         push_combo(
-            229.0,
+            228.0,
             434.0,
             &t.ending_epoch,
             "ws_epoch_end",
@@ -1585,9 +1607,9 @@ impl WonStagingScreen {
             g.ending_epoch_idx,
             Message::EndEpochSelected,
         );
-        push_combo(229.0, 472.0, &t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected);
+        push_combo(228.0, 472.0, &t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected);
         push_combo(
-            229.0,
+            228.0,
             510.0,
             &t.wonders_label,
             "ws_wonders",
@@ -1596,7 +1618,7 @@ impl WonStagingScreen {
             Message::WondersSelected,
         );
         push_combo(
-            229.0,
+            228.0,
             548.0,
             &t.game_speed,
             "ws_game_speed",
@@ -1617,12 +1639,12 @@ impl WonStagingScreen {
             ));
         }
 
-        // Column 3 checkboxes (`x = 415..568`)
+        // Column 3 checkboxes (`x = 417..568`)
         let checks = [
-            (414.0, "ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
-            (442.0, "ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
-            (470.0, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
-            (498.0, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
+            (416.0, "ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
+            (444.0, "ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
+            (472.0, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
+            (500.0, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
         ];
         for (y0, key, label, checked, msg) in checks {
             let chk: Element<'a, Message, R> =
@@ -1630,7 +1652,7 @@ impl WonStagingScreen {
                     .disabled(!is_host)
                     .on_press_maybe(is_host.then_some(msg))
                     .into();
-            layers.push(place_design([415.0, y0, 568.0, y0 + 22.0], size, ProbeWrap::new(key, label.clone(), chk)));
+            layers.push(place_design([417.0, y0, 568.0, y0 + 20.0], size, ProbeWrap::new(key, label.clone(), chk)));
         }
 
         if let Some(ft) = &self.snapshot.file_transfer {
@@ -1665,8 +1687,8 @@ impl WonStagingScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let is_host = self.snapshot.is_host;
-        let hdr_px = (11.0 * sy).max(8.0);
-        let row_px = (11.0 * sy).max(8.0);
+        let hdr_px = (13.0 * sy).max(8.0);
+        let row_px = (13.0 * sy).max(8.0);
 
         // Header labels (`PlayerOptionsCtrl.cfg`)
         layers.push(place_design(
@@ -1675,24 +1697,24 @@ impl WonStagingScreen {
             text(t.players_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [764.0, 396.0, 804.0, 414.0],
+            [765.0, 396.0, 804.0, 414.0],
             size,
             text(t.team_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [852.0, 396.0, 912.0, 414.0],
+            [845.0, 396.0, 905.0, 414.0],
             size,
             text(t.citizens_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [920.0, 396.0, 996.0, 414.0],
+            [908.0, 396.0, 984.0, 414.0],
             size,
             text(t.observe.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
 
-        // 8 player slot rows (`y = 416 + idx * 32`)
+        // 8 player slot rows (`y = 417 + idx * 33`)
         for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
-            let y0 = 416.0 + idx as f32 * 32.0;
+            let y0 = 417.0 + idx as f32 * 33.0;
             let y1 = y0 + 23.0;
             let active = slot.kind.is_active_player();
             let can_edit = self.can_edit_slot(idx);
@@ -1710,7 +1732,7 @@ impl WonStagingScreen {
 
             // Player Name / Slot Kind combo (`x = 605..755`)
             let slot_label = t.slot_label(&slot.kind);
-            let show_kind_btn = is_host;
+            let show_kind_btn = is_host && idx > 0;
             let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
             let kind_combo: Element<'a, Message, R> =
                 WonCombo::new(won.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
@@ -1724,14 +1746,14 @@ impl WonStagingScreen {
             layers.push(place_design([605.0, y0, 755.0, y1], size, kind_elem));
 
             if active {
-                // Team combo (`x = 764..804`)
+                // Team combo (`x = 765..801`)
                 let team_label = slot.team.label().to_owned();
                 let team_combo: Element<'a, Message, R> =
                     WonCombo::new(won.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
                         .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
                         .into();
                 layers.push(place_design(
-                    [764.0, y0, 804.0, y1],
+                    [765.0, y0, 801.0, y1],
                     size,
                     ProbeWrap::new(SLOT_TEAM_KEYS[idx], team_label, team_combo),
                 ));
@@ -1758,20 +1780,22 @@ impl WonStagingScreen {
 
                 // Citizens display (`5`, matching `PlayerOptionsCtrl.cfg` default)
                 layers.push(place_design(
-                    [852.0, y0, 902.0, y1],
+                    [845.0, y0, 894.0, y1],
                     size,
                     WonCombo::<Message>::new(won.combo_button.clone(), "5", row_px, sx, sy, can_edit),
                 ));
 
-                // Observe checkbox (`x = 928..950`) or Kick/Ban probes for non-host human when host
+                // Observe checkbox (`x = 915..935`) or Kick/Ban probes for non-host human when host
                 if let SlotKind::Human { player_id, is_host: target_host, .. } = &slot.kind {
                     if is_host && !*target_host {
                         let kick_btn: Element<'a, Message, R> =
                             WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                                .translucent(true)
                                 .on_press(Message::KickPlayer(*player_id))
                                 .into();
                         let ban_btn: Element<'a, Message, R> =
                             WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                                .translucent(true)
                                 .on_press(Message::BanPlayer(*player_id))
                                 .into();
                         layers.push(place_design(
@@ -1790,7 +1814,7 @@ impl WonStagingScreen {
                                 .disabled(true)
                                 .into();
                         layers.push(place_design(
-                            [928.0, y0, 952.0, y1],
+                            [915.0, y0, 935.0, y1],
                             size,
                             ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), obs),
                         ));
@@ -1847,22 +1871,14 @@ impl WonStagingScreen {
     }
 }
 
-fn framed_box_style(_theme: &iced_core::Theme) -> container::Style {
-    container::Style {
-        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.50).into()),
-        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
-        ..Default::default()
-    }
+fn translucent_box_style(_theme: &iced_core::Theme) -> container::Style {
+    container::Style { background: Some(skin::TRANSLUCENT_BG.into()), ..Default::default() }
 }
 
-fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
-    let border_color = match status {
-        text_input::Status::Focused { .. } => skin::TEXT_ACTIVE,
-        _ => Color::WHITE,
-    };
+fn transparent_input_style(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
     text_input::Style {
-        background: INPUT_BG.into(),
-        border: Border { color: border_color, width: 1.0, radius: 0.0.into() },
+        background: Color::TRANSPARENT.into(),
+        border: Border::default(),
         icon: Color::WHITE,
         placeholder: skin::TEXT_DISABLED,
         value: Color::WHITE,

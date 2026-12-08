@@ -18,7 +18,8 @@ use iced_widget::{button, column, container, image, row, scrollable, text, text_
 
 use super::theme::{self, DESIGN};
 use super::won::skin::{
-    self, place_design, EtchedSeparator, NineSlicePanel, WonButton, WonCheck, WonCombo, WonSkinAssets, WonSpriteButton,
+    self, place_design, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
+    WonSpriteButton,
 };
 
 /// The form id iced claims for the LAN lobby.
@@ -103,14 +104,15 @@ const ROW_HOVER_BG: Color = Color::from_rgba(0.19, 0.42, 0.77, 0.45);
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
 /// Design rectangles at 1024 x 768 matching `ServerListCtrl.cfg`, `CreateGameDialog.cfg`, and `GameStagingCtrl.cfg`.
-const RECT_LIST_HEADER: [f32; 4] = [7.0, 103.0, 1017.0, 152.0];
-const RECT_LIST_BODY: [f32; 4] = [7.0, 153.0, 1017.0, 635.0];
-const RECT_LIST_SUMMARY: [f32; 4] = [12.0, 658.0, 156.0, 680.0];
+const RECT_LIST_FRAME: [f32; 4] = [9.0, 104.0, 1015.0, 637.0];
+const RECT_LIST_HEADER: [f32; 4] = [11.0, 106.0, 1013.0, 156.0];
+const RECT_LIST_BODY: [f32; 4] = [11.0, 156.0, 1013.0, 635.0];
+const RECT_LIST_SUMMARY: [f32; 4] = [14.0, 665.0, 156.0, 683.0];
 const RECT_PLAYER_NAME: [f32; 4] = [164.0, 656.0, 324.0, 678.0];
-const RECT_BTN_JOIN: [f32; 4] = [547.0, 640.0, 687.0, 680.0];
-const RECT_BTN_HOST: [f32; 4] = [707.0, 640.0, 847.0, 680.0];
-const RECT_BTN_REFRESH: [f32; 4] = [867.0, 640.0, 1007.0, 680.0];
-const RECT_CREATE_MODAL: [f32; 4] = [353.0, 258.0, 669.0, 510.0];
+const RECT_BTN_JOIN: [f32; 4] = [545.0, 642.0, 685.0, 682.0];
+const RECT_BTN_HOST: [f32; 4] = [705.0, 642.0, 845.0, 682.0];
+const RECT_BTN_REFRESH: [f32; 4] = [865.0, 642.0, 1005.0, 682.0];
+const RECT_CREATE_MODAL: [f32; 4] = [353.0, 257.0, 670.0, 511.0];
 const RECT_PASSWORD_MODAL: [f32; 4] = [353.0, 290.0, 669.0, 466.0];
 const RECT_STAGING_GAME_LABEL: [f32; 4] = [15.0, 108.0, 586.0, 126.0];
 const RECT_STAGING_CHAT_LOG: [f32; 4] = [15.0, 128.0, 586.0, 318.0];
@@ -759,18 +761,11 @@ impl LanLobbyScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
 
-        // Translucent 50% black backing over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `ComponentFlags: +Translucent`)
+        // Translucent 50% black backing + 2px sunken 3D frame over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `+Translucent`)
         layers.push(place_design(
-            [7.0, 103.0, 1017.0, 635.0],
+            RECT_LIST_FRAME,
             size,
-            container(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style {
-                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.50).into()),
-                    border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                }),
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
 
         // Column header bar + filter combo row (`ServerListCtrl.cfg`)
@@ -809,6 +804,7 @@ impl LanLobbyScreen {
         let joinable = self.snapshot.selected().is_some_and(|g| g.joinable);
         let join_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.join_game.clone(), btn_font_px, sx, sy)
+                .translucent(true)
                 .disabled(!joinable)
                 .on_press_maybe(joinable.then_some(Message::JoinSelectedGame))
                 .into();
@@ -816,12 +812,14 @@ impl LanLobbyScreen {
 
         let host_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.host_game.clone(), btn_font_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::OpenCreateModal)
                 .into();
         layers.push(place_design(RECT_BTN_HOST, size, ProbeWrap::new("lan_host", t.host_game.clone(), host_btn)));
 
         let refresh_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.refresh_list.clone(), btn_font_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::RefreshGames)
                 .into();
         layers.push(place_design(
@@ -834,34 +832,32 @@ impl LanLobbyScreen {
     fn view_list_header<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
-        let hdr_px = (11.0 * sy).max(8.0);
+        let hdr_px = (12.0 * sy).max(8.0);
 
         let col_cell = |label: &str, w: Length, with_combo: bool| -> Element<'a, Message, R> {
-            let top_btn = container(text(label.to_owned()).size(hdr_px).font(normal()).color(Color::WHITE))
+            let hdr_bg = NineSlicePanel::new(won.header_button.frames[0].clone(), 1.0, 1.0);
+            let hdr_lbl = container(text(label.to_owned()).size(hdr_px).font(normal()).color(Color::WHITE))
                 .width(Length::Fill)
-                .height(Length::Fixed(24.0 * sy))
-                .padding([0.0, 5.0 * sx])
-                .align_y(alignment::Vertical::Center)
+                .height(Length::Fill)
+                .padding([0.0, 4.0 * sx])
+                .align_y(alignment::Vertical::Center);
+            let top_btn = container(iced_widget::Stack::new().push(hdr_bg).push(hdr_lbl))
+                .width(Length::Fill)
+                .height(Length::Fixed(27.0 * sy))
                 .style(|_| container::Style {
                     background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.45).into()),
-                    border: Border { color: Color::from_rgb8(160, 160, 160), width: 1.0, radius: 0.0.into() },
                     ..Default::default()
                 });
             let filter_row: Element<'a, Message, R> = if with_combo {
                 row![
                     Space::new().width(Length::Fill),
-                    container(
-                        image(won.combo_button.frames[0].clone())
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .content_fit(iced_core::ContentFit::Fill),
-                    )
-                    .width(Length::Fixed(18.0 * sx))
-                    .height(Length::Fixed(20.0 * sy)),
+                    container(NineSlicePanel::new(won.combo_button.slices[0].clone(), 1.0, 1.0))
+                        .width(Length::Fixed(18.0 * sx))
+                        .height(Length::Fixed(21.0 * sy)),
                 ]
                 .width(Length::Fill)
                 .height(Length::Fixed(22.0 * sy))
-                .align_y(alignment::Vertical::Center)
+                .align_y(alignment::Vertical::Top)
                 .into()
             } else {
                 Space::new().width(Length::Fill).height(Length::Fixed(22.0 * sy)).into()
@@ -871,11 +867,12 @@ impl LanLobbyScreen {
 
         let cols = row![
             col_cell(&t.icon_name, Length::Fixed(40.0 * sx), false),
-            col_cell(&t.skill_name, Length::Fixed(50.0 * sx), false),
+            col_cell(&t.skill_name, Length::Fixed(50.0 * sx), true),
             col_cell(&t.game_name, Length::Fill, true),
-            col_cell(&t.starting_epoch, Length::Fixed(160.0 * sx), true),
-            col_cell(&t.map_type, Length::Fixed(160.0 * sx), true),
-            col_cell(&t.players, Length::Fixed(76.0 * sx), true),
+            col_cell(&t.starting_epoch, Length::Fixed(150.0 * sx), true),
+            col_cell(&t.map_type, Length::Fixed(150.0 * sx), true),
+            col_cell(&t.players, Length::Fixed(70.0 * sx), true),
+            Space::new().width(Length::Fixed(4.0 * sx)),
         ]
         .width(Length::Fill)
         .height(Length::Fill);
@@ -996,49 +993,53 @@ impl LanLobbyScreen {
 
         // Header: title + close button + separator
         layers.push(place_design(
-            [383.0, 267.0, 616.0, 287.0],
+            [378.0, 265.0, 616.0, 283.0],
             size,
             text(t.create_title.clone()).size((14.0 * sy).max(10.0)).font(bold()).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [622.0, 267.0, 642.0, 287.0],
+            [620.0, 267.0, 640.0, 287.0],
             size,
             WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelCreateGame)),
         ));
-        layers.push(place_design([378.0, 289.0, 618.0, 293.0], size, EtchedSeparator));
+        layers.push(place_design([378.0, 284.0, 615.0, 286.0], size, EtchedSeparator));
 
         // Game Name row
         layers.push(place_design(
-            [383.0, 304.0, 466.0, 326.0],
+            [383.0, 297.0, 466.0, 317.0],
             size,
             container(text(t.create_game_name.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
                 .height(Length::Fill)
                 .align_y(alignment::Vertical::Center),
         ));
         layers.push(place_design(
-            [470.0, 304.0, 639.0, 326.0],
+            [470.0, 297.0, 640.0, 317.0],
             size,
-            Self::input(
-                "lan_create_name",
-                &f.game_name,
-                Message::CreateGameNameChanged,
-                Message::ConfirmCreateGame,
-                false,
-                sx,
-                sy,
-            ),
+            SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
+        ));
+        let name_field = text_input("", &f.game_name)
+            .on_input(Message::CreateGameNameChanged)
+            .on_submit(Message::ConfirmCreateGame)
+            .size((12.0 * sy).max(9.0))
+            .font(normal())
+            .padding([2.0 * sy, 4.0 * sx])
+            .style(subtle_input_style);
+        layers.push(place_design(
+            [472.0, 299.0, 638.0, 315.0],
+            size,
+            ProbeWrap::new("lan_create_name", f.game_name.clone(), name_field),
         ));
 
         // Skill Level row (display combo matching `CreateGameDialog.cfg`)
         layers.push(place_design(
-            [383.0, 336.0, 466.0, 358.0],
+            [383.0, 328.0, 466.0, 350.0],
             size,
             container(text(t.skill_level.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
                 .height(Length::Fill)
                 .align_y(alignment::Vertical::Center),
         ));
         layers.push(place_design(
-            [470.0, 336.0, 639.0, 358.0],
+            [470.0, 328.0, 640.0, 350.0],
             size,
             WonCombo::<Message>::new(won.combo_button.clone(), t.status_open.clone(), lbl_px, sx, sy, true),
         ));
@@ -1046,12 +1047,12 @@ impl LanLobbyScreen {
         // Radio buttons: Open to Public / Password Protect
         let has_pw = !f.password.is_empty();
         layers.push(place_design(
-            [383.0, 370.0, 560.0, 392.0],
+            [383.0, 363.0, 560.0, 383.0],
             size,
             WonCheck::<Message>::new(won.radio.clone(), !has_pw, t.open_to_public.clone(), lbl_px, sx, sy),
         ));
         layers.push(place_design(
-            [383.0, 396.0, 560.0, 418.0],
+            [383.0, 396.0, 560.0, 416.0],
             size,
             WonCheck::<Message>::new(won.radio.clone(), has_pw, t.password_protect.clone(), lbl_px, sx, sy),
         ));
@@ -1065,7 +1066,7 @@ impl LanLobbyScreen {
             .padding([2.0 * sy, 6.0 * sx])
             .style(if has_pw { input_style } else { subtle_input_style });
         layers.push(place_design(
-            [470.0, 422.0, 639.0, 444.0],
+            [470.0, 416.0, 639.0, 434.0],
             size,
             ProbeWrap::new("lan_create_password", f.password.clone(), pw_field),
         ));
@@ -1074,21 +1075,23 @@ impl LanLobbyScreen {
         let can_create = !f.game_name.trim().is_empty();
         let create_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.create_game.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .disabled(!can_create)
                 .on_press_maybe(can_create.then_some(Message::ConfirmCreateGame))
                 .into();
         layers.push(place_design(
-            [397.0, 461.0, 507.0, 489.0],
+            [394.0, 462.0, 509.0, 491.0],
             size,
             ProbeWrap::new("lan_create_confirm", t.create_game.clone(), create_btn),
         ));
 
         let cancel_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.cancel.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::CancelCreateGame)
                 .into();
         layers.push(place_design(
-            [515.0, 461.0, 625.0, 489.0],
+            [514.0, 462.0, 629.0, 491.0],
             size,
             ProbeWrap::new("lan_create_cancel", t.cancel.clone(), cancel_btn),
         ));
