@@ -72,6 +72,64 @@ ALL_ICED_SWITCHES = (
 # Empty by default so --max-diff (2.0%) is enforced on every milestone unless explicitly overridden with a reason.
 DEFAULT_OVERRIDES = {}
 
+# Expected milestones per exercise. Any expected milestone missing from either or both runs is a hard FAIL.
+EXPECTED_MILESTONES = {
+    'tour': (
+        'gameplay',
+        'main-menu',
+        'random-map-setup',
+        'settings-audio',
+        'settings-closed',
+        'settings-interface',
+        'settings-video',
+        'single-player',
+    ),
+    'iced': (
+        'campaign-editor',
+        'campaign-picker',
+        'campaign-scenario',
+        'chat-input',
+        'chat-log',
+        'civ-builder',
+        'civ-choice',
+        'civ-save',
+        'custom-campaign',
+        'diplomacy',
+        'editor',
+        'editor-map-tab',
+        'editor-players-tab',
+        'editor-terrain-tab',
+        'editor-triggers-tab',
+        'game-tools',
+        'hud',
+        'hud-selected',
+        'load-game',
+        'main-menu',
+        'pause-menu',
+        'post-game',
+        'random-map-setup',
+        'save-game',
+        'scenario-intro',
+        'scenario-picker',
+        'settings-audio',
+        'settings-interface',
+        'settings-video',
+        'single-player',
+        'splash',
+    ),
+    'won': (
+        'host-create-dialog',
+        'host-lan-screen',
+        'host-lobby-open',
+        'host-staging-host',
+        'host-staging-ready',
+        'joiner-lan-list',
+        'joiner-lan-screen',
+        'joiner-lobby-open',
+        'joiner-staging-joiner',
+    ),
+}
+
 
 def read_bmp(path):
     """(width, height, rows of RGB bytes, top first) of a 24- or 32-bit BMP (the fixture's frames)."""
@@ -431,14 +489,16 @@ def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE, blank=Fal
 
 
 def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None,
-                 expected_size=DEFAULT_SIZE, ev_a_blank=None, ev_b_blank=None, mask_pad=1):
+                 expected_size=DEFAULT_SIZE, ev_a_blank=None, ev_b_blank=None, mask_pad=1,
+                 expected_milestones=None):
     """Compare all BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
     overrides = dict(overrides or {})
     ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     bmps_a = find_bmps(ev_a)
     bmps_b = find_bmps(ev_b)
-    all_names = sorted(set(bmps_a) | set(bmps_b))
+    expected = tuple(EXPECTED_MILESTONES.get(exercise, ()) if expected_milestones is None else expected_milestones)
+    all_names = sorted(set(bmps_a) | set(bmps_b) | set(expected))
     if not all_names:
         raise RuntimeError(f'no capture in {ev_a} or {ev_b}')
 
@@ -457,6 +517,7 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         tolerance=tolerance,
         max_diff=max_diff,
         expected_size=list(expected_size) if expected_size is not None else None,
+        expected_milestones=list(expected),
         overrides=overrides,
         a_blank=str(ev_a_blank) if with_mask else None,
         b_blank=str(ev_b_blank) if with_mask else None,
@@ -487,8 +548,12 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         in_b = name in bmps_b
         if not in_a or not in_b:
             missing_milestones += 1
-            missing_side = 'A' if not in_a else 'B'
-            reason = f'missing in run {missing_side}'
+            if not in_a and not in_b:
+                missing_side = 'both'
+                reason = 'missing in both runs'
+            else:
+                missing_side = 'A' if not in_a else 'B'
+                reason = f'missing in run {missing_side}'
             report['passed'] = False
             report['failures'].append(f'{name}: {reason}')
             report['milestones'][name] = dict(
@@ -658,7 +723,8 @@ def main(argv=None):
     ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.main_menu')
     ap.add_argument('--all-switches', action='store_true',
                     help='enable/disable all 29 ui_iced switches (instead of listing each --switch)')
-    ap.add_argument('--exercise', default='tour', help='fixture_game exercise (tour, iced, ...) or won (lan_game)')
+    ap.add_argument('--exercise', default=None,
+                    help='fixture_game exercise (tour, iced, ...) or won (lan_game); defaults to tour when running')
     ap.add_argument('--data', help='the data tree (fixture_game.py --data)')
     ap.add_argument('--a', type=pathlib.Path, help='evidence folder of a toolkit run (skips running A)')
     ap.add_argument('--b', type=pathlib.Path, help='evidence folder of an iced run (skips running B)')
@@ -700,18 +766,21 @@ def main(argv=None):
         overrides = load_overrides(a.overrides, a.override)
     except (OSError, ValueError) as e:
         ap.error(str(e))
+    need_run = (a.a is None or a.b is None
+                or ((a.text_mask or a.a_blank or a.b_blank) and (a.a_blank is None or a.b_blank is None)))
+    exercise = a.exercise or ('tour' if need_run else None)
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
-    ev_a = a.a or run(a.exercise, switches, False, a.data, a.extra, a.owner, size=expected_size)
-    ev_b = a.b or run(a.exercise, switches, True, a.data, a.extra, a.owner, size=expected_size)
+    ev_a = a.a or run(exercise, switches, False, a.data, a.extra, a.owner, size=expected_size)
+    ev_b = a.b or run(exercise, switches, True, a.data, a.extra, a.owner, size=expected_size)
     ev_a_blank = ev_b_blank = None
     if a.text_mask or a.a_blank or a.b_blank:
-        ev_a_blank = a.a_blank or run(a.exercise, switches, False, a.data, a.extra, a.owner, size=expected_size,
+        ev_a_blank = a.a_blank or run(exercise, switches, False, a.data, a.extra, a.owner, size=expected_size,
                                       blank=True)
-        ev_b_blank = a.b_blank or run(a.exercise, switches, True, a.data, a.extra, a.owner, size=expected_size,
+        ev_b_blank = a.b_blank or run(exercise, switches, True, a.data, a.extra, a.owner, size=expected_size,
                                       blank=True)
     try:
         report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
-                              max_diff=a.max_diff, overrides=overrides, exercise=a.exercise,
+                              max_diff=a.max_diff, overrides=overrides, exercise=exercise,
                               expected_size=expected_size, ev_a_blank=ev_a_blank, ev_b_blank=ev_b_blank,
                               mask_pad=a.mask_pad)
     except RuntimeError as e:
