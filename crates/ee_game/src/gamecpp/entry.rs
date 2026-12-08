@@ -802,7 +802,8 @@ pub fn EECreateInstanceMutex() -> bool {
     {
         let name = instance_mutex_name_of_environment();
         let mut res = (std::ptr::null_mut(), 0u32);
-        exec_entry(EntryCmd::CreateMutex(&name, &mut res));
+        // CreateMutexA reads a NUL-ended name
+        exec_entry(EntryCmd::CreateMutex(name.as_bytes_with_nul(), &mut res));
         let (handle, error) = res;
         INSTANCE_MUTEX.store(handle, std::sync::atomic::Ordering::Relaxed);
         !handle.is_null() && error == 0
