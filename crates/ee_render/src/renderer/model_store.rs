@@ -4,16 +4,15 @@
 //! Stores complete [`LoadedModel`] hierarchies (nodes, local transforms, materials, LOD ranges, bounding volumes, and
 //! preloaded [`MeshId`]s) keyed by typed [`ModelId`] (and optional opaque external keys during the R4 transition).
 //! Walking a model computes world transforms, frustum/orthographic visibility, root LOD selection, frame tweening, and
-//! material properties directly from [`LoadedNode`] without touching `GEModel`, `GeModels`, or recomputing `MeshKey`s.
+//! material properties directly from [`LoadedNode`] (with per-frame [`NodeDrawState`] overrides supplied by the caller).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::geval::viewport::GeViewport;
 
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
-use super::models::{level_of_detail, AddressMode, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
-use super::shadows::ShadowDraws;
+use super::models::{level_of_detail, AddressMode, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
 use super::terrain::multiply;
 use super::textures::TextureId;
 
@@ -340,6 +339,27 @@ impl ModelStore {
         self.by_handle.get(&handle).and_then(|&(id, dynamic)| (!dynamic).then_some(id))
     }
 
+    /// Looks up the [`ModelId`] registered for `handle` when its node hierarchy (in breadth-first order) has the
+    /// exact same [`MeshKey`] sequence as `keys`. Used by procedural/effect draws to reuse cached [`LoadedModel`]s
+    /// without rebuilding or re-extracting vertex data when geometry has not changed.
+    pub fn id_matching_keys(&self, handle: u64, keys: &[MeshKey]) -> Option<ModelId> {
+        let &(id, _) = self.by_handle.get(&handle)?;
+        let loaded = self.models.get(id)?;
+        let mut queue = VecDeque::new();
+        queue.push_back(&loaded.root);
+        let mut idx = 0;
+        while let Some(node) = queue.pop_front() {
+            if keys.get(idx) != Some(&node.key) {
+                return None;
+            }
+            idx += 1;
+            for sub in &node.sub_models {
+                queue.push_back(sub);
+            }
+        }
+        (idx == keys.len()).then_some(id)
+    }
+
     /// Borrows a [`LoadedModel`] by its typed [`ModelId`].
     pub fn get(&self, id: ModelId) -> Option<&LoadedModel> {
         self.models.get(id)
@@ -388,21 +408,6 @@ impl ModelStore {
         let mut state_slot: Option<u32> = None;
         walk_node(&loaded.root, draw, view, detail, None, &state, &mut state_slot, meshes, dest);
         Some(dest.pieces.len() - before)
-    }
-
-    /// Walks `model` directly from this store into a [`ShadowDraws`] list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_shadow(
-        &self,
-        model: ModelId,
-        draw: &NodeDrawState,
-        view: &ModelView,
-        detail: f32,
-        state: ModelState,
-        meshes: &MeshTable,
-        dest: &mut ShadowDraws,
-    ) -> Option<usize> {
-        self.record_model(model, draw, view, detail, state, meshes, &mut dest.draws)
     }
 }
 

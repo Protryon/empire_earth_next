@@ -12,7 +12,7 @@ use super::world2d::{
     build_line_vertices, build_quad_vertices, scissor_rect, BarSlot, World2dAlign, World2dDraws, World2dLabel,
     LINE_OFFSET,
 };
-use super::{Engine, Pass, Renderer};
+use super::{Pass, Renderer};
 
 fn pixel(pixels: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * width + x) * 4) as usize;
@@ -118,7 +118,7 @@ fn image_color_key_clears_only_matching_blue_texels() {
 
 #[test]
 fn renderer_bar_slots_preserve_unset_fields() {
-    let mut r = Renderer::new(Engine::Wgpu);
+    let mut r = Renderer::new();
     r.begin_frame((100, 100));
     let green = Rgba::new(0.0, 1.0, 0.0, 1.0);
     r.set_bar_slot(BarSlot::Fill, Some(Rect::new(1.0, 2.0, 10.0, 3.0)), Some([green; 4]));
@@ -170,7 +170,7 @@ fn world2d_pass_draws_bar_quads_and_respects_depth_zero_hud_mask() {
         logical: (16, 8),
     };
 
-    let mut r = Renderer::new(Engine::Wgpu);
+    let mut r = Renderer::new();
     r.begin_frame((16, 8));
     let green = Rgba::new(0.0, 1.0, 0.0, 1.0);
     r.frame_mut().unwrap().world2d.push_bar_rhombus(Rect::new(2.0, 2.0, 12.0, 4.0), [green; 4]);
@@ -221,7 +221,7 @@ fn world2d_pass_draws_clipped_floating_label() {
         logical: (64, 24),
     };
 
-    let mut r = Renderer::new(Engine::Wgpu);
+    let mut r = Renderer::new();
     r.begin_frame((64, 24));
     r.frame_mut().unwrap().world2d.push_label(World2dLabel {
         text: "HELLO".to_string(),
@@ -303,7 +303,7 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
         logical: (16, 16),
     };
 
-    let mut r = Renderer::new(Engine::Wgpu);
+    let mut r = Renderer::new();
     r.begin_frame((16, 16));
     // 2x2 pointer: top-left red, others blue-keyed transparent.
     let ptr_img = Image {

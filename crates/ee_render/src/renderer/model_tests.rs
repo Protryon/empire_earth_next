@@ -805,7 +805,7 @@ fn gltf_loads_multi_material_morph_and_submodel_into_meshtable() {
 #[test]
 fn gltf_shared_frames_lods_and_engine_preload_behavior() {
     use super::gltf_mesh::cem_to_mesh;
-    use super::{Engine, Renderer};
+    use super::Renderer;
     use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
     use ee_base::math::types::{Ge3DPoint, GeVector};
 
@@ -856,7 +856,7 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
     assert_eq!(mesh_data.indices, vec![0, 1, 2, 0, 2, 3, 0, 1, 3]);
 
     // Renderer::preload_cem_model preloads straight into MeshTable
-    let mut wgpu_ren = Renderer::new(Engine::Wgpu);
+    let mut wgpu_ren = Renderer::new();
     let preloaded = wgpu_ren.preload_cem_model(&cem, &[]).expect("Wgpu preloads straight into MeshTable");
     assert_eq!(preloaded.root.key, key);
     assert_eq!(preloaded.root.lods, vec![0..6, 6..9]);
@@ -1283,7 +1283,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
     use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
     use super::model_store::{MaterialDrawOverride, ModelView, NodeDrawState};
     use super::shadows::{shadow_state, static_shadow_mesh};
-    use super::{Engine, Pass, Renderer};
+    use super::{Pass, RecordTarget, Renderer};
 
     let Some(gpu) = test_gpu::fallback() else { return };
     let size = 16;
@@ -1299,10 +1299,10 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
         logical: (size, size),
     };
 
-    let mut ren = Renderer::new(Engine::Wgpu);
+    let mut ren = Renderer::new();
     // Register multi-material glTF hierarchy in Renderer's ModelStore
     let loaded = ren.load_gltf(&multi_material_hierarchy_gltf(), None, &[]).expect("load glTF");
-    let model_id = ren.register_model(loaded);
+    let model_id = ren.model_store.insert(loaded);
 
     // Register procedural shadow quad in Renderer's ModelStore
     let shadow_data = static_shadow_mesh();
@@ -1326,7 +1326,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
             sub_models: vec![],
         },
     };
-    let shadow_id = ren.register_model(shadow_model);
+    let shadow_id = ren.model_store.insert(shadow_model);
 
     let clip = [[2.0, 0.0, 0.0, -1.0], [0.0, 2.0, 0.0, -1.0], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]];
     let view = ModelView {
@@ -1349,7 +1349,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
         frame.models.viewport = [0, 0, size, size];
     }
 
-    // Record shadow via Renderer::record_shadow (centered at (0.5, 0.5) -> covers [0..1, 0..1], grey ambient)
+    // Record shadow via Renderer::record_model_for (centered at (0.5, 0.5) -> covers [0..1, 0..1], grey ambient)
     let mut shadow_xf = IDENTITY;
     shadow_xf[0][3] = 0.5;
     shadow_xf[1][3] = 0.5;
@@ -1362,7 +1362,10 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
         }],
         ..NodeDrawState::default()
     };
-    assert_eq!(ren.record_shadow(shadow_id, &shadow_draw, &view, 1.0, shadow_state(None, 1.0)), 1);
+    assert_eq!(
+        ren.record_model_for(RecordTarget::Shadows, shadow_id, &shadow_draw, &view, 1.0, shadow_state(None, 1.0)),
+        1
+    );
     assert!(ren.run_pass(Pass::Shadows, Some(&targets)));
 
     let px_shadow = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("shadow read-back");
@@ -1392,4 +1395,101 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
     assert_eq!(pixel(&px, size, 3, 2), [0, 0, 255, 255], "root mat0 red on upper-left (BGRA)");
     assert_eq!(pixel(&px, size, 12, 2), [255, 0, 0, 255], "root mat1 blue on upper-right (BGRA)");
     assert_eq!(pixel(&px, size, 2, 14), [0, 255, 0, 255], "child_part green on lower-left (BGRA)");
+}
+
+#[test]
+fn dynamic_model_sync_reuses_cached_model_and_extracts_mesh_data_lazily() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use super::Renderer;
+
+    let mut ren = Renderer::new();
+    let handle = 0xfeed_faceu64;
+    let key_a =
+        MeshKey { name: b"sel_ring".to_vec(), path: vec![], vertices: 4, frames: 1, polygons: 2, content_hash: 0x1111 };
+    let key_child = MeshKey {
+        name: b"sel_ring_sub".to_vec(),
+        path: vec![0],
+        vertices: 4,
+        frames: 1,
+        polygons: 2,
+        content_hash: 0x2222,
+    };
+    let key_b = MeshKey { content_hash: 0x3333, ..key_a.clone() };
+
+    let mut build_calls = 0usize;
+    let mut extract_calls = 0usize;
+
+    let make_model = |meshes: &mut MeshTable, root_key: &MeshKey, sub_key: &MeshKey, extract_calls: &mut usize| {
+        let root_mesh = meshes.id(root_key.clone(), || {
+            *extract_calls += 1;
+            square()
+        });
+        let sub_mesh = meshes.id(sub_key.clone(), || {
+            *extract_calls += 1;
+            square()
+        });
+        let node = |mesh, key: &MeshKey, sub_models| LoadedNode {
+            mesh,
+            key: key.clone(),
+            name: key.name.clone(),
+            center: [0.0; 3],
+            frame_radii: vec![1.0],
+            frame_boxes: vec![ModelBounds::UNIT],
+            internal_transforms: vec![IDENTITY],
+            lods: vec![0..6],
+            materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..LoadedMaterial::default() }],
+            frame_count: 1,
+            vertex_count: 4,
+            sub_models,
+        };
+        let child = node(sub_mesh, sub_key, vec![]);
+        Some(LoadedModel { root: node(root_mesh, root_key, vec![child]) })
+    };
+
+    // Frame 1 (cache miss): builds LoadedModel once and extracts both meshes once.
+    let keys_a = [key_a.clone(), key_child.clone()];
+    let id1 = ren
+        .sync_dynamic_model_handle(handle, &keys_a, |meshes| {
+            build_calls += 1;
+            make_model(meshes, &key_a, &key_child, &mut extract_calls)
+        })
+        .expect("initial sync");
+    assert_eq!(build_calls, 1);
+    assert_eq!(extract_calls, 2);
+
+    // Frames 2..=5 (unchanged keys): hits cached ModelId with zero rebuilds and zero extractions.
+    for _ in 0..4 {
+        let id_hit = ren
+            .sync_dynamic_model_handle(handle, &keys_a, |_| {
+                build_calls += 1;
+                panic!("builder must not run on repeated draw with unchanged MeshKeys");
+            })
+            .expect("cached sync");
+        assert_eq!(id_hit, id1);
+    }
+    assert_eq!(build_calls, 1);
+    assert_eq!(extract_calls, 2);
+
+    // Frame 6 (root geometry mutated, child unchanged): rebuilds LoadedModel once, extracts ONLY the new root mesh.
+    let keys_b = [key_b.clone(), key_child.clone()];
+    let id2 = ren
+        .sync_dynamic_model_handle(handle, &keys_b, |meshes| {
+            build_calls += 1;
+            make_model(meshes, &key_b, &key_child, &mut extract_calls)
+        })
+        .expect("mutated sync");
+    assert_eq!(id2, id1, "dynamic handle reuses its ModelId slot in-place");
+    assert_eq!(build_calls, 2);
+    assert_eq!(extract_calls, 3, "only the mutated root mesh is extracted; child hits MeshTable");
+
+    // Frame 7 (reverts back to keys_a): updates LoadedModel once, extracts ZERO meshes (both already in MeshTable).
+    let id3 = ren
+        .sync_dynamic_model_handle(handle, &keys_a, |meshes| {
+            build_calls += 1;
+            make_model(meshes, &key_a, &key_child, &mut extract_calls)
+        })
+        .expect("reverted sync");
+    assert_eq!(id3, id1);
+    assert_eq!(build_calls, 3);
+    assert_eq!(extract_calls, 3, "reverting to previously seen keys must not re-extract vertex data");
 }

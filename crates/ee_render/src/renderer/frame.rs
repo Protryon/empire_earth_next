@@ -4,7 +4,6 @@
 use super::effects::EffectDraws;
 use super::minimap::MinimapDesc;
 use super::models::ModelDraws;
-use super::plan::FramePlan;
 use super::pointer::PointerDesc;
 use super::shadows::ShadowDraws;
 use super::sky::SkyDraw;
@@ -80,8 +79,6 @@ pub struct ScreenQuad {
 pub struct FrameDesc {
     /// the frame's size in the game's pixels
     pub size: (u32, u32),
-    /// the passes and who draws each
-    pub plan: FramePlan,
     /// flat quads over the frame (tests and diagnostics; drawn by [`super::quad::QuadPass`])
     pub quads: Vec<ScreenQuad>,
     /// the sky (its meshes from the terrain's frame start, its camera and lights from the scene's); None: no sky
@@ -106,10 +103,9 @@ pub struct FrameDesc {
 }
 
 impl FrameDesc {
-    pub fn new(size: (u32, u32), plan: FramePlan) -> FrameDesc {
+    pub fn new(size: (u32, u32)) -> FrameDesc {
         FrameDesc {
             size,
-            plan,
             quads: Vec::new(),
             sky: None,
             terrain: None,
