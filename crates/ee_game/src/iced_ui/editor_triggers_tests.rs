@@ -63,22 +63,10 @@ impl EditorTriggersHost for FakeTriggersHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let mut pixels = Vec::with_capacity(64 * 64 * 4);
-    for y in 0..64u32 {
-        for x in 0..64u32 {
-            let color = if x >= 57 {
-                [160, 185, 195, 255]
-            } else if (49..56).contains(&x) && y < 7 {
-                [210, 225, 230, 255]
-            } else if x < 28 && y < 38 {
-                [190, 190, 175, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            pixels.extend_from_slice(&color);
-        }
-    }
-    Assets { panel: PanelSkin::cut(&Rgba { width: 64, height: 64, pixels }) }
+    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
+    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
+    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    Assets { chrome: EditorChromeAssets::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet) }
 }
 
 fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
@@ -354,11 +342,11 @@ fn upper_3d_viewport_is_transparent_in_hit_rects() {
 
     for size in [SIZE, Size::new(1920.0, 1080.0)] {
         let rects = screen.hit_rects(size);
-        assert_eq!(rects.len(), 2);
-        // Top bar and bottom workbench capture input
-        assert!(is_point_over_triggers_ui(Point::new(size.width * 0.5, size.height * 0.02), &rects));
+        assert_eq!(rects.len(), 1);
+        // Bottom workbench captures input
         assert!(is_point_over_triggers_ui(Point::new(size.width * 0.5, size.height * 0.70), &rects));
-        // Upper 3D viewport is completely transparent for map unit/area picking
+        // Entire upper 3D viewport (y < 447/768) is completely transparent for map unit/area picking
+        assert!(!is_point_over_triggers_ui(Point::new(size.width * 0.5, size.height * 0.02), &rects));
         assert!(!is_point_over_triggers_ui(Point::new(size.width * 0.5, size.height * 0.25), &rects));
         assert!(!is_point_over_triggers_ui(Point::new(size.width * 0.2, size.height * 0.35), &rects));
         assert!(!is_point_over_triggers_ui(Point::new(size.width * 0.85, size.height * 0.15), &rects));
@@ -378,8 +366,8 @@ fn upper_3d_viewport_is_transparent_in_hit_rects() {
 #[test]
 fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
     theme::load_test_fonts();
-    let mut empty = FakeTriggersHost::default();
-    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut empty));
+    let mut sample = FakeTriggersHost::sample();
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
 
     // Probe Triggers sub-screen
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
@@ -391,16 +379,8 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         "et_tab_effects",
         "et_tab_objects",
         "et_tab_areas",
-        "et_btn_back",
-        "et_btn_hide_ui",
         "et_entry_tree",
         "et_btn_new",
-        "et_btn_duplicate",
-        "et_btn_delete",
-        "et_btn_sort",
-        "et_btn_up",
-        "et_btn_down",
-        "et_btn_debug_ids",
         "et_trigger_props",
         "et_trigger_statement",
         "et_cond_op_0",
@@ -409,10 +389,10 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
         assert!(keys.contains(&expected), "missing probe key `{expected}` in {keys:?}");
     }
 
-    // Click Conditions tab via Simulator
+    // Click Condition tab via Simulator
     {
         let mut ui = Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
-        let _ = ui.click("Conditions").expect("Conditions tab button");
+        let _ = ui.click("Condition").expect("Condition tab button");
         let msgs: Vec<Message> = ui.into_messages().collect();
         assert!(msgs.contains(&Message::SelectSubScreen(TriggerSubScreen::Conditions)), "got {msgs:?}");
     }
@@ -454,8 +434,8 @@ fn simulator_clicks_tabs_toolbar_and_probes_all_sub_screens() {
 #[test]
 fn golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs() {
     theme::load_test_fonts();
-    let mut empty = FakeTriggersHost::default();
-    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut empty));
+    let mut sample = FakeTriggersHost::sample();
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
 
     let mut hashes = Vec::new();
     for (sub, name) in [

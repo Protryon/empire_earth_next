@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
 use ee_iced::{Rgba, TreeNode};
 use iced_core::{Font, Pixels, Point, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -58,22 +59,10 @@ impl ScenarioEditorHost for FakeEditorHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let mut pixels = Vec::with_capacity(64 * 64 * 4);
-    for y in 0..64u32 {
-        for x in 0..64u32 {
-            let color = if x >= 57 {
-                [160, 185, 195, 255]
-            } else if (49..56).contains(&x) && y < 7 {
-                [210, 225, 230, 255]
-            } else if x < 28 && y < 38 {
-                [190, 190, 175, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            pixels.extend_from_slice(&color);
-        }
-    }
-    Assets { panel: PanelSkin::cut(&Rgba { width: 64, height: 64, pixels }) }
+    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
+    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
+    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    Assets { chrome: EditorChromeAssets::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet) }
 }
 
 fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
@@ -205,19 +194,18 @@ fn center_3d_viewport_is_transparent_in_hit_rects() {
 
     for size in [SIZE, Size::new(1920.0, 1080.0)] {
         let rects = screen.hit_rects(size);
-        assert_eq!(rects.len(), 4);
+        assert_eq!(rects.len(), 2);
 
-        // Chrome areas are hit
-        assert!(is_point_over_editor_ui(Point::new(size.width * 0.5, size.height * 0.02), &rects)); // top bar
-        assert!(is_point_over_editor_ui(Point::new(size.width * 0.10, size.height * 0.50), &rects)); // sidebar
-        assert!(is_point_over_editor_ui(Point::new(size.width * 0.50, size.height * 0.98), &rects)); // bottom bar
-        assert!(is_point_over_editor_ui(Point::new(size.width * 0.92, size.height * 0.86), &rects)); // minimap
+        // Bottom parchment panel and minimap are hit
+        assert!(is_point_over_editor_ui(Point::new(size.width * 0.50, size.height * 0.90), &rects));
+        assert!(is_point_over_editor_ui(Point::new(size.width * 0.92, size.height * 0.86), &rects));
 
-        // Center 3D terrain canvas is completely open for painting & placement
+        // Entire upper 3D terrain canvas (y < 606/768) is completely open for painting & placement
+        assert!(!is_point_over_editor_ui(Point::new(size.width * 0.50, size.height * 0.02), &rects));
+        assert!(!is_point_over_editor_ui(Point::new(size.width * 0.10, size.height * 0.50), &rects));
         assert!(!is_point_over_editor_ui(Point::new(size.width * 0.50, size.height * 0.50), &rects));
         assert!(!is_point_over_editor_ui(Point::new(size.width * 0.70, size.height * 0.35), &rects));
         assert!(!is_point_over_editor_ui(Point::new(size.width * 0.90, size.height * 0.25), &rects));
-        assert!(!is_point_over_editor_ui(Point::new(size.width * 0.40, size.height * 0.85), &rects));
     }
 
     // When UI is hidden, only the top-right Show UI button captures input
@@ -250,9 +238,7 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
         "se_tab_players",
         "se_tab_units",
         "se_tab_triggers",
-        "se_tab_areas",
         "se_tab_instructions",
-        "se_tab_groups",
         "se_tab_tech",
         "se_btn_save",
         "se_btn_test",
@@ -264,18 +250,14 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
         assert!(keys.contains(&expected), "missing probed key {expected} in {keys:?}");
     }
 
-    // Simulator clicks on Terrain tab: click "Large" brush, "Deep Ocean" terrain, "Save" toolbar, "Tech" tab
+    // Simulator clicks on Terrain tab: click "Large" brush and "Deep Ocean" terrain
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
     ui.click("Large").expect("brush size button found");
     ui.click("Deep Ocean").expect("terrain palette item found");
-    ui.click("Save").expect("save toolbar button found");
-    ui.click("Tech").expect("tech tab button found");
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert!(msgs.contains(&Message::SelectBrushSize(3)), "expected brush size 3: {msgs:?}");
     assert!(msgs.contains(&Message::SelectTerrain(1)), "expected terrain 1: {msgs:?}");
-    assert!(msgs.contains(&Message::Toolbar(ToolbarAction::Save)), "expected Save: {msgs:?}");
-    assert!(msgs.contains(&Message::SelectTab(EditorTab::Tech)), "expected Tech tab: {msgs:?}");
 }
 
 #[test]

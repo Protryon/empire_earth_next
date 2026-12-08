@@ -17,12 +17,13 @@
 //! dispatching strictly through `screens::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
 
 use ee_iced::{
-    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, PanelSkin,
-    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, SkinnedPanel, TreeNode, TreeView, UiRenderer,
+    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, PropertyChange,
+    PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
 };
-use iced_core::{alignment, Background, Border, Color, Length, Rectangle, Size};
-use iced_widget::{button, column, container, row, scrollable, text, Space, Stack};
+use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Rectangle, Size};
+use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
+use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
 use super::theme;
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_map::MAP_SIZES;
@@ -57,9 +58,10 @@ pub const CTL_PLAYER_COMBO: u32 = 0x149;
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
 
-/// Returns `true` when `form_tab` (`screens::editor_groups::TAB_*`) is a full-screen sub-dialog tab.
+/// Returns `true` when `form_tab` (`screens::editor_groups::TAB_*`) is a full-view sub-screen tab
+/// (`editor_form.rs`: only `TAB_PLAYERS` and `TAB_INSTRUCTIONS` have `full_view: true`).
 pub const fn is_subscreen_tab(form_tab: usize) -> bool {
-    matches!(form_tab as u32, TAB_MAP | TAB_PLAYERS | TAB_INSTRUCTIONS)
+    matches!(form_tab as u32, TAB_PLAYERS | TAB_INSTRUCTIONS)
 }
 
 /// The six Scenario Editor sub-dialogs handled by [`EditorSubscreensScreen`].
@@ -663,13 +665,14 @@ fn default_tech_palette() -> Vec<PaletteItem> {
 /// GPU/CPU visual assets for [`EditorSubscreensScreen`].
 #[derive(Clone, Debug)]
 pub struct Assets {
-    pub panel: PanelSkin,
+    pub full_bg: iced_core::image::Handle,
+    pub chrome: EditorChromeAssets,
 }
 
 impl Assets {
-    /// Loads the shared silver panel skin from `Data/Textures/EEGenericBack.png`.
+    /// Loads the tiled `scenfull` backdrop (`scenfull_1_1..3_4.png`) and shared editor chrome.
     pub fn load() -> Result<Self, String> {
-        Ok(Self { panel: theme::load_panel_skin()? })
+        Ok(Self { full_bg: theme::tiled_background("scenfull", 4, 3)?, chrome: EditorChromeAssets::load()? })
     }
 }
 
@@ -728,6 +731,8 @@ pub enum Message {
     EnableAllTechs,
     DisableAllTechs,
     OpenCivBuilder,
+    // Switch directly to a scenario editor form tab (0..=6)
+    SwitchFormTab(usize),
     // Dialog close
     CloseDialog,
 }
@@ -961,6 +966,7 @@ impl EditorSubscreensScreen {
                 vec![Action::ScenarioEvent(EE_SCREENS_SE_DISPLAY_EPOCH)]
             }
             Message::OpenCivBuilder => vec![Action::ScenarioEvent(EE_SCREENS_SE_OPEN_CIV_BUILDER)],
+            Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
             Message::CloseDialog => vec![Action::TriggerControl(CTL_TAB_BASE + 2)], // Return to Terrain view
         }
     }
@@ -991,102 +997,216 @@ impl EditorSubscreensScreen {
         s
     }
 
-    /// The rectangles that take the mouse (the dialog's frame, at `size`): a click outside it (on the dimmed game view)
-    /// goes on to the game, as off the HUD's panels.
+    /// Full-view editor tabs (`Players`, `Instructions`) cover the entire window.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
-        vec![theme::scale_frac_rect(RECT_DIALOG, size)]
+        vec![Rectangle { x: 0.0, y: 0.0, width: size.width, height: size.height }]
     }
 
-    /// Builds the iced element tree for the active Scenario Editor sub-dialog.
+    /// Builds the iced element tree for the active full-view Scenario Editor sub-screen (`scenfull` parchment backdrop).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sx = size.width / theme::DESIGN.width;
         let sy = size.height / theme::DESIGN.height;
-        let rect = theme::scale_frac_rect(RECT_DIALOG, size);
-        let title_font = theme::sans(iced_core::font::Weight::Bold);
-        let body_font = theme::sans(iced_core::font::Weight::Normal);
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
 
-        // Top sub-dialog tab bar + Close button
-        let mut tab_row = row![].spacing(4.0).align_y(alignment::Vertical::Center);
-        for kind in SubscreenKind::ALL {
-            let active = self.snapshot.active_subscreen == kind;
-            tab_row = tab_row.push(flat_btn::<R>(
-                self.flat_skin(active),
-                kind.probe_key(),
-                kind.label(),
-                Message::SelectSubscreen(kind),
-                Length::Fixed(96.0),
-                Length::Fixed(28.0),
-            ));
-        }
-        tab_row = tab_row.push(Space::new().width(Length::Fill)).push(flat_btn::<R>(
-            self.flat_skin(false),
-            "esub_btn_close",
-            "Return to Map",
-            Message::CloseDialog,
-            Length::Fixed(116.0),
-            Length::Fixed(28.0),
-        ));
-
-        let header = row![
-            text(format!("Scenario Editor — {}", self.snapshot.active_subscreen.label()))
-                .font(title_font)
-                .size(16.0)
-                .color(theme::BUTTON_FOCUS_COLOR),
-            Space::new().width(Length::Fill),
-        ]
-        .align_y(alignment::Vertical::Center);
-
-        let body: Element<'_, Message, R> = match self.snapshot.active_subscreen {
-            SubscreenKind::Map => self.view_map(),
-            SubscreenKind::Players => self.view_players(),
-            SubscreenKind::Areas => self.view_areas(),
-            SubscreenKind::Instructions => self.view_instructions(),
-            SubscreenKind::Groups => self.view_groups(),
-            SubscreenKind::Tech => self.view_tech(),
-        };
-
-        let footer = container(
-            row![
-                text(&self.snapshot.status_text).font(title_font).size(12.0).color(theme::BUTTON_FOCUS_COLOR),
-                Space::new().width(Length::Fixed(16.0)),
-                text(&self.snapshot.help_text).font(body_font).size(12.0).color(Color::from_rgb8(210, 215, 220)),
-            ]
-            .align_y(alignment::Vertical::Center),
-        )
-        .width(Length::Fill)
-        .padding([4.0, 8.0])
-        .style(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.04, 0.05, 0.07, 0.90))),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..container::Style::default()
-        });
-
-        let inner =
-            container(column![header, tab_row, body, footer].spacing(8.0).width(Length::Fill).height(Length::Fill))
+        // 1. Full-screen tiled parchment backdrop (`scenfull_1_1..3_4.png`)
+        layers.push(
+            image::Image::new(self.assets.full_bg.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .padding(12.0);
+                .content_fit(ContentFit::Fill)
+                .into(),
+        );
 
-        let framed = Stack::new()
-            .push(SkinnedPanel::new(self.assets.panel.clone(), 0.90, false, sx, sy))
-            .push(inner)
-            .width(Length::Fixed(rect.width))
-            .height(Length::Fixed(rect.height));
+        // 2. Active sub-screen body
+        if self.snapshot.active_subscreen == SubscreenKind::Players {
+            self.push_players_full_view::<R>(&mut layers, sx, sy);
+        } else {
+            let body: Element<'_, Message, R> = match self.snapshot.active_subscreen {
+                SubscreenKind::Map => self.view_map(),
+                SubscreenKind::Players => unreachable!(),
+                SubscreenKind::Areas => self.view_areas(),
+                SubscreenKind::Instructions => self.view_instructions(),
+                SubscreenKind::Groups => self.view_groups(),
+                SubscreenKind::Tech => self.view_tech(),
+            };
+            let content_rect = Rectangle { x: 16.0 * sx, y: 16.0 * sy, width: 992.0 * sx, height: 700.0 * sy };
+            layers.push(place_rect(content_rect, container(body).width(Length::Fill).height(Length::Fill)));
+        }
 
-        let backdrop = container(Space::new().width(Length::Fill).height(Length::Fill))
+        // 3. Bottom-left 7 tab icons + Civ Builder + bottom-right 6 toolbar icons (`se buttons.png`, no minimap)
+        let active_tab_idx = self.snapshot.active_subscreen.form_tab_index().map(|i| i as usize);
+        layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
+            &self.assets.chrome,
+            sx,
+            sy,
+            active_tab_idx,
+            Message::SwitchFormTab,
+            Message::OpenCivBuilder,
+            |act| match act {
+                ToolbarAction::MenuExit => Message::CloseDialog,
+                _ => Message::CloseDialog,
+            },
+        ));
+
+        Stack::with_children(layers).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).into()
+    }
+
+    fn push_players_full_view<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        sx: f32,
+        sy: f32,
+    ) {
+        let place = |x: f32, y: f32, w: f32, h: f32, el: Element<'a, Message, R>| -> Element<'a, Message, R> {
+            place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
+        };
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let text_sz = (11.5 * sy).clamp(9.0, 16.0);
+        let arrow = &self.assets.chrome.controls.combo.arrow;
+        let gold = Color::from_rgb8(245, 225, 145);
+
+        let dark_hdr = |caption: &'static str| -> Element<'_, Message, R> {
+            container(text(caption).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(alignment::Horizontal::Center)
+                .align_y(alignment::Vertical::Center)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
+                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
+                    ..container::Style::default()
+                })
+                .into()
+        };
+
+        let dark_cell = |value: &'static str| -> Element<'_, Message, R> {
+            container(text(value).font(font).size(text_sz).color(gold))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([0.0, 3.0 * sx])
+                .align_y(alignment::Vertical::Center)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
+                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
+                    ..container::Style::default()
+                })
+                .into()
+        };
+
+        let dark_combo = |value: &'static str| -> Element<'_, Message, R> {
+            container(
+                row![
+                    text(value).font(font).size(text_sz).color(gold).width(Length::Fill),
+                    image::Image::new(arrow.clone())
+                        .width(Length::Fixed(16.0 * sx))
+                        .height(Length::Fixed(16.0 * sy))
+                        .content_fit(ContentFit::Fill),
+                ]
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 2.0 * sx]),
+            )
             .width(Length::Fill)
             .height(Length::Fill)
             .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.52))),
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
+                border: Border { color: Color::from_rgba(0.75, 0.75, 0.75, 0.55), width: 1.0, radius: 0.0.into() },
                 ..container::Style::default()
-            });
-
-        Stack::new()
-            .push(backdrop)
-            .push(place_rect(rect, framed))
-            .width(Length::Fixed(size.width))
-            .height(Length::Fixed(size.height))
+            })
             .into()
+        };
+
+        // Top 5 sub-tab buttons (`Player Page 1`, `Player Page 2`, `AI Settings`, `Tech Tree`, `Options`)
+        let sub_tabs = [
+            ("Player Page 1", PlayersPage::General, "esub_players_general"),
+            ("Player Page 2", PlayersPage::Diplomacy, "esub_players_diplomacy"),
+            ("AI Settings", PlayersPage::Ai, "esub_players_ai"),
+            ("Tech Tree", PlayersPage::General, "esub_tab_tech"),
+            ("Options", PlayersPage::GameOptions, "esub_players_options"),
+        ];
+        for (i, (label, page, key)) in sub_tabs.into_iter().enumerate() {
+            let skin = FlatButtonSkin {
+                background: Color::BLACK,
+                pressed_background: Color::from_rgba(0.12, 0.12, 0.12, 0.95),
+                border_color: Color::from_rgba(0.35, 0.35, 0.35, 0.7),
+                font,
+                text_size: text_sz,
+                text_color: Color::WHITE,
+                focus_color: theme::BUTTON_FOCUS_COLOR,
+            };
+            let msg =
+                if i == 3 { Message::SelectSubscreen(SubscreenKind::Tech) } else { Message::SelectPlayersPage(page) };
+            layers.push(place(
+                4.0 + i as f32 * 149.0,
+                0.0,
+                145.0,
+                21.0,
+                FlatButton::new(skin, key, label).on_press(msg).into(),
+            ));
+        }
+
+        // Left column: Max Players, All Players, Set All Players
+        layers.push(place(4.0, 24.0, 126.0, 16.0, dark_hdr("Max Players")));
+        layers.push(place(4.0, 44.0, 126.0, 19.0, dark_combo("2 Players")));
+        layers.push(place(4.0, 72.0, 102.0, 16.0, dark_hdr("All Players")));
+        let set_all_skin = FlatButtonSkin {
+            background: Color::BLACK,
+            pressed_background: Color::from_rgba(0.15, 0.15, 0.15, 0.95),
+            border_color: Color::TRANSPARENT,
+            font,
+            text_size: text_sz,
+            text_color: Color::WHITE,
+            focus_color: theme::BUTTON_FOCUS_COLOR,
+        };
+        layers.push(place(
+            4.0,
+            92.0,
+            102.0,
+            20.0,
+            FlatButton::new(set_all_skin, "esub_players_set_all", "Set All Players").into(),
+        ));
+
+        // Resources header & 5 columns
+        layers.push(place(144.0, 24.0, 276.0, 16.0, dark_hdr("Resources")));
+        for (c, name) in ["Food", "Wood", "Stone", "Gold", "Iron"].iter().enumerate() {
+            layers.push(place(144.0 + c as f32 * 55.0, 44.0, 52.0, 16.0, dark_hdr(name)));
+            layers.push(place(144.0 + c as f32 * 55.0, 72.0, 52.0, 19.0, dark_cell("1000")));
+        }
+
+        // Start Epoch / End Epoch headers & All Players combos
+        layers.push(place(432.0, 44.0, 174.0, 16.0, dark_hdr("Start Epoch")));
+        layers.push(place(612.0, 44.0, 174.0, 16.0, dark_hdr("End Epoch")));
+        layers.push(place(432.0, 72.0, 174.0, 19.0, dark_combo("Prehistoric Age")));
+        layers.push(place(612.0, 72.0, 174.0, 19.0, dark_combo("Space Age")));
+
+        // Player rows (`Human` blue, `Player 2` red)
+        let default_rows = [
+            ("Human", Color::from_rgb8(0, 0, 255), ["15000", "15000", "5000", "10000", "10000"]),
+            ("Player 2", Color::from_rgb8(255, 0, 0), ["15000", "15000", "5000", "10000", "10000"]),
+        ];
+        for (r, (name, swatch, vals)) in default_rows.into_iter().enumerate() {
+            let y = 130.0 + r as f32 * 24.0;
+            layers.push(place(4.0, y, 102.0, 19.0, dark_cell(name)));
+            layers.push(place(
+                110.0,
+                y,
+                20.0,
+                19.0,
+                container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(swatch)),
+                        border: Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
+                        ..container::Style::default()
+                    })
+                    .into(),
+            ));
+            for (c, val) in vals.iter().enumerate() {
+                layers.push(place(144.0 + c as f32 * 55.0, y, 52.0, 19.0, dark_cell(val)));
+            }
+            layers.push(place(432.0, y, 174.0, 19.0, dark_combo("Prehistoric Age")));
+            layers.push(place(612.0, y, 174.0, 19.0, dark_combo("Space Age")));
+        }
     }
 
     fn view_map<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
@@ -1137,6 +1257,7 @@ impl EditorSubscreensScreen {
         column![mode_row, props, actions].spacing(8.0).width(Length::Fill).height(Length::Fill).into()
     }
 
+    #[allow(dead_code)]
     fn view_players<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
         let left = PaletteList::new(
             self.editor_skin(),
@@ -1196,6 +1317,7 @@ impl EditorSubscreensScreen {
         row![left, right].spacing(10.0).width(Length::Fill).height(Length::Fill).into()
     }
 
+    #[allow(dead_code)]
     fn view_diplomacy_matrix<R: UiRenderer + 'static>(&self) -> Element<'_, Message, R> {
         let font = theme::sans(iced_core::font::Weight::Normal);
         let mut grid = column![].spacing(6.0);

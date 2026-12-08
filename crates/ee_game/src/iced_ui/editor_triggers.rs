@@ -14,14 +14,14 @@
 //!   `screens::scenario_editor_ffi` / safe toolkit control ops (never `with_world_mut`).
 
 use ee_iced::{
-    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, PanelSkin,
-    ProbeWrap, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, SkinnedPanel, TreeNode, TreeView, UiRenderer,
+    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
+    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView, UiRenderer,
 };
-use iced_core::{alignment, Background, Border, Color, Length, Point, Rectangle, Size};
-use iced_widget::{button, column, container, row, scrollable, text, Space, Stack};
+use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
+use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
 use super::hud::is_point_in_rects;
-use super::scenario_editor::CTL_TAB_BASE;
+use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
 use crate::screens::editor_ids::{
     EE_SCREENS_SE_ENTITY_GROUP_AREA, EE_SCREENS_SE_ENTITY_GROUP_CONDITION, EE_SCREENS_SE_ENTITY_GROUP_EFFECT,
@@ -87,9 +87,9 @@ pub const CTL_OBJECT_UNIT_LIST: u32 = 0x83a;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x89a;
 
 // Fractional layout rectangles (1024 x 768 design).
-// Leaves `y = 0.044..0.440` transparent so the user can click units / drag areas on the 3D map.
-pub const RECT_TOP_BAR: [f32; 4] = [0.0, 0.0, 1.0, 0.044];
-pub const RECT_WORKBENCH: [f32; 4] = [0.0, 0.440, 1.0, 1.0];
+// Leaves `y = 0..447` completely transparent so the user can see the 3D map, click units, and drag areas.
+pub const RECT_UPPER_PANEL: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 606.0 / 768.0];
+pub const RECT_WORKBENCH: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 1.0];
 pub const RECT_SHOW_UI_BTN: [f32; 4] = [0.90, 0.0, 1.0, 0.044];
 
 /// The five trigger-editor sub-screens (`EESETriggerScreenKind`, `editor_ids.rs`).
@@ -428,6 +428,7 @@ pub struct Snapshot {
     // Area sub-screen state
     pub area_is_rectangle: bool,
     pub area_props: Vec<PropertyRow>,
+    pub has_live_entries: bool,
     pub status_text: String,
 }
 
@@ -506,6 +507,7 @@ impl Snapshot {
             selected_map_units,
             area_is_rectangle: true,
             area_props: default_area_props(),
+            has_live_entries: !raw_empty,
             status_text: format!("Trigger Editor — {}", active_sub.label()),
         }
     }
@@ -909,13 +911,13 @@ fn default_area_props() -> Vec<PropertyRow> {
 /// GPU/CPU visual assets for [`EditorTriggersScreen`].
 #[derive(Clone, Debug)]
 pub struct Assets {
-    pub panel: PanelSkin,
+    pub chrome: EditorChromeAssets,
 }
 
 impl Assets {
-    /// Loads the shared silver panel skin from `Data/Textures/EEGenericBack.png`.
+    /// Loads `scenpart.png`, `se buttons.png`, and `uicontrols.png`.
     pub fn load() -> Result<Self, String> {
-        Ok(Self { panel: theme::load_panel_skin()? })
+        Ok(Self { chrome: EditorChromeAssets::load()? })
     }
 }
 
@@ -939,6 +941,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
     SelectSubScreen(TriggerSubScreen),
+    SwitchFormTab(usize),
     BackToEditor,
     ToggleHideUi,
     EntryToolbar(EntryToolbarOp),
@@ -1018,13 +1021,13 @@ impl EditorTriggersScreen {
         self.snapshot.selected_map_units = snapshot.selected_map_units;
     }
 
-    /// Logical rectangles occupied by visible Trigger Editor panels so `iced_ui::offer` lets 3D map clicks pass
-    /// through to the upper viewport.
+    /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`) so `iced_ui::offer` lets 3D map
+    /// clicks pass through to the upper viewport (`y = 0..447`).
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
             vec![scale_rect(RECT_SHOW_UI_BTN, size)]
         } else {
-            vec![scale_rect(RECT_TOP_BAR, size), scale_rect(RECT_WORKBENCH, size)]
+            vec![scale_rect(RECT_WORKBENCH, size)]
         }
     }
 
@@ -1038,6 +1041,7 @@ impl EditorTriggersScreen {
                 self.snapshot.status_text = format!("Trigger Editor — {}", sub.label());
                 vec![Action::ScenarioControlEvent { control: sub.tab_control_id(), event: EE_SCREENS_SE_SHOW_TAB }]
             }
+            Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
             Message::BackToEditor => {
                 // Switch back to the Map tab (index 0) on `EEUIFScenarioEditor`.
                 vec![Action::TriggerControl(CTL_TAB_BASE)]
@@ -1240,15 +1244,17 @@ impl EditorTriggersScreen {
         }
     }
 
-    /// Builds the iced element tree for the Trigger / Condition / Effect / Action sub-dialogs at `size`.
-    pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
+    /// Builds the iced element tree for the Trigger / Condition / Effect / Action sub-dialogs at `size`, matching the
+    /// original double-`scenpart.png` parchment layout (`y = 447..606` + `y = 606..768`) with `y = 0..447` 100%
+    /// transparent over the 3D world.
+    pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let sx = (size.width / DESIGN.width).max(0.5);
         let sy = (size.height / DESIGN.height).max(0.5);
         let editor_skin = EditorWidgetSkin {
             font: theme::sans(iced_core::font::Weight::Normal),
-            text_size: (12.0 * sy).clamp(10.0, 18.0),
-            row_height: (23.0 * sy).clamp(18.0, 32.0),
-            indent_px: (12.0 * sx).clamp(8.0, 20.0),
+            text_size: (11.5 * sy).clamp(9.5, 16.0),
+            row_height: (20.0 * sy).clamp(16.0, 28.0),
+            indent_px: (10.0 * sx).clamp(6.0, 18.0),
             ..EditorWidgetSkin::default()
         };
 
@@ -1259,127 +1265,146 @@ impl EditorTriggersScreen {
             return Stack::new().width(Length::Fill).height(Length::Fill).push(place_rect(show_rect, btn)).into();
         }
 
-        let top_rect = scale_rect(RECT_TOP_BAR, size);
-        let work_rect = scale_rect(RECT_WORKBENCH, size);
-
-        Stack::new()
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .push(place_rect(top_rect, self.view_top_bar::<R>(sx, sy)))
-            .push(place_rect(work_rect, self.view_workbench::<R>(sx, sy, &editor_skin)))
-            .into()
-    }
-
-    fn view_top_bar<R: UiRenderer + 'static>(&self, sx: f32, sy: f32) -> Element<'_, Message, R> {
-        let bg = SkinnedPanel::new(self.assets.panel.clone(), 0.88, false, sx, sy);
-        let mut bar_items: Vec<Element<'_, Message, R>> = Vec::with_capacity(TriggerSubScreen::ALL.len() + 4);
-        bar_items.push(
-            text("TRIGGER EDITOR")
-                .font(theme::sans(iced_core::font::Weight::Bold))
-                .size((12.0 * sy).clamp(10.0, 18.0))
-                .color(theme::BUTTON_FOCUS_COLOR)
-                .into(),
-        );
-        for sub in TriggerSubScreen::ALL {
-            let active = self.snapshot.active_sub == sub;
-            let w = if sub == TriggerSubScreen::Effects { 116.0 } else { 78.0 };
-            bar_items.push(
-                container(
-                    FlatButton::new(flat_btn_skin(sy, active), sub.probe_key(), sub.label())
-                        .on_press(Message::SelectSubScreen(sub)),
-                )
-                .width(Length::Fixed(w * sx))
-                .height(Length::Fill)
-                .into(),
-            );
-        }
-        bar_items.push(Space::new().width(Length::Fill).into());
-        bar_items.push(
-            text(&self.snapshot.status_text)
-                .font(theme::sans(iced_core::font::Weight::Normal))
-                .size((11.0 * sy).clamp(9.0, 15.0))
-                .color(Color::from_rgb8(210, 220, 230))
-                .into(),
-        );
-        bar_items.push(
-            container(FlatButton::new(flat_btn_skin(sy, false), "et_btn_back", "Back").on_press(Message::BackToEditor))
-                .width(Length::Fixed(52.0 * sx))
-                .height(Length::Fill)
-                .into(),
-        );
-        bar_items.push(
-            container(
-                FlatButton::new(flat_btn_skin(sy, false), "et_btn_hide_ui", "Hide").on_press(Message::ToggleHideUi),
-            )
-            .width(Length::Fixed(48.0 * sx))
-            .height(Length::Fill)
-            .into(),
-        );
-
-        let inner = container(row(bar_items).spacing(4.0 * sx).align_y(alignment::Vertical::Center))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([3.0 * sy, 8.0 * sx]);
-        Stack::with_children(vec![bg.into(), inner.into()]).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    fn view_workbench<R: UiRenderer + 'static>(
-        &self,
-        sx: f32,
-        sy: f32,
-        skin: &EditorWidgetSkin,
-    ) -> Element<'_, Message, R> {
-        let bg = SkinnedPanel::new(self.assets.panel.clone(), 0.88, false, sx, sy);
-
-        // Left column (30%): Entry TreeView + Entry Toolbar (New/Dup/Del/Sort/Up/Dn/IDs)
-        let mut toolbar_btns: Vec<Element<'_, Message, R>> = Vec::with_capacity(EntryToolbarOp::ALL.len());
-        for op in EntryToolbarOp::ALL {
-            let active = op == EntryToolbarOp::ShowDebugIds && self.snapshot.show_debug_ids;
-            toolbar_btns.push(
-                container(
-                    FlatButton::new(flat_btn_skin(sy, active), op.probe_key(), op.label())
-                        .on_press(Message::EntryToolbar(op)),
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .into(),
-            );
-        }
-        let tree = TreeView::new(
-            skin.clone(),
-            "et_entry_tree",
-            &self.snapshot.entry_tree,
-            self.snapshot.selected_entry,
-            Message::TreeSelect,
-            Message::TreeToggle,
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .view::<R>();
-
-        let left_pane = column![
-            section_heading(&format!("{} List", self.snapshot.active_sub.label()), sy),
-            tree,
-            row(toolbar_btns).spacing(3.0 * sx).width(Length::Fill),
-        ]
-        .spacing(5.0 * sy)
-        .width(Length::FillPortion(3))
-        .height(Length::Fill);
-
-        // Right column (70%): Sub-screen specific editor body
-        let right_pane: Element<'_, Message, R> = match self.snapshot.active_sub {
-            TriggerSubScreen::Triggers => self.view_triggers_pane::<R>(sx, sy, skin),
-            TriggerSubScreen::Conditions => self.view_conditions_pane::<R>(sx, sy, skin),
-            TriggerSubScreen::Effects => self.view_effects_pane::<R>(sx, sy, skin),
-            TriggerSubScreen::Objects => self.view_objects_pane::<R>(sx, sy, skin),
-            TriggerSubScreen::Areas => self.view_areas_pane::<R>(sx, sy, skin),
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let text_sz = (11.0 * sy).clamp(8.5, 15.0);
+        let gold = Color::from_rgb8(245, 225, 145);
+        let place = |x: f32, y: f32, w: f32, h: f32, el: Element<'a, Message, R>| -> Element<'a, Message, R> {
+            place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
         };
 
-        let body = container(row![left_pane, right_pane].spacing(8.0 * sx).height(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([8.0 * sy, 10.0 * sx]);
-        Stack::with_children(vec![bg.into(), body.into()]).width(Length::Fill).height(Length::Fill).into()
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
+
+        // 1. Upper `scenpart.png` panel (`y = 447..609`, exact 162px tile height so rows align 1:1 with `scenpart.png`;
+        //    the lower panel drawn next at `y = 606..768` cleanly covers rows 606..609).
+        layers.push(place_rect(
+            Rectangle { x: 0.0, y: 447.0 * sy, width: size.width, height: 162.0 * sy },
+            image::Image::new(self.assets.chrome.panel_bg.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        ));
+
+        // 2. Lower `scenpart.png` panel (`y = 606..768`)
+        layers.push(place_rect(
+            scale_rect(RECT_BOTTOM_PANEL, size),
+            image::Image::new(self.assets.chrome.panel_bg.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        ));
+
+        // 3. Five trigger sub-tab buttons (`Trigger`, `Condition`, `Effect`, `Object`, `Area`) at top-left of upper panel
+        const SHORT_LABELS: [(&str, TriggerSubScreen); 5] = [
+            ("Trigger", TriggerSubScreen::Triggers),
+            ("Condition", TriggerSubScreen::Conditions),
+            ("Effect", TriggerSubScreen::Effects),
+            ("Object", TriggerSubScreen::Objects),
+            ("Area", TriggerSubScreen::Areas),
+        ];
+        for (i, (label, sub)) in SHORT_LABELS.into_iter().enumerate() {
+            let active = self.snapshot.active_sub == sub;
+            let skin = FlatButtonSkin {
+                background: Color::from_rgba(0.0, 0.0, 0.0, if active { 0.35 } else { 0.48 }),
+                pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.65),
+                border_color: if active {
+                    Color::from_rgba(0.85, 0.85, 0.85, 0.7)
+                } else {
+                    Color::from_rgba(0.3, 0.25, 0.18, 0.65)
+                },
+                font,
+                text_size: text_sz,
+                text_color: gold,
+                focus_color: theme::BUTTON_FOCUS_COLOR,
+            };
+            layers.push(place(
+                4.0 + i as f32 * 60.0,
+                455.0,
+                58.0,
+                18.0,
+                FlatButton::new(skin, sub.probe_key(), label).on_press(Message::SelectSubScreen(sub)).into(),
+            ));
+        }
+
+        // 4. Entry list box (`x = 4..304, y = 475..583`) + scrollbar strip (`306..322`)
+        let entry_box: Element<'_, Message, R> = if self.snapshot.has_live_entries {
+            TreeView::new(
+                editor_skin.clone(),
+                "et_entry_tree",
+                &self.snapshot.entry_tree,
+                self.snapshot.selected_entry,
+                Message::TreeSelect,
+                Message::TreeToggle,
+            )
+            .view::<R>()
+        } else {
+            ProbeWrap::new(
+                "et_entry_tree",
+                "Entries",
+                container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
+                        border: Border {
+                            color: Color::from_rgba(0.75, 0.75, 0.75, 0.65),
+                            width: 1.0,
+                            radius: 0.0.into(),
+                        },
+                        ..container::Style::default()
+                    }),
+            )
+            .into()
+        };
+        layers.push(place(4.0, 475.0, 300.0, 108.0, entry_box));
+
+        // 5. `New` button (`x = 4..94, y = 587..603`)
+        let new_skin = FlatButtonSkin {
+            background: Color::from_rgba(0.0, 0.0, 0.0, 0.48),
+            pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.70),
+            border_color: Color::from_rgba(0.35, 0.30, 0.22, 0.7),
+            font,
+            text_size: text_sz,
+            text_color: gold,
+            focus_color: theme::BUTTON_FOCUS_COLOR,
+        };
+        layers.push(place(
+            4.0,
+            587.0,
+            90.0,
+            17.0,
+            FlatButton::new(new_skin, "et_btn_new", "New").on_press(Message::EntryToolbar(EntryToolbarOp::New)).into(),
+        ));
+
+        // 6. Right-side detail editor (only shown when entries exist, matching toolkit blank parchment on empty scenario)
+        if self.snapshot.has_live_entries {
+            let detail: Element<'a, Message, R> = match self.snapshot.active_sub {
+                TriggerSubScreen::Triggers => self.view_triggers_pane::<R>(sx, sy, &editor_skin),
+                TriggerSubScreen::Conditions => self.view_conditions_pane::<R>(sx, sy, &editor_skin),
+                TriggerSubScreen::Effects => self.view_effects_pane::<R>(sx, sy, &editor_skin),
+                TriggerSubScreen::Objects => self.view_objects_pane::<R>(sx, sy, &editor_skin),
+                TriggerSubScreen::Areas => self.view_areas_pane::<R>(sx, sy, &editor_skin),
+            };
+            layers.push(place(328.0, 454.0, 688.0, 148.0, detail));
+        }
+
+        // 7. Bottom-left 7 tab icons + Civ Builder + bottom-right 6 toolbar icons (`se buttons.png`)
+        layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
+            &self.assets.chrome,
+            sx,
+            sy,
+            Some(4),
+            Message::SwitchFormTab,
+            Message::BackToEditor,
+            |act| match act {
+                ToolbarAction::MenuExit => Message::BackToEditor,
+                _ => Message::BackToEditor,
+            },
+        ));
+
+        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`)
+        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size));
+
+        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 
     fn view_triggers_pane<R: UiRenderer + 'static>(
