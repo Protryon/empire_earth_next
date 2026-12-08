@@ -517,3 +517,35 @@ Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in ord
   - `extended` (15/15 steady): 14/15 shots `<= 0.0066%`, minimap `0.0000%` (3/3), `space-stars-farthest` `0.0408%`.
   - `core` (27/27 steady): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
 - **Sim determinism**: `oracle` seed 2 exact match (`CT 3086 pt=43204 rng=65664aa9 oos=c2b4de7e`).
+
+### R4.4a Completion (2026-12-08, branch `r4-4-delete-classic-3d`)
+
+Deleted the obsolete classic 3D DX7/GE/GX rendering paths and `Engine::Classic` 3D fallbacks (`-5,040` net LOC across 34 files: `+227 / -5,267`) while preserving all old-UI 2D paths (`dx7/draw2d*`, `ge/list2d*`, `ge/game_hosts*`, `screens/*`, `ee_ui`, `ee_won_gui`, `render_lobby`) and `ge/`'s model store / `GameModels` / `GeModels`:
+
+1. **`Engine::Classic` 3D fallback removal** (`a6c8341bd`, `f990f31da`): All 3D, in-world 2D, and pointer passes now run unconditionally on `wgpu` (legacy `render.engine: classic` config values remain accepted by `settings.rs` and map to `wgpu` for 3D). Deleted classic 3D/world2d `RastCmd`/`GfxCmd` variants and wrappers in `ee_game/src/gamecpp/{ro_views.rs, ro_lists.rs, ro_models.rs, ro_raster.rs, ro_units.rs, gfxops_direct.rs, rast.rs, render_object.rs, effect_host.rs}`, classic pointer save-under branches in `rts/graphics.rs`, and the classic fallback in `screens/cu_direct.rs`; routed standalone `ro_raster::model_draw` (selection rings & placement ghosts) through `ro_models::draw_model`.
+2. **Dead DX7 3D modules deleted** (`1c239db58`): Deleted `dx7/draw_model.rs`, `dx7/draw_terrain.rs`, `dx7/draw_terrain/tests.rs`, all 8 dead 3D `ee_dx7r_draw_*` entry points, and 3D `DrawHost`/matrix/material helpers in `dx7/{draw.rs, draw_ffi.rs, gx.rs}`. Simplified `ee_dx7r_light_terrain` and `ee_dx7r_transform_to_camera` to gather `TerrainLights` and advance `water_time` directly with no per-frame CPU vertex transform/lighting loop.
+3. **GX 3D shader/uniforms & GE terrain render buffers stripped** (`d9bfb7173`): Stripped the 8-light Blinn-Phong lighting, material, and 3D fog paths from GX's WGSL shader and uniform struct (`FixedFunctionUniform` 1,200 B -> 112 B, deleted `LightUniform`), leaving only the 2D textured/colored quad pipeline for the old UI. Removed dead classic 3D terrain render-vertex, polygon, skirt/cliff vertex, and material-list buffers/FFI from `ge/tmobj.rs` plus retired goldens (`gx/golden_{shaders,uniforms}.txt`, `ge/tmobj_golden.rs`, `ge/golden_gtm.txt`).
+
+#### Census Before / After R4.4a (`26b9d20d6` -> `r4-4-delete-classic-3d`)
+
+| Scope | `unsafe_blocks` | `unsafe_fn` | `unsafe_total` | `repr_c` | `test_unsafe` | `untyped_fns` | `int_dispatch` | `raw_ptr_fns` | `c_named_fns` | `ptr_casts` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` before | 595 | 650 | 1249 | 42 | 383 | 223 | 112 | 839 | 467 | 381 | 1386 |
+| `ee_render` after | 532 (`-63`) | 631 (`-19`) | 1167 (`-82`) | 36 (`-6`) | 362 (`-21`) | 219 (`-4`) | 108 (`-4`) | 811 (`-28`) | 453 (`-14`) | 358 (`-23`) | 1359 (`-27`) |
+| `ee_game` before | 2090 | 401 | 2505 | 210 | 166 | 1029 | 1484 | 1475 | 1210 | 3028 | 4163 |
+| `ee_game` after | 2090 (`0`) | 401 (`0`) | 2505 (`0`) | 210 (`0`) | 166 (`0`) | 1029 (`0`) | 1478 (`-6`) | 1462 (`-13`) | 1210 (`0`) | 3024 (`-4`) | 4155 (`-8`) |
+| **Workspace TOTAL** | **5729 (`-63`)** | **2356 (`-19`)** | **8159 (`-82`)** | **724 (`-6`)** | **1514 (`-21`)** | **3996 (`-4`)** | **3305 (`-10`)** | **4882 (`-41`)** | **3858 (`-14`)** | **6258 (`-27`)** | **11449 (`-35`)** |
+
+#### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `unsafe_census.py --ratchet 26b9d20d6`, `extern_c_classify.py --check --strict`: all PASS.
+- Unit tests: `ee_render` 902 passed, `ee_game` 1,521 passed, `ee_sim` 2,664 passed (0 failed).
+- `tools/gates.sh`: `GATES PASS` (`tour`, `ai-game` PT 10781, `lan-game` PT 2655/2655).
+- `oracle` seed 2: exact match (`CT 3086 pt=43204 tick=43204 ms=2700250 rng=65664aa9 oos=c2b4de7e units=373/e960cc94 ai=73ed1e7a inputs=3`).
+- `render_compare.py` (`wgpu` vs saved classic baseline):
+  - `extended` (15/15 steady `yes/yes`): 14/15 shots `<= 0.0066%`, `space-stars-farthest` `0.0408%`, minimap `0.0000%` (3/3).
+  - `core` (27/27 steady `yes/yes`): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` (particle noise floor).
+
+#### Remaining Prerequisites Before Deleting `ge/` & Old-UI 2D
+- **R4.1 (preload) -> R4.1b (renderer-owned model description walk)**: R4.1 preloads glTF into `MeshTable`; R4.1b must move the model hierarchy/material/LOD walk off `GeModels` (`dx7/draw_ffi.rs` + `ro_models.rs`) onto renderer-owned model descriptions before `ge/`'s model store can be deleted.
+- **R4.2b (sim-owned collision geometry)**: Move model-triangle hit tests off `ge/physical_walk.rs::GameModels` onto sim-owned collision geometry (keeping `oracle` seed 2 bit-for-bit identical) before deleting `ge/`'s model store.
+- **`iced` Phase 3 (old-UI 2D retirement)**: Keep `dx7/draw2d*`, `gx` 2D textured quad/blit/text paths, `ge/list2d*`, `ge/game_hosts*`, `ee_ui`, `ee_won_gui`, `render_lobby`, and `test_fixture.rs` until `iced` Phase 3 removes the old UI.
