@@ -169,7 +169,7 @@ pub fn find_model_in_path(path: usize, name: &[u8], shared: &[(u32, i32)]) -> (i
     let (status, model) = find_model(&FsPathHost(path), name, shared);
     #[cfg(not(test))]
     if let Some(ref cem) = model {
-        crate::gx::ffi::with_renderer(|r| {
+        crate::gx::ffi::with_active_renderer(|r| {
             r.preload_cem_model(cem, shared);
         });
     }

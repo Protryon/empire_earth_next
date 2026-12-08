@@ -686,7 +686,8 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
         let set_unit_pm_model = |unit: u64, model: *mut c_void| {
             let offset = std::mem::offset_of!(crate::world::unit::Unit, physical_model)
                 + std::mem::offset_of!(crate::world::unit::UnitPhysicalModel, model);
-            (crate::host::game().ee_ge_pm_set_model)(at(unit, offset), model);
+            let collision_id = (crate::host::game().ee_ge_pm_set_model)(at(unit, offset), model);
+            with_unit_mut(unit, |u| u.physical_model.collision_model = collision_id);
         };
         let affecting = std::ptr::addr_of_mut!((*cx(unit)).mAffectingAreaEffects);
         let area = std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects);
