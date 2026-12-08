@@ -191,9 +191,25 @@ pub fn on_login_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_login_screen()
 }
 
-/// The WON online initialization failed (`gLobbyData->mInitFailed`).
+/// The WON online initialization failed (`gLobbyData->mInitFailed` or `InitLogic` has active start-up errors).
 pub fn internet_init_failed() -> bool {
-    is_open() && crate::gameprv::init_failed()
+    if !is_open() {
+        return false;
+    }
+    if crate::gameprv::init_failed() {
+        return true;
+    }
+    crate::lobbyprv::logic_call(crate::lobbyprv::Logic::Init, crate::logics::EeWonLogicCall::InitField, 0, 0, 0)
+        .is_some_and(|errors| errors != 0)
+}
+
+/// Retries WON online initialization (`InitLogic::Start(true)`, same as `InitFailedCtrl.RetryButton`).
+pub fn internet_retry_init() -> bool {
+    if !is_open() {
+        return false;
+    }
+    crate::lobbyprv::logic_call(crate::lobbyprv::Logic::Init, crate::logics::EeWonLogicCall::InitStart, 1, 0, 0)
+        .is_some()
 }
 
 /// Whether this player is a moderator in the current Internet routing room.
@@ -619,8 +635,44 @@ mod tests {
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
         assert!(!internet_init_failed());
+        assert!(!internet_retry_init());
         assert!(!internet_is_moderator());
         assert!(internet_players().is_empty());
+    }
+
+    #[test]
+    fn init_logic_error_state_and_retry_restart() {
+        use crate::logics::{EeWonLogic, EeWonLogicCall as C, EeWonLogicKind, EeWonLogicOp as Op};
+        use std::cell::Cell;
+
+        thread_local! {
+            static DNS_STARTS: Cell<u32> = const { Cell::new(0) };
+        }
+
+        DNS_STARTS.with(|n| n.set(0));
+        let init = EeWonLogic::new(
+            EeWonLogicKind::Init,
+            std::ptr::null_mut(),
+            Some(|_, op, _, _, _, _| match op {
+                Op::DnsReady | Op::DnsTestReady => 1,
+                Op::OpStatus => -1, // failed DNS lookup
+                Op::RunDnsTest => {
+                    DNS_STARTS.with(|n| n.set(n.get() + 1));
+                    0
+                }
+                _ => 0,
+            }),
+        );
+        assert_eq!(init.call(C::InitField, 0, 0, 0), 0, "no init errors initially");
+
+        // Failing DNS test sets InitLogic's error bitmask.
+        init.call(C::InitDns, 1, 0, 0);
+        assert_ne!(init.call(C::InitField, 0, 0, 0), 0, "failed DNS sets InitLogic errors");
+
+        // Retry (`InitStart` with retry=1) clears errors and restarts the DNS test.
+        init.call(C::InitStart, 1, 0, 0);
+        assert_eq!(init.call(C::InitField, 0, 0, 0), 0, "retry clears InitLogic errors");
+        assert_eq!(DNS_STARTS.with(Cell::get), 1, "retry restarts DNS test");
     }
 
     #[test]

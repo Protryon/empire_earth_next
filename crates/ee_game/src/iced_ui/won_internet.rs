@@ -12,14 +12,15 @@
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs` behind
 //! `config.yaml` `ui_iced.won_internet` (default `false`).
 
-use ee_iced::{
-    ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedPanel, SkinnedToggle, UiRenderer,
-};
+use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, row, scrollable, text, text_input, Space, Stack};
 
-use super::theme::{self, ControlSkins, DESIGN};
-use super::won::skin::{place_design, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonSkinAssets};
+use super::theme::{self, DESIGN};
+use super::won::skin::{
+    self, place_design, place_in_tab_bg, EtchedSeparator, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck,
+    WonSkinAssets, WonSpriteButton,
+};
 
 /// Form ID associated with the WON Internet lobby & account screens.
 pub const FORM_WON_INTERNET: u32 = 31;
@@ -72,10 +73,16 @@ pub struct Texts {
     /// `MOTDCtrl.Title`, `LobbyGlobal.News`
     pub announcements: String,
     pub news: String,
-    /// `CreateAccountCtrl.Title`, `.ReEnterPassword`, `.Email`, `.Create`
+    /// `CreateAccountCtrl.Title`, `.ReEnterPassword`, `.Email`, `.Birthdate`, `.Month`, `.Day`, `.Year`,
+    /// `.Newsletter`, `.Create`
     pub create_title: String,
     pub reenter_password: String,
     pub email: String,
+    pub birthdate: String,
+    pub birth_month: String,
+    pub birth_day: String,
+    pub birth_year: String,
+    pub newsletter: String,
     pub create: String,
     /// `CreateAccountCtrl.UsernameDesc`, `.PasswordDesc`, `.ConfirmPasswordDesc`, `.EmailDesc`: the fields' rules
     pub username_desc: String,
@@ -95,8 +102,10 @@ pub struct Texts {
     pub logout: String,
     /// `LobbyOptions.DefaultName`: the name of a user without one
     pub default_name: String,
-    /// `RoomDialog.Title`, `LobbyGlobal.CreateRoom`, `CreateRoomDialog.Title`, `.RoomName`
+    /// `RoomDialog.Title`, `MainInternetTab.ChangeRoom`, `LobbyGlobal.CreateRoom`, `CreateRoomDialog.Title`,
+    /// `.RoomName`
     pub rooms_title: String,
+    pub change_room: String,
     pub create_room: String,
     pub create_room_title: String,
     pub room_name: String,
@@ -199,6 +208,11 @@ impl Texts {
             create_title: get("CreateAccountCtrl", "Title"),
             reenter_password: get("CreateAccountCtrl", "ReEnterPassword"),
             email: get("CreateAccountCtrl", "Email"),
+            birthdate: get("CreateAccountCtrl", "Birthdate"),
+            birth_month: get("CreateAccountCtrl", "Month"),
+            birth_day: get("CreateAccountCtrl", "Day"),
+            birth_year: get("CreateAccountCtrl", "Year"),
+            newsletter: get("CreateAccountCtrl", "Newsletter"),
             create: get("CreateAccountCtrl", "Create"),
             username_desc: get("CreateAccountCtrl", "UsernameDesc"),
             password_desc: get("CreateAccountCtrl", "PasswordDesc"),
@@ -214,6 +228,7 @@ impl Texts {
             logout: get("RootScreen", "Logout"),
             default_name: get("LobbyOptions", "DefaultName"),
             rooms_title: get("RoomDialog", "Title"),
+            change_room: get("MainInternetTab", "ChangeRoom"),
             create_room: get("LobbyGlobal", "CreateRoom"),
             create_room_title: get("CreateRoomDialog", "Title"),
             room_name: get("CreateRoomDialog", "RoomName"),
@@ -474,35 +489,14 @@ const STATUS_PROGRESS_COLOR: Color = Color::from_rgb8(235, 175, 70);
 const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
 const BADGE_MOD_COLOR: Color = Color::from_rgb8(245, 195, 65);
 const BADGE_FRIEND_COLOR: Color = Color::from_rgb8(110, 225, 130);
-const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
-const ROW_HOVER_BG: Color = Color::from_rgba(0.18, 0.24, 0.36, 0.65);
-const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
-const HEADER_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.85);
+const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
+const ROW_HOVER_BG: Color = Color::from_rgba(0.19, 0.42, 0.77, 0.45);
+const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.45);
 const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
-const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.70);
+const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.65);
 const LOGIN_PANEL_BG: Color = Color::from_rgba(13.0 / 255.0, 13.0 / 255.0, 13.0 / 255.0, 0.5);
 const LOGIN_TITLE_COLOR: Color = Color::from_rgb8(0xFF, 0xFF, 0x55);
 const MOTD_LINE_COLOR: Color = Color::from_rgb8(0xB0, 0xB0, 0xB0);
-
-/// Design rectangles at 1024 x 768.
-const RECT_TOP_NAV: [f32; 4] = [20.0, 14.0, 1004.0, 68.0];
-const RECT_BOTTOM_BAR: [f32; 4] = [20.0, 704.0, 1004.0, 754.0];
-
-// Root view panels
-const RECT_ROOT_LEFT: [f32; 4] = [20.0, 78.0, 520.0, 696.0];
-const RECT_ROOT_RIGHT: [f32; 4] = [532.0, 78.0, 1004.0, 696.0];
-
-// Create Account / TOU / Credits modal panel
-const RECT_DIALOG_LARGE: [f32; 4] = [132.0, 92.0, 892.0, 676.0];
-
-// Internet Lobby layout (3-column top + bottom chat)
-const RECT_ROOMS_SIDEBAR: [f32; 4] = [20.0, 78.0, 232.0, 466.0];
-const RECT_GAMES_CENTER: [f32; 4] = [242.0, 78.0, 774.0, 466.0];
-const RECT_PLAYERS_SIDEBAR: [f32; 4] = [784.0, 78.0, 1004.0, 466.0];
-const RECT_LOBBY_CHAT: [f32; 4] = [20.0, 476.0, 1004.0, 696.0];
-
-// Lobby modal overlay
-const RECT_LOBBY_MODAL: [f32; 4] = [232.0, 148.0, 792.0, 600.0];
 
 /// Top-level multiplayer mode tabs in [`WonRootScreen`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -715,13 +709,17 @@ pub struct LoginForm {
     pub error: Option<FormError>,
 }
 
-/// Form state for WON Account Creation.
+/// Form state for WON Account Creation (`CreateAccountCtrl.cfg`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CreateAccountForm {
     pub username: String,
     pub password: String,
     pub confirm_password: String,
     pub email: String,
+    pub birth_month: String,
+    pub birth_day: String,
+    pub birth_year: String,
+    pub newsletter: bool,
     pub tou_accepted: bool,
     pub error: Option<FormError>,
 }
@@ -997,11 +995,17 @@ pub enum Message {
     ToggleRememberPassword,
     SubmitLogin,
     OpenCreateAccount,
+    RetryInit,
     // Create Account & TOU
     CreateUsernameChanged(String),
     CreatePasswordChanged(String),
     CreateConfirmPasswordChanged(String),
     CreateEmailChanged(String),
+    CreateBirthMonthChanged(String),
+    CreateBirthDayChanged(String),
+    CreateBirthYearChanged(String),
+    ToggleNewsletter,
+    ToggleTouAgreeCheck,
     OpenTou,
     AcceptTou,
     DeclineTou,
@@ -1046,6 +1050,7 @@ pub enum WonInternetAction {
     SelectRootTab(RootTab),
     OpenOptions,
     BackToMainMenu,
+    RetryInit,
     Login { username: String, password: String, remember_password: bool },
     CreateAccount { username: String, password: String, email: String },
     AcceptTou,
@@ -1071,31 +1076,16 @@ pub type Action = WonInternetAction;
 #[derive(Clone)]
 pub struct Assets {
     won: WonSkinAssets,
-    panel: PanelSkin,
-    gold_panel: PanelSkin,
-    button: ButtonSkin,
-    controls: ControlSkins,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets {
-            won: WonSkinAssets::synthetic(),
-            panel: theme::synthetic_panel_skin(),
-            gold_panel: theme::synthetic_gold_panel_skin(),
-            button: theme::synthetic_gold_button_skin(),
-            controls: theme::synthetic_control_skins(),
-        }
+        Assets { won: WonSkinAssets::synthetic() }
     }
 
     pub fn load() -> Result<Assets, String> {
-        let won = WonSkinAssets::load()?;
-        let panel = theme::load_panel_skin()?;
-        let gold_panel = theme::load_gold_panel_skin()?;
-        let button = theme::load_gold_button_skin()?;
-        let controls = theme::load_control_skins()?;
-        Ok(Assets { won, panel, gold_panel, button, controls })
+        Ok(Assets { won: WonSkinAssets::load()? })
     }
 }
 
@@ -1285,6 +1275,10 @@ impl WonRootScreen {
                 self.snapshot.sub_view = WonSubView::CreateAccount;
                 Vec::new()
             }
+            Message::RetryInit => {
+                self.snapshot.connection_status = ConnectionStatus::Connecting;
+                vec![WonInternetAction::RetryInit]
+            }
             Message::CreateUsernameChanged(v) => {
                 self.create_account_form.username = v.chars().take(24).collect();
                 self.create_account_form.error = None;
@@ -1302,6 +1296,27 @@ impl WonRootScreen {
             }
             Message::CreateEmailChanged(v) => {
                 self.create_account_form.email = v.chars().take(64).collect();
+                self.create_account_form.error = None;
+                Vec::new()
+            }
+            Message::CreateBirthMonthChanged(v) => {
+                self.create_account_form.birth_month = v.chars().filter(char::is_ascii_digit).take(2).collect();
+                Vec::new()
+            }
+            Message::CreateBirthDayChanged(v) => {
+                self.create_account_form.birth_day = v.chars().filter(char::is_ascii_digit).take(2).collect();
+                Vec::new()
+            }
+            Message::CreateBirthYearChanged(v) => {
+                self.create_account_form.birth_year = v.chars().filter(char::is_ascii_digit).take(4).collect();
+                Vec::new()
+            }
+            Message::ToggleNewsletter => {
+                self.create_account_form.newsletter = !self.create_account_form.newsletter;
+                Vec::new()
+            }
+            Message::ToggleTouAgreeCheck => {
+                self.create_account_form.tou_accepted = !self.create_account_form.tou_accepted;
                 self.create_account_form.error = None;
                 Vec::new()
             }
@@ -1642,98 +1657,52 @@ impl WonRootScreen {
             return Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into();
         }
 
-        let bg: Element<'_, Message, R> =
-            ee_iced::TiledSprite::tiled(won.main_bg_tile.clone(), DESIGN.width / 100.0, DESIGN.height / 100.0).into();
-        let fleet: Element<'_, Message, R> = place_design(
-            won.layout.root.tab_bg,
-            size,
-            iced_widget::image(won.fleet_bg.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(iced_core::ContentFit::Fill),
-        );
-        let border: Element<'_, Message, R> =
-            place_design(won.layout.root.tab_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy));
-
-        let mut layers: Vec<Element<'_, Message, R>> = vec![bg, fleet, border];
-        self.push_top_nav(&mut layers, size, sx, sy);
-
-        match self.snapshot.sub_view {
-            WonSubView::Root => self.push_root_overview(&mut layers, size, sx, sy),
-            WonSubView::InternetLobby => self.lobby_view().push_lobby_layers(&mut layers, size, sx, sy),
-            WonSubView::Login | WonSubView::CreateAccount | WonSubView::TermsOfUse | WonSubView::Credits => {}
-        }
-
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    fn push_top_nav<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let t = &self.snapshot.texts;
-        let nav_rect = theme::scale_rect(RECT_TOP_NAV, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.82, false, sx, sy), nav_rect));
-
-        let tab_btn = |tab: RootTab, key: &'static str| -> Element<'a, Message, R> {
-            let active = self.snapshot.active_tab == tab;
-            let mut skin = theme::flat_button_skin(if active { 0.85 } else { 0.45 }, (13.0 * sy).max(10.0));
-            if active {
-                skin.background = ROW_SELECTED_BG;
-                skin.border_color = TITLE_GOLD;
-                skin.text_color = TITLE_GOLD;
+        let mut content_layers: Vec<Element<'_, Message, R>> = Vec::new();
+        let (active_tab, logout_label, logout_key, logout_msg) = match self.snapshot.sub_view {
+            WonSubView::Root => {
+                self.push_root_overview(&mut content_layers, size, sx, sy);
+                let tab_idx = match self.snapshot.active_tab {
+                    RootTab::Internet => 0,
+                    RootTab::Lan => 1,
+                    RootTab::DirectConnect => 2,
+                };
+                (tab_idx, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu))
             }
-            FlatButton::new(skin, key, t.tab(tab)).on_press(Message::SelectRootTab(tab)).into()
+            WonSubView::InternetLobby => {
+                self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
+                (0, t.logout.as_str(), "won_lobby_logout", Some(Message::Logout))
+            }
+            WonSubView::Login | WonSubView::CreateAccount | WonSubView::TermsOfUse | WonSubView::Credits => {
+                (0, t.back.as_str(), "won_bottom_back", Some(Message::BackToMainMenu))
+            }
         };
 
-        let util_skin = theme::flat_button_skin(0.55, (12.0 * sy).max(9.0));
-        let options_btn: Element<'a, Message, R> =
-            FlatButton::new(util_skin.clone(), "won_nav_options", t.options.as_str())
-                .on_press(Message::OpenOptions)
-                .into();
-        let credits_btn: Element<'a, Message, R> =
-            FlatButton::new(util_skin.clone(), "won_nav_credits", t.credits.as_str())
-                .on_press(Message::OpenCredits)
-                .into();
-        let back_btn: Element<'a, Message, R> =
-            FlatButton::new(util_skin, "won_nav_back", t.back.as_str()).on_press(Message::BackToMainMenu).into();
-
-        let btn_h = (32.0 * sy).max(20.0);
-        let nav_row = row![
-            container(tab_btn(RootTab::Internet, "won_tab_internet"))
-                .width(Length::Fixed(104.0 * sx))
-                .height(Length::Fixed(btn_h)),
-            Space::new().width(6.0 * sx),
-            container(tab_btn(RootTab::Lan, "won_tab_lan"))
-                .width(Length::Fixed(86.0 * sx))
-                .height(Length::Fixed(btn_h)),
-            Space::new().width(6.0 * sx),
-            container(tab_btn(RootTab::DirectConnect, "won_tab_direct"))
-                .width(Length::Fixed(128.0 * sx))
-                .height(Length::Fixed(btn_h)),
-            Space::new().width(Length::Fill),
-            text(t.connection(self.snapshot.connection_status, &self.snapshot.username))
-                .size((12.0 * sy).max(9.0))
-                .font(font_norm)
-                .color(self.snapshot.connection_status.color()),
-            Space::new().width(12.0 * sx),
-            container(options_btn).width(Length::Fixed(78.0 * sx)).height(Length::Fixed(btn_h)),
-            Space::new().width(6.0 * sx),
-            container(credits_btn).width(Length::Fixed(76.0 * sx)).height(Length::Fixed(btn_h)),
-            Space::new().width(6.0 * sx),
-            container(back_btn).width(Length::Fixed(92.0 * sx)).height(Length::Fixed(btn_h)),
-        ]
-        .align_y(alignment::Vertical::Center)
-        .padding([0.0, 14.0 * sx]);
-
-        layers.push(place_rect(
-            container(nav_row).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
-            nav_rect,
-        ));
+        skin::won_root_chrome_tabs(
+            won,
+            size,
+            [&t.lobby, &t.lan, &t.direct_connect, &t.options, &t.credits],
+            [
+                Some("won_tab_internet"),
+                Some("won_tab_lan"),
+                Some("won_tab_direct"),
+                Some("won_nav_options"),
+                Some("won_nav_credits"),
+            ],
+            [
+                Some(Message::SelectRootTab(RootTab::Internet)),
+                Some(Message::SelectRootTab(RootTab::Lan)),
+                Some(Message::SelectRootTab(RootTab::DirectConnect)),
+                Some(Message::OpenOptions),
+                Some(Message::OpenCredits),
+            ],
+            active_tab,
+            true,
+            logout_label,
+            logout_key,
+            logout_msg,
+            content_layers,
+        )
     }
 
     fn push_root_overview<'a, R: UiRenderer + 'static>(
@@ -1743,82 +1712,139 @@ impl WonRootScreen {
         sx: f32,
         sy: f32,
     ) {
+        let won = &self.assets.won;
+        let tab_bg = won.layout.root.tab_bg;
+        let ly = &won.layout.internet;
+        let t = &self.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
 
-        let left_rect = theme::scale_rect(RECT_ROOT_LEFT, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.80, true, sx, sy), left_rect));
-
-        let t = &self.snapshot.texts;
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let enter_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin, "won_root_enter_internet", t.login.as_str())
-                .on_press(Message::EnterInternetMode)
-                .into();
-
+        // Left translucent WON panel: active mode heading, connection status, Login action
+        layers.push(place_in_tab_bg(
+            ly.root_left_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) },
+        ));
         let left_body = column![
-            text(t.tab(self.snapshot.active_tab)).size((20.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(18.0 * sy),
+            text(t.tab(self.snapshot.active_tab)).size((18.0 * sy).max(12.0)).font(font_bold).color(LOGIN_TITLE_COLOR),
+            Space::new().height(14.0 * sy),
             text(format!("{}: {}", t.status, t.connection(self.snapshot.connection_status, &self.snapshot.username)))
-                .size((14.0 * sy).max(10.0))
+                .size(body_px)
                 .font(font_bold)
                 .color(self.snapshot.connection_status.color()),
             Space::new().height(Length::Fill),
-            container(enter_btn).width(Length::Fixed(280.0 * sx)).height(Length::Fixed(48.0 * sy)),
         ]
-        .padding([20.0 * sy, 20.0 * sx])
+        .padding([12.0 * sy, 14.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
-        layers.push(place_rect(left_body, left_rect));
+        layers.push(place_in_tab_bg(ly.root_left_panel, tab_bg, size, left_body));
 
-        let right_rect = theme::scale_rect(RECT_ROOT_RIGHT, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.80, false, sx, sy), right_rect));
-        let news_body = column![
-            text(t.announcements.as_str()).size((16.0 * sy).max(11.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(8.0 * sy),
-            text(self.snapshot.motd.clone()).size((14.0 * sy).max(10.0)).font(font_norm).color(MOTD_COLOR),
-            Space::new().height(20.0 * sy),
-            text(t.news.as_str()).size((16.0 * sy).max(11.0)).font(font_bold).color(SUBHEADER_COLOR),
-            Space::new().height(8.0 * sy),
-            scrollable(
-                text(self.snapshot.server_news.clone()).size((13.0 * sy).max(10.0)).font(font_norm).color(Color::WHITE)
-            )
-            .width(Length::Fill)
-            .height(Length::Fill),
-        ]
-        .padding([20.0 * sy, 20.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-        layers.push(place_rect(news_body, right_rect));
-
-        self.push_bottom_back_bar(layers, size, sx, sy);
-    }
-
-    fn push_bottom_back_bar<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let bar_rect = theme::scale_rect(RECT_BOTTOM_BAR, size);
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let back_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin, "won_bottom_back", self.snapshot.texts.back.as_str())
-                .on_press(Message::BackToMainMenu)
+        let enter_btn: Element<'a, Message, R> =
+            WonButton::new(won.option_button.clone(), t.login.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::EnterInternetMode)
                 .into();
-        let bar = row![
-            Space::new().width(Length::Fill),
-            container(back_btn).width(Length::Fixed(240.0 * sx)).height(Length::Fixed(bar_rect.height)),
+        layers.push(place_in_tab_bg(
+            ly.root_enter_btn,
+            tab_bg,
+            size,
+            ProbeWrap::new("won_root_enter_internet", t.login.clone(), enter_btn),
+        ));
+
+        // Right translucent WON panel: MOTDCtrl-style Announcements & News
+        layers.push(place_in_tab_bg(
+            ly.root_right_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) },
+        ));
+        layers.push(place_in_tab_bg(
+            ly.root_right_divider,
+            tab_bg,
+            size,
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
+        ));
+        let news_body = column![
+            text(t.announcements.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            Space::new().height(12.0 * sy),
+            text(self.snapshot.motd.clone()).size(body_px).font(font_bold).color(MOTD_COLOR),
+            Space::new().height(14.0 * sy),
+            text(t.news.as_str()).size(title_px).font(font_bold).color(SUBHEADER_COLOR),
+            Space::new().height(6.0 * sy),
+            scrollable(text(self.snapshot.server_news.clone()).size(body_px).font(font_norm).color(Color::WHITE))
+                .width(Length::Fill)
+                .height(Length::Fill),
         ]
+        .padding([8.0 * sy, 12.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
-        layers.push(place_rect(bar, bar_rect));
+        layers.push(place_in_tab_bg(ly.root_right_panel, tab_bg, size, news_body));
     }
 }
 
 impl<'a> WonLoginView<'a> {
     fn push_login_layers<R: UiRenderer + 'static>(
+        &self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let s = self.screen;
+        let won = &s.assets.won;
+        let ly = &won.layout.login;
+        let t = &s.snapshot.texts;
+        let font_bold = theme::sans(iced_core::font::Weight::Bold);
+        let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (12.0 * sy).max(9.0);
+
+        self.push_login_top_left_and_options(layers, size, sx, sy);
+
+        // 3. Right panel: `MOTDCtrl` ("Announcements")
+        layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
+        layers.push(place_design(
+            [ly.right_panel[0] + 5.0, ly.right_panel[1] + 5.0, ly.right_panel[2] - 5.0, ly.right_divider[1]],
+            size,
+            text(t.announcements.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+        ));
+        layers.push(place_design(
+            ly.right_divider,
+            size,
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
+        ));
+        if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
+            let motd_col = column![
+                text(s.snapshot.motd.clone()).size(body_px).font(font_bold).color(MOTD_COLOR),
+                Space::new().height(8.0 * sy),
+                scrollable(text(s.snapshot.server_news.clone()).size(body_px).font(font_norm).color(Color::WHITE))
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            ]
+            .padding([6.0 * sy, 8.0 * sx])
+            .width(Length::Fill)
+            .height(Length::Fill);
+            layers.push(place_design(
+                [ly.right_panel[0] + 2.0, ly.right_divider[3] + 4.0, ly.right_panel[2] - 2.0, ly.right_panel[3] - 2.0],
+                size,
+                motd_col,
+            ));
+        }
+
+        self.push_login_status_bar(layers, size, sx, sy);
+    }
+
+    fn push_login_top_left_and_options<R: UiRenderer + 'static>(
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
         size: Size,
@@ -1864,7 +1890,7 @@ impl<'a> WonLoginView<'a> {
             let retry_btn: Element<'a, Message, R> =
                 WonButton::new(won.option_button.clone(), t.retry.as_str(), btn_px, sx, sy)
                     .translucent(true)
-                    .on_press(Message::RefreshGames)
+                    .on_press(Message::RetryInit)
                     .into();
             layers.push(place_design(
                 ly.init_retry_btn,
@@ -2033,39 +2059,25 @@ impl<'a> WonLoginView<'a> {
             size,
             ProbeWrap::new("won_login_overview", t.announcements.clone(), motd_btn),
         ));
+    }
 
-        // 3. Right panel: `MOTDCtrl` ("Announcements")
-        layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
-        layers.push(place_design(
-            [ly.right_panel[0] + 5.0, ly.right_panel[1] + 5.0, ly.right_panel[2] - 5.0, ly.right_divider[1]],
-            size,
-            text(t.announcements.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
-        ));
-        layers.push(place_design(
-            ly.right_divider,
-            size,
-            container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style { background: Some(MOTD_LINE_COLOR.into()), ..Default::default() }),
-        ));
-        if !s.snapshot.motd.is_empty() || !s.snapshot.server_news.is_empty() {
-            let motd_col = column![
-                text(s.snapshot.motd.clone()).size(body_px).font(font_bold).color(MOTD_COLOR),
-                Space::new().height(8.0 * sy),
-                scrollable(text(s.snapshot.server_news.clone()).size(body_px).font(font_norm).color(Color::WHITE))
-                    .width(Length::Fill)
-                    .height(Length::Fill),
-            ]
-            .padding([6.0 * sy, 8.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill);
-            layers.push(place_design(
-                [ly.right_panel[0] + 2.0, ly.right_divider[3] + 4.0, ly.right_panel[2] - 2.0, ly.right_panel[3] - 2.0],
-                size,
-                motd_col,
-            ));
-        }
+    fn push_login_status_bar<R: UiRenderer + 'static>(
+        &self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+    ) {
+        let s = self.screen;
+        let won = &s.assets.won;
+        let ly = &won.layout.login;
+        let t = &s.snapshot.texts;
+        let font_bold = theme::sans(iced_core::font::Weight::Bold);
+        let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
+        let init_failed = s.snapshot.connection_status == ConnectionStatus::Disconnected;
 
         // 4. Bottom status bar: `LoginStatusCtrl` ("Status", status message, "Other Multiplayer", "Back")
         layers.push(place_design(ly.status_bar, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
@@ -2114,13 +2126,22 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let ly = &won.layout.login;
         let f = &s.create_account_form;
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (11.0 * sy).max(8.5);
+        let btn_px = (12.0 * sy).round().clamp(9.0, 16.0);
 
-        let dlg_rect = theme::scale_rect(RECT_DIALOG_LARGE, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.88, true, sx, sy), dlg_rect));
+        // Authentic `LoginScreen.cfg`: left panels (`LoginCtrl` + `GettingStartedCtrl`) and bottom `LoginStatusCtrl`
+        // stay visible while `RightPanel` swaps `MOTDCtrl` for `CreateAccountCtrl`.
+        self.push_login_top_left_and_options(layers, size, sx, sy);
+
+        // Right panel: `CreateAccountCtrl` (`SunkenFrame3D` with translucent dark fill)
+        layers.push(place_design(ly.right_panel, size, SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) }));
 
         let mk_input = |placeholder: &'a str,
                         val: &str,
@@ -2130,9 +2151,9 @@ impl<'a> WonLoginView<'a> {
          -> Element<'a, Message, R> {
             let mut ti = text_input(placeholder, val)
                 .on_input(on_input)
-                .size((14.0 * sy).max(10.0))
+                .size(body_px)
                 .font(font_norm)
-                .padding([6.0 * sy, 8.0 * sx])
+                .padding([2.0 * sy, 5.0 * sx])
                 .style(input_style);
             if secure {
                 ti = ti.secure(true);
@@ -2144,33 +2165,54 @@ impl<'a> WonLoginView<'a> {
         let tou_status = if f.tou_accepted { t.tou_check.as_str() } else { t.tou_agree.as_str() };
         let tou_color = if f.tou_accepted { STATUS_OPEN_COLOR } else { STATUS_PROGRESS_COLOR };
 
-        let flat_skin = theme::flat_button_skin(0.65, (13.0 * sy).max(10.0));
-        let view_tou_btn: Element<'a, Message, R> =
-            FlatButton::new(flat_skin, "won_create_view_tou", t.tou_title.as_str()).on_press(Message::OpenTou).into();
+        let view_tou_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_view_tou",
+            t.tou_title.clone(),
+            WonButton::new(won.option_button.clone(), t.tou_title.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::OpenTou),
+        )
+        .into();
 
-        let btn_skin = scaled_button_skin(&s.assets.button, sy);
-        let submit_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin.clone(), "won_create_submit", t.create.as_str())
-                .on_press(Message::SubmitCreateAccount)
-                .into();
-        let cancel_btn: Element<'a, Message, R> = SkinnedButton::new(btn_skin, "won_create_cancel", t.back.as_str())
-            .on_press(Message::CancelCreateAccount)
-            .into();
+        let newsletter_check: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_newsletter",
+            t.newsletter.clone(),
+            WonCheck::new(won.checkbox.clone(), f.newsletter, t.newsletter.as_str(), (10.0 * sy).max(8.0), sx, sy)
+                .on_press_maybe(Some(Message::ToggleNewsletter)),
+        )
+        .into();
+
+        let submit_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_submit",
+            t.create.clone(),
+            WonButton::new(won.option_button.clone(), t.create.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::SubmitCreateAccount),
+        )
+        .into();
+        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_cancel",
+            t.back.clone(),
+            WonButton::new(won.option_button.clone(), t.back.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::CancelCreateAccount),
+        )
+        .into();
 
         let error_line: Element<'a, Message, R> = match f.error {
-            Some(err) => text(t.error(err)).size((13.0 * sy).max(10.0)).font(font_bold).color(ERROR_RED).into(),
-            None => Space::new().height(16.0 * sy).into(),
+            Some(err) => text(t.error(err)).size((10.5 * sy).max(8.0)).font(font_bold).color(ERROR_RED).into(),
+            None => Space::new().height(12.0 * sy).into(),
         };
 
-        let label_w = 170.0 * sx;
-        let field_h = 34.0 * sy;
+        let label_w = 108.0 * sx;
+        let field_h = 22.0 * sy;
         let body = column![
-            text(t.create_title.as_str()).size((22.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(16.0 * sy),
+            text(t.create_title.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR),
+            Space::new().height(8.0 * sy),
             row![
                 text(t.username.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
+                    .size(body_px)
+                    .font(font_norm)
                     .color(Color::WHITE)
                     .width(Length::Fixed(label_w)),
                 container(mk_input(
@@ -2184,11 +2226,11 @@ impl<'a> WonLoginView<'a> {
                 .height(Length::Fixed(field_h)),
             ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(10.0 * sy),
+            Space::new().height(6.0 * sy),
             row![
                 text(t.password.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
+                    .size(body_px)
+                    .font(font_norm)
                     .color(Color::WHITE)
                     .width(Length::Fixed(label_w)),
                 container(mk_input(
@@ -2202,11 +2244,11 @@ impl<'a> WonLoginView<'a> {
                 .height(Length::Fixed(field_h)),
             ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(10.0 * sy),
+            Space::new().height(6.0 * sy),
             row![
                 text(t.reenter_password.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
+                    .size(body_px)
+                    .font(font_norm)
                     .color(Color::WHITE)
                     .width(Length::Fixed(label_w)),
                 container(mk_input(
@@ -2220,41 +2262,79 @@ impl<'a> WonLoginView<'a> {
                 .height(Length::Fixed(field_h)),
             ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(10.0 * sy),
+            Space::new().height(6.0 * sy),
             row![
-                text(t.email.as_str())
-                    .size((14.0 * sy).max(10.0))
-                    .font(font_bold)
-                    .color(Color::WHITE)
-                    .width(Length::Fixed(label_w)),
+                text(t.email.as_str()).size(body_px).font(font_norm).color(Color::WHITE).width(Length::Fixed(label_w)),
                 container(mk_input(&t.email_desc, &f.email, false, "won_create_email", Message::CreateEmailChanged))
                     .width(Length::Fill)
                     .height(Length::Fixed(field_h)),
             ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(14.0 * sy),
+            Space::new().height(6.0 * sy),
             row![
-                text(tou_status).size((13.0 * sy).max(10.0)).font(font_bold).color(tou_color),
-                Space::new().width(Length::Fill),
-                container(view_tou_btn).width(Length::Fixed(180.0 * sx)).height(Length::Fixed(32.0 * sy)),
+                text(t.birthdate.as_str())
+                    .size(body_px)
+                    .font(font_norm)
+                    .color(Color::WHITE)
+                    .width(Length::Fixed(label_w)),
+                container(mk_input(
+                    &t.birth_month,
+                    &f.birth_month,
+                    false,
+                    "won_create_month",
+                    Message::CreateBirthMonthChanged
+                ))
+                .width(Length::Fixed(38.0 * sx))
+                .height(Length::Fixed(field_h)),
+                text("/").size(body_px).font(font_norm).color(Color::WHITE),
+                container(mk_input(
+                    &t.birth_day,
+                    &f.birth_day,
+                    false,
+                    "won_create_day",
+                    Message::CreateBirthDayChanged
+                ))
+                .width(Length::Fixed(38.0 * sx))
+                .height(Length::Fixed(field_h)),
+                text("/").size(body_px).font(font_norm).color(Color::WHITE),
+                container(mk_input(
+                    &t.birth_year,
+                    &f.birth_year,
+                    false,
+                    "won_create_year",
+                    Message::CreateBirthYearChanged
+                ))
+                .width(Length::Fixed(56.0 * sx))
+                .height(Length::Fixed(field_h)),
+            ]
+            .spacing(4.0 * sx)
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(6.0 * sy),
+            container(newsletter_check).width(Length::Fill).height(Length::Fixed(20.0 * sy)),
+            Space::new().height(6.0 * sy),
+            row![
+                text(tou_status).size((10.5 * sy).max(8.0)).font(font_bold).color(tou_color).width(Length::Fill),
+                Space::new().width(6.0 * sx),
+                container(view_tou_btn).width(Length::Fixed(112.0 * sx)).height(Length::Fixed(24.0 * sy)),
             ]
             .align_y(alignment::Vertical::Center),
-            Space::new().height(10.0 * sy),
+            Space::new().height(4.0 * sy),
             error_line,
             Space::new().height(Length::Fill),
             row![
                 Space::new().width(Length::Fill),
-                container(submit_btn).width(Length::Fixed(220.0 * sx)).height(Length::Fixed(44.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(cancel_btn).width(Length::Fixed(220.0 * sx)).height(Length::Fixed(44.0 * sy)),
+                container(submit_btn).width(Length::Fixed(108.0 * sx)).height(Length::Fixed(27.0 * sy)),
+                Space::new().width(10.0 * sx),
+                container(cancel_btn).width(Length::Fixed(108.0 * sx)).height(Length::Fixed(27.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([26.0 * sy, 32.0 * sx])
+        .padding([6.0 * sy, 10.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, dlg_rect));
+        layers.push(place_design(ly.right_panel, size, body));
+        self.push_login_status_bar(layers, size, sx, sy);
     }
 
     fn push_tou_layers<R: UiRenderer + 'static>(
@@ -2265,55 +2345,104 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let dlg_rect = won.layout.internet.tou_dialog;
+        let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
 
-        let dlg_rect = theme::scale_rect(RECT_DIALOG_LARGE, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.90, true, sx, sy), dlg_rect));
+        // Authentic `TOUDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame)
+        layers.push(modal_backdrop());
+        layers.push(place_design(dlg_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
-        let t = &s.snapshot.texts;
+        let close_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_tou_close",
+            t.close.clone(),
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::DeclineTou)),
+        )
+        .into();
+
         // the terms the lobby has, else its request to agree to them
         let terms = if s.snapshot.tou_text.is_empty() { t.tou_agree.clone() } else { s.snapshot.tou_text.clone() };
-        let tou_box = container(
-            scrollable(text(terms).size((13.0 * sy).max(10.0)).font(font_norm).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill),
-        )
-        .padding([12.0 * sy, 14.0 * sx])
+        let tou_box: Element<'a, Message, R> = Stack::with_children(vec![
+            Element::from(SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }),
+            container(
+                scrollable(text(terms).size(body_px).font(font_norm).color(Color::WHITE))
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            )
+            .padding([8.0 * sy, 10.0 * sx])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        ])
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(INPUT_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        });
+        .into();
 
-        let btn_skin = scaled_button_skin(&s.assets.button, sy);
-        let accept_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin.clone(), "won_tou_accept", t.accept.as_str())
-                .on_press(Message::AcceptTou)
-                .into();
-        let decline_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin, "won_tou_decline", t.reject.as_str()).on_press(Message::DeclineTou).into();
+        let agree_check: Element<'a, Message, R> = ProbeWrap::new(
+            "won_tou_agree_check",
+            t.tou_check.clone(),
+            WonCheck::new(
+                won.checkbox.clone(),
+                s.create_account_form.tou_accepted,
+                t.tou_check.as_str(),
+                body_px,
+                sx,
+                sy,
+            )
+            .on_press_maybe(Some(Message::ToggleTouAgreeCheck)),
+        )
+        .into();
+
+        let accept_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_tou_accept",
+            t.accept.clone(),
+            WonButton::new(won.option_button.clone(), t.accept.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::AcceptTou),
+        )
+        .into();
+        let decline_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_tou_decline",
+            t.reject.clone(),
+            WonButton::new(won.option_button.clone(), t.reject.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::DeclineTou),
+        )
+        .into();
 
         let body = column![
-            text(t.tou_title.as_str()).size((22.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(12.0 * sy),
+            row![
+                text(t.tou_title.as_str()).size(title_px).font(font_bold).color(LOGIN_TITLE_COLOR).width(Length::Fill),
+                container(close_btn).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(4.0 * sy),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
+            Space::new().height(10.0 * sy),
+            text(t.tou_agree.as_str()).size(body_px).font(font_norm).color(Color::WHITE),
+            Space::new().height(8.0 * sy),
             tou_box,
-            Space::new().height(16.0 * sy),
+            Space::new().height(10.0 * sy),
+            container(agree_check).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
+            Space::new().height(10.0 * sy),
             row![
                 Space::new().width(Length::Fill),
-                container(accept_btn).width(Length::Fixed(180.0 * sx)).height(Length::Fixed(42.0 * sy)),
-                Space::new().width(24.0 * sx),
-                container(decline_btn).width(Length::Fixed(180.0 * sx)).height(Length::Fixed(42.0 * sy)),
+                container(accept_btn).width(Length::Fixed(128.0 * sx)).height(Length::Fixed(30.0 * sy)),
+                Space::new().width(14.0 * sx),
+                container(decline_btn).width(Length::Fixed(128.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([16.0 * sy, 28.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, dlg_rect));
+        layers.push(place_design(dlg_rect, size, body));
     }
 
     fn push_credits_layers<R: UiRenderer + 'static>(
@@ -2324,49 +2453,82 @@ impl<'a> WonLoginView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let dlg_rect = won.layout.internet.credits_dialog;
+        let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let title_px = (14.0 * sy).max(10.0);
+        let body_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).round().clamp(9.0, 18.0);
 
-        let dlg_rect = theme::scale_rect(RECT_DIALOG_LARGE, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.90, true, sx, sy), dlg_rect));
+        // Authentic `CreditsDialog.cfg` + `GenericDialog.cfg` (`Dialog2.png` 9-slice frame)
+        layers.push(modal_backdrop());
+        layers.push(place_design(dlg_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
-        let t = &s.snapshot.texts;
-        let credits_box = container(
-            scrollable(
-                text(s.snapshot.credits_text.clone()).size((14.0 * sy).max(10.0)).font(font_norm).color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill),
+        let close_x: Element<'a, Message, R> = ProbeWrap::new(
+            "won_credits_close_x",
+            t.close.clone(),
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CloseCredits)),
         )
-        .padding([14.0 * sy, 16.0 * sx])
+        .into();
+
+        let credits_box: Element<'a, Message, R> = Stack::with_children(vec![
+            Element::from(SunkenFrame3D { thickness: 2.0, fill: Some(LOGIN_PANEL_BG) }),
+            container(
+                scrollable(
+                    text(s.snapshot.credits_text.clone())
+                        .size(body_px)
+                        .font(font_norm)
+                        .color(Color::WHITE)
+                        .align_x(alignment::Horizontal::Center),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill),
+            )
+            .padding([12.0 * sy, 14.0 * sx])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        ])
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(INPUT_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        });
+        .into();
 
-        let btn_skin = scaled_button_skin(&s.assets.button, sy);
-        let close_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin, "won_credits_close", t.close.as_str()).on_press(Message::CloseCredits).into();
+        let close_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_credits_close",
+            t.close.clone(),
+            WonButton::new(won.option_button.clone(), t.close.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::CloseCredits),
+        )
+        .into();
 
         let body = column![
-            text(t.credits_title.as_str()).size((22.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(12.0 * sy),
+            row![
+                text(t.credits_title.as_str())
+                    .size(title_px)
+                    .font(font_bold)
+                    .color(LOGIN_TITLE_COLOR)
+                    .width(Length::Fill),
+                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(4.0 * sy),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
+            Space::new().height(10.0 * sy),
             credits_box,
-            Space::new().height(16.0 * sy),
+            Space::new().height(12.0 * sy),
             row![
                 Space::new().width(Length::Fill),
-                container(close_btn).width(Length::Fixed(180.0 * sx)).height(Length::Fixed(42.0 * sy)),
-                Space::new().width(Length::Fill),
+                container(close_btn).width(Length::Fixed(116.0 * sx)).height(Length::Fixed(30.0 * sy)),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([16.0 * sy, 28.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, dlg_rect));
+        layers.push(place_design(dlg_rect, size, body));
     }
 }
 
@@ -2379,72 +2541,103 @@ impl<'a> WonInternetLobbyView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let tab_bg = won.layout.root.tab_bg;
+        let ly = &won.layout.internet;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
 
-        // 1. Room List Sidebar
-        let rooms_rect = theme::scale_rect(RECT_ROOMS_SIDEBAR, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.panel.clone(), 0.78, false, sx, sy), rooms_rect));
+        // 1. Top-left: Room List sidebar (`SunkenFrame3D` translucent WON panel)
+        layers.push(place_in_tab_bg(
+            ly.rooms_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
         let rooms_content = self.view_room_list(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(rooms_content).padding([10.0 * sy, 10.0 * sx]).width(Length::Fill).height(Length::Fill),
-            rooms_rect,
+        layers.push(place_in_tab_bg(
+            ly.rooms_panel,
+            tab_bg,
+            size,
+            container(rooms_content).padding([6.0 * sy, 8.0 * sx]).width(Length::Fill).height(Length::Fill),
         ));
 
-        // 2. Center Game List Table
-        let games_rect = theme::scale_rect(RECT_GAMES_CENTER, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.panel.clone(), 0.78, true, sx, sy), games_rect));
+        // 2. Top-right: ServerListCtrl Game List (`SunkenFrame3D` + `TransparentHeader` + `OptionButtons`)
+        layers.push(place_in_tab_bg(
+            ly.games_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
         let games_content = self.view_game_list(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(games_content).padding([10.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-            games_rect,
+        layers.push(place_in_tab_bg(
+            ly.games_panel,
+            tab_bg,
+            size,
+            container(games_content).padding([6.0 * sy, 8.0 * sx]).width(Length::Fill).height(Length::Fill),
         ));
 
-        // 3. Right Player List Sidebar
-        let players_rect = theme::scale_rect(RECT_PLAYERS_SIDEBAR, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.panel.clone(), 0.78, false, sx, sy), players_rect));
-        let players_content = self.view_player_list(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(players_content).padding([10.0 * sy, 10.0 * sx]).width(Length::Fill).height(Length::Fill),
-            players_rect,
+        // 3. Middle horizontal splitter bar (`MainInternetTab.cfg` `UpDownSplit` + `RoomLabelCtrl`)
+        layers.push(place_in_tab_bg(
+            ly.splitter_bar,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 1.0, fill: Some(LOGIN_PANEL_BG) },
         ));
-
-        // 4. Bottom Multi-channel Chat Panel
-        let chat_rect = theme::scale_rect(RECT_LOBBY_CHAT, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.panel.clone(), 0.78, false, sx, sy), chat_rect));
-        let chat_content = self.view_chat_panel(sx, sy, font_norm);
-        layers.push(place_rect(
-            container(chat_content).padding([8.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-            chat_rect,
-        ));
-
-        // 5. Bottom action bar (Logout / Back)
-        let bar_rect = theme::scale_rect(RECT_BOTTOM_BAR, size);
-        let btn_skin = scaled_button_skin(&s.assets.button, sy);
-        let logout_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin.clone(), "won_lobby_logout", s.snapshot.texts.logout.as_str())
-                .on_press(Message::Logout)
-                .into();
-        let back_btn: Element<'a, Message, R> =
-            SkinnedButton::new(btn_skin, "won_lobby_back", s.snapshot.texts.back.as_str())
-                .on_press(Message::BackToMainMenu)
-                .into();
-        let bottom_row = row![
-            text(format!("{} {}", s.snapshot.texts.username, s.snapshot.texts.user_name(&s.snapshot.username)))
-                .size((13.0 * sy).max(10.0))
-                .font(font_bold)
-                .color(SUBHEADER_COLOR),
+        let active_room = s
+            .snapshot
+            .selected_room
+            .and_then(|i| s.snapshot.rooms.get(i))
+            .map(|r| r.name.as_str())
+            .unwrap_or(s.snapshot.texts.rooms_title.as_str());
+        let splitter_row = row![
+            text(active_room).size((12.0 * sy).max(9.0)).font(font_bold).color(LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
-            container(logout_btn).width(Length::Fixed(160.0 * sx)).height(Length::Fixed(bar_rect.height)),
-            Space::new().width(14.0 * sx),
-            container(back_btn).width(Length::Fixed(210.0 * sx)).height(Length::Fixed(bar_rect.height)),
+            text(format!("{} {}", s.snapshot.texts.username, s.snapshot.texts.user_name(&s.snapshot.username)))
+                .size((11.5 * sy).max(9.0))
+                .font(font_norm)
+                .color(SUBHEADER_COLOR),
         ]
         .align_y(alignment::Vertical::Center)
-        .width(Length::Fill)
-        .height(Length::Fill);
-        layers.push(place_rect(bottom_row, bar_rect));
+        .padding([0.0, 10.0 * sx]);
+        layers.push(place_in_tab_bg(
+            ly.splitter_bar,
+            tab_bg,
+            size,
+            container(splitter_row).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
+        ));
 
-        // 6. Optional Lobby Modal overlay
+        // 4. Bottom-left: ChatCtrl (`SunkenFrame3D` chat log + input + `OptionButtons` Send)
+        layers.push(place_in_tab_bg(
+            ly.chat_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
+        let chat_content = self.view_chat_panel(sx, sy, font_norm);
+        layers.push(place_in_tab_bg(
+            ly.chat_panel,
+            tab_bg,
+            size,
+            container(chat_content).padding([6.0 * sy, 8.0 * sx]).width(Length::Fill).height(Length::Fill),
+        ));
+
+        // 5. Bottom-right: UserListTabCtrl (`SunkenFrame3D` user list + `OptionButtons` actions)
+        layers.push(place_in_tab_bg(
+            ly.users_panel,
+            tab_bg,
+            size,
+            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+        ));
+        let players_content = self.view_player_list(sx, sy, font_bold, font_norm);
+        layers.push(place_in_tab_bg(
+            ly.users_panel,
+            tab_bg,
+            size,
+            container(players_content).padding([6.0 * sy, 8.0 * sx]).width(Length::Fill).height(Length::Fill),
+        ));
+
+        // 6. Optional Lobby Modal overlay (`GenericDialog.cfg` / `Dialog2.png`)
         match &s.lobby_modal {
             LobbyModal::None => {}
             LobbyModal::CreateRoom => self.push_create_room_modal(layers, size, sx, sy),
@@ -2463,19 +2656,21 @@ impl<'a> WonInternetLobbyView<'a> {
         font_norm: Font,
     ) -> Element<'a, Message, R> {
         let s = self.screen;
-        let mut col = column![].spacing(3.0 * sy).width(Length::Fill);
+        let won = &s.assets.won;
+        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
+        let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, room) in s.snapshot.rooms.iter().enumerate() {
             let selected = s.snapshot.selected_room == Some(idx);
             let label = if room.has_password { format!("* {}", room.name) } else { room.name.clone() };
             let r_row = row![
                 text(label)
-                    .size((12.0 * sy).max(9.0))
+                    .size((11.5 * sy).max(9.0))
                     .font(if selected { font_bold } else { font_norm })
                     .color(Color::WHITE)
                     .width(Length::Fill),
-                text(format!("{}", room.user_count)).size((11.0 * sy).max(9.0)).font(font_norm).color(SUBHEADER_COLOR),
+                text(format!("{}", room.user_count)).size((11.0 * sy).max(8.5)).font(font_norm).color(SUBHEADER_COLOR),
             ]
-            .padding([4.0 * sy, 6.0 * sx])
+            .padding([3.0 * sy, 5.0 * sx])
             .align_y(alignment::Vertical::Center);
 
             let btn: Element<'a, Message, R> = button(r_row)
@@ -2492,18 +2687,24 @@ impl<'a> WonInternetLobbyView<'a> {
             col = col.push(item);
         }
 
-        let flat_skin = theme::flat_button_skin(0.65, (12.0 * sy).max(9.0));
-        let create_btn: Element<'a, Message, R> =
-            FlatButton::new(flat_skin, "won_room_create", s.snapshot.texts.create_room.as_str())
-                .on_press(Message::OpenCreateRoomModal)
-                .into();
+        let create_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_room_create",
+            s.snapshot.texts.create_room.clone(),
+            WonButton::new(won.option_button.clone(), s.snapshot.texts.create_room.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::OpenCreateRoomModal),
+        )
+        .into();
 
         column![
-            text(s.snapshot.texts.rooms_title.as_str()).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(6.0 * sy),
+            text(s.snapshot.texts.rooms_title.as_str())
+                .size((13.0 * sy).max(10.0))
+                .font(font_bold)
+                .color(LOGIN_TITLE_COLOR),
+            Space::new().height(4.0 * sy),
             scrollable(col).width(Length::Fill).height(Length::Fill),
-            Space::new().height(6.0 * sy),
-            container(create_btn).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
+            Space::new().height(4.0 * sy),
+            container(create_btn).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
         ]
         .width(Length::Fill)
         .height(Length::Fill)
@@ -2518,18 +2719,23 @@ impl<'a> WonInternetLobbyView<'a> {
         font_norm: Font,
     ) -> Element<'a, Message, R> {
         let s = self.screen;
+        let won = &s.assets.won;
         let t = &s.snapshot.texts;
         let visible = s.snapshot.filtered_games();
+        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
+        let hdr_px = (11.0 * sy).round().clamp(8.5, 14.0);
 
         let filter_btn = |f: GameFilter, key: &'static str, label: &'a str| -> Element<'a, Message, R> {
             let active = s.snapshot.game_filter == f;
-            let mut skin = theme::flat_button_skin(if active { 0.85 } else { 0.45 }, (11.0 * sy).max(9.0));
-            if active {
-                skin.background = ROW_SELECTED_BG;
-                skin.border_color = TITLE_GOLD;
-                skin.text_color = TITLE_GOLD;
-            }
-            FlatButton::new(skin, key, label).on_press(Message::SetGameFilter(f)).into()
+            ProbeWrap::new(
+                key,
+                label,
+                WonButton::new(won.option_button.clone(), label, (10.5 * sy).round().clamp(8.5, 14.0), sx, sy)
+                    .translucent(true)
+                    .active(active)
+                    .on_press(Message::SetGameFilter(f)),
+            )
+            .into()
         };
 
         let filter_name = match s.snapshot.game_filter {
@@ -2540,130 +2746,123 @@ impl<'a> WonInternetLobbyView<'a> {
             filter_name.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')).unwrap_or(filter_name);
         let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_inner]);
         let title_bar = row![
-            text(summary).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
+            text(summary).size((13.0 * sy).max(10.0)).font(font_bold).color(LOGIN_TITLE_COLOR),
             Space::new().width(Length::Fill),
             container(filter_btn(GameFilter::All, "won_filter_all", &t.no_filter))
-                .width(Length::Fixed(80.0 * sx))
-                .height(Length::Fixed(24.0 * sy)),
+                .width(Length::Fixed(84.0 * sx))
+                .height(Length::Fixed(22.0 * sy)),
             Space::new().width(6.0 * sx),
             container(filter_btn(GameFilter::OpenOnly, "won_filter_open", &t.open_filter))
-                .width(Length::Fixed(64.0 * sx))
-                .height(Length::Fixed(24.0 * sy)),
+                .width(Length::Fixed(68.0 * sx))
+                .height(Length::Fixed(22.0 * sy)),
         ]
         .align_y(alignment::Vertical::Center);
 
-        let header = container(
-            row![
-                text(t.game_name.as_str())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.players.as_str())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-                text(t.skill.as_str())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(2)),
-                text(t.status_title.as_str())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(3)),
-                text(t.ping.as_str())
-                    .size((11.0 * sy).max(9.0))
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(1)),
-            ]
-            .padding([4.0 * sy, 6.0 * sx]),
-        )
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
+        let hdr_cell = |label: &'a str, portion: u16| -> Element<'a, Message, R> {
+            container(WonButton::new(won.header_button.clone(), label, hdr_px, sx, sy))
+                .width(Length::FillPortion(portion))
+                .height(Length::Fixed(22.0 * sy))
+                .into()
+        };
+        let header = row![
+            hdr_cell(t.game_name.as_str(), 4),
+            hdr_cell(t.players.as_str(), 2),
+            hdr_cell(t.skill.as_str(), 2),
+            hdr_cell(t.status_title.as_str(), 3),
+            hdr_cell(t.ping.as_str(), 1),
+        ]
         .width(Length::Fill);
 
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
-        {
-            for (vis_idx, (orig_idx, game)) in visible.into_iter().enumerate() {
-                let selected = s.snapshot.selected_game == Some(orig_idx);
-                let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
-                let r = row![
-                    text(name_lbl)
-                        .size((11.0 * sy).max(9.0))
-                        .font(if selected { font_bold } else { font_norm })
-                        .color(Color::WHITE)
-                        .width(Length::FillPortion(4)),
-                    text(format!("{}/{}", game.players, game.max_players))
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_norm)
-                        .color(Color::WHITE)
-                        .width(Length::FillPortion(2)),
-                    text(t.skill_level(game.skill_level))
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_norm)
-                        .color(MUTED_TEXT)
-                        .width(Length::FillPortion(2)),
-                    text(t.game_status(game.status))
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_bold)
-                        .color(game.status.color())
-                        .width(Length::FillPortion(3)),
-                    text(game.ping_ms.to_string())
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_norm)
-                        .color(MUTED_TEXT)
-                        .width(Length::FillPortion(1)),
-                ]
-                .align_y(alignment::Vertical::Center)
-                .padding([4.0 * sy, 6.0 * sx]);
+        let mut rows_col = column![].spacing(2.0 * sy).width(Length::Fill);
+        for (vis_idx, (orig_idx, game)) in visible.into_iter().enumerate() {
+            let selected = s.snapshot.selected_game == Some(orig_idx);
+            let name_lbl = if game.has_password { format!("* {}", game.name) } else { game.name.clone() };
+            let r = row![
+                text(name_lbl)
+                    .size((11.0 * sy).max(9.0))
+                    .font(if selected { font_bold } else { font_norm })
+                    .color(Color::WHITE)
+                    .width(Length::FillPortion(4)),
+                text(format!("{}/{}", game.players, game.max_players))
+                    .size((11.0 * sy).max(9.0))
+                    .font(font_norm)
+                    .color(Color::WHITE)
+                    .width(Length::FillPortion(2)),
+                text(t.skill_level(game.skill_level))
+                    .size((11.0 * sy).max(9.0))
+                    .font(font_norm)
+                    .color(MUTED_TEXT)
+                    .width(Length::FillPortion(2)),
+                text(t.game_status(game.status))
+                    .size((11.0 * sy).max(9.0))
+                    .font(font_bold)
+                    .color(game.status.color())
+                    .width(Length::FillPortion(3)),
+                text(game.ping_ms.to_string())
+                    .size((11.0 * sy).max(9.0))
+                    .font(font_norm)
+                    .color(MUTED_TEXT)
+                    .width(Length::FillPortion(1)),
+            ]
+            .align_y(alignment::Vertical::Center)
+            .padding([3.0 * sy, 6.0 * sx]);
 
-                let btn: Element<'a, Message, R> = button(r)
-                    .on_press(Message::SelectGame(orig_idx))
-                    .width(Length::Fill)
-                    .padding(0)
-                    .style(row_button_style(selected, vis_idx % 2 == 1))
-                    .into();
-                let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {
-                    ProbeWrap::new(key, game.name.clone(), btn).into()
-                } else {
-                    btn
-                };
-                rows_col = rows_col.push(item);
-            }
+            let btn: Element<'a, Message, R> = button(r)
+                .on_press(Message::SelectGame(orig_idx))
+                .width(Length::Fill)
+                .padding(0)
+                .style(row_button_style(selected, vis_idx % 2 == 1))
+                .into();
+            let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {
+                ProbeWrap::new(key, game.name.clone(), btn).into()
+            } else {
+                btn
+            };
+            rows_col = rows_col.push(item);
         }
 
-        let flat_skin = theme::flat_button_skin(0.65, (12.0 * sy).max(9.0));
         let can_join =
             s.snapshot.selected_game.and_then(|i| s.snapshot.games.get(i)).is_some_and(WonGameRow::is_joinable);
-        let mut join_btn = FlatButton::new(flat_skin.clone(), "won_game_join", t.join_game.as_str());
-        if can_join {
-            join_btn = join_btn.on_press(Message::JoinSelectedGame);
-        }
-        let host_btn =
-            FlatButton::new(flat_skin.clone(), "won_game_host", t.host_game.as_str()).on_press(Message::HostGame);
-        let refresh_btn =
-            FlatButton::new(flat_skin, "won_game_refresh", t.refresh.as_str()).on_press(Message::RefreshGames);
+        let join_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_game_join",
+            t.join_game.clone(),
+            WonButton::new(won.option_button.clone(), t.join_game.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .disabled(!can_join)
+                .on_press_maybe(can_join.then_some(Message::JoinSelectedGame)),
+        )
+        .into();
+        let host_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_game_host",
+            t.host_game.clone(),
+            WonButton::new(won.option_button.clone(), t.host_game.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::HostGame),
+        )
+        .into();
+        let refresh_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_game_refresh",
+            t.refresh.clone(),
+            WonButton::new(won.option_button.clone(), t.refresh.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::RefreshGames),
+        )
+        .into();
 
         column![
             title_bar,
-            Space::new().height(6.0 * sy),
+            Space::new().height(4.0 * sy),
             header,
-            Space::new().height(3.0 * sy),
+            Space::new().height(2.0 * sy),
             scrollable(rows_col).width(Length::Fill).height(Length::Fill),
-            Space::new().height(6.0 * sy),
+            Space::new().height(4.0 * sy),
             row![
-                container(join_btn).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(host_btn).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(refresh_btn).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
+                Space::new().width(Length::Fill),
+                container(join_btn).width(Length::Fixed(128.0 * sx)).height(Length::Fixed(28.0 * sy)),
+                Space::new().width(10.0 * sx),
+                container(host_btn).width(Length::Fixed(128.0 * sx)).height(Length::Fixed(28.0 * sy)),
+                Space::new().width(10.0 * sx),
+                container(refresh_btn).width(Length::Fixed(128.0 * sx)).height(Length::Fixed(28.0 * sy)),
             ],
         ]
         .width(Length::Fill)
@@ -2679,7 +2878,9 @@ impl<'a> WonInternetLobbyView<'a> {
         font_norm: Font,
     ) -> Element<'a, Message, R> {
         let s = self.screen;
-        let mut col = column![].spacing(3.0 * sy).width(Length::Fill);
+        let won = &s.assets.won;
+        let btn_px = (10.5 * sy).round().clamp(8.5, 14.0);
+        let mut col = column![].spacing(2.0 * sy).width(Length::Fill);
         for (idx, p) in s.snapshot.players.iter().enumerate() {
             let selected = s.snapshot.selected_player == Some(idx);
             let badges = p.badges(&s.snapshot.texts);
@@ -2697,7 +2898,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .size((11.0 * sy).max(9.0))
                 .font(if selected || p.is_local { font_bold } else { font_norm })
                 .color(name_color)]
-            .padding([4.0 * sy, 6.0 * sx]);
+            .padding([3.0 * sy, 5.0 * sx]);
 
             let btn: Element<'a, Message, R> = button(p_row)
                 .on_press(Message::SelectPlayer(idx))
@@ -2713,57 +2914,71 @@ impl<'a> WonInternetLobbyView<'a> {
             col = col.push(item);
         }
 
-        let flat_skin = theme::flat_button_skin(0.60, (11.0 * sy).max(9.0));
         let has_remote_target = s.selected_player().is_some_and(|p| !p.is_local);
-
         let t = &s.snapshot.texts;
         let ignore_label = if s.selected_player().is_some_and(|p| p.is_ignored) { &t.unignore } else { &t.ignore };
-        let mut whisper_btn = FlatButton::new(flat_skin.clone(), "won_player_whisper", t.whisper.as_str());
-        let mut friend_btn = FlatButton::new(flat_skin.clone(), "won_player_friend", t.add_friend.as_str());
-        let mut ignore_btn = FlatButton::new(flat_skin.clone(), "won_player_ignore", ignore_label.as_str());
-        if has_remote_target {
-            whisper_btn = whisper_btn.on_press(Message::PrepareWhisperSelected);
-            friend_btn = friend_btn.on_press(Message::AddSelectedFriend);
-            ignore_btn = ignore_btn.on_press(Message::ToggleIgnoreSelected);
-        }
+        let opt_btn = |key: &'static str, label: &'a str, msg: Option<Message>| -> Element<'a, Message, R> {
+            ProbeWrap::new(
+                key,
+                label,
+                WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
+                    .translucent(true)
+                    .disabled(msg.is_none())
+                    .on_press_maybe(msg),
+            )
+            .into()
+        };
+
+        let whisper_btn = opt_btn(
+            "won_player_whisper",
+            t.whisper.as_str(),
+            has_remote_target.then_some(Message::PrepareWhisperSelected),
+        );
+        let friend_btn = opt_btn(
+            "won_player_friend",
+            t.add_friend.as_str(),
+            has_remote_target.then_some(Message::AddSelectedFriend),
+        );
+        let ignore_btn = opt_btn(
+            "won_player_ignore",
+            ignore_label.as_str(),
+            has_remote_target.then_some(Message::ToggleIgnoreSelected),
+        );
+        let bad_users_btn = opt_btn("won_player_bad_users", t.bad_users_title.as_str(), Some(Message::OpenBadUserList));
 
         let mut action_rows = column![
             row![
-                container(whisper_btn).width(Length::Fill).height(Length::Fixed(24.0 * sy)),
+                container(whisper_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
                 Space::new().width(4.0 * sx),
-                container(friend_btn).width(Length::Fill).height(Length::Fixed(24.0 * sy)),
+                container(friend_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
             ],
-            Space::new().height(4.0 * sy),
+            Space::new().height(3.0 * sy),
             row![
-                container(ignore_btn).width(Length::Fill).height(Length::Fixed(24.0 * sy)),
+                container(ignore_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
                 Space::new().width(4.0 * sx),
-                container(
-                    FlatButton::new(flat_skin.clone(), "won_player_bad_users", t.bad_users_title.as_str())
-                        .on_press(Message::OpenBadUserList)
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(24.0 * sy)),
+                container(bad_users_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)),
             ],
         ];
 
         if s.snapshot.is_moderator {
-            let mut admin_btn = FlatButton::new(flat_skin, "won_player_admin", t.options.as_str());
-            if has_remote_target {
-                admin_btn = admin_btn.on_press(Message::OpenAdminActionModal);
-            }
+            let admin_btn = opt_btn(
+                "won_player_admin",
+                t.options.as_str(),
+                has_remote_target.then_some(Message::OpenAdminActionModal),
+            );
             action_rows = action_rows
-                .push(Space::new().height(4.0 * sy))
-                .push(container(admin_btn).width(Length::Fill).height(Length::Fixed(24.0 * sy)));
+                .push(Space::new().height(3.0 * sy))
+                .push(container(admin_btn).width(Length::Fill).height(Length::Fixed(22.0 * sy)));
         }
 
         column![
             text(format!("{} ({})", t.users, s.snapshot.players.len()))
-                .size((14.0 * sy).max(10.0))
+                .size((13.0 * sy).max(10.0))
                 .font(font_bold)
-                .color(TITLE_GOLD),
-            Space::new().height(6.0 * sy),
+                .color(LOGIN_TITLE_COLOR),
+            Space::new().height(4.0 * sy),
             scrollable(col).width(Length::Fill).height(Length::Fill),
-            Space::new().height(6.0 * sy),
+            Space::new().height(4.0 * sy),
             action_rows,
         ]
         .width(Length::Fill)
@@ -2773,23 +2988,28 @@ impl<'a> WonInternetLobbyView<'a> {
 
     fn view_chat_panel<R: UiRenderer + 'static>(&self, sx: f32, sy: f32, font_norm: Font) -> Element<'a, Message, R> {
         let s = self.screen;
+        let won = &s.assets.won;
         let t = &s.snapshot.texts;
+        let btn_px = (10.5 * sy).round().clamp(8.5, 14.0);
         let chan_btn = |ch: Option<ChatChannel>, key: &'static str| -> Element<'a, Message, R> {
             let active = s.snapshot.chat_filter == ch;
-            let mut skin = theme::flat_button_skin(if active { 0.85 } else { 0.45 }, (11.0 * sy).max(9.0));
-            if active {
-                skin.background = ROW_SELECTED_BG;
-                skin.border_color = TITLE_GOLD;
-                skin.text_color = TITLE_GOLD;
-            }
-            FlatButton::new(skin, key, t.channel(ch)).on_press(Message::SetChatFilter(ch)).into()
+            let label = t.channel(ch);
+            ProbeWrap::new(
+                key,
+                label,
+                WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
+                    .translucent(true)
+                    .active(active)
+                    .on_press(Message::SetChatFilter(ch)),
+            )
+            .into()
         };
 
         let header = row![
             container(chan_btn(None, "won_chat_all")).width(Length::Fixed(96.0 * sx)).height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
             container(chan_btn(Some(ChatChannel::Room), "won_chat_room"))
-                .width(Length::Fixed(58.0 * sx))
+                .width(Length::Fixed(62.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
             container(chan_btn(Some(ChatChannel::Whisper), "won_chat_whisper"))
@@ -2797,7 +3017,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .height(Length::Fixed(22.0 * sy)),
             Space::new().width(4.0 * sx),
             container(chan_btn(Some(ChatChannel::System), "won_chat_system"))
-                .width(Length::Fixed(66.0 * sx))
+                .width(Length::Fixed(68.0 * sx))
                 .height(Length::Fixed(22.0 * sy)),
         ]
         .align_y(alignment::Vertical::Center);
@@ -2806,46 +3026,52 @@ impl<'a> WonInternetLobbyView<'a> {
         for entry in s.snapshot.filtered_chat() {
             let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
             let line = row![
-                text(stamp).size((11.0 * sy).max(9.0)).font(font_norm).color(TIMESTAMP_COLOR),
-                text(t.chat_line(entry)).size((12.0 * sy).max(9.0)).font(font_norm).color(entry.channel.color()),
+                text(stamp).size((11.0 * sy).max(8.5)).font(font_norm).color(TIMESTAMP_COLOR),
+                text(t.chat_line(entry)).size((11.5 * sy).max(9.0)).font(font_norm).color(entry.channel.color()),
             ]
             .align_y(alignment::Vertical::Center);
             lines = lines.push(line);
         }
 
-        let log_box = container(scrollable(lines).width(Length::Fill).height(Length::Fill))
-            .padding([5.0 * sy, 8.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(INPUT_BG.into()),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            });
+        let log_box: Element<'a, Message, R> = Stack::with_children(vec![
+            Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(INPUT_BG) }),
+            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
+                .padding([4.0 * sy, 6.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
 
         let chat_edit = text_input("", &s.chat_input)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
-            .size((12.0 * sy).max(9.0))
+            .size((11.5 * sy).max(9.0))
             .font(font_norm)
-            .padding([5.0 * sy, 8.0 * sx])
+            .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let chat_edit_probed: Element<'a, Message, R> =
             ProbeWrap::new("won_chat_input", s.chat_input.clone(), chat_edit).into();
-        let send_btn: Element<'a, Message, R> =
-            FlatButton::new(theme::flat_button_skin(0.65, (12.0 * sy).max(9.0)), "won_chat_send", t.send.as_str())
-                .on_press(Message::SendChat)
-                .into();
+        let send_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_chat_send",
+            t.send.clone(),
+            WonButton::new(won.option_button.clone(), t.send.as_str(), (11.5 * sy).round().clamp(9.0, 15.0), sx, sy)
+                .translucent(true)
+                .on_press(Message::SendChat),
+        )
+        .into();
 
         column![
             header,
             Space::new().height(4.0 * sy),
             log_box,
-            Space::new().height(5.0 * sy),
+            Space::new().height(4.0 * sy),
             row![
-                container(chat_edit_probed).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(send_btn).width(Length::Fixed(88.0 * sx)).height(Length::Fixed(28.0 * sy)),
+                container(chat_edit_probed).width(Length::Fill).height(Length::Fixed(24.0 * sy)),
+                Space::new().width(6.0 * sx),
+                container(send_btn).width(Length::Fixed(76.0 * sx)).height(Length::Fixed(24.0 * sy)),
             ]
             .align_y(alignment::Vertical::Center),
         ]
@@ -2862,89 +3088,114 @@ impl<'a> WonInternetLobbyView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let modal_rect = won.layout.internet.lobby_modal;
         let f = &s.create_room_form;
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let btn_px = (12.5 * sy).round().clamp(9.0, 16.0);
 
         layers.push(modal_backdrop());
-        let modal_rect = theme::scale_rect(RECT_LOBBY_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+
+        let close_x: Element<'a, Message, R> =
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelLobbyModal)).into();
 
         let name_in = text_input("", &f.name)
             .on_input(Message::CreateRoomNameChanged)
             .on_submit(Message::ConfirmCreateRoom)
-            .size((14.0 * sy).max(10.0))
+            .size((12.0 * sy).max(9.0))
             .font(font_norm)
-            .padding([6.0 * sy, 8.0 * sx])
+            .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let name_probed: Element<'a, Message, R> =
             ProbeWrap::new("won_create_room_name", f.name.clone(), name_in).into();
 
-        let mut check_skin = s.assets.controls.checkbox.clone();
-        check_skin.text_size = (13.0 * sy).max(10.0);
-        check_skin.icon_size = (16.0 * sy).max(12.0);
-        let pw_toggle: Element<'a, Message, R> = SkinnedToggle::new(
-            check_skin,
+        let pw_toggle: Element<'a, Message, R> = ProbeWrap::new(
             "won_create_room_pw_toggle",
-            t.password_protect.as_str(),
-            f.password_protected,
+            t.password_protect.clone(),
+            WonCheck::new(
+                won.checkbox.clone(),
+                f.password_protected,
+                t.password_protect.as_str(),
+                (12.0 * sy).max(9.0),
+                sx,
+                sy,
+            )
+            .on_press_maybe(Some(Message::ToggleCreateRoomPassword)),
         )
-        .on_press(Message::ToggleCreateRoomPassword)
         .into();
 
         let pw_in = text_input("", &f.password)
             .secure(true)
             .on_input(Message::CreateRoomPasswordChanged)
             .on_submit(Message::ConfirmCreateRoom)
-            .size((14.0 * sy).max(10.0))
+            .size((12.0 * sy).max(9.0))
             .font(font_norm)
-            .padding([6.0 * sy, 8.0 * sx])
+            .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let pw_probed: Element<'a, Message, R> =
             ProbeWrap::new("won_create_room_pw", "*".repeat(f.password.len()), pw_in).into();
 
         let error_line: Element<'a, Message, R> = match f.error {
-            Some(e) => text(t.error(e)).size((12.0 * sy).max(9.0)).font(font_bold).color(ERROR_RED).into(),
-            None => Space::new().height(16.0 * sy).into(),
+            Some(e) => text(t.error(e)).size((11.5 * sy).max(9.0)).font(font_bold).color(ERROR_RED).into(),
+            None => Space::new().height(14.0 * sy).into(),
         };
 
-        let flat_skin = theme::flat_button_skin(0.72, (14.0 * sy).max(10.0));
-        let confirm_btn: Element<'a, Message, R> =
-            FlatButton::new(flat_skin.clone(), "won_create_room_confirm", t.create.as_str())
-                .on_press(Message::ConfirmCreateRoom)
-                .into();
-        let cancel_btn: Element<'a, Message, R> =
-            FlatButton::new(flat_skin, "won_create_room_cancel", t.cancel.as_str())
-                .on_press(Message::CancelLobbyModal)
-                .into();
+        let confirm_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_room_confirm",
+            t.create.clone(),
+            WonButton::new(won.option_button.clone(), t.create.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::ConfirmCreateRoom),
+        )
+        .into();
+        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_create_room_cancel",
+            t.cancel.clone(),
+            WonButton::new(won.option_button.clone(), t.cancel.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::CancelLobbyModal),
+        )
+        .into();
 
         let body = column![
-            text(t.create_room_title.as_str()).size((20.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(16.0 * sy),
-            text(t.room_name.as_str()).size((13.0 * sy).max(10.0)).font(font_bold).color(Color::WHITE),
+            row![
+                text(t.create_room_title.as_str())
+                    .size((14.0 * sy).max(10.0))
+                    .font(font_bold)
+                    .color(LOGIN_TITLE_COLOR)
+                    .width(Length::Fill),
+                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
             Space::new().height(4.0 * sy),
-            container(name_probed).width(Length::Fill).height(Length::Fixed(34.0 * sy)),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
             Space::new().height(12.0 * sy),
-            container(pw_toggle).height(Length::Fixed(24.0 * sy)),
-            Space::new().height(8.0 * sy),
-            container(pw_probed).width(Length::Fill).height(Length::Fixed(34.0 * sy)),
+            text(t.room_name.as_str()).size((12.0 * sy).max(9.0)).font(font_bold).color(Color::WHITE),
+            Space::new().height(4.0 * sy),
+            container(name_probed).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
             Space::new().height(10.0 * sy),
+            container(pw_toggle).height(Length::Fixed(22.0 * sy)),
+            Space::new().height(6.0 * sy),
+            container(pw_probed).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
+            Space::new().height(8.0 * sy),
             error_line,
             Space::new().height(Length::Fill),
             row![
                 Space::new().width(Length::Fill),
-                container(confirm_btn).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(18.0 * sx),
-                container(cancel_btn).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
+                container(confirm_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
+                Space::new().width(14.0 * sx),
+                container(cancel_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([16.0 * sy, 28.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, modal_rect));
+        layers.push(place_design(modal_rect, size, body));
     }
 
     fn push_admin_action_modal<R: UiRenderer + 'static>(
@@ -2956,24 +3207,23 @@ impl<'a> WonInternetLobbyView<'a> {
         target_name: &str,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let modal_rect = won.layout.internet.lobby_modal;
         let f = &s.admin_form;
         let t = &s.snapshot.texts;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
 
         layers.push(modal_backdrop());
-        let modal_rect = theme::scale_rect(RECT_LOBBY_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
-        let mut kind_row = row![].spacing(6.0 * sx);
+        let close_x: Element<'a, Message, R> =
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelLobbyModal)).into();
+
+        let mut kind_row = row![].spacing(4.0 * sx);
         for (i, kind) in AdminActionKind::ALL.into_iter().enumerate() {
             let active = f.kind == kind;
-            let mut skin = theme::flat_button_skin(if active { 0.85 } else { 0.50 }, (12.0 * sy).max(9.0));
-            if active {
-                skin.background = ROW_SELECTED_BG;
-                skin.border_color = TITLE_GOLD;
-                skin.text_color = TITLE_GOLD;
-            }
             let key = match i {
                 0 => "won_admin_warn",
                 1 => "won_admin_mute",
@@ -2981,69 +3231,91 @@ impl<'a> WonInternetLobbyView<'a> {
                 3 => "won_admin_kick",
                 _ => "won_admin_ban",
             };
+            let label = t.admin_kind(kind);
             kind_row = kind_row.push(
-                container(
-                    FlatButton::new(skin, key, t.admin_kind(kind)).on_press(Message::SelectAdminActionKind(kind)),
-                )
+                container(ProbeWrap::new(
+                    key,
+                    label,
+                    WonButton::new(won.option_button.clone(), label, btn_px, sx, sy)
+                        .translucent(true)
+                        .active(active)
+                        .on_press(Message::SelectAdminActionKind(kind)),
+                ))
                 .width(Length::Fill)
-                .height(Length::Fixed(28.0 * sy)),
+                .height(Length::Fixed(26.0 * sy)),
             );
         }
 
         let dur_str = f.duration_mins.to_string();
         let dur_in = text_input("", &dur_str)
             .on_input(Message::AdminDurationChanged)
-            .size((13.0 * sy).max(10.0))
+            .size((12.0 * sy).max(9.0))
             .font(font_norm)
-            .padding([5.0 * sy, 8.0 * sx])
+            .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let comment_in = text_input("", &f.comment)
             .on_input(Message::AdminCommentChanged)
-            .size((13.0 * sy).max(10.0))
+            .size((12.0 * sy).max(9.0))
             .font(font_norm)
-            .padding([5.0 * sy, 8.0 * sx])
+            .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
 
-        let flat_skin = theme::flat_button_skin(0.72, (14.0 * sy).max(10.0));
-        let ok_btn: Element<'a, Message, R> = FlatButton::new(flat_skin.clone(), "won_admin_confirm", t.ok.as_str())
-            .on_press(Message::ConfirmAdminAction)
-            .into();
-        let cancel_btn: Element<'a, Message, R> = FlatButton::new(flat_skin, "won_admin_cancel", t.cancel.as_str())
-            .on_press(Message::CancelLobbyModal)
-            .into();
+        let ok_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_admin_confirm",
+            t.ok.clone(),
+            WonButton::new(won.option_button.clone(), t.ok.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::ConfirmAdminAction),
+        )
+        .into();
+        let cancel_btn: Element<'a, Message, R> = ProbeWrap::new(
+            "won_admin_cancel",
+            t.cancel.clone(),
+            WonButton::new(won.option_button.clone(), t.cancel.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::CancelLobbyModal),
+        )
+        .into();
 
         let body = column![
-            text(format!("{}: {target_name}", t.admin_kind(f.kind)))
-                .size((20.0 * sy).max(12.0))
-                .font(font_bold)
-                .color(TITLE_GOLD),
-            Space::new().height(14.0 * sy),
+            row![
+                text(format!("{}: {target_name}", t.admin_kind(f.kind)))
+                    .size((14.0 * sy).max(10.0))
+                    .font(font_bold)
+                    .color(LOGIN_TITLE_COLOR)
+                    .width(Length::Fill),
+                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(4.0 * sy),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
+            Space::new().height(10.0 * sy),
             kind_row,
-            Space::new().height(14.0 * sy),
+            Space::new().height(10.0 * sy),
             text(format!("{} ({})", t.duration, t.minutes))
-                .size((13.0 * sy).max(10.0))
+                .size((12.0 * sy).max(9.0))
                 .font(font_bold)
                 .color(Color::WHITE),
             Space::new().height(4.0 * sy),
-            container(dur_in).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(32.0 * sy)),
-            Space::new().height(12.0 * sy),
-            text(t.explanation.as_str()).size((13.0 * sy).max(10.0)).font(font_bold).color(Color::WHITE),
+            container(dur_in).width(Length::Fixed(120.0 * sx)).height(Length::Fixed(26.0 * sy)),
+            Space::new().height(10.0 * sy),
+            text(t.explanation.as_str()).size((12.0 * sy).max(9.0)).font(font_bold).color(Color::WHITE),
             Space::new().height(4.0 * sy),
-            container(comment_in).width(Length::Fill).height(Length::Fixed(32.0 * sy)),
+            container(comment_in).width(Length::Fill).height(Length::Fixed(26.0 * sy)),
             Space::new().height(Length::Fill),
             row![
                 Space::new().width(Length::Fill),
-                container(ok_btn).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(18.0 * sx),
-                container(cancel_btn).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
+                container(ok_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
+                Space::new().width(14.0 * sx),
+                container(cancel_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([16.0 * sy, 28.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, modal_rect));
+        layers.push(place_design(modal_rect, size, body));
     }
 
     fn push_bad_user_modal<R: UiRenderer + 'static>(
@@ -3054,75 +3326,96 @@ impl<'a> WonInternetLobbyView<'a> {
         sy: f32,
     ) {
         let s = self.screen;
+        let won = &s.assets.won;
+        let modal_rect = won.layout.internet.lobby_modal;
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
+        let btn_px = (11.5 * sy).round().clamp(9.0, 15.0);
 
         layers.push(modal_backdrop());
-        let modal_rect = theme::scale_rect(RECT_LOBBY_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(s.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_design(modal_rect, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
 
-        let flat_skin = theme::flat_button_skin(0.65, (12.0 * sy).max(9.0));
+        let close_x: Element<'a, Message, R> =
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelLobbyModal)).into();
+
         let t = &s.snapshot.texts;
         let mut list = column![].spacing(4.0 * sy).width(Length::Fill);
-        {
-            for b in &s.snapshot.bad_users {
-                let kind = [(b.is_banned, &t.ban), (b.is_muted, &t.mute)]
-                    .into_iter()
-                    .filter(|(on, _)| *on)
-                    .map(|(_, name)| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let time = ee_won_lobby::lobbystrings::fill(&t.x_minutes, &[&b.remaining_mins.to_string()]);
-                let remove_btn: Element<'a, Message, R> =
-                    FlatButton::new(flat_skin.clone(), "won_bad_user_remove", t.remove.as_str())
-                        .on_press(Message::RemoveBadUser(b.name.clone()))
-                        .into();
-                list = list.push(
-                    row![
-                        text(format!("{} ({kind}, {time}) - {}", b.name, b.reason))
-                            .size((12.0 * sy).max(9.0))
-                            .font(font_norm)
-                            .color(Color::WHITE)
-                            .width(Length::Fill),
-                        container(remove_btn).width(Length::Fixed(80.0 * sx)).height(Length::Fixed(24.0 * sy)),
-                    ]
-                    .align_y(alignment::Vertical::Center),
-                );
-            }
+        for b in &s.snapshot.bad_users {
+            let kind = [(b.is_banned, &t.ban), (b.is_muted, &t.mute)]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let time = ee_won_lobby::lobbystrings::fill(&t.x_minutes, &[&b.remaining_mins.to_string()]);
+            let remove_btn: Element<'a, Message, R> = ProbeWrap::new(
+                "won_bad_user_remove",
+                t.remove.clone(),
+                WonButton::new(won.option_button.clone(), t.remove.as_str(), btn_px, sx, sy)
+                    .translucent(true)
+                    .on_press(Message::RemoveBadUser(b.name.clone())),
+            )
+            .into();
+            list = list.push(
+                row![
+                    text(format!("{} ({kind}, {time}) - {}", b.name, b.reason))
+                        .size((11.5 * sy).max(9.0))
+                        .font(font_norm)
+                        .color(Color::WHITE)
+                        .width(Length::Fill),
+                    container(remove_btn).width(Length::Fixed(76.0 * sx)).height(Length::Fixed(22.0 * sy)),
+                ]
+                .align_y(alignment::Vertical::Center),
+            );
         }
 
-        let close_btn: Element<'a, Message, R> = FlatButton::new(
-            theme::flat_button_skin(0.72, (14.0 * sy).max(10.0)),
+        let close_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_bad_users_close",
-            t.close.as_str(),
+            t.close.clone(),
+            WonButton::new(won.option_button.clone(), t.close.as_str(), btn_px, sx, sy)
+                .translucent(true)
+                .on_press(Message::CancelLobbyModal),
         )
-        .on_press(Message::CancelLobbyModal)
+        .into();
+
+        let list_box: Element<'a, Message, R> = Stack::with_children(vec![
+            Element::from(SunkenFrame3D { thickness: 1.0, fill: Some(INPUT_BG) }),
+            container(scrollable(list).width(Length::Fill).height(Length::Fill))
+                .padding([6.0 * sy, 8.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        ])
+        .width(Length::Fill)
+        .height(Length::Fill)
         .into();
 
         let body = column![
-            text(t.bad_users_title.as_str()).size((20.0 * sy).max(12.0)).font(font_bold).color(TITLE_GOLD),
+            row![
+                text(t.bad_users_title.as_str())
+                    .size((14.0 * sy).max(10.0))
+                    .font(font_bold)
+                    .color(LOGIN_TITLE_COLOR)
+                    .width(Length::Fill),
+                container(close_x).width(Length::Fixed(20.0 * sx)).height(Length::Fixed(20.0 * sy)),
+            ]
+            .align_y(alignment::Vertical::Center),
+            Space::new().height(4.0 * sy),
+            container(Element::from(EtchedSeparator)).width(Length::Fill).height(Length::Fixed(2.0)),
+            Space::new().height(10.0 * sy),
+            list_box,
             Space::new().height(12.0 * sy),
-            container(scrollable(list).width(Length::Fill).height(Length::Fill))
-                .padding([8.0 * sy, 10.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style {
-                    background: Some(INPUT_BG.into()),
-                    border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                }),
-            Space::new().height(14.0 * sy),
             row![
                 Space::new().width(Length::Fill),
-                container(close_btn).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
+                container(close_btn).width(Length::Fixed(124.0 * sx)).height(Length::Fixed(30.0 * sy)),
                 Space::new().width(Length::Fill),
             ],
         ]
-        .padding([24.0 * sy, 28.0 * sx])
+        .padding([16.0 * sy, 28.0 * sx])
         .width(Length::Fill)
         .height(Length::Fill);
 
-        layers.push(place_rect(body, modal_rect));
+        layers.push(place_design(modal_rect, size, body));
     }
 }
 
@@ -3156,19 +3449,6 @@ fn row_button_style(selected: bool, alt: bool) -> impl Fn(&iced_core::Theme, but
             ..Default::default()
         }
     }
-}
-
-fn scaled_button_skin(skin: &ButtonSkin, sy: f32) -> ButtonSkin {
-    let mut s = skin.clone();
-    s.text_size = (16.0 * sy).max(10.0);
-    s
-}
-
-fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(
-    content: impl Into<Element<'a, M, R>>,
-    rect: iced_core::Rectangle,
-) -> Element<'a, M, R> {
-    theme::place(content, rect.x, rect.y, Length::Fixed(rect.width), Length::Fixed(rect.height))
 }
 
 fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {

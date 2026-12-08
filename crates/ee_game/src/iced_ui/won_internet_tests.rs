@@ -329,13 +329,21 @@ fn login_and_create_account_validation_and_tou_gating() {
     assert_eq!(s.update(Message::Logout), vec![WonInternetAction::Logout]);
     assert_eq!(s.sub_view(), WonSubView::Login);
 
-    // Create Account validation + TOU gating
+    // Create Account validation + birthdate + newsletter + TOU gating
     s.update(Message::OpenCreateAccount);
     assert_eq!(s.sub_view(), WonSubView::CreateAccount);
     s.update(Message::CreateUsernameChanged("Augustus".into()));
     s.update(Message::CreatePasswordChanged("pass1234".into()));
     s.update(Message::CreateConfirmPasswordChanged("mismatch".into()));
     s.update(Message::CreateEmailChanged("augustus@rome.example".into()));
+    s.update(Message::CreateBirthMonthChanged("09".into()));
+    s.update(Message::CreateBirthDayChanged("23".into()));
+    s.update(Message::CreateBirthYearChanged("1985".into()));
+    s.update(Message::ToggleNewsletter);
+    assert_eq!(s.create_account_form().birth_month, "09");
+    assert_eq!(s.create_account_form().birth_day, "23");
+    assert_eq!(s.create_account_form().birth_year, "1985");
+    assert!(s.create_account_form().newsletter);
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
     assert_eq!(s.create_account_form().error, Some(FormError::PasswordMismatch));
 
@@ -564,6 +572,11 @@ fn the_english_texts_all_resolve() {
         &t.create_title,
         &t.reenter_password,
         &t.email,
+        &t.birthdate,
+        &t.birth_month,
+        &t.birth_day,
+        &t.birth_year,
+        &t.newsletter,
         &t.create,
         &t.username_desc,
         &t.password_desc,
@@ -579,6 +592,7 @@ fn the_english_texts_all_resolve() {
         &t.logout,
         &t.default_name,
         &t.rooms_title,
+        &t.change_room,
         &t.create_room,
         &t.create_room_title,
         &t.room_name,
@@ -780,7 +794,50 @@ fn root_and_login_interaction_and_probes() {
     let mut ui = simulator_at(&init_failed, SIZE_1024);
     ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
     ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
-    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RefreshGames]);
+    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+}
+
+#[test]
+fn init_failed_state_and_retry_init_dispatch() {
+    theme::load_test_fonts();
+    let t = english();
+    let mut host = FakeWonInternetHost {
+        connection_status: ConnectionStatus::Disconnected,
+        motd: String::new(),
+        server_news: String::new(),
+        username: "Caesar".into(),
+        is_logged_in: false,
+        is_moderator: false,
+        tou_text: String::new(),
+        credits_text: String::new(),
+        rooms: Vec::new(),
+        games: Vec::new(),
+        players: Vec::new(),
+        bad_users: Vec::new(),
+        chat: Vec::new(),
+    };
+    let snap = WonInternetSnapshot::read(&mut host);
+    assert_eq!(snap.sub_view, WonSubView::Login);
+    assert_eq!(snap.connection_status, ConnectionStatus::Disconnected);
+
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap);
+    let mut ui = simulator_at(&s, SIZE_1024);
+    ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
+    ui.find(t.init_failed_desc.as_str()).expect("Init Failed description");
+    ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
+    drop(ui);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+
+    // Clicking Retry transitions to Connecting and dispatches RetryInit to re-init the lobby.
+    assert_eq!(s.update(Message::RetryInit), vec![WonInternetAction::RetryInit]);
+    assert_eq!(s.snapshot().connection_status, ConnectionStatus::Connecting);
+
+    // Live refresh from lobby logic reflects recovery to Connected (LoginCtrl visible).
+    host.connection_status = ConnectionStatus::Connected;
+    s.refresh_snapshot(WonInternetSnapshot::read(&mut host));
+    assert_eq!(s.snapshot().connection_status, ConnectionStatus::Connected);
+    let mut ui = simulator_at(&s, SIZE_1024);
+    ui.find(t.username.as_str()).expect("Login form visible after recovery");
 }
 
 #[test]
@@ -789,28 +846,35 @@ fn create_account_tou_and_credits_interaction() {
     let t = english();
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
 
-    // Create Account view: the fields' rules are the inputs' placeholders
+    // Create Account view: authentic LoginScreen right panel with birthdate & newsletter controls
     s.update(Message::OpenCreateAccount);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(t.create_title.as_str()).expect("create account title");
     ui.find(t.reenter_password.as_str()).expect("re-enter label");
+    ui.find(t.birthdate.as_str()).expect("birthdate label");
     ui.find(t.tou_agree.as_str()).expect("the terms not yet agreed to");
     ui.click(t.tou_title.as_str()).expect("View TOU button");
     ui.click(t.create.as_str()).expect("Create button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::OpenTou, Message::SubmitCreateAccount]);
     assert_eq!(click_key(&s, SIZE_1024, "won_create_cancel"), vec![Message::CancelCreateAccount]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_create_newsletter"), vec![Message::ToggleNewsletter]);
 
     // a form error shows in the lobby's words
     s.update(Message::SubmitCreateAccount);
     simulator_at(&s, SIZE_1024).find(t.username_desc.as_str()).expect("the user name's rule as the error");
 
-    // Terms of Use dialog: the lobby's terms
+    // Terms of Use dialog: GenericDialog (`Dialog2.png`) with AgreeCheck, Accept, Reject, Close
     s.update(Message::OpenTou);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find("1. Respect all players.").expect("the lobby's terms");
+    ui.click(t.tou_check.as_str()).expect("Agree checkbox");
     ui.click(t.accept.as_str()).expect("Accept button");
     ui.click(t.reject.as_str()).expect("Reject button");
-    assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::AcceptTou, Message::DeclineTou]);
+    assert_eq!(
+        ui.into_messages().collect::<Vec<_>>(),
+        vec![Message::ToggleTouAgreeCheck, Message::AcceptTou, Message::DeclineTou]
+    );
+    assert_eq!(click_key(&s, SIZE_1024, "won_tou_close"), vec![Message::DeclineTou]);
 
     // without terms from the lobby: its request to agree to them
     let mut bare = WonRootScreen::new(
@@ -821,21 +885,27 @@ fn create_account_tou_and_credits_interaction() {
     let mut ui = simulator_at(&bare, SIZE_1024);
     ui.find(t.tou_agree.as_str()).expect("the request to agree");
 
-    // Credits dialog
+    // Credits dialog: GenericDialog (`Dialog2.png`) with Close button and close X
     s.update(Message::DeclineTou);
     s.update(Message::OpenCredits);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(t.credits_title.as_str()).expect("Credits title");
+    ui.find("Stainless Steel Studios").expect("Credits body");
     ui.click(t.close.as_str()).expect("Close button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::CloseCredits]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_credits_close_x"), vec![Message::CloseCredits]);
 
-    // Root overview: the tab's name, the connection, the way to the login
+    // Root overview (`won_root_chrome_tabs`): top tabs, status line, Login & Back buttons
     s.update(Message::CloseCredits);
     s.update(Message::SelectRootTab(RootTab::Lan));
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(format!("{}: {}", t.status, t.connected).as_str()).expect("the connection line");
     ui.click(t.login.as_str()).expect("Login button");
     assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::EnterInternetMode]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_tab_direct"), vec![Message::SelectRootTab(RootTab::DirectConnect)]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_nav_options"), vec![Message::OpenOptions]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_nav_credits"), vec![Message::OpenCredits]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), vec![Message::BackToMainMenu]);
 }
 
 #[test]
@@ -952,10 +1022,41 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
         let mut ui = simulator_at(&s, SIZE_1024);
         check(&mut ui, "won_internet_lobby_1024x768")
     };
+    let root_1024 = {
+        let mut snap = sample_login_snapshot();
+        snap.sub_view = WonSubView::Root;
+        let s = WonRootScreen::new(Assets::synthetic(), snap);
+        let mut ui = simulator_at(&s, SIZE_1024);
+        check(&mut ui, "won_internet_root_1024x768")
+    };
+    let create_1024 = {
+        let mut snap = sample_login_snapshot();
+        snap.sub_view = WonSubView::CreateAccount;
+        let s = WonRootScreen::new(Assets::synthetic(), snap);
+        let mut ui = simulator_at(&s, SIZE_1024);
+        check(&mut ui, "won_internet_create_account_1024x768")
+    };
+    let tou_1024 = {
+        let mut snap = sample_login_snapshot();
+        snap.sub_view = WonSubView::TermsOfUse;
+        let s = WonRootScreen::new(Assets::synthetic(), snap);
+        let mut ui = simulator_at(&s, SIZE_1024);
+        check(&mut ui, "won_internet_tou_1024x768")
+    };
+    let credits_1024 = {
+        let mut snap = sample_login_snapshot();
+        snap.sub_view = WonSubView::Credits;
+        let s = WonRootScreen::new(Assets::synthetic(), snap);
+        let mut ui = simulator_at(&s, SIZE_1024);
+        check(&mut ui, "won_internet_credits_1024x768")
+    };
 
     assert_ne!(login_800, login_1024);
     assert_ne!(lobby_800, lobby_1024);
     assert_ne!(login_1024, lobby_1024);
+    assert_ne!(root_1024, lobby_1024);
+    assert_ne!(create_1024, login_1024);
+    assert_ne!(tou_1024, credits_1024);
 }
 
 #[test]
@@ -978,6 +1079,30 @@ fn won_server_select_open_event_matches_toolkit_form_event_factory() {
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_login", |size| s.view::<Cpu>(size));
+    let root = WonRootScreen::new(
+        Assets::synthetic(),
+        WonInternetSnapshot { sub_view: WonSubView::Root, ..sample_login_snapshot() },
+    );
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_root", |size| root.view::<Cpu>(size));
+    let create = WonRootScreen::new(
+        Assets::synthetic(),
+        WonInternetSnapshot { sub_view: WonSubView::CreateAccount, ..sample_login_snapshot() },
+    );
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_create_account", |size| {
+        create.view::<Cpu>(size)
+    });
+    let tou = WonRootScreen::new(
+        Assets::synthetic(),
+        WonInternetSnapshot { sub_view: WonSubView::TermsOfUse, ..sample_login_snapshot() },
+    );
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_tou", |size| tou.view::<Cpu>(size));
+    let credits = WonRootScreen::new(
+        Assets::synthetic(),
+        WonInternetSnapshot { sub_view: WonSubView::Credits, ..sample_login_snapshot() },
+    );
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_credits", |size| {
+        credits.view::<Cpu>(size)
+    });
     let lobby = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_lobby", |size| {
         lobby.view::<Cpu>(size)
