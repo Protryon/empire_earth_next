@@ -261,7 +261,7 @@ impl WonSimpleFrames {
     }
 }
 
-/// All artwork, 9-slice skins, and `.cfg`-parsed layout geometry for the WON Lobby screens.
+/// All artwork, 9-slice skins, and pure-Rust layout geometry for the WON Lobby screens.
 #[derive(Clone, Debug)]
 pub struct WonSkinAssets {
     pub layout: WonLayout,

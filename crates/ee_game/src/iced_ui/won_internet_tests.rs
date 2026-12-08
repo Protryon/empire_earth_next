@@ -960,7 +960,18 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
 
 #[test]
 fn won_server_select_open_event_matches_toolkit_form_event_factory() {
-    assert_eq!(crate::screens::factories::form_event_for(8), crate::screens::factories::EE_SCREENS_CPP_WNS_OPEN);
+    use crate::screens::factories::{control_event_for, form_event_for, EE_SCREENS_CPP_WNS_OPEN};
+    use crate::screens::menus::{event_for_control, EE_SCREENS_MAIN_MULTI_PLAYER};
+    assert_eq!(form_event_for(8), EE_SCREENS_CPP_WNS_OPEN);
+    assert_eq!(event_for_control(30), EE_SCREENS_MAIN_MULTI_PLAYER);
+    assert_eq!(control_event_for(30, false, false), EE_SCREENS_MAIN_MULTI_PLAYER);
+
+    let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
+    assert_eq!(s.update(Message::SelectRootTab(RootTab::Lan)), vec![WonInternetAction::SelectRootTab(RootTab::Lan)]);
+    assert_eq!(s.update(Message::RefreshGames), vec![WonInternetAction::RefreshGames]);
+    assert_eq!(s.update(Message::HostGame), vec![WonInternetAction::HostGame]);
+    assert_eq!(s.update(Message::BackToMainMenu), vec![WonInternetAction::BackToMainMenu]);
+    assert_eq!(s.update(Message::Logout), vec![WonInternetAction::Logout]);
 }
 
 #[test]

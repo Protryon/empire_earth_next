@@ -101,13 +101,25 @@ fn snapshot_read_reads_texts_flags_and_strings() {
 
 #[test]
 fn button_events_match_toolkit_scenario_intro_events() {
-    assert_eq!(BUTTONS[0].event, scenario_intro_event_for(98)); // Map
-    assert_eq!(BUTTONS[1].event, scenario_intro_event_for(95)); // Briefing
-    assert_eq!(BUTTONS[2].event, scenario_intro_event_for(97)); // History
-    assert_eq!(BUTTONS[3].event, scenario_intro_event_for(96)); // Hints
-    assert_eq!(BUTTONS[4].event, scenario_intro_event_for(99)); // Movie/Audio
-    assert_eq!(BUTTONS[5].event, scenario_intro_event_for(100)); // Start
-    assert_eq!(BUTTONS[6].event, scenario_intro_event_for(94)); // Back
+    use crate::screens::factories::control_event_for;
+    use crate::screens::scenario_screens::is_scenario_event;
+    let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
+    let expected = [
+        (0, 98),  // Map
+        (1, 95),  // Briefing
+        (2, 97),  // History
+        (3, 96),  // Hints
+        (4, 99),  // Movie/Audio
+        (5, 100), // Start
+        (6, 94),  // Back
+    ];
+    for (idx, control_id) in expected {
+        let ev = dlg.update(Message::Press(idx)).expect("visible button emits event");
+        assert_eq!(ev, BUTTONS[idx].event);
+        assert_eq!(ev, scenario_intro_event_for(control_id));
+        assert_eq!(ev, control_event_for(control_id, false, false));
+        assert!(is_scenario_event(ev));
+    }
 }
 
 #[test]
