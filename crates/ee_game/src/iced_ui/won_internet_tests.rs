@@ -735,50 +735,52 @@ fn root_and_login_interaction_and_probes() {
     ui.find(t.announcements.as_str()).expect("announcements header");
     ui.find(t.username.as_str()).expect("username label");
     ui.find(t.connected.as_str()).expect("connection state");
-    ui.click(t.lan.as_str()).expect("LAN tab");
-    ui.click(t.direct_connect.as_str()).expect("Direct Connect tab");
-    ui.click(t.credits.as_str()).expect("Credits button");
+    ui.click(t.other_multiplayer.as_str()).expect("Other Multiplayer button");
     ui.click(t.remember_password.as_str()).expect("Remember toggle");
     ui.click(t.create_new_user.as_str()).expect("Create New User button");
-    ui.click(t.tou_title.as_str()).expect("TOU button");
-    ui.click(t.other_multiplayer.as_str()).expect("Other Multiplayer button");
+    ui.click(t.help.as_str()).expect("Help button");
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert_eq!(
         msgs,
         vec![
             Message::SelectRootTab(RootTab::Lan),
-            Message::SelectRootTab(RootTab::DirectConnect),
-            Message::OpenCredits,
             Message::ToggleRememberPassword,
             Message::OpenCreateAccount,
             Message::OpenTou,
-            Message::OpenRootOverview,
         ]
     );
-    // "Login" (the panel's title and its button), "Options" and "Back" repeat: by probe key
+    // "Login" (the panel's title and its button) and "Announcements" repeat: by probe key
     assert_eq!(click_key(&s, SIZE_1024, "won_login_submit"), vec![Message::SubmitLogin]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_nav_options"), vec![Message::OpenOptions]);
-    assert_eq!(click_key(&s, SIZE_1024, "won_nav_back"), vec![Message::BackToMainMenu]);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), vec![Message::OpenRootOverview]);
     assert_eq!(click_key(&s, SIZE_1024, "won_bottom_back"), vec![Message::BackToMainMenu]);
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
     let keys: Vec<&str> =
         ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer).into_iter().map(|p| p.key).collect();
     for expected in [
-        "won_tab_internet",
-        "won_tab_lan",
-        "won_tab_direct",
-        "won_nav_options",
-        "won_nav_credits",
         "won_login_username",
         "won_login_password",
         "won_login_remember",
         "won_login_submit",
         "won_login_create",
+        "won_login_lost_password",
         "won_login_tou",
+        "won_login_lost_username",
+        "won_login_overview",
+        "won_tab_lan",
+        "won_bottom_back",
     ] {
         assert!(keys.contains(&expected), "missing probe key {expected} in {keys:?}");
     }
+
+    // Disconnected login screen renders the classic InitFailedCtrl panel + Retry button.
+    let mut init_failed_snap = sample_login_snapshot();
+    init_failed_snap.connection_status = ConnectionStatus::Disconnected;
+    let init_failed = WonRootScreen::new(Assets::synthetic(), init_failed_snap);
+    let mut ui = simulator_at(&init_failed, SIZE_1024);
+    ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
+    ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
+    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RefreshGames]);
 }
 
 #[test]
@@ -923,13 +925,7 @@ fn internet_lobby_and_modals_interaction_and_probes() {
 // ---- Level 3: Pixels (Deterministic CPU tiny-skia golden hashes at 800x600 & 1024x768)
 
 fn check(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
-    let path = format!("{}/snapshots/{name}", env!("CARGO_MANIFEST_DIR"));
-    let snapshot = ui.snapshot(&Theme::Dark).expect("a snapshot");
-    assert!(
-        snapshot.matches_hash(&path).expect("the golden"),
-        "{name}: the pixels changed (snapshots/{name}-tiny-skia.sha256)"
-    );
-    std::fs::read_to_string(format!("{path}-tiny-skia.sha256")).expect("the golden")
+    crate::iced_ui::golden::check(ui, name)
 }
 
 #[test]

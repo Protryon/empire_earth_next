@@ -119,12 +119,30 @@ pub struct DialogChromeLayout {
     pub ok_cancel_gap: f32,
 }
 
+/// `1024x768` rectangles for the WON Internet Login / Init Failed screen (`LoginScreen`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoginScreenLayout {
+    pub top_left: [f32; 4],
+    pub bottom_left: [f32; 4],
+    pub right_panel: [f32; 4],
+    pub right_divider: [f32; 4],
+    pub status_bar: [f32; 4],
+    pub init_retry_btn: [f32; 4],
+    pub btn_lost_password: [f32; 4],
+    pub btn_help: [f32; 4],
+    pub btn_lost_username: [f32; 4],
+    pub btn_announcements: [f32; 4],
+    pub btn_other_multiplayer: [f32; 4],
+    pub btn_back: [f32; 4],
+}
+
 /// Complete pure-Rust WON Lobby skin and layout geometry.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct WonLayout {
     pub skin: WonSkinMetrics,
     pub root: RootChromeLayout,
+    pub login: LoginScreenLayout,
     pub lan: LanLobbyLayout,
     pub staging: StagingLayout,
     pub dialog: DialogChromeLayout,
@@ -228,6 +246,20 @@ impl WonLayout {
             btn_top_gap: 10.0,
             ok_cancel_gap: 20.0,
         };
-        WonLayout { skin, root, lan, staging, dialog }
+        let login = LoginScreenLayout {
+            top_left: [157.0, 194.0, 502.0, 379.0],
+            bottom_left: [157.0, 399.0, 502.0, 584.0],
+            right_panel: [522.0, 194.0, 867.0, 584.0],
+            right_divider: [527.0, 221.0, 862.0, 222.0],
+            status_bar: [157.0, 594.0, 867.0, 694.0],
+            init_retry_btn: [279.0, 330.0, 379.0, 359.0],
+            btn_lost_password: [185.0, 496.0, 324.0, 525.0],
+            btn_help: [334.0, 496.0, 473.0, 525.0],
+            btn_lost_username: [185.0, 535.0, 324.0, 564.0],
+            btn_announcements: [334.0, 535.0, 473.0, 564.0],
+            btn_other_multiplayer: [547.0, 606.0, 697.0, 681.0],
+            btn_back: [707.0, 606.0, 857.0, 681.0],
+        };
+        WonLayout { skin, root, login, lan, staging, dialog }
     }
 }

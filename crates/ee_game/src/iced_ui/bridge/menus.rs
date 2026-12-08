@@ -114,7 +114,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::LanLobby(Box::new(snap))
         }
         ScreenId::WonInternet => {
-            let snap = won::read_won_internet_snapshot();
+            let snap = read_won_internet_snapshot_live();
             OpenedTexts::WonInternet(Box::new(snap))
         }
         ScreenId::WonDialogs => {
@@ -270,7 +270,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::WonInternet {
-        let snap = won::read_won_internet_snapshot();
+        let snap = read_won_internet_snapshot_live();
         mailbox(|m| {
             if m.last_won_internet.as_ref() != Some(&snap) {
                 m.last_won_internet = Some(snap.clone());
@@ -373,4 +373,28 @@ fn read_form_backdrop(form: Cpp, campaign_hint: Option<&str>) -> Option<iced_cor
         *guard = Some((name, handle.clone()));
     }
     handle
+}
+
+/// Reads the live WON Internet snapshot and reflects `InitFailedCtrl` visibility when `LoginCtrl` is hidden
+/// (master server lookup / init failure on `LoginScreen`).
+#[cfg(not(test))]
+fn read_won_internet_snapshot_live() -> super::super::won_internet::Snapshot {
+    const ID_SHOW_CREATE_ACCOUNT: i32 = 200_001;
+    let mut snap = won::read_won_internet_snapshot();
+    if ee_won_lobby::lanview::on_login_screen() {
+        let win = ee_won_lobby::gameprv::ee_won_lobby_root_window() as isize;
+        if let Some(parts) = ee_won_gui::gamewin::parts(win) {
+            let ct_id = ee_won_gui::compmem::get(parts.root).ct;
+            if let Some(ct) = ee_won_gui::ctobj::by_id(ct_id) {
+                let create_btn = ct.find_child_by_id(ID_SHOW_CREATE_ACCOUNT);
+                if create_btn != 0 {
+                    let login_ctrl = ee_won_gui::compmem::parent(create_btn);
+                    if login_ctrl != 0 && !ee_won_gui::compmem::is_visible(login_ctrl) {
+                        snap.connection_status = super::super::won_internet::ConnectionStatus::Disconnected;
+                    }
+                }
+            }
+        }
+    }
+    snap
 }
