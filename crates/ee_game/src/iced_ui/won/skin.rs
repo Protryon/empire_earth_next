@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ee_iced::{Element, ProbeWrap, Rgba, TiledSprite, UiRenderer};
+use ee_iced::{Element, ProbeWrap, Rgba, UiRenderer};
 use iced_core::layout::{self, Layout};
 use iced_core::widget::tree::{self, Tree};
 use iced_core::widget::Widget;
@@ -15,42 +15,47 @@ use iced_core::{
 };
 use iced_widget::{container, Stack};
 
-use crate::iced_ui::theme::{self, DESIGN};
+use crate::iced_ui::theme;
 
 /// WON Lobby standard palette (`_LobbySkin.cfg`).
 pub const TEXT_NORMAL: Color = Color::WHITE;
 pub const TEXT_ACTIVE: Color = Color::from_rgb8(0xFF, 0xE9, 0xA0);
 pub const TEXT_DISABLED: Color = Color::from_rgb8(0x99, 0x99, 0x99);
 pub const HILIGHT_BG: Color = Color::from_rgb8(0x31, 0x6A, 0xC5);
+pub const BORDER_FACE: Color = Color::from_rgb8(0x4F, 0x47, 0x4B);
 pub const BORDER_LIGHT: Color = Color::from_rgb8(0xFF, 0xFF, 0xFF);
 pub const BORDER_SHADOW: Color = Color::from_rgb8(0xAC, 0xA8, 0x99);
 pub const BORDER_DARK: Color = Color::from_rgb8(0x71, 0x6F, 0x64);
+pub const TRANSLUCENT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.50);
 
-/// Exact `1024x768` RootScreen / LanScreen chrome rectangles.
-pub const RECT_GAME_LOGO: [f32; 4] = [853.0, 4.0, 1019.0, 97.0];
-pub const RECT_TAB_FRAME: [f32; 4] = [4.0, 100.0, 1020.0, 688.0];
-pub const RECT_TAB_BG: [f32; 4] = [5.0, 101.0, 1019.0, 687.0];
-pub const RECT_LOWER_DIVIDER: [f32; 4] = [0.0, 692.0, 1024.0, 696.0];
-pub const RECT_SIERRA_LOGO: [f32; 4] = [11.0, 722.5, 92.0, 743.5];
-pub const RECT_LOWER_BANNER_FRAME: [f32; 4] = [277.0, 702.0, 747.0, 764.0];
-pub const RECT_LOWER_BANNER: [f32; 4] = [278.0, 703.0, 746.0, 763.0];
-pub const RECT_LOGOUT_BTN: [f32; 4] = [874.0, 713.0, 1014.0, 753.0];
+/// Exact `1024x768` tab body rectangles (shared with `won_internet.rs`).
+pub const RECT_TAB_FRAME: [f32; 4] = [4.0, 99.0, 1020.0, 692.0];
+pub const RECT_TAB_BG: [f32; 4] = [9.0, 104.0, 1015.0, 687.0];
 
-/// Top tab strip x-intervals at `1024x768` (`TabOverlap: 4`, `SizeAtLeast: 140, 70`).
+/// Top tab strip x-intervals (`TabOverlap: 4`, `TabHorzOffset: 2`, `SizeAtLeast: 140, 70`).
 pub const TOP_TAB_X: [[f32; 2]; 5] = [[4.0, 144.0], [140.0, 280.0], [276.0, 416.0], [412.0, 552.0], [548.0, 688.0]];
-pub const TOP_TAB_ACTIVE_Y: [f32; 2] = [31.0, 101.0];
-pub const TOP_TAB_INACTIVE_Y: [f32; 2] = [35.0, 101.0];
+pub const TOP_TAB_INACTIVE_X: [[f32; 2]; 5] =
+    [[6.0, 146.0], [142.0, 282.0], [278.0, 418.0], [414.0, 554.0], [550.0, 690.0]];
+pub const TOP_TAB_ACTIVE_Y: [f32; 2] = [30.0, 100.0];
+pub const TOP_TAB_INACTIVE_Y: [f32; 2] = [34.0, 104.0];
 
 /// A 9-slice image cut into 9 handles (`tl, t, tr, l, c, r, bl, b, br`).
 #[derive(Clone, Debug)]
 pub struct WonNineSlice {
     pub slices: [image::Handle; 9],
     pub borders: [f32; 4], // [left, top, right, bottom]
+    pub center_size: [f32; 2],
     pub skip_center: bool,
+    pub tile_horz: bool,
+    pub tile_vert: bool,
 }
 
 impl WonNineSlice {
     pub fn cut(img: &Rgba, borders: [u32; 4], skip_center: bool) -> Self {
+        Self::cut_tiled(img, borders, skip_center, false, false)
+    }
+
+    pub fn cut_tiled(img: &Rgba, borders: [u32; 4], skip_center: bool, tile_horz: bool, tile_vert: bool) -> Self {
         let w = img.width.max(1);
         let h = img.height.max(1);
         let l = borders[0].min(w / 2);
@@ -81,7 +86,10 @@ impl WonNineSlice {
                 cut_h(x2..w, y2..h),
             ],
             borders: [l as f32, t as f32, r as f32, b as f32],
+            center_size: [(x2 - x1).max(1) as f32, (y2 - y1).max(1) as f32],
             skip_center,
+            tile_horz,
+            tile_vert,
         }
     }
 
@@ -116,14 +124,39 @@ impl WonNineSlice {
             Rectangle { x: x1, y: y2, width: x2 - x1, height: y3 - y2 },
             Rectangle { x: x2, y: y2, width: x3 - x2, height: y3 - y2 },
         ];
+        let tile_w = (self.center_size[0] * sx).round().max(1.0);
+        let tile_h = (self.center_size[1] * sy).round().max(1.0);
         for (i, rect) in rects.into_iter().enumerate() {
             if i == 4 && self.skip_center {
                 continue;
             }
-            if rect.width > 0.0 && rect.height > 0.0 {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                continue;
+            }
+            let do_th = self.tile_horz && matches!(i, 1 | 4 | 7);
+            let do_tv = self.tile_vert && matches!(i, 3..=5);
+            if !do_th && !do_tv {
                 let pic =
-                    image::Image::new(self.slices[i].clone()).filter_method(image::FilterMethod::Linear).snap(true);
+                    image::Image::new(self.slices[i].clone()).filter_method(image::FilterMethod::Nearest).snap(false);
                 renderer.draw_image(pic, rect, clip);
+            } else if let Some(sub_clip) = rect.intersection(&clip) {
+                let step_x = if do_th { tile_w } else { rect.width };
+                let step_y = if do_tv { tile_h } else { rect.height };
+                let cols = if do_th { (rect.width / step_x).ceil().max(1.0) as u32 } else { 1 };
+                let rows = if do_tv { (rect.height / step_y).ceil().max(1.0) as u32 } else { 1 };
+                for rr in 0..rows {
+                    let ty = rect.y + (rr as f32) * step_y;
+                    for cc in 0..cols {
+                        let tx = rect.x + (cc as f32) * step_x;
+                        let trect = Rectangle { x: tx, y: ty, width: step_x, height: step_y };
+                        if trect.intersection(&sub_clip).is_some() {
+                            let pic = image::Image::new(self.slices[i].clone())
+                                .filter_method(image::FilterMethod::Nearest)
+                                .snap(false);
+                            renderer.draw_image(pic, trect, sub_clip);
+                        }
+                    }
+                }
             }
         }
     }
@@ -137,12 +170,16 @@ pub struct WonButtonFrames {
 
 impl WonButtonFrames {
     pub fn cut_strip(strip: &Rgba, borders: [u32; 4]) -> Self {
+        Self::cut_strip_opts(strip, borders, false)
+    }
+
+    pub fn cut_strip_opts(strip: &Rgba, borders: [u32; 4], skip_center: bool) -> Self {
         let cell_w = (strip.width / 5).max(1);
         let h = strip.height.max(1);
         let frame = |i: u32| {
             let x0 = i * cell_w;
             let x1 = if i == 4 { strip.width } else { (x0 + cell_w).min(strip.width) };
-            WonNineSlice::cut(&strip.cut(x0..x1, 0..h), borders, false)
+            WonNineSlice::cut(&strip.cut(x0..x1, 0..h), borders, skip_center)
         };
         WonButtonFrames { frames: [frame(0), frame(1), frame(2), frame(3), frame(4)] }
     }
@@ -171,6 +208,7 @@ impl WonCheckFrames {
 #[derive(Clone, Debug)]
 pub struct WonSimpleFrames {
     pub frames: [image::Handle; 4],
+    pub slices: [WonNineSlice; 4],
 }
 
 impl WonSimpleFrames {
@@ -182,7 +220,12 @@ impl WonSimpleFrames {
             let x1 = (x0 + cell_w).min(strip.width);
             strip.cut(x0..x1, 0..h).handle()
         };
-        WonSimpleFrames { frames: [f(0), f(1), f(2), f(3)] }
+        let s = |i: u32| {
+            let x0 = i * cell_w;
+            let x1 = (x0 + cell_w).min(strip.width);
+            WonNineSlice::cut(&strip.cut(x0..x1, 0..h), [1, 1, 1, 1], false)
+        };
+        WonSimpleFrames { frames: [f(0), f(1), f(2), f(3)], slices: [s(0), s(1), s(2), s(3)] }
     }
 }
 
@@ -199,6 +242,7 @@ pub struct WonSkinAssets {
     pub tabs: WonButtonFrames,
     pub menu_button: WonButtonFrames,
     pub option_button: WonButtonFrames,
+    pub header_button: WonButtonFrames,
     pub checkbox: WonCheckFrames,
     pub radio: WonCheckFrames,
     pub combo_button: WonSimpleFrames,
@@ -370,6 +414,10 @@ impl WonSkinAssets {
                 &strip5([12, 14, 18, 190], [28, 32, 42, 220], [180, 180, 180, 255]),
                 [6, 4, 6, 4],
             ),
+            header_button: WonButtonFrames::cut_strip(
+                &strip5([12, 14, 18, 140], [28, 32, 42, 180], [200, 200, 200, 255]),
+                [2, 2, 2, 2],
+            ),
             checkbox: WonCheckFrames::cut_strip(&strip8()),
             radio: WonCheckFrames::cut_strip(&strip8()),
             combo_button: WonSimpleFrames::cut_strip(&strip4([75, 75, 82, 255])),
@@ -391,6 +439,7 @@ impl WonSkinAssets {
         let tabs_img = load_won_png("Skin/Tabs.png")?;
         let menu_btn_img = load_won_png("Skin/MenuButtons.png")?;
         let option_btn_img = load_won_png("Skin/OptionButtons.png")?;
+        let header_btn_img = load_won_png("Skin/Header.png")?;
         let checkbox_img = load_won_png("Skin/Checkbox.png")?;
         let radio_img = load_won_png("Skin/Radio.png")?;
         let combo_img = load_won_png("Skin/ComboButton.png")?;
@@ -406,10 +455,11 @@ impl WonSkinAssets {
             sierra_logo,
             default_banner,
             tab_border: WonNineSlice::cut(&tab_border_img, [3, 3, 3, 3], true),
-            dialog_back: WonNineSlice::cut(&dialog_back_img, [25, 35, 25, 35], false),
+            dialog_back: WonNineSlice::cut_tiled(&dialog_back_img, [25, 35, 25, 35], false, true, true),
             tabs: WonButtonFrames::cut_strip(&tabs_img, [10, 5, 10, 5]),
             menu_button: WonButtonFrames::cut_strip(&menu_btn_img, [10, 5, 10, 5]),
             option_button: WonButtonFrames::cut_strip(&option_btn_img, [10, 5, 10, 5]),
+            header_button: WonButtonFrames::cut_strip_opts(&header_btn_img, [2, 2, 2, 2], true),
             checkbox: WonCheckFrames::cut_strip(&checkbox_img),
             radio: WonCheckFrames::cut_strip(&radio_img),
             combo_button: WonSimpleFrames::cut_strip(&combo_img),
@@ -484,13 +534,13 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for EtchedSeparator {
         _viewport: &Rectangle,
     ) {
         let b = layout.bounds();
-        let y = (b.y + b.height * 0.5).floor();
+        let y = b.y.floor();
         renderer.fill_quad(
             renderer::Quad {
                 bounds: Rectangle { x: b.x, y, width: b.width, height: 1.0 },
                 border: Border::default(),
                 shadow: Default::default(),
-                snap: true,
+                snap: false,
             },
             Background::Color(BORDER_SHADOW),
         );
@@ -499,7 +549,7 @@ impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for EtchedSeparator {
                 bounds: Rectangle { x: b.x, y: y + 1.0, width: b.width, height: 1.0 },
                 border: Border::default(),
                 shadow: Default::default(),
-                snap: true,
+                snap: false,
             },
             Background::Color(BORDER_LIGHT),
         );
@@ -522,6 +572,7 @@ pub struct WonButton<M> {
     sy: f32,
     active: bool,
     disabled: bool,
+    translucent: bool,
     on_press: Option<M>,
 }
 
@@ -541,6 +592,7 @@ impl<M> WonButton<M> {
             sy,
             active: false,
             disabled: false,
+            translucent: false,
             on_press: None,
         }
     }
@@ -552,6 +604,11 @@ impl<M> WonButton<M> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub fn translucent(mut self, translucent: bool) -> Self {
+        self.translucent = translucent;
         self
     }
 
@@ -648,6 +705,12 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonButton<M> {
         } else {
             (0, TEXT_NORMAL)
         };
+        if self.translucent {
+            renderer.fill_quad(
+                renderer::Quad { bounds, border: Border::default(), shadow: Default::default(), snap: false },
+                Background::Color(TRANSLUCENT_BG),
+            );
+        }
         self.frames.frames[frame_idx].draw(renderer, bounds, self.sx, self.sy, viewport);
 
         let pad_x = if bounds.width > 96.0 * self.sx { (14.0 * self.sx).round() } else { (4.0 * self.sx).round() };
@@ -801,8 +864,8 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCheck<M> {
         let icon_y = (bounds.y + (bounds.height - icon_h) * 0.5).round();
         let icon_rect = Rectangle { x: bounds.x.round(), y: icon_y, width: icon_w, height: icon_h };
         let pic = image::Image::new(self.frames.frames[base + offset].clone())
-            .filter_method(image::FilterMethod::Linear)
-            .snap(true);
+            .filter_method(image::FilterMethod::Nearest)
+            .snap(false);
         renderer.draw_image(pic, icon_rect, clip);
 
         if !self.label.is_empty() {
@@ -940,15 +1003,25 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
         let box_rect =
             Rectangle { x: b.x.round(), y: b.y.round(), width: (b.width - btn_w).max(1.0), height: b.height.round() };
 
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: box_rect,
-                border: Border { color: BORDER_LIGHT, width: 1.0, radius: 0.0.into() },
-                shadow: Default::default(),
-                snap: true,
-            },
-            Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45)),
-        );
+        let quad = |x: f32, y: f32, qw: f32, qh: f32| renderer::Quad {
+            bounds: Rectangle { x, y, width: qw, height: qh },
+            border: Border::default(),
+            shadow: Default::default(),
+            snap: false,
+        };
+        let (bx, by, bw, bh) = (box_rect.x, box_rect.y, box_rect.width, box_rect.height);
+        renderer.fill_quad(quad(bx, by, bw, bh), Background::Color(Color::BLACK));
+        // 2px sunken 3D bevel (`BORDER_DARK` / `BORDER_SHADOW` top-left, `BORDER_FACE` / `BORDER_LIGHT` bottom-right)
+        renderer.fill_quad(quad(bx, by, bw, 1.0), Background::Color(BORDER_DARK));
+        renderer.fill_quad(quad(bx, by, 1.0, bh), Background::Color(BORDER_DARK));
+        renderer.fill_quad(quad(bx, by + bh - 1.0, bw, 1.0), Background::Color(BORDER_LIGHT));
+        renderer.fill_quad(quad(bx + bw - 1.0, by, 1.0, bh), Background::Color(BORDER_LIGHT));
+        if bw > 2.0 && bh > 2.0 {
+            renderer.fill_quad(quad(bx + 1.0, by + 1.0, bw - 2.0, 1.0), Background::Color(BORDER_SHADOW));
+            renderer.fill_quad(quad(bx + 1.0, by + 1.0, 1.0, bh - 2.0), Background::Color(BORDER_SHADOW));
+            renderer.fill_quad(quad(bx + 1.0, by + bh - 2.0, bw - 2.0, 1.0), Background::Color(BORDER_FACE));
+            renderer.fill_quad(quad(bx + bw - 2.0, by + 1.0, 1.0, bh - 2.0), Background::Color(BORDER_FACE));
+        }
 
         let pad_x = (4.0 * self.sx).round();
         renderer.fill_text(
@@ -971,19 +1044,14 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
         if self.show_button && btn_w > 0.0 {
             let btn_rect =
                 Rectangle { x: box_rect.x + box_rect.width, y: box_rect.y, width: btn_w, height: box_rect.height };
-            let idx = if self.on_press.is_none() {
-                2
-            } else if state.pressed {
+            let idx = if state.pressed {
                 1
             } else if hovered {
                 3
             } else {
                 0
             };
-            let pic = image::Image::new(self.combo_btn.frames[idx].clone())
-                .filter_method(image::FilterMethod::Linear)
-                .snap(true);
-            renderer.draw_image(pic, btn_rect, clip);
+            self.combo_btn.slices[idx].draw(renderer, btn_rect, 1.0, 1.0, &clip);
         }
     }
 }
@@ -1079,7 +1147,7 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonSpriteButton
             0
         };
         let pic =
-            image::Image::new(self.frames.frames[idx].clone()).filter_method(image::FilterMethod::Linear).snap(true);
+            image::Image::new(self.frames.frames[idx].clone()).filter_method(image::FilterMethod::Nearest).snap(false);
         renderer.draw_image(pic, b, clip);
     }
 }
@@ -1088,6 +1156,194 @@ impl<'a, M: Clone + 'a, R: UiRenderer + 'a> From<WonSpriteButton<M>> for Element
     fn from(w: WonSpriteButton<M>) -> Self {
         Element::new(w)
     }
+}
+
+/// Native-pixel repeating tile widget matching `ee_won_gui`'s `ImageComponent { Tile: true }`.
+///
+/// Unlike `TiledSprite` (which stretches tiles to match `UIStretchedTiledBackground`'s `w + 1` stride),
+/// `ee_won_gui` blits `MainBackgroundTile.jpg` at exact `tile_w x tile_h` native pixel stride from `(0, 0)`.
+pub struct WonTiledBg {
+    handle: image::Handle,
+    tile_w: f32,
+    tile_h: f32,
+}
+
+impl WonTiledBg {
+    pub fn new(handle: image::Handle, tile_w: f32, tile_h: f32) -> Self {
+        WonTiledBg { handle, tile_w: tile_w.max(1.0), tile_h: tile_h.max(1.0) }
+    }
+}
+
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonTiledBg {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        let cols = (bounds.width / self.tile_w).ceil().max(1.0) as u32;
+        let rows = (bounds.height / self.tile_h).ceil().max(1.0) as u32;
+        for r in 0..rows {
+            let y = bounds.y + (r as f32) * self.tile_h;
+            for c in 0..cols {
+                let x = bounds.x + (c as f32) * self.tile_w;
+                let rect = Rectangle { x, y, width: self.tile_w, height: self.tile_h };
+                if rect.intersection(&clip).is_some() {
+                    let pic =
+                        image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                    renderer.draw_image(pic, rect, clip);
+                }
+            }
+        }
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<WonTiledBg> for Element<'a, M, R> {
+    fn from(w: WonTiledBg) -> Self {
+        Element::new(w)
+    }
+}
+
+/// Draws a bitmap at exact `1:1` native pixel dimensions anchored at `(bounds.x, bounds.y)`, clipped to `bounds`.
+///
+/// Matches `ee_won_gui`'s `ImageComponent { mStretch: false }` (e.g. `bkg_fleet.jpg` `1014x600` cropped to the tab body).
+pub struct WonClippedImage {
+    handle: image::Handle,
+    native_w: f32,
+    native_h: f32,
+}
+
+impl WonClippedImage {
+    pub fn new(handle: image::Handle, native_w: f32, native_h: f32) -> Self {
+        WonClippedImage { handle, native_w, native_h }
+    }
+}
+
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonClippedImage {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        let rect = Rectangle { x: bounds.x.round(), y: bounds.y.round(), width: self.native_w, height: self.native_h };
+        let pic = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+        renderer.draw_image(pic, rect, clip);
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<WonClippedImage> for Element<'a, M, R> {
+    fn from(w: WonClippedImage) -> Self {
+        Element::new(w)
+    }
+}
+
+/// 1px sunken 3D frame matching `RectangleComponent3D { Up: false, Thickness: 1 }`.
+pub struct SunkenFrame3D {
+    pub thickness: f32,
+    pub fill: Option<Color>,
+}
+
+impl<M, R: UiRenderer> Widget<M, iced_core::Theme, R> for SunkenFrame3D {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let b = layout.bounds();
+        let x0 = b.x.round();
+        let y0 = b.y.round();
+        let w = b.width.round();
+        let h = b.height.round();
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let quad = |x: f32, y: f32, qw: f32, qh: f32| renderer::Quad {
+            bounds: Rectangle { x, y, width: qw, height: qh },
+            border: Border::default(),
+            shadow: Default::default(),
+            snap: false,
+        };
+        if let Some(bg) = self.fill {
+            renderer.fill_quad(quad(x0, y0, w, h), Background::Color(bg));
+        }
+        if self.thickness >= 2.0 {
+            // Outer 1px dark shadow (top/left) + light highlight (bottom/right)
+            renderer.fill_quad(quad(x0, y0, w, 1.0), Background::Color(BORDER_DARK));
+            renderer.fill_quad(quad(x0, y0, 1.0, h), Background::Color(BORDER_DARK));
+            renderer.fill_quad(quad(x0, y0 + h - 1.0, w, 1.0), Background::Color(BORDER_LIGHT));
+            renderer.fill_quad(quad(x0 + w - 1.0, y0, 1.0, h), Background::Color(BORDER_LIGHT));
+            // Inner 1px shadow (top/left) + face (bottom/right)
+            if w > 2.0 && h > 2.0 {
+                renderer.fill_quad(quad(x0 + 1.0, y0 + 1.0, w - 2.0, 1.0), Background::Color(BORDER_SHADOW));
+                renderer.fill_quad(quad(x0 + 1.0, y0 + 1.0, 1.0, h - 2.0), Background::Color(BORDER_SHADOW));
+                renderer.fill_quad(quad(x0 + 1.0, y0 + h - 2.0, w - 2.0, 1.0), Background::Color(BORDER_FACE));
+                renderer.fill_quad(quad(x0 + w - 2.0, y0 + 1.0, 1.0, h - 2.0), Background::Color(BORDER_FACE));
+            }
+        } else {
+            renderer.fill_quad(quad(x0, y0, w, 1.0), Background::Color(BORDER_SHADOW));
+            renderer.fill_quad(quad(x0, y0, 1.0, h), Background::Color(BORDER_SHADOW));
+            renderer.fill_quad(quad(x0, y0 + h - 1.0, w, 1.0), Background::Color(BORDER_LIGHT));
+            renderer.fill_quad(quad(x0 + w - 1.0, y0, 1.0, h), Background::Color(BORDER_LIGHT));
+        }
+    }
+}
+
+impl<'a, M: 'a, R: UiRenderer + 'a> From<SunkenFrame3D> for Element<'a, M, R> {
+    fn from(w: SunkenFrame3D) -> Self {
+        Element::new(w)
+    }
+}
+
+/// Places `content` at exact native pixel rectangle `[x0, y0, x1, y1]`.
+pub fn place_native<'a, M: 'a, R: UiRenderer + 'a>(
+    rect: [f32; 4],
+    content: impl Into<Element<'a, M, R>>,
+) -> Element<'a, M, R> {
+    let w = (rect[2] - rect[0]).max(0.0);
+    let h = (rect[3] - rect[1]).max(0.0);
+    theme::place(content, rect[0], rect[1], Length::Fixed(w), Length::Fixed(h))
 }
 
 /// Places `content` at a `1024x768` design rectangle `[x0, y0, x1, y1]` scaled to `size`.
@@ -1102,6 +1358,8 @@ pub fn place_design<'a, M: 'a, R: UiRenderer + 'a>(
 
 /// Shared WON Lobby `RootScreen` + `LanScreen` chrome (`MainBackgroundTile`, `Logo.jpg`, 5 top tabs,
 /// `bkg_fleet.jpg`, `TabBorder`, `LowerDivider`, `SierraLogo`, `DefaultBanner`, `Logout` button).
+///
+/// Uses native-pixel edge-anchored layout matching `RootScreen.cfg` / `LanScreen.cfg`.
 #[allow(clippy::too_many_arguments)]
 pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     skin: &WonSkinAssets,
@@ -1114,106 +1372,109 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     on_logout: Option<M>,
     content_layers: Vec<Element<'a, M, R>>,
 ) -> Element<'a, M, R> {
-    let sx = size.width / DESIGN.width;
-    let sy = size.height / DESIGN.height;
+    let w = size.width.round();
+    let h = size.height.round();
+
+    // Edge-anchored native-pixel geometry (`RootScreen.cfg` / `LanScreen.cfg`).
+    let logo_rect = [w - 5.0 - 166.0, 4.0, w - 5.0, 4.0 + 93.0];
+    let banner_frame_x = ((w - 470.0) * 0.5).floor();
+    let banner_frame_y = h - 4.0 - 62.0;
+    let banner_frame_rect = [banner_frame_x, banner_frame_y, banner_frame_x + 470.0, banner_frame_y + 62.0];
+    let banner_rect = [banner_frame_x + 1.0, banner_frame_y + 1.0, banner_frame_x + 469.0, banner_frame_y + 61.0];
+    let divider_y = banner_frame_y - 6.0;
+    let divider_rect = [0.0, divider_y, w, divider_y + 2.0];
+    let sierra_y = (banner_frame_y + (62.0 - 21.0) * 0.5).floor();
+    let sierra_rect = [11.0, sierra_y, 11.0 + 81.0, sierra_y + 21.0];
+    let logout_y = (banner_frame_y + (62.0 - 40.0) * 0.5).floor();
+    let logout_rect = [w - 10.0 - 140.0, logout_y, w - 10.0, logout_y + 40.0];
+    let tab_frame_rect = [4.0, 99.0, w - 4.0, divider_y - 4.0];
+    let tab_face_rect = [7.0, 102.0, w - 7.0, divider_y - 7.0];
+    let tab_bg_rect = [9.0, 104.0, w - 9.0, divider_y - 9.0];
 
     let mut stack = Stack::new().width(Length::Fill).height(Length::Fill);
 
-    // 1. Tiled parchment/marble background (100x100 tile over 1024x768)
-    stack = stack.push(Element::from(TiledSprite::tiled(
-        skin.main_bg_tile.clone(),
-        DESIGN.width / 100.0,
-        DESIGN.height / 100.0,
-    )));
+    // 1. Tiled parchment/marble background (exact 100x100 native-pixel stride)
+    stack = stack.push(Element::from(WonTiledBg::new(skin.main_bg_tile.clone(), 100.0, 100.0)));
 
     // 2. Top-right Empire Earth AoC Logo (166x93)
-    stack = stack.push(place_design(
-        RECT_GAME_LOGO,
-        size,
+    stack = stack.push(place_native(
+        logo_rect,
         iced_widget::image(skin.game_logo.clone())
             .width(Length::Fill)
             .height(Length::Fill)
+            .filter_method(image::FilterMethod::Nearest)
             .content_fit(iced_core::ContentFit::Fill),
     ));
 
-    // 3. Tab body background (`bkg_fleet.jpg`, stretched to tab body matching `ImageComponent SameSize`)
-    stack = stack.push(place_design(
-        RECT_TAB_BG,
-        size,
-        iced_widget::image(skin.fleet_bg.clone())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill),
-    ));
-
-    // 4. Tab body outer 3px border (`TabBorder.png`)
-    stack = stack.push(place_design(RECT_TAB_FRAME, size, NineSlicePanel::new(skin.tab_border.clone(), sx, sy)));
-
-    // 5. Top 5 tabs (inactive first, active on top so overlap draws cleanly)
-    let tab_font_px = (16.0 * sy).round().clamp(10.0, 22.0);
-    for (idx, label) in tab_labels.iter().enumerate() {
+    // 3. Inactive top tabs (drawn right-to-left BEFORE TabBorder so left tab's right edge overlaps right tab's left edge)
+    let tab_font_px = 16.0;
+    for idx in (0..5).rev() {
         if idx == active_tab {
             continue;
         }
+        let label = tab_labels[idx];
         let disabled = idx == 2 && !game_tab_enabled;
-        let rect = [TOP_TAB_X[idx][0], TOP_TAB_INACTIVE_Y[0], TOP_TAB_X[idx][1], TOP_TAB_INACTIVE_Y[1]];
-        stack = stack.push(place_design(
+        let rect =
+            [TOP_TAB_INACTIVE_X[idx][0], TOP_TAB_INACTIVE_Y[0], TOP_TAB_INACTIVE_X[idx][1], TOP_TAB_INACTIVE_Y[1]];
+        stack = stack.push(place_native(
             rect,
-            size,
-            WonButton::new(skin.tabs.clone(), *label, tab_font_px, sx, sy).disabled(disabled),
-        ));
-    }
-    if active_tab < 5 {
-        let rect = [TOP_TAB_X[active_tab][0], TOP_TAB_ACTIVE_Y[0], TOP_TAB_X[active_tab][1], TOP_TAB_ACTIVE_Y[1]];
-        stack = stack.push(place_design(
-            rect,
-            size,
-            WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, sx, sy).active(true),
+            WonButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled),
         ));
     }
 
-    // 6. Lower 3D etched separator
-    stack = stack.push(place_design(RECT_LOWER_DIVIDER, size, EtchedSeparator));
-
-    // 7. Sierra Logo (bottom-left)
-    stack = stack.push(place_design(
-        RECT_SIERRA_LOGO,
-        size,
-        iced_widget::image(skin.sierra_logo.clone())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill),
-    ));
-
-    // 8. Lower Banner Frame (1px sunken bevel) + DefaultBanner.jpg (468x60)
-    stack = stack.push(place_design(
-        RECT_LOWER_BANNER_FRAME,
-        size,
+    // 4. Tab body 2px `3DFace` backing + `bkg_fleet.jpg` (1:1 unstretched 1014x600 clipped to tab interior)
+    stack = stack.push(place_native(
+        tab_face_rect,
         container(iced_widget::Space::new().width(Length::Fill).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::BLACK)),
-                border: Border { color: BORDER_DARK, width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            }),
+            .style(|_| container::Style { background: Some(Background::Color(BORDER_FACE)), ..Default::default() }),
     ));
-    stack = stack.push(place_design(
-        RECT_LOWER_BANNER,
-        size,
-        iced_widget::image(skin.default_banner.clone())
+    stack = stack.push(place_native(tab_bg_rect, WonClippedImage::new(skin.fleet_bg.clone(), 1014.0, 600.0)));
+
+    // 5. Tab body outer 3px border (`TabBorder.png`)
+    stack = stack.push(place_native(tab_frame_rect, NineSlicePanel::new(skin.tab_border.clone(), 1.0, 1.0)));
+
+    // 6. Active top tab (drawn ON TOP of TabBorder)
+    if active_tab < 5 {
+        let rect = [TOP_TAB_X[active_tab][0], TOP_TAB_ACTIVE_Y[0], TOP_TAB_X[active_tab][1], TOP_TAB_ACTIVE_Y[1]];
+        stack = stack.push(place_native(
+            rect,
+            WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0).active(true),
+        ));
+    }
+
+    // 7. Lower 3D etched separator
+    stack = stack.push(place_native(divider_rect, EtchedSeparator));
+
+    // 8. Sierra Logo (bottom-left, 81x21)
+    stack = stack.push(place_native(
+        sierra_rect,
+        iced_widget::image(skin.sierra_logo.clone())
             .width(Length::Fill)
             .height(Length::Fill)
+            .filter_method(image::FilterMethod::Nearest)
             .content_fit(iced_core::ContentFit::Fill),
     ));
 
-    // 9. Logout button (bottom-right, 140x40, MenuButtons.png)
-    let btn_font_px = (13.0 * sy).round().clamp(10.0, 18.0);
-    let logout_btn: Element<'a, M, R> =
-        WonButton::new(skin.menu_button.clone(), logout_label, btn_font_px, sx, sy).on_press_maybe(on_logout).into();
-    stack = stack.push(place_design(RECT_LOGOUT_BTN, size, ProbeWrap::new(logout_probe_key, logout_label, logout_btn)));
+    // 9. Lower Banner Frame (1px sunken bevel) + DefaultBanner.jpg (468x60)
+    stack = stack.push(place_native(banner_frame_rect, SunkenFrame3D { thickness: 1.0, fill: Some(Color::BLACK) }));
+    stack = stack.push(place_native(
+        banner_rect,
+        iced_widget::image(skin.default_banner.clone())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .filter_method(image::FilterMethod::Nearest)
+            .content_fit(iced_core::ContentFit::Fill),
+    ));
 
-    // 10. Caller's tab content and optional modal overlays
+    // 10. Logout button (bottom-right, 140x40, MenuButtons.png)
+    let btn_font_px = 13.0;
+    let logout_btn: Element<'a, M, R> =
+        WonButton::new(skin.menu_button.clone(), logout_label, btn_font_px, 1.0, 1.0).on_press_maybe(on_logout).into();
+    stack = stack.push(place_native(logout_rect, ProbeWrap::new(logout_probe_key, logout_label, logout_btn)));
+
+    // 11. Caller's tab content and optional modal overlays
     for layer in content_layers {
         stack = stack.push(layer);
     }

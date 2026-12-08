@@ -103,7 +103,10 @@ fn option_lines() -> Vec<(String, String)> {
 }
 
 pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
-    lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
+    let mut snap = lan_lobby::Snapshot::read(&mut LiveLanLobbyHost);
+    // Match `ee_won_gui`'s `ServerListCtrl` (`sel: -1`): no game row is highlighted until the user clicks one.
+    snap.selected_game = None;
+    snap
 }
 
 pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
