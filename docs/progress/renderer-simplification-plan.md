@@ -437,7 +437,7 @@ Audit of every remaining call into `ee_render::{dx7, ge, gx}` from `crates/ee_ga
 #### 3. Old UI 2D & UI-owned draws — STAYS until `iced` Phase 3 deletes the old UI
 
 - **Old UI 2D drawing**: `screens/editor_setlb_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_bitmap`, `ee_dx7r_draw_lines`), `screens/tk_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_lines`), `screens/mm_direct.rs` (`rast.draw_bitmap`), `screens/obj_direct.rs` (`rast.draw_bitmap`), `ge/list2d.rs` (`ee_dx7r_draw_{bitmap,lines,rhombus}` for `ee_ui` forms), `ge/game_hosts.rs` (`ee_dx7r_draw_text{,_clipped}`), `won_front.rs` / `won_glue.rs` (old WON lobby surfaces/bitmaps), `test_fixture.rs` (old UI widget inspection).
-- **One UI-owned 3D control draw (routed in R4.3)**: `screens/cu_direct.rs:171` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing) now routes through `gamecpp/ro_models.rs::draw_model` -> `Pass::Models` (`ModelDraws` / `ModelPass`) when `render.engine=wgpu`, keeping the classic `rast.draw_model` fallback only for `render.engine=classic`. Zero 3D draws remain on DX7 anywhere in the codebase under `wgpu`.
+- **One UI-owned 3D control draw (routed in R4.3, classic fallback deleted in R4.4a)**: `screens/cu_direct.rs` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing) routes unconditionally through `gamecpp/ro_models.rs::draw_model` -> `Pass::Models` (`ModelDraws` / `ModelPass`). Zero 3D draws remain on DX7 anywhere in the codebase.
 
 ## Hand-off (2026-12-08, R3 complete — ready for R4)
 
@@ -509,10 +509,10 @@ Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in ord
 
 ### R4.3 Completion (2026-12-08, branch `r4-3-baseline-cu`)
 
-- **Command-target 3D arrow routed to `wgpu`**: `crates/ee_game/src/screens/cu_direct.rs::cu_model_draw` now routes through `crates/ee_game/src/gamecpp/ro_models.rs::{dispatch_model_draw, draw_model}` into `Pass::Models` (`ModelDraws` / `ModelPass`) under `render.engine=wgpu`, with unit tests covering `wgpu` dispatch and `classic` fallback and zero added `unsafe` or crust. Literally zero 3D draws remain on DX7 anywhere in the codebase under `wgpu`.
-- **Final `classic` reference baselines saved (not committed)**:
-  - `core` (27 shots, all steady): `/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/render_compare/classic-baseline/core`
-  - `extended` (15 shots, all steady): `/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/render_compare/classic-baseline/extended`
+- **Command-target 3D arrow routed to `wgpu`**: `crates/ee_game/src/screens/cu_direct.rs::cu_model_draw` was routed through `crates/ee_game/src/gamecpp/ro_models.rs::draw_model` into `Pass::Models` (`ModelDraws` / `ModelPass`) with zero added `unsafe` or crust (the temporary `classic` fallback was subsequently deleted in R4.4a). Zero 3D draws remain on DX7 anywhere in the codebase.
+- **Capturing / comparing against a `classic` reference baseline (not committed)**:
+  - Capture `core` (27 shots) and `extended` (15 shots) from a pre-R4.4a commit (before classic 3D removal) with `python3 -I tools/render_compare.py run --set core --label classic --config render.engine=classic --data <data-root> --into <baseline-dir>/core` (and `--set extended --into <baseline-dir>/extended`).
+  - Run `wgpu` on the current build (`python3 -I tools/render_compare.py run --set core --label wgpu --data <data-root> --into <wgpu-dir>/core`) and compare with `python3 -I tools/render_compare.py compare <baseline-dir>/core <wgpu-dir>/core` (and likewise for `extended`).
 - **Visual parity (`wgpu` vs saved `classic` baseline)**:
   - `extended` (15/15 steady): 14/15 shots `<= 0.0066%`, minimap `0.0000%` (3/3), `space-stars-farthest` `0.0408%`.
   - `core` (27/27 steady): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
@@ -553,14 +553,14 @@ Deleted the obsolete classic 3D DX7/GE/GX rendering paths and `Engine::Classic` 
 
 ### R4.1b Completion (2026-12-08, branch `r4-1b-renderer-model-walk`)
 
-Replaced per-frame `GeModels::new` / `GEModel` hierarchy walking and per-frame `ge_mesh_key` hashing with a pure safe Rust, renderer-owned `ModelStore` walk (**0 `unsafe`, 0 `repr(C)`, 0 crust** inside `crates/ee_render/src/renderer/`):
+Moved model mesh/LOD/bounds/internal-transform hierarchy walking onto a pure safe Rust, renderer-owned `ModelStore` (**0 `unsafe`, 0 `repr(C)`, 0 crust** inside `crates/ee_render/src/renderer/`), while per-frame node draw state (graphics transforms, scales, opacities, animation frames, and material/texture overrides) is still read from GE (`EeGeModel` / `EeGeMat` / `EeGeTexture`) in `ro_models.rs` until the next step moves per-frame draw state off GE:
 
 1. **Renderer-owned `ModelStore` & `LoadedModel` hierarchy** (`crates/ee_render/src/renderer/{gltf_mesh.rs, model_store.rs, mod.rs}`):
    - Enriched `LoadedNode` / `LoadedMaterial` with per-frame bounding radii (`frame_radii`), local bounding boxes (`frame_boxes: Vec<ModelBounds>`), per-frame internal transforms (`internal_transforms`), per-LOD ranges, and full material properties (diffuse, opacity, specular, specular power, texture, MIP bias, address mode, colour/alpha stage ops).
-   - Added `ModelStore` (keyed by typed `ModelId = Id<LoadedModel>` plus opaque transition handles distinguishing static glTF models from dynamic/procedural models), `ModelView` (pure safe Rust perspective frustum & orthographic box visibility + screen `pixel_size` matching `ge/rastobj.rs` bit-for-bit), `NodeDrawState` / `MaterialDrawOverride`, and recursive `record_model` / `record_shadow` / `record_model_for` emitting `ModelPiece` directly from preloaded `MeshId`s.
-2. **Lifecycle hooks & `ro_models.rs` switch** (`crates/ee_render/src/ge/modobj.rs`, `crates/ee_game/src/gamecpp/ro_models.rs`):
-   - `EeGeModel::store_loaded` registers root glTF models into `Renderer`'s `ModelStore` at load; `EeGeModel::destroy` unregisters them; `Renderer::clear_meshes` clears `ModelStore` alongside `MeshTable`.
-   - Removed `GeModels::new` / `model_pieces` / `piece` from `ro_models.rs` and switched all model, shadow, effect-model, and standalone `draw_model` passes to walk `ModelStore` (`record_model_for`). Static glTF models walk directly with preloaded `MeshId`s (zero `ge_mesh_key` or `ge_mesh_data` per frame); procedural/dynamic models (selection rings, static shadow quad, volcano, farms, command arrow) sync into `ModelStore` as dynamic entries and share the exact same walk.
+   - Added `ModelStore` (keyed by typed `ModelId = Id<LoadedModel>` plus opaque transition handles distinguishing static glTF models from dynamic/procedural models), `ModelView` (pure safe Rust perspective frustum & orthographic box visibility + screen `pixel_size` matching `ge/rastobj.rs` bit-for-bit), `NodeDrawState` / `MaterialDrawOverride`, and recursive `record_model` / `record_model_for` emitting `ModelPiece` directly from preloaded `MeshId`s.
+2. **Lifecycle hooks, lazy procedural sync & `ro_models.rs` switch** (`crates/ee_render/src/ge/modobj.rs`, `crates/ee_game/src/gamecpp/{ro_models.rs, map.rs}`, `crates/ee_game/src/rts/frame.rs`):
+   - `EeGeModel::store_loaded` registers root glTF models into `Renderer`'s `ModelStore` at load; `EeGeModel::destroy` unregisters them; `Renderer::clear_meshes` is wired into active map teardown (`gamecpp/map.rs::map_destroy` via `rts/frame.rs::clear_meshes`) to clear `MeshTable`, `ModelStore`, and GPU mesh buffers between games.
+   - Removed `GeModels::new` / `model_pieces` / `piece` from `ro_models.rs` and switched all model, shadow, effect-model, and standalone `draw_model` passes to walk `ModelStore` (`record_model_for`). Static glTF models walk directly with preloaded `MeshId`s (zero `ge_mesh_key` or `ge_mesh_data` per frame); procedural/dynamic models and UV-scrolled effect models reuse cached `LoadedModel` entries via `sync_dynamic_model_handle` whenever their `MeshKey`s are unchanged and extract `ge_mesh_data` lazily on `MeshTable` misses only.
 3. **Tests & Verification**:
    - Added 4 CPU + llvmpipe GPU unit tests in `crates/ee_render/src/renderer/model_tests.rs` verifying multi-node hierarchy transform/scale composition and culling, root LOD selection & orthographic culling, material/specular/override & handle lifecycle, and GPU rendering of `ModelStore` models + shadows without `GEModel`.
    - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `extern_c_classify.py --check --strict`, `unsafe_census.py --ratchet cb11961b3` (`ee_game` `unsafe_blocks` `-1`, `unsafe_total` `-1`, `+0` crust across workspace): all PASS.
@@ -570,6 +570,13 @@ Replaced per-frame `GeModels::new` / `GEModel` hierarchy walking and per-frame `
    - `render_compare.py` (`wgpu` vs saved classic baselines):
      - `extended` (15/15 steady `yes/yes`): 14/15 shots `<= 0.0066%`, `space-stars-farthest` `0.0408%`, minimap `0.0000%` (3/3).
      - `core` (27/27 steady `yes/yes`): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.0640%` (particle noise floor).
+
+### R4.2b Completion (2026-12-08, `ee_sim` Collision Geometry)
+
+Moved model-triangle collision/picking geometry into `ee_sim::geom::collision::CollisionStore` (world-owned with generational `CollisionModelId` handles, removing global collision state and preserving bit-exact hit-test arithmetic):
+
+- `CollisionStore` stores per-node frame vertices, triangle indices, bounding spheres/boxes, and internal transforms keyed by generational `CollisionModelId`, with `gfx/pick_walk.rs::PickModels` reading directly from `CollisionStore` instead of `ge/physical_walk.rs`.
+- Restored differential collision goldens verifying ray/line-segment hit tests against the original arithmetic across frames and sub-model hierarchies, with `oracle` seed 2 bit-for-bit identical.
 
 ### R4.4b Completion (2026-12-08, branch `r4-4b-delete-ge-bridge`)
 
@@ -596,9 +603,14 @@ Deleted the retired `dx7/draw_ffi::GeModels` bridge, `ge/physical_walk` (`GameMo
 - `tools/gates.sh`: `GATES PASS` (`tour`, `ai-game` PT 10979, `lan-game` PT host=2666 joiner=2666).
 - `oracle` seed 2: exact match (`CT 3086 pt=43204 tick=43204 ms=2700250 rng=65664aa9 oos=c2b4de7e units=373/e960cc94 ai=73ed1e7a inputs=3`).
 
+#### Remaining Live 3D GE Sources (NOT Old-UI 2D)
+Until per-frame 3D draw state and terrain visibility move off `ge/`, these modules remain **live 3D model, texture, and terrain data sources**:
+- `ge/modobj.rs`, `ge/manobj.rs`, `ge/texobj*.rs`, `ge/smallobj.rs`, `ge/cppobj.rs`, and `geval/vertarr.rs`: still hold live 3D `EeGeModel` per-frame transforms/animation/materials/textures and procedural vertex/polygon arrays read by `ro_models.rs` (and `dx7/draw_ffi.rs::ge_mesh_{key,data}` on procedural cache misses).
+- `ge/tmobj.rs`: still holds registered `GETextureSet` lookups (`db_media.rs`), texture-set/global water setup (`map.rs`), and the per-frame camera-frustum visible tile window (`gfxops_direct.rs`). (`effect_host.rs::volcano_light`, `db_media.rs` pixel unpacking, and `calamity_io.rs` value codecs have moved directly onto `ee_sim::terrain::TerrainField`, `ee_data::pixel`, and `ee_data::value_codecs`.)
+
 #### Remaining Old-UI 2D Items Kept for `iced` Phase 3
 - `dx7/draw2d*` & `gx` 2D textured/colored quad, blit, and CPU text surfaces.
-- `ge/list2d*`, `ge/game_hosts*`, `ge/modobj.rs` (dynamic/procedural model handle registration), `ge/rastobj.rs` (2D rasterizer state).
+- `ge/list2d*`, `ge/game_hosts*`, and `ge/rastobj.rs` (2D rasterizer state).
 - `ee_ui` forms, `ee_won_gui`, `screens/*` (`editor_setlb_direct.rs`, `tk_direct.rs`, `mm_direct.rs`, `obj_direct.rs`, `cu_direct.rs`), `won_front.rs` / `won_glue.rs`, `rts/graphics.rs::render_lobby`, and `test_fixture.rs`.
 
 #### Visual Parity (`wgpu` vs Saved Classic Baselines)
@@ -623,7 +635,7 @@ Deleted the retired `dx7/draw_ffi::GeModels` bridge, `ge/physical_walk` (`GameMo
 | `world2d-dragbox` | 1000 | 0.0057% | 136 | yes/yes | — |
 | `world2d-damaged-bldg` | 1000 | 0.0057% | 136 | yes/yes | 0.0000% |
 
-**`core` (27/27 steady `yes/yes`, 24/27 `<= 0.0054%`, `industrial-home-near` `0.0179%` ambient noise, `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` particle noise floor):**
+**`core` (27/27 steady `yes/yes`, 24/27 `<= 0.0054%`, `industrial-home-near` `0.0179%` on Linux / `0.0016%` unsteady in both captures on Windows from ambient animation/citizen noise, `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` particle noise floor):**
 
 | Shot | PT | Diff % | Max Δ | Steady (A/B) |
 |---|---:|---:|---:|:---:|
