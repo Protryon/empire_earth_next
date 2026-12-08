@@ -203,8 +203,8 @@ pub struct Overlay<M, K = u32> {
     session: Session<K>,
     /// pictures to upload before the next frame draws ([`Overlay::preload`]), by layer
     preload: Vec<(K, iced_core::image::Handle)>,
-    /// the uploaded pictures, held while their layer is up
-    held: Vec<(K, iced_core::image::Allocation)>,
+    /// the uploaded pictures, held while their layer is up (kept with their handle so a recreated GPU re-uploads them)
+    held: Vec<(K, iced_core::image::Handle, iced_core::image::Allocation)>,
     default_font: iced_core::Font,
     default_text_size: f32,
     _message: std::marker::PhantomData<fn() -> M>,
@@ -252,7 +252,7 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
     pub fn reset_layer(&mut self, key: K) {
         self.session.reset_layer(key);
         self.preload.retain(|(k, _)| *k != key);
-        self.held.retain(|(k, _)| *k != key);
+        self.held.retain(|(k, _, _)| *k != key);
     }
 
     /// Forgets every layer's widget state and pictures, and the queued events.
@@ -266,6 +266,23 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
     /// that its first frame is whole.
     pub fn preload(&mut self, key: K, handles: impl IntoIterator<Item = iced_core::image::Handle>) {
         self.preload.extend(handles.into_iter().map(|h| (key, h)));
+    }
+
+    /// Synchronizes layer `key`'s preloaded/held pictures to `handles`: drops stale pictures no longer in `handles`
+    /// and queues any newly-added handle (e.g. a dynamic backdrop change) for synchronous upload before the next
+    /// frame draws, doing no GPU work when the layer's handles are unchanged.
+    pub fn sync_preload(&mut self, key: K, handles: impl IntoIterator<Item = iced_core::image::Handle>) {
+        let desired: Vec<iced_core::image::Handle> = handles.into_iter().collect();
+        self.held.retain(|(k, h, _)| *k != key || desired.iter().any(|d| d.id() == h.id()));
+        self.preload.retain(|(k, h)| *k != key || desired.iter().any(|d| d.id() == h.id()));
+        for handle in desired {
+            let id = handle.id();
+            let already_pending = self.preload.iter().any(|(k, h)| *k == key && h.id() == id);
+            let already_held = self.held.iter().any(|(k, h, _)| *k == key && h.id() == id);
+            if !already_pending && !already_held {
+                self.preload.push((key, handle));
+            }
+        }
     }
 
     /// Pictures waiting for the next frame's upload, with their layers.
@@ -296,17 +313,25 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
             let renderer = Renderer::new(engine, self.default_font, iced_core::Pixels(self.default_text_size));
             self.gpu = Some(Gpu { device: target.device.clone(), format: target.format, renderer });
             self.session.caches.clear();
+            // Allocations from the previous renderer are invalid on the new one: re-queue their handles so the
+            // first frame on the new renderer uploads them synchronously before drawing.
+            for (key, handle, _) in std::mem::take(&mut self.held) {
+                let id = handle.id();
+                if !self.preload.iter().any(|(k, h)| *k == key && h.id() == id) {
+                    self.preload.push((key, handle));
+                }
+            }
         }
         let gpu = self.gpu.as_mut().expect("made above");
         for (key, handle) in std::mem::take(&mut self.preload) {
             // a picture that does not load draws nothing, as it would have
             if let Ok(allocation) = gpu.renderer.load_image(&handle) {
-                self.held.push((key, allocation));
+                self.held.push((key, handle, allocation));
             }
         }
         let logical = Size::new(target.logical.0 as f32, target.logical.1 as f32);
         let layers = layers(logical);
-        self.held.retain(|(k, _)| layers.iter().any(|l| l.key == *k));
+        self.held.retain(|(k, _, _)| layers.iter().any(|l| l.key == *k));
         // GX computes `render_scale` from height (`modes::render_scale(mode_height)`), so `physical.1 / logical.1`
         // is the exact scale factor (whereas `physical.0` can be truncated by < 1px when `logical.0 * scale` is
         // non-integer, e.g. 1024 * 4/3 = 1365.33 -> 1365, which would otherwise drift Y by up to 0.25px).
@@ -329,3 +354,33 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod preload_tests {
+    use super::*;
+
+    #[test]
+    fn sync_preload_deduplicates_and_replaces_changed_backdrop() {
+        let mut overlay = Overlay::<()>::new(iced_core::Font::DEFAULT, 16.0);
+        let bg_a = crate::Rgba { width: 2, height: 2, pixels: vec![10; 16] }.handle();
+        let bg_b = crate::Rgba { width: 2, height: 2, pixels: vec![200; 16] }.handle();
+        let other = crate::Rgba { width: 2, height: 2, pixels: vec![99; 16] }.handle();
+
+        // Duplicate handles for the same layer are collapsed to a single pending upload.
+        overlay.sync_preload(11, [bg_a.clone(), bg_a.clone()]);
+        overlay.sync_preload(28, [other.clone()]);
+        assert_eq!(overlay.pending_preloads().len(), 2);
+
+        // Switching layer 11's backdrop drops bg_a and queues bg_b without touching layer 28.
+        overlay.sync_preload(11, [bg_b.clone()]);
+        let pending: Vec<(u32, iced_core::image::Id)> =
+            overlay.pending_preloads().iter().map(|(k, h)| (*k, h.id())).collect();
+        assert_eq!(pending, vec![(28, other.id()), (11, bg_b.id())]);
+
+        // Clearing layer 11's handles leaves layer 28 intact.
+        overlay.sync_preload(11, []);
+        let pending_after: Vec<(u32, iced_core::image::Id)> =
+            overlay.pending_preloads().iter().map(|(k, h)| (*k, h.id())).collect();
+        assert_eq!(pending_after, vec![(28, other.id())]);
+    }
+}

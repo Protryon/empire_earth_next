@@ -356,14 +356,40 @@ impl Runtime {
         }
     }
 
+    /// All large pictures that should be synchronously uploaded before `screen` draws its next frame.
+    fn preload_images_for(&self, screen: &Screen) -> Vec<iced_core::image::Handle> {
+        let mut handles = screen.preload_images();
+        match screen {
+            Screen::CampaignEditor(_) => {
+                if let Some(a) = &self.campaign_editor_assets {
+                    handles.push(a.background.clone());
+                }
+            }
+            Screen::EditorSubscreens(_) => {
+                if let Some(a) = &self.editor_subscreens_assets {
+                    handles.push(a.full_bg.clone());
+                }
+            }
+            Screen::ScenarioEditor(_) => {
+                if let Some(a) = &self.scenario_editor_assets {
+                    handles.push(a.chrome.panel_bg.clone());
+                }
+            }
+            _ => {}
+        }
+        handles
+    }
+
     /// A screen (re)opened: its widget state starts over, and its big pictures are uploaded before its first frame.
     pub(super) fn open(&mut self, texts: OpenedTexts) -> Result<(), (ScreenId, String)> {
         self.ensure_fonts();
         let key = texts.layer();
         self.overlay.reset_layer(key);
         self.open_screen(texts)?;
-        if let Some(screen) = self.layers.iter().find(|s| s.id().layer() == key) {
-            self.overlay.preload(key, screen.preload_images());
+        if let Some(handles) =
+            self.layers.iter().find(|s| s.id().layer() == key).map(|screen| self.preload_images_for(screen))
+        {
+            self.overlay.sync_preload(key, handles);
         }
         Ok(())
     }
@@ -1115,6 +1141,13 @@ pub fn draw_frame() {
             ));
         }
         let Some(bottom) = rt.layers.first().map(Screen::id) else { return };
+        // Synchronize every active layer's preload set after all `opened` and `updated_*` refreshes so any
+        // newly-loaded or swapped backdrop texture is uploaded synchronously before this frame draws.
+        let preloads: Vec<(ScreenId, Vec<iced_core::image::Handle>)> =
+            rt.layers.iter().map(|s| (s.id().layer(), rt.preload_images_for(s))).collect();
+        for (key, handles) in preloads {
+            rt.overlay.sync_preload(key, handles);
+        }
         for (event, at) in events {
             match at {
                 Some(point) => rt.overlay.push_at([event], point),
