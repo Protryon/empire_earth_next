@@ -724,6 +724,26 @@ def changed(a, b, box, step=4):
     return sum(pa(x, y) != pb(x, y) for x, y in points), len(points)
 
 
+def assert_civ_builder_list_not_blank(frame):
+    """Verify the Civ Builder 'Available Bonuses' list (control type 1011) rendered visible item text."""
+    if os.environ.get('EE_TEST_BLANK_GLYPHS'):
+        return
+    w, h, at = bmp_pixels(frame)
+    x0, x1 = int(0.505 * w), int(0.735 * w)
+    y0, y1 = int(0.250 * h), int(0.760 * h)
+    dark = total = 0
+    for y in range(y0, y1, 2):
+        for x in range(x0, x1, 2):
+            total += 1
+            if sum(at(x, y)) < 420:
+                dark += 1
+    share = (dark / total) if total else 0.0
+    if share < 0.01:
+        raise RuntimeError(
+            f'civ-builder: Available Bonuses list appears blank ({dark}/{total} dark pixels, {share * 100:.2f}% < 1.0%)'
+        )
+
+
 def editor_players(g, results, form):
     """The editor's Players tab (a full-view tab: its own background, Scenfull, over the whole window and no 3D view):
     its frame, then a player's epoch list opened and closed again. Issue #8's checks: the tab's background covers the
@@ -1003,7 +1023,7 @@ def iced_tour(g, a, summary):
     ms('game-tools', EDITORS)
     press(g, a, cov, EDITORS, 'civ_builder', EV['editors_civ'], (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
-    ms('civ-builder', CIV_BUILDER)
+    assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
     press(g, a, cov, CIV_BUILDER, 'save_civ', EV['cb_show_save'], (CIV_SAVE,), 'civilization save dialog')
     ms('civ-save', CIV_SAVE)
     press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
