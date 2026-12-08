@@ -41,7 +41,7 @@ fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
         return Vec::new();
     }
     if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
-        return crate::screens::editor_terrain::terrain_type_names();
+        return crate::screens::editor_terrain::terrain_type_names(ctl);
     }
     let combo_l = direct::combo_list(ctl);
     let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -149,11 +149,13 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
-        crate::screens::editor_terrain::terrain_type_entries()
+        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
+        crate::screens::editor_terrain::terrain_type_entries(ctl)
     }
 
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
-        crate::screens::editor_terrain::terrain_color_ramps()
+        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_COLOR_LIST);
+        crate::screens::editor_terrain::terrain_color_ramps(ctl)
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
