@@ -328,7 +328,7 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         let me = ctx.map_or(0, |c| c.borrow().unit);
         let a = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0).get();
         let b = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0).get();
-        (crate::host::game().ee_units_cgq_intersects)(a, b, line, lod, scale)
+        i32::from(crate::geom::collision::units_scaled_walk(a, b, line, lod, scale))
     }
     let query = EeCombatQueryHost {
         ctx: Some(&c),

@@ -103,8 +103,6 @@ mod imp {
     use ee_base::fs::archive_obj::EeFsArchiveObj;
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-    use ee_base::math::types::{Ge3DLine, GeVector};
-    use ee_base::records::Ge3DPoint;
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
     use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_flag, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
     use ee_render::ge::cppobj;
@@ -234,7 +232,6 @@ mod imp {
         FontCreate(P, bool, i64),
         StDeleteMap(P),
         NewGraphics,
-        PhysicalWalk(&'a ee_sim::world::unit::Unit, &'a ee_sim::world::unit::Unit, &'a Ge3DLine, bool, u32, f32),
     }
 
     fn exec(cmd: AppCmd<'_>) -> i64 {
@@ -662,26 +659,6 @@ mod imp {
                     g::set!(gGraphics, obj.cast());
                     0
                 }
-                AppCmd::PhysicalWalk(a_unit, b_unit, l, has_line, lod, scale) => {
-                    let a = &a_unit.physical_model;
-                    let b = &b_unit.physical_model;
-                    i64::from(ee_render::ge::physical_walk::ee_ge_physical_scaled_walk(
-                        ee_render::ge::physical_walk::ee_ge_physical_table(),
-                        &a.location,
-                        a.model as *const _,
-                        a.scale,
-                        a.frame,
-                        &b.location,
-                        b.model as *const _,
-                        b.frame,
-                        l,
-                        has_line,
-                        lod,
-                        b.scale,
-                        b.scale,
-                        b.scale * scale,
-                    ))
-                }
             }
         }
     }
@@ -910,25 +887,6 @@ mod imp {
                 buf.push(u as usize);
             }
         });
-    }
-
-    /// `EEComplexUnit::mPhysicalModel.Intersects(...)` for `ee_sim::combat::cg_context` (was `Empire Earth.cpp`).
-    /// cbindgen:ignore
-    pub fn ee_units_cgq_intersects(
-        a_unit: &ee_sim::world::unit::Unit,
-        b_unit: &ee_sim::world::unit::Unit,
-        line: Option<&[f32; 6]>,
-        lod: u32,
-        scale: f32,
-    ) -> i32 {
-        let l = line.map_or(
-            Ge3DLine { start: Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, direction: GeVector { x: 0.0, y: 0.0, z: 0.0 } },
-            |f| Ge3DLine {
-                start: Ge3DPoint { x: f[0], y: f[1], z: f[2] },
-                direction: GeVector { x: f[3], y: f[4], z: f[5] },
-            },
-        );
-        exec(AppCmd::PhysicalWalk(a_unit, b_unit, &l, line.is_some(), lod, scale)) as i32
     }
 
     #[repr(C)]

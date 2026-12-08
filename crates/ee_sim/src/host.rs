@@ -250,9 +250,6 @@ pub struct GameHost {
     pub ee_units_uu_host_units_get: fn(u64, &mut [u64]),
     pub ee_units_uu_host_units_set: fn(u64, &[u64]),
     pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
-    /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
-    pub ee_units_cgq_intersects:
-        fn(&crate::world::unit::Unit, &crate::world::unit::Unit, Option<&[f32; 6]>, u32, f32) -> i32,
     pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,

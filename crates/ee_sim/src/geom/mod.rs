@@ -6,5 +6,6 @@
 
 #![allow(clippy::manual_range_contains, clippy::assign_op_pattern)]
 
+pub mod collision;
 pub mod physical;
 pub mod physical_walk;

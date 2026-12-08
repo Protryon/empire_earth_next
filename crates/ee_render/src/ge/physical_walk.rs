@@ -140,7 +140,12 @@ pub unsafe fn ee_ge_physical_line_walk(
     let location = *location;
     let line = *line;
     let mut d = *distance;
-    let hit = line_walk(&GameModels, scale, &location, model, frame, &line, lod, &mut d, exact);
+    let id = ee_sim::geom::collision::CollisionModelId(model as usize);
+    let hit = if ee_sim::geom::collision::has_model(id) {
+        ee_sim::geom::collision::sim_line_walk(scale, &location, id, frame, &line, lod, &mut d, exact)
+    } else {
+        line_walk(&GameModels, scale, &location, model, frame, &line, lod, &mut d, exact)
+    };
     *distance = d;
     hit
 }
@@ -167,8 +172,14 @@ pub unsafe fn ee_ge_physical_scaled_walk(
     y: f32,
     z: f32,
 ) -> bool {
-    let this = Placed { location: *this_location, model: this_model, scale: this_scale, frame: this_frame };
     let (location, line) = (*location, *line);
+    let this_id = ee_sim::geom::collision::CollisionModelId(this_model as usize);
+    let other_id = ee_sim::geom::collision::CollisionModelId(model as usize);
+    if ee_sim::geom::collision::has_model(this_id) && ee_sim::geom::collision::has_model(other_id) {
+        let this = Placed { location: *this_location, model: this_id, scale: this_scale, frame: this_frame };
+        return ee_sim::geom::collision::sim_scaled_walk(&this, &location, other_id, frame, &line, exact, lod, x, y, z);
+    }
+    let this = Placed { location: *this_location, model: this_model, scale: this_scale, frame: this_frame };
     scaled_walk(&GameModels, &this, &location, model, frame, &line, exact, lod, x, y, z)
 }
 
