@@ -3,8 +3,8 @@
 //! centered empty-state message), and Close button (`EE_SCREENS_CL_CLOSE`).
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
-use iced_core::{Border, Color, Length, Rectangle, Size};
-use iced_widget::{column, container, scrollable, text, Stack};
+use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
+use iced_widget::{column, container, scrollable, text, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use crate::screens::chat::{
@@ -119,14 +119,24 @@ impl ChatLogDialog {
     /// Lays out form 29 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // Form 29 is designed at 800x600 (`dbuiforms.csv`); `EEUIBGenericBackground` scales edges to 800x600.
+        let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // Ornate silver panel (`chat_log_bg`, opacity 0.75)
+        // Olive-brown translucent panel fill (`dbuiback.csv` row 146: rgb(75,75,35), op 0.75) + ornate silver frame
         let pr = theme::scale_frac_rect(PANEL_RECT, size);
-        let panel = SkinnedPanel::new(self.assets.panel.clone(), 0.75, true, sx, sy);
+        let fill = container(Space::new().width(Length::Fill).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(75.0 / 255.0, 75.0 / 255.0, 35.0 / 255.0, 0.75).into()),
+                ..Default::default()
+            });
+        layers.push(theme::place(fill, pr.x, pr.y, Length::Fixed(pr.width), Length::Fixed(pr.height)));
+        let panel = SkinnedPanel::new(self.assets.panel.clone(), 0.0, true, psx, psy);
         layers.push(theme::place(panel, pr.x, pr.y, Length::Fixed(pr.width), Length::Fixed(pr.height)));
 
-        // Title label (`chat_log_text_label`, control 0)
+        // Title label (`chat_log_text_label`, control 0: `tahoma_16_bold`)
         let tr = theme::scale_frac_rect(TITLE_RECT, size);
         let title = container(
             text(self.texts.title.clone())
@@ -138,17 +148,18 @@ impl ChatLogDialog {
         .center_y(Length::Fill);
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
-        // Scrollable message box (`chat_log_text_box`, control 1)
+        // Scrollable message box (`chat_log_text_box`, control 1: `bgOp=0.4`, top-aligned empty state)
         let lr = theme::scale_frac_rect(LOG_BOX_RECT, size);
         let log_content: Element<'_, Message, R> = if self.texts.lines.is_empty() {
             container(
                 text(self.texts.empty_message.clone())
-                    .size(14.0 * sy)
+                    .size(11.0 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE),
             )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
+            .padding([4.0 * sy, 0.0])
+            .align_x(alignment::Horizontal::Center)
+            .align_y(alignment::Vertical::Top)
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
@@ -159,28 +170,29 @@ impl ChatLogDialog {
                 .iter()
                 .map(|line| {
                     text(line.clone())
-                        .size(13.0 * sy)
+                        .size(12.0 * sy)
                         .font(theme::sans(iced_core::font::Weight::Normal))
                         .color(Color::WHITE)
                         .into()
                 })
                 .collect();
-            scrollable(column(rows).spacing(3.0 * sy).padding([6.0 * sy, 8.0 * sx]))
+            scrollable(column(rows).spacing(2.0 * sy).padding([4.0 * sy, 6.0 * sx]))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into()
         };
         let log_box = container(log_content).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
             background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+            border: Border::default(),
             ..Default::default()
         });
         layers.push(theme::place(log_box, lr.x, lr.y, Length::Fixed(lr.width), Length::Fixed(lr.height)));
 
-        // Close button (`chat_log_close_button`, control 2)
+        // Close button (`chat_log_close_button`, control 2: `bgOp=0.5`, `tahoma_12_bold`)
         let cr = close_button_rect(size);
         let mut close_skin = theme::flat_button_skin(0.5, 14.0 * sy);
         close_skin.font = theme::sans(iced_core::font::Weight::Bold);
+        close_skin.border_color = Color::from_rgba(0.5, 0.5, 0.5, 0.4);
         let close_btn = FlatButton::new(close_skin, "close", self.texts.close_label.clone()).on_press(Message::Close);
         layers.push(theme::place(close_btn, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
 
