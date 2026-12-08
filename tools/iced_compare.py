@@ -31,6 +31,39 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GAME_FORM = 11
 
+# All 29 ui_iced config switches (crates/ee_game/src/app/settings.rs).
+ALL_ICED_SWITCHES = (
+    'ui_iced.main_menu',
+    'ui_iced.single_player',
+    'ui_iced.settings',
+    'ui_iced.random_map',
+    'ui_iced.campaign',
+    'ui_iced.load_save',
+    'ui_iced.scenario_picker',
+    'ui_iced.pause_menu',
+    'ui_iced.chat_log',
+    'ui_iced.post_game',
+    'ui_iced.civ_builder',
+    'ui_iced.hud',
+    'ui_iced.save_game',
+    'ui_iced.game_tools',
+    'ui_iced.scenario_intro',
+    'ui_iced.diplomacy',
+    'ui_iced.scenario_editor',
+    'ui_iced.custom_campaign',
+    'ui_iced.campaign_scenario',
+    'ui_iced.civ_choice',
+    'ui_iced.chat_input',
+    'ui_iced.splash',
+    'ui_iced.editor_subscreens',
+    'ui_iced.campaign_editor',
+    'ui_iced.editor_triggers',
+    'ui_iced.lan_lobby',
+    'ui_iced.won_internet',
+    'ui_iced.won_dialogs',
+    'ui_iced.won_staging',
+)
+
 # Built-in per-milestone overrides: {milestone_name: {"max_diff": float_percent, "reason": str}}.
 # Empty by default so --max-diff (2.0%) is enforced on every milestone unless explicitly overridden with a reason.
 DEFAULT_OVERRIDES = {}
@@ -134,10 +167,23 @@ def load_summary_milestones(ev_dir):
     return {}
 
 
-def milestone_state(ev_dir, name, summary_map):
+def find_bmps(ev_dir):
+    """Collect milestone BMPs in ev_dir (and host/joiner subdirs for lan_game/won runs) -> {stem: Path}."""
+    found = {}
+    for p in sorted(ev_dir.glob('*.bmp')):
+        found[p.stem] = p
+    for sub in ('host', 'joiner'):
+        sub_dir = ev_dir / sub
+        if sub_dir.is_dir():
+            for p in sorted(sub_dir.glob('*.bmp')):
+                found.setdefault(p.stem, p)
+    return found
+
+
+def milestone_state(ev_dir, name, summary_map, bmp_path=None):
     """Combine summary.json metadata and <name>.txt dump for a single milestone -> dict(form, stack, pt, selection)."""
     state = dict(form=None, stack=None, pt=None, selection=None)
-    txt = ev_dir / f'{name}.txt'
+    txt = bmp_path.with_suffix('.txt') if bmp_path is not None else (ev_dir / f'{name}.txt')
     if txt.is_file():
         state.update(parse_ui_state(txt.read_text(encoding='latin-1', errors='replace')))
     row = summary_map.get(name)
@@ -224,15 +270,25 @@ def load_overrides(overrides_path=None, cli_overrides=()):
 
 
 def run(exercise, switches, on, data, extra, owner):
-    cmd = [sys.executable, '-I', 'tools/harness/slot.py', 'run', '--owner', owner, '--',
-           sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
+    if exercise == 'won':
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--timeout', '900']
+    else:
+        driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
+        if exercise == 'tour' and '--seed' not in extra:
+            driver_cmd += ['--seed', '2']
     if data:
-        cmd += ['--data', data]
+        driver_cmd += ['--data', data]
+    if not any('display.resolution.' in x for x in extra):
+        driver_cmd += ['--config', 'display.resolution.width=1024', '--config', 'display.resolution.height=768']
     for s in switches:
-        cmd += ['--config', f'{s}={"true" if on else "false"}']
-    cmd += extra
+        driver_cmd += ['--config', f'{s}={"true" if on else "false"}']
+    driver_cmd += extra
+    if os.environ.get('EE_HARNESS_SLOT'):
+        cmd = driver_cmd
+    else:
+        cmd = [sys.executable, '-I', 'tools/harness/slot.py', 'run', '--owner', owner, '--'] + driver_cmd
     if sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
-        cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + cmd
+        cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x960x24'] + cmd
     print('run', 'B (iced)' if on else 'A (toolkit)', ' '.join(cmd), flush=True)
     res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors='replace')
     out = res.stdout + ('\n' + res.stderr if res.stderr else '')
@@ -244,12 +300,14 @@ def run(exercise, switches, on, data, extra, owner):
     return pathlib.Path(evidence[-1].strip())
 
 
-def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None):
+def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None):
     """Compare all shared BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
     overrides = dict(overrides or {})
     ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    names = sorted({p.stem for p in ev_a.glob('*.bmp')} & {p.stem for p in ev_b.glob('*.bmp')})
+    bmps_a = find_bmps(ev_a)
+    bmps_b = find_bmps(ev_b)
+    names = sorted(set(bmps_a) & set(bmps_b))
     if not names:
         raise RuntimeError(f'no capture in both {ev_a} and {ev_b}')
 
@@ -257,6 +315,7 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
     sum_b = load_summary_milestones(ev_b)
 
     report = dict(
+        exercise=exercise,
         a=str(ev_a),
         b=str(ev_b),
         switches=list(switches),
@@ -268,7 +327,7 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         milestones={},
     )
     lines = [
-        '# iced compare',
+        f'# iced compare{f" ({exercise})" if exercise else ""}',
         '',
         f'- A (toolkit): `{ev_a}`',
         f'- B (iced, {", ".join(switches) or "?"}): `{ev_b}`',
@@ -278,16 +337,17 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         '|---|---|---|---|---|---|---|',
     ]
 
+    state_mismatches = 0
     for name in names:
-        rows, w, h, stats = compare(read_bmp(ev_a / f'{name}.bmp'), read_bmp(ev_b / f'{name}.bmp'), tolerance)
+        rows, w, h, stats = compare(read_bmp(bmps_a[name]), read_bmp(bmps_b[name]), tolerance)
         write_png(out / f'{name}.png', w, h, rows)
 
         ov = overrides.get(name)
         limit_pct = ov['max_diff'] if ov else max_diff
         override_reason = ov['reason'] if ov else None
 
-        state_a = milestone_state(ev_a, name, sum_a)
-        state_b = milestone_state(ev_b, name, sum_b)
+        state_a = milestone_state(ev_a, name, sum_a, bmp_path=bmps_a[name])
+        state_b = milestone_state(ev_b, name, sum_b, bmp_path=bmps_b[name])
         gameplay = is_gameplay_milestone(state_a, state_b)
         state_match, state_mismatch_reason = (check_gameplay_state(state_a, state_b) if gameplay else (None, None))
 
@@ -296,6 +356,7 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         if diff_pct > limit_pct:
             milestone_failures.append(f'diff {diff_pct:.2f}% > limit {limit_pct:.2f}%')
         if gameplay and not state_match:
+            state_mismatches += 1
             milestone_failures.append(state_mismatch_reason)
 
         status = 'FAIL' if milestone_failures else 'PASS'
@@ -331,6 +392,15 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         print(f'{name:24} {diff_pct:6.2f}% / {limit_pct:5.2f}%  {status:4}  box {box}'
               + (f'  [{notes_text}]' if notes_text != '-' else ''), flush=True)
 
+    passed_count = sum(1 for m in report['milestones'].values() if m['status'] == 'PASS')
+    failed_count = len(report['milestones']) - passed_count
+    report['summary'] = dict(
+        total=len(report['milestones']),
+        passed=passed_count,
+        failed=failed_count,
+        state_mismatches=state_mismatches,
+    )
+
     if overrides:
         lines += ['', '## Overrides', '', '| milestone | max_diff | reason |', '|---|---|---|']
         for k, v in sorted(overrides.items()):
@@ -339,7 +409,13 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
     if report['failures']:
         lines += ['', '## Failures', ''] + [f'- {f}' for f in report['failures']]
 
-    lines += ['', f'**Gate: {"PASS" if report["passed"] else "FAIL"}**']
+    lines += [
+        '',
+        f'**Summary: {passed_count}/{len(report["milestones"])} passed, {failed_count} failed, '
+        f'{state_mismatches} state mismatches (tolerance={tolerance}, max_diff={max_diff:.2f}%)**',
+        '',
+        f'**Gate: {"PASS" if report["passed"] else "FAIL"}**',
+    ]
 
     with open(out / 'report.json', 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(json.dumps(report, indent=2) + '\n')
@@ -351,7 +427,9 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.main_menu')
-    ap.add_argument('--exercise', default='tour')
+    ap.add_argument('--all-switches', action='store_true',
+                    help='enable/disable all 29 ui_iced switches (instead of listing each --switch)')
+    ap.add_argument('--exercise', default='tour', help='fixture_game exercise (tour, iced, ...) or won (lan_game)')
     ap.add_argument('--data', help='the data tree (fixture_game.py --data)')
     ap.add_argument('--a', type=pathlib.Path, help='evidence folder of a toolkit run (skips running A)')
     ap.add_argument('--b', type=pathlib.Path, help='evidence folder of an iced run (skips running B)')
@@ -364,10 +442,15 @@ def main(argv=None):
     ap.add_argument('--override', action='append', default=[], metavar='MILESTONE=MAX_DIFF:REASON',
                     help='per-milestone threshold override with required reason (repeatable)')
     ap.add_argument('--owner', default='iced-compare', help='the harness slot owner')
-    ap.add_argument('extra', nargs='*', help='after --: more fixture_game.py options')
+    ap.add_argument('extra', nargs='*', help='after --: more fixture_game.py / lan_game.py options')
     a = ap.parse_args(argv)
-    if (a.a is None or a.b is None) and not a.switch:
-        ap.error('--switch is needed to run A or B')
+    switches = list(ALL_ICED_SWITCHES) if a.all_switches else list(a.switch)
+    if a.all_switches and a.switch:
+        for s in a.switch:
+            if s not in switches:
+                switches.append(s)
+    if (a.a is None or a.b is None) and not switches:
+        ap.error('--switch or --all-switches is needed to run A or B')
     if not math.isfinite(a.max_diff) or a.max_diff < 0.0:
         ap.error('--max-diff must be a non-negative finite number')
     try:
@@ -375,11 +458,11 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         ap.error(str(e))
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
-    ev_a = a.a or run(a.exercise, a.switch, False, a.data, a.extra, a.owner)
-    ev_b = a.b or run(a.exercise, a.switch, True, a.data, a.extra, a.owner)
+    ev_a = a.a or run(a.exercise, switches, False, a.data, a.extra, a.owner)
+    ev_b = a.b or run(a.exercise, switches, True, a.data, a.extra, a.owner)
     try:
-        report = compare_runs(ev_a, ev_b, out, switches=a.switch, tolerance=a.tolerance,
-                              max_diff=a.max_diff, overrides=overrides)
+        report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
+                              max_diff=a.max_diff, overrides=overrides, exercise=a.exercise)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f'COMPARE {out} {"PASS" if report["passed"] else "FAIL"}')

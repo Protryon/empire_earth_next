@@ -173,8 +173,8 @@ class Game(fixture_driver.Game):
             env['EE_TEST_SEED'] = str(a.seed)
         if a.no_render:
             env['EE_GX_NULL3D'] = str(a.render_key_ms)
-        if getattr(a, 'exercise', None) in ('scenes', 'iced'):
-            # deterministic scenes/iced compares: the terrain's colour fractal seeded with 1, not the clock
+        if getattr(a, 'exercise', None) in ('scenes', 'iced') or a.seed is not None:
+            # deterministic scenes/iced/seeded compares: the terrain's colour fractal seeded with 1, not the clock
             # (ge/tmobj.rs: set but empty, EE_SIM_CAPTURE opens no capture file)
             env['EE_SIM_CAPTURE'] = ''
         if not WINDOWS:
@@ -493,13 +493,22 @@ def tour(g, a, summary):
     time.sleep(5)   # local-server readiness and queued lobby updates
     if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)
         summary['lobby'] = fixture_driver.setup_lobby(g, a)
+    fixture_driver._command(g, f'halt {LOBBY} 0 {TOUR_HALT_GAMEPLAY_PT}', ('halted',), 'halt for gameplay')
     menu_trigger(g, 10, GAME, 'the game form', form=LOBBY, iced_key='start_game', timeout=150)
     g.note('UI ACTION Start Game queued')
-    tel = fixture_driver.wait_running(g, timeout=60)
+    st = g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= TOUR_HALT_GAMEPLAY_PT,
+                f'PT {TOUR_HALT_GAMEPLAY_PT}', 180)
+    tel = st['telemetry']
     if tel['world_players'] < 2:
         raise RuntimeError(f'only {tel["world_players"]} world players')
     summary['simulation'] = tel
+    fixture_driver.civ_preempt(g)
+    fixture_driver.dismiss(g, g.state())
+    fixture_driver._command(g, f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',), 'freeze for gameplay')
+    time.sleep(1.0)
     milestone(g, results, 'gameplay', GAME, check=True, differ='random-map-setup')
+    fixture_driver._command(g, f'freeze {GAME} 0 0', ('frozen',), 'unfreeze after gameplay')
+    fixture_driver._command(g, f'halt {GAME} 0 0', ('halted',), 'unhalt after gameplay')
     g.note('GAME LAUNCHED: world rendered; physics ticks advancing')
     if a.play_seconds:
         played = fixture_driver.play(g, a, ai_game=False)
@@ -876,24 +885,25 @@ def editor(g, a, summary):
 # toolkit's screen event that button sends (the fixture's screenevent). A form whose switch is on must list the key.
 ICED_SWITCH = {12: 'main_menu', 5: 'settings', 6: 'single_player', 8: 'campaign', 34: 'custom_campaign',
                33: 'campaign_scenario', 35: 'civ_choice', 19: 'scenario_intro', 13: 'load_save',
-               20: 'scenario_picker', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
+               20: 'scenario_picker', 23: 'splash', 26: 'random_map', 11: 'hud', 28: 'pause_menu', 29: 'chat_log',
                18: 'chat_input', 27: 'diplomacy', 3: 'save_game', 25: 'post_game', 9: 'game_tools',
                7: 'civ_builder', 15: 'civ_builder', 16: 'civ_builder', 17: 'civ_builder', 24: 'campaign_editor'}
-PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO = \
-    8, 13, 20, 34, 33, 35, 19
+PLAY_CAMPAIGN, SP_LOAD, SCENARIO_LOAD, CUSTOM_CAMPAIGN, CAMPAIGN_SCENARIO, CIV_CHOICE, SCENARIO_INTRO, SPLASH = \
+    8, 13, 20, 34, 33, 35, 19, 23
 PAUSE, CHAT_LOG, CHAT_INPUT, DIPLOMACY, SAVE_GAME, POST_GAME, CIV_BUILDER, CIV_NAME, CIV_SAVE = \
     28, 29, 18, 27, 3, 25, 7, 15, 16
 EV = dict(main_single=0x0c02, sp_main=0x0606, sp_campaign=0x0602, sp_random=0x0607, sp_load=0x0605,
-          pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205, cs_back=0x2107,
-          pdcs_cancel=0x2305, si_back=0x1303,
-          mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
+          pc_back=0x0801, pc_campaign_1=0x0802, pc_campaign_2=0x0803, pc_custom=0x0807, cc_cancel=0x2205,
+          cs_start=0x2106, cs_back=0x2107, pdcs_ok=0x2304, pdcs_cancel=0x2305, si_back=0x1303,
+          mg_civ=0x0b08, mg_options=0x0b0b, mg_chat=0x0b09, mg_diplomacy=0x0b0a, mg_prev=0x0b26,
           go_return=0x1c01, go_resign=0x1c02, go_save=0x1c06, go_prev=0x1c08, go_resign_yes=0x1c10, go_exit_yes=0x1c13,
           cl_close=0x1d02, ch_escape=0x120a, ds_cancel=0x1b08, sl_cancel=0x0307, pgs_exit=0x1908,
           editors_open=0x0901, editors_scenario=0x0902, editors_campaign=0x0903, editors_main=0x0904,
           editors_civ=0x0905, cb_show_name=0x0701, cb_show_save=0x0705, cb_cancel_save=0x0706, cb_cancel_name=0x0708,
           cb_cancel=0x0710, ce_main=0x180d)
+TOUR_HALT_GAMEPLAY_PT = 30
 ICED_HALT_HUD_PT = 30
-ICED_HALT_SELECTED_PT = 220
+ICED_HALT_SELECTED_PT = 500
 ICED_FROZEN_MS = 10000
 
 
@@ -998,6 +1008,7 @@ def iced_tour(g, a, summary):
     ms('civ-save', CIV_SAVE)
     press(g, a, cov, CIV_SAVE, 'save_cancel', EV['cb_cancel_save'], (CIV_BUILDER,), 'save dialog cancelled')
     press(g, a, cov, CIV_BUILDER, 'exit_civ', EV['cb_cancel'], (EDITORS, MAIN), 'civilization builder closed', 120)
+    time.sleep(0.5)
     if g.state()['form'] == MAIN:
         press(g, a, cov, MAIN, 'game_tools', EV['editors_open'], (EDITORS,), 'game tools again')
     st = press(g, a, cov, EDITORS, 'scenario_editor', EV['editors_scenario'], EDITOR_FORMS, 'the scenario editor', 300)
@@ -1030,8 +1041,15 @@ def iced_tour(g, a, summary):
     press(g, a, cov, PLAY_CAMPAIGN, 'custom_campaign', EV['pc_custom'], (CUSTOM_CAMPAIGN,), 'custom campaign')
     ms('custom-campaign', CUSTOM_CAMPAIGN)
     press(g, a, cov, CUSTOM_CAMPAIGN, 'cancel', EV['cc_cancel'], (PLAY_CAMPAIGN,), 'custom campaign cancelled')
-    # NOTE: entering a campaign (form 33 campaign_scenario / form 35 civ_choice) currently triggers a toolkit panic
-    # in crates/ee_ui/src/bgobj.rs:246 ("a background tile out of its grid") on rust; skip until bgobj is fixed.
+    press(g, a, cov, PLAY_CAMPAIGN, 'campaign_1', EV['pc_campaign_1'], (CAMPAIGN_SCENARIO,), 'campaign scenario')
+    time.sleep(1.0)
+    ms('campaign-scenario', CAMPAIGN_SCENARIO)
+    press(g, a, cov, CAMPAIGN_SCENARIO, 'start', EV['cs_start'], (SCENARIO_INTRO,), 'scenario intro')
+    time.sleep(1.0)
+    ms('scenario-intro', SCENARIO_INTRO)
+    st = press(g, a, cov, SCENARIO_INTRO, 'back', EV['si_back'], (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
+    if st['form'] == CAMPAIGN_SCENARIO:
+        press(g, a, cov, CAMPAIGN_SCENARIO, 'back', EV['cs_back'], (PLAY_CAMPAIGN,), 'campaign scenario closed')
     press(g, a, cov, PLAY_CAMPAIGN, 'back', EV['pc_back'], (SINGLE,), 'campaign picker closed')
     press(g, a, cov, SINGLE, 'load_game', EV['sp_load'], (SP_LOAD,), 'load game')
     time.sleep(0.5)   # the file list fills asynchronously
@@ -1042,24 +1060,61 @@ def iced_tour(g, a, summary):
     ms('scenario-picker', SCENARIO_LOAD)
     menu_trigger(g, 1, SINGLE, 'scenario picker closed', form=SCENARIO_LOAD, iced_key='cancel')
 
-    # a deterministic random map game: the HUD (unselected & unit-selected) and the dialogs over it
+    # a deterministic random map game: splash, civ-choice, HUD (unselected & unit-selected), dialogs, and post-game
     press(g, a, cov, SINGLE, 'random_map', EV['sp_random'], (LOBBY,), 'random map setup')
     ms('random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
+    # disable Allow Custom Civilizations (control 216) so clicking hud_civ_builder in-game opens form 35 (civ-choice)
+    if g.state()['checks'].get(216) != 0:
+        seq_cc = g.command(f'check {LOBBY} 216 0')
+        g.wait(lambda s2: s2['command'] >= seq_cc and s2['checks'].get(216) == 0, 'disable custom civs', 30)
+        time.sleep(0.5)
     cmd(f'halt {LOBBY} 0 {ICED_HALT_HUD_PT}', ('halted',))
-    menu_trigger(g, 10, GAME, 'the game form', form=LOBBY, iced_key='start_game', timeout=150)
+    # trigger Start Game and capture the Splash / Loading screen (form 23) before landing on GAME (form 11)
+    st_lobby = g.wait(lambda s: s['form'] == LOBBY, f'form {LOBBY}', 60)
+    end_iced = time.monotonic() + 3
+    while (not st_lobby['iced'] or not any(w['key'] == 'start_game' for w in st_lobby['iced'].values())) \
+            and time.monotonic() < end_iced:
+        time.sleep(0.2)
+        st_lobby = g.state()
+    if st_lobby['iced']:
+        start_idx = next(idx for idx, w in st_lobby['iced'].items() if w['key'] == 'start_game')
+        seq_start = g.command(f'iclick {LOBBY} {start_idx}')
+    else:
+        seq_start = g.command(f'click {LOBBY} 10')
+    st_load = g.wait(lambda s: s['command'] >= seq_start and s['form'] in (SPLASH, GAME), 'splash or game form', 150)
+    if st_load['form'] == SPLASH:
+        pixels = fixture_driver.capture_frame(g, 'splash')
+        raw = g.raw()
+        (g.out / 'splash.txt').write_text(raw, encoding='latin-1')
+        post_st = fixture_driver.parse_state(raw)
+        row = dict(milestone='splash', form=SPLASH, command=st_load['command'])
+        if post_st.get('stack'):
+            row['stack'] = post_st['stack']
+        results.append(row)
+        (g.out / 'milestones.json').write_text(json.dumps(results, indent=2) + '\n')
+        g.note(f'UI MILESTONE splash: form {SPLASH}')
+        g.wait(lambda s: s['form'] == GAME, 'the game form after splash', 150)
+    else:
+        g.note('UI splash: form 23 transitioned directly to form 11 before poll')
     g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= ICED_HALT_HUD_PT,
            f'PT {ICED_HALT_HUD_PT}', 180)
-    fixture_driver.civ_preempt(g)
-    fixture_driver.dismiss(g, g.state())
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
+    # open the Predefined Civilization Choice screen (form 35) while halted at ICED_HALT_HUD_PT, capture, then cancel
+    # (which also preempts the civ timer so it does not fire later during the tour)
+    press(g, a, cov, GAME, 'hud_civ_builder', EV['mg_civ'], (CIV_CHOICE,), 'civ choice')
+    time.sleep(1.0)
+    ms('civ-choice', CIV_CHOICE)
+    press(g, a, cov, CIV_CHOICE, 'ok', EV['pdcs_ok'], (GAME,), 'civ choice closed')
+    fixture_driver.dismiss(g, g.state())
+    time.sleep(0.5)
     ms('hud', GAME, differ='random-map-setup')
 
     # select unit(s) in the game view so the command grid & portrait are visible:
-    # unhalt while box_step executes so its lockstep selection message drains, then halt at a shared PT
+    # set the target halt BEFORE unfreezing/box_step so the simulation can never overshoot ICED_HALT_SELECTED_PT
     cmd(f'freeze {GAME} 0 0', ('frozen',))
-    cmd(f'halt {GAME} 0 0', ('halted',))
+    cmd(f'halt {GAME} 0 {ICED_HALT_SELECTED_PT}', ('halted',))
     bst = fixture_driver.box_state(g.raw())
     if not bst['view']:
         raise RuntimeError('iced_tour: the fixture reports no game view for unit selection')
@@ -1070,9 +1125,12 @@ def iced_tour(g, a, summary):
     if not sel_step['selection']:
         raise RuntimeError(f'iced_tour: selection box {sel_step["box"]} caught no units')
     summary['hud_selection'] = sel_step
-    cmd(f'halt {GAME} 0 {ICED_HALT_SELECTED_PT}', ('halted',))
     g.wait(lambda s: s['telemetry'].get('ticks', 0) >= ICED_HALT_SELECTED_PT,
            f'PT {ICED_HALT_SELECTED_PT}', 120)
+    time.sleep(0.5)
+    ticks_now = g.state()['telemetry'].get('ticks')
+    if ticks_now != ICED_HALT_SELECTED_PT:
+        raise RuntimeError(f'iced_tour: halt at PT {ICED_HALT_SELECTED_PT} landed on PT {ticks_now}')
     fixture_driver.dismiss(g, g.state())
     cmd(f'freeze {GAME} 1 {ICED_FROZEN_MS}', ('frozen',))
     time.sleep(1.0)
@@ -1104,12 +1162,17 @@ def iced_tour(g, a, summary):
     time.sleep(1)
     ms('save-game', SAVE_GAME)
     press(g, a, cov, SAVE_GAME, 'cancel', EV['sl_cancel'], (PAUSE, GAME), 'save game cancelled')
-    # NOTE: leaving a random map game via go_exit_yes (0x1c13) -> post-game (form 25) currently either panics in
-    # crates/ee_sim/src/astar/path_search.rs:688 ("live path search handle") if the AI started exploring, or hangs in
-    # leave_map after clearing the map (map 0) before popping form 28. Skip post-game until leave_map is fixed.
+    # unfreeze and unhalt before exiting to post-game summary (form 25) so leave_map completes cleanly
     cur_form = g.state()['form']
     cmd(f'freeze {cur_form} 0 0', ('frozen',))
     cmd(f'halt {cur_form} 0 0', ('halted',))
+    if cur_form != PAUSE:
+        press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for post-game')
+    seq = g.command(f'screenevent {PAUSE} {EV["go_exit_yes"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == POST_GAME, 'post-game summary', 120)
+    time.sleep(1.0)
+    ms('post-game', POST_GAME)
+    press(g, a, cov, POST_GAME, 'exit', EV['pgs_exit'], (SINGLE, MAIN), 'post-game closed', 120)
     on = iced_switches(a)
     missing = [f for f, v in cov.items() if v.get('switch') in on and not v['clicked']]
     if missing:

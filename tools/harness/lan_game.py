@@ -30,6 +30,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import sys
 import time
 
@@ -251,7 +252,7 @@ def set_lan_name_iced(g, name):
 
 def host_game_iced(g, name, launch_key='lan_launch'):
     g.iclick('lan_host', 'Host Game')
-    g.capture('create-form')
+    g.capture('create-dialog')
     g.itype('lan_create_name', name, 'the game name')
     g.iclick('lan_create_confirm', 'Create Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
@@ -326,9 +327,35 @@ def join_game(g, name, timeout):
     g.capture('staging-joiner')
 
 
+def wait_lobby_port_free(slot_num, timeout=75):
+    """Wait for the slot's TCP ports (33334, 33335, 8888 + offset) to leave TIME_WAIT after an earlier run."""
+    import slot as harness_slot
+    offset = harness_slot.port_offset(slot_num)
+    ports = [33334 + offset, 33335 + offset, 33336 + offset, 8888 + offset]
+    end = time.monotonic() + timeout
+    announced = False
+    while True:
+        busy = []
+        for port in ports:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                s.bind(('0.0.0.0', port))
+            except OSError:
+                busy.append(port)
+            finally:
+                s.close()
+        if not busy or time.monotonic() >= end:
+            return
+        if not announced:
+            print(f'waiting for TCP port(s) {busy} to leave TIME_WAIT...', flush=True)
+            announced = True
+        time.sleep(2)
+
+
 def run(a):
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    wait_lobby_port_free(getattr(a, 'slot', None))
     tree = fixture_game.data_tree(a)
     pins = fixture_game.stage(a, tree)
     summary = dict(exercise='lan-game', exe=str(a.exe), data=str(tree), config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
@@ -369,59 +396,62 @@ def run(a):
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
         host.capture('staging-ready')
-        if iced or staging_iced:
-            host.iclick(launch_key, 'Start Game')
+        if getattr(a, 'lobby_only', False):
+            summary['result'] = 'PASS'
         else:
-            host.wonclick(ID_START, 'Start Game')
-        for g in ends:
-            # the lobby's snapshot stops with its loop: the game screen (form 30, EELobbyShowGameScreen) is pushed
-            # before the lobby hides, then the game's own form once it runs
-            g.wait(lambda s: GAME_SCREEN in s['stack'] or s['form'] == GAME, 'the game screen (the lobby leaving)', 180)
-            g.note(f'GAME screen; forms {g.state()["stack"]}')
-        tel = {}
-        for g in ends:
-            tel[g.label] = fixture_driver.wait_running(g, timeout=240)
-        summary['start'] = tel
-        if tel['host']['world_players'] != tel['joiner']['world_players']:
-            raise RuntimeError(f'the ends see different player counts: {tel}')
-        if tel['host']['world_players'] < 3:   # the two humans and Gaia
-            raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
-        for g in ends:
-            g.capture('game')
-        start = time.monotonic()
-        samples = []
-        last = {g.label: g.state()['telemetry'] for g in ends}
-        stalled = {g.label: time.monotonic() for g in ends}
-        while time.monotonic() - start < a.play_seconds:
-            time.sleep(5)
-            row = dict(wall_s=round(time.monotonic() - start, 1))
+            if iced or staging_iced:
+                host.iclick(launch_key, 'Start Game')
+            else:
+                host.wonclick(ID_START, 'Start Game')
             for g in ends:
-                g.check_alive()
-                st = g.state()
-                fixture_driver.dismiss(g, st)
-                t = st['telemetry']
-                row[g.label] = dict(pt=t.get('ticks'), ct=t.get('ct'), game_ms=t.get('game_ms'), over=t.get('over'),
-                                    multiplayer=t.get('multiplayer'), form=st['form'])
-                if t.get('ticks') != last[g.label].get('ticks'):
-                    stalled[g.label] = time.monotonic()
-                elif time.monotonic() - stalled[g.label] > 60:
-                    raise RuntimeError(f'[{g.label}] physics stalled for 60 s at PT {t.get("ticks")}')
-                last[g.label] = t
-                if t.get('over'):
-                    raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
-            samples.append(row)
-            host.note(f'PLAY t+{row["wall_s"]:.0f}s host PT {row["host"]["pt"]} CT {row["host"]["ct"]} joiner PT '
-                      f'{row["joiner"]["pt"]} CT {row["joiner"]["ct"]}')
-        (out / 'samples.json').write_text(json.dumps(samples, indent=1) + '\n')
-        summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
-        for g in ends:
-            g.capture('play')
-        for g in ends:
-            if summary['final'][g.label].get('ticks', 0) <= tel[g.label]['ticks']:
-                raise RuntimeError(f'[{g.label}] no physics tick during the play')
-            if not summary['final'][g.label].get('multiplayer'):
-                raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
-        summary['result'] = 'PASS'
+                # the lobby's snapshot stops with its loop: the game screen (form 30, EELobbyShowGameScreen) is pushed
+                # before the lobby hides, then the game's own form once it runs
+                g.wait(lambda s: GAME_SCREEN in s['stack'] or s['form'] == GAME, 'the game screen (the lobby leaving)', 180)
+                g.note(f'GAME screen; forms {g.state()["stack"]}')
+            tel = {}
+            for g in ends:
+                tel[g.label] = fixture_driver.wait_running(g, timeout=240)
+            summary['start'] = tel
+            if tel['host']['world_players'] != tel['joiner']['world_players']:
+                raise RuntimeError(f'the ends see different player counts: {tel}')
+            if tel['host']['world_players'] < 3:   # the two humans and Gaia
+                raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
+            for g in ends:
+                g.capture('game')
+            start = time.monotonic()
+            samples = []
+            last = {g.label: g.state()['telemetry'] for g in ends}
+            stalled = {g.label: time.monotonic() for g in ends}
+            while time.monotonic() - start < a.play_seconds:
+                time.sleep(5)
+                row = dict(wall_s=round(time.monotonic() - start, 1))
+                for g in ends:
+                    g.check_alive()
+                    st = g.state()
+                    fixture_driver.dismiss(g, st)
+                    t = st['telemetry']
+                    row[g.label] = dict(pt=t.get('ticks'), ct=t.get('ct'), game_ms=t.get('game_ms'), over=t.get('over'),
+                                        multiplayer=t.get('multiplayer'), form=st['form'])
+                    if t.get('ticks') != last[g.label].get('ticks'):
+                        stalled[g.label] = time.monotonic()
+                    elif time.monotonic() - stalled[g.label] > 60:
+                        raise RuntimeError(f'[{g.label}] physics stalled for 60 s at PT {t.get("ticks")}')
+                    last[g.label] = t
+                    if t.get('over'):
+                        raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
+                samples.append(row)
+                host.note(f'PLAY t+{row["wall_s"]:.0f}s host PT {row["host"]["pt"]} CT {row["host"]["ct"]} joiner PT '
+                          f'{row["joiner"]["pt"]} CT {row["joiner"]["ct"]}')
+            (out / 'samples.json').write_text(json.dumps(samples, indent=1) + '\n')
+            summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
+            for g in ends:
+                g.capture('play')
+            for g in ends:
+                if summary['final'][g.label].get('ticks', 0) <= tel[g.label]['ticks']:
+                    raise RuntimeError(f'[{g.label}] no physics tick during the play')
+                if not summary['final'][g.label].get('multiplayer'):
+                    raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+            summary['result'] = 'PASS'
     except Exception as e:
         summary['error'] = str(e)
         print(f'FAIL {e}', flush=True)
@@ -456,6 +486,8 @@ def main():
     ap.add_argument('--timeout', type=float, default=1200, help='wall seconds the whole run may take')
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
+    ap.add_argument('--lobby-only', action='store_true',
+                    help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
