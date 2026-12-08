@@ -29,8 +29,44 @@ impl FakeTriggersHost {
         h.selections.insert(CTL_ENTRY_LIST, 0);
         h.labels.insert(CTL_NAME_EDIT, "Intro Victory".into());
         h.labels.insert(CTL_TEXT_EDIT, "Checks victory resources".into());
+        h.labels.insert(CTL_TRIGGER_DURATION, "5".into());
         h.checked.insert(CTL_TRIGGER_IS_ON);
         h.checked.insert(CTL_TRIGGER_LOOPING);
+        h.visible.insert(CTL_HIDE_UI_CHECKBOX);
+        h.checked.insert(CTL_HIDE_UI_CHECKBOX);
+        // Live trigger conditions & effects
+        h.lists.insert(
+            CTL_TRIGGER_COND_COMBO[0],
+            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
+        );
+        h.selections.insert(CTL_TRIGGER_COND_COMBO[0], 0);
+        h.selections.insert(CTL_TRIGGER_COND_OP[0], 1); // AND
+        h.lists.insert(
+            CTL_TRIGGER_COND_COMBO[1],
+            vec!["<Player 1 Food >= 500>".into(), "<Player 1 Researched Bronze>".into()],
+        );
+        h.selections.insert(CTL_TRIGGER_COND_COMBO[1], 1);
+        h.selections.insert(CTL_TRIGGER_COND_OP[1], 0); // End
+        h.lists.insert(
+            CTL_TRIGGER_EFF_COMBO[0],
+            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
+        );
+        h.selections.insert(CTL_TRIGGER_EFF_COMBO[0], 0);
+        h.selections.insert(CTL_TRIGGER_EFF_OP[0], 1); // AND
+        h.labels.insert(CTL_TRIGGER_EFF_DELAY[0], "0".into());
+        h.lists.insert(
+            CTL_TRIGGER_EFF_COMBO[1],
+            vec!["<Give Player 1 250 Gold>".into(), "<Display Briefing Text>".into()],
+        );
+        h.selections.insert(CTL_TRIGGER_EFF_COMBO[1], 1);
+        h.selections.insert(CTL_TRIGGER_EFF_OP[1], 0); // End
+        h.labels.insert(CTL_TRIGGER_EFF_DELAY[1], "3".into());
+        // Live effect actions & object units
+        h.lists.insert(
+            CTL_EFFECT_ACTION_COMBO,
+            vec!["Create Object".into(), "Modify Resource".into(), "Display Text".into()],
+        );
+        h.selections.insert(CTL_EFFECT_ACTION_COMBO, 0);
         h.lists.insert(CTL_OBJECT_UNIT_LIST, vec!["Town Center #1".into(), "Citizen #2".into()]);
         h
     }
@@ -90,7 +126,7 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     assert_eq!(snap.trigger_props[5].value, PropertyValue::Toggle(true));
     assert_eq!(snap.selected_map_units, vec!["Town Center #1", "Citizen #2"]);
 
-    // Sub-screen auto-detection via visible toolkit controls
+    // Sub-screen auto-detection via visible toolkit controls; empty host yields empty lists (no placeholders)
     for (ctl, expected) in [
         (CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions),
         (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects),
@@ -101,8 +137,22 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
         h.visible.insert(ctl);
         let s = Snapshot::read(&mut h);
         assert_eq!(s.active_sub, expected);
-        assert!(!s.entry_tree.is_empty());
+        assert!(s.entry_tree.is_empty());
+        assert_eq!(s.selected_entry, None);
+        assert!(s.trigger_conditions.is_empty());
+        assert!(s.trigger_effects.is_empty());
+        assert!(s.action_palette.is_empty());
+        assert_eq!(s.selected_action, None);
+        assert!(s.selected_map_units.is_empty());
+        assert!(s.entry_name.is_empty());
     }
+
+    // Hide-UI checkbox reflects live visible + unchecked state
+    let mut hidden_host = FakeTriggersHost::default();
+    hidden_host.visible.insert(CTL_HIDE_UI_CHECKBOX);
+    assert!(Snapshot::read(&mut hidden_host).ui_hidden);
+    hidden_host.checked.insert(CTL_HIDE_UI_CHECKBOX);
+    assert!(!Snapshot::read(&mut hidden_host).ui_hidden);
 }
 
 #[test]
@@ -136,8 +186,13 @@ fn sub_screen_metadata_matches_toolkit_ids() {
 
 #[test]
 fn update_dispatches_trigger_statement_and_toolbar_events() {
-    let mut empty = FakeTriggersHost::default();
-    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut empty));
+    let mut sample = FakeTriggersHost::sample();
+    let mut snap = Snapshot::read(&mut sample);
+    snap.entry_tree = vec![
+        TreeNode::branch(1, "Intro Victory", true, vec![TreeNode::leaf(101, "IF: Food >= 500")]),
+        TreeNode::leaf(2, "Spawn Raiders"),
+    ];
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
 
     // Entry toolbar operations
     for op in EntryToolbarOp::ALL {
@@ -243,8 +298,8 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
 
 #[test]
 fn update_dispatches_condition_effect_object_and_area_events() {
-    let mut empty = FakeTriggersHost::default();
-    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut empty));
+    let mut sample = FakeTriggersHost::sample();
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
 
     // Conditions sub-screen
     assert_eq!(
