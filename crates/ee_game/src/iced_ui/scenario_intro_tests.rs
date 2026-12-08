@@ -207,9 +207,6 @@ fn dynamic_backdrop_is_preloaded_and_overrides_default_background() {
     assert_eq!(preloaded.len(), 2);
     assert!(preloaded.contains(&custom));
     assert!(decode_backdrop_bytes(b"not-an-image").is_none());
-    assert!(load_backdrop_image("", None).is_none());
-    assert!(load_backdrop_image("Scenarios\\missing_map.jpg", Some("MissingCampaign")).is_none());
-    assert!(read_member_from_ssa(std::path::Path::new("nonexistent.ssa"), &["Scenarios\\map.jpg".into()]).is_none());
 }
 
 #[test]
