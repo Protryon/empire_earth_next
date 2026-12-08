@@ -148,6 +148,14 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         self.is_visible(ctl) && !self.is_checked(ctl)
     }
 
+    fn terrain_entries(&mut self) -> Vec<(String, String)> {
+        crate::screens::editor_terrain::terrain_type_entries()
+    }
+
+    fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
+        crate::screens::editor_terrain::terrain_color_ramps()
+    }
+
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
         <LiveHudHost as hud::HudHost>::minimap(&mut LiveHudHost(self.0), rect_w, rect_h)
     }

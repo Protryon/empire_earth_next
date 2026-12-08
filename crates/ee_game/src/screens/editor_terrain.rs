@@ -103,6 +103,18 @@ pub(crate) fn terrain_type_names() -> Vec<String> {
     super::editor_setlb_direct::terrain_type_names()
 }
 
+/// Live `(name, category)` pairs populated into `EESEUITerrainTypeLB` (`0xcc`) from `dbterrain` + `dbterraintype`.
+#[cfg(not(test))]
+pub(crate) fn terrain_type_entries() -> Vec<(String, String)> {
+    super::editor_setlb_direct::terrain_type_entries()
+}
+
+/// Live terrain color ramps populated into `EESEUITerrainColorLB` (`0xcf`) from `dbterraincolor`.
+#[cfg(not(test))]
+pub(crate) fn terrain_color_ramps() -> Vec<Vec<[f32; 3]>> {
+    super::editor_setlb_direct::terrain_color_ramps()
+}
+
 const IDS_SE_TERRAIN: i32 = 20508;
 const IDS_BULLDOZER: i32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
