@@ -997,6 +997,7 @@ pub enum Message {
     ToggleRememberPassword,
     SubmitLogin,
     OpenCreateAccount,
+    RetryInit,
     // Create Account & TOU
     CreateUsernameChanged(String),
     CreatePasswordChanged(String),
@@ -1046,6 +1047,7 @@ pub enum WonInternetAction {
     SelectRootTab(RootTab),
     OpenOptions,
     BackToMainMenu,
+    RetryInit,
     Login { username: String, password: String, remember_password: bool },
     CreateAccount { username: String, password: String, email: String },
     AcceptTou,
@@ -1284,6 +1286,10 @@ impl WonRootScreen {
                 self.create_account_form.error = None;
                 self.snapshot.sub_view = WonSubView::CreateAccount;
                 Vec::new()
+            }
+            Message::RetryInit => {
+                self.snapshot.connection_status = ConnectionStatus::Connecting;
+                vec![WonInternetAction::RetryInit]
             }
             Message::CreateUsernameChanged(v) => {
                 self.create_account_form.username = v.chars().take(24).collect();
@@ -1864,7 +1870,7 @@ impl<'a> WonLoginView<'a> {
             let retry_btn: Element<'a, Message, R> =
                 WonButton::new(won.option_button.clone(), t.retry.as_str(), btn_px, sx, sy)
                     .translucent(true)
-                    .on_press(Message::RefreshGames)
+                    .on_press(Message::RetryInit)
                     .into();
             layers.push(place_design(
                 ly.init_retry_btn,

@@ -209,6 +209,9 @@ pub(in super::super) fn read_won_internet_snapshot() -> won_internet::Snapshot {
 pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Action) {
     match action {
         won_internet::Action::BackToMainMenu => ee_won_lobby::lanview::exit_lobby(),
+        won_internet::Action::RetryInit => {
+            ee_won_lobby::lanview::internet_retry_init();
+        }
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),

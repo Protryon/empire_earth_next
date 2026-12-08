@@ -780,7 +780,50 @@ fn root_and_login_interaction_and_probes() {
     let mut ui = simulator_at(&init_failed, SIZE_1024);
     ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
     ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
-    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RefreshGames]);
+    assert_eq!(click_key(&init_failed, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+}
+
+#[test]
+fn init_failed_state_and_retry_init_dispatch() {
+    theme::load_test_fonts();
+    let t = english();
+    let mut host = FakeWonInternetHost {
+        connection_status: ConnectionStatus::Disconnected,
+        motd: String::new(),
+        server_news: String::new(),
+        username: "Caesar".into(),
+        is_logged_in: false,
+        is_moderator: false,
+        tou_text: String::new(),
+        credits_text: String::new(),
+        rooms: Vec::new(),
+        games: Vec::new(),
+        players: Vec::new(),
+        bad_users: Vec::new(),
+        chat: Vec::new(),
+    };
+    let snap = WonInternetSnapshot::read(&mut host);
+    assert_eq!(snap.sub_view, WonSubView::Login);
+    assert_eq!(snap.connection_status, ConnectionStatus::Disconnected);
+
+    let mut s = WonRootScreen::new(Assets::synthetic(), snap);
+    let mut ui = simulator_at(&s, SIZE_1024);
+    ui.find(t.init_failed_title.as_str()).expect("Init Failed title");
+    ui.find(t.init_failed_desc.as_str()).expect("Init Failed description");
+    ui.find(t.init_failed_status.as_str()).expect("Init Failed status");
+    drop(ui);
+    assert_eq!(click_key(&s, SIZE_1024, "won_login_retry"), vec![Message::RetryInit]);
+
+    // Clicking Retry transitions to Connecting and dispatches RetryInit to re-init the lobby.
+    assert_eq!(s.update(Message::RetryInit), vec![WonInternetAction::RetryInit]);
+    assert_eq!(s.snapshot().connection_status, ConnectionStatus::Connecting);
+
+    // Live refresh from lobby logic reflects recovery to Connected (LoginCtrl visible).
+    host.connection_status = ConnectionStatus::Connected;
+    s.refresh_snapshot(WonInternetSnapshot::read(&mut host));
+    assert_eq!(s.snapshot().connection_status, ConnectionStatus::Connected);
+    let mut ui = simulator_at(&s, SIZE_1024);
+    ui.find(t.username.as_str()).expect("Login form visible after recovery");
 }
 
 #[test]
