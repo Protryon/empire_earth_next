@@ -7,13 +7,15 @@
 //! material properties directly from [`LoadedNode`] (with instance-level [`ModelDrawState`] and sparse
 //! [`NodeOverride`]s supplied by the caller).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use crate::geval::viewport::GeViewport;
 
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
-use super::models::{level_of_detail, AddressMode, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
+use super::models::{
+    level_of_detail, AddressMode, MeshId, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp,
+};
 use super::terrain::multiply;
 use super::textures::TextureId;
 
@@ -452,7 +454,7 @@ impl ModelStore {
         self.models.is_empty()
     }
 
-    /// Clears all stored models (e.g. when [`MeshTable::clear`] drops cached meshes between games), advancing slot
+    /// Clears all stored models (e.g. when [`MeshTable::clear`] drops cached meshes), advancing slot
     /// generations so previously issued [`ModelId`]s become stale.
     pub fn clear(&mut self) {
         for entry in &mut self.slots {
@@ -460,6 +462,36 @@ impl ModelStore {
                 self.models.remove(id);
             }
         }
+    }
+
+    /// Clears only dynamic/procedural models (e.g. on map teardown), advancing their slot generations while retaining
+    /// persistent static (glTF/CEM) models across games in the same session.
+    pub fn clear_dynamic(&mut self) {
+        for entry in &mut self.slots {
+            if let Some((id, true)) = *entry {
+                *entry = None;
+                self.models.remove(id);
+            }
+        }
+    }
+
+    /// Collects every [`MeshId`] referenced by any live static (glTF/CEM) [`LoadedModel`] in this store.
+    pub fn static_mesh_ids(&self) -> HashSet<MeshId> {
+        fn collect(node: &LoadedNode, out: &mut HashSet<MeshId>) {
+            out.insert(node.mesh);
+            for sub in &node.sub_models {
+                collect(sub, out);
+            }
+        }
+        let mut out = HashSet::new();
+        for entry in &self.slots {
+            if let Some((id, false)) = *entry {
+                if let Some(loaded) = self.models.get(id) {
+                    collect(&loaded.root, &mut out);
+                }
+            }
+        }
+        out
     }
 
     /// Walks `model` directly from this store, emitting [`ModelPiece`]s into `dest` using preloaded [`MeshId`]s

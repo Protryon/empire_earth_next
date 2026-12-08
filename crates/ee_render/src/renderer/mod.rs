@@ -120,11 +120,20 @@ impl Renderer {
         Renderer::default()
     }
 
-    /// Drops every cached CPU and GPU mesh and model description (called between games so old meshes do not accumulate).
+    /// Drops every cached CPU and GPU mesh and model description (full reset).
     pub fn clear_meshes(&mut self) {
         self.meshes.clear();
         self.model_store.clear();
         self.models.clear_meshes();
+    }
+
+    /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent
+    /// static (glTF/CEM) models and their preloaded meshes intact across games in the same session.
+    pub fn clear_dynamic_meshes(&mut self) {
+        self.model_store.clear_dynamic();
+        let keep = self.model_store.static_mesh_ids();
+        self.meshes.retain_static(&keep);
+        self.models.retain_meshes(&keep);
     }
 
     /// Returns `existing` when it is still live and its hierarchy's [`models::MeshKey`]s match `keys`; otherwise
@@ -142,6 +151,7 @@ impl Renderer {
             }
         }
         let loaded = build(&mut self.meshes)?;
+        self.current.dynamic_rebuilds += 1;
         Some(self.model_store.update_dynamic(existing, loaded))
     }
 
@@ -200,6 +210,13 @@ impl Renderer {
         let start = dest.pieces.len();
         let count = self.model_store.record_model(model, draw, view, detail, state, &self.meshes, dest).unwrap_or(0);
         let end = dest.pieces.len();
+        if count > 0 {
+            if self.model_store.is_static(model) {
+                self.current.static_draws += 1;
+            } else if self.model_store.is_dynamic(model) {
+                self.current.dynamic_draws += 1;
+            }
+        }
         if target == RecordTarget::Effects && end > start {
             frame.effects.record_models(start, end);
         }

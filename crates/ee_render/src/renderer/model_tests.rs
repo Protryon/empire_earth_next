@@ -1609,3 +1609,98 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
     assert_eq!(draws.pieces[2].world[0][3], 22.5);
     assert_eq!(draws.pieces[2].diffuse, [1.0, 1.0, 1.0, 0.5]);
 }
+
+#[test]
+fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
+    use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use super::model_store::{ModelDrawState, ModelView};
+    use super::shadows::static_shadow_mesh;
+    use super::Renderer;
+
+    let mut ren = Renderer::new();
+    let loaded = ren.load_gltf(&multi_material_hierarchy_gltf(), None, &[]).expect("load glTF");
+    let static_id = ren.model_store.insert(loaded);
+    assert!(ren.model_store().is_static(static_id));
+    let (static_root_mesh, static_sub_mesh, static_root_key, static_sub_key) = {
+        let loaded = ren.model_store().get(static_id).unwrap();
+        (
+            loaded.root.mesh,
+            loaded.root.sub_models[0].mesh,
+            loaded.root.key.clone(),
+            loaded.root.sub_models[0].key.clone(),
+        )
+    };
+
+    let dyn_key = MeshKey {
+        name: b"sel_ring".to_vec(),
+        vertices: 4,
+        frames: 1,
+        polygons: 2,
+        content_hash: 0x1234,
+        ..MeshKey::default()
+    };
+    ren.begin_frame((64, 64));
+    let dyn_id = ren
+        .sync_dynamic_model(None, std::slice::from_ref(&dyn_key), |meshes| {
+            let mesh = meshes.id(dyn_key.clone(), static_shadow_mesh);
+            let lods = meshes.get(mesh).unwrap().lods.clone();
+            Some(LoadedModel {
+                root: LoadedNode {
+                    mesh,
+                    key: dyn_key.clone(),
+                    name: b"sel_ring".to_vec(),
+                    center: [0.0; 3],
+                    frame_radii: vec![2.0],
+                    frame_boxes: vec![ModelBounds::UNIT],
+                    internal_transforms: vec![super::gltf_mesh::IDENTITY_TRANSFORM],
+                    lods,
+                    materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..Default::default() }],
+                    frame_count: 1,
+                    vertex_count: 4,
+                    sub_models: vec![],
+                },
+            })
+        })
+        .expect("dynamic model synced");
+    assert!(ren.model_store().is_dynamic(dyn_id));
+    let dyn_mesh = ren.model_store().get(dyn_id).unwrap().root.mesh;
+
+    let mut world = super::gltf_mesh::IDENTITY_TRANSFORM;
+    world[1][3] = 20.0;
+    let draw = ModelDrawState { world_transform: Some(world), ..ModelDrawState::default() };
+    let view = ModelView::default();
+    assert!(ren.record_model(static_id, &draw, &view, 1.0, ModelState::default()) > 0);
+    assert!(ren.record_model(dyn_id, &draw, &view, 1.0, ModelState::default()) > 0);
+    ren.end_frame();
+    let game1_stats = ren.totals();
+    assert_eq!(game1_stats.static_draws, 1);
+    assert_eq!(game1_stats.dynamic_draws, 1);
+    assert_eq!(game1_stats.dynamic_rebuilds, 1);
+
+    // Map teardown between games: dynamic models/meshes are dropped, persistent static models survive.
+    ren.clear_dynamic_meshes();
+    assert!(ren.model_store().is_static(static_id), "persistent static model must survive map teardown");
+    assert!(!ren.model_store().is_dynamic(dyn_id), "dynamic model must be cleared on map teardown");
+    assert!(ren.model_store().get(dyn_id).is_none());
+    {
+        let (meshes, _, _) = ren.models_parts();
+        assert!(meshes.get(static_root_mesh).is_some(), "static root mesh retained");
+        assert!(meshes.get(static_sub_mesh).is_some(), "static sub-model mesh retained");
+        assert!(meshes.contains_key(&static_root_key));
+        assert!(meshes.contains_key(&static_sub_key));
+        assert!(meshes.get(dyn_mesh).is_none(), "dynamic mesh dropped");
+        assert!(!meshes.contains_key(&dyn_key));
+    }
+
+    // Second game in the same session draws the persistent static model with zero dynamic rebuilds.
+    ren.set_stats_every(1);
+    ren.begin_frame((64, 64));
+    assert!(ren.record_model(static_id, &draw, &view, 1.0, ModelState::default()) > 0);
+    let line = ren.end_frame().expect("stats line on frame 1");
+    assert!(line.contains("2 static, 1 dynamic, 1 dynamic_rebuilds"), "unexpected stats line: {line}");
+    // Reset stats by running one more clean Game 2 frame.
+    ren.begin_frame((64, 64));
+    assert!(ren.record_model(static_id, &draw, &view, 1.0, ModelState::default()) > 0);
+    let line2 = ren.end_frame().expect("stats line on frame 2");
+    assert!(line2.contains("1 static, 0 dynamic, 0 dynamic_rebuilds"), "unexpected stats line: {line2}");
+}
