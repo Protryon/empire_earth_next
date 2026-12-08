@@ -327,7 +327,7 @@ fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
 /// `LoadBackground` kept (decoded once from the toolkit's own image file, `backgrounds_calls::load_map`), while the
 /// toolkit shows it (`mIsVisible && mBitmapCount > 0`). No file is read here.
 #[cfg(not(test))]
-fn read_form_backdrop(form: Cpp) -> Option<iced_core::image::Handle> {
+fn read_form_backdrop(form: Cpp) -> Option<super::super::theme::MapBackdrop> {
     const BACKDROP_ID: u32 = 0xffff_fffe;
     let bg = crate::screens::scr_direct::form_background(form as usize, BACKDROP_ID);
     if bg == 0 {
@@ -337,7 +337,7 @@ fn read_form_backdrop(form: Cpp) -> Option<iced_core::image::Handle> {
         if !(r.mIsVisible && r.mBitmapCount > 0) {
             return None;
         }
-        r.mPicture.as_ref()?.downcast_ref::<iced_core::image::Handle>().cloned()
+        r.mPicture.as_ref()?.downcast_ref::<super::super::theme::MapBackdrop>().cloned()
     })
     .flatten()
 }

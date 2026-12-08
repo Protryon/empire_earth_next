@@ -129,7 +129,7 @@ pub struct Snapshot {
     pub has_sound: bool,
     pub in_game: bool,
     /// Dynamic scenario briefing map backdrop loaded from the form's `-2` (`EEUIBMapBackground`), if present.
-    pub backdrop: Option<iced_core::image::Handle>,
+    pub backdrop: Option<theme::MapBackdrop>,
 }
 
 impl Snapshot {
@@ -232,7 +232,7 @@ impl ScenarioIntroDialog {
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         let mut images = self.assets.preload_images();
         if let Some(bg) = &self.snapshot.backdrop {
-            images.push(bg.clone());
+            images.push(bg.handle.clone());
         }
         images
     }
@@ -318,12 +318,15 @@ impl ScenarioIntroDialog {
     /// Lays out form 19 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let bg = self.snapshot.backdrop.as_ref().unwrap_or(&self.assets.background).clone();
-        let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(bg)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill)
-            .into()];
+        // The briefing's map (`-2`, drawn as `UIBFull` draws it) when loaded, else the default background
+        let mut layers: Vec<Element<'_, Message, R>> = vec![match &self.snapshot.backdrop {
+            Some(backdrop) => theme::map_backdrop(backdrop, size),
+            None => iced_widget::image(self.assets.background.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(iced_core::ContentFit::Fill)
+                .into(),
+        }];
 
         // Upper backdrop tint (`si_screen_upper_background`, opacity 0.5, borderless) — shown on text pages
         if self.page != Page::Map {
@@ -440,7 +443,7 @@ impl ScenarioIntroDialog {
 }
 
 /// Decodes PNG or JPEG backdrop bytes into an iced image handle.
-pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<iced_core::image::Handle> {
+pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<theme::MapBackdrop> {
     if bytes.starts_with(b"\x89PNG") {
         let png = ee_base::png::png_to_texture(&[bytes]).ok()?;
         let frame = png.frames.first()?;
@@ -448,7 +451,7 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<iced_core::image::Ha
             4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
             _ => ee_iced::Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
         };
-        return Some(rgba.handle());
+        return Some(theme::MapBackdrop { width: rgba.width, height: rgba.height, handle: rgba.handle() });
     }
     let mut input = ee_base::jpeg::SliceInput { data: bytes, pos: 0 };
     let (w, h, px) = ee_base::jpeg::decode_argb(&mut input).ok()?;
@@ -459,7 +462,7 @@ pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<iced_core::image::Ha
         let b = (argb & 0xFF) as u8;
         pixels.extend_from_slice(&[r, g, b, 255]);
     }
-    Some(ee_iced::Rgba { width: w, height: h, pixels }.handle())
+    Some(theme::MapBackdrop { handle: ee_iced::Rgba { width: w, height: h, pixels }.handle(), width: w, height: h })
 }
 
 #[cfg(test)]
