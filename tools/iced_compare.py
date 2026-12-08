@@ -11,6 +11,10 @@ share of differing pixels (any channel off by more than --tolerance), its limit 
 override with a reason), gameplay state match (PT and selection), PASS/FAIL verdict, and the box around differing
 pixels.
 
+With --text-mask it also runs both sides with EE_TEST_BLANK_GLYPHS=1 (every glyph empty, the layout unchanged):
+the pixels where a capture differs from its blank one are text, and the report splits each milestone's difference
+into the part inside that text mask and the part outside it (non-text), plus the blank captures' own difference.
+
 Exits non-zero when any milestone exceeds its allowed threshold or any gameplay milestone has mismatched state
 (PT or selection) between A and B. Pure Python: no image library.
 """
@@ -126,89 +130,107 @@ def compare(a, b, tolerance):
                                      size_a=[wa, ha], size_b=[wb, hb])
 
 
-def text_breakdown(a, b, tolerance, grad_threshold=24):
-    """Diagnostic breakdown of differing pixels into thin-stroke/edge (text/1px AA) vs solid-block/flat (non-text chrome).
+BLANK_GLYPHS_ENV = 'EE_TEST_BLANK_GLYPHS'
 
-    Purely diagnostic: does NOT affect the strict gate PASS/FAIL verdict.
-    - solid_block: differing pixels whose full 3x3 neighborhood also differs (contiguous >=3x3 diff interior).
-    - thin_stroke: remaining differing pixels (1-2px glyph fringes and 1px border AA).
-    - high_grad: differing pixels where local 4-neighbor max channel gradient in A or B >= grad_threshold.
-    - flat_region: differing pixels on flat (low-gradient) areas.
-    """
+
+def _padded(rows, hb, w, h):
+    return [((rows[y] if y < hb else b'')[:w * 3].ljust(w * 3, b'\x00')) for y in range(h)]
+
+
+def differing(a, b, tolerance):
+    """The mask (bytearray, 1 per pixel, A's size) of the pixels where B differs from A by more than tolerance."""
     wa, ha, ra = a
-    wb, hb, rb = b
+    _, hb, rb = b
     w, h = wa, ha
+    pb = _padded(rb, hb, w, h)
     mask = bytearray(w * h)
-    diff_coords = []
-    padded_b = []
     for y in range(h):
-        row_a = ra[y]
-        row_b = (rb[y] if y < hb else b'')[:w * 3].ljust(w * 3, b'\x00')
-        padded_b.append(row_b)
+        row_a, row_b = ra[y], pb[y]
         base = y * w
         for x in range(w):
             i = x * 3
-            d = max(abs(row_a[i] - row_b[i]), abs(row_a[i + 1] - row_b[i + 1]), abs(row_a[i + 2] - row_b[i + 2]))
-            if d > tolerance:
+            if max(abs(row_a[i] - row_b[i]), abs(row_a[i + 1] - row_b[i + 1]),
+                   abs(row_a[i + 2] - row_b[i + 2])) > tolerance:
                 mask[base + x] = 1
-                diff_coords.append((x, y))
+    return mask
 
-    total = len(diff_coords)
-    solid = 0
-    high_grad = 0
-    for x, y in diff_coords:
-        if 0 < x < w - 1 and 0 < y < h - 1:
-            up = (y - 1) * w + x
-            mid = y * w + x
-            dn = (y + 1) * w + x
-            if (mask[up - 1] and mask[up] and mask[up + 1]
-                    and mask[mid - 1] and mask[mid + 1]
-                    and mask[dn - 1] and mask[dn] and mask[dn + 1]):
-                solid += 1
 
-        is_edge = False
-        i = x * 3
-        for rows in (ra, padded_b):
-            row = rows[y]
-            r0, g0, b0 = row[i], row[i + 1], row[i + 2]
-            if x > 0:
-                j = i - 3
-                if max(abs(row[j] - r0), abs(row[j + 1] - g0), abs(row[j + 2] - b0)) >= grad_threshold:
-                    is_edge = True
-                    break
-            if x + 1 < w:
-                j = i + 3
-                if max(abs(row[j] - r0), abs(row[j + 1] - g0), abs(row[j + 2] - b0)) >= grad_threshold:
-                    is_edge = True
-                    break
-            if y > 0:
-                prow = rows[y - 1]
-                if max(abs(prow[i] - r0), abs(prow[i + 1] - g0), abs(prow[i + 2] - b0)) >= grad_threshold:
-                    is_edge = True
-                    break
-            if y + 1 < h:
-                nrow = rows[y + 1]
-                if max(abs(nrow[i] - r0), abs(nrow[i + 1] - g0), abs(nrow[i + 2] - b0)) >= grad_threshold:
-                    is_edge = True
-                    break
-        if is_edge:
-            high_grad += 1
+def dilate(mask, w, h, pad):
+    """mask grown by pad pixels in every direction (a square neighbourhood). Rows as integers, one byte a pixel."""
+    if pad <= 0:
+        return bytearray(mask)
+    full = (1 << (8 * w)) - 1
+    rows = []
+    for y in range(h):
+        v = int.from_bytes(mask[y * w:(y + 1) * w], 'big')
+        g = v
+        for k in range(1, pad + 1):
+            g |= (v << (8 * k)) | (v >> (8 * k))
+        rows.append(g & full)
+    out = bytearray()
+    for y in range(h):
+        g = 0
+        for yy in range(max(0, y - pad), min(h, y + pad + 1)):
+            g |= rows[yy]
+        out += g.to_bytes(w, 'big')
+    return out
 
-    thin = total - solid
-    flat = total - high_grad
-    denom = float(w * h) if (w * h) else 1.0
+
+def text_mask_stats(a, b, a_blank, b_blank, tolerance, pad=1):
+    """The A/B difference split by a real text mask.
+
+    a_blank / b_blank are the same screens captured with EE_TEST_BLANK_GLYPHS (every glyph empty, the layout
+    unchanged). The text pixels of each side are where its capture differs from its blank capture; the mask is their
+    union grown by pad pixels. Returns the shares (percent of the screen) of: the A/B difference inside and outside
+    the mask, the mask itself, and the blank captures' own difference (the screens with all text gone: chrome).
+    """
+    w, h = a[0], a[1]
+    n = float(w * h) or 1.0
+    ink_a = differing(a, a_blank, tolerance)
+    ink_b = differing(b, b_blank, tolerance)
+    union = bytearray(x | y for x, y in zip(ink_a, ink_b))
+    mask = dilate(union, w, h, pad)
+    diff = differing(a, b, tolerance)
+    chrome = differing(a_blank, b_blank, tolerance)
+    total = sum(diff)
+    inside = sum(1 for d, m in zip(diff, mask) if d and m)
+    outside = total - inside
     return dict(
+        pad=pad,
         total_pixels=total,
-        thin_pixels=thin,
-        solid_pixels=solid,
-        high_grad_pixels=high_grad,
-        flat_pixels=flat,
-        total_pct=round(total * 100.0 / denom, 4),
-        thin_stroke_pct=round(thin * 100.0 / denom, 4),
-        solid_block_pct=round(solid * 100.0 / denom, 4),
-        high_grad_pct=round(high_grad * 100.0 / denom, 4),
-        flat_region_pct=round(flat * 100.0 / denom, 4),
-    )
+        text_pixels=inside,
+        non_text_pixels=outside,
+        chrome_pixels=sum(chrome),
+        total_pct=round(total * 100.0 / n, 4),
+        text_pct=round(inside * 100.0 / n, 4),
+        non_text_pct=round(outside * 100.0 / n, 4),
+        chrome_pct=round(sum(chrome) * 100.0 / n, 4),
+        mask_pct=round(sum(mask) * 100.0 / n, 4),
+        ink_a_pct=round(sum(ink_a) * 100.0 / n, 4),
+        ink_b_pct=round(sum(ink_b) * 100.0 / n, 4),
+    ), mask
+
+
+def masked_rows(a, b, mask, tolerance):
+    """A | B | the difference outside the text mask (text pixels dimmed blue), for looking at the non-text residue."""
+    wa, ha, ra = a
+    w, h = wa, ha
+    pb = _padded(b[2], b[1], w, h)
+    gap = bytes([40, 40, 40]) * 8
+    rows = []
+    for y in range(h):
+        row_a, row_b = ra[y], pb[y]
+        out = bytearray(w * 3)
+        for x in range(w):
+            i = x * 3
+            d = max(abs(row_a[i] - row_b[i]), abs(row_a[i + 1] - row_b[i + 1]), abs(row_a[i + 2] - row_b[i + 2]))
+            if mask[y * w + x]:
+                out[i + 2] = 60 if d > tolerance else 24
+            elif d > tolerance:
+                v = min(255, 64 + d * 4)
+                out[i], out[i + 1], out[i + 2] = v, v // 3, v // 3
+        rows.append(row_a + gap + row_b + gap + bytes(out))
+    return rows, w * 3 + 16, h
 
 
 def _parse_ids(count_str, ids_str):
@@ -368,7 +390,7 @@ def parse_size(spec):
     return (w, h)
 
 
-def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE):
+def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
         driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--timeout', '900']
     else:
@@ -391,19 +413,25 @@ def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE):
         cmd = [sys.executable, '-I', 'tools/harness/slot.py', 'run', '--owner', owner, '--'] + driver_cmd
     if sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
         cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x960x24'] + cmd
-    print('run', 'B (iced)' if on else 'A (toolkit)', ' '.join(cmd), flush=True)
-    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors='replace')
+    label = ('B (iced)' if on else 'A (toolkit)') + (' blank glyphs' if blank else '')
+    env = dict(os.environ)
+    if blank:
+        env[BLANK_GLYPHS_ENV] = '1'
+    else:
+        env.pop(BLANK_GLYPHS_ENV, None)
+    print('run', label, ' '.join(cmd), flush=True)
+    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors='replace', env=env)
     out = res.stdout + ('\n' + res.stderr if res.stderr else '')
     result = re.findall(r'^RESULT .*', out, re.M)
     evidence = re.findall(r'^EVIDENCE (.*)$', out, re.M)
     print('  ', result[-1] if result else 'no RESULT line', flush=True)
     if res.returncode != 0 or not evidence or (result and not result[-1].startswith('RESULT PASS')):
-        sys.exit(f'run {"B (iced)" if on else "A (toolkit)"} failed (rc={res.returncode}); tail:\n{out[-3000:]}')
+        sys.exit(f'run {label} failed (rc={res.returncode}); tail:\n{out[-3000:]}')
     return pathlib.Path(evidence[-1].strip())
 
 
 def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None,
-                 expected_size=DEFAULT_SIZE, include_text_breakdown=False):
+                 expected_size=DEFAULT_SIZE, ev_a_blank=None, ev_b_blank=None, mask_pad=1):
     """Compare all BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
     overrides = dict(overrides or {})
     ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
@@ -414,6 +442,9 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
     if not all_names:
         raise RuntimeError(f'no capture in {ev_a} or {ev_b}')
 
+    with_mask = ev_a_blank is not None and ev_b_blank is not None
+    blank_a = find_bmps(pathlib.Path(ev_a_blank)) if with_mask else {}
+    blank_b = find_bmps(pathlib.Path(ev_b_blank)) if with_mask else {}
     sum_a = load_summary_milestones(ev_a)
     sum_b = load_summary_milestones(ev_b)
 
@@ -427,6 +458,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         max_diff=max_diff,
         expected_size=list(expected_size) if expected_size is not None else None,
         overrides=overrides,
+        a_blank=str(ev_a_blank) if with_mask else None,
+        b_blank=str(ev_b_blank) if with_mask else None,
         passed=True,
         failures=[],
         milestones={},
@@ -486,7 +519,14 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         img_b = read_bmp(bmps_b[name])
         rows, w, h, stats = compare(img_a, img_b, tolerance)
         write_png(out / f'{name}.png', w, h, rows)
-        tb = text_breakdown(img_a, img_b, tolerance) if include_text_breakdown else None
+        tm = None
+        if with_mask and name in blank_a and name in blank_b:
+            tm, mask = text_mask_stats(img_a, img_b, read_bmp(blank_a[name]), read_bmp(blank_b[name]), tolerance,
+                                       pad=mask_pad)
+            mrows, mw, mh = masked_rows(img_a, img_b, mask, tolerance)
+            write_png(out / f'{name}.nontext.png', mw, mh, mrows)
+            crows, cw, ch, _ = compare(read_bmp(blank_a[name]), read_bmp(blank_b[name]), tolerance)
+            write_png(out / f'{name}.blank.png', cw, ch, crows)
 
         state_a = milestone_state(ev_a, name, sum_a, bmp_path=bmps_a[name])
         state_b = milestone_state(ev_b, name, sum_b, bmp_path=bmps_b[name])
@@ -533,8 +573,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
             state_mismatch_reason=state_mismatch_reason,
             status=status,
         )
-        if tb is not None:
-            stats['text_breakdown'] = tb
+        if tm is not None:
+            stats['text_mask'] = tm
         report['milestones'][name] = stats
 
         notes = []
@@ -566,21 +606,28 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         missing_milestones=missing_milestones,
     )
 
-    if include_text_breakdown:
-        tb_rows = [(n, m['text_breakdown']) for n, m in report['milestones'].items() if m.get('text_breakdown')]
-        if tb_rows:
-            lines += [
-                '',
-                '## Text vs Non-Text Diagnostic Breakdown (informational; does not alter PASS/FAIL)',
-                '',
-                '| milestone | total diff | thin-stroke / edge | solid-block (>=3x3) | high-grad edge | flat-region |',
-                '|---|---|---|---|---|---|',
-            ]
-            for n, tb in tb_rows:
-                lines.append(
-                    f'| {n} | {tb["total_pct"]:.2f}% | {tb["thin_stroke_pct"]:.2f}% | '
-                    f'{tb["solid_block_pct"]:.2f}% | {tb["high_grad_pct"]:.2f}% | {tb["flat_region_pct"]:.2f}% |'
-                )
+    if with_mask:
+        rows_tm = [(n, m['text_mask']) for n, m in report['milestones'].items() if m.get('text_mask')]
+        lines += [
+            '',
+            '## Text mask (informational; does not alter PASS/FAIL)',
+            '',
+            f'Text pixels: where a capture differs from the same screen drawn with `{BLANK_GLYPHS_ENV}=1` (every glyph',
+            f'empty, the layout unchanged), A and B united, grown by {mask_pad} px. `non-text` is the A/B difference',
+            'outside that mask; `blank A/B` compares the two blank captures (the screens with all text gone).',
+            'Images: `<name>.nontext.png` (difference outside the mask; text dimmed blue), `<name>.blank.png`.',
+            '',
+            '| milestone | total | in text mask | non-text | blank A/B | mask | ink A | ink B |',
+            '|---|---|---|---|---|---|---|---|',
+        ]
+        for n, t in rows_tm:
+            lines.append(
+                f'| {n} | {t["total_pct"]:.2f}% | {t["text_pct"]:.2f}% | {t["non_text_pct"]:.2f}% | '
+                f'{t["chrome_pct"]:.2f}% | {t["mask_pct"]:.2f}% | {t["ink_a_pct"]:.2f}% | {t["ink_b_pct"]:.2f}% |'
+            )
+        missing = [n for n, m in report['milestones'].items() if not m.get('text_mask')]
+        if missing:
+            lines += ['', f'No blank capture for: {", ".join(missing)}']
 
     if overrides:
         lines += ['', '## Overrides', '', '| milestone | max_diff | reason |', '|---|---|---|']
@@ -621,8 +668,12 @@ def main(argv=None):
                     help='maximum allowed percentage of differing pixels per milestone (default 2.0)')
     ap.add_argument('--size', default='1024x768', metavar='WxH',
                     help='required capture size WxH for both runs (default 1024x768)')
-    ap.add_argument('--text-breakdown', action='store_true',
-                    help='add diagnostic thin-stroke/edge vs solid-block/flat breakdown (does not alter PASS/FAIL)')
+    ap.add_argument('--text-mask', action='store_true',
+                    help=f'also run both sides with {BLANK_GLYPHS_ENV}=1 and report the difference outside the text '
+                         'pixels (does not alter PASS/FAIL)')
+    ap.add_argument('--a-blank', type=pathlib.Path, help='evidence folder of a blank-glyph toolkit run (--text-mask)')
+    ap.add_argument('--b-blank', type=pathlib.Path, help='evidence folder of a blank-glyph iced run (--text-mask)')
+    ap.add_argument('--mask-pad', type=int, default=1, help='pixels the text mask grows by (default 1)')
     ap.add_argument('--overrides', type=pathlib.Path,
                     help='JSON file mapping milestone -> {"max_diff": float, "reason": str}')
     ap.add_argument('--override', action='append', default=[], metavar='MILESTONE=MAX_DIFF:REASON',
@@ -637,6 +688,8 @@ def main(argv=None):
                 switches.append(s)
     if (a.a is None or a.b is None) and not switches:
         ap.error('--switch or --all-switches is needed to run A or B')
+    if (a.text_mask or a.a_blank or a.b_blank) and (a.a_blank is None or a.b_blank is None) and not switches:
+        ap.error('--switch or --all-switches is needed to run the blank-glyph captures')
     if not math.isfinite(a.max_diff) or a.max_diff < 0.0:
         ap.error('--max-diff must be a non-negative finite number')
     try:
@@ -650,10 +703,17 @@ def main(argv=None):
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
     ev_a = a.a or run(a.exercise, switches, False, a.data, a.extra, a.owner, size=expected_size)
     ev_b = a.b or run(a.exercise, switches, True, a.data, a.extra, a.owner, size=expected_size)
+    ev_a_blank = ev_b_blank = None
+    if a.text_mask or a.a_blank or a.b_blank:
+        ev_a_blank = a.a_blank or run(a.exercise, switches, False, a.data, a.extra, a.owner, size=expected_size,
+                                      blank=True)
+        ev_b_blank = a.b_blank or run(a.exercise, switches, True, a.data, a.extra, a.owner, size=expected_size,
+                                      blank=True)
     try:
         report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
                               max_diff=a.max_diff, overrides=overrides, exercise=a.exercise,
-                              expected_size=expected_size, include_text_breakdown=a.text_breakdown)
+                              expected_size=expected_size, ev_a_blank=ev_a_blank, ev_b_blank=ev_b_blank,
+                              mask_pad=a.mask_pad)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f'COMPARE {out} {"PASS" if report["passed"] else "FAIL"}')

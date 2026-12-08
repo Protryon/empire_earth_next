@@ -272,12 +272,11 @@ pub fn units_scaled_walk(a_unit: &Unit, b_unit: &Unit, line: Option<&[f32; 6]>, 
             direction: GeVector { x: f[3], y: f[4], z: f[5] },
         },
     );
-    let this =
-        Placed { location: a.location, model: CollisionModelId(a.model as usize), scale: a.scale, frame: a.frame };
+    let this = Placed { location: a.location, model: CollisionModelId(a.model), scale: a.scale, frame: a.frame };
     sim_scaled_walk(
         &this,
         &b.location,
-        CollisionModelId(b.model as usize),
+        CollisionModelId(b.model),
         b.frame,
         &l,
         line.is_some(),
