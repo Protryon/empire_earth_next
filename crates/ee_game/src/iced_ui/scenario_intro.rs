@@ -420,12 +420,15 @@ impl ScenarioIntroDialog {
                 continue;
             }
             let label = self.snapshot.button_labels.get(idx).cloned().unwrap_or_default();
-            let r = theme::scale_frac_rect(def.rect, size);
+            // the picture covers one pixel more right and down than the control (the toolkit's bitmap span)
+            let pic = theme::bitmap_frac_rect(def.rect, size);
             let icon = image(self.assets.button_icons[idx].clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .content_fit(ContentFit::Fill);
-            let interactive = mouse_area(icon)
+            layers.push(theme::place(icon, pic.x, pic.y, Length::Fixed(pic.width), Length::Fixed(pic.height)));
+            let r = theme::scale_frac_rect(def.rect, size);
+            let interactive = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                 .on_press(Message::Press(idx))
                 .on_enter(Message::Hover(idx, true))
                 .on_exit(Message::Hover(idx, false));

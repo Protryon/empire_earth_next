@@ -707,6 +707,15 @@ pub fn map_backdrop<'a, M: 'a, R: UiRenderer + 'a>(backdrop: &MapBackdrop, size:
     container(picture).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).clip(true).into()
 }
 
+/// The pixels a toolkit bitmap control's picture covers for its fractional rectangle: the control's inclusive
+/// rectangle (`scale_frac_rect`) and one pixel more right and down (the toolkit's 2D bitmap spans
+/// `left..=right + 1`, measured on the scenario intro's icons at 1024 x 768: a 128 x 128 cut in a 107 x 108
+/// control covers 108 x 109).
+pub fn bitmap_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
+    let r = scale_frac_rect(rect, size);
+    Rectangle { width: r.width + 1.0, height: r.height + 1.0, ..r }
+}
+
 /// Places `content` at `(x, y)` sized `width` x `height` in a full-size layer.
 pub fn place<'a, M: 'a, R: UiRenderer + 'a>(
     content: impl Into<Element<'a, M, R>>,
