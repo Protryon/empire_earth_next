@@ -26,12 +26,17 @@ pub fn blank_outlines(data: &[u8]) -> Option<Vec<u8>> {
         let rec = 12 + 16 * i;
         let tag = data.get(rec..rec + 4)?;
         if tag == b"loca" {
-            loca = Some((be32(data, rec + 8)?, be32(data, rec + 12)?));
+            loca = Some((rec, be32(data, rec + 8)?, be32(data, rec + 12)?));
         }
     }
-    let (offset, length) = loca?;
+    let (rec, offset, length) = loca?;
+    if length == 0 {
+        return None;
+    }
     let mut out = data.to_vec();
     out.get_mut(offset..offset.checked_add(length)?)?.fill(0);
+    // Keep the table directory checksum consistent with the all-zero `loca` table.
+    out.get_mut(rec + 4..rec + 8)?.fill(0);
     Some(out)
 }
 
@@ -85,5 +90,32 @@ mod tests {
         assert_eq!(blank_outlines(&[0, 1, 0, 0, 0, 0]), None);
         let face = crate::plat_ui::font::builtin_sans()[0];
         assert_eq!(blank_outlines(&face[..64]), None);
+    }
+
+    #[test]
+    fn all_builtin_ui_faces_blank_cleanly_with_zeroed_loca_checksum() {
+        let all_faces = crate::plat_ui::font::builtin_sans().into_iter().chain(crate::plat_ui::font::builtin_serif());
+        for face in all_faces {
+            let blank = blank_outlines(face).expect("built-in face has loca table");
+            assert_eq!(blank.len(), face.len());
+            let tables = be16(&blank, 4).unwrap();
+            let loca_checksum = (0..tables)
+                .find_map(|i| {
+                    let rec = 12 + 16 * i;
+                    (blank.get(rec..rec + 4) == Some(b"loca")).then(|| be32(&blank, rec + 4).unwrap())
+                })
+                .expect("loca table record present");
+            assert_eq!(loca_checksum, 0, "loca checksum must match all-zero table");
+            let (orig, cleared) = (ttf::init_font(face).unwrap(), ttf::init_font(&blank).unwrap());
+            for ch in ['A', 'g', '0', 'M'] {
+                let gid = orig.find_glyph_index(ch as i32);
+                assert!(gid > 0);
+                assert_eq!(cleared.find_glyph_index(ch as i32), gid);
+                assert_eq!(cleared.glyph_box(gid), None);
+                assert_eq!(cleared.glyph_bitmap_box(gid, 1.0, 1.0), (0, 0, 0, 0));
+                assert_eq!(orig.glyph_hmetrics(gid), cleared.glyph_hmetrics(gid));
+            }
+            assert_eq!(orig.vmetrics(), cleared.vmetrics());
+        }
     }
 }

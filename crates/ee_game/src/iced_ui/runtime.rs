@@ -347,6 +347,11 @@ impl Runtime {
     fn ensure_fonts(&mut self) {
         if !self.fonts_loaded {
             theme::load_runtime_fonts();
+            if ee_base::plat_ui::blank_glyphs::enabled() {
+                // Remove host system fonts so cosmic-text cannot resolve Font::DEFAULT or system-installed
+                // Liberation faces to non-blank glyphs during EE_TEST_BLANK_GLYPHS=1 captures.
+                ee_iced::forget_system_fonts();
+            }
             self.fonts_loaded = true;
         }
     }
