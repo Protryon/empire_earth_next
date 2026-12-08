@@ -22,11 +22,12 @@ pub struct LobbyStrings {
 
 impl LobbyStrings {
     /// The `String:` and `CodeString:` entries of one resource file's text (an entry seen again keeps its first
-    /// text, as a later file's entry does not replace an earlier file's).
+    /// text, as a later file's entry does not replace an earlier file's). Joins `"..."+\` continuation lines.
     pub fn parse(&mut self, source: &str) {
         let mut resource = String::new();
-        for line in source.lines() {
-            let line = line.trim();
+        let mut lines = source.lines();
+        while let Some(raw_line) = lines.next() {
+            let line = raw_line.trim();
             if let Some(rest) = line.strip_prefix("Resource ") {
                 resource = rest.split_whitespace().next().unwrap_or("").to_owned();
                 continue;
@@ -37,7 +38,23 @@ impl LobbyStrings {
             let entry = entry.trim_start();
             let Some(name_end) = entry.find(char::is_whitespace) else { continue };
             let (name, value) = entry.split_at(name_end);
-            let Some(text) = quoted(value.trim_start()) else { continue };
+            let Some((mut text, mut rest)) = quoted_rest(value.trim_start()) else { continue };
+            loop {
+                let tail = rest.trim_start();
+                let Some(after_plus) = tail.strip_prefix('+') else { break };
+                let after_plus = after_plus.trim();
+                if after_plus == "\\" {
+                    let Some(next_line) = lines.next() else { break };
+                    let Some((part, next_rest)) = quoted_rest(next_line.trim_start()) else { break };
+                    text.push_str(&part);
+                    rest = next_rest;
+                } else if let Some((part, next_rest)) = quoted_rest(after_plus) {
+                    text.push_str(&part);
+                    rest = next_rest;
+                } else {
+                    break;
+                }
+            }
             self.texts.entry((resource.clone(), name.to_owned())).or_insert(text);
         }
     }
@@ -57,19 +74,21 @@ impl LobbyStrings {
     }
 }
 
-/// The text of a quoted value (`"..."`, `\"` and `\\` escaped); None without one.
-fn quoted(value: &str) -> Option<String> {
-    let mut chars = value.strip_prefix('"')?.chars();
+/// The text of a quoted value (`"..."`, `\"` and `\\` escaped) and the slice after its closing quote;
+/// None without one.
+fn quoted_rest(value: &str) -> Option<(String, &str)> {
+    let rest = value.strip_prefix('"')?;
+    let mut chars = rest.char_indices();
     let mut out = String::new();
     loop {
         match chars.next()? {
-            '"' => return Some(out),
-            '\\' => match chars.next()? {
+            (idx, '"') => return Some((out, &rest[idx + 1..])),
+            (_, '\\') => match chars.next()?.1 {
                 'n' => out.push('\n'),
                 't' => out.push('\t'),
                 other => out.push(other),
             },
-            c => out.push(c),
+            (_, c) => out.push(c),
         }
     }
 }
@@ -173,5 +192,21 @@ mod tests {
     #[test]
     fn a_missing_text_shows_its_id() {
         assert_eq!(text("NoSuchResource", "NoSuchName"), "NoSuchResource.NoSuchName");
+    }
+
+    #[test]
+    fn continuation_lines_join_in_full() {
+        let mut s = LobbyStrings::default();
+        s.parse(EN_LOBBY);
+        assert_eq!(
+            s.get("GettingStartedCtrl", "DescText"),
+            Some(
+                "Welcome to Sierra.com. If you want to play on the LAN or connect directly, \
+                 hit the 'Other Multiplayer' button.  If you need more help, hit the 'help' button."
+            )
+        );
+        let mut custom = LobbyStrings::default();
+        custom.parse("Resource Demo\n{\n\tString: Multi \"part 1 \"+\\\n\t\t\"part 2 \" + \\\n\t\t\"part 3\"\n}\n");
+        assert_eq!(custom.get("Demo", "Multi"), Some("part 1 part 2 part 3"));
     }
 }

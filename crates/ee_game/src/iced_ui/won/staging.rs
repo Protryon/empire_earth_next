@@ -88,6 +88,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
         g.variant_idx = idx(GameOption::Variant);
         g.difficulty_idx = idx(GameOption::Difficulty);
         g.unit_limit = o.get(GameOption::UnitLimit);
+        g.wonders_idx = idx(GameOption::Wonders);
         g.reveal_map = o.get(GameOption::RevealMap) != 0;
         g.lock_teams = o.get(GameOption::LockTeams) != 0;
         g.lock_speed = o.get(GameOption::LockSpeed) != 0;
@@ -174,6 +175,8 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SetGameSpeed(v) => option(GameOption::Speed, v),
         A::SetVariant(v) => option(GameOption::Variant, v),
         A::SetDifficulty(v) => option(GameOption::Difficulty, v),
+        A::SetUnitLimit(v) => lanview::set_option(GameOption::UnitLimit, v),
+        A::SetWonders(v) => option(GameOption::Wonders, v),
         A::SetFlag { name, value } => {
             let flag = match name {
                 "reveal_map" => GameOption::RevealMap,
@@ -187,9 +190,8 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SendChat(text) => {
             lanview::send_chat(&text, false);
         }
-        // the lobby has no countdown: Start Game starts the game (the screen's countdown only shows)
-        A::SetReady(_) | A::StartCountdown(_) => lanview::toggle_ready_or_start(),
+        A::SetReady(_) | A::LaunchGame => lanview::toggle_ready_or_start(),
         A::LeaveGame => lanview::leave(),
-        A::SetObserverKind { .. } | A::BrowseGameFile(_) | A::CancelCountdown | A::LaunchGame => {}
+        A::SetObserverKind { .. } | A::BrowseGameFile(_) => {}
     }
 }

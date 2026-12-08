@@ -844,7 +844,12 @@ fn internet_lobby_and_modals_interaction_and_probes() {
 
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find(t.rooms_title.as_str()).expect("rooms header");
-    ui.find(ee_won_lobby::lobbystrings::fill(&t.list_summary, &["3", &t.no_filter]).as_str()).expect("games header");
+    let expected_header = ee_won_lobby::lobbystrings::fill(
+        &t.list_summary,
+        &["3", t.no_filter.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(&t.no_filter)],
+    );
+    assert_eq!(expected_header, "Games: 3 (No Filter)");
+    ui.find(expected_header.as_str()).expect("games header");
     ui.find("Prehistoric 2v2").expect("first game");
     ui.find("Hannibal: Hosting Prehistoric 2v2, join up!").expect("a room line");
     ui.find("You whisper to Caesar: Ready for our match?").expect("a whisper line");

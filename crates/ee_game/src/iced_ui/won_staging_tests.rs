@@ -177,6 +177,7 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
         difficulty_idx: 2,
         game_speed_idx: 2,
         unit_limit: 800,
+        wonders_idx: 0,
         reveal_map: false,
         lock_teams: false,
         lock_speed: true,
@@ -201,7 +202,6 @@ fn sample_host_snapshot(with_transfer: bool, client_ready: bool) -> Snapshot {
             ChatEntry { sender: "Hannibal".into(), text: "Downloading scenario now.".into(), is_system: false },
         ],
         status_banner: String::new(),
-        countdown_secs: None,
     }
 }
 
@@ -227,7 +227,6 @@ fn sample_client_snapshot(client_ready: bool, transfer: Option<FileTransferState
         file_transfer: transfer,
         chat: vec![ChatEntry { sender: "Caesar".into(), text: "Ready when you are!".into(), is_system: false }],
         status_banner: String::new(),
-        countdown_secs: None,
     }
 }
 
@@ -405,30 +404,22 @@ fn launch_readiness_gating_ready_transfers_players_and_teams() {
 }
 
 #[test]
-fn countdown_ticking_and_cancellation() {
+fn launch_starts_directly_and_unit_limit_and_wonders_update() {
     let mut host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
-    assert_eq!(host.update(Message::LaunchGame), vec![Action::StartCountdown(5)]);
-    assert_eq!(host.snapshot().countdown_secs, Some(5));
+    assert_eq!(host.update(Message::LaunchGame), vec![Action::LaunchGame]);
 
-    // Ticking 5 -> 4 -> 3 -> 2 -> 1
-    for expected in [4u8, 3, 2, 1] {
-        assert!(host.update(Message::TickCountdown).is_empty());
-        assert_eq!(host.snapshot().countdown_secs, Some(expected));
-    }
-    // Final tick 1 -> 0 emits LaunchGame
-    assert_eq!(host.update(Message::TickCountdown), vec![Action::LaunchGame]);
-    assert_eq!(host.snapshot().countdown_secs, None);
+    // Unit limit picker: 50..=1200 in steps of 50 (`EELobbyGameOptionsCtrl` option 9)
+    assert_eq!(unit_limit_options().len(), UNIT_LIMIT_COUNT);
+    assert_eq!(unit_limit_options().first().map(String::as_str), Some("50"));
+    assert_eq!(unit_limit_options().last().map(String::as_str), Some("1200"));
+    assert_eq!(host.update(Message::UnitLimitSelected(15)), vec![Action::SetUnitLimit(800)]);
+    assert_eq!(host.snapshot().settings.unit_limit, 800);
+    assert_eq!(unit_limit_index(800), 15);
 
-    // Changing a setting mid-countdown cancels it
-    assert_eq!(host.update(Message::LaunchGame), vec![Action::StartCountdown(5)]);
-    let actions = host.update(Message::MapTypeSelected(1));
-    assert_eq!(actions, vec![Action::CancelCountdown, Action::SetMapType(1)]);
-    assert_eq!(host.snapshot().countdown_secs, None);
-
-    // Explicit cancel button cancels countdown
-    assert_eq!(host.update(Message::LaunchGame), vec![Action::StartCountdown(5)]);
-    assert_eq!(host.update(Message::CancelCountdown), vec![Action::CancelCountdown]);
-    assert_eq!(host.snapshot().countdown_secs, None);
+    // Wonders picker: Off, 1..=6 (`EELobbyGameOptionsCtrl` option 10)
+    assert_eq!(host.update(Message::WondersSelected(3)), vec![Action::SetWonders(3)]);
+    assert_eq!(host.snapshot().settings.wonders_idx, 3);
+    assert!(host.update(Message::WondersSelected(WONDERS_COUNT)).is_empty());
 }
 
 #[test]

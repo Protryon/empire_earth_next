@@ -183,6 +183,76 @@ pub fn on_internet_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_internet_screen()
 }
 
+/// The lobby shows its Internet login screen.
+pub fn on_login_screen() -> bool {
+    is_open() && crate::gameprv::ee_won_lobby_on_login_screen()
+}
+
+/// The WON online initialization failed (`gLobbyData->mInitFailed`).
+pub fn internet_init_failed() -> bool {
+    is_open() && crate::gameprv::init_failed()
+}
+
+/// Whether this player is a moderator in the current Internet routing room.
+pub fn internet_is_moderator() -> bool {
+    if !is_open() {
+        return false;
+    }
+    let Some(me) = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::MyClient, 0, 0) else {
+        return false;
+    };
+    me != 0 && modelobj::call(me, MC::ClientModerator, 0, 0, 0) != 0
+}
+
+/// The players in the current Internet routing room, in list order.
+pub fn internet_players() -> Vec<LanClient> {
+    if !is_open() {
+        return Vec::new();
+    }
+    let Some(list) = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::ClientList, 0, 0) else {
+        return Vec::new();
+    };
+    if list == 0 {
+        return Vec::new();
+    }
+    let me = crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::MyClient, 0, 0).unwrap_or(0);
+    (0..modelobj::call(list, MC::ListCount, 0, 0, 0))
+        .map(|i| modelobj::call(list, MC::ListAt, i, 0, 0))
+        .filter(|&c| c != 0)
+        .map(|c| {
+            let ping = modelobj::call(c, MC::ClientPing, 0, 0, 0) as u16;
+            LanClient {
+                id: ClientId(modelobj::get(c, MF::ClientId) as u16),
+                name: text(modelobj::get(c, MF::ClientName)),
+                captain: modelobj::get(c, MF::ClientGameCaptain) != 0,
+                ready: modelobj::call(c, MC::ClientIsReady, 0, 0, 0) != 0,
+                ping: (ping < 0xfffe).then_some(ping),
+                is_me: c == me,
+            }
+        })
+        .collect()
+}
+
+/// Logs out of the Internet routing server and returns to the login screen.
+pub fn internet_logout() {
+    if !is_open() {
+        return;
+    }
+    crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Logout, 0, 0);
+}
+
+/// Refreshes the Internet game list via RoutingLogic (or LAN games when not on Internet).
+pub fn internet_refresh_games() {
+    if !is_open() {
+        return;
+    }
+    if on_internet_screen() {
+        crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Control, 6, 0);
+    } else {
+        crate::gameprv::lan_refresh_games();
+    }
+}
+
 /// This player is in a game (hosting or joined): the staging logic has a game.
 pub fn in_game() -> bool {
     my_game() != 0
@@ -447,6 +517,65 @@ pub fn player_name() -> String {
     crate::gameprv::lan_player_name()
 }
 
+/// Which kind of modal dialog `lobbyops.rs` is currently running on the UI thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyDialogKind {
+    /// `Op::MessageBox | Op::MessageBoxRows` (OK-only message/error box).
+    MessageBox,
+    /// `Op::YesNo` (Yes/No confirmation dialog).
+    YesNo,
+    /// `Op::RunOpWithStatusMode | Op::RunOpWithStatusRows` (async operation status wait).
+    StatusWait { cancelable: bool },
+}
+
+/// Description of the lobby's active modal dialog, readable by an external UI (`iced_ui::won_dialogs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LobbyDialog {
+    pub kind: LobbyDialogKind,
+    pub title: String,
+    pub details: String,
+}
+
+thread_local! {
+    static DIALOG_STACK: std::cell::RefCell<Vec<LobbyDialog>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// RAII guard that removes its [`LobbyDialog`] entry when the modal loop returns.
+pub(crate) struct DialogGuard {
+    _private: (),
+}
+
+impl Drop for DialogGuard {
+    fn drop(&mut self) {
+        DIALOG_STACK.with(|s| {
+            s.borrow_mut().pop();
+        });
+    }
+}
+
+/// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call.
+pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
+    let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(dialog));
+    DialogGuard { _private: () }
+}
+
+/// The lobby's active modal dialog (UI thread; `None` when no `lobbyops.rs` dialog is running).
+pub fn active_dialog() -> Option<LobbyDialog> {
+    DIALOG_STACK.with(|s| s.borrow().last().cloned())
+}
+
+/// Ends the lobby's active modal dialog loop (`true` = OK/Yes, `false` = Cancel/No).
+pub fn end_dialog(accepted: bool) {
+    const DIALOG_OK: isize = 100_001;
+    const DIALOG_CANCEL: isize = 100_002;
+    let manager = ee_won_gui::gamewin::ee_won_wm_default() as isize;
+    if let Some(wm) = ee_won_gui::gamewin::made::wm_obj(manager) {
+        let result = if accepted { DIALOG_OK } else { DIALOG_CANCEL };
+        wm.call(ee_won_gui::wmobj::EeWonWmCall::EndDialog, result, 0, 0, 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,5 +608,33 @@ mod tests {
         assert_eq!(options(), None);
         assert!(!join(GameKey([10, 0, 0, 1, 0x82, 0x35]), ""));
         assert!(!send_chat("hi", false));
+        assert!(!on_login_screen());
+        assert!(!internet_init_failed());
+        assert!(!internet_is_moderator());
+        assert!(internet_players().is_empty());
+    }
+
+    #[test]
+    fn dialog_stack_pushes_and_pops_with_raii() {
+        assert_eq!(active_dialog(), None);
+        {
+            let _g1 = push_dialog(LobbyDialogKind::MessageBox, 0, 0);
+            assert_eq!(
+                active_dialog(),
+                Some(LobbyDialog { kind: LobbyDialogKind::MessageBox, title: String::new(), details: String::new() })
+            );
+            {
+                let _g2 = push_dialog(LobbyDialogKind::YesNo, 0, 0);
+                assert_eq!(
+                    active_dialog(),
+                    Some(LobbyDialog { kind: LobbyDialogKind::YesNo, title: String::new(), details: String::new() })
+                );
+            }
+            assert_eq!(
+                active_dialog(),
+                Some(LobbyDialog { kind: LobbyDialogKind::MessageBox, title: String::new(), details: String::new() })
+            );
+        }
+        assert_eq!(active_dialog(), None);
     }
 }

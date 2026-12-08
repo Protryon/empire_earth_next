@@ -2330,7 +2330,9 @@ impl<'a> WonInternetLobbyView<'a> {
             GameFilter::All => &t.no_filter,
             GameFilter::OpenOnly => &t.open_filter,
         };
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_name]);
+        let filter_inner =
+            filter_name.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')).unwrap_or(filter_name);
+        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&visible.len().to_string(), filter_inner]);
         let title_bar = row![
             text(summary).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
             Space::new().width(Length::Fill),

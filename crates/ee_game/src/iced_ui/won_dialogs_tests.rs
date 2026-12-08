@@ -664,7 +664,7 @@ fn simulator_connect_wait_host_and_client_and_probes() {
     for heading in ["Players", "Ping", "Status"] {
         ui.find(heading).expect("a heading");
     }
-    for state in ["Success!", "Please Wait...", "The operation timed out."] {
+    for state in ["Ready", "Please Wait...", "The operation timed out."] {
         ui.find(state).expect("a player's state");
     }
     ui.click("Abort Launch").expect("Abort Launch button");

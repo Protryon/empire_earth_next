@@ -29,8 +29,26 @@ pub const FORM_WON_STAGING: u32 = 0xEE00_24D0;
 pub const MAX_PLAYER_SLOTS: usize = 8;
 /// Number of dedicated observer slots shown below the player matrix (when the lobby reports any).
 pub const MAX_OBSERVER_SLOTS: usize = 2;
-/// Default launch countdown duration in seconds (`5..=1`).
-pub const LAUNCH_COUNTDOWN_SECS: u8 = 5;
+/// Unit limit choices in `EELobbyGameOptionsCtrl` (`50..=1200` in steps of 50).
+pub const UNIT_LIMIT_STEP: u32 = 50;
+pub const UNIT_LIMIT_COUNT: usize = 24;
+/// Number of Wonders choices (`WondersOff`, `"1"`..=`"6"`).
+pub const WONDERS_COUNT: usize = 7;
+
+/// Unit limit option labels (`"50"`, `"100"`, ..., `"1200"`).
+pub fn unit_limit_options() -> Vec<String> {
+    (1..=UNIT_LIMIT_COUNT).map(|i| (i as u32 * UNIT_LIMIT_STEP).to_string()).collect()
+}
+
+/// Index into [`unit_limit_options`] for a raw unit limit (`0` or out of range clamps to `0..UNIT_LIMIT_COUNT`).
+pub fn unit_limit_index(limit: u32) -> usize {
+    (limit / UNIT_LIMIT_STEP).saturating_sub(1).min((UNIT_LIMIT_COUNT - 1) as u32) as usize
+}
+
+/// Raw unit limit for an index into [`unit_limit_options`].
+pub fn unit_limit_from_index(idx: usize) -> u32 {
+    ((idx.min(UNIT_LIMIT_COUNT - 1) + 1) as u32) * UNIT_LIMIT_STEP
+}
 
 const SLOT_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = [
     "ws_slot_kind_0",
@@ -161,6 +179,9 @@ pub struct Texts {
     pub difficulty: String,
     pub game_speed: String,
     pub unit_limit: String,
+    /// `GameOptionsCtrl.NumberOfWonders`, `.WondersOff`
+    pub wonders_label: String,
+    pub wonders_off: String,
     /// `GameOptionsCtrl.RevealMap`, `.LockTeams`, `.LockSpeed`, `.UseCustomCivs`
     pub reveal_map: String,
     pub lock_teams: String,
@@ -225,6 +246,8 @@ impl Texts {
             difficulty: get("GameOptionsCtrl", "DifficultyLevel"),
             game_speed: get("GameOptionsCtrl", "GameSpeed"),
             unit_limit: get("GameOptionsCtrl", "GameUnitLimit"),
+            wonders_label: get("GameOptionsCtrl", "NumberOfWonders"),
+            wonders_off: get("GameOptionsCtrl", "WondersOff"),
             reveal_map: get("GameOptionsCtrl", "RevealMap"),
             lock_teams: get("GameOptionsCtrl", "LockTeams"),
             lock_speed: get("GameOptionsCtrl", "LockSpeed"),
@@ -252,6 +275,16 @@ impl Texts {
             everyone_on_same_team: get("EELobbyGame", "EveryoneOnSameTeam"),
             cancel: get("LobbyGlobal", "Cancel"),
         }
+    }
+
+    /// The Wonders combo entries (`WondersOff`, `"1"`..=`"6"`).
+    pub fn wonders_options(&self) -> Vec<String> {
+        let mut opts = Vec::with_capacity(WONDERS_COUNT);
+        opts.push(self.wonders_off.clone());
+        for n in 1..WONDERS_COUNT {
+            opts.push(n.to_string());
+        }
+        opts
     }
 
     /// A percentage in the lobby's words (`TransferPercent`).
@@ -481,8 +514,10 @@ pub struct GameSettings {
     pub variant_idx: usize,
     pub difficulty_idx: usize,
     pub game_speed_idx: usize,
-    /// option 9, a number
+    /// option 9, a number (`50..=1200` in steps of 50)
     pub unit_limit: u32,
+    /// option 10 (`0` = Off, `1..=6` = number of wonders)
+    pub wonders_idx: usize,
     pub reveal_map: bool,
     pub lock_teams: bool,
     pub lock_speed: bool,
@@ -503,7 +538,8 @@ impl Default for GameSettings {
             variant_idx: 0,
             difficulty_idx: 1,
             game_speed_idx: 1,
-            unit_limit: 0,
+            unit_limit: 400,
+            wonders_idx: 0,
             reveal_map: false,
             lock_teams: false,
             lock_speed: false,
@@ -635,7 +671,6 @@ pub struct Snapshot {
     pub file_transfer: Option<FileTransferState>,
     pub chat: Vec<ChatEntry>,
     pub status_banner: String,
-    pub countdown_secs: Option<u8>,
 }
 
 impl Default for Snapshot {
@@ -653,7 +688,6 @@ impl Default for Snapshot {
             file_transfer: None,
             chat: Vec::new(),
             status_banner: String::new(),
-            countdown_secs: None,
         }
     }
 }
@@ -688,7 +722,6 @@ impl Snapshot {
             file_transfer: host.file_transfer(),
             chat: host.chat_log(),
             status_banner: host.status_banner(),
-            countdown_secs: None,
         }
     }
 
@@ -844,6 +877,8 @@ pub enum Message {
     VariantSelected(usize),
     DifficultySelected(usize),
     GameSpeedSelected(usize),
+    UnitLimitSelected(usize),
+    WondersSelected(usize),
     ToggleRevealMap,
     ToggleLockTeams,
     ToggleLockSpeed,
@@ -853,11 +888,9 @@ pub enum Message {
     // Chat
     ChatInputChanged(String),
     SendChat,
-    // Ready, countdown & launch
+    // Ready & launch
     ToggleReady,
     LaunchGame,
-    CancelCountdown,
-    TickCountdown,
     LeaveGame,
 }
 
@@ -878,11 +911,11 @@ pub enum Action {
     SetVariant(usize),
     SetDifficulty(usize),
     SetGameSpeed(usize),
+    SetUnitLimit(u32),
+    SetWonders(usize),
     SetFlag { name: &'static str, value: bool },
     SendChat(String),
     SetReady(bool),
-    StartCountdown(u8),
-    CancelCountdown,
     LaunchGame,
     LeaveGame,
 }
@@ -937,13 +970,8 @@ impl WonStagingScreen {
         self.chat_input.clear();
     }
 
-    /// Live refresh from the UI thread: preserves local chat draft and active countdown if still valid.
-    pub fn refresh_snapshot(&mut self, mut snapshot: Snapshot) {
-        if let Some(secs) = self.snapshot.countdown_secs {
-            if snapshot.can_launch() {
-                snapshot.countdown_secs = Some(secs);
-            }
-        }
+    /// Live refresh from the UI thread: preserves local chat draft.
+    pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
     }
 
@@ -957,12 +985,6 @@ impl WonStagingScreen {
 
     fn push_system_chat(&mut self, msg: impl Into<String>) {
         self.snapshot.chat.push(ChatEntry { sender: String::new(), text: msg.into(), is_system: true });
-    }
-
-    fn cancel_countdown_if_active(&mut self, actions: &mut Vec<Action>) {
-        if self.snapshot.countdown_secs.take().is_some() {
-            actions.push(Action::CancelCountdown);
-        }
     }
 
     fn can_edit_slot(&self, slot_idx: usize) -> bool {
@@ -1032,16 +1054,13 @@ impl WonStagingScreen {
         }
     }
 
-    /// A host-only setting changed to `idx` of a list of `len` entries: the countdown cancelled and `apply` run;
+    /// A host-only setting changed to `idx` of a list of `len` entries: `apply` runs;
     /// nothing for a client or an index past the list.
     fn set_option(&mut self, idx: usize, len: usize, apply: impl FnOnce(&mut GameSettings) -> Action) -> Vec<Action> {
         if !self.snapshot.is_host || idx >= len {
             return Vec::new();
         }
-        let mut actions = Vec::new();
-        self.cancel_countdown_if_active(&mut actions);
-        actions.push(apply(&mut self.snapshot.settings));
-        actions
+        vec![apply(&mut self.snapshot.settings)]
     }
 
     /// Processes a widget [`Message`], mutating local UI state and returning any [`Action`]s.
@@ -1076,8 +1095,6 @@ impl WonStagingScreen {
                 if slot.kind.is_host() || slot.kind == kind {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
                 let activating = kind == SlotKind::Computer;
                 self.snapshot.slots[idx].kind = kind.clone();
                 if activating {
@@ -1086,8 +1103,7 @@ impl WonStagingScreen {
                 if !kind.is_human() {
                     self.snapshot.slots[idx].ready = false;
                 }
-                actions.push(Action::SetSlotKind { slot: idx, kind });
-                actions
+                vec![Action::SetSlotKind { slot: idx, kind }]
             }
             Message::CycleSlotTeam(idx) => {
                 if !self.can_edit_slot(idx) {
@@ -1106,11 +1122,8 @@ impl WonStagingScreen {
                 if self.snapshot.settings.lock_teams && !self.snapshot.is_host {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
                 self.snapshot.slots[idx].team = team;
-                actions.push(Action::SetSlotTeam { slot: idx, team });
-                actions
+                vec![Action::SetSlotTeam { slot: idx, team }]
             }
             Message::CycleSlotColor(idx) => {
                 if !self.can_edit_slot(idx) {
@@ -1147,15 +1160,12 @@ impl WonStagingScreen {
                 if self.snapshot.settings.game_mode == mode {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
                 self.snapshot.settings.game_mode = mode;
                 if mode == GameMode::RandomMap {
                     self.snapshot.settings.selected_file = None;
                     self.snapshot.file_transfer = None;
                 }
-                actions.push(Action::SetGameMode(mode));
-                actions
+                vec![Action::SetGameMode(mode)]
             }
             Message::RequestLoadFile => {
                 if !self.snapshot.is_host || self.snapshot.settings.game_mode == GameMode::RandomMap {
@@ -1196,6 +1206,15 @@ impl WonStagingScreen {
             Message::GameSpeedSelected(idx) => self.set_option(idx, speeds, |s| {
                 s.game_speed_idx = idx;
                 Action::SetGameSpeed(idx)
+            }),
+            Message::UnitLimitSelected(idx) => self.set_option(idx, UNIT_LIMIT_COUNT, |s| {
+                let limit = unit_limit_from_index(idx);
+                s.unit_limit = limit;
+                Action::SetUnitLimit(limit)
+            }),
+            Message::WondersSelected(idx) => self.set_option(idx, WONDERS_COUNT, |s| {
+                s.wonders_idx = idx;
+                Action::SetWonders(idx)
             }),
             Message::ToggleRevealMap => self.toggle_flag("reveal_map", |s| &mut s.reveal_map),
             Message::ToggleLockTeams => self.toggle_flag("lock_teams", |s| &mut s.lock_teams),
@@ -1252,39 +1271,12 @@ impl WonStagingScreen {
                 vec![Action::SetReady(next)]
             }
             Message::LaunchGame => {
-                if !self.snapshot.can_launch() || self.snapshot.countdown_secs.is_some() {
-                    return Vec::new();
-                }
-                self.snapshot.countdown_secs = Some(LAUNCH_COUNTDOWN_SECS);
-                vec![Action::StartCountdown(LAUNCH_COUNTDOWN_SECS)]
-            }
-            Message::CancelCountdown => {
-                if !self.snapshot.is_host {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                actions
-            }
-            Message::TickCountdown => {
-                let Some(secs) = self.snapshot.countdown_secs else { return Vec::new() };
                 if !self.snapshot.can_launch() {
-                    let mut actions = Vec::new();
-                    self.cancel_countdown_if_active(&mut actions);
-                    return actions;
+                    return Vec::new();
                 }
-                if secs <= 1 {
-                    self.snapshot.countdown_secs = None;
-                    vec![Action::LaunchGame]
-                } else {
-                    self.snapshot.countdown_secs = Some(secs - 1);
-                    Vec::new()
-                }
+                vec![Action::LaunchGame]
             }
-            Message::LeaveGame => {
-                self.snapshot.countdown_secs = None;
-                vec![Action::LeaveGame]
-            }
+            Message::LeaveGame => vec![Action::LeaveGame],
         }
     }
 
@@ -1292,12 +1284,9 @@ impl WonStagingScreen {
         if !self.snapshot.is_host {
             return Vec::new();
         }
-        let mut actions = Vec::new();
-        self.cancel_countdown_if_active(&mut actions);
         let flag = field(&mut self.snapshot.settings);
         *flag = !*flag;
-        actions.push(Action::SetFlag { name, value: *flag });
-        actions
+        vec![Action::SetFlag { name, value: *flag }]
     }
 
     /// The host removes player `player_id` (a kick, or a ban): its slot opens, its transfer goes, and the chat says
@@ -1329,16 +1318,13 @@ impl WonStagingScreen {
             }
         }
         let Some(name) = removed else { return Vec::new() };
-        let mut actions = Vec::new();
-        self.cancel_countdown_if_active(&mut actions);
         if let Some(ft) = self.snapshot.file_transfer.as_mut() {
             ft.players.retain(|p| p.player_id != player_id);
         }
         let markup = if ban { &self.snapshot.texts.player_banned } else { &self.snapshot.texts.player_kicked };
         let line = chat_text(markup, &name);
         self.push_system_chat(line);
-        actions.push(Action::KickPlayer { player_id, ban });
-        actions
+        vec![Action::KickPlayer { player_id, ban }]
     }
 
     /// Builds the iced view tree for the staging room at logical `size`.
@@ -1359,19 +1345,13 @@ impl WonStagingScreen {
         let hdr_rect = theme::scale_rect(RECT_HEADER, size);
         layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.80, false, sx, sy), hdr_rect));
         let t = &self.snapshot.texts;
-        let status_text = if let Some(secs) = self.snapshot.countdown_secs {
-            secs.to_string()
-        } else {
-            self.snapshot.status_banner.clone()
-        };
-        let status_color = if self.snapshot.countdown_secs.is_some() { STATUS_WARN_COLOR } else { SUBHEADER_COLOR };
         let header_row = row![
             text(self.snapshot.settings.game_name.clone())
                 .size((20.0 * sy).max(11.0))
                 .font(font_bold)
                 .color(TITLE_GOLD),
             Space::new().width(Length::Fill),
-            text(status_text).size((13.0 * sy).max(9.0)).font(font_bold).color(status_color),
+            text(self.snapshot.status_banner.clone()).size((13.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR),
         ]
         .align_y(alignment::Vertical::Center)
         .padding([0.0, 16.0 * sx]);
@@ -1428,17 +1408,11 @@ impl WonStagingScreen {
         let btn_h = bar_rect.height;
 
         let primary_btn: Element<'_, Message, R> = if self.snapshot.is_host {
-            if let Some(secs) = self.snapshot.countdown_secs {
-                SkinnedButton::new(btn_skin.clone(), "ws_cancel_launch", format!("{} ({secs})", t.cancel))
-                    .on_press(Message::CancelCountdown)
-                    .into()
-            } else {
-                let mut b = SkinnedButton::new(btn_skin.clone(), "ws_launch", t.start_game.clone());
-                if self.snapshot.can_launch() {
-                    b = b.on_press(Message::LaunchGame);
-                }
-                b.into()
+            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_launch", t.start_game.clone());
+            if self.snapshot.can_launch() {
+                b = b.on_press(Message::LaunchGame);
             }
+            b.into()
         } else {
             let label = if self.snapshot.local_is_ready() { &t.not_ready } else { &t.ready };
             let mut b = SkinnedButton::new(btn_skin.clone(), "ws_ready", label.clone());
@@ -1939,6 +1913,8 @@ impl WonStagingScreen {
             col = col.push(file_row);
         }
 
+        let unit_limits = unit_limit_options();
+        let wonders_opts = t.wonders_options();
         col = col
             .push(make_picker(
                 &t.map_type,
@@ -1978,7 +1954,14 @@ impl WonStagingScreen {
                 Message::DifficultySelected,
             ))
             .push(make_picker(&t.game_speed, "ws_game_speed", &t.speeds, g.game_speed_idx, Message::GameSpeedSelected))
-            .push(labelled(&t.unit_limit, read_only(g.unit_limit.to_string())));
+            .push(make_picker(
+                &t.unit_limit,
+                "ws_unit_limit",
+                &unit_limits,
+                unit_limit_index(g.unit_limit),
+                Message::UnitLimitSelected,
+            ))
+            .push(make_picker(&t.wonders_label, "ws_wonders", &wonders_opts, g.wonders_idx, Message::WondersSelected));
 
         // the rule flags (2 columns x 2 rows)
         let mut check_skin = self.assets.controls.checkbox.clone();

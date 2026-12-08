@@ -215,7 +215,7 @@ pub struct Texts {
     pub players_heading: String,
     pub ping: String,
     pub status: String,
-    /// A player's connection: `LANLogic.ConnectToGameDetails` (waiting), `LobbyGameStatus.Success`,
+    /// A player's connection: `LANLogic.ConnectToGameDetails` (waiting), `GameStagingCtrl.Ready` (connected),
     /// `WONStatus.TimedOut`, `ServerListCtrl.PingFailed`
     pub state_connecting: String,
     pub state_connected: String,
@@ -291,7 +291,7 @@ impl Texts {
             ping: get("ServerListCtrl", "Ping"),
             status: get("GameBrowserCtrl", "StatusTitle"),
             state_connecting: get("LANLogic", "ConnectToGameDetails"),
-            state_connected: get("LobbyGameStatus", "Success"),
+            state_connected: get("GameStagingCtrl", "Ready"),
             state_timed_out: get("WONStatus", "TimedOut"),
             state_failed: get("ServerListCtrl", "PingFailed"),
             file_title: get("EELobbyFileDialog", "Title"),

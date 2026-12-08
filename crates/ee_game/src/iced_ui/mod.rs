@@ -632,8 +632,6 @@ impl ScreenAction {
                 | ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog)
                 | ScreenAction::WonStaging(
                     won_staging::Action::LaunchGame
-                        | won_staging::Action::StartCountdown(_)
-                        | won_staging::Action::CancelCountdown
                         | won_staging::Action::LeaveGame
                         | won_staging::Action::SetReady(_)
                         | won_staging::Action::KickPlayer { .. }
@@ -1742,7 +1740,7 @@ pub fn pump_begin() {
     // stack entry carries the toolkit's form under the lobby), so it names its own
     let top_form = stack.last().map_or(0, |&(screen, form)| {
         if won::is_lobby_screen(screen) {
-            screen.toolkit_form().unwrap_or(0)
+            screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
         } else {
             form_id_of(form)
         }
@@ -1807,10 +1805,10 @@ fn form_id_of(form: Cpp) -> u32 {
 /// form is drawn by the toolkit (iced draws after the toolkit, so it cannot draw under it): their ids come second.
 #[cfg(not(test))]
 fn iced_stack() -> (Vec<(ScreenId, Cpp)>, Vec<u32>) {
-    if let Some(lobby) = won::lobby_screen() {
-        // the WON lobby is up: one of its iced screens alone, or none (its own windows)
+    if let Some(lobby) = won::lobby_screens() {
+        // the WON lobby is up: its iced screens (base + optional WonDialogs), or none (its own windows)
         let (top, _) = top_form();
-        return (lobby.map(|screen| (screen, top)).into_iter().collect(), Vec::new());
+        return (lobby.into_iter().map(|screen| (screen, top)).collect(), Vec::new());
     }
     let manager = ui_manager();
     if manager.is_null() {
