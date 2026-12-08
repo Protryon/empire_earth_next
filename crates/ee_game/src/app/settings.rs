@@ -295,7 +295,7 @@ impl Default for EeAppSettingsFields {
             mIcedCivChoice: false,
             mIcedChatInput: false,
             mIcedSplash: false,
-            mRenderEngine: 0,
+            mRenderEngine: 1,
             mIcedEditorSubscreens: false,
             mIcedCampaignEditor: false,
             mIcedEditorTriggers: false,

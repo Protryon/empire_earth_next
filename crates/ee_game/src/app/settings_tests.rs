@@ -108,7 +108,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert_eq!(f.get("ui_iced", "single_player").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "settings").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "random_map").unwrap(), "false");
-    assert_eq!(f.get("render", "engine").unwrap(), "classic");
+    assert_eq!(f.get("render", "engine").unwrap(), "wgpu");
     assert_eq!(f.get("ui_iced", "campaign").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "load_save").unwrap(), "false");
     assert_eq!(f.get("ui_iced", "scenario_picker").unwrap(), "false");
@@ -153,9 +153,12 @@ fn the_render_engine_is_a_word_and_an_unknown_one_the_default_written_back() {
     let mut f = File::default();
     f.put("render", "engine", "dx7");
     let mut s = Pair::new();
-    s.settings.mRenderEngine = 1;
+    s.settings.mRenderEngine = 0;
     read(&mut f, &mut t, s.records(), d.records(), false);
-    assert_eq!(s.settings.mRenderEngine, 0);
+    assert_eq!(s.settings.mRenderEngine, 1);
+    assert_eq!(f.get("render", "engine").unwrap(), "wgpu");
+    s.settings.mRenderEngine = 0;
+    assert_eq!(write(&mut f, &mut t, s.records(), false), 0);
     assert_eq!(f.get("render", "engine").unwrap(), "classic");
     s.settings.mRenderEngine = 1;
     assert_eq!(write(&mut f, &mut t, s.records(), false), 0);
