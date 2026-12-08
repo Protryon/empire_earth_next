@@ -134,6 +134,22 @@ const FILE_LIST_BG: Color = Color::from_rgba8(0, 0, 0, 0.5);
 const FILE_SELECTED_BG: Color = Color::from_rgba8(50, 90, 150, 0.85);
 const FILE_HOVER_BG: Color = Color::from_rgba8(40, 60, 95, 0.65);
 
+/// Toolkit `UIScrollBar` metrics (`ee_ui::list::SCROLL_BAR_WIDTH`, `ee_ui::scrollbar::BUTTON`, `hud_bodies.rs`).
+pub(crate) const SCROLL_BAR_WIDTH: f32 = 20.0;
+const SCROLL_BUTTON_SIZE: f32 = 20.0;
+const UPGRADE_SCROLL_BG: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.2);
+const UPGRADE_ROW_HEIGHT: f32 = 17.0;
+const FILE_ROW_HEIGHT: f32 = 17.0;
+
+/// Returns whether a list of `item_count` rows overflows `list_height` and requires a toolkit scrollbar.
+pub(crate) fn list_needs_scrollbar(item_count: usize, list_height: f32, row_height: f32) -> bool {
+    if row_height <= 0.0 || list_height <= 0.0 {
+        return false;
+    }
+    let visible = (list_height / row_height).floor().max(1.0) as usize;
+    item_count > visible
+}
+
 /// Read-only host interface for snapshotting the Civilization Builder forms (7, 15, 16, 17).
 pub trait CivUiHost {
     fn string(&mut self, id: u32) -> String;
@@ -408,6 +424,9 @@ pub struct Assets {
     accept_skin: ButtonSkin,
     exit_skin: ButtonSkin,
     panel: PanelSkin,
+    scroll_up: iced_core::image::Handle,
+    scroll_down: iced_core::image::Handle,
+    scroll_thumb: iced_core::image::Handle,
 }
 
 impl Assets {
@@ -435,6 +454,13 @@ impl Assets {
             }
             Rgba { width: 256, height: 256, pixels }
         };
+        let make_icon = |rgb: [u8; 3]| -> iced_core::image::Handle {
+            let mut pixels = Vec::with_capacity(20 * 20 * 4);
+            for _ in 0..400 {
+                pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+            Rgba { width: 20, height: 20, pixels }.handle()
+        };
         let sheet1 = make_sheet([160, 130, 70], [70, 140, 170]);
         let sheet2 = make_sheet([70, 170, 90], [170, 70, 70]);
         Assets {
@@ -444,6 +470,9 @@ impl Assets {
             accept_skin: icon_button_skin(&sheet2, 0),
             exit_skin: icon_button_skin(&sheet2, 128),
             panel: theme::synthetic_panel_skin(),
+            scroll_up: make_icon([150, 160, 170]),
+            scroll_down: make_icon([140, 150, 160]),
+            scroll_thumb: make_icon([180, 190, 200]),
         }
     }
 
@@ -452,6 +481,9 @@ impl Assets {
         let buttons_01 = theme::texture("civ buttons_01")?;
         let buttons_02 = theme::texture("civ buttons_02")?;
         let panel = theme::load_panel_skin()?;
+        let controls = theme::texture(&theme::active_theme().ui_controls_texture)?;
+        let s = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
+        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
         Ok(Assets {
             background,
             load_skin: icon_button_skin(&buttons_01, 0),
@@ -459,6 +491,10 @@ impl Assets {
             accept_skin: icon_button_skin(&buttons_02, 0),
             exit_skin: icon_button_skin(&buttons_02, 128),
             panel,
+            // `ee_ui::managerobj::CUTS`: SbUpNormal, SbDownNormal, DragBar
+            scroll_up: cell(40, 60, 20, 40),
+            scroll_down: cell(100, 120, 20, 40),
+            scroll_thumb: cell(80, 100, 40, 60),
         })
     }
 }
@@ -584,13 +620,59 @@ impl CivBuilderScreen {
         (!s.is_empty()).then_some(s.as_str())
     }
 
+    /// Renders a toolkit-matched vertical `UIScrollBar` (20px wide, up/down arrows, thumb, translucent track).
+    fn view_scrollbar<'a, R: UiRenderer + 'static>(
+        &'a self,
+        probe_key: &'static str,
+        track_bg: Color,
+        track_border: Option<Color>,
+        interactive: bool,
+        sx: f32,
+        sy: f32,
+    ) -> Element<'a, Message, R> {
+        let bar_w = SCROLL_BAR_WIDTH * sx;
+        let btn_h = SCROLL_BUTTON_SIZE * sy;
+        let up_btn = image(self.assets.scroll_up.clone())
+            .width(Length::Fixed(bar_w))
+            .height(Length::Fixed(btn_h))
+            .content_fit(ContentFit::Fill);
+        let thumb = image(self.assets.scroll_thumb.clone())
+            .width(Length::Fixed(bar_w))
+            .height(Length::Fixed(btn_h))
+            .content_fit(ContentFit::Fill);
+        let down_btn = image(self.assets.scroll_down.clone())
+            .width(Length::Fixed(bar_w))
+            .height(Length::Fixed(btn_h))
+            .content_fit(ContentFit::Fill);
+        let track =
+            container(column![thumb, Space::new().height(Length::Fill)].width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(track_bg.into()),
+                    border: track_border
+                        .map(|color| Border { color, width: 1.0, radius: 0.0.into() })
+                        .unwrap_or_default(),
+                    ..Default::default()
+                });
+        let bar: Element<'_, Message, R> =
+            column![up_btn, track, down_btn].width(Length::Fixed(bar_w)).height(Length::Fill).into();
+        if interactive {
+            ProbeWrap::new(probe_key, "", bar).into()
+        } else {
+            bar
+        }
+    }
+
     /// Renders an `EECBUIListBox` (Available or Purchased upgrades).
+    #[allow(clippy::too_many_arguments)]
     fn view_upgrade_list<'a, R: UiRenderer + 'static>(
         &'a self,
         rows: &'a [UpgradeRow],
         show_points: bool,
         available: bool,
         interactive: bool,
+        list_height: f32,
         sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
@@ -650,7 +732,7 @@ impl CivBuilderScreen {
                 }
             }
         }
-        scrollable(col)
+        let scroll: Element<'_, Message, R> = scrollable(col)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(|theme, status| {
@@ -660,7 +742,14 @@ impl CivBuilderScreen {
                 st.vertical_rail.scroller.background = Color::TRANSPARENT.into();
                 st
             })
-            .into()
+            .into();
+        if list_needs_scrollbar(rows.len(), list_height, UPGRADE_ROW_HEIGHT * sy) {
+            let probe_key = if available { "available_scrollbar" } else { "purchased_scrollbar" };
+            let bar = self.view_scrollbar::<R>(probe_key, UPGRADE_SCROLL_BG, None, interactive, sx, sy);
+            row![scroll, bar].width(Length::Fill).height(Length::Fill).into()
+        } else {
+            scroll
+        }
     }
 
     /// Renders the main Civilization Builder form (form 7).
@@ -812,16 +901,30 @@ impl CivBuilderScreen {
 
         // Control 7 (203): Available Bonuses List Box (right column)
         let r = control_rect(RECT_AVAILABLE_LIST, size);
-        let avail_list =
-            self.view_upgrade_list::<R>(&main.available, main.available_show_points, true, interactive, sx, sy);
+        let avail_list = self.view_upgrade_list::<R>(
+            &main.available,
+            main.available_show_points,
+            true,
+            interactive,
+            r.height,
+            sx,
+            sy,
+        );
         let avail_elem: Element<'_, Message, R> =
             if interactive { ProbeWrap::new("available_list", "", avail_list).into() } else { avail_list };
         layers.push(theme::place(avail_elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
 
         // Control 8 (204): Purchased Bonuses List Box (left column)
         let r = control_rect(RECT_PURCHASED_LIST, size);
-        let bought_list =
-            self.view_upgrade_list::<R>(&main.purchased, main.purchased_show_points, false, interactive, sx, sy);
+        let bought_list = self.view_upgrade_list::<R>(
+            &main.purchased,
+            main.purchased_show_points,
+            false,
+            interactive,
+            r.height,
+            sx,
+            sy,
+        );
         let bought_elem: Element<'_, Message, R> =
             if interactive { ProbeWrap::new("purchased_list", "", bought_list).into() } else { bought_list };
         layers.push(theme::place(bought_elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
@@ -965,10 +1068,14 @@ impl CivBuilderScreen {
     }
 
     /// Renders a file list box for Form 16 (Save) or Form 17 (Load).
+    #[allow(clippy::too_many_arguments)]
     fn view_file_list<'a, R: UiRenderer + 'static>(
+        &'a self,
         files: &'a [String],
         selected: Option<usize>,
         on_select: impl Fn(usize) -> Message + 'a,
+        scrollbar_key: &'static str,
+        list_height: f32,
         sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
@@ -989,7 +1096,7 @@ impl CivBuilderScreen {
             .on_press(on_select(idx))
             .padding([0.0, 4.0 * sx])
             .width(Length::Fill)
-            .height(Length::Fixed(17.0 * sy))
+            .height(Length::Fixed(FILE_ROW_HEIGHT * sy))
             .style(move |_theme, status| {
                 let bg = if is_sel {
                     Some(FILE_SELECTED_BG.into())
@@ -1002,20 +1109,39 @@ impl CivBuilderScreen {
             });
             col = col.push(item);
         }
-        container(scrollable(col).width(Length::Fill).height(Length::Fill).style(|theme, status| {
-            let mut st = scrollable::default(theme, status);
-            st.vertical_rail.background = None;
-            st.vertical_rail.border = Border::default();
-            st
-        }))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(FILE_LIST_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
-        .into()
+        let scroll: Element<'_, Message, R> = scrollable(col)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|theme, status| {
+                let mut st = scrollable::default(theme, status);
+                st.vertical_rail.background = None;
+                st.vertical_rail.border = Border::default();
+                st.vertical_rail.scroller.background = Color::TRANSPARENT.into();
+                st
+            })
+            .into();
+        let body: Element<'_, Message, R> = if list_needs_scrollbar(files.len(), list_height, FILE_ROW_HEIGHT * sy) {
+            let bar = self.view_scrollbar::<R>(
+                scrollbar_key,
+                Color::TRANSPARENT,
+                Some(theme::CONTROL_BORDER_COLOR),
+                true,
+                sx,
+                sy,
+            );
+            row![scroll, bar].width(Length::Fill).height(Length::Fill).into()
+        } else {
+            scroll
+        };
+        container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(FILE_LIST_BG.into()),
+                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                ..Default::default()
+            })
+            .into()
     }
 
     /// Styled dark edit box matching Forms 15 / 16.
@@ -1178,7 +1304,15 @@ impl CivBuilderScreen {
                 ));
                 // Control 1 (420): File list
                 let r = control_rect(RECT_SAVE_LIST, size);
-                let list = Self::view_file_list::<R>(files, *selected, Message::SelectSaveFile, sx, sy);
+                let list = self.view_file_list::<R>(
+                    files,
+                    *selected,
+                    Message::SelectSaveFile,
+                    "save_file_scrollbar",
+                    r.height,
+                    sx,
+                    sy,
+                );
                 layers.push(theme::place(
                     ProbeWrap::new("save_file_list", "", list),
                     r.x,
@@ -1254,7 +1388,15 @@ impl CivBuilderScreen {
                 ));
                 // Control 1 (425): File list
                 let r = control_rect(RECT_LOAD_LIST, size);
-                let list = Self::view_file_list::<R>(files, *selected, Message::SelectLoadFile, sx, sy);
+                let list = self.view_file_list::<R>(
+                    files,
+                    *selected,
+                    Message::SelectLoadFile,
+                    "load_file_scrollbar",
+                    r.height,
+                    sx,
+                    sy,
+                );
                 layers.push(theme::place(
                     ProbeWrap::new("load_file_list", "", list),
                     r.x,
