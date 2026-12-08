@@ -530,7 +530,7 @@ enum ScreenMessage {
 
 /// Actions sent from the graphics thread back to the UI thread.
 #[cfg_attr(test, allow(dead_code))]
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 enum ScreenAction {
     Event(u32),
     SetEditText {
@@ -589,6 +589,9 @@ impl ScreenAction {
         matches!(
             self,
             ScreenAction::Event(_)
+                | ScreenAction::Hud(
+                    hud::Action::MainGameEvent(_) | hud::Action::OptionsEvent(_) | hud::Action::TriggerControl { .. },
+                )
                 | ScreenAction::Settings(settings::Action::Event(_))
                 | ScreenAction::LobbyEvent { .. }
                 | ScreenAction::SaveLoadEvent(_)
@@ -639,6 +642,67 @@ impl ScreenAction {
                 )
         )
     }
+}
+
+/// Live visual metadata recorded by `EEUIFMGStatusBox` for the iced HUD (stored on [`Mailbox`],
+/// cleared on selection change and map unload).
+#[derive(Default)]
+struct HudBoxVisuals {
+    /// Form 11 control index (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
+    bar_icons: std::collections::BTreeMap<u32, usize>,
+    /// Form 11 control index (`30, 31, 50, 51`) -> bar color code (`1` blue, `2` yellow, `3` green).
+    bar_colors: std::collections::BTreeMap<u32, u8>,
+    /// Form 11 control index (`69..=77`) -> `(normal_icon_idx, pressed_icon_idx)`.
+    attr_icons: std::collections::BTreeMap<u32, (Option<usize>, Option<usize>)>,
+}
+
+/// Records a status bar icon index (`0..50`) from `EEUIFMGStatusBox` into the iced runtime mailbox.
+pub(crate) fn record_hud_bar_icon(control_index: u32, icon_index: usize) {
+    mailbox(|m| {
+        m.hud_box_visuals.bar_icons.insert(control_index, icon_index);
+    });
+}
+
+/// Records a status bar color code (`1` blue, `2` yellow, `3` green) from `EEUIFMGStatusBox`.
+pub(crate) fn record_hud_bar_color(control_index: u32, color_code: u8) {
+    mailbox(|m| {
+        m.hud_box_visuals.bar_colors.insert(control_index, color_code);
+    });
+}
+
+/// Records an attribute/upgrade button icon index (`69..=77`) from `EEUIFMGStatusBox`.
+pub(crate) fn record_hud_attr_icon(control_index: u32, pressed: bool, icon_index: usize) {
+    mailbox(|m| {
+        let entry = m.hud_box_visuals.attr_icons.entry(control_index).or_insert((None, None));
+        if pressed {
+            entry.1 = Some(icon_index);
+        } else {
+            entry.0 = Some(icon_index);
+        }
+    });
+}
+
+/// Clears cached `EEUIFMGStatusBox` visual metadata across selections and maps.
+pub(crate) fn clear_hud_box_visuals() {
+    mailbox(|m| {
+        m.hud_box_visuals = HudBoxVisuals::default();
+    });
+}
+
+/// Stores the latest selected-units icon bar snapshot from `EEUICUnitIconBar`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot) {
+    mailbox(|m| {
+        m.hud_icon_bar = snapshot;
+    });
+}
+
+/// Clears the selected-units icon bar snapshot when `EEUICUnitIconBar` is freed.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn clear_hud_icon_bar_snapshot() {
+    mailbox(|m| {
+        m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+    });
 }
 
 /// What the threads hand each other.
@@ -745,10 +809,23 @@ struct Mailbox {
     /// from the top screen: a widget (a text input) held the keyboard focus after its last frame, so the keys are
     /// its, not the game's
     text_focused: bool,
+    /// logical bounds of focusable widgets (text inputs) on the top screen from the last frame, used to update
+    /// `text_focused` synchronously on left mouse clicks before subsequent keystrokes arrive
+    focusable_bounds: Vec<Rectangle>,
     /// to the top screen: the platform's clipboard, read on the UI thread when a paste was pressed
     clipboard_in: Option<String>,
     /// from the top screen: text it copied, for the UI thread to put on the platform's clipboard
     clipboard_out: Option<String>,
+    /// UI-thread sound sample cache (invalidated cleanly on manager lifecycle, never keyed by raw pointer).
+    #[cfg_attr(test, allow(dead_code))]
+    sound_cache: theme::SoundCache,
+    /// Cached form 11 database loaded from `Data/db/{dbuiback.csv, dbuicontrols.csv}` on first HUD poll.
+    #[cfg_attr(test, allow(dead_code))]
+    hud_db: Option<hud::Form11Db>,
+    /// Live `EEUIFMGStatusBox` visual metadata (bar icons/colors, attribute icons), cleared on selection/map change.
+    hud_box_visuals: HudBoxVisuals,
+    /// Live `EEUICUnitIconBar` snapshot.
+    hud_icon_bar: hud::UnitIconBarSnapshot,
 }
 
 impl Mailbox {
@@ -1765,6 +1842,14 @@ pub fn pump_begin() {
             m.hud_hit_rects.clear();
             m.hud_mouse_captured = false;
             m.text_focused = false;
+            m.focusable_bounds.clear();
+        }
+        if !ids.contains(&ScreenId::Hud) && was.contains(&ScreenId::Hud) {
+            m.hud_box_visuals = HudBoxVisuals::default();
+            m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+        }
+        if ids.is_empty() {
+            m.sound_cache.clear();
         }
         for texts in &opened {
             m.remember_opened(texts);
@@ -2166,11 +2251,15 @@ fn dispatch_actions(sender: (ScreenId, Cpp)) {
         || iced_stack().0.last().copied(),
         |action| {
             if let ScreenAction::PlaySound(path) = action {
-                theme::play_ui_sound(path);
+                mailbox(|m| {
+                    m.sound_cache.play_ui_sound(path);
+                });
                 return;
             }
             if action.plays_click_sound() {
-                theme::play_button_click_sound();
+                mailbox(|m| {
+                    m.sound_cache.play_button_click_sound();
+                });
             }
             // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the UI's lock
             let action = match action {
@@ -2395,7 +2484,9 @@ fn run_action(form: Cpp, action: ScreenAction) {
             }
         },
         ScreenAction::PlaySound(path) => {
-            theme::play_ui_sound(path);
+            mailbox(|m| {
+                m.sound_cache.play_ui_sound(path);
+            });
         }
         ScreenAction::EditorSubscreens(act) => dispatch_editor_subscreens_action(form, act),
         ScreenAction::CampaignEditor(act) => dispatch_campaign_editor_action(form, act),
@@ -2687,7 +2778,12 @@ impl hud::HudHost for LiveHudHost {
         } else {
             String::new()
         };
-        let (icon_index, color_code) = crate::screens::status_box_calls::bar_visual(control);
+        let (icon_index, color_code) = mailbox(|m| {
+            (
+                m.hud_box_visuals.bar_icons.get(&control).copied(),
+                m.hud_box_visuals.bar_colors.get(&control).copied().unwrap_or(3),
+            )
+        });
         let enabled = crate::screens::uit_direct::sba_enabled(ctl as usize);
         Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled })
     }
@@ -2739,21 +2835,11 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        crate::screens::status_box_calls::attr_visual(control)
+        mailbox(|m| m.hud_box_visuals.attr_icons.get(&control).copied().unwrap_or((None, None)))
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        let snap = crate::screens::shells_icon_bar::icon_bar_snapshot();
-        hud::UnitIconBarSnapshot {
-            icon_w: snap.icon_w,
-            icon_h: snap.icon_h,
-            spacing: snap.spacing,
-            slots: snap
-                .slots
-                .into_iter()
-                .map(|(button_id, health, marked)| hud::LiveUnitIcon { button_id, health, marked })
-                .collect(),
-        }
+        mailbox(|m| m.hud_icon_bar.clone())
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -2765,6 +2851,11 @@ impl hud::HudHost for LiveHudHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+        // Under `render.engine == wgpu`, the graphics thread feeds the zero-readback GPU minimap view once per frame
+        // (`rts::frame::poll_gpu_minimap`), so skip redundant CPU compositing on the UI thread.
+        if crate::rts::frame::is_wgpu_engine() {
+            return hud::MinimapSnapshot::default();
+        }
         let (fw, fh) = self.form_size();
         match crate::screens::mm_direct::minimap_snapshot(
             fw.round().max(1.0) as u32,
@@ -2784,13 +2875,28 @@ impl hud::HudHost for LiveHudHost {
 
 #[cfg(not(test))]
 fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
-    static FORM11_DB: std::sync::OnceLock<hud::Form11Db> = std::sync::OnceLock::new();
-    let db = FORM11_DB.get_or_init(|| hud::Form11Db::load_from_root(std::path::Path::new(".")));
-    hud::Snapshot::read_with_db(&mut LiveHudHost(form), db)
+    let db = mailbox(|m| {
+        if m.hud_db.is_none() {
+            let loaded = hud::Form11Db::load_from_root(std::path::Path::new("."))
+                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
+            m.hud_db = Some(loaded);
+        }
+        m.hud_db.clone().expect("hud_db initialized")
+    });
+    hud::Snapshot::read_with_db(&mut LiveHudHost(form), &db)
 }
 
 #[cfg(not(test))]
 fn dispatch_hud_action(form: Cpp, action: hud::Action) {
+    use ee_ui::controlobj::EeUiControlSlot as S;
+    use ee_ui::ctlslots::{slot_of, NO_F};
+    use ee_ui::formobj::EeUiFormCall;
+
+    let set_form_mouse = |x: f32, y: f32| {
+        let mut pts = [x, y, 0.0, 0.0];
+        direct::form_call_f(form, EeUiFormCall::UpdateMouseLocation, 0, 0, &mut pts);
+    };
+
     match action {
         hud::Action::MainGameEvent(event) => {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
@@ -2800,11 +2906,61 @@ fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::main_game_options_ffi::dispatch(&mut host, event);
         }
-        hud::Action::TriggerControl(control) => {
+        hud::Action::TriggerControl { control, right_button, shift: _ } => {
             let ctl = direct::control(form, control);
             if !ctl.is_null() {
-                let mut f = [0.0f32; 4];
-                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                if let Some(r) = direct::with_fields(ctl, |f| {
+                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
+                }) {
+                    set_form_mouse((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);
+                }
+                if right_button {
+                    slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
+                } else {
+                    slot_of(ctl, S::ButtonUp, 0, 0, &NO_F);
+                }
+            }
+        }
+        hud::Action::Minimap(ev) => {
+            let ctl = direct::control(form, hud::CTL_MINIMAP);
+            if !ctl.is_null() {
+                if let Some(r) = direct::with_fields(ctl, |f| {
+                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
+                }) {
+                    let mx = r[0] + ev.u.clamp(0.0, 1.0) * (r[2] - r[0]);
+                    let my = r[1] + ev.v.clamp(0.0, 1.0) * (r[3] - r[1]);
+                    set_form_mouse(mx, my);
+                }
+                match ev.button {
+                    ee_iced::MinimapButton::Right => {
+                        slot_of(ctl, S::MouseRButtonDown, 0, 0, &NO_F);
+                        slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
+                    }
+                    ee_iced::MinimapButton::Left => {
+                        slot_of(ctl, S::MouseLButtonDown, 0, 0, &NO_F);
+                        slot_of(ctl, S::MouseLButtonUp, 0, 0, &NO_F);
+                    }
+                }
+            }
+        }
+        hud::Action::UnitIconClick(click) => {
+            let ctl = direct::control(form, hud::CTL_UNIT_ICON_BAR);
+            if !ctl.is_null() {
+                let (icon_w, spacing) = mailbox(|m| (m.hud_icon_bar.icon_w, m.hud_icon_bar.spacing));
+                if let Some(r) = direct::with_fields(ctl, |f| {
+                    [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
+                }) {
+                    let w = if icon_w > 1.0 { icon_w } else { (r[3] - r[1]).max(1.0) };
+                    let step = w * spacing.clamp(0.05, 1.0) + 1.0;
+                    let mx = (r[0] + (click.slot as f32 + 0.5) * step).clamp(r[0], r[2]);
+                    let my = (r[1] + r[3]) * 0.5;
+                    set_form_mouse(mx, my);
+                }
+                if click.right_button {
+                    slot_of(ctl, S::MouseRButtonUp, 0, 0, &NO_F);
+                } else {
+                    slot_of(ctl, S::MouseLButtonUp, 0, 0, &NO_F);
+                }
             }
         }
     }
@@ -3352,6 +3508,15 @@ fn deliver_key(event: Event, focused: bool) {
     });
 }
 
+/// Updates `text_focused` synchronously when a left mouse press is delivered to the top iced screen,
+/// so the very first keystroke after clicking into a text input in the same frame is consumed by iced
+/// instead of leaking to a game hotkey.
+fn update_focus_on_mouse(event: &Event, point: Point, focusable_bounds: &[Rectangle], text_focused: &mut bool) {
+    if matches!(event, Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Left))) {
+        *text_focused = focusable_bounds.iter().any(|r| r.contains(point));
+    }
+}
+
 fn offer_mouse(event: Event) -> bool {
     let pointer = crate::gamecpp::msg_direct::mouse_position();
     let point = Point::new(pointer.x, pointer.y);
@@ -3360,6 +3525,7 @@ fn offer_mouse(event: Event) -> bool {
         let over_panel = hud::is_point_in_rects(point, &m.hud_hit_rects);
         let took = takes_mouse(top.passes_through(), &event, over_panel, &mut m.hud_mouse_captured);
         if took {
+            update_focus_on_mouse(&event, point, &m.focusable_bounds, &mut m.text_focused);
             m.events.push((event, None));
         }
         took
@@ -3629,26 +3795,13 @@ pub fn draw_frame() {
         // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before acquiring `draw_overlay`'s lock.
         for layer in &mut rt.layers {
             if let Screen::Hud(h) = layer {
-                match crate::rts::frame::read_gpu_minimap(h.gpu_minimap_revision()) {
-                    crate::rts::frame::GpuMinimapRead::Inactive => h.clear_gpu_minimap(),
-                    crate::rts::frame::GpuMinimapRead::Unchanged => {}
-                    crate::rts::frame::GpuMinimapRead::Updated {
-                        revision,
-                        width,
-                        height,
-                        rgba,
-                        camera_lines,
-                        show_camera_lines,
-                    } => {
+                match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision()) {
+                    crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
+                    crate::rts::frame::GpuMinimapView::Unchanged => {}
+                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
                         h.set_gpu_minimap(
                             revision,
-                            hud::MinimapSnapshot::from_gpu_readback(
-                                width,
-                                height,
-                                rgba,
-                                camera_lines,
-                                show_camera_lines,
-                            ),
+                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
                         );
                     }
                 }
@@ -3676,6 +3829,7 @@ pub fn draw_frame() {
         });
         let probed = rt.overlay.probed().to_vec();
         let text_focused = rt.overlay.text_focused();
+        let focusable_bounds = rt.overlay.focusable_bounds().to_vec();
         let Some(screen) = rt.layers.last_mut() else { return };
         let sent: Vec<ScreenAction> = messages.into_iter().flat_map(|m| screen.update(m)).collect();
         let hud_hit_rects = match screen {
@@ -3689,7 +3843,14 @@ pub fn draw_frame() {
         mailbox(|m| {
             if m.stack.last().copied() == drawn_top {
                 m.outbox.extend(sent);
-                m.text_focused = text_focused;
+                // Preserve synchronous focus update if a newer left-click arrived while this frame was drawing.
+                let pending_click = m.events.iter().any(|(e, _)| {
+                    matches!(e, Event::Mouse(iced_core::mouse::Event::ButtonPressed(iced_core::mouse::Button::Left)))
+                });
+                if !pending_click {
+                    m.text_focused = text_focused;
+                }
+                m.focusable_bounds = focusable_bounds;
                 if clipboard.copied.is_some() {
                     m.clipboard_out = clipboard.copied.take();
                 }
@@ -4095,5 +4256,42 @@ mod tests {
         assert!(ScreenAction::WonDialogs(won_dialogs::Action::DismissDialog).plays_click_sound());
         assert!(ScreenAction::WonStaging(won_staging::Action::LaunchGame).plays_click_sound());
         assert!(!ScreenAction::WonStaging(won_staging::Action::SendChat("hi".into())).plays_click_sound());
+    }
+
+    #[test]
+    fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
+        use iced_core::keyboard::{self, key, Key, Location, Modifiers};
+        use iced_core::mouse;
+
+        let input_bounds = vec![Rectangle { x: 100.0, y: 200.0, width: 240.0, height: 28.0 }];
+        let mut text_focused = false;
+
+        let hotkey_a = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Character("a".into()),
+            modified_key: Key::Character("a".into()),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::empty(),
+            text: Some("a".into()),
+            repeat: false,
+        });
+
+        // Before clicking the text input, pressing 'a' is NOT consumed (game hotkey fires).
+        let before = key_route(true, text_focused, &hotkey_a);
+        assert!(!before.consume);
+
+        // Clicking inside the text input updates `text_focused` synchronously before the next frame draws.
+        let click = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        update_focus_on_mouse(&click, Point::new(150.0, 214.0), &input_bounds, &mut text_focused);
+        assert!(text_focused, "clicking inside text input must focus synchronously");
+
+        // The very first keystroke in the same frame MUST be consumed so it does not fire a game hotkey!
+        let first_key = key_route(true, text_focused, &hotkey_a);
+        assert!(first_key.deliver && first_key.consume, "first keystroke must be consumed by text input");
+
+        // Clicking outside the text input clears `text_focused` synchronously so hotkeys resume.
+        update_focus_on_mouse(&click, Point::new(10.0, 10.0), &input_bounds, &mut text_focused);
+        assert!(!text_focused);
+        assert!(!key_route(true, text_focused, &hotkey_a).consume);
     }
 }

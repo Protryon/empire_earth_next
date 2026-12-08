@@ -11,12 +11,14 @@
 //! - [`HudStatusBar`]: draws a toolkit-style status bar (translucent track, optional border, proportional fill,
 //!   optional centered readout).
 
+use std::any::Any;
+
 use iced_core::layout::{self, Layout};
 use iced_core::widget::tree::{self, Tree};
 use iced_core::widget::{Operation, Widget};
 use iced_core::{
-    alignment, image, mouse, overlay, renderer, text, Background, Border, Color, Element, Event, Length, Pixels, Point,
-    Rectangle, Shell, Size, Vector,
+    alignment, image, keyboard, mouse, overlay, renderer, text, Background, Border, Color, Element, Event, Length,
+    Pixels, Point, Rectangle, Shell, Size, Vector,
 };
 
 use crate::probe::ProbeTag;
@@ -136,10 +138,22 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<TiledSprite> for Element<'a, M, 
 // SpriteButton
 // =====================================================================================================================
 
+/// Click payload emitted by [`SpriteButton::on_click`], preserving mouse button and keyboard modifiers
+/// (e.g. right-click to dequeue, Shift+click to queue 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonClick {
+    pub right_button: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
 #[derive(Default)]
 struct SpriteButtonState {
     pressed: bool,
+    right_pressed: bool,
     hovered: bool,
+    modifiers: keyboard::Modifiers,
 }
 
 /// Interactive HUD button drawn from sprite cuts (`normal` / `pressed`), with optional overlay icon and label.
@@ -164,6 +178,7 @@ pub struct SpriteButton<'a, M> {
     width: Length,
     height: Length,
     on_press: Option<M>,
+    on_click: Option<Box<dyn Fn(ButtonClick) -> M + 'a>>,
     on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
 }
 
@@ -190,6 +205,7 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             width: Length::Fill,
             height: Length::Fill,
             on_press: None,
+            on_click: None,
             on_hover: None,
         }
     }
@@ -278,6 +294,12 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
         self
     }
 
+    /// Click callback receiving both left and right mouse button releases along with keyboard modifiers.
+    pub fn on_click(mut self, click: impl Fn(ButtonClick) -> M + 'a) -> Self {
+        self.on_click = Some(Box::new(click));
+        self
+    }
+
     pub fn on_hover(mut self, hover: impl Fn(bool) -> M + 'a) -> Self {
         self.on_hover = Some(Box::new(hover));
         self
@@ -323,6 +345,9 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<SpriteButtonState>();
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            state.modifiers = *mods;
+        }
         let over = cursor.is_over(layout.bounds());
         if over != state.hovered {
             state.hovered = over;
@@ -332,18 +357,45 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         }
         if self.disabled {
             state.pressed = false;
+            state.right_pressed = false;
             return;
         }
+        let interactive = self.on_press.is_some() || self.on_click.is_some();
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && self.on_press.is_some() => {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && interactive => {
                 state.pressed = true;
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed => {
                 state.pressed = false;
                 if over {
-                    if let Some(m) = self.on_press.clone() {
+                    if let Some(on_click) = &self.on_click {
+                        shell.publish(on_click(ButtonClick {
+                            right_button: false,
+                            shift: state.modifiers.shift(),
+                            ctrl: state.modifiers.control(),
+                            alt: state.modifiers.alt(),
+                        }));
+                    } else if let Some(m) = self.on_press.clone() {
                         shell.publish(m);
+                    }
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if over && self.on_click.is_some() => {
+                state.right_pressed = true;
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)) if state.right_pressed => {
+                state.right_pressed = false;
+                if over {
+                    if let Some(on_click) = &self.on_click {
+                        shell.publish(on_click(ButtonClick {
+                            right_button: true,
+                            shift: state.modifiers.shift(),
+                            ctrl: state.modifiers.control(),
+                            alt: state.modifiers.alt(),
+                        }));
                     }
                     shell.capture_event();
                 }
@@ -360,7 +412,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         _viewport: &Rectangle,
         _renderer: &R,
     ) -> mouse::Interaction {
-        if !self.disabled && self.on_press.is_some() && cursor.is_over(layout.bounds()) {
+        if !self.disabled && (self.on_press.is_some() || self.on_click.is_some()) && cursor.is_over(layout.bounds()) {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::None
@@ -497,23 +549,224 @@ impl<'a, M: Clone + 'a, R: crate::UiRenderer + 'a> From<SpriteButton<'a, M>> for
 }
 
 // =====================================================================================================================
-// HudMinimap
+// HudMinimap + Zero-Readback GPU Texture Primitive
 // =====================================================================================================================
 
-/// Minimap widget: black backdrop, minimap texture (CPU-composited or future R3.8 GPU texture), and 4 crisp 1px
-/// white camera viewport trapezoid lines clipped to `bounds`.
-pub struct HudMinimap {
+/// Mouse button for [`MinimapEvent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MinimapButton {
+    Left,
+    Right,
+}
+
+/// Interactive minimap pointer event with normalized `[0..1]` coordinates inside the minimap bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MinimapEvent {
+    pub u: f32,
+    pub v: f32,
+    pub button: MinimapButton,
+    pub drag: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+#[derive(Default)]
+struct HudMinimapState {
+    dragging: bool,
+    modifiers: keyboard::Modifiers,
+}
+
+const GPU_TEXTURE_SHADER: &str = r#"
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs(@builtin(vertex_index) idx: u32) -> VsOut {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+    var uvs = array<vec2<f32>, 3>(
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(2.0, 1.0),
+        vec2<f32>(0.0, -1.0),
+    );
+    var out: VsOut;
+    out.pos = vec4<f32>(positions[idx], 0.0, 1.0);
+    out.uv = uvs[idx];
+    return out;
+}
+
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    return textureSample(tex, samp, in.uv);
+}
+"#;
+
+/// Zero-readback `iced_wgpu` custom primitive that samples a shared `wgpu::TextureView` directly
+/// inside `iced_wgpu`'s existing render pass.
+#[derive(Debug)]
+struct GpuTexturePrimitive {
+    view: wgpu::TextureView,
+    revision: u64,
+}
+
+struct GpuTexturePipeline {
+    render_pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    bind_group: Option<wgpu::BindGroup>,
+    cached_revision: u64,
+}
+
+impl iced_wgpu::primitive::Pipeline for GpuTexturePipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ee_iced gpu texture shader"),
+            source: wgpu::ShaderSource::Wgsl(GPU_TEXTURE_SHADER.into()),
+        });
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ee_iced gpu texture bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ee_iced gpu texture layout"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let render_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ee_iced gpu texture pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ee_iced gpu texture sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        Self { render_pipeline, bind_group_layout, sampler, bind_group: None, cached_revision: 0 }
+    }
+}
+
+impl iced_wgpu::primitive::Primitive for GpuTexturePrimitive {
+    type Pipeline = GpuTexturePipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut Self::Pipeline,
+        device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _bounds: &Rectangle,
+        _viewport: &iced_graphics::Viewport,
+    ) {
+        if pipeline.bind_group.is_none() || pipeline.cached_revision != self.revision {
+            pipeline.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ee_iced gpu texture bg"),
+                layout: &pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&pipeline.sampler) },
+                ],
+            }));
+            pipeline.cached_revision = self.revision;
+        }
+    }
+
+    fn draw(&self, pipeline: &Self::Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        let Some(bg) = &pipeline.bind_group else {
+            return false;
+        };
+        render_pass.set_pipeline(&pipeline.render_pipeline);
+        render_pass.set_bind_group(0, bg, &[]);
+        render_pass.draw(0..3, 0..1);
+        true
+    }
+}
+
+/// Minimap widget: black backdrop, minimap texture (CPU `image::Handle` or zero-readback `wgpu::TextureView`),
+/// 4 crisp 1px white camera viewport trapezoid lines clipped to `bounds`, and interactive click/drag handling.
+pub struct HudMinimap<'a, M> {
     image: Option<image::Handle>,
+    gpu_texture: Option<(wgpu::TextureView, u64)>,
     /// Four line segments in normalized `[0..1]` minimap coordinates: `[x0, y0, x1, y1]`.
     camera_lines: [[f32; 4]; 4],
     show_lines: bool,
     width: Length,
     height: Length,
+    on_event: Option<Box<dyn Fn(MinimapEvent) -> M + 'a>>,
 }
 
-impl HudMinimap {
+impl<'a, M> HudMinimap<'a, M> {
     pub fn new(image: Option<image::Handle>, camera_lines: [[f32; 4]; 4], show_lines: bool) -> Self {
-        Self { image, camera_lines, show_lines, width: Length::Fill, height: Length::Fill }
+        Self {
+            image,
+            gpu_texture: None,
+            camera_lines,
+            show_lines,
+            width: Length::Fill,
+            height: Length::Fill,
+            on_event: None,
+        }
+    }
+
+    /// Binds a shared GPU `wgpu::TextureView` directly for zero-readback rendering under `iced_wgpu`.
+    pub fn gpu_texture(mut self, view: wgpu::TextureView, revision: u64) -> Self {
+        self.gpu_texture = Some((view, revision));
+        self
+    }
+
+    pub fn on_event(mut self, handler: impl Fn(MinimapEvent) -> M + 'a) -> Self {
+        self.on_event = Some(Box::new(handler));
+        self
     }
 
     pub fn width(mut self, width: impl Into<Length>) -> Self {
@@ -575,9 +828,17 @@ fn draw_thin_line<R: iced_core::Renderer>(
     }
 }
 
-impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudMinimap {
+impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMinimap<'_, M> {
     fn size(&self) -> Size<Length> {
         Size::new(self.width, self.height)
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<HudMinimapState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(HudMinimapState::default())
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
@@ -587,6 +848,113 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudMinimap {
     fn operate(&mut self, _tree: &mut Tree, layout: Layout<'_>, _renderer: &R, operation: &mut dyn Operation) {
         let mut tag = ProbeTag { key: "hud_minimap", label: String::new() };
         operation.custom(None, layout.bounds(), &mut tag);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &R,
+        _clipboard: &mut dyn iced_core::Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<HudMinimapState>();
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            state.modifiers = *mods;
+        }
+        let bounds = layout.bounds();
+        if bounds.width <= 0.0 || bounds.height <= 0.0 {
+            return;
+        }
+        let norm = |p: Point| -> (f32, f32) {
+            (((p.x - bounds.x) / bounds.width).clamp(0.0, 1.0), ((p.y - bounds.y) / bounds.height).clamp(0.0, 1.0))
+        };
+        let emit = |shell: &mut Shell<'_, M>, on_event: &Option<Box<dyn Fn(MinimapEvent) -> M + '_>>, ev| {
+            if let Some(f) = on_event {
+                shell.publish(f(ev));
+            }
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                if let Some(p) = cursor.position_over(bounds) {
+                    state.dragging = true;
+                    let (u, v) = norm(p);
+                    emit(
+                        shell,
+                        &self.on_event,
+                        MinimapEvent {
+                            u,
+                            v,
+                            button: MinimapButton::Left,
+                            drag: false,
+                            shift: state.modifiers.shift(),
+                            ctrl: state.modifiers.control(),
+                            alt: state.modifiers.alt(),
+                        },
+                    );
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) if state.dragging => {
+                let (u, v) = norm(*position);
+                emit(
+                    shell,
+                    &self.on_event,
+                    MinimapEvent {
+                        u,
+                        v,
+                        button: MinimapButton::Left,
+                        drag: true,
+                        shift: state.modifiers.shift(),
+                        ctrl: state.modifiers.control(),
+                        alt: state.modifiers.alt(),
+                    },
+                );
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.dragging => {
+                state.dragging = false;
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                if let Some(p) = cursor.position_over(bounds) {
+                    let (u, v) = norm(p);
+                    emit(
+                        shell,
+                        &self.on_event,
+                        MinimapEvent {
+                            u,
+                            v,
+                            button: MinimapButton::Right,
+                            drag: false,
+                            shift: state.modifiers.shift(),
+                            ctrl: state.modifiers.control(),
+                            alt: state.modifiers.alt(),
+                        },
+                    );
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &R,
+    ) -> mouse::Interaction {
+        if self.on_event.is_some() && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::None
+        }
     }
 
     fn draw(
@@ -602,9 +970,19 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudMinimap {
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         renderer.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, Background::Color(Color::BLACK));
-        if let Some(handle) = &self.image {
-            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
-            renderer.draw_image(picture, bounds, clip);
+        let mut drew_gpu = false;
+        if let Some((view, revision)) = &self.gpu_texture {
+            if let Some(wgpu_renderer) = (renderer as &mut dyn Any).downcast_mut::<iced_wgpu::Renderer>() {
+                use iced_wgpu::primitive::Renderer as _;
+                wgpu_renderer.draw_primitive(bounds, GpuTexturePrimitive { view: view.clone(), revision: *revision });
+                drew_gpu = true;
+            }
+        }
+        if !drew_gpu {
+            if let Some(handle) = &self.image {
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
+                renderer.draw_image(picture, bounds, clip);
+            }
         }
         if self.show_lines {
             // Draw camera lines in a new layer so iced_wgpu composites them ON TOP of the minimap image.
@@ -621,8 +999,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudMinimap {
     }
 }
 
-impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudMinimap> for Element<'a, M, iced_core::Theme, R> {
-    fn from(w: HudMinimap) -> Self {
+impl<'a, M: 'a, R: crate::UiRenderer + 'static> From<HudMinimap<'a, M>> for Element<'a, M, iced_core::Theme, R> {
+    fn from(w: HudMinimap<'a, M>) -> Self {
         Element::new(w)
     }
 }
@@ -888,25 +1266,76 @@ pub struct UnitIconSlot {
     pub marked: bool,
 }
 
+/// Click event emitted when a slot in [`HudUnitIconBar`] is clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitIconClick {
+    pub slot: usize,
+    pub right_button: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+}
+
+#[derive(Default)]
+struct HudUnitIconBarState {
+    pressed_button: Option<mouse::Button>,
+    modifiers: keyboard::Modifiers,
+}
+
 /// Selected-units icon strip (`EEUICUnitIconBar`, control 222): unit portrait icons with top HP bars and bevel frames.
-pub struct HudUnitIconBar {
+pub struct HudUnitIconBar<'a, M> {
     slots: Vec<UnitIconSlot>,
     frame: Option<image::Handle>,
     icon_size: (f32, f32),
     spacing: f32,
     width: Length,
     height: Length,
+    on_click: Option<Box<dyn Fn(UnitIconClick) -> M + 'a>>,
 }
 
-impl HudUnitIconBar {
+impl<'a, M> HudUnitIconBar<'a, M> {
     pub fn new(slots: Vec<UnitIconSlot>, frame: Option<image::Handle>, icon_size: (f32, f32), spacing: f32) -> Self {
-        Self { slots, frame, icon_size, spacing: spacing.clamp(0.05, 1.0), width: Length::Fill, height: Length::Fill }
+        Self {
+            slots,
+            frame,
+            icon_size,
+            spacing: spacing.clamp(0.05, 1.0),
+            width: Length::Fill,
+            height: Length::Fill,
+            on_click: None,
+        }
+    }
+
+    pub fn on_click(mut self, handler: impl Fn(UnitIconClick) -> M + 'a) -> Self {
+        self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    fn slot_at(&self, bounds: Rectangle, pos: Point) -> Option<usize> {
+        if self.slots.is_empty() || bounds.width <= 0.0 || bounds.height <= 0.0 || !bounds.contains(pos) {
+            return None;
+        }
+        let icon_h = if self.icon_size.1 > 1.0 { self.icon_size.1 } else { bounds.height };
+        let icon_w = if self.icon_size.0 > 1.0 { self.icon_size.0 } else { icon_h };
+        let step = icon_w * self.spacing + 1.0;
+        if step <= 0.0 {
+            return None;
+        }
+        let idx = ((pos.x - bounds.x) / step).floor() as isize;
+        (idx >= 0 && (idx as usize) < self.slots.len()).then_some(idx as usize)
     }
 }
 
-impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar {
+impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<'_, M> {
     fn size(&self) -> Size<Length> {
         Size::new(self.width, self.height)
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<HudUnitIconBarState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(HudUnitIconBarState::default())
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
@@ -916,6 +1345,67 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar 
     fn operate(&mut self, _tree: &mut Tree, layout: Layout<'_>, _renderer: &R, operation: &mut dyn Operation) {
         let mut tag = ProbeTag { key: "hud_unit_icon_bar", label: String::new() };
         operation.custom(None, layout.bounds(), &mut tag);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &R,
+        _clipboard: &mut dyn iced_core::Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<HudUnitIconBarState>();
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            state.modifiers = *mods;
+        }
+        let bounds = layout.bounds();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(btn @ (mouse::Button::Left | mouse::Button::Right)))
+                if self.on_click.is_some() && cursor.is_over(bounds) =>
+            {
+                state.pressed_button = Some(*btn);
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(btn @ (mouse::Button::Left | mouse::Button::Right)))
+                if state.pressed_button == Some(*btn) =>
+            {
+                state.pressed_button = None;
+                if let Some(pos) = cursor.position_over(bounds) {
+                    if let Some(slot) = self.slot_at(bounds, pos) {
+                        if let Some(on_click) = &self.on_click {
+                            shell.publish(on_click(UnitIconClick {
+                                slot,
+                                right_button: *btn == mouse::Button::Right,
+                                shift: state.modifiers.shift(),
+                                ctrl: state.modifiers.control(),
+                            }));
+                        }
+                    }
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &R,
+    ) -> mouse::Interaction {
+        if let Some(pos) = cursor.position_over(layout.bounds()) {
+            if self.on_click.is_some() && self.slot_at(layout.bounds(), pos).is_some() {
+                return mouse::Interaction::Pointer;
+            }
+        }
+        mouse::Interaction::None
     }
 
     fn draw(
@@ -1018,8 +1508,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar 
     }
 }
 
-impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudUnitIconBar> for Element<'a, M, iced_core::Theme, R> {
-    fn from(w: HudUnitIconBar) -> Self {
+impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudUnitIconBar<'a, M>> for Element<'a, M, iced_core::Theme, R> {
+    fn from(w: HudUnitIconBar<'a, M>) -> Self {
         Element::new(w)
     }
 }
@@ -1237,5 +1727,100 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for LayeredQuad {
 impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<LayeredQuad> for Element<'a, M, iced_core::Theme, R> {
     fn from(w: LayeredQuad) -> Self {
         Element::new(w)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_test::Simulator;
+
+    #[test]
+    fn sprite_button_emits_left_right_and_shift_clicks() {
+        let size = Size::new(100.0, 40.0);
+        let center = Point::new(50.0, 20.0);
+
+        let build = || -> Element<'static, ButtonClick, iced_core::Theme, iced_tiny_skia::Renderer> {
+            SpriteButton::new("btn").on_click(|c| c).into()
+        };
+
+        // Right-click
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(center);
+        sim.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: center }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+        ]);
+        let clicks: Vec<_> = sim.into_messages().collect();
+        assert_eq!(clicks, vec![ButtonClick { right_button: true, shift: false, ctrl: false, alt: false }]);
+
+        // Shift + left-click
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(center);
+        sim.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+            Event::Mouse(mouse::Event::CursorMoved { position: center }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        let clicks: Vec<_> = sim.into_messages().collect();
+        assert_eq!(clicks, vec![ButtonClick { right_button: false, shift: true, ctrl: false, alt: false }]);
+    }
+
+    #[test]
+    fn hud_minimap_emits_left_drag_and_right_events() {
+        let size = Size::new(200.0, 100.0);
+        let build = || -> Element<'static, MinimapEvent, iced_core::Theme, iced_tiny_skia::Renderer> {
+            HudMinimap::new(None, [[0.0; 4]; 4], false).on_event(|e| e).into()
+        };
+
+        let p0 = Point::new(40.0, 50.0);
+        let p1 = Point::new(160.0, 25.0);
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(p0);
+        sim.simulate([
+            Event::Mouse(mouse::Event::CursorMoved { position: p0 }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::CursorMoved { position: p1 }),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        ]);
+        let evs: Vec<_> = sim.into_messages().collect();
+        assert_eq!(evs.len(), 3, "got {evs:?}");
+        assert_eq!(evs[0].button, MinimapButton::Left);
+        assert!(!evs[0].drag);
+        assert!((evs[0].u - 0.2).abs() < 1e-4 && (evs[0].v - 0.5).abs() < 1e-4);
+        assert_eq!(evs[1].button, MinimapButton::Left);
+        assert!(evs[1].drag);
+        assert!((evs[1].u - 0.8).abs() < 1e-4 && (evs[1].v - 0.25).abs() < 1e-4);
+        assert_eq!(evs[2].button, MinimapButton::Right);
+        assert!(!evs[2].drag);
+    }
+
+    #[test]
+    fn hud_unit_icon_bar_emits_slot_button_and_modifiers() {
+        let size = Size::new(200.0, 40.0);
+        let slots = vec![
+            UnitIconSlot { icon: None, health: 1.0, marked: false },
+            UnitIconSlot { icon: None, health: 0.7, marked: false },
+            UnitIconSlot { icon: None, health: 0.3, marked: true },
+        ];
+        let build = || -> Element<'static, UnitIconClick, iced_core::Theme, iced_tiny_skia::Renderer> {
+            HudUnitIconBar::new(slots.clone(), None, (40.0, 40.0), 1.0).on_click(|c| c).into()
+        };
+
+        // Slot 2 starts at x = 2 * (40 * 1.0 + 1) = 82.
+        let p = Point::new(100.0, 20.0);
+        let mut sim = Simulator::with_size(iced_core::Settings::default(), size, build());
+        sim.point_at(p);
+        sim.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+            Event::Mouse(mouse::Event::CursorMoved { position: p }),
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ]);
+        let clicks: Vec<_> = sim.into_messages().collect();
+        assert_eq!(clicks, vec![UnitIconClick { slot: 2, right_button: false, shift: true, ctrl: false }]);
     }
 }

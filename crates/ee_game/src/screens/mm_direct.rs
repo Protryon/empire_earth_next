@@ -237,6 +237,19 @@ mod round13 {
         if rust_addr == 0 {
             return None;
         }
+        struct TerrainSectionGuard(bool);
+        impl Drop for TerrainSectionGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    mm_terrain_leave();
+                }
+            }
+        }
+        let locked = !m.mTerrainCriticalSection.is_null();
+        if locked {
+            mm_terrain_enter();
+        }
+        let _section_guard = TerrainSectionGuard(locked);
         let app_mm: &crate::app::minimap::EeAppMiniMap = crate::gamecpp::records::at_head_mut(rust_addr, 0);
         let pixels = app_mm.composite_rgba();
         let (sx, sy) = ee_render::gfx::minimap::map_scale(window_w, window_h, rect_w, rect_h);

@@ -75,11 +75,19 @@ pub struct Session<K = u32> {
     last_cursor: Option<Point>,
     probed: Vec<Probed>,
     text_focused: bool,
+    focusable_bounds: Vec<iced_core::Rectangle>,
 }
 
 impl<K> Default for Session<K> {
     fn default() -> Self {
-        Session { caches: Vec::new(), events: Vec::new(), last_cursor: None, probed: Vec::new(), text_focused: false }
+        Session {
+            caches: Vec::new(),
+            events: Vec::new(),
+            last_cursor: None,
+            probed: Vec::new(),
+            text_focused: false,
+            focusable_bounds: Vec::new(),
+        }
     }
 }
 
@@ -104,6 +112,11 @@ impl<K: Copy + PartialEq> Session<K> {
         self.text_focused
     }
 
+    /// Logical bounds of focusable widgets (text inputs) on the top layer from the last frame.
+    pub fn focusable_bounds(&self) -> &[iced_core::Rectangle] {
+        &self.focusable_bounds
+    }
+
     /// Forgets layer `key`'s widget state (a screen that opens again starts fresh).
     pub fn reset_layer(&mut self, key: K) {
         self.caches.retain(|(k, _)| *k != key);
@@ -116,6 +129,7 @@ impl<K: Copy + PartialEq> Session<K> {
         self.last_cursor = None;
         self.probed.clear();
         self.text_focused = false;
+        self.focusable_bounds.clear();
     }
 
     /// One frame on `renderer`: each layer (laid out at `logical`), bottom first, is built from its cache and drawn
@@ -141,6 +155,7 @@ impl<K: Copy + PartialEq> Session<K> {
         let mut messages = Vec::new();
         self.probed.clear();
         self.text_focused = false;
+        self.focusable_bounds.clear();
         for (index, layer) in layers.into_iter().enumerate() {
             let cache = self
                 .caches
@@ -166,6 +181,7 @@ impl<K: Copy + PartialEq> Session<K> {
                 let mut focus = FocusProbe::default();
                 ui.operate(renderer, &mut focus);
                 self.text_focused = focus.focused;
+                self.focusable_bounds = focus.focusable_bounds;
                 mouse::Cursor::Available(pointer)
             } else {
                 // under the top layer: no input, no hover
@@ -225,6 +241,11 @@ impl<M, K: Copy + PartialEq> Overlay<M, K> {
     /// Whether a widget of the top layer held the keyboard focus after the last frame.
     pub fn text_focused(&self) -> bool {
         self.session.text_focused()
+    }
+
+    /// Logical bounds of focusable widgets (text inputs) on the top layer from the last frame.
+    pub fn focusable_bounds(&self) -> &[iced_core::Rectangle] {
+        self.session.focusable_bounds()
     }
 
     /// Forgets layer `key`'s widget state and pictures (a screen that opens again starts fresh).

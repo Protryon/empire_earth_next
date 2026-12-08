@@ -4,25 +4,8 @@
 //! unit, the complex unit, the held text, LoadIcons' description and textures). The ops `hud_direct.rs` answers
 //! from the record itself never get here.
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::status_box::*;
-
-/// Live visual metadata recorded by `EEUIFMGStatusBox` for the iced HUD (pure safe readback).
-#[derive(Default)]
-struct BoxVisuals {
-    /// Form 11 control index (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
-    bar_icons: BTreeMap<u32, usize>,
-    /// Form 11 control index (`30, 31, 50, 51`) -> bar color code (`1` blue, `2` yellow, `3` green).
-    bar_colors: BTreeMap<u32, u8>,
-    /// Form 11 control index (`69..=77`) -> `(normal_icon_idx, pressed_icon_idx)`.
-    attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
-}
-
-static BOX_VISUALS: Mutex<BoxVisuals> =
-    Mutex::new(BoxVisuals { bar_icons: BTreeMap::new(), bar_colors: BTreeMap::new(), attr_icons: BTreeMap::new() });
 
 fn bar_control_index(box_ctl: i64) -> Option<u32> {
     match box_ctl {
@@ -32,20 +15,6 @@ fn bar_control_index(box_ctl: i64) -> Option<u32> {
         EE_SCREENS_BOX_CTL_FOURTH_BAR => Some(50),
         _ => None,
     }
-}
-
-/// Returns `(icon_index, color_code)` for a status bar control (`30, 31, 50, 51`).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn bar_visual(control_index: u32) -> (Option<usize>, u8) {
-    let v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
-    (v.bar_icons.get(&control_index).copied(), v.bar_colors.get(&control_index).copied().unwrap_or(3))
-}
-
-/// Returns `(normal_icon_index, pressed_icon_index)` for an attribute/upgrade button (`69..=77`).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn attr_visual(control_index: u32) -> (Option<usize>, Option<usize>) {
-    let v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
-    v.attr_icons.get(&control_index).copied().unwrap_or((None, None))
 }
 
 /// The three unit improvement textures (`LoadIcons`' index 1..3; 0 is unused).
@@ -82,6 +51,10 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
             }
         }
         EE_SCREENS_BOX_OP_NAME => {
+            if a == 0 {
+                // Start of `Fill` for a new selection: clear previous selection's visual metadata.
+                crate::iced_ui::clear_hud_box_visuals();
+            }
             // Fill (a 0) compares the stats' name with the pooled empty string, Refresh with ""
             c.sb_suffix_clear();
             let empty = if a == 0 { c.sb_name_empty_fill(call) } else { c.sb_name_empty(call) };
@@ -104,7 +77,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         EE_SCREENS_BOX_OP_BAR_ICON => {
             if let Some(ctl_idx) = bar_control_index(a) {
                 if (0..50).contains(&b) {
-                    BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner()).bar_icons.insert(ctl_idx, b as usize);
+                    crate::iced_ui::record_hud_bar_icon(ctl_idx, b as usize);
                 }
             }
             let bar = c.sb_bar_control(call, a);
@@ -117,7 +90,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         EE_SCREENS_BOX_OP_BAR_COLOR => {
             if let Some(ctl_idx) = bar_control_index(a) {
                 let color = if b == 1 || b == 2 { b as u8 } else { 3 };
-                BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner()).bar_colors.insert(ctl_idx, color);
+                crate::iced_ui::record_hud_bar_color(ctl_idx, color);
             }
             c.sb_bar_color(call, a, if b == 1 || b == 2 { b as u32 } else { 0 });
         }
@@ -125,13 +98,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         EE_SCREENS_BOX_OP_STRETCH => c.sb_stretch(call, a, b, cc),
         EE_SCREENS_BOX_OP_SET_BITMAP => {
             if (0..9).contains(&a) && (0..50).contains(&cc) {
-                let mut v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
-                let entry = v.attr_icons.entry(69 + a as u32).or_insert((None, None));
-                if b == 0 {
-                    entry.0 = Some(cc as usize);
-                } else {
-                    entry.1 = Some(cc as usize);
-                }
+                crate::iced_ui::record_hud_attr_icon(69 + a as u32, b != 0, cc as usize);
             }
             if b == 0 {
                 c.sb_button_set_normal(call, a, cc)
@@ -146,6 +113,7 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
             if a != 0 {
                 c.sb_portrait_set_unit(call)
             } else {
+                crate::iced_ui::clear_hud_box_visuals();
                 c.sb_portrait_clear(call)
             }
         }
@@ -234,6 +202,7 @@ fn set_icon_bitmap(c: &mut impl Cpp, bar: usize, bitmap: usize, rectangle: usize
 
 /// `EEUIFMGStatusBox::UnloadIcons`: the 50 attribute icon bitmaps released.
 pub(crate) fn unload_icons(c: &mut impl Cpp) {
+    crate::iced_ui::clear_hud_box_visuals();
     for icon in 0..50 {
         if c.sb_bitmap(icon) != 0 {
             c.sb_bitmap_dereference(icon);

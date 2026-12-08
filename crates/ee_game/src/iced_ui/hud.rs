@@ -21,7 +21,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use ee_iced::hud_widgets::{HudUnitIconBar, UnitIconSlot};
+use ee_iced::hud_widgets::{ButtonClick, HudUnitIconBar, MinimapEvent, UnitIconClick, UnitIconSlot};
+use ee_iced::wgpu;
 use ee_iced::{
     Element, FixedCanvas, HudMinimap, HudStatusBar, LayeredQuad, Rgba, SpriteButton, TiledSprite, UiRenderer,
 };
@@ -364,25 +365,18 @@ fn blocks_world_clicks(index: u32, role: ControlRole) -> bool {
 
 type CsvTable = (HashMap<String, usize>, Vec<Vec<String>>);
 
-/// Parses a `#eedata` CSV file (skipping the 3 `#` header lines) into header + rows.
-fn parse_db_csv(text: &str) -> Option<CsvTable> {
-    let mut lines = text.lines();
-    for _ in 0..3 {
-        lines.next()?;
+fn parse_eedata_csv(bytes: &[u8], label: &str) -> Result<CsvTable, String> {
+    let csv = ee_data::text::parse_csv(bytes).map_err(|e| format!("{label}: {}", String::from_utf8_lossy(&e.text)))?;
+    let mut header = HashMap::with_capacity(csv.header.len());
+    for (i, col) in csv.header.iter().enumerate() {
+        header.insert(String::from_utf8_lossy(col).trim().to_owned(), i);
     }
-    let header_line = lines.next()?;
-    let mut header = HashMap::new();
-    for (i, col) in header_line.split(',').enumerate() {
-        header.insert(col.trim().to_owned(), i);
-    }
-    let mut rows = Vec::new();
-    for line in lines {
-        if line.trim().is_empty() {
-            continue;
-        }
-        rows.push(line.split(',').map(|s| s.trim().to_owned()).collect());
-    }
-    Some((header, rows))
+    let rows = csv
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|cell| String::from_utf8_lossy(cell).trim().to_owned()).collect())
+        .collect();
+    Ok((header, rows))
 }
 
 fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name: &str) -> &'a str {
@@ -390,30 +384,26 @@ fn csv_col<'a>(hdr: &HashMap<String, usize>, row: &'a [String], name: &str) -> &
 }
 
 impl Form11Db {
-    /// Loads form 11's backgrounds and controls from `Data/db/{dbuiback.csv, dbuicontrols.csv}` under `root`,
-    /// falling back to [`Form11Db::builtin`] when the files are absent (e.g. unit tests without `Data/`).
-    pub fn load_from_root(root: &Path) -> Self {
+    /// Loads form 11's backgrounds and controls from `Data/db/{dbuiback.csv, dbuicontrols.csv}` under `root`
+    /// using the game's `ee_data::text::parse_csv` loader. Fails loudly on missing or corrupt tables.
+    pub fn load_from_root(root: &Path) -> Result<Self, String> {
         let back_path = root.join("Data/db/dbuiback.csv");
         let ctl_path = root.join("Data/db/dbuicontrols.csv");
-        let Ok(back_bytes) = std::fs::read(&back_path) else {
-            return Self::builtin();
-        };
-        let Ok(ctl_bytes) = std::fs::read(&ctl_path) else {
-            return Self::builtin();
-        };
-        let back_str = String::from_utf8_lossy(&back_bytes);
-        let ctl_str = String::from_utf8_lossy(&ctl_bytes);
-        Self::parse(&back_str, &ctl_str).unwrap_or_else(Self::builtin)
+        let back_bytes =
+            std::fs::read(&back_path).map_err(|e| format!("failed to read {}: {e}", back_path.display()))?;
+        let ctl_bytes = std::fs::read(&ctl_path).map_err(|e| format!("failed to read {}: {e}", ctl_path.display()))?;
+        Self::parse_bytes(&back_bytes, &ctl_bytes)
     }
 
-    fn parse(back_csv: &str, ctl_csv: &str) -> Option<Self> {
-        let (bh, brows) = parse_db_csv(back_csv)?;
+    pub fn parse_bytes(back_csv: &[u8], ctl_csv: &[u8]) -> Result<Self, String> {
+        let (bh, brows) = parse_eedata_csv(back_csv, "dbuiback.csv")?;
         let mut backgrounds = Vec::new();
         for row in &brows {
             if csv_col(&bh, row, "mFormID") != "scott_main_game_form" {
                 continue;
             }
-            let id: u32 = csv_col(&bh, row, "mBackgroundID").parse().ok()?;
+            let id_raw = csv_col(&bh, row, "mBackgroundID");
+            let id: u32 = id_raw.parse().map_err(|e| format!("dbuiback.csv: bad mBackgroundID {id_raw:?}: {e}"))?;
             let priority: u32 = csv_col(&bh, row, "mDrawPriority").parse().unwrap_or(0);
             let btype: u32 = csv_col(&bh, row, "mBackgroundType").parse().unwrap_or(0);
             let rect_frac = [
@@ -451,7 +441,7 @@ impl Form11Db {
         }
         backgrounds.sort_by_key(|b| (b.priority, b.id));
 
-        let (ch, crows) = parse_db_csv(ctl_csv)?;
+        let (ch, crows) = parse_eedata_csv(ctl_csv, "dbuicontrols.csv")?;
         let mut controls = Vec::new();
         for row in &crows {
             if csv_col(&ch, row, "mFormID") != "scott_main_game_form" {
@@ -537,9 +527,9 @@ impl Form11Db {
         }
         controls.sort_by_key(|c| c.index);
         if backgrounds.is_empty() || controls.is_empty() {
-            return None;
+            return Err("form 11 tables contain no scott_main_game_form backgrounds or controls".to_owned());
         }
-        Some(Form11Db { backgrounds, controls })
+        Ok(Form11Db { backgrounds, controls })
     }
 
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.
@@ -949,27 +939,45 @@ impl Form11Db {
 // Minimap Seam (CPU pixels now, Renderer R3.8 GPU texture later)
 // =====================================================================================================================
 
-/// Clean seam between the HUD minimap widget and its pixel producer.
+/// Clean seam between the HUD minimap widget and its pixel/texture producer.
 ///
-/// Today [`LiveHudHost`] populates [`MinimapSource::CpuPixels`] from `EEMiniMap`'s 128 x 128 terrain + 64 x 64
-/// unit/fog shadow. When Renderer R3.8 provides a GPU-rendered minimap texture, it plugs in
-/// [`MinimapSource::GpuTexture`] without changing `hud.rs`.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Under `render.engine == wgpu`, [`MinimapSource::GpuView`] binds `Renderer::minimap()`'s persistent
+/// `wgpu::TextureView` directly into `iced_wgpu`'s render pass with zero GPU readback.
+/// Under `classic` (and CPU `iced_tiny_skia` golden tests), [`MinimapSource::CpuPixels`] or
+/// [`MinimapSource::GpuTexture`] provides an `image::Handle`.
+#[derive(Clone, Debug, Default)]
 pub enum MinimapSource {
     /// No map pixels yet (draws black fog-of-war).
     #[default]
     Empty,
     /// CPU-composited top-down RGBA8 pixels (`width * height * 4` bytes).
     CpuPixels { width: u32, height: u32, pixels: Vec<u8> },
-    /// Pre-built GPU/image handle (Renderer R3.8 seam).
+    /// Pre-built iced `image::Handle` (used by unit tests / CPU fallback).
     GpuTexture(image::Handle),
+    /// Shared `wgpu::TextureView` from `Renderer::minimap()` (zero GPU readback under `iced_wgpu`).
+    GpuView { view: Arc<wgpu::TextureView>, revision: u64 },
+}
+
+impl PartialEq for MinimapSource {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Empty, Self::Empty) => true,
+            (
+                Self::CpuPixels { width: w1, height: h1, pixels: p1 },
+                Self::CpuPixels { width: w2, height: h2, pixels: p2 },
+            ) => w1 == w2 && h1 == h2 && p1 == p2,
+            (Self::GpuTexture(a), Self::GpuTexture(b)) => a == b,
+            (Self::GpuView { revision: r1, .. }, Self::GpuView { revision: r2, .. }) => r1 == r2,
+            _ => false,
+        }
+    }
 }
 
 impl MinimapSource {
-    /// Converts this source into an iced [`image::Handle`] for rendering.
+    /// Converts this source into an iced [`image::Handle`] for CPU/fallback rendering.
     pub fn to_handle(&self) -> Option<image::Handle> {
         match self {
-            Self::Empty => None,
+            Self::Empty | Self::GpuView { .. } => None,
             Self::CpuPixels { width, height, pixels }
                 if *width > 0 && *height > 0 && pixels.len() == (*width as usize) * (*height as usize) * 4 =>
             {
@@ -977,6 +985,14 @@ impl MinimapSource {
             }
             Self::CpuPixels { .. } => None,
             Self::GpuTexture(h) => Some(h.clone()),
+        }
+    }
+
+    /// Returns the shared `wgpu::TextureView` and revision when backed by a zero-readback GPU texture.
+    pub fn gpu_view(&self) -> Option<(&wgpu::TextureView, u64)> {
+        match self {
+            Self::GpuView { view, revision } => Some((view.as_ref(), *revision)),
+            _ => None,
         }
     }
 }
@@ -991,9 +1007,23 @@ pub struct MinimapSnapshot {
 }
 
 impl MinimapSnapshot {
-    /// Builds a minimap snapshot from Renderer R3.8's persistent GPU texture readback (`Renderer::minimap()`).
-    /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into `rgba`, so
+    /// Builds a zero-readback minimap snapshot directly from `Renderer::minimap()`'s persistent `wgpu::TextureView`.
+    /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into the texture, so
     /// CPU line drawing is disabled to avoid double-drawing.
+    pub fn from_gpu_view(
+        view: wgpu::TextureView,
+        revision: u64,
+        camera_lines: [[f32; 4]; 4],
+        gpu_composited_lines: bool,
+    ) -> Self {
+        Self {
+            source: MinimapSource::GpuView { view: Arc::new(view), revision },
+            camera_lines,
+            show_camera_lines: !gpu_composited_lines,
+        }
+    }
+
+    /// Builds a minimap snapshot from RGBA8 pixels (used by CPU/golden tests).
     pub fn from_gpu_readback(
         width: u32,
         height: u32,
@@ -1239,15 +1269,10 @@ struct ButtonIconCache {
     handles: HashMap<i32, Option<image::Handle>>,
 }
 
-fn load_button_specs(root: &Path) -> HashMap<i32, ButtonIconSpec> {
+fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
     let path = root.join("Data/db/dbbuttons.csv");
-    let Ok(bytes) = std::fs::read(&path) else {
-        return HashMap::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let Some((hdr, rows)) = parse_db_csv(&text) else {
-        return HashMap::new();
-    };
+    let bytes = std::fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    let (hdr, rows) = parse_eedata_csv(&bytes, "dbbuttons.csv")?;
     let mut out = HashMap::with_capacity(rows.len());
     for row in &rows {
         let Ok(id) = csv_col(&hdr, row, "row").parse::<i32>() else {
@@ -1261,7 +1286,7 @@ fn load_button_specs(root: &Path) -> HashMap<i32, ButtonIconSpec> {
         let r = csv_col(&hdr, row, "mRow").parse::<i32>().unwrap_or(0);
         out.insert(id, ButtonIconSpec { texture, col, row: r });
     }
-    out
+    Ok(out)
 }
 
 /// Cuts one `EEButtonObject` face out of `tex` matching `ee_data::tables::button_cell`:
@@ -1320,7 +1345,7 @@ impl Assets {
 
     /// Loads form 11's db definitions and preloads + cuts every referenced HUD texture from `Data/Textures/`.
     pub fn load() -> Result<Self, String> {
-        let db = Form11Db::load_from_root(Path::new("."));
+        let db = Form11Db::load_from_root(Path::new("."))?;
         let mut raw_textures: HashMap<String, Rgba> = HashMap::new();
         let mut cuts: Vec<SpriteCut> = Vec::new();
 
@@ -1375,7 +1400,7 @@ impl Assets {
         }
 
         let dither = theme::texture("dither").ok().map(|img| img.handle());
-        let button_specs = load_button_specs(Path::new("."));
+        let button_specs = load_button_specs(Path::new("."))?;
 
         Ok(Assets {
             db,
@@ -1460,40 +1485,57 @@ impl Assets {
 // =====================================================================================================================
 
 /// Events produced by interacting with the HUD widgets.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    /// Clicked toolkit control `index` (`mFormIndex` on form 11).
-    ControlClicked(u32),
+    /// Clicked toolkit control `index` (`mFormIndex` on form 11) with mouse button + modifiers.
+    ControlClicked(u32, ButtonClick),
     /// Hover changed on a control (`Some(help)` while hovered, `None` on leave).
     HoverHelp(Option<String>),
+    /// Left/right click or left-drag on the minimap (`CTL_MINIMAP`, normalized `[0..1]` coords).
+    Minimap(MinimapEvent),
+    /// Left/right click on a unit slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR`).
+    UnitIconClicked(UnitIconClick),
 }
 
 /// Actions dispatched back to the game on the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Dispatch a `screens::main_game` event (`EE_SCREENS_MG_*`).
     MainGameEvent(u32),
     /// Dispatch a `screens::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(u32),
-    /// Fire `ButtonUp` on form 11 control `index` (`dbuicontrols.csv` `mFormIndex`).
-    TriggerControl(u32),
+    /// Fire `ButtonUp` (left) or `MouseRButtonUp` (right) on form 11 control `index` (`mFormIndex`),
+    /// preserving modifier state (e.g. Shift+click to queue/dequeue 5).
+    TriggerControl { control: u32, right_button: bool, shift: bool },
+    /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
+    Minimap(MinimapEvent),
+    /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
+    UnitIconClick(UnitIconClick),
 }
 
 /// Maps a form 11 control click to its toolkit [`Action`].
 pub fn action_for_control(control: u32) -> Action {
-    match control {
-        CTL_OPTIONS => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
-        CTL_DIPLOMACY => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-        CTL_CIV_BUILDER => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
-        CTL_GAME_CLOCK => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
-        CTL_BRIEFING => Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
-        CTL_PREV_MESSAGES => Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
-        CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
-        CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
-        CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
-        CTL_CANCEL_UI_MODE => Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
-        other => Action::TriggerControl(other),
+    action_for_control_click(control, ButtonClick::default())
+}
+
+/// Maps a form 11 control click with mouse button + modifiers to its toolkit [`Action`].
+pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
+    if !click.right_button {
+        match control {
+            CTL_OPTIONS => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
+            CTL_DIPLOMACY => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
+            CTL_CIV_BUILDER => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+            CTL_GAME_CLOCK => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
+            CTL_BRIEFING => return Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
+            CTL_PREV_MESSAGES => return Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
+            CTL_CHAT => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
+            CTL_HIDDEN_UNITS => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
+            CTL_MINIMAP_FLARE => return Action::MainGameEvent(EE_SCREENS_MG_FLARE),
+            CTL_CANCEL_UI_MODE => return Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
+            _ => {}
+        }
     }
+    Action::TriggerControl { control, right_button: click.right_button, shift: click.shift }
 }
 
 /// Live state of the iced in-game HUD overlay.
@@ -1575,10 +1617,9 @@ impl HudScreen {
                 self.hover_help = help.unwrap_or_default();
                 None
             }
-            Message::ControlClicked(index) => {
-                theme::play_button_click_sound();
-                Some(action_for_control(index))
-            }
+            Message::ControlClicked(index, click) => Some(action_for_control_click(index, click)),
+            Message::Minimap(ev) => Some(Action::Minimap(ev)),
+            Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
         }
     }
 
@@ -1672,7 +1713,11 @@ impl HudScreen {
                 ControlRole::MiniMap => {
                     let active_mm = self.active_minimap();
                     let handle = active_mm.source.to_handle();
-                    let mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines);
+                    let mut mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines)
+                        .on_event(Message::Minimap);
+                    if let Some((view, revision)) = active_mm.source.gpu_view() {
+                        mm = mm.gpu_texture(view.clone(), revision);
+                    }
                     items.push((rect, mm.into()));
                 }
                 ControlRole::UnitIconBar => {
@@ -1690,7 +1735,8 @@ impl HudScreen {
                             .collect();
                         let icon_h = if bar.icon_h > 1.0 { bar.icon_h } else { rect.height };
                         let icon_w = if bar.icon_w > 1.0 { bar.icon_w } else { icon_h };
-                        let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing);
+                        let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing)
+                            .on_click(Message::UnitIconClicked);
                         items.push((rect, widget.into()));
                     }
                 }
@@ -1709,6 +1755,7 @@ impl HudScreen {
                     let help = live_ctl.help.clone();
                     let key = probe_key_for_control(live_ctl.index);
                     let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
+                    let ctl_index = live_ctl.index;
                     let mut btn = SpriteButton::new(key)
                         .underlay(underlay)
                         .dither(self.assets.dither.clone())
@@ -1717,7 +1764,7 @@ impl HudScreen {
                         .backdrop(backdrop)
                         .forced_pressed(live_ctl.pressed)
                         .disabled(live_ctl.disabled)
-                        .on_press(Message::ControlClicked(live_ctl.index))
+                        .on_click(move |click| Message::ControlClicked(ctl_index, click))
                         .on_hover(move |over| {
                             Message::HoverHelp(if over && !help.is_empty() { Some(help.clone()) } else { None })
                         });
