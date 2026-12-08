@@ -247,11 +247,11 @@ impl CustomCampaignDialog {
         let desc_scroll = scrollable(
             container(
                 text(self.snapshot.description.clone())
-                    .size(11.5 * sy)
+                    .size(11.0 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE),
             )
-            .padding([2.0 * sy, 3.0 * sx])
+            .padding([1.0 * sy, 2.0 * sx])
             .width(Length::Fill),
         )
         .width(Length::Fill)
@@ -262,11 +262,19 @@ impl CustomCampaignDialog {
             st.vertical_rail.border = Border::default();
             st
         });
-        let desc_box = container(desc_scroll).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
-            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
-            border: Border::default(),
-            ..Default::default()
-        });
+        let desc_box = theme::bevel_frame(
+            container(desc_scroll)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
+                    border: Border::default(),
+                    ..Default::default()
+                })
+                .into(),
+            2.0,
+            true,
+        );
         layers.push(theme::place(desc_box, dr.x, dr.y, Length::Fixed(dr.width), Length::Fixed(dr.height)));
 
         // Campaign list box (`choose_custom_camp_camp_list_box`, control 2: `bgOp=0.4`)
@@ -300,21 +308,26 @@ impl CustomCampaignDialog {
                     .into()
             })
             .collect();
-        let list_box = container(scrollable(column(rows).spacing(0.0)).width(Length::Fill).height(Length::Fill).style(
-            |theme, status| {
-                let mut st = scrollable::default(theme, status);
-                st.vertical_rail.background = None;
-                st.vertical_rail.border = Border::default();
-                st
-            },
-        ))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
-            border: Border::default(),
-            ..Default::default()
-        });
+        let list_box = theme::bevel_frame(
+            container(scrollable(column(rows).spacing(0.0)).width(Length::Fill).height(Length::Fill).style(
+                |theme, status| {
+                    let mut st = scrollable::default(theme, status);
+                    st.vertical_rail.background = None;
+                    st.vertical_rail.border = Border::default();
+                    st
+                },
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
+                border: Border::default(),
+                ..Default::default()
+            })
+            .into(),
+            2.0,
+            true,
+        );
         let list_probed = ProbeWrap::new("campaign_list", "", list_box);
         layers.push(theme::place(list_probed, lr.x, lr.y, Length::Fixed(lr.width), Length::Fixed(lr.height)));
 

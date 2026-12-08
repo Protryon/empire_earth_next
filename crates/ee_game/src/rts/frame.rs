@@ -69,7 +69,7 @@ pub fn is_wgpu_engine() -> bool {
 
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
 #[cfg(not(test))]
-pub fn sync_minimap() {
+pub fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
     if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
         return;
     }
@@ -77,7 +77,10 @@ pub fn sync_minimap() {
     if w == 0 || h == 0 {
         return;
     }
-    if let Some((width, height, pixels, camera_lines)) = crate::screens::mm_direct::minimap_snapshot(w, h, 128.0, 128.0)
+    let rect_w = if rect_w_frac > 0.0 { w as f32 * rect_w_frac } else { 128.0 };
+    let rect_h = if rect_h_frac > 0.0 { h as f32 * rect_h_frac } else { 128.0 };
+    if let Some((width, height, pixels, camera_lines)) =
+        crate::screens::mm_direct::minimap_snapshot(w, h, rect_w, rect_h)
     {
         let mut desc = ee_render::renderer::minimap::MinimapDesc {
             width,
@@ -106,11 +109,11 @@ pub enum GpuMinimapView {
 /// Composites and uploads at most once per frame (only when dirty), returns a cloned `wgpu::TextureView` with
 /// zero GPU readback, and returns [`GpuMinimapView::Inactive`] when `render.engine == classic`.
 #[cfg(not(test))]
-pub fn poll_gpu_minimap(last_revision: u64) -> GpuMinimapView {
+pub fn poll_gpu_minimap(last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
     if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
         return GpuMinimapView::Inactive;
     }
-    sync_minimap();
+    sync_minimap(rect_w_frac, rect_h_frac);
     let mut out = GpuMinimapView::Inactive;
     draw_into_frame(&mut |r, targets| {
         if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {
@@ -135,7 +138,7 @@ pub fn poll_gpu_minimap(last_revision: u64) -> GpuMinimapView {
 }
 
 #[cfg(test)]
-pub fn poll_gpu_minimap(_last_revision: u64) -> GpuMinimapView {
+pub fn poll_gpu_minimap(_last_revision: u64, _rect_w_frac: f32, _rect_h_frac: f32) -> GpuMinimapView {
     GpuMinimapView::Inactive
 }
 

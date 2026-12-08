@@ -253,35 +253,36 @@ impl SinglePlayer {
 
         // Player Name edit box (`sp_player_name_edit_box`, control 8, `tahoma_14`)
         let edit_rect = theme::scale_rect([220.0, 145.0, 520.0, 171.0], size);
-        let edit = container(
-            text_input("", &self.player_name)
-                .on_input(Message::PlayerNameChanged)
-                .font(theme::sans(iced_core::font::Weight::Normal))
-                .size(14.0 * sy)
-                .padding([2.0 * sy, 2.0 * sx])
-                .width(Length::Fill)
-                .style(|_theme, status| {
-                    let (border_color, border_width) = match status {
-                        text_input::Status::Focused { .. } => (Color::from_rgb8(0, 0, 255), 1.0),
-                        _ => (Color::BLACK, 0.0),
-                    };
-                    text_input::Style {
-                        background: Color::BLACK.into(),
-                        border: Border { color: border_color, width: border_width, radius: 0.0.into() },
-                        icon: Color::WHITE,
-                        placeholder: Color::from_rgb8(160, 160, 160),
-                        value: Color::WHITE,
-                        selection: Color::from_rgb8(50, 100, 200),
-                    }
-                }),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Color::BLACK.into()),
-            border: Border { color: Color::from_rgb8(80, 85, 85), width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        });
+        let edit = theme::bevel_frame(
+            container(
+                text_input("", &self.player_name)
+                    .on_input(Message::PlayerNameChanged)
+                    .font(theme::sans(iced_core::font::Weight::Normal))
+                    .size(14.0 * sy)
+                    .padding([1.0 * sy, 2.0 * sx])
+                    .width(Length::Fill)
+                    .style(|_theme, status| {
+                        let (border_color, border_width) = match status {
+                            text_input::Status::Focused { .. } => (Color::from_rgb8(0, 0, 255), 1.0),
+                            _ => (Color::BLACK, 0.0),
+                        };
+                        text_input::Style {
+                            background: Color::BLACK.into(),
+                            border: Border { color: border_color, width: border_width, radius: 0.0.into() },
+                            icon: Color::WHITE,
+                            placeholder: Color::from_rgb8(160, 160, 160),
+                            value: Color::WHITE,
+                            selection: Color::from_rgb8(50, 100, 200),
+                        }
+                    }),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() })
+            .into(),
+            2.0,
+            true,
+        );
         layers.push(theme::place(
             edit,
             edit_rect.x,
