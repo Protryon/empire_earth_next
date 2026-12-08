@@ -177,7 +177,7 @@ impl PickModels for Table<'_> {
         GameModels.material(m, index, lod)
     }
     fn triangle(&self, m: *const c_void, frame: u32, lod: u32, polygon: u32, start: u32) -> [Ge3DPoint; 3] {
-        GameModels.triangle(m, frame, lod, polygon, start)
+        GameModels.triangle(m, crate::ge::physical_walk::TriangleKey { frame, lod, polygon, vertex_start: start })
     }
     fn sub_model_count(&self, m: *const c_void) -> u32 {
         GameModels.sub_model_count(m)

@@ -131,7 +131,6 @@ enum RastCmd<'a> {
     TexStage(usize, TexStage, u32),
     TexMipBias(usize, f32),
     MeshGet(*const EeGeTerrainMesh, EeGeTmVal),
-    MeshGetF(*const EeGeTerrainMesh, EeGeTmVal, &'a mut f32),
     MeshVisibleRow(*const EeGeTerrainMesh, u32, &'a mut [i32; 3]),
 }
 
@@ -232,10 +231,6 @@ fn exec(cmd: RastCmd<'_>) -> isize {
                 0
             }
             RastCmd::MeshGet(mesh, val) => ee_ge_tm_get(mesh, val) as isize,
-            RastCmd::MeshGetF(mesh, what, out) => {
-                *out = ee_render::ge::tmobj::ee_ge_tm_get_f(mesh, what);
-                0
-            }
             RastCmd::MeshVisibleRow(mesh, row, out) => {
                 let [y, first, last] = out;
                 ee_ge_tm_visible_row_parts(mesh, row, y, first, last);
@@ -650,12 +645,6 @@ pub(crate) fn world_terrain() -> &'static TerrainField {
 
 pub(crate) fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
     exec(RastCmd::MeshGet(mesh, val)) as usize
-}
-
-pub(crate) fn mesh_get_f(mesh: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 {
-    let mut out = 0.0;
-    exec(RastCmd::MeshGetF(mesh, what, &mut out));
-    out
 }
 
 /// `GetNumVisibleTileRows()`.

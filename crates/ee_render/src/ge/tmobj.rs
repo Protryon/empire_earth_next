@@ -451,6 +451,7 @@ impl EeGeTerrainMesh {
         ) {
             self.visible_water_percentage = water;
             self.visible_space_percentage = space;
+            terrain.set_visible_percentages(water, space);
         }
     }
 
@@ -555,6 +556,7 @@ impl EeGeTerrainMesh {
         m.a.water_visible.as_flattened_mut().copy_from_slice(&plan.water_visible[..SIDE * SIDE]);
         m.visible_poly_count = plan.visible_poly_count;
         m.num_visible_tiles = plan.num_visible_tiles;
+        terrain.set_visible_tile_count(plan.num_visible_tiles);
         m.visible_rows = plan.rows.as_chunks::<3>().0.to_vec();
         m.visible_bottom_left_x = plan.bottom_left_x;
         m.visible_bottom_left_y = plan.bottom_left_y;

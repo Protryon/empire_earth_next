@@ -119,6 +119,7 @@ pub struct VisiblePlan {
     pub num_visible_tiles: u32,
     pub visible_poly_count: u32,
     /// `side * side` flags each, `[a][b]` at `a * side + b`.
+    pub side: usize,
     pub terrain_visible: Vec<u8>,
     pub water_visible: Vec<u8>,
     /// The terrain materials' textures (0 for the untextured first one); a material's index is its position.
@@ -132,6 +133,16 @@ pub struct VisiblePlan {
     pub cliff_points: Vec<Ge3DPoint>,
     /// Per cliff vertex, the terrain render vertex (`[a][b]`) whose visibility it follows.
     pub cliff_links: Vec<u32>,
+}
+
+impl VisiblePlan {
+    /// Whether terrain point `(x, y)` (in map coordinates) is marked visible in this plan.
+    pub fn is_point_visible(&self, x: u32, y: u32) -> bool {
+        let a = x.wrapping_sub(self.bottom_left_x) as usize;
+        let b = y.wrapping_sub(self.bottom_left_y) as usize;
+        let side = self.side;
+        a < side && b < side && self.terrain_visible[a * side + b] != 0
+    }
 }
 
 /// `GETerrainMesh::mTerrainPolygons`' and `mWaterPolygons`' sizes.
@@ -745,6 +756,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
     let water_indices = input.water_texture_indices;
     let mesh = Mesh { input, sets, water_indices };
     let mut plan = VisiblePlan {
+        side,
         terrain_visible: vec![0; side * side],
         water_visible: vec![0; side * side],
         ..VisiblePlan::default()

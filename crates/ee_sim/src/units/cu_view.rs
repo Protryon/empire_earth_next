@@ -2938,11 +2938,11 @@ pub(crate) fn dop_view(
             }
             // units round 18 (fork B): the complex doppelganger's transformation, a record member now
             EE_UNITS_DOP_LOAD_TRANSFORMATION => {
-                (crate::host::game().ee_ge_t_load)(&mut (*fields()).mTransformation, p(a));
+                ee_data::value_codecs::transform_load(&mut (*fields()).mTransformation, ee_base::fs::CppFile(p(a)));
                 0
             }
             EE_UNITS_DOP_SAVE_TRANSFORMATION => {
-                (crate::host::game().ee_ge_t_save)(&(*fields()).mTransformation, p(a));
+                ee_data::value_codecs::transform_save(&(*fields()).mTransformation, ee_base::fs::CppFile(p(a)));
                 0
             }
             EE_UNITS_DOP_TRANSFORMATION_OF => {
