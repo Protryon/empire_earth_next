@@ -1,7 +1,7 @@
 {
   "exercise": "iced",
-  "a": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/fixture_game/20261208-084103-s0",
-  "b": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/fixture_game/20261208-084344-s0",
+  "a": "/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/fixture_game/20261208-111016-s0",
+  "b": "/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/fixture_game/20261208-111257-s0",
   "switches": [
     "ui_iced.main_menu",
     "ui_iced.single_player",
@@ -35,6 +35,10 @@
   ],
   "tolerance": 8,
   "max_diff": 2.0,
+  "expected_size": [
+    1024,
+    768
+  ],
   "overrides": {},
   "passed": false,
   "failures": [
@@ -78,6 +82,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -103,7 +111,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 53516,
+        "thin_pixels": 43691,
+        "solid_pixels": 9825,
+        "high_grad_pixels": 49808,
+        "flat_pixels": 3708,
+        "total_pct": 6.8049,
+        "thin_stroke_pct": 5.5556,
+        "solid_block_pct": 1.2493,
+        "high_grad_pct": 6.3334,
+        "flat_region_pct": 0.4715
+      }
     },
     "campaign-picker": {
       "share": 0.03376007080078125,
@@ -123,6 +143,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -148,7 +172,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 26550,
+        "thin_pixels": 21717,
+        "solid_pixels": 4833,
+        "high_grad_pixels": 26545,
+        "flat_pixels": 5,
+        "total_pct": 3.376,
+        "thin_stroke_pct": 2.7615,
+        "solid_block_pct": 0.6145,
+        "high_grad_pct": 3.3754,
+        "flat_region_pct": 0.0006
+      }
     },
     "campaign-scenario": {
       "share": 0.062253316243489586,
@@ -168,6 +204,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -195,12 +235,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 48958,
+        "thin_pixels": 37259,
+        "solid_pixels": 11699,
+        "high_grad_pixels": 48832,
+        "flat_pixels": 126,
+        "total_pct": 6.2253,
+        "thin_stroke_pct": 4.7377,
+        "solid_block_pct": 1.4876,
+        "high_grad_pct": 6.2093,
+        "flat_region_pct": 0.016
+      }
     },
     "chat-input": {
-      "share": 0.027109781901041668,
-      "diff_pct": 2.711,
-      "pixels": 21320,
+      "share": 0.027125040690104168,
+      "diff_pct": 2.7125,
+      "pixels": 21332,
       "box": [
         2,
         1,
@@ -215,6 +267,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -254,12 +310,24 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 21332,
+        "thin_pixels": 17644,
+        "solid_pixels": 3688,
+        "high_grad_pixels": 20959,
+        "flat_pixels": 373,
+        "total_pct": 2.7125,
+        "thin_stroke_pct": 2.2436,
+        "solid_block_pct": 0.469,
+        "high_grad_pct": 2.6651,
+        "flat_region_pct": 0.0474
+      }
     },
     "chat-log": {
-      "share": 0.03188959757486979,
-      "diff_pct": 3.189,
-      "pixels": 25079,
+      "share": 0.03189977010091146,
+      "diff_pct": 3.19,
+      "pixels": 25087,
       "box": [
         2,
         1,
@@ -274,6 +342,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -313,7 +385,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 25087,
+        "thin_pixels": 21956,
+        "solid_pixels": 3131,
+        "high_grad_pixels": 24770,
+        "flat_pixels": 317,
+        "total_pct": 3.19,
+        "thin_stroke_pct": 2.7918,
+        "solid_block_pct": 0.3981,
+        "high_grad_pct": 3.1497,
+        "flat_region_pct": 0.0403
+      }
     },
     "civ-builder": {
       "share": 0.03967920939127604,
@@ -333,6 +417,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -358,7 +446,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 31205,
+        "thin_pixels": 20991,
+        "solid_pixels": 10214,
+        "high_grad_pixels": 25667,
+        "flat_pixels": 5538,
+        "total_pct": 3.9679,
+        "thin_stroke_pct": 2.6691,
+        "solid_block_pct": 1.2988,
+        "high_grad_pct": 3.2637,
+        "flat_region_pct": 0.7042
+      }
     },
     "civ-choice": {
       "share": 0.015970865885416668,
@@ -378,6 +478,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -405,7 +509,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 12560,
+        "thin_pixels": 12133,
+        "solid_pixels": 427,
+        "high_grad_pixels": 12558,
+        "flat_pixels": 2,
+        "total_pct": 1.5971,
+        "thin_stroke_pct": 1.5428,
+        "solid_block_pct": 0.0543,
+        "high_grad_pct": 1.5968,
+        "flat_region_pct": 0.0003
+      }
     },
     "civ-save": {
       "share": 0.07438405354817708,
@@ -425,6 +541,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -452,7 +572,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 58498,
+        "thin_pixels": 41087,
+        "solid_pixels": 17411,
+        "high_grad_pixels": 47007,
+        "flat_pixels": 11491,
+        "total_pct": 7.4384,
+        "thin_stroke_pct": 5.2245,
+        "solid_block_pct": 2.2139,
+        "high_grad_pct": 5.9772,
+        "flat_region_pct": 1.4612
+      }
     },
     "custom-campaign": {
       "share": 0.05677668253580729,
@@ -472,6 +604,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -499,12 +635,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 44651,
+        "thin_pixels": 38313,
+        "solid_pixels": 6338,
+        "high_grad_pixels": 43475,
+        "flat_pixels": 1176,
+        "total_pct": 5.6777,
+        "thin_stroke_pct": 4.8717,
+        "solid_block_pct": 0.8059,
+        "high_grad_pct": 5.5281,
+        "flat_region_pct": 0.1495
+      }
     },
     "diplomacy": {
-      "share": 0.055454254150390625,
-      "diff_pct": 5.5454,
-      "pixels": 43611,
+      "share": 0.05546696980794271,
+      "diff_pct": 5.5467,
+      "pixels": 43621,
       "box": [
         2,
         1,
@@ -519,6 +667,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -558,7 +710,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 43621,
+        "thin_pixels": 32608,
+        "solid_pixels": 11013,
+        "high_grad_pixels": 40041,
+        "flat_pixels": 3580,
+        "total_pct": 5.5467,
+        "thin_stroke_pct": 4.1463,
+        "solid_block_pct": 1.4004,
+        "high_grad_pct": 5.0915,
+        "flat_region_pct": 0.4552
+      }
     },
     "editor": {
       "share": 0.0174560546875,
@@ -578,6 +742,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -603,7 +771,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 13728,
+        "thin_pixels": 11259,
+        "solid_pixels": 2469,
+        "high_grad_pixels": 7875,
+        "flat_pixels": 5853,
+        "total_pct": 1.7456,
+        "thin_stroke_pct": 1.4317,
+        "solid_block_pct": 0.3139,
+        "high_grad_pct": 1.0014,
+        "flat_region_pct": 0.7442
+      }
     },
     "editor-map-tab": {
       "share": 0.0174560546875,
@@ -623,6 +803,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -648,7 +832,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 13728,
+        "thin_pixels": 11259,
+        "solid_pixels": 2469,
+        "high_grad_pixels": 7875,
+        "flat_pixels": 5853,
+        "total_pct": 1.7456,
+        "thin_stroke_pct": 1.4317,
+        "solid_block_pct": 0.3139,
+        "high_grad_pct": 1.0014,
+        "flat_region_pct": 0.7442
+      }
     },
     "editor-players-tab": {
       "share": 0.03124237060546875,
@@ -668,6 +864,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -693,12 +893,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 24570,
+        "thin_pixels": 20251,
+        "solid_pixels": 4319,
+        "high_grad_pixels": 24224,
+        "flat_pixels": 346,
+        "total_pct": 3.1242,
+        "thin_stroke_pct": 2.575,
+        "solid_block_pct": 0.5492,
+        "high_grad_pct": 3.0802,
+        "flat_region_pct": 0.044
+      }
     },
     "editor-terrain-tab": {
-      "share": 0.03787867228190104,
-      "diff_pct": 3.7879,
-      "pixels": 29789,
+      "share": 0.037874857584635414,
+      "diff_pct": 3.7875,
+      "pixels": 29786,
       "box": [
         5,
         598,
@@ -713,6 +925,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -738,7 +954,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 29786,
+        "thin_pixels": 15216,
+        "solid_pixels": 14570,
+        "high_grad_pixels": 18645,
+        "flat_pixels": 11141,
+        "total_pct": 3.7875,
+        "thin_stroke_pct": 1.9348,
+        "solid_block_pct": 1.8527,
+        "high_grad_pct": 2.3708,
+        "flat_region_pct": 1.4167
+      }
     },
     "editor-triggers-tab": {
       "share": 0.016737620035807293,
@@ -758,6 +986,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -783,7 +1015,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 13163,
+        "thin_pixels": 10769,
+        "solid_pixels": 2394,
+        "high_grad_pixels": 7150,
+        "flat_pixels": 6013,
+        "total_pct": 1.6738,
+        "thin_stroke_pct": 1.3693,
+        "solid_block_pct": 0.3044,
+        "high_grad_pct": 0.9092,
+        "flat_region_pct": 0.7646
+      }
     },
     "game-tools": {
       "share": 0.015912373860677082,
@@ -803,6 +1047,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -826,57 +1074,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 12514,
+        "thin_pixels": 9646,
+        "solid_pixels": 2868,
+        "high_grad_pixels": 12513,
+        "flat_pixels": 1,
+        "total_pct": 1.5912,
+        "thin_stroke_pct": 1.2266,
+        "solid_block_pct": 0.3647,
+        "high_grad_pct": 1.5911,
+        "flat_region_pct": 0.0001
+      }
     },
     "hud": {
-      "share": 0.006441752115885417,
-      "diff_pct": 0.6442,
-      "pixels": 5066,
-      "box": [
-        2,
-        1,
-        1022,
-        767
-      ],
-      "size_a": [
-        1024,
-        768
-      ],
-      "size_b": [
-        1024,
-        768
-      ],
-      "limit_pct": 2.0,
-      "override_reason": null,
-      "gameplay": true,
-      "state_a": {
-        "form": 11,
-        "stack": [
-          12,
-          6,
-          11
-        ],
-        "pt": 30,
-        "selection": []
-      },
-      "state_b": {
-        "form": 11,
-        "stack": [
-          12,
-          6,
-          11
-        ],
-        "pt": 30,
-        "selection": []
-      },
-      "state_match": true,
-      "state_mismatch_reason": null,
-      "status": "PASS"
-    },
-    "hud-selected": {
-      "share": 0.018121083577473957,
-      "diff_pct": 1.8121,
-      "pixels": 14251,
+      "share": 0.006458282470703125,
+      "diff_pct": 0.6458,
+      "pixels": 5079,
       "box": [
         2,
         1,
@@ -891,6 +1106,71 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_b": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 5079,
+        "thin_pixels": 4600,
+        "solid_pixels": 479,
+        "high_grad_pixels": 4959,
+        "flat_pixels": 120,
+        "total_pct": 0.6458,
+        "thin_stroke_pct": 0.5849,
+        "solid_block_pct": 0.0609,
+        "high_grad_pct": 0.6306,
+        "flat_region_pct": 0.0153
+      }
+    },
+    "hud-selected": {
+      "share": 0.018136342366536457,
+      "diff_pct": 1.8136,
+      "pixels": 14263,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -928,7 +1208,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 14263,
+        "thin_pixels": 12368,
+        "solid_pixels": 1895,
+        "high_grad_pixels": 13962,
+        "flat_pixels": 301,
+        "total_pct": 1.8136,
+        "thin_stroke_pct": 1.5727,
+        "solid_block_pct": 0.241,
+        "high_grad_pct": 1.7754,
+        "flat_region_pct": 0.0383
+      }
     },
     "load-game": {
       "share": 0.011755625406901041,
@@ -948,6 +1240,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -973,12 +1269,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 9245,
+        "thin_pixels": 8073,
+        "solid_pixels": 1172,
+        "high_grad_pixels": 9198,
+        "flat_pixels": 47,
+        "total_pct": 1.1756,
+        "thin_stroke_pct": 1.0265,
+        "solid_block_pct": 0.149,
+        "high_grad_pct": 1.1696,
+        "flat_region_pct": 0.006
+      }
     },
     "main-menu": {
-      "share": 0.030364990234375,
-      "diff_pct": 3.0365,
-      "pixels": 23880,
+      "share": 0.030366261800130207,
+      "diff_pct": 3.0366,
+      "pixels": 23881,
       "box": [
         0,
         3,
@@ -993,6 +1301,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1014,12 +1326,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 23881,
+        "thin_pixels": 13951,
+        "solid_pixels": 9930,
+        "high_grad_pixels": 22385,
+        "flat_pixels": 1496,
+        "total_pct": 3.0366,
+        "thin_stroke_pct": 1.774,
+        "solid_block_pct": 1.2627,
+        "high_grad_pct": 2.8464,
+        "flat_region_pct": 0.1902
+      }
     },
     "pause-menu": {
-      "share": 0.039761861165364586,
-      "diff_pct": 3.9762,
-      "pixels": 31270,
+      "share": 0.03977203369140625,
+      "diff_pct": 3.9772,
+      "pixels": 31278,
       "box": [
         2,
         1,
@@ -1034,6 +1358,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -1073,7 +1401,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 31278,
+        "thin_pixels": 25788,
+        "solid_pixels": 5490,
+        "high_grad_pixels": 30961,
+        "flat_pixels": 317,
+        "total_pct": 3.9772,
+        "thin_stroke_pct": 3.2791,
+        "solid_block_pct": 0.6981,
+        "high_grad_pct": 3.9369,
+        "flat_region_pct": 0.0403
+      }
     },
     "post-game": {
       "share": 0.031903584798177086,
@@ -1093,6 +1433,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1118,7 +1462,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 25090,
+        "thin_pixels": 20382,
+        "solid_pixels": 4708,
+        "high_grad_pixels": 24918,
+        "flat_pixels": 172,
+        "total_pct": 3.1904,
+        "thin_stroke_pct": 2.5917,
+        "solid_block_pct": 0.5987,
+        "high_grad_pct": 3.1685,
+        "flat_region_pct": 0.0219
+      }
     },
     "random-map-setup": {
       "share": 0.03577295939127604,
@@ -1138,6 +1494,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1163,7 +1523,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 28133,
+        "thin_pixels": 23522,
+        "solid_pixels": 4611,
+        "high_grad_pixels": 28129,
+        "flat_pixels": 4,
+        "total_pct": 3.5773,
+        "thin_stroke_pct": 2.991,
+        "solid_block_pct": 0.5863,
+        "high_grad_pct": 3.5768,
+        "flat_region_pct": 0.0005
+      }
     },
     "save-game": {
       "share": 0.00959014892578125,
@@ -1183,6 +1555,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": true,
@@ -1222,7 +1598,19 @@
       },
       "state_match": true,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 7542,
+        "thin_pixels": 6477,
+        "solid_pixels": 1065,
+        "high_grad_pixels": 7355,
+        "flat_pixels": 187,
+        "total_pct": 0.959,
+        "thin_stroke_pct": 0.8236,
+        "solid_block_pct": 0.1354,
+        "high_grad_pct": 0.9352,
+        "flat_region_pct": 0.0238
+      }
     },
     "scenario-intro": {
       "share": 0.1525115966796875,
@@ -1242,6 +1630,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1269,7 +1661,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 119940,
+        "thin_pixels": 85942,
+        "solid_pixels": 33998,
+        "high_grad_pixels": 117137,
+        "flat_pixels": 2803,
+        "total_pct": 15.2512,
+        "thin_stroke_pct": 10.9281,
+        "solid_block_pct": 4.3231,
+        "high_grad_pct": 14.8947,
+        "flat_region_pct": 0.3564
+      }
     },
     "scenario-picker": {
       "share": 0.011652628580729166,
@@ -1289,6 +1693,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1314,7 +1722,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 9164,
+        "thin_pixels": 7878,
+        "solid_pixels": 1286,
+        "high_grad_pixels": 9111,
+        "flat_pixels": 53,
+        "total_pct": 1.1653,
+        "thin_stroke_pct": 1.0017,
+        "solid_block_pct": 0.1635,
+        "high_grad_pct": 1.1585,
+        "flat_region_pct": 0.0067
+      }
     },
     "settings-audio": {
       "share": 0.036206563313802086,
@@ -1334,6 +1754,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1357,7 +1781,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 28474,
+        "thin_pixels": 24145,
+        "solid_pixels": 4329,
+        "high_grad_pixels": 28437,
+        "flat_pixels": 37,
+        "total_pct": 3.6207,
+        "thin_stroke_pct": 3.0702,
+        "solid_block_pct": 0.5505,
+        "high_grad_pct": 3.616,
+        "flat_region_pct": 0.0047
+      }
     },
     "settings-interface": {
       "share": 0.035387674967447914,
@@ -1377,6 +1813,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1400,7 +1840,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 27830,
+        "thin_pixels": 23508,
+        "solid_pixels": 4322,
+        "high_grad_pixels": 27790,
+        "flat_pixels": 40,
+        "total_pct": 3.5388,
+        "thin_stroke_pct": 2.9892,
+        "solid_block_pct": 0.5496,
+        "high_grad_pct": 3.5337,
+        "flat_region_pct": 0.0051
+      }
     },
     "settings-video": {
       "share": 0.04089228312174479,
@@ -1420,6 +1872,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1443,7 +1899,19 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 32159,
+        "thin_pixels": 27515,
+        "solid_pixels": 4644,
+        "high_grad_pixels": 32156,
+        "flat_pixels": 3,
+        "total_pct": 4.0892,
+        "thin_stroke_pct": 3.4987,
+        "solid_block_pct": 0.5905,
+        "high_grad_pct": 4.0888,
+        "flat_region_pct": 0.0004
+      }
     },
     "single-player": {
       "share": 0.026728312174479168,
@@ -1463,6 +1931,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1486,12 +1958,24 @@
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "FAIL"
+      "status": "FAIL",
+      "text_breakdown": {
+        "total_pixels": 21020,
+        "thin_pixels": 16448,
+        "solid_pixels": 4572,
+        "high_grad_pixels": 21017,
+        "flat_pixels": 3,
+        "total_pct": 2.6728,
+        "thin_stroke_pct": 2.0915,
+        "solid_block_pct": 0.5814,
+        "high_grad_pct": 2.6724,
+        "flat_region_pct": 0.0004
+      }
     },
     "splash": {
-      "share": 0.017079671223958332,
-      "diff_pct": 1.708,
-      "pixels": 13432,
+      "share": 0.014124552408854166,
+      "diff_pct": 1.4125,
+      "pixels": 11108,
       "box": [
         196,
         513,
@@ -1506,6 +1990,10 @@
         1024,
         768
       ],
+      "size_match": true,
+      "size_mismatch_reason": null,
+      "missing": null,
+      "missing_reason": null,
       "limit_pct": 2.0,
       "override_reason": null,
       "gameplay": false,
@@ -1527,17 +2015,31 @@
           23
         ],
         "pt": 0,
-        "selection": null
+        "selection": []
       },
       "state_match": null,
       "state_mismatch_reason": null,
-      "status": "PASS"
+      "status": "PASS",
+      "text_breakdown": {
+        "total_pixels": 11108,
+        "thin_pixels": 2769,
+        "solid_pixels": 8339,
+        "high_grad_pixels": 5714,
+        "flat_pixels": 5394,
+        "total_pct": 1.4125,
+        "thin_stroke_pct": 0.3521,
+        "solid_block_pct": 1.0604,
+        "high_grad_pct": 0.7266,
+        "flat_region_pct": 0.6859
+      }
     }
   },
   "summary": {
     "total": 31,
     "passed": 11,
     "failed": 20,
-    "state_mismatches": 0
+    "state_mismatches": 0,
+    "size_mismatches": 0,
+    "missing_milestones": 0
   }
 }
