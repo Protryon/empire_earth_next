@@ -9,10 +9,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
-use ee_render::dx7::draw_ffi::{
-    ee_dx7r_draw_grid_lines, ee_dx7r_draw_terrain, ee_dx7r_draw_terrain_grid, ee_dx7r_draw_terrain_highlight,
-    ee_dx7r_draw_water, ee_dx7r_light_terrain, ee_dx7r_transform_to_camera,
-};
+use ee_render::dx7::draw_ffi::{ee_dx7r_light_terrain, ee_dx7r_transform_to_camera};
 use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_show_scene, ee_dx7r_video_memory, EeDx7Rasterizer};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
@@ -111,9 +108,6 @@ enum RastCmd<'a> {
         &'a TerrainField,
         &'a mut Option<ee_render::renderer::terrain::TerrainLights>,
     ),
-    DrawMeshPass(Rast, *const EeGeTerrainMesh, &'a TerrainField, bool, u8),
-    DrawHighlight(Rast, *const EeGeTerrainMesh, &'a TerrainField, &'a [i32; 4], &'a [f32; 3], f32, bool),
-    DrawGridLines(Rast, *const EeGeTerrainMesh, &'a TerrainField, &'a [[i32; 4]], usize, f32, bool),
     TransformToCamera(
         Rast,
         *const EeGeTerrainMesh,
@@ -126,7 +120,6 @@ enum RastCmd<'a> {
     ),
     AmbientColor(Rast, &'a mut [f32; 3]),
     AmbientIntensity(Rast, &'a mut f32),
-    DrawModel(Rast, usize, f32, bool),
     DrawBitmap(Rast, usize),
     TexStage(usize, TexStage, u32),
     TexMipBias(usize, f32),
@@ -167,41 +160,6 @@ fn exec(cmd: RastCmd<'_>) -> isize {
                 *out = ee_dx7r_light_terrain(r.dx7, r.screen, mesh.cast_mut(), terrain);
                 0
             }
-            RastCmd::DrawMeshPass(r, mesh, terrain, ortho, pass) => {
-                match pass {
-                    0 => ee_dx7r_draw_terrain(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
-                    1 => ee_dx7r_draw_water(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
-                    _ => ee_dx7r_draw_terrain_grid(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
-                };
-                0
-            }
-            RastCmd::DrawHighlight(r, mesh, terrain, rect, color, opacity, ortho) => {
-                ee_dx7r_draw_terrain_highlight(
-                    r.dx7,
-                    r.screen,
-                    mesh.cast_mut(),
-                    terrain,
-                    rect.as_ptr(),
-                    color.as_ptr(),
-                    opacity,
-                    ortho,
-                );
-                0
-            }
-            RastCmd::DrawGridLines(r, mesh, terrain, runs, texture, width, ortho) => {
-                ee_dx7r_draw_grid_lines(
-                    r.dx7,
-                    r.screen,
-                    mesh.cast_mut(),
-                    terrain,
-                    runs.as_ptr(),
-                    runs.len(),
-                    texture as *mut c_void,
-                    width,
-                    ortho,
-                );
-                0
-            }
             RastCmd::TransformToCamera(r, mesh, terrain, vp, scale, water_only, ortho, out) => {
                 *out =
                     ee_dx7r_transform_to_camera(r.dx7, mesh.cast_mut(), terrain, vp.cast(), scale, water_only, ortho);
@@ -215,9 +173,6 @@ fn exec(cmd: RastCmd<'_>) -> isize {
             RastCmd::AmbientIntensity(r, out) => {
                 *out = ee_render::ge::rastobj::ee_ge_rast_ambient_intensity(r.ge);
                 0
-            }
-            RastCmd::DrawModel(r, model, opacity, ortho) => {
-                ee_render::dx7::draw_ffi::ee_dx7r_draw_model(r.dx7, r.screen, model as _, opacity, ortho) as isize
             }
             RastCmd::DrawBitmap(r, bitmap) => {
                 ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(r.dx7, r.screen, cppobj::counted(bitmap)) as isize
@@ -443,46 +398,6 @@ impl Rast {
         exec(RastCmd::LightTerrain(self, mesh, terrain, &mut out));
         out
     }
-    fn draw_mesh_pass(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool, pass: u8) {
-        exec(RastCmd::DrawMeshPass(self, mesh, terrain, orthographic, pass));
-    }
-    /// `Draw(mesh, orthographic)`: the visible terrain.
-    pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        self.draw_mesh_pass(mesh, terrain, orthographic, 0);
-    }
-    /// `DrawWater(mesh, orthographic)`.
-    pub(crate) fn draw_water(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        self.draw_mesh_pass(mesh, terrain, orthographic, 1);
-    }
-    /// `DrawTerrainGrid(mesh, orthographic)`.
-    pub(crate) fn draw_terrain_grid(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
-        self.draw_mesh_pass(mesh, terrain, orthographic, 2);
-    }
-    /// `DrawTerrainHighlight(mesh, rectangle, orthographic, colour, opacity)`: `rectangle` is a `U2DRectangle<long>`'s
-    /// members (bottom, left, right, top).
-    pub(crate) fn draw_terrain_highlight(
-        self,
-        mesh: *const EeGeTerrainMesh,
-        terrain: &TerrainField,
-        rectangle: &[i32; 4],
-        color: &[f32; 3],
-        opacity: f32,
-        orthographic: bool,
-    ) {
-        exec(RastCmd::DrawHighlight(self, mesh, terrain, rectangle, color, opacity, orthographic));
-    }
-    /// `DrawGridLines(mesh, runs, texture, width, orthographic)`: each run is four longs.
-    pub(crate) fn draw_grid_lines(
-        self,
-        mesh: *const EeGeTerrainMesh,
-        terrain: &TerrainField,
-        runs: &[[i32; 4]],
-        texture: usize,
-        width: f32,
-        orthographic: bool,
-    ) {
-        exec(RastCmd::DrawGridLines(self, mesh, terrain, runs, texture, width, orthographic));
-    }
     /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`.
     pub(crate) fn transform_to_camera(
         self,
@@ -527,11 +442,6 @@ impl Rast {
         let mut out = 0.0;
         exec(RastCmd::AmbientIntensity(self, &mut out));
         out
-    }
-    /// `Draw(model, screen, opacity, orthographic)`.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn draw_model(self, model: usize, opacity: f32, orthographic: bool) -> i32 {
-        exec(RastCmd::DrawModel(self, model, opacity, orthographic)) as i32
     }
     /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
     #[cfg_attr(test, allow(dead_code))]

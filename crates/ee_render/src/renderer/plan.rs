@@ -74,12 +74,13 @@ pub struct FramePlan {
 }
 
 impl FramePlan {
-    /// The plan of `engine` with `ported` passes on the new path (the classic engine ports none).
-    pub fn new(engine: Engine, ported: &[Pass]) -> FramePlan {
+    /// The plan with `ported` passes on the new path (classic 3D is removed; legacy `Engine::Classic` config values
+    /// map to the new wgpu passes while keeping only non-ported passes such as `Pass::Overlay` on the old UI path).
+    pub fn new(_engine: Engine, ported: &[Pass]) -> FramePlan {
         let steps = Pass::ALL
             .into_iter()
             .map(|pass| {
-                let path = if engine == Engine::Wgpu && ported.contains(&pass) { Path::New } else { Path::Classic };
+                let path = if ported.contains(&pass) { Path::New } else { Path::Classic };
                 (pass, path)
             })
             .collect();

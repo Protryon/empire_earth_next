@@ -20,20 +20,6 @@ use ee_base::plat_core::time::PlatSleep;
 pub struct RawDevice(pub *mut c_void);
 
 impl RawDevice {
-    pub fn set_transform(self, kind: u32, matrix: &[f32; 16]) -> i32 {
-        gxffi::device_set_transform(self.0, kind, &GxMatrix { m: *matrix })
-    }
-
-    pub fn set_render_state_raw(self, state: u32, value: u32) -> i32 {
-        gxffi::device_set_render_state(self.0, state, u64::from(value))
-    }
-
-    pub fn set_material(self, material: *const c_void) {
-        // SAFETY: caller passes a live GxMaterial pointer
-        let m = unsafe { *(material as *const GxMaterial) };
-        gxffi::device_set_material(self.0, m);
-    }
-
     pub fn draw_primitive(self, primitive: u32, buffer: *mut c_void, start: u32, count: u32) -> i32 {
         gxffi::device_draw(self.0, primitive, buffer, start, count, None) as i32
     }

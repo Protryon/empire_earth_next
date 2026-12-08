@@ -59,24 +59,13 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
     }
 }
 
-/// Routes a standalone model draw (such as `cu_direct::cu_model_draw`) to `wgpu` first, falling back to classic DX7
-/// only when `wgpu` did not handle it (`render.engine=classic`).
-pub fn dispatch_model_draw<M: Copy>(model: M, try_wgpu: impl FnOnce(M) -> bool, fallback_classic: impl FnOnce(M)) {
-    if !try_wgpu(model) {
-        fallback_classic(model);
-    }
-}
-
-/// Draws a single standalone model through `Pass::Models` when `render.engine == wgpu` (true), or returns false so
-/// the classic path draws it. Used by `screens/cu_direct.rs::cu_model_draw` (the right-click command-target arrow).
-pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, screen: u32, orthographic: bool) -> bool {
+/// Draws a single standalone model through `Pass::Models`. Used by `screens/cu_direct.rs::cu_model_draw` (the
+/// right-click command-target arrow).
+pub fn draw_model(model: ee_render::gfx::raster::EeGfxModel, detail: f32, screen: u32, orthographic: bool) {
     #[cfg(not(test))]
-    return live::draw_model(model, detail, screen, orthographic);
+    live::draw_model(model, detail, screen, orthographic);
     #[cfg(test)]
-    {
-        let _ = (model, detail, screen, orthographic);
-        false
-    }
+    let _ = (model, detail, screen, orthographic);
 }
 
 /// R3.7 in-world 2D bar slot update: recorded when `Pass::World2d` is on the new path (true), else classic.
@@ -189,7 +178,7 @@ mod live {
             });
         } else if with_renderer(|r| r.recording() == RecordTarget::Shadows) {
             with_renderer(|r| r.set_recording(RecordTarget::None));
-            let _ = crate::rts::frame::classic(Pass::Shadows);
+            crate::rts::frame::run_pass(Pass::Shadows);
         }
     }
 
@@ -213,8 +202,7 @@ mod live {
             });
         } else if with_renderer(|r| r.recording() == RecordTarget::Models) {
             with_renderer(|r| r.set_recording(RecordTarget::None));
-            // the recorded pieces drawn now (the classic path has nothing of its own to draw for them)
-            let _ = crate::rts::frame::classic(Pass::Models);
+            crate::rts::frame::run_pass(Pass::Models);
         }
     }
 
@@ -239,7 +227,7 @@ mod live {
             });
         } else if with_renderer(|r| r.recording() == RecordTarget::Effects) {
             with_renderer(|r| r.set_recording(RecordTarget::None));
-            let _ = crate::rts::frame::classic(Pass::Effects);
+            crate::rts::frame::run_pass(Pass::Effects);
         }
     }
 
@@ -348,12 +336,9 @@ mod live {
         record_for(model, detail, rast::screen_index(), render_object::orthographic(), target)
     }
 
-    pub(super) fn draw_model(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool) -> bool {
-        if with_renderer(|r| r.classic(Pass::Models)) {
-            return false;
-        }
+    pub(super) fn draw_model(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool) {
         if model.is_null() {
-            return true;
+            return;
         }
         let viewport = *rast::frame_viewport_mut();
         let sampler = current_sampler();
@@ -368,13 +353,8 @@ mod live {
         });
         record_for(model, detail, screen, orthographic, RecordTarget::Models);
         if with_renderer(|r| r.frame_mut().is_some_and(|f| !f.models.pieces.is_empty())) {
-            let _ = crate::rts::frame::classic(Pass::Models);
+            crate::rts::frame::run_pass(Pass::Models);
         }
-        true
-    }
-
-    fn world2d_active() -> bool {
-        !with_renderer(|r| r.classic(Pass::World2d))
     }
 
     pub(super) fn bar_set(
@@ -382,9 +362,6 @@ mod live {
         rect: Option<ee_base::math::types::GeRectangle>,
         colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
     ) -> bool {
-        if !world2d_active() {
-            return false;
-        }
         let rect =
             rect.map(|r| ee_render::renderer::frame::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top));
         let colors = colors.map(|cs| cs.map(|c| ee_render::renderer::frame::Rgba::new(c.red, c.green, c.blue, 1.0)));
@@ -393,9 +370,6 @@ mod live {
     }
 
     pub(super) fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) -> bool {
-        if !world2d_active() {
-            return false;
-        }
         let r_ = rast::frame_viewport_mut().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         with_renderer(|r| {
@@ -412,9 +386,6 @@ mod live {
         start_u: f32,
         end_u: f32,
     ) -> bool {
-        if !world2d_active() {
-            return false;
-        }
         let r_ = rast::frame_viewport_mut().view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
@@ -447,9 +418,6 @@ mod live {
         font_kind: u8,
         clips: &[ee_base::math::types::GeRectangle],
     ) -> bool {
-        if !world2d_active() {
-            return false;
-        }
         let font_height = match font_kind {
             1 => 12,
             2 => 16,
@@ -483,9 +451,6 @@ mod live {
     }
 
     pub(super) fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
-        if !world2d_active() {
-            return false;
-        }
         with_renderer(|r| {
             if let Some(f) = r.frame_mut() {
                 f.world2d.push_selection_box(segments);
@@ -493,33 +458,5 @@ mod live {
         });
         crate::rts::frame::flush_world2d();
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::dispatch_model_draw;
-
-    #[test]
-    fn cu_model_draw_routes_to_wgpu_without_classic_fallback() {
-        let mut wgpu_seen = None;
-        let mut classic_called = false;
-        dispatch_model_draw(
-            0x1234usize,
-            |m| {
-                wgpu_seen = Some(m);
-                true
-            },
-            |_| classic_called = true,
-        );
-        assert_eq!(wgpu_seen, Some(0x1234));
-        assert!(!classic_called);
-    }
-
-    #[test]
-    fn cu_model_draw_falls_back_to_classic_when_wgpu_declines() {
-        let mut classic_seen = None;
-        dispatch_model_draw(0x5678usize, |_| false, |m| classic_seen = Some(m));
-        assert_eq!(classic_seen, Some(0x5678));
     }
 }

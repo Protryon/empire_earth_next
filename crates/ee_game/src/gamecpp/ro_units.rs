@@ -14,11 +14,6 @@ use ee_render::gfx::raster::{EeGfxRaster, EeGfxScreenLine};
 use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 
-use super::P;
-
-/// The line batch's size (`new GELine[0x40]`).
-const RU_LINES: i64 = 0x40;
-
 /// `gUnitPanelActive` (0x5297a0): the current player has a selection or a viewed unit (EEROUserInterface's
 /// FrameStarting sets it; the units' scene and the UI's z-buffer clears read it).
 pub static RU_UNIT_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -47,15 +42,7 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
         Some([s[0], s[1], s[2], s[3]])
     };
     if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        if super::ro_models::bar_set(slot, r, cs) {
-            return;
-        }
-    }
-    if !rect.is_null() {
-        super::gfxops_direct::bar_set_rect(which as usize, super::records::ref_of(rect));
-    }
-    if !colors.is_null() {
-        super::gfxops_direct::bar_set_colors(which as usize, colors.cast());
+        let _ = super::ro_models::bar_set(slot, r, cs);
     }
 }
 
@@ -65,23 +52,8 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
 /// # Safety
 /// `lines` holds `count` (at most 64) lines.
 pub fn ee_gamecpp_ru_screen_lines(lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
-    if super::ro_models::record_placement_lines(lines, start_u, end_u) {
-        return 0;
-    }
-    for (i, line) in lines.iter().enumerate() {
-        super::gfxops_direct::ru_line_coords(i, start_u, end_u);
-        super::gfxops_direct::ru_line_color(
-            i,
-            Some(&ee_base::math::types::GeColor {
-                red: line.color.red,
-                green: line.color.green,
-                blue: line.color.blue,
-            }),
-        );
-        super::gfxops_direct::ru_line_set_xy(i, false, &line.start);
-        super::gfxops_direct::ru_line_set_xy(i, true, &line.end);
-    }
-    super::gfxops_direct::lines_draw(lines.len() as u32)
+    let _ = super::ro_models::record_placement_lines(lines, start_u, end_u);
+    0
 }
 
 /// The raster table's `label`: a transparent centred text in the labels' font (`font` 0 the default, 1 Tahoma 12,
@@ -114,41 +86,7 @@ pub fn ee_gamecpp_ru_label(
     if targets & 2 != 0 {
         clips.push(*super::records::ref_of(strip));
     }
-    if super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips) {
-        return;
-    }
-    super::gfxops_direct::draw_text(
-        x,
-        y,
-        text,
-        [color.red, color.green, color.blue],
-        font as u8,
-        free_camera,
-        |label, height| {
-            let targets = ee_render::gfx::units::label_targets(y, height, bottom, free_camera);
-            if targets & 1 != 0 {
-                super::gfxops_direct::form_draw_text(
-                    false,
-                    label,
-                    *super::records::at_head_mut::<[f32; 4]>(view as P, 0),
-                );
-            }
-            if targets & 2 != 0 {
-                super::gfxops_direct::form_draw_text(
-                    false,
-                    label,
-                    *super::records::at_head_mut::<[f32; 4]>(strip as P, 0),
-                );
-            }
-            if targets & 4 != 0 {
-                super::gfxops_direct::form_draw_text(
-                    true,
-                    label,
-                    *super::records::at_head_mut::<[f32; 4]>(view as P, 0),
-                );
-            }
-        },
-    );
+    let _ = super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips);
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
@@ -210,28 +148,14 @@ pub fn ee_gamecpp_ru_frame_done() {
     crate::rts::frame::flush_world2d();
 }
 
-/// EEROUnits::LoadMedia: the bar rhombi (the back first), ee_gfx's textures and models (the ring segments by the
-/// model detail), and the line batch: green, in the line texture, u from 0 to 3.
+/// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn ee_gamecpp_ru_load_media() {
-    super::gfxops_direct::bar_new(1);
-    super::gfxops_direct::bar_new(0);
-    crate::gamecpp::gameops_direct::verify(0, &[super::gfxops_direct::bar_present(1) as i64, 1823], &[]);
-    crate::gamecpp::gameops_direct::verify(0, &[super::gfxops_direct::bar_present(0) as i64, 1824], &[]);
     // SAFETY: the raster table
     ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail));
-    super::gfxops_direct::lines_new(RU_LINES as usize);
-    for i in 0..RU_LINES as usize {
-        super::gfxops_direct::ru_line_color(i, None);
-        super::gfxops_direct::line_init_texture(i, ee_render::gfx::ro_units::line_texture());
-        super::gfxops_direct::ru_line_coords(i, 0.0, 3.0);
-    }
 }
 
-/// EEROUnits::ReleaseMedia: the bar rhombi, the line batch, then ee_gfx's textures, ring and selection models.
+/// EEROUnits::ReleaseMedia: ee_gfx's textures, ring and selection models.
 pub fn ee_gamecpp_ru_release_media() {
-    super::gfxops_direct::bar_delete(1);
-    super::gfxops_direct::bar_delete(0);
-    super::gfxops_direct::lines_delete();
     // SAFETY: the raster table
     ee_gfx_ro_units_release(raster());
 }
@@ -244,7 +168,6 @@ mod tests {
     fn the_bar_set_keeps_what_is_null() {
         // nothing to set: no C++ call (a host call in a test panics)
         ee_gamecpp_ru_bar_set(0, std::ptr::null(), std::ptr::null());
-        assert_eq!(RU_LINES, 64);
         assert!(!RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed));
     }
 

@@ -23,15 +23,14 @@ fn the_engine_reads_its_config_words() {
 }
 
 #[test]
-fn the_plan_keeps_the_draw_order_and_the_classic_engine_ports_nothing() {
+fn the_plan_keeps_the_draw_order_and_maps_all_engines_to_ported_passes() {
     let names: Vec<&str> = Pass::ALL.iter().map(|p| p.name()).collect();
     assert_eq!(names, ["sky", "terrain", "water", "shadows", "models", "effects", "world-2d", "overlay", "pointer"]);
     let mut sorted = Pass::ALL;
     sorted.sort();
     assert_eq!(sorted, Pass::ALL, "the enum's order is the draw order");
-    let classic = FramePlan::new(Engine::Classic, &[Pass::Sky, Pass::Terrain]);
-    assert!(Pass::ALL.iter().all(|p| classic.classic(*p)));
-    assert_eq!(classic.new_passes().count(), 0);
+    let legacy = FramePlan::new(Engine::Classic, &[Pass::Sky, Pass::Terrain]);
+    assert_eq!(legacy.new_passes().collect::<Vec<_>>(), [Pass::Sky, Pass::Terrain]);
     let wgpu = FramePlan::new(Engine::Wgpu, &[Pass::Terrain, Pass::Sky]);
     assert_eq!(wgpu.new_passes().collect::<Vec<_>>(), [Pass::Sky, Pass::Terrain]);
     assert_eq!(wgpu.path(Pass::Water), Path::Classic);
@@ -42,22 +41,22 @@ fn the_plan_keeps_the_draw_order_and_the_classic_engine_ports_nothing() {
 fn the_game_s_plan_is_the_ported_list() {
     let plan = FramePlan::for_engine(Engine::Wgpu);
     assert_eq!(plan.new_passes().collect::<Vec<_>>(), Pass::PORTED);
-    assert_eq!(FramePlan::for_engine(Engine::Classic).new_passes().count(), 0);
+    assert_eq!(FramePlan::for_engine(Engine::Classic).new_passes().collect::<Vec<_>>(), Pass::PORTED);
 }
 
 #[test]
 fn the_renderer_counts_classic_passes_and_writes_a_stats_line_when_due() {
-    let mut r = Renderer::new(Engine::Classic);
+    let mut r = Renderer::new(Engine::Wgpu);
     r.set_stats_every(2);
     for frame in 0..2 {
         r.begin_frame((64, 48));
         for pass in Pass::ALL {
-            assert!(!r.run_pass(pass, None), "the classic path draws {pass:?}");
+            assert!(!r.run_pass(pass, None), "without targets {pass:?} does not draw");
         }
         let line = r.end_frame();
         assert_eq!(line.is_some(), frame == 1);
         if let Some(line) = line {
-            assert!(line.starts_with("renderer: 2 frames, 0 new passes, 18 classic passes"), "{line}");
+            assert!(line.starts_with("renderer: 2 frames, 0 new passes, 2 classic passes"), "{line}");
         }
     }
     assert_eq!(r.totals(), FrameStats::default());

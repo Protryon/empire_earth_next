@@ -22,17 +22,11 @@ pub fn end() {
     }
 }
 
-/// `pass` at its place in the frame: true when the classic path is to draw it; otherwise the new renderer drew it
-/// now (or there was no scene to draw into yet) and the classic path draws nothing.
-pub fn classic(pass: Pass) -> bool {
-    if with_renderer(|r| r.classic(pass)) {
-        with_renderer(|r| r.run_pass(pass, None));
-        return true;
-    }
+/// Runs `pass` on the wgpu renderer into the current frame's targets.
+pub fn run_pass(pass: Pass) {
     draw_into_frame(&mut |r, targets| {
         r.run_pass(pass, Some(targets));
     });
-    false
 }
 
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
@@ -41,11 +35,8 @@ pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> b
     ee_render::gx::ffi::draw_overlay(draw)
 }
 
-/// Flushes any recorded in-world 2D draws (`Pass::World2d`) when the new renderer owns them.
+/// Flushes any recorded in-world 2D draws (`Pass::World2d`).
 pub fn flush_world2d() {
-    if with_renderer(|r| r.classic(Pass::World2d)) {
-        return;
-    }
     let has_draws = with_renderer(|r| r.frame_mut().is_some_and(|f| !f.world2d.is_empty()));
     if !has_draws {
         return;
@@ -55,11 +46,11 @@ pub fn flush_world2d() {
     });
 }
 
-/// Returns `true` when `render.engine == wgpu`.
+/// Returns `true` when the wgpu renderer is active (always true in non-test builds).
 pub fn is_wgpu_engine() -> bool {
     #[cfg(not(test))]
     {
-        with_renderer(|r| r.engine() == ee_render::renderer::Engine::Wgpu)
+        true
     }
     #[cfg(test)]
     {
@@ -70,9 +61,6 @@ pub fn is_wgpu_engine() -> bool {
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
 #[cfg(not(test))]
 pub fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
-    if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
-        return;
-    }
     let (w, h) = with_renderer(|r| r.last_size());
     if w == 0 || h == 0 {
         return;
@@ -110,9 +98,6 @@ pub enum GpuMinimapView {
 /// zero GPU readback, and returns [`GpuMinimapView::Inactive`] when `render.engine == classic`.
 #[cfg(not(test))]
 pub fn poll_gpu_minimap(last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
-    if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
-        return GpuMinimapView::Inactive;
-    }
     sync_minimap(rect_w_frac, rect_h_frac);
     let mut out = GpuMinimapView::Inactive;
     draw_into_frame(&mut |r, targets| {
@@ -142,19 +127,14 @@ pub fn poll_gpu_minimap(_last_revision: u64, _rect_w_frac: f32, _rect_h_frac: f3
     GpuMinimapView::Inactive
 }
 
-/// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay when `render.engine == wgpu`.
-/// Returns `true` when the classic save-under/draw/restore-under path should draw the pointer instead.
+/// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay.
 #[cfg(not(test))]
-pub fn draw_pointer(mouse: usize) -> bool {
-    if with_renderer(|r| r.classic(Pass::Pointer)) {
-        with_renderer(|r| r.run_pass(Pass::Pointer, None));
-        return true;
-    }
+pub fn draw_pointer(mouse: usize) {
     let Some((position, ptr_idx, ov_idx, shift_mode)) = super::mouse::pointer_state(mouse) else {
-        return false;
+        return;
     };
     let Some(ptr_name) = super::mouse::pointer_file(ptr_idx) else {
-        return false;
+        return;
     };
     let ov_name = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
     let load = ee_render::renderer::textures::TextureLoad::default();
@@ -180,7 +160,6 @@ pub fn draw_pointer(mouse: usize) -> bool {
             r.run_pass(Pass::Pointer, Some(targets));
         });
     }
-    false
 }
 
 #[cfg(not(test))]
