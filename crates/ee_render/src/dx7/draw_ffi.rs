@@ -12,11 +12,6 @@ use core::ffi::{c_char, c_void};
 use crate::dx7::digest2d;
 use crate::dx7::draw::*;
 use crate::dx7::draw2d::{self, Draw2DHost, TextHost, TextInfo, TextRect};
-use crate::dx7::draw_model::{self, MaterialInfo, ModelHost, ModelInfo, Plane, ViewportInfo};
-use crate::dx7::draw_terrain::{
-    self, LightData, MaterialMapEntry, MaterialView, RenderVertex, TerrainHost, TerrainMeshView, TerrainPolygon,
-    WaterRipple,
-};
 use crate::dx7::gx::{device_light, yield_now, RawDevice, RawGx, RawHost};
 use crate::dx7::rastobj::{EeDx7RastOp, EeDx7Rasterizer};
 use crate::dx7::state::ScreenState;
@@ -38,11 +33,7 @@ use crate::ge::smallobj::{
 use crate::ge::texobj_tex::{
     ee_ge_tex_corner, ee_ge_tex_frame_uv_size, ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture,
 };
-use crate::ge::tmobj::{
-    ee_ge_tm_edge_points, ee_ge_tm_edge_vertices, ee_ge_tm_get, ee_ge_tm_get_f, ee_ge_tm_material,
-    ee_ge_tm_material_map, ee_ge_tm_point_visibility, ee_ge_tm_render_vertices, EeGeTerrainMesh, EeGeTmMaterialView,
-    EeGeTmVal,
-};
+use crate::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_get_f, EeGeTerrainMesh, EeGeTmVal};
 use crate::ge::viewport::GeViewport;
 use core::fmt::Write as _;
 use ee_base::math::types::GeTransformation;
@@ -66,26 +57,13 @@ pub(crate) struct Host {
     pub rast: *mut EeDx7Rasterizer,
     pub screen: u32,
     pub state: *mut ScreenState,
-    /// The map's terrain a terrain draw reads (null for the other draws).
-    pub terrain: *const TerrainField,
 }
 
 impl Host {
     /// The draw host of screen `screen`.
     fn new(rast: &mut EeDx7Rasterizer, screen: u32) -> Host {
         let state = rast.record(screen);
-        Host { rast, screen, state, terrain: core::ptr::null() }
-    }
-
-    /// The draw host of a terrain draw over `terrain`.
-    fn with_terrain(rast: &mut EeDx7Rasterizer, screen: u32, terrain: &TerrainField) -> Host {
-        Host { terrain, ..Host::new(rast, screen) }
-    }
-
-    /// The map's terrain of a terrain draw.
-    fn terrain(&self) -> &TerrainField {
-        // SAFETY: a terrain draw's host was made over its live terrain (`with_terrain`)
-        unsafe { &*self.terrain }
+        Host { rast, screen, state }
     }
 
     /// The screen's viewport (`GetViewport(screen)`), copied.
@@ -123,10 +101,6 @@ impl DrawHost for Host {
         // SAFETY: the rasterizer is live for the draw call
         unsafe { (&mut *self.rast).set_2d_mode(self.screen) };
     }
-    fn set_3d_mode(&mut self) {
-        // SAFETY: as above
-        unsafe { (&mut *self.rast).set_3d_mode(self.screen) };
-    }
     fn set_texture(&mut self, texture: Handle) {
         // SAFETY: as above
         unsafe { EeDx7Rasterizer::set_texture(self.rast, texture, self.screen) };
@@ -155,24 +129,8 @@ impl DrawHost for Host {
     fn draw_indexed(&mut self, primitive: u32, start: u32, count: u32, indices: *const u16, n: u32) -> i32 {
         self.device().draw_indexed(primitive, self.vb(), start, count, indices, n)
     }
-    fn set_transform(&mut self, kind: u32, matrix: &Matrix) -> LongResult {
-        self.device().set_transform(kind, matrix)
-    }
-    fn set_render_state(&mut self, state: u32, value: u32) -> LongResult {
-        self.device().set_render_state_raw(state, value)
-    }
-    fn set_material(&mut self, material: &Material) {
-        self.device().set_material(material as *const Material as *const c_void);
-    }
     fn yield_now(&mut self) {
         yield_now();
-    }
-    fn add_triangles(&mut self, count: u32) {
-        // SAFETY: the rasterizer is live for the draw call (`m32C[1] += count`)
-        unsafe {
-            let g = &mut *(&*self.rast).ge_record(self.screen);
-            g.counters[1] = g.counters[1].wrapping_add(count as u32);
-        }
     }
 }
 
@@ -230,62 +188,41 @@ impl Draw2DHost for Host {
 }
 
 impl Host {
-    /// A live model's [`ModelInfo`] plus its frame count (shared by `ModelHost` and `GeModels`).
+    /// A live model's facts for `GeModels`.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    fn model_info_full(&self, model: Handle) -> (ModelInfo, u32) {
-        // SAFETY: a live model (the header's accessors, `GetVertexArray(0)->GetType()`)
+    fn model_facts(&self, model: Handle) -> crate::renderer::models::ModelFacts {
+        // SAFETY: a live model
         unsafe {
             let p = model_obj(model);
             let m = &*p;
             let get = |v| ee_ge_mod_get(p, v) as u32;
-            let transform = *(ee_ge_mod_ptr(p, EeGeModPtr::GraphicsTransform) as *const Transform);
-            let info = ModelInfo {
+            let transform = *(ee_ge_mod_ptr(p, EeGeModPtr::GraphicsTransform) as *const [[f32; 4]; 4]);
+            crate::renderer::models::ModelFacts {
                 material_count: m.material_count(),
                 lod_count: m.lod_count(),
                 sub_model_count: get(EeGeModVal::SubModelCount),
                 current_frame: get(EeGeModVal::CurrentFrame),
                 next_frame: get(EeGeModVal::NextFrame),
-                vertex_type: cppobj::vertex_type(m.vertex_array_handle(0)) as u32,
+                frame_count: m.frame_count(),
                 scale: ee_ge_mod_getf(p, EeGeModFloat::GraphicsScale),
                 opacity: ee_ge_mod_getf(p, EeGeModFloat::Opacity),
                 fraction: ee_ge_mod_getf(p, EeGeModFloat::FractionalFramePosition),
                 transform,
-            };
-            (info, m.frame_count())
+            }
         }
     }
 
-    /// A live material's [`MaterialInfo`] plus its texture stage settings (shared by `ModelHost` and `GeModels`).
+    /// A live material's facts plus its texture stage settings for `GeModels`.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    fn material_info_full(
-        &self,
-        model: Handle,
-        index: u32,
-        lod: u32,
-    ) -> (
-        MaterialInfo,
-        f32,
-        crate::renderer::models::AddressMode,
-        crate::renderer::models::StageOp,
-        crate::renderer::models::StageOp,
-    ) {
-        use crate::renderer::models::{AddressMode, StageOp};
+    fn material_facts(&self, model: Handle, index: u32, lod: u32) -> crate::renderer::models::MaterialFacts<Handle> {
+        use crate::renderer::models::{AddressMode, MaterialFacts, StageOp};
         // SAFETY: a live model, its material, and its material's texture
         unsafe {
             let m: *mut EeGeMat = cppobj::counted(model_array(model_obj(model), EeGeModPtr::Materials, index));
             let get = |f, l| ee_ge_mat_get(m, f, l as u32) as u32;
             let c = ee_ge_mat_color(m);
             let texture = ee_ge_mat_texture(m, self.screen);
-            let info = MaterialInfo {
-                texture,
-                polygon_start: get(EeGeMatField::PolygonStart, lod),
-                polygon_length: get(EeGeMatField::PolygonLength, lod),
-                vertex_start: get(EeGeMatField::VertexStart, 0),
-                vertex_length: get(EeGeMatField::VertexLength, 0),
-                opacity: ee_ge_mat_opacity(m),
-                color: [*c, *c.add(1), *c.add(2)],
-            };
-            let (bias, addr, color_mode, alpha_mode) = if texture.is_null() {
+            let (mip_map_bias, address_mode, color_mode, alpha_mode) = if texture.is_null() {
                 (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
             } else {
                 let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(texture as usize));
@@ -296,94 +233,48 @@ impl Host {
                     StageOp::from_ge(st.alpha_mode),
                 )
             };
-            (info, bias, addr, color_mode, alpha_mode)
+            MaterialFacts {
+                texture,
+                polygon_start: get(EeGeMatField::PolygonStart, lod),
+                polygon_length: get(EeGeMatField::PolygonLength, lod),
+                vertex_start: get(EeGeMatField::VertexStart, 0),
+                opacity: ee_ge_mat_opacity(m),
+                color: [*c, *c.add(1), *c.add(2)],
+                specular: [0.0; 3],
+                specular_power: 0.0,
+                mip_map_bias,
+                address_mode,
+                color_mode,
+                alpha_mode,
+            }
         }
     }
-}
 
-impl ModelHost for Host {
-    fn model_info(&mut self, model: Handle) -> ModelInfo {
-        self.model_info_full(model).0
-    }
-    fn model_visible(&mut self, model: Handle, scale: f32, transform: &Transform, orthographic: bool) -> (bool, bool) {
+    fn model_visible(&mut self, model: Handle, scale: f32, transform: &[[f32; 4]; 4], orthographic: bool) -> bool {
         let (v, t) = (self.viewport(), GeTransformation { m: *transform });
         let (mut visible, mut clipped) = (false, false);
-        // SAFETY: the rasterizer is live for the draw call; the base's contract (`IsPerspectiveModelVisible` /
-        // `IsOrthographicModelVisible` on the screen's viewport)
+        // SAFETY: the rasterizer is live for the draw call
         unsafe {
             let base = (&*self.rast).base();
             ee_ge_rast_model_visible(base, model, scale, &v, &t, orthographic, &mut visible, &mut clipped);
         }
-        (visible, clipped)
+        visible
     }
-    fn pixel_size(&mut self, model: Handle, transform: &Transform, scale: f32, orthographic: bool) -> f32 {
+
+    fn pixel_size(&mut self, model: Handle, transform: &[[f32; 4]; 4], scale: f32, orthographic: bool) -> f32 {
         let (v, t) = (self.viewport(), GeTransformation { m: *transform });
         // SAFETY: as above (`GetPixelSize`)
         unsafe { ee_ge_rast_pixel_size((&*self.rast).base(), model, &v, &t, scale, orthographic) }
     }
+
     fn view_width(&mut self) -> f32 {
         let r = self.viewport().view_rectangle;
         r.right - r.left
     }
-    fn material_info(&mut self, model: Handle, index: u32, lod: u32) -> MaterialInfo {
-        self.material_info_full(model, index, lod).0
-    }
-    fn polygon_indices(&mut self, model: Handle, lod: u32) -> *const u16 {
-        // SAFETY: a live model (`GetPolygonArray(lod)`'s indices)
-        unsafe { cppobj::indices(model_array(model_obj(model), EeGeModPtr::PolygonArrays, lod)) }
-    }
-    fn frame_vertices(&mut self, model: Handle, frame: u32) -> *const c_void {
-        // SAFETY: a live model (`GetVertexArray(frame)`'s vertices)
-        unsafe { cppobj::vertices(model_array(model_obj(model), EeGeModPtr::VertexArrays, frame)) }
-    }
+
     fn sub_model(&mut self, model: Handle, index: u32) -> Handle {
         // SAFETY: a live model (`GetSubModel(index)`)
         unsafe { model_array(model_obj(model), EeGeModPtr::SubModels, index) as Handle }
-    }
-}
-
-impl TerrainHost for Host {
-    // the mesh is the Rust mesh (`TerrainMeshView::mesh`), the heights the map's terrain: `GetZ`,
-    // `GetVertexNormal`, `GetVertexColor`, `GetWaterColor` (one colour for every point) and `GetIsValidTile`
-    fn mesh_z(&mut self, _mesh: Handle, x: u32, y: u32) -> f32 {
-        self.terrain().z(x, y)
-    }
-    fn mesh_normal(&mut self, _mesh: Handle, x: u32, y: u32) -> [f32; 3] {
-        let n = self.terrain().point(x, y).normal.expect("a quantized normal");
-        [n.x, n.y, n.z]
-    }
-    fn mesh_vertex_color(&mut self, mesh: Handle, x: u32, y: u32) -> [f32; 3] {
-        // SAFETY: the view's live mesh
-        unsafe { (*tm(mesh)).vertex_color(self.terrain(), x, y) }
-    }
-    fn mesh_water_color(&mut self, mesh: Handle, _x: u32, _y: u32) -> [f32; 3] {
-        // SAFETY: as above
-        unsafe { (*tm(mesh)).water_color() }
-    }
-    fn mesh_valid_tile(&mut self, _mesh: Handle, x: u32, y: u32) -> bool {
-        self.terrain().is_valid_tile(x, y)
-    }
-    fn mark_viewport_changed(&mut self) {
-        unsafe { (*self.state).mViewportChanged = true };
-    }
-    fn light(&mut self, index: u32) -> Option<LightData> {
-        if !EeDx7Rasterizer::light_in_use(index as usize) {
-            return None;
-        }
-        let (light_type, diffuse, direction) = device_light(unsafe { (*self.state).mDevice }, index);
-        Some(LightData { light_type, diffuse, direction })
-    }
-    fn um_arctan(&mut self, value: f32) -> f32 {
-        ee_base::math::um::um_arctan(value)
-    }
-    fn um_tan(&mut self, value: f32) -> f32 {
-        ee_base::math::um::um_tan(value)
-    }
-    fn um_sin(&mut self, value: f32) -> f32 {
-        ee_base::math::um::um_sin(value)
-    }
-    fn um_cos(&mut self, value: f32) -> f32 {
-        ee_base::math::um::um_cos(value)
     }
 }
 
@@ -440,352 +331,46 @@ pub unsafe fn ee_dx7r_draw_rhombus(rast: *mut EeDx7Rasterizer, screen: u32, rhom
     r
 }
 
-/// `Draw(GEPolygonArray&, ...)`: `vertex_type` 1 is coloured.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_dx7r_draw_polygon_array(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    indices: *const u16,
-    count: u32,
-    vertex_type: u32,
-    vertices: *const c_void,
-    vertex_count: u32,
-    texture: Handle,
-) -> i32 {
-    draw_model::draw_polygon_array(
-        &mut Host::new(&mut *rast, screen),
-        indices,
-        count,
-        vertex_type,
-        vertices,
-        vertex_count,
-        texture,
-    )
-}
-
-pub unsafe fn ee_dx7r_draw_model(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    model: Handle,
-    detail: f32,
-    orthographic: bool,
-) -> i32 {
-    draw_model::draw_model(&mut Host::new(&mut *rast, screen), model, detail, orthographic)
-}
-
-/// `Draw3DLine`: `points` is `count` `(x, y, z, advance)` records.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_dx7r_draw_3d_line(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    points: *const [f32; 4],
-    count: usize,
-    texture: Handle,
-    v: f32,
-    orthographic: bool,
-) -> i32 {
-    let points = if count == 0 { &[][..] } else { core::slice::from_raw_parts(points, count) };
-    let viewport = screen_viewport(&mut *rast, screen);
-    draw_model::draw_3d_line(&mut Host::new(&mut *rast, screen), points, texture, v, orthographic, &viewport)
-}
-
-/// `Draw(GETerrainMesh&)`: `mesh` is the mesh's Rust object (`GETerrainMesh::GetRust`).
-pub unsafe fn ee_dx7r_draw_terrain(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    orthographic: bool,
-) -> i32 {
-    let view = mesh_view(mesh, terrain);
-    let map = material_map(mesh);
-    let materials = material_views(mesh, false);
-    let viewport = screen_viewport(&mut *rast, screen);
-    draw_terrain::draw_terrain(
-        &mut Host::with_terrain(&mut *rast, screen, terrain),
-        &view,
-        &map,
-        &materials,
-        &viewport,
-        orthographic,
-    )
-}
-
-pub unsafe fn ee_dx7r_draw_water(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    orthographic: bool,
-) -> i32 {
-    let view = mesh_view(mesh, terrain);
-    let materials = material_views(mesh, true);
-    let viewport = screen_viewport(&mut *rast, screen);
-    draw_terrain::draw_water_and_mark(
-        &mut Host::with_terrain(&mut *rast, screen, terrain),
-        &view,
-        &materials,
-        &viewport,
-        orthographic,
-    )
-}
-
-/// `DrawGridLines`: `lines` is `count` `(x1, y1, x2, y2)` records.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_dx7r_draw_grid_lines(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    lines: *const [i32; 4],
-    count: usize,
-    texture: Handle,
-    width: f32,
-    orthographic: bool,
-) -> i32 {
-    let lines = if count == 0 { &[][..] } else { core::slice::from_raw_parts(lines, count) };
-    let view = mesh_view(mesh, terrain);
-    let viewport = screen_viewport(&mut *rast, screen);
-    draw_terrain::draw_grid_lines(
-        &mut Host::with_terrain(&mut *rast, screen, terrain),
-        &view,
-        lines,
-        texture,
-        width,
-        &viewport,
-        orthographic,
-    )
-}
-
-pub unsafe fn ee_dx7r_draw_terrain_grid(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    orthographic: bool,
-) -> i32 {
-    let view = mesh_view(mesh, terrain);
-    let viewport = screen_viewport(&mut *rast, screen);
-    draw_terrain::draw_terrain_grid(
-        &mut Host::with_terrain(&mut *rast, screen, terrain),
-        &view,
-        &viewport,
-        orthographic,
-    )
-}
-
-/// `DrawTerrainHighlight`: `color` is a `GEColor`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_dx7r_draw_terrain_highlight(
-    rast: *mut EeDx7Rasterizer,
-    screen: u32,
-    mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    rect: *const i32,
-    color: *const f32,
-    opacity: f32,
-    orthographic: bool,
-) -> i32 {
-    let view = mesh_view(mesh, terrain);
-    // a U2DRectangle<long>'s members (bottom, left, right, top) as left, top, right, bottom
-    let rect = [*rect.add(1), *rect.add(3), *rect.add(2), *rect];
-    let color = [*color, *color.add(1), *color.add(2)];
-    let viewport = screen_viewport(&mut *rast, screen);
-    let host = &mut Host::with_terrain(&mut *rast, screen, terrain);
-    draw_terrain::draw_terrain_highlight(host, &view, rect, color, opacity, &viewport, orthographic)
-}
-
-/// `Light`: the base's computed ambient colour; the lights gathered (the new renderer's terrain lights its points
-/// with them; None with no visible tile row).
+/// Gathers the computed ambient colour and active directional lights for the wgpu terrain pass (None with no
+/// visible tile row).
 pub unsafe fn ee_dx7r_light_terrain(
     rast: *mut EeDx7Rasterizer,
     screen: u32,
     mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
+    _terrain: &TerrainField,
 ) -> Option<crate::renderer::terrain::TerrainLights> {
-    let view = mesh_view(mesh, terrain);
+    if ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileRows) == 0 {
+        return None;
+    }
     let c = *crate::ge::rastobj::ee_ge_rast_color((&*rast).base(), true);
-    draw_terrain::light_terrain(&mut Host::with_terrain(&mut *rast, screen, terrain), &view, [c.red, c.green, c.blue])
+    let device = (&*rast).device_of(screen);
+    let lights: Vec<_> =
+        (0..8u32).filter(|&i| EeDx7Rasterizer::light_in_use(i as usize)).map(|i| device_light(device, i)).collect();
+    Some(crate::renderer::terrain::TerrainLights::gather([c.red, c.green, c.blue], lights))
 }
 
-/// `TransformToCamera`: `viewport` is the `GEViewport` given; the base's water ripple and the water clock.
+/// Advances the water ripple clock (`sWaterTime`) and returns the ripple parameters and updated clock for the wgpu
+/// terrain/water passes.
 pub unsafe fn ee_dx7r_transform_to_camera(
     rast: *mut EeDx7Rasterizer,
     mesh: *mut EeGeTerrainMesh,
-    terrain: &TerrainField,
-    viewport: *const c_void,
+    _terrain: &TerrainField,
+    _viewport: *const c_void,
     scale: f32,
     water_only: bool,
-    orthographic: bool,
+    _orthographic: bool,
 ) -> (crate::renderer::terrain::Ripple, f32) {
-    let (view, mut terrain_materials, mut water) =
-        (mesh_view(mesh, terrain), material_views(mesh, false), material_views(mesh, true));
-    let mut ripple = [0.0f32; 3];
-    ee_ge_rast_ripple((&*rast).base(), &mut ripple, false);
-    let ripple = WaterRipple { time_rate: ripple[0], water_height: ripple[1], terrain_height: ripple[2] };
-    // only the mesh and the UM functions are reached: no device or vertex-buffer call
-    let mut host = Host { rast, screen: 0, state: core::ptr::null_mut(), terrain };
-    let info = viewport_info(&*viewport.cast::<GeViewport>());
+    let mut r = [0.0f32; 3];
+    ee_ge_rast_ripple((&*rast).base(), &mut r, false);
+    let ripple = crate::renderer::terrain::Ripple { time_rate: r[0], water_height: r[1], terrain_height: r[2] };
+    let visible_rows = ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileRows);
+    let water_pct = ee_ge_tm_get_f(mesh, EeGeTmVal::VisibleWaterPercentage);
     EeDx7Rasterizer::with_water_time(|water_time| {
-        draw_terrain::transform_to_camera(
-            &mut host,
-            &view,
-            &mut terrain_materials,
-            &mut water,
-            &info,
-            scale,
-            water_only,
-            orthographic,
-            ripple,
-            water_time,
-        );
-        let ripple = crate::renderer::terrain::Ripple {
-            time_rate: ripple.time_rate,
-            water_height: ripple.water_height,
-            terrain_height: ripple.terrain_height,
-        };
+        if visible_rows != 0 && !((ripple.time_rate == 0.0 || water_pct == 0.0) && water_only) {
+            *water_time += scale * ripple.time_rate;
+        }
         (ripple, *water_time)
     })
-}
-// ---- the terrain mesh's views, read off its Rust object (`ee_ge::tmobj`)
-
-// the mesh's visible-frame records are the draws' (`GETMRenderVertex`, `GETMPolygon`)
-const _: () = {
-    use crate::ge::tmobj::{EeGeTmPolygon, EeGeTmRenderVertex};
-    use core::mem::{offset_of, size_of};
-    assert!(size_of::<EeGeTmRenderVertex>() == size_of::<RenderVertex>());
-    assert!(offset_of!(EeGeTmRenderVertex, color) == offset_of!(RenderVertex, color));
-    assert!(offset_of!(EeGeTmRenderVertex, visibility) == offset_of!(RenderVertex, visibility));
-    assert!(offset_of!(EeGeTmRenderVertex, fog) == offset_of!(RenderVertex, fog));
-    assert!(offset_of!(EeGeTmRenderVertex, clip_flags) == offset_of!(RenderVertex, clip_flags));
-    assert!(offset_of!(EeGeTmRenderVertex, linked_visibility) == offset_of!(RenderVertex, linked_visibility));
-    assert!(size_of::<EeGeTmPolygon>() == size_of::<TerrainPolygon>());
-    assert!(offset_of!(EeGeTmPolygon, alpha) == offset_of!(TerrainPolygon, alpha));
-    assert!(offset_of!(EeGeTmPolygon, uv) == offset_of!(TerrainPolygon, uv));
-};
-
-/// `DX7TerrainViewOf`: the mesh's visible frame as the terrain draws read it.
-///
-/// # Safety
-/// `mesh` is a live mesh.
-unsafe fn mesh_view<'a>(mesh: *mut EeGeTerrainMesh, terrain: &TerrainField) -> TerrainMeshView<'a> {
-    let vis_len = draw_terrain::VISIBLE_POINTS * draw_terrain::VISIBLE_POINTS;
-    let edge_count = ee_ge_tm_get(mesh, EeGeTmVal::EdgeVertexCount) as usize;
-    let cliff_count = ee_ge_tm_get(mesh, EeGeTmVal::CliffVertexCount) as usize;
-    let edge_world_ptr = ee_ge_tm_edge_points(mesh, false).cast::<[f32; 3]>();
-    let edge_verts_ptr = ee_ge_tm_edge_vertices(mesh, false).cast::<*mut RenderVertex>();
-    let cliff_world_ptr = ee_ge_tm_edge_points(mesh, true).cast::<[f32; 3]>();
-    let cliff_verts_ptr = ee_ge_tm_edge_vertices(mesh, true).cast::<*mut RenderVertex>();
-    TerrainMeshView {
-        mesh: mesh.cast(),
-        terrain_vertices: ee_ge_tm_render_vertices(mesh, false).cast::<RenderVertex>(),
-        water_vertices: ee_ge_tm_render_vertices(mesh, true).cast::<RenderVertex>(),
-        terrain_visible: core::slice::from_raw_parts(ee_ge_tm_point_visibility(mesh, false).cast::<bool>(), vis_len),
-        water_visible: core::slice::from_raw_parts(ee_ge_tm_point_visibility(mesh, true).cast::<bool>(), vis_len),
-        visible_tile_rows: ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileRows),
-        start_x: ee_ge_tm_get(mesh, EeGeTmVal::BottomLeftX),
-        start_y: ee_ge_tm_get(mesh, EeGeTmVal::BottomLeftY),
-        width: ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileWidth),
-        height: ee_ge_tm_get(mesh, EeGeTmVal::VisibleTileHeight),
-        water_percentage: ee_ge_tm_get_f(mesh, EeGeTmVal::VisibleWaterPercentage),
-        is_space: terrain.is_space_map(),
-        edge_world: if edge_count == 0 { &[] } else { core::slice::from_raw_parts(edge_world_ptr, edge_count) },
-        edge_vertices: if edge_count == 0 { &[] } else { core::slice::from_raw_parts(edge_verts_ptr, edge_count) },
-        cliff_world: if cliff_count == 0 { &[] } else { core::slice::from_raw_parts(cliff_world_ptr, cliff_count) },
-        cliff_vertices: if cliff_count == 0 { &[] } else { core::slice::from_raw_parts(cliff_verts_ptr, cliff_count) },
-    }
-}
-
-/// `DX7MaterialViewsOf`: the terrain (or with `water`, the water) materials.
-///
-/// # Safety
-/// `mesh` is a live mesh.
-unsafe fn material_views<'a>(mesh: *mut EeGeTerrainMesh, water: bool) -> Vec<MaterialView<'a>> {
-    let what = if water { EeGeTmVal::WaterMaterialCount } else { EeGeTmVal::TerrainMaterialCount };
-    let count = ee_ge_tm_get(mesh, what);
-    (0..count)
-        .map(|i| {
-            let mut m = EeGeTmMaterialView {
-                texture: core::ptr::null_mut(),
-                polygons: core::ptr::null_mut(),
-                polygon_count: 0,
-                indices: core::ptr::null_mut(),
-                indices_length: 0,
-                strips: core::ptr::null_mut(),
-                strips_length: 0,
-            };
-            ee_ge_tm_material(mesh, water, i, &mut m);
-            MaterialView {
-                texture: m.texture,
-                polygons: if m.polygon_count == 0 {
-                    &[]
-                } else {
-                    core::slice::from_raw_parts(m.polygons.cast::<*mut TerrainPolygon>().cast_const(), m.polygon_count)
-                },
-                indices: if m.indices_length == 0 {
-                    &mut []
-                } else {
-                    core::slice::from_raw_parts_mut(m.indices.cast::<*mut TerrainPolygon>(), m.indices_length)
-                },
-                strips: if m.strips_length == 0 {
-                    &mut []
-                } else {
-                    core::slice::from_raw_parts_mut(m.strips.cast::<*mut TerrainPolygon>(), m.strips_length)
-                },
-            }
-        })
-        .collect()
-}
-
-/// `GetTerrainMaterialMap`: (texture, material index) in map order.
-///
-/// # Safety
-/// `mesh` is a live mesh.
-unsafe fn material_map(mesh: *mut EeGeTerrainMesh) -> Vec<MaterialMapEntry> {
-    let capacity = ee_ge_tm_get(mesh, EeGeTmVal::TerrainMaterialCount) as usize;
-    let mut textures = vec![core::ptr::null_mut(); capacity];
-    let mut indices: Vec<u32> = vec![0; capacity];
-    let count = ee_ge_tm_material_map(mesh, textures.as_mut_ptr(), indices.as_mut_ptr(), capacity);
-    (0..count.min(capacity)).map(|k| MaterialMapEntry { texture: textures[k], index: indices[k] }).collect()
-}
-
-/// The mesh of a view (its `mesh` handle is the Rust mesh).
-fn tm(mesh: Handle) -> *mut EeGeTerrainMesh {
-    mesh.cast::<EeGeTerrainMesh>()
-}
-
-/// `DX7ViewportInfoOf`: a viewport as the 3D draws read it.
-fn viewport_info(v: &GeViewport) -> ViewportInfo {
-    let plane = |p: &ee_base::math::types::Ge3DPlane| Plane {
-        point: [p.point.x, p.point.y, p.point.z],
-        normal: [p.normal.x, p.normal.y, p.normal.z],
-    };
-    let o = v.orthographic_rectangle;
-    ViewportInfo {
-        camera: v.camera.m,
-        camera_inverse: v.camera_inverse.m,
-        perspective: v.perspective_projection.m,
-        orthographic: v.orthographic_projection.m,
-        front_clip: v.front_clipping_distance,
-        rear_clip: v.rear_clipping_distance,
-        half_width: v.half_width,
-        half_height: v.half_height,
-        field_of_view: v.field_of_view,
-        y_clip_plane: v.y_clipping_plane,
-        ortho_left: o.left,
-        ortho_top: o.top,
-        ortho_right: o.right,
-        ortho_bottom: o.bottom,
-        left_plane: plane(&v.left_plane),
-        right_plane: plane(&v.right_plane),
-        top_plane: plane(&v.top_plane),
-        bottom_plane: plane(&v.bottom_plane),
-    }
-}
-
-/// The screen's viewport (`GetViewport(screen)`) as the 3D draws read it.
-fn screen_viewport(rast: &mut EeDx7Rasterizer, screen: u32) -> ViewportInfo {
-    viewport_info(&Host::new(rast, screen).viewport())
 }
 
 struct TextPlat {
@@ -1018,22 +603,10 @@ impl crate::renderer::models::ModelSource for GeModels {
     type Model = Handle;
     type Texture = Handle;
     fn facts(&mut self, model: Handle) -> crate::renderer::models::ModelFacts {
-        let (i, frame_count) = self.host.model_info_full(model);
-        crate::renderer::models::ModelFacts {
-            material_count: i.material_count,
-            lod_count: i.lod_count,
-            sub_model_count: i.sub_model_count,
-            current_frame: i.current_frame,
-            next_frame: i.next_frame,
-            frame_count,
-            scale: i.scale,
-            opacity: i.opacity,
-            fraction: i.fraction,
-            transform: i.transform,
-        }
+        self.host.model_facts(model)
     }
     fn visible(&mut self, model: Handle, scale: f32, transform: &[[f32; 4]; 4]) -> bool {
-        self.host.model_visible(model, scale, transform, self.orthographic).0
+        self.host.model_visible(model, scale, transform, self.orthographic)
     }
     fn pixel_size(&mut self, model: Handle, transform: &[[f32; 4]; 4], scale: f32) -> f32 {
         self.host.pixel_size(model, transform, scale, self.orthographic)
@@ -1042,21 +615,7 @@ impl crate::renderer::models::ModelSource for GeModels {
         self.host.view_width()
     }
     fn material(&mut self, model: Handle, index: u32, lod: u32) -> crate::renderer::models::MaterialFacts<Handle> {
-        let (m, mip_map_bias, address_mode, color_mode, alpha_mode) = self.host.material_info_full(model, index, lod);
-        crate::renderer::models::MaterialFacts {
-            texture: m.texture,
-            polygon_start: m.polygon_start,
-            polygon_length: m.polygon_length,
-            vertex_start: m.vertex_start,
-            opacity: m.opacity,
-            color: m.color,
-            specular: [0.0; 3],
-            specular_power: 0.0,
-            mip_map_bias,
-            address_mode,
-            color_mode,
-            alpha_mode,
-        }
+        self.host.material_facts(model, index, lod)
     }
     fn sub_model(&mut self, model: Handle, index: u32) -> Handle {
         self.host.sub_model(model, index)
