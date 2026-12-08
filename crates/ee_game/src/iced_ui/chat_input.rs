@@ -4,10 +4,11 @@
 //! `screens::chat`.
 
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
-use iced_core::{alignment, Border, Color, Length, Size};
-use iced_widget::{container, text, text_input, Stack};
+use iced_core::{Border, Color, Length, Size};
+use iced_widget::{container, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::chat::{
     ChatHost, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL, EE_SCREENS_CH_SEND_TYPE_ALLIES,
     EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES, EE_SCREENS_GAME_CH_OBSERVER,
@@ -174,6 +175,21 @@ impl Assets {
 pub struct ChatInputDialog {
     assets: Assets,
     snapshot: Snapshot,
+    /// The toolkit's fonts for the labels (`toolkit_text`).
+    fonts: FontCache,
+}
+
+/// The dialog's fonts (`dbuicontrols.csv` form 18, scaled to the control): the title `tahoma_16_bold`, the radio
+/// buttons `tahoma_14`.
+const TITLE_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Control);
+const RADIO_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+
+/// A placed text as an element (nothing when there is no text).
+fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
+    match text {
+        Some(t) => t.into(),
+        None => Space::new().into(),
+    }
 }
 
 #[cfg(test)]
@@ -188,7 +204,7 @@ pub(crate) fn edit_rect(size: Size) -> iced_core::Rectangle {
 
 impl ChatInputDialog {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        ChatInputDialog { assets, snapshot }
+        ChatInputDialog { assets, snapshot, fonts: FontCache::default() }
     }
 
     /// Replaces the snapshot when form 18 (re)opens.
@@ -236,18 +252,8 @@ impl ChatInputDialog {
 
         // Title label (`chat_title`, control 0: `tahoma_16_bold`, right-aligned)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
-        let title = container(
-            text(self.snapshot.title.clone())
-                .size(18.0 * sy)
-                .font(theme::sans(iced_core::font::Weight::Bold))
-                .color(Color::WHITE)
-                .align_x(alignment::Horizontal::Right),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(alignment::Horizontal::Right)
-        .center_y(Length::Fill)
-        .padding([0.0, 4.0 * sx]);
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
+        let title = placed(tk.label(&self.snapshot.title, tr, TITLE_FONT, 0.0, Align::Right, false, Color::WHITE));
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
         // Chat edit box (`chat_text_edit_box`, control 1: solid black fill with silver border)
@@ -290,7 +296,9 @@ impl ChatInputDialog {
                 let rr = theme::scale_frac_rect(RECT_RADIOS[recipient.index()], size);
                 let checked = self.snapshot.recipient == recipient;
                 let label = self.snapshot.radio_labels[recipient.index()].clone();
+                let placed_label = tk.toggle(&label, rr, RADIO_FONT, 0.0, false, Color::WHITE);
                 let toggle = SkinnedToggle::new(radio_skin.clone(), recipient.key(), label, checked)
+                    .placed_label(placed_label)
                     .on_press(Message::SelectRecipient(recipient));
                 layers.push(theme::place(toggle, rr.x, rr.y, Length::Fixed(rr.width), Length::Fixed(rr.height)));
             }
