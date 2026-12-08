@@ -42,7 +42,7 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
         Some([s[0], s[1], s[2], s[3]])
     };
     if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        let _ = super::ro_models::bar_set(slot, r, cs);
+        super::ro_models::bar_set(slot, r, cs);
     }
 }
 
@@ -52,7 +52,7 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
 /// # Safety
 /// `lines` holds `count` (at most 64) lines.
 pub fn ee_gamecpp_ru_screen_lines(lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
-    let _ = super::ro_models::record_placement_lines(lines, start_u, end_u);
+    super::ro_models::record_placement_lines(lines, start_u, end_u);
     0
 }
 
@@ -86,7 +86,7 @@ pub fn ee_gamecpp_ru_label(
     if targets & 2 != 0 {
         clips.push(*super::records::ref_of(strip));
     }
-    let _ = super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips);
+    super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips);
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
