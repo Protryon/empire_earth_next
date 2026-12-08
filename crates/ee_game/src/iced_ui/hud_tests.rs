@@ -245,11 +245,11 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
     assert_eq!(normal.pixels[0], 0);
     assert_eq!(normal.pixels[12], 180);
 
-    // Horizontal flip (`left > right`, as in `dbuiback.csv` `(199,70,-1,140)` -> `0..199` mirrored).
+    // Horizontal flip (`left > right`, as in `dbuiback.csv` `(199,70,-1,140)` -> full `0..200` span mirrored).
     let flipped_h = cut_sprite(&tex, [3, 0, -1, 2]);
-    assert_eq!((flipped_h.width, flipped_h.height), (3, 2));
-    assert_eq!(flipped_h.pixels[0], 120);
-    assert_eq!(flipped_h.pixels[8], 0);
+    assert_eq!((flipped_h.width, flipped_h.height), (4, 2));
+    assert_eq!(flipped_h.pixels[0], 180);
+    assert_eq!(flipped_h.pixels[12], 0);
 
     // Horizontal + vertical flip (as in control group pressed `(40,40,0,0)`).
     let flipped_hv = cut_sprite(&tex, [4, 2, 0, 0]);

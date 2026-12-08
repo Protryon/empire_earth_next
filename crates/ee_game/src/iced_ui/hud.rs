@@ -193,14 +193,23 @@ pub fn normalize_texture_stem(raw: &str) -> String {
 }
 
 /// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`.
-/// When `left > right`, mirrors horizontally (matching `dbuiback.csv` e.g. `(199,70,-1,140)`).
+/// When `left > right`, mirrors horizontally (matching `dbuiback.csv` inclusive reversed bounds e.g. `(199,70,-1,140)`
+/// which mirrors `0..200`, `(185,129,58,164)` which mirrors `59..186`).
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
 pub fn cut_sprite(tex: &Rgba, uv: [i32; 4]) -> Rgba {
     let [l, t, r, b] = uv;
-    let (flip_h, x0, x1) =
-        if l > r { (true, r.max(0) as u32, l.max(0) as u32) } else { (false, l.max(0) as u32, r.max(0) as u32) };
-    let (flip_v, y0, y1) =
-        if t > b { (true, b.max(0) as u32, t.max(0) as u32) } else { (false, t.max(0) as u32, b.max(0) as u32) };
+    let (flip_h, x0, x1) = if l > r {
+        let start = r.max(0) as u32;
+        (true, start, start.saturating_add((l - r) as u32))
+    } else {
+        (false, l.max(0) as u32, r.max(0) as u32)
+    };
+    let (flip_v, y0, y1) = if t > b {
+        let start = b.max(0) as u32;
+        (true, start, start.saturating_add((t - b) as u32))
+    } else {
+        (false, t.max(0) as u32, b.max(0) as u32)
+    };
     let mut img = tex.cut(x0..x1, y0..y1);
     if flip_h {
         img = img.flip_h();
@@ -1555,11 +1564,7 @@ pub fn is_point_in_rects(point: Point, rects: &[Rectangle]) -> bool {
 }
 
 fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
-    let x = (frac[0] * viewport.width).floor();
-    let y = (frac[1] * viewport.height).floor();
-    let x2 = (frac[2] * viewport.width).ceil();
-    let y2 = (frac[3] * viewport.height).ceil();
-    Rectangle { x, y, width: (x2 - x).max(0.0), height: (y2 - y).max(0.0) }
+    theme::scale_frac_rect(frac, viewport)
 }
 
 fn rgba_color(c: [u8; 4]) -> Color {
@@ -1832,12 +1837,16 @@ impl HudScreen {
                     }
                 }
                 ControlRole::Portrait | ControlRole::Bitmap => {
-                    let sprite = live_ctl
-                        .button_icon_id
-                        .and_then(|id| self.assets.button_icon(id))
-                        .or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
+                    let from_button = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
+                    let is_button_icon = from_button.is_some();
+                    let sprite =
+                        from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
-                        items.push((rect, TiledSprite::single(h).into()));
+                        let mut widget = TiledSprite::single(h);
+                        if is_button_icon {
+                            widget = widget.filter_method(image::FilterMethod::Nearest);
+                        }
+                        items.push((rect, widget.into()));
                     } else {
                         let bg_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(18, 16, 12, 0.9));
                         let frame = container(

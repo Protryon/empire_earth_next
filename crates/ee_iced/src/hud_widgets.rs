@@ -32,6 +32,7 @@ pub struct TiledSprite {
     handle: image::Handle,
     across: f32,
     down: f32,
+    filter: image::FilterMethod,
     width: Length,
     height: Length,
 }
@@ -39,7 +40,14 @@ pub struct TiledSprite {
 impl TiledSprite {
     /// A single stretched sprite (`across = 1.0`, `down = 1.0`).
     pub fn single(handle: image::Handle) -> Self {
-        Self { handle, across: 1.0, down: 1.0, width: Length::Fill, height: Length::Fill }
+        Self {
+            handle,
+            across: 1.0,
+            down: 1.0,
+            filter: image::FilterMethod::Linear,
+            width: Length::Fill,
+            height: Length::Fill,
+        }
     }
 
     /// A sprite tiled `across` times horizontally and `down` times vertically (`UIStretchedTiledBackground`).
@@ -48,9 +56,16 @@ impl TiledSprite {
             handle,
             across: across.abs().max(0.01),
             down: down.abs().max(0.01),
+            filter: image::FilterMethod::Linear,
             width: Length::Fill,
             height: Length::Fill,
         }
+    }
+
+    /// Sets the texture sampling filter (`Nearest` for `EEButtonObject` icons, `Linear` for UI chrome).
+    pub fn filter_method(mut self, filter: image::FilterMethod) -> Self {
+        self.filter = filter;
+        self
     }
 
     pub fn width(mut self, width: impl Into<Length>) -> Self {
@@ -92,7 +107,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         // tile span `w = rect_w / across`, stride `w + 1.0`, each tile's `[x, x + w]` rounded to nearest inclusive
         // pixel (`+ 1.0` exclusive). Single-tile sprites (`across == 1.0`, `down == 1.0`) fill `bounds` directly.
         if (self.across - 1.0).abs() < 1e-4 && (self.down - 1.0).abs() < 1e-4 {
-            let picture = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
             renderer.draw_image(picture, bounds, clip);
             return;
         }
@@ -120,8 +135,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
                     continue;
                 }
                 let tile_rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-                let picture =
-                    image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                let picture = image::Image::new(self.handle.clone()).filter_method(self.filter).snap(false);
                 renderer.draw_image(picture, tile_rect, clip);
             }
         }
@@ -446,7 +460,8 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         }
 
         if let Some(underlay) = &self.underlay {
-            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            // `EEButtonObject` sets `MinFilterMode = 0, MagFilterMode = 0` (`db_media.rs`): point-sampled icons.
+            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
             renderer.draw_image(picture, bounds, clip);
             if self.disabled {
                 if let Some(dither) = &self.dither {
@@ -1136,8 +1151,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                 let icon_rect = Rectangle {
                     x: (bounds.x + border).round(),
                     y: (bounds.y + border).round(),
-                    width: icon_size.round(),
-                    height: icon_size.round(),
+                    width: icon_size.round() + 1.0,
+                    height: icon_size.round() + 1.0,
                 };
                 let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
                 renderer.draw_image(picture, icon_rect, clip);
@@ -1146,7 +1161,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
             let bar_left = (bounds.x + icon_size).round();
             let bar_right = (bounds.x + bounds.width - (border + 2.0)).round();
             let bar_top = (bounds.y + inset).round();
-            let bar_bottom = (bounds.y + bounds.height - inset).round().max(bar_top + 2.0);
+            let bar_bottom = ((bounds.y + bounds.height - inset).round() + 1.0).max(bar_top + 2.0);
             let bar_w = (bar_right - bar_left).max(0.0);
             let bar_h = (bar_bottom - bar_top).max(2.0);
             if bar_w > 1.0 {
@@ -1426,42 +1441,46 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
         let icon_h = if self.icon_size.1 > 1.0 { self.icon_size.1 } else { bounds.height };
         let icon_w = if self.icon_size.0 > 1.0 { self.icon_size.0 } else { icon_h };
         let step = icon_w * self.spacing + 1.0;
-        let offset = bounds.height * 0.1;
-        let black_h = bounds.height * 0.18 + offset;
-        let bar_top = bounds.y + bounds.height * 0.09;
-        let bar_h = offset.max(1.0);
-        let icon_y = bounds.y + black_h;
-        let icon_draw_h = (icon_h - black_h).max(1.0);
+        let draw_h = (bounds.height - 1.0).max(1.0);
+        let offset = draw_h * 0.1;
+        let black_h = (draw_h * 0.18 + offset).round();
+        let bar_top = (bounds.y + draw_h * 0.09).round();
+        let bar_bottom = (bounds.y + draw_h * 0.09 + offset).round().max(bar_top + 1.0);
+        let bar_h = bar_bottom - bar_top;
+        let icon_y = (bounds.y + black_h).round();
+        let icon_draw_h = (icon_h - black_h + 1.0).max(1.0);
+        let draw_w = icon_w + 1.0;
 
-        // Pass 1: unit icons.
+        // Pass 1: unit icons (`EEButtonObject` point-sampled, inclusive `+1.0` bitmap span).
         for (i, slot) in self.slots.iter().enumerate() {
-            let x = bounds.x + i as f32 * step;
+            let x = (bounds.x + i as f32 * step).round();
             if x >= bounds.x + bounds.width {
                 break;
             }
             if let Some(handle) = &slot.icon {
-                let rect = Rectangle { x, y: icon_y, width: icon_w, height: icon_draw_h };
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                let rect = Rectangle { x, y: icon_y, width: draw_w, height: icon_draw_h };
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
                 renderer.draw_image(picture, rect, clip);
             }
         }
 
-        // Pass 2: black/red/green HP bar strips on top of the top strip of each icon.
+        // Pass 2: crisp pixel-snapped black/red/green HP bar strips on top of each icon.
         renderer.with_layer(clip, |renderer| {
             for (i, slot) in self.slots.iter().enumerate() {
-                let x = bounds.x + i as f32 * step;
+                let x = (bounds.x + i as f32 * step).round();
                 if x >= bounds.x + bounds.width {
                     break;
                 }
                 let hp = slot.health.clamp(0.0, 1.0);
-                let black_rect = Rectangle { x, y: bounds.y, width: icon_w, height: black_h };
+                let black_rect = Rectangle { x, y: bounds.y, width: draw_w, height: black_h };
                 renderer.fill_quad(
                     renderer::Quad { bounds: black_rect, ..renderer::Quad::default() },
                     Background::Color(Color::BLACK),
                 );
-                let bar_left = x + icon_w * 0.1;
-                let bar_total = icon_w * 0.8;
-                let green_w = (bar_total * hp).max(0.0);
+                let bar_left = (x + icon_w * 0.1).round();
+                let bar_right = (x + icon_w * 0.9).round();
+                let bar_total = (bar_right - bar_left).max(0.0);
+                let green_w = (bar_total * hp).round();
                 let red_w = (bar_total - green_w).max(0.0);
                 if red_w > 0.5 {
                     let red_rect = Rectangle { x: bar_left + green_w, y: bar_top, width: red_w, height: bar_h };
@@ -1483,11 +1502,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
         // Pass 3: bevel frame overlay + optional red selection outline.
         renderer.with_layer(clip, |renderer| {
             for (i, slot) in self.slots.iter().enumerate() {
-                let x = bounds.x + i as f32 * step;
+                let x = (bounds.x + i as f32 * step).round();
                 if x >= bounds.x + bounds.width {
                     break;
                 }
-                let frame_rect = Rectangle { x, y: bounds.y, width: icon_w, height: icon_h };
+                let frame_rect = Rectangle { x, y: bounds.y, width: draw_w, height: icon_h + 1.0 };
                 if let Some(frame) = &self.frame {
                     let picture =
                         image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(false);
