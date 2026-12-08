@@ -81,6 +81,11 @@ fn bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
     ee_gamecpp_ru_bar_set(which, rect, colors);
 }
 fn bar_draw(which: u32) -> i32 {
+    if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
+        if super::ro_models::bar_draw(slot) {
+            return 0;
+        }
+    }
     super::gfxops_direct::bar_draw(which as usize)
 }
 fn screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {

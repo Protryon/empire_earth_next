@@ -59,6 +59,74 @@ pub fn record(model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
     }
 }
 
+/// R3.7 in-world 2D bar slot update: recorded when `Pass::World2d` is on the new path (true), else classic.
+pub fn bar_set(
+    slot: ee_render::renderer::world2d::BarSlot,
+    rect: Option<ee_base::math::types::GeRectangle>,
+    colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
+) -> bool {
+    #[cfg(not(test))]
+    return live::bar_set(slot, rect, colors);
+    #[cfg(test)]
+    {
+        let _ = (slot, rect, colors);
+        false
+    }
+}
+
+/// R3.7 in-world 2D bar draw: recorded when `Pass::World2d` is on the new path (true), else classic.
+pub fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) -> bool {
+    #[cfg(not(test))]
+    return live::bar_draw(slot);
+    #[cfg(test)]
+    {
+        let _ = slot;
+        false
+    }
+}
+
+/// R3.7 in-world 2D building placement lines: recorded and flushed when `Pass::World2d` is on the new path (true).
+pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine], start_u: f32, end_u: f32) -> bool {
+    #[cfg(not(test))]
+    return live::record_placement_lines(lines, start_u, end_u);
+    #[cfg(test)]
+    {
+        let _ = (lines, start_u, end_u);
+        false
+    }
+}
+
+/// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text): recorded when `Pass::World2d` is on the
+/// new path (true).
+pub fn record_label(
+    text: &[u8],
+    x: f32,
+    y: f32,
+    color: [f32; 3],
+    font_kind: u8,
+    clips: &[ee_base::math::types::GeRectangle],
+) -> bool {
+    #[cfg(not(test))]
+    return live::record_label(text, x, y, color, font_kind, clips);
+    #[cfg(test)]
+    {
+        let _ = (text, x, y, color, font_kind, clips);
+        false
+    }
+}
+
+/// R3.7 in-world 2D drag selection box (`EEUICSelectUnits`' 8 lines): recorded and flushed when `Pass::World2d` is
+/// on the new path (true).
+pub fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
+    #[cfg(not(test))]
+    return live::record_selection_box(segments);
+    #[cfg(test)]
+    {
+        let _ = segments;
+        false
+    }
+}
+
 #[cfg(not(test))]
 mod live {
     use ee_render::dx7::draw_ffi::{ge_mesh_data, ge_mesh_key, ge_model_state, GeModels};
@@ -252,6 +320,118 @@ mod live {
                 frame.effects.record_models(start, end);
             }
         });
+        true
+    }
+
+    fn world2d_active() -> bool {
+        !with_renderer(|r| r.classic(Pass::World2d))
+    }
+
+    pub(super) fn bar_set(
+        slot: ee_render::renderer::world2d::BarSlot,
+        rect: Option<ee_base::math::types::GeRectangle>,
+        colors: Option<[ee_render::gfx::effects::EeGfxColor; 4]>,
+    ) -> bool {
+        if !world2d_active() {
+            return false;
+        }
+        let rect =
+            rect.map(|r| ee_render::renderer::frame::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top));
+        let colors = colors.map(|cs| cs.map(|c| ee_render::renderer::frame::Rgba::new(c.red, c.green, c.blue, 1.0)));
+        with_renderer(|r| r.set_bar_slot(slot, rect, colors));
+        true
+    }
+
+    pub(super) fn bar_draw(slot: ee_render::renderer::world2d::BarSlot) -> bool {
+        if !world2d_active() {
+            return false;
+        }
+        with_renderer(|r| r.push_bar_slot(slot));
+        true
+    }
+
+    pub(super) fn record_placement_lines(
+        lines: &[ee_render::gfx::raster::EeGfxScreenLine],
+        start_u: f32,
+        end_u: f32,
+    ) -> bool {
+        if !world2d_active() {
+            return false;
+        }
+        let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
+        with_renderer(|r| {
+            let (_, textures, frame) = r.models_parts();
+            let Some(frame) = frame else { return };
+            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
+            for l in lines {
+                let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
+                frame.world2d.push_placement_line(
+                    [l.start.x, l.start.y],
+                    [l.end.x, l.end.y],
+                    color,
+                    start_u,
+                    end_u,
+                    tex,
+                );
+            }
+        });
+        crate::rts::frame::flush_world2d();
+        true
+    }
+
+    pub(super) fn record_label(
+        text: &[u8],
+        x: f32,
+        y: f32,
+        color: [f32; 3],
+        font_kind: u8,
+        clips: &[ee_base::math::types::GeRectangle],
+    ) -> bool {
+        if !world2d_active() {
+            return false;
+        }
+        let font_height = match font_kind {
+            1 => 12,
+            2 => 16,
+            _ => 10,
+        };
+        let label_text = String::from_utf8_lossy(text).into_owned();
+        if label_text.is_empty() {
+            return true;
+        }
+        let clip_rects = clips
+            .iter()
+            .map(|r| ee_render::renderer::frame::Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+            .collect();
+        let label = ee_render::renderer::world2d::World2dLabel {
+            text: label_text,
+            x,
+            y,
+            color: ee_render::renderer::frame::Rgba::new(color[0], color[1], color[2], 1.0),
+            font_height,
+            bold: false,
+            shadow: true,
+            align: ee_render::renderer::world2d::World2dAlign::Center,
+            clips: clip_rects,
+        };
+        with_renderer(|r| {
+            if let Some(f) = r.frame_mut() {
+                f.world2d.push_label(label);
+            }
+        });
+        true
+    }
+
+    pub(super) fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
+        if !world2d_active() {
+            return false;
+        }
+        with_renderer(|r| {
+            if let Some(f) = r.frame_mut() {
+                f.world2d.push_selection_box(segments);
+            }
+        });
+        crate::rts::frame::flush_world2d();
         true
     }
 }

@@ -528,6 +528,27 @@ pub unsafe fn PlatFontRegister(
     i32::from(ok)
 }
 
+/// Creates a font from the registered faces (safe wrapper over `REGISTRY` + `create`).
+pub fn create_font(
+    face_name: &[u8],
+    height: i32,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    antialiased: bool,
+) -> Option<Box<PlatFont>> {
+    let registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+    create(
+        &registry,
+        face_name,
+        height,
+        i32::from(bold),
+        i32::from(italic),
+        i32::from(underline),
+        i32::from(antialiased),
+    )
+}
+
 /// # Safety
 /// `face` is NULL or a NUL-terminated string.
 #[allow(non_snake_case)]

@@ -40,3 +40,95 @@ pub fn classic(pass: Pass) -> bool {
 pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
     ee_render::gx::ffi::draw_overlay(draw)
 }
+
+/// Flushes any recorded in-world 2D draws (`Pass::World2d`) when the new renderer owns them.
+pub fn flush_world2d() {
+    if with_renderer(|r| r.classic(Pass::World2d)) {
+        return;
+    }
+    let has_draws = with_renderer(|r| r.frame_mut().is_some_and(|f| !f.world2d.is_empty()));
+    if !has_draws {
+        return;
+    }
+    draw_into_frame(&mut |r, targets| {
+        r.run_pass(Pass::World2d, Some(targets));
+    });
+}
+
+/// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
+#[cfg(not(test))]
+pub fn sync_minimap() {
+    if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
+        return;
+    }
+    let (w, h) = with_renderer(|r| r.last_size());
+    if w == 0 || h == 0 {
+        return;
+    }
+    if let Some((width, height, pixels, camera_lines)) = crate::screens::mm_direct::minimap_snapshot(w, h, 128.0, 128.0)
+    {
+        let mut desc = ee_render::renderer::minimap::MinimapDesc {
+            width,
+            height,
+            pixels,
+            camera_lines,
+            show_camera_lines: true,
+            revision: 0,
+        };
+        desc.revision = desc.content_hash();
+        with_renderer(|r| r.update_minimap(desc));
+    }
+}
+
+/// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay when `render.engine == wgpu`.
+/// Returns `true` when the classic save-under/draw/restore-under path should draw the pointer instead.
+#[cfg(not(test))]
+pub fn draw_pointer(mouse: usize) -> bool {
+    if with_renderer(|r| r.classic(Pass::Pointer)) {
+        with_renderer(|r| r.run_pass(Pass::Pointer, None));
+        return true;
+    }
+    sync_minimap();
+    let Some((position, ptr_idx, ov_idx, shift_mode)) = super::mouse::pointer_state(mouse) else {
+        return false;
+    };
+    let Some(ptr_name) = super::mouse::pointer_file(ptr_idx) else {
+        return false;
+    };
+    let ov_name = if shift_mode { super::mouse::pointer_file(ov_idx) } else { None };
+    let load = ee_render::renderer::textures::TextureLoad::default();
+    let key = ee_render::renderer::pointer::POINTER_COLOR_KEY;
+    let desc = with_renderer(|r| {
+        let textures = r.textures_mut();
+        let texture = textures.named_keyed(ptr_name, key, load, || pointer_png(ptr_name))?;
+        let overlay = ov_name.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n)));
+        Some(ee_render::renderer::pointer::PointerDesc {
+            position,
+            size: ee_render::renderer::pointer::POINTER_LOGICAL_SIZE,
+            texture,
+            overlay,
+        })
+    });
+    if let Some(pointer) = desc {
+        with_renderer(|r| {
+            if let Some(f) = r.frame_mut() {
+                f.pointer = Some(pointer);
+            }
+        });
+        draw_into_frame(&mut |r, targets| {
+            r.run_pass(Pass::Pointer, Some(targets));
+        });
+    }
+    false
+}
+
+#[cfg(not(test))]
+fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    let path = crate::gamecpp::globals::get!(gDataPath) as usize;
+    let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
+    let no_ext = stem.strip_suffix(".png").or_else(|| stem.strip_suffix(".PNG")).unwrap_or(stem);
+    let name_no_ext = name.strip_suffix(".png").or_else(|| name.strip_suffix(".PNG")).unwrap_or(name);
+    [name_no_ext, no_ext]
+        .into_iter()
+        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).1)
+}

@@ -476,6 +476,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     if target == 0 {
         return;
     }
+    super::frame::begin();
     c.mouse_input_enter();
     c.mouse_refresh_xy();
     c.mouse_update();
@@ -484,7 +485,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     c.raster_clear_rect(rasterizer, width, height, screen);
     crate::iced_ui::draw_frame();
     let mouse = c.mouse(graphics);
-    let pointer = super::frame::classic(ee_render::renderer::Pass::Pointer);
+    let pointer = super::frame::draw_pointer(mouse);
     if pointer {
         c.mouse_begin_frame(mouse);
         let surface = c.surface(graphics);
@@ -500,6 +501,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
         c.mouse_restore_under(mouse, u38);
         c.mouse_end_frame(mouse);
     }
+    super::frame::end();
 }
 
 /// `RTSGraphics::HandleMessage`: quit, vsync, pause and resume, the render objects, the rasterizer and the UI
@@ -581,14 +583,16 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
     c.frame_done(graphics);
     let surface = c.surface(graphics);
     c.surf_text_unlock(surface);
-    #[cfg(not(test))]
-    let draw_mouse = draw_mouse && (result != OK || super::frame::classic(ee_render::renderer::Pass::Pointer));
     if result == OK {
         // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
         #[cfg(not(test))]
         crate::iced_ui::draw_frame();
         let mouse = c.mouse(graphics);
-        if draw_mouse {
+        #[cfg(not(test))]
+        let classic_mouse = draw_mouse && super::frame::draw_pointer(mouse);
+        #[cfg(test)]
+        let classic_mouse = draw_mouse;
+        if classic_mouse {
             c.mouse_begin_frame(mouse);
             let surface = c.surface(graphics);
             c.mouse_save_under(mouse, surface);
@@ -602,7 +606,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
             }
             c.lobby_unlock();
         }
-        if draw_mouse {
+        if classic_mouse {
             // port: this frame's own save-under goes back (the windowed restore) in full screen too: GX presents a
             // copy of the back buffer and keeps it
             let u38 = c.u38(graphics);

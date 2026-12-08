@@ -31,6 +31,16 @@ impl Image {
         })
     }
 
+    /// Sets alpha to 0 for every texel whose RGB exactly matches `rgb` (pointer blue colour key).
+    pub fn with_color_key(mut self, rgb: [u8; 3]) -> Self {
+        for px in self.rgba.as_chunks_mut::<4>().0 {
+            if px[0] == rgb[0] && px[1] == rgb[1] && px[2] == rgb[2] {
+                px[3] = 0;
+            }
+        }
+        self
+    }
+
     /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
     /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
@@ -107,7 +117,8 @@ pub struct Textures {
 fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let lower = stem.to_ascii_lowercase();
-    let bytes = std::fs::read(format!("Data/Textures/{lower}.png")).ok()?;
+    let base = lower.strip_suffix(".png").unwrap_or(&lower);
+    let bytes = std::fs::read(format!("Data/Textures/{base}.png")).ok()?;
     ee_base::png::png_to_texture(&[&bytes]).ok()
 }
 
@@ -126,6 +137,26 @@ impl Textures {
         }
         let png = read().or_else(|| read_texture_fallback(name));
         let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
+        self.by_name.insert(key, id);
+        id
+    }
+
+    /// Like [`Textures::named`], but applies an RGB colour key (setting matching texels' alpha to 0) before upload.
+    pub fn named_keyed(
+        &mut self,
+        name: &str,
+        key_rgb: [u8; 3],
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+    ) -> Option<TextureId> {
+        let key_name =
+            format!("{}#key:{:02x}{:02x}{:02x}", name.to_ascii_lowercase(), key_rgb[0], key_rgb[1], key_rgb[2]);
+        let key = (key_name, load);
+        if let Some(id) = self.by_name.get(&key) {
+            return *id;
+        }
+        let png = read().or_else(|| read_texture_fallback(name));
+        let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image.with_color_key(key_rgb), load));
         self.by_name.insert(key, id);
         id
     }

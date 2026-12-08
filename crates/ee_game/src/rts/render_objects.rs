@@ -98,7 +98,8 @@ pub fn pass(kind: u8, which: u32) {
             // the models at their place in the classic units' scene (ro_models scene_models), between its rings and
             // its bars
             // the water at its place in the classic scene (ro_views water_classic), before the effects' water pass
-            USER_INTERFACE => classic(Pass::World2d),
+            // in-world 2D (R3.7) is recorded and flushed at its own sites (bars, placement lines, labels, selection box);
+            // USER_INTERFACE stays classic so the classic HUD/editor panels still draw when ui_iced is off.
             _ => true,
         };
         if !classic {

@@ -23,9 +23,11 @@ pub mod effects;
 pub mod engine;
 pub mod frame;
 pub mod ids;
+pub mod minimap;
 pub mod model_pass;
 pub mod models;
 pub mod plan;
+pub mod pointer;
 pub mod quad;
 pub mod shadows;
 pub mod sky;
@@ -35,6 +37,8 @@ pub mod terrain;
 pub mod terrain_pass;
 pub mod textures;
 pub mod water;
+pub mod world2d;
+pub mod world2d_pass;
 
 #[cfg(test)]
 mod effect_tests;
@@ -52,6 +56,8 @@ mod test_gpu;
 mod tests;
 #[cfg(test)]
 mod water_tests;
+#[cfg(test)]
+mod world2d_tests;
 
 pub use engine::Engine;
 pub use frame::FrameDesc;
@@ -96,6 +102,14 @@ pub struct Renderer {
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
+    /// the in-world 2D pass (R3.7: bars, placement lines, selection box, floating labels)
+    world2d: world2d_pass::World2dPass,
+    /// the two unit/object bar rhombus slots (0 = fill, 1 = back) kept across flushes
+    bar_slots: [(frame::Rect, [frame::Rgba; 4]); 2],
+    /// the persistent minimap GPU texture (R3.8)
+    minimap: minimap::MinimapGpu,
+    /// the pointer sprite pass (R3.9: drawn last, over the iced overlay)
+    pointer: pointer::PointerPass,
     /// which scene is currently recording draws for the new renderer (between its begin and flush)
     recording: RecordTarget,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
@@ -178,6 +192,8 @@ impl Renderer {
             Pass::Shadows => return self.draw_shadows(targets),
             Pass::Models => return self.draw_models(targets),
             Pass::Effects => return self.draw_effects(targets),
+            Pass::World2d => return self.draw_world2d(targets),
+            Pass::Pointer => return self.draw_pointer(targets),
             _ => {}
         }
         let Some(frame) = self.frame.as_ref() else { return 0 };
@@ -249,6 +265,69 @@ impl Renderer {
             frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
         }
         calls
+    }
+
+    /// The in-world 2D primitives recorded since the last flush drawn, and forgotten.
+    fn draw_world2d(&mut self, targets: &FrameTargets<'_>) -> u64 {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        if frame.world2d.is_empty() {
+            return 0;
+        }
+        let draws = std::mem::take(&mut frame.world2d);
+        self.world2d.draw(&draws, &mut self.textures, targets)
+    }
+
+    /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
+    fn draw_pointer(&mut self, targets: &FrameTargets<'_>) -> u64 {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        if let Some(desc) = frame.minimap.take() {
+            self.minimap.upload(&desc, targets.device, targets.queue);
+        }
+        let Some(pointer) = frame.pointer.take() else { return 0 };
+        self.pointer.draw(&pointer, &mut self.textures, targets)
+    }
+
+    /// Updates the pending minimap description for GPU upload (R3.8).
+    pub fn update_minimap(&mut self, desc: minimap::MinimapDesc) {
+        if let Some(frame) = self.frame.as_mut() {
+            frame.minimap = Some(desc);
+        }
+    }
+
+    /// Uploads a [`minimap::MinimapDesc`] immediately on `device`/`queue` (returns `true` if uploaded).
+    pub fn upload_minimap(&mut self, desc: &minimap::MinimapDesc, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        self.minimap.upload(desc, device, queue)
+    }
+
+    /// Clean read/texture-view seam for the persistent GPU minimap texture (R3.8; ready for `hud.rs`'s
+    /// `MinimapSource::GpuTexture`).
+    pub fn minimap(&self) -> &minimap::MinimapGpu {
+        &self.minimap
+    }
+
+    /// Updates one of the two in-world bar rhombus slots (`BarSlot::Fill` or `BarSlot::Back`), preserving whichever
+    /// field is `None`.
+    pub fn set_bar_slot(
+        &mut self,
+        slot: world2d::BarSlot,
+        rect: Option<frame::Rect>,
+        colors: Option<[frame::Rgba; 4]>,
+    ) {
+        let entry = &mut self.bar_slots[slot.index()];
+        if let Some(r) = rect {
+            entry.0 = r;
+        }
+        if let Some(c) = colors {
+            entry.1 = c;
+        }
+    }
+
+    /// Pushes `slot` (`BarSlot::Fill` or `BarSlot::Back`) into the current frame's `world2d` draw list.
+    pub fn push_bar_slot(&mut self, slot: world2d::BarSlot) {
+        let (rect, colors) = self.bar_slots[slot.index()];
+        if let Some(frame) = self.frame.as_mut() {
+            frame.world2d.push_bar_rhombus(rect, colors);
+        }
     }
 
     /// Starts or stops recording classic draws into `target` (ignored when that pass is still classic or no frame is
