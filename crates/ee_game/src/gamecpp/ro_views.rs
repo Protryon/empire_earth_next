@@ -383,8 +383,8 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
 fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
     use ee_render::ge::tmobj::MeshPoints;
     use ee_render::renderer::terrain::{
-        corners_by_material, highlight_corners, material_order, plan_polygons, plan_window, TerrainDraw, TerrainPoints,
-        TerrainSampler,
+        corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
+        plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
     };
     use ee_render::renderer::{textures::TextureLoad, Pass};
     if ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
@@ -394,13 +394,18 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
     // the materials' textures by name, with their loads (read outside the renderer)
     let map: Vec<(Option<(String, TextureLoad)>, u32)> =
         mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
-    // the editor's brush and the map's coloured rectangles: (rectangle, colour, opacity), back to front
-    let highlights: Vec<([i32; 4], [f32; 3], f32)> = {
+    // the editor's brush, the map's coloured rectangles, and the map's grid runs
+    let (highlights, grid_runs): (Vec<([i32; 4], [f32; 3], f32)>, Vec<[i32; 4]>) = {
         let s = snapshot();
         let brush =
             s.brush_shown.then_some((s.brush_tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
-        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect()
+        (
+            brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect(),
+            s.grid_runs.clone(),
+        )
     };
+    let grid_mode = crate::rts::render_objects::grid_mode() != 0;
+    let grid_phase = globals::get!(gU4E9330);
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
         super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
@@ -439,6 +444,33 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
                     draw.highlights.extend(highlight_corners(rect, color, opacity, bounds, visible, |x, y| {
                         terrain.is_valid_tile(x, y)
                     }));
+                }
+                if grid_mode {
+                    let start = draw.grid_corners.len() as u32;
+                    draw.grid_corners.extend(grid_corners(bounds, visible));
+                    let end = draw.grid_corners.len() as u32;
+                    if end > start {
+                        draw.grid_draws.push(LineDraw { texture: None, corners: start..end });
+                    }
+                }
+                if !grid_runs.is_empty() {
+                    let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
+                    let area_tex = r
+                        .textures_mut()
+                        .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect"));
+                    let start = draw.grid_corners.len() as u32;
+                    draw.grid_corners.extend(grid_line_corners(
+                        &grid_runs,
+                        grid_phase,
+                        area_tex.is_some(),
+                        bounds,
+                        visible,
+                        |x, y| terrain.z(x, y),
+                    ));
+                    let end = draw.grid_corners.len() as u32;
+                    if end > start {
+                        draw.grid_draws.push(LineDraw { texture: area_tex, corners: start..end });
+                    }
                 }
             }
         }
@@ -484,12 +516,34 @@ pub(crate) fn te_terrain_ripple(ripple: (ee_render::renderer::terrain::Ripple, f
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
 pub fn te_place_terrain() {
+    use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = *super::rast::frame_viewport_mut();
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog();
+    let lines: Vec<_> = super::ro_lists::lines_snapshot()
+        .into_iter()
+        .map(|(pts, tex, width)| (pts, te_texture_named(tex), width))
+        .collect();
     ee_render::gx::ffi::with_renderer(|r| {
+        let resolved: Vec<_> = lines
+            .iter()
+            .map(|(pts, named, width)| {
+                let tex = named
+                    .as_ref()
+                    .and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name)));
+                (pts, tex, *width)
+            })
+            .collect();
         if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
             ee_render::renderer::terrain::place_terrain(t, &viewport, orthographic, fog);
+            for (pts, tex, width) in resolved {
+                let start = t.grid_corners.len() as u32;
+                t.grid_corners.extend(polyline_3d_corners(pts, width, tex.is_some()));
+                let end = t.grid_corners.len() as u32;
+                if end > start {
+                    t.grid_draws.push(LineDraw { texture: tex, corners: start..end });
+                }
+            }
         }
     });
 }
@@ -582,6 +636,11 @@ fn te_highlights(_: *mut c_void, opacity: f32) {
 }
 
 fn te_grid(_: *mut c_void) {
+    // the new renderer's terrain pass drew the editor grid with the terrain (render.engine wgpu)
+    #[cfg(not(test))]
+    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
+        return;
+    }
     let (mesh, terrain) = {
         let s = snapshot();
         (s.mesh(), s.terrain())
@@ -590,6 +649,11 @@ fn te_grid(_: *mut c_void) {
 }
 
 fn te_grid_lines(_: *mut c_void) {
+    // the new renderer's terrain pass drew the map's grid runs with the terrain (render.engine wgpu)
+    #[cfg(not(test))]
+    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
+        return;
+    }
     // gU4E9330: the grid's phase, the lines' width
     let width = globals::get!(gU4E9330);
     let (r, ortho) = (rast(), orthographic());
@@ -602,6 +666,11 @@ fn te_grid_lines(_: *mut c_void) {
 
 /// The frame's textured 3D lines (`gU529050`).
 fn te_lines(_: *mut c_void) {
+    // the new renderer's terrain pass drew the 3D polylines with the terrain (render.engine wgpu)
+    #[cfg(not(test))]
+    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
+        return;
+    }
     super::ro_lists::draw_lines();
 }
 

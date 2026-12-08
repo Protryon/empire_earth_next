@@ -145,7 +145,7 @@ fn write_rect(queue: &wgpu::Queue, texture: &wgpu::Texture, rect: PointRect, tex
     );
 }
 
-/// What a pipeline draws: its depth states.
+/// What a pipeline draws: its depth, blending, and primitive topology states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     /// the terrain: depth LESS_EQUAL, written
@@ -154,6 +154,8 @@ pub(crate) enum Kind {
     Highlight,
     /// the water: depth LESS_EQUAL, not written
     Water,
+    /// editor grid, map grid-run lines, and 3D polylines: LineList, depth LESS (not written), replace blend
+    Grid,
 }
 
 impl Kind {
@@ -163,6 +165,14 @@ impl Kind {
             Kind::Terrain => (true, wgpu::CompareFunction::LessEqual),
             Kind::Highlight => (false, wgpu::CompareFunction::Always),
             Kind::Water => (false, wgpu::CompareFunction::LessEqual),
+            Kind::Grid => (false, wgpu::CompareFunction::Less),
+        }
+    }
+
+    pub(crate) fn topology(self) -> wgpu::PrimitiveTopology {
+        match self {
+            Kind::Grid => wgpu::PrimitiveTopology::LineList,
+            _ => wgpu::PrimitiveTopology::TriangleList,
         }
     }
 }
@@ -181,6 +191,7 @@ pub struct TerrainPass {
     pipelines: HashMap<(wgpu::TextureFormat, Kind), wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16), wgpu::Sampler>,
+    line_sampler: Option<wgpu::Sampler>,
     grid: Option<Grid>,
     white: Option<wgpu::TextureView>,
 }
@@ -269,7 +280,7 @@ impl TerrainPass {
                     ],
                 }],
             },
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            primitive: wgpu::PrimitiveState { topology: kind.topology(), cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: kind.depth().0,
@@ -284,7 +295,11 @@ impl TerrainPass {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState { color: blend, alpha: blend }),
+                    blend: if kind == Kind::Grid {
+                        None
+                    } else {
+                        Some(wgpu::BlendState { color: blend, alpha: blend })
+                    },
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -342,16 +357,23 @@ impl TerrainPass {
             }
             write_rect(queue, &grid.window, t.window.rect, &t.window.texels);
         }
-        if t.draws.is_empty() && t.highlights.is_empty() {
+        if t.draws.is_empty() && t.highlights.is_empty() && t.grid_draws.is_empty() {
             return 0;
         }
         let Some(frame) = self.frame_group(targets, t) else { return 0 };
         let pipeline = self.pipeline(device, targets.color_format, Kind::Terrain);
         let highlight_pipeline = self.pipeline(device, targets.color_format, Kind::Highlight);
+        let grid_pipeline = (!t.grid_draws.is_empty()).then(|| self.pipeline(device, targets.color_format, Kind::Grid));
         let groups = self.material_groups(targets, textures, t.sampler, t.draws.iter().map(|d| d.texture));
         let white = self.material_groups(targets, textures, t.sampler, [None]).remove(0);
+        let grid_groups = if t.grid_draws.is_empty() {
+            Vec::new()
+        } else {
+            self.line_material_groups(targets, textures, t.grid_draws.iter().map(|d| d.texture))
+        };
         let highlights_from = t.corners.len() as u32;
-        let vertex_buffer = corner_buffer(device, t.corners.iter().chain(&t.highlights));
+        let grid_from = highlights_from + t.highlights.len() as u32;
+        let vertex_buffer = corner_buffer(device, t.corners.iter().chain(&t.highlights).chain(&t.grid_corners));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         {
             let mut pass = begin(&mut encoder, targets, &frame);
@@ -367,9 +389,18 @@ impl TerrainPass {
                 pass.set_bind_group(1, &white, &[]);
                 pass.draw(highlights_from..highlights_from + t.highlights.len() as u32, 0..1);
             }
+            if let Some(grid_pipeline) = &grid_pipeline {
+                let [x, y, w, h] = frame.viewport;
+                pass.set_viewport(x, y, w, h, 0.0, 0.0);
+                pass.set_pipeline(grid_pipeline);
+                for (d, group) in t.grid_draws.iter().zip(&grid_groups) {
+                    pass.set_bind_group(1, group, &[]);
+                    pass.draw(grid_from + d.corners.start..grid_from + d.corners.end, 0..1);
+                }
+            }
         }
         queue.submit(Some(encoder.finish()));
-        t.draws.len() as u64 + u64::from(!t.highlights.is_empty())
+        t.draws.len() as u64 + u64::from(!t.highlights.is_empty()) + t.grid_draws.len() as u64
     }
 
     /// Draws the frame's water (`t.water`) into the targets over the textures the terrain's draw uploaded this frame;
@@ -448,6 +479,47 @@ impl TerrainPass {
                 let view = texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer terrain material"),
+                    layout: material_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    ],
+                })
+            })
+            .collect()
+    }
+
+    /// A material bind group per 3D line batch (Nearest + Repeat sampler, matching `AreaEffect` / `CircleAreaEffect`).
+    fn line_material_groups(
+        &mut self,
+        targets: &FrameTargets<'_>,
+        textures: &mut Textures,
+        materials: impl IntoIterator<Item = Option<super::textures::TextureId>>,
+    ) -> Vec<wgpu::BindGroup> {
+        let (device, queue) = (targets.device, targets.queue);
+        let sampler = self
+            .line_sampler
+            .get_or_insert_with(|| {
+                device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("renderer terrain lines"),
+                    address_mode_u: wgpu::AddressMode::Repeat,
+                    address_mode_v: wgpu::AddressMode::Repeat,
+                    address_mode_w: wgpu::AddressMode::Repeat,
+                    mag_filter: wgpu::FilterMode::Nearest,
+                    min_filter: wgpu::FilterMode::Nearest,
+                    mipmap_filter: wgpu::FilterMode::Nearest,
+                    ..Default::default()
+                })
+            })
+            .clone();
+        let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
+        let (_, material_layout, _, _) = self.layout(device);
+        materials
+            .into_iter()
+            .map(|texture| {
+                let view = texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("renderer terrain line material"),
                     layout: material_layout,
                     entries: &[
                         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },

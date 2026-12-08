@@ -187,6 +187,12 @@ pub fn draw_lines() {
     });
 }
 
+/// Snapshot of the frame's 3D terrain polylines (`points`, `texture`, `width`) for the wgpu terrain pass.
+#[cfg(not(test))]
+pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, usize, f32)> {
+    with_pools(|p| p.lines.iter().map(|l| (l.points.clone(), l.texture, l.width)).collect())
+}
+
 /// The render lists as ee_gfx reads them in place (rfil.rs, units_lists.rs): the pools and vectors, the maps in
 /// their order (valid until the next fill).
 pub fn view(f: &mut EeGfxRfilFrame) {
