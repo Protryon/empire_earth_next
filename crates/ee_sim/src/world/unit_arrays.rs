@@ -24,6 +24,18 @@ pub(crate) fn slice_at_mut<'a, T>(addr: usize, count: usize) -> &'a mut [T] {
     unsafe { std::slice::from_raw_parts_mut(std::ptr::with_exposed_provenance_mut(addr), count) }
 }
 
+/// Borrows a single initialized `T` at non-zero `addr`.
+#[inline]
+pub(crate) fn ref_at<'a, T>(addr: usize) -> &'a T {
+    &slice_at::<T>(addr, 1)[0]
+}
+
+/// Mutably borrows a single initialized `T` at non-zero `addr`.
+#[inline]
+pub(crate) fn mut_at<'a, T>(addr: usize) -> &'a mut T {
+    &mut slice_at_mut::<T>(addr, 1)[0]
+}
+
 /// Copies the bytes of a NUL-terminated C string at `addr` (empty if `addr == 0`).
 pub(crate) fn cstr_bytes_at(addr: usize) -> Vec<u8> {
     if addr == 0 {

@@ -150,7 +150,8 @@ fn ui_viewport() -> *mut GeViewport {
 // ---- EEROWater
 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
-/// scene's fog), then the effects' water pass (queue 4); the alpha reference restored.
+/// scene's fog; the new renderer's under render.engine wgpu), then the effects' water pass (queue 6); the alpha
+/// reference restored.
 pub fn ee_gamecpp_wa_render_scene() {
     let r = rast();
     let alpha_ref = r.alpha_ref();
@@ -166,9 +167,49 @@ pub fn ee_gamecpp_wa_render_scene() {
         let s = snapshot();
         (s.mesh(), s.terrain())
     };
-    r.draw_water(mesh, terrain, orthographic());
+    if water_classic(mesh) {
+        r.draw_water(mesh, terrain, orthographic());
+    }
     draw_effect_queue(6);
     r.set_alpha_ref(alpha_ref);
+}
+
+/// Whether the classic path draws the water (else the new renderer drew it now, from the frame's terrain).
+#[cfg(not(test))]
+fn water_classic(mesh: *const EeGeTerrainMesh) -> bool {
+    // SAFETY: the snapshot's mesh, live through the graphics thread's frame
+    wa_water_frame(unsafe { &*mesh });
+    crate::rts::frame::classic(ee_render::renderer::Pass::Water)
+}
+#[cfg(test)]
+fn water_classic(_: *const EeGeTerrainMesh) -> bool {
+    true
+}
+
+/// The new renderer's water this frame (render.engine wgpu, docs/progress/renderer-simplification-plan.md R3.3), at
+/// the water's scene (after the water's frame start stepped its animation): the plan's water polygons over the
+/// frame's terrain window, each water material's texture (its animation frame), the water's lit colour.
+#[cfg(not(test))]
+fn wa_water_frame(mesh: &EeGeTerrainMesh) {
+    use ee_render::renderer::water::{water_color, water_draw};
+    use ee_render::renderer::Pass;
+    let wanted = ee_render::gx::ffi::with_renderer(|r| {
+        !r.classic(Pass::Water) && r.frame_mut().is_some_and(|f| f.terrain.is_some())
+    });
+    if !wanted {
+        return;
+    }
+    let named: Vec<_> = mesh.water_textures().into_iter().map(te_texture_named).collect();
+    ee_render::gx::ffi::with_renderer(|r| {
+        let textures: Vec<_> = named
+            .iter()
+            .map(|n| n.as_ref().and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name))))
+            .collect();
+        let color = water_color(mesh.water_color(), r.terrain_lights().water_light());
+        if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
+            t.water = water_draw(mesh.plan(), &textures, &t.window, color);
+        }
+    });
 }
 
 // ---- EEROGroundShadows
@@ -299,7 +340,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
 /// file; the sky's loads take no texture pack).
 #[cfg(not(test))]
-fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let bytes = std::fs::read(format!("Data/Textures/{stem}.png")).ok()?;
     ee_base::png::png_to_texture(&[&bytes]).ok()
@@ -347,17 +388,8 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
     }
     let terrain = world_terrain();
     // the materials' textures by name, with their loads (read outside the renderer)
-    let map: Vec<(Option<(String, TextureLoad)>, u32)> = mesh
-        .material_map_in_order()
-        .into_iter()
-        .map(|(texture, index)| {
-            let named = (texture != 0).then(|| super::db_media::texture_facts(texture, true)).and_then(|f| {
-                let load = TextureLoad { drop_levels: f.drop, mip_maps: f.mip_maps, opaque: f.no_alpha };
-                f.name.map(|name| (name, load))
-            });
-            (named, index)
-        })
-        .collect();
+    let map: Vec<(Option<(String, TextureLoad)>, u32)> =
+        mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
     // the editor's brush and the map's coloured rectangles: (rectangle, colour, opacity), back to front
     let highlights: Vec<([i32; 4], [f32; 3], f32)> = {
         let s = snapshot();
@@ -410,6 +442,19 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
             f.terrain = Some(draw);
         }
     });
+}
+
+/// A terrain or water texture's name and load as the new renderer loads it (None: no texture, or one without a
+/// name).
+#[cfg(not(test))]
+pub(crate) fn te_texture_named(texture: usize) -> Option<(String, ee_render::renderer::textures::TextureLoad)> {
+    let facts = (texture != 0).then(|| super::db_media::texture_facts(texture, true))?;
+    let load = ee_render::renderer::textures::TextureLoad {
+        drop_levels: facts.drop,
+        mip_maps: facts.mip_maps,
+        opaque: facts.no_alpha,
+    };
+    facts.name.map(|name| (name, load))
 }
 
 /// The lights the classic `Light` gathered, to the new renderer's terrain (its points are lit with them until the

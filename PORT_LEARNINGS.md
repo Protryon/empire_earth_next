@@ -46555,3 +46555,42 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   into the rasterizer's left, top, right, bottom, and `ee_dx7r_card_flag(.., true)` picked the second card flag
   (dirty rectangles). Calling the methods directly dropped both: nothing in the scenario editor's view was cleared
   or drawn (the tour still passed). Read the wrapper's body before inlining its callee.
+
+## The renderer R3.3 and R3.4: water, models; a blank game view found by the scenes (r1-renderer, 2026-12-07)
+
+- **A rendering check that counts lit pixels and colours cannot tell a drawn world from a stale picture.** After
+  59b022549 (H1b wave 4) the game view's z buffer was never cleared (the clears got a `GERectangle`'s members in
+  their own order, bottom, left, right, top, where the device takes left, top, right, bottom; `ee_dx7r_clear` had
+  converted them), so every 3D draw failed its depth test and the view kept the last 2D picture under the HUD: the
+  loading map in the tour, the cancelled civilization builder in the reference scenes. The tour's check passed
+  ("95.9% lit, 2570 colours"), both engines. The scenes caught it only because they were compared with references
+  taken before. The tour now moves the camera 8 tiles after play and requires the view to change
+  (`fixture_game.py` `view_moves`: at most 80% of the view's sampled pixels the same; a stale picture is 100%, a
+  drawn world far less). A change between two captures with the camera still is no test: a drawn Prehistoric view
+  after 120 s of play was 99.9% the same.
+- **When a rectangle crosses from a record to an array, name the order** (`rast.rs` `device_rect`, with its test).
+- **A scene shot can be begun before the camera moved** on a busy machine (WARP draws a frame for seconds): the
+  exercise takes frames until two in a row agree (`render_scenes.SETTLE_FRAMES`).
+- **The water rides on the terrain's textures.** The classic water vertices are the terrain points' visibility
+  (`UpdateFogOfWar` gives a water point its terrain point's value) at the wave's height (`TransformToCamera`), lit
+  by one colour (the mesh's water colour, white, times the light from above). The water pass reads the terrain's
+  window texture (a fourth channel: the wave) and a uniform colour; its polygons are the plan's water polygons, each
+  material's texture its frame of the animation, read at the water's scene (the animation steps at the water's
+  frame start, which may come after the terrain's).
+- **A pass ported inside a classic scene must leave the scene's other draws in place.** `render_objects::pass`
+  skipped a whole RenderScene when its pass was ported: for the water and the units that also skipped the effects'
+  queues drawn there. The water and the models are now drawn at their place inside the classic scene.
+- **Models: the classic scene keeps its decisions, the model draw is recorded.** The units' scene
+  (`gfx/ro_units.rs` `render_scene`) still sets the GE state, frames, textures, player colours and transforms per
+  unit; between `models(true)` and `models(false)` each `model_draw` walks the hierarchy as `DrawModelHierarchy`
+  (`renderer::models::model_pieces` over `ModelSource`: transforms composed, the root's LOD from its size, the
+  invisible skipped) and records pieces with the state of that moment read from GE's screen state (lighting,
+  colour source, fog, blending, depth test/write/range, alpha test, culling) into typed fields; the pass draws them
+  at `models(false)`, between the classic rings before and the placements and bars after. Meshes go up once, by a
+  key of name, sub-model path and counts.
+- **Textures without names.** A unit's materials show frames of its texture (`frame_textures`): GE textures of
+  their own that the texture manager has no name for. The new renderer names a frame `<name>@<frame>` (its file,
+  `<name>@<frame>.png`) by finding the cached texture whose frame it is; textures are found on the data path
+  (`find_texture_in_path`), not under `Data/Textures` only.
+- **Python on Windows writes CRLF** (`Path.write_text` translates newlines): an edit script turned whole files to
+  CRLF and a commit showed every line changed. Write with `newline=''` or strip the CRs before staging.

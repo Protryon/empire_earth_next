@@ -9,6 +9,13 @@ discovery broadcasts), selects it, Join, Ready; the host presses Start; both go 
 game, and the game must run (physics ticks advancing in both, the same player count) for --play-seconds.
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
+                                     [--config ui_iced.lan_lobby=true]
+
+Iced: with --config ui_iced.lan_lobby=true the LAN screen and its game room are the iced screens
+(crates/ee_game/src/iced_ui/lan_lobby.rs) standing in for the lobby's windows: both ends set their name, host,
+join, ready and start through them ("iclick 30 <n>" on their probed widgets, "itype 30 <char>" into their inputs);
+the lobby's own windows still open the lobby and its LAN screen. The lobby lines (game, host, clients, ready) come
+from the lobby either way.
 
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json;
 the last line printed is "RESULT PASS|FAIL lan-game ...". Exit 0 on PASS.
@@ -67,6 +74,14 @@ def parse_lobby(text):
         except (IndexError, ValueError):
             pass
     return out
+
+
+LAN_FORM = 30                # the iced LAN lobby's form (iced_ui/lan_lobby.rs FORM_LAN_LOBBY)
+
+
+def iced_on(a):
+    """The run drives the iced LAN lobby (--config ui_iced.lan_lobby=true)."""
+    return any(c.replace(' ', '').lower() in ('ui_iced.lan_lobby=true', 'ui_iced.lan_lobby=1') for c in a.config)
 
 
 class End(fixture_game.Game):
@@ -141,6 +156,45 @@ class End(fixture_game.Game):
             raise RuntimeError(f'[{self.label}] {what}: the lobby says {verdict!r} for wonselect {index} {item}')
         self.note(f'LOBBY {what}: list {index} item {item} selected')
 
+    def iced_index(self, key, what, timeout=60):
+        """Waits for the iced LAN lobby's widget `key`; its index in the probe list."""
+        end = time.monotonic() + timeout
+        while True:
+            self.check_alive()
+            st = self.state()
+            found = [i for i, w in st['iced'].items() if w['key'] == key]
+            if found:
+                return found[0]
+            if time.monotonic() > end:
+                raise RuntimeError(f'[{self.label}] timeout waiting for the iced widget {key} ({what}); iced {st["iced"]}')
+            time.sleep(0.25)
+
+    def iced_verdict(self, seq, want, what, timeout=10):
+        end = time.monotonic() + timeout
+        while self.verdict(seq) is None and time.monotonic() < end:
+            time.sleep(0.1)
+        verdict = self.verdict(seq)
+        if verdict != want:
+            raise RuntimeError(f'[{self.label}] {what}: the fixture says {verdict!r}')
+
+    def iclick(self, key, what, timeout=60):
+        """Clicks the iced LAN lobby's widget `key` (once it is listed)."""
+        n = self.iced_index(key, what, timeout)
+        seq = self.command(f'iclick {LAN_FORM} {n}')
+        self.iced_verdict(seq, 'iced-clicked', what)
+        self.note(f'ICED {what}: {key} clicked')
+        time.sleep(0.5)   # the click's message runs at the next frame, its action at the next lobby pass
+
+    def itype(self, key, text, what):
+        """Focuses the iced input `key`, clears it and types `text`."""
+        self.iclick(key, what)
+        for ch in [None, *text]:
+            seq = self.command(f'itype {LAN_FORM} {0 if ch is None else ord(ch)}')
+            self.iced_verdict(seq, 'iced-typed', what)
+            time.sleep(0.05)
+        self.note(f'ICED {what}: typed {text!r}')
+        time.sleep(0.5)
+
     def capture(self, name):
         try:
             return fixture_driver.capture_frame(self, f'{self.label}-{name}')
@@ -181,6 +235,49 @@ def set_lan_name(g, name):
     g.wonclickat(tab['x'] - tab['w'] // 2, tab['y'] + tab['h'] // 2, 'the LAN tab')
     g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab shown', 30)
     g.note(f'LOBBY LAN name set to {name!r}')
+
+
+def set_lan_name_iced(g, name):
+    """The LAN name in the iced browser's name field (the lobby's name is saved as it changes)."""
+    g.itype('lan_player_name', name, 'the LAN name')
+    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 30)
+    g.note(f'LOBBY LAN name set to {name!r}')
+
+
+def host_game_iced(g, name):
+    g.iclick('lan_host', 'Host Game')
+    g.capture('create-form')
+    g.itype('lan_create_name', name, 'the game name')
+    g.iclick('lan_create_confirm', 'Create Game')
+    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
+    g.note(f'LOBBY hosting {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
+    g.iced_index('lan_launch', 'the iced game room')
+    time.sleep(1)
+    g.capture('staging-host')
+
+
+def join_game_iced(g, name, timeout):
+    """Waits for the iced LAN list to show a game (Refresh every 20 s), selects the first and joins it."""
+    end = time.monotonic() + timeout
+    last_refresh = time.monotonic()
+    while not any(w['key'] == 'lan_game_row_0' for w in g.state()['iced'].values()):
+        g.check_alive()
+        if time.monotonic() > end:
+            raise RuntimeError(f'[{g.label}] no LAN game appeared in {timeout} s in the iced list')
+        if time.monotonic() - last_refresh > 20:
+            last_refresh = time.monotonic()
+            g.iclick('lan_refresh', 'Refresh')
+        time.sleep(1)
+    g.capture('lan-list')
+    g.iclick('lan_game_row_0', 'the first LAN game')
+    g.iclick('lan_join', 'Join Game')
+    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
+    if name and st['lobby']['name'] != name:
+        raise RuntimeError(f'[{g.label}] joined {st["lobby"]["name"]!r}, not {name!r}')
+    g.note(f'LOBBY joined {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
+    g.iced_index('lan_ready', 'the iced game room')
+    time.sleep(1)
+    g.capture('staging-joiner')
 
 
 def host_game(g, name):
@@ -241,18 +338,32 @@ def run(a):
         open_lan_screen(host)
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset
-        set_lan_name(host, 'lanhost')
-        set_lan_name(joiner, 'lanjoiner')
-        host_game(host, a.game_name)
-        join_game(joiner, a.game_name, a.discovery_timeout)
+        iced = iced_on(a)
+        summary['iced'] = iced
+        if iced:
+            set_lan_name_iced(host, 'lanhost')
+            set_lan_name_iced(joiner, 'lanjoiner')
+            host_game_iced(host, a.game_name)
+            join_game_iced(joiner, a.game_name, a.discovery_timeout)
+        else:
+            set_lan_name(host, 'lanhost')
+            set_lan_name(joiner, 'lanjoiner')
+            host_game(host, a.game_name)
+            join_game(joiner, a.game_name, a.discovery_timeout)
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
         summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
-        joiner.wonclick(ID_START, 'Ready')
+        if iced:
+            joiner.iclick('lan_ready', 'Ready')
+        else:
+            joiner.wonclick(ID_START, 'Ready')
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
         host.capture('staging-ready')
-        host.wonclick(ID_START, 'Start Game')
+        if iced:
+            host.iclick('lan_launch', 'Start Game')
+        else:
+            host.wonclick(ID_START, 'Start Game')
         for g in ends:
             # the lobby's snapshot stops with its loop: the game screen (form 30, EELobbyShowGameScreen) is pushed
             # before the lobby hides, then the game's own form once it runs

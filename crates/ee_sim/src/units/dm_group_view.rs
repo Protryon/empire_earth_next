@@ -38,45 +38,56 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
     use crate::units::dm_dop::*;
     use crate::units::obj_fields::EeUnitsDopFields;
     use crate::units::rec;
-    let d = EeUnitsDopFields::of(a);
-    // SAFETY: the manager's live doppelganger `a` and its live (referenced) unit
-    unsafe {
-        let unit = || (*d).mUnit as usize as u64;
-        Some(match op {
-            EE_UNITS_DM_DOPPELGANGER_PLAYER => (*d).mPlayer as usize as i64,
-            EE_UNITS_DM_DOPPELGANGER_UNIT => unit() as i64,
-            // `GetTile()` (no class overrides it)
-            EE_UNITS_DM_DOPPELGANGER_TILE => (*d).mTile as usize as i64,
-            EE_UNITS_DM_COMPLEX_TILE => {
-                let r = crate::units::obj_fields::EeUnitsComplexDopFields::of(a);
-                (if b == 0 { (*r).mTileX } else { (*r).mTileY }) as i64
-            }
-            EE_UNITS_DM_DG_SET_UNIT => {
-                (*d).mUnit = b as usize as *mut _;
-                0
-            }
-            EE_UNITS_DM_DG_SET_PLAYER => {
-                (*d).mPlayer = b as usize as *mut _;
-                0
-            }
-            EE_UNITS_DM_DG_SET_TILE => {
-                (*d).mTile = b as usize as *mut _;
-                0
-            }
-            EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
-            EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
-            EE_UNITS_DM_DOPPELGANGER_FACING => {
-                crate::units::host_fwd::with_complex_unit(unit(), |c| c.complex.mFacing as i64).unwrap_or(0)
-            }
-            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::unit_player_handle(unit()) as i64,
-            EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID => crate::units::rec::with_unit(unit(), |x| match op {
-                EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
-                _ => i64::from(x.rts.mIsValid),
-            })
-            .unwrap_or(0),
-            _ => return None,
+    let d = || crate::world::unit_arrays::mut_at::<EeUnitsDopFields>(EeUnitsDopFields::of(a) as usize);
+    let unit = || d().mUnit as usize as u64;
+    Some(match op {
+        EE_UNITS_DM_DOPPELGANGER_PLAYER => d().mPlayer as usize as i64,
+        EE_UNITS_DM_DOPPELGANGER_UNIT => unit() as i64,
+        // `GetTile()` (no class overrides it)
+        EE_UNITS_DM_DOPPELGANGER_TILE => d().mTile as usize as i64,
+        EE_UNITS_DM_COMPLEX_TILE => {
+            let r = crate::world::unit_arrays::ref_at::<crate::units::obj_fields::EeUnitsComplexDopFields>(
+                crate::units::obj_fields::EeUnitsComplexDopFields::of(a) as usize,
+            );
+            (if b == 0 { r.mTileX } else { r.mTileY }) as i64
+        }
+        EE_UNITS_DM_DG_SET_UNIT => {
+            d().mUnit = b as usize as *mut _;
+            0
+        }
+        EE_UNITS_DM_DG_SET_PLAYER => {
+            d().mPlayer = b as usize as *mut _;
+            0
+        }
+        EE_UNITS_DM_DG_SET_TILE => {
+            d().mTile = b as usize as *mut _;
+            0
+        }
+        EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => {
+            crate::world::unit_arrays::ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(rec::class(
+                unit(),
+            )
+                as usize)
+            .mTileSize as i64
+        }
+        EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => {
+            crate::world::unit_arrays::ref_at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(rec::class(
+                unit(),
+            )
+                as usize)
+            .mUnitType as i64
+        }
+        EE_UNITS_DM_DOPPELGANGER_FACING => {
+            crate::units::host_fwd::with_complex_unit(unit(), |c| c.complex.mFacing as i64).unwrap_or(0)
+        }
+        EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::unit_player_handle(unit()) as i64,
+        EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID => crate::units::rec::with_unit(unit(), |x| match op {
+            EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
+            _ => i64::from(x.rts.mIsValid),
         })
-    }
+        .unwrap_or(0),
+        _ => return None,
+    })
 }
 
 /// `ee_units_dm_host`'s statement `op` (`a` a tile, a unit, a player or a tile node; `b`, `c` values).

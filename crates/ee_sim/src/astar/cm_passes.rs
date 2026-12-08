@@ -149,8 +149,7 @@ impl Cm {
     }
 
     fn rec_mut(&mut self) -> &mut EeAStarCmRecord {
-        // SAFETY: as `rec`
-        unsafe { self.0.as_mut() }
+        crate::world::unit_arrays::mut_at(self.0.as_ptr() as usize)
     }
 
     fn resize(&mut self, t: EeAStarCmTable, n: usize) {

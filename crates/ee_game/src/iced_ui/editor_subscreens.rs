@@ -33,10 +33,6 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SHOW_TAB,
 };
 
-/// Logical form id for the iced Scenario Editor Sub-Dialogs overlay (hosted over `EEUIFScenarioEditor`,
-/// `u32::MAX`, when `ui_iced.editor_subscreens` is enabled).
-pub const FORM_EDITOR_SUBSCREENS: u32 = 0xFFFF_FFFE;
-
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_map.rs`, `editor_area.rs`, `editor_instructions.rs`,
 // `editor_form.rs`).
 pub const CTL_TAB_BASE: u32 = 220;
@@ -993,6 +989,12 @@ impl EditorSubscreensScreen {
             s.text_color = Color::from_rgb8(255, 240, 180);
         }
         s
+    }
+
+    /// The rectangles that take the mouse (the dialog's frame, at `size`): a click outside it (on the dimmed game view)
+    /// goes on to the game, as off the HUD's panels.
+    pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
+        vec![theme::scale_frac_rect(RECT_DIALOG, size)]
     }
 
     /// Builds the iced element tree for the active Scenario Editor sub-dialog.

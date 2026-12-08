@@ -1340,7 +1340,11 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 match op {
                     Op::RootNoPopupWindows => made::set_popups_in_own_window(m, false),
                     Op::RootAddJpg | Op::RootAddPng => made::add_decoder(m, op == Op::RootAddJpg),
-                    Op::RootSetEventForward => made::set_event_forward(m, Some(forward_event)),
+                    Op::RootSetEventForward => {
+                        // the iced screens that stand in for the lobby's windows (iced_ui/won)
+                        crate::iced_ui::install_lobby_filter();
+                        made::set_event_forward(m, Some(forward_event))
+                    }
                     _ => made::close_all(m),
                 }
                 0

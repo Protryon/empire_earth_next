@@ -494,17 +494,48 @@ pub unsafe fn PlatWindowPollEvent(out: *mut PlatInputEvent) -> c_int {
 }
 
 pub unsafe fn PlatWindowWaitEvent(out: *mut PlatInputEvent, timeout_ms: u32) -> c_int {
+    // the event as its type reads it: the filter's view
+    let taken = |e: &PlatInputEvent| {
+        let t = e.event_type;
+        let view = match t {
+            PLAT_EVENT_MOUSE_MOVE..=PLAT_EVENT_MOUSE_WHEEL => {
+                PlatInput::Mouse { event_type: t, button: e.data.mouse.button, wheel: e.data.mouse.wheel }
+            }
+            PLAT_EVENT_KEY_DOWN | PLAT_EVENT_KEY_UP => PlatInput::Key {
+                event_type: t,
+                virtual_key: e.data.key.virtual_key,
+                modifiers: e.data.key.modifiers,
+                repeat: e.data.key.repeat != 0,
+            },
+            PLAT_EVENT_TEXT | PLAT_EVENT_TEXT_EDITING => PlatInput::Text {
+                event_type: t,
+                text: &e.data.text.text,
+                cursor: e.data.text.cursor,
+                length: e.data.text.length,
+            },
+            _ => PlatInput::Other { event_type: t },
+        };
+        wait_filter(Some(&view))
+    };
+    wait_filter(None);
     let start = PlatTimeMilliseconds();
     loop {
         let mut e = SdlEvent::zeroed();
         let left = match wait_timeout(timeout_ms, start, PlatTimeMilliseconds()) {
-            None => return PlatWindowPollEvent(out),
+            None => {
+                while PlatWindowPollEvent(out) != 0 {
+                    if !taken(&*out) {
+                        return 1;
+                    }
+                }
+                return 0;
+            }
             Some(left) => left,
         };
         if !SDL_WaitEventTimeout(&mut e, left) {
             return 0;
         }
-        if translate(&e, &SdlHost, &mut *out) {
+        if translate(&e, &SdlHost, &mut *out) && !taken(&*out) {
             return 1;
         }
     }

@@ -127,6 +127,7 @@ pub mod fx_world;
 pub mod map_more;
 pub mod ro_lists;
 pub mod ro_misc;
+pub mod ro_models;
 pub mod ro_raster;
 pub mod unit_gfx;
 pub mod unit_map;

@@ -589,8 +589,7 @@ mod game {
     /// `unit` is a live complex unit; the list is not used across a call that could delete the unit.
     pub fn list<'a>(unit: u64) -> &'a mut EeUnitsWaypoints {
         let ptr = with_unit_mut(unit, |u| u.waypoints_mut_ptr()).expect("live complex unit waypoints");
-        // SAFETY: the caller's contract; `Unit::waypoints` is non-null for every complex unit
-        unsafe { &mut *ptr }
+        crate::world::unit_arrays::mut_at(ptr as usize)
     }
 
     fn reset_collision_count(u: &UnitView<'_>) {

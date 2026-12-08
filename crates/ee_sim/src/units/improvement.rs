@@ -44,15 +44,13 @@ impl Record {
             .get()
     }
     fn set_level(self, i: usize, v: i32) {
-        // SAFETY: as above
-        unsafe { self.levels.add(i).write(v) }
+        crate::world::unit_arrays::slice_at_mut::<i32>(self.levels as usize, LEVELS)[i] = v;
     }
     fn get_total(self) -> i32 {
         *crate::world::view::Record::<i32>::at_offset(self.total as usize, 0).get()
     }
     fn set_total(self, v: i32) {
-        // SAFETY: the record's points
-        unsafe { self.total.write(v) }
+        *crate::world::unit_arrays::mut_at::<i32>(self.total as usize) = v;
     }
 }
 

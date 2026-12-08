@@ -626,6 +626,11 @@ impl EeGeTerrainMesh {
         &self.plan
     }
 
+    /// The water materials' textures, in list order (material i shows the water animation's frame after i).
+    pub fn water_textures(&self) -> Vec<usize> {
+        self.water_materials.iter().map(|m| m.texture).collect()
+    }
+
     /// The fog of war's visibility of the visible window's terrain point `[a][b]` (None: not a visible point).
     pub fn point_visibility(&self, a: u32, b: u32) -> Option<f32> {
         let (a, b) = (a as usize, b as usize);
@@ -954,8 +959,8 @@ impl crate::renderer::terrain::TerrainPoints for MeshPoints<'_> {
 
 impl EeGeTerrainMesh {
     /// The new renderer's window over the last frame's visible points (`rect`): each point's fog of war visibility
-    /// (0 where it is not a visible point) and, under water, its height with the water's ripple at the water clock
-    /// `time` (as `TransformToCamera` moves it).
+    /// (0 where it is not a visible point), under water its height with the water's ripple, and the water's surface
+    /// height over it, at the water clock `time` (as `TransformToCamera` moves them).
     pub fn terrain_window(
         &self,
         terrain: &TerrainField,
@@ -963,13 +968,16 @@ impl EeGeTerrainMesh {
         ripple: crate::renderer::terrain::Ripple,
         time: f32,
     ) -> crate::renderer::terrain::WindowUpload {
-        use crate::renderer::terrain::{terrain_ripple, window_texel};
+        use crate::renderer::terrain::{terrain_ripple, water_height, water_texel, window_texel};
         let (x0, y0) = (self.plan.bottom_left_x, self.plan.bottom_left_y);
         let mut texels = Vec::with_capacity((rect.w * rect.h) as usize);
         for y in rect.y..rect.y + rect.h {
             for x in rect.x..rect.x + rect.w {
                 let texel = match self.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)) {
-                    Some(v) => window_texel(v, terrain_ripple((x, y), terrain.z(x, y), time, ripple)),
+                    Some(v) => {
+                        let z = terrain.z(x, y);
+                        water_texel(v, terrain_ripple((x, y), z, time, ripple), water_height((x, y), z, time, ripple))
+                    }
                     None => window_texel(0.0, None),
                 };
                 texels.push(texel);

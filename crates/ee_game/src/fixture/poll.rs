@@ -417,9 +417,15 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
             }
         });
         result = "wheeled";
-    } else if op == "iclick" && on_form {
-        if crate::iced_ui::fixture_click(form_id as u32, b as usize) {
+    } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
+        // an iced screen standing in for the WON lobby's windows is not the toolkit's top form
+        if crate::iced_ui::fixture_click(a as u32, b as usize) {
             result = "iced-clicked";
+        }
+    } else if op == "itype" && (on_form || crate::iced_ui::lobby_covered()) {
+        // one character typed into the focused iced input (0: its text deleted)
+        if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != ' ')) {
+            result = "iced-typed";
         }
     } else if op == "clickevent" && on_form {
         if Call::new(Op::ClickEvent).h(form).i(&[b as i64]).go() != 0 {

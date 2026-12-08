@@ -282,6 +282,19 @@ impl PlatInputEvent {
     }
 }
 
+/// A platform event as its type reads it (the union's member for that type), for safe readers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PlatInput<'a> {
+    /// `PLAT_EVENT_MOUSE_*`: the button (SDL's numbering) and the wheel's notches.
+    Mouse { event_type: u32, button: u32, wheel: f32 },
+    /// `PLAT_EVENT_KEY_DOWN` / `_UP`.
+    Key { event_type: u32, virtual_key: u32, modifiers: u32, repeat: bool },
+    /// `PLAT_EVENT_TEXT` / `_TEXT_EDITING`: the NUL-terminated UTF-8 bytes, the composition's cursor and length.
+    Text { event_type: u32, text: &'a [u8], cursor: i32, length: i32 },
+    /// Every other event.
+    Other { event_type: u32 },
+}
+
 /// What translation needs from SDL (the real one is `ee_plat_sdl`, compiled out of `cargo test`).
 pub trait Host {
     /// `WindowOf`: the PlatWindow of an SDL window id, NULL when none.

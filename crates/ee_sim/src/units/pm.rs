@@ -326,8 +326,7 @@ pub trait PmHost {
 // ---- the records, read and written in place
 
 pub(crate) fn cx_mut<'a>(u: EeUnitsPmUnit) -> &'a mut crate::world::unit_fields::EeUnitsComplexUnitFields {
-    // SAFETY: the unit's records are valid for the call (the C++ object lives across it)
-    unsafe { &mut *u.cx }
+    crate::world::unit_arrays::mut_at(u.cx as usize)
 }
 
 macro_rules! rd {
