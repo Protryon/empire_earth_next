@@ -351,13 +351,16 @@ impl Bg {
         self.get(|r| (r.mColumns, r.mRows))
     }
 
-    /// Each tile (row major) of the grid.
+    /// Each tile (row major) of the grid within the allocated bitmap array.
     fn each_tile(&self, mut f: impl FnMut(u32)) {
         let mut row = 0;
         while row < self.grid().1 {
             let mut column = 0;
             while column < self.grid().0 {
-                f(self.grid().0.wrapping_mul(row).wrapping_add(column));
+                let i = self.grid().0.wrapping_mul(row).wrapping_add(column);
+                if (i as usize) < self.get(|r| r.mBitmapCount) {
+                    f(i);
+                }
                 column += 1;
             }
             row += 1;
@@ -653,6 +656,9 @@ impl Bg {
                 0
             }
             C::BFullDraw => {
+                if self.get(|r| r.mBitmapCount == 0 || r.mColumns == 0 || r.mRows == 0) {
+                    return 0;
+                }
                 let (w, h) = self.texture_size(self.texture_of(self.tile(0)));
                 let mut form = [0.0f32; 4];
                 self.host().op_f(Op::BgFormRect, 0, 0, 0, 0, &mut form);
@@ -668,9 +674,11 @@ impl Bg {
                     let mut column = 0;
                     while column < self.grid().0 {
                         let i = self.grid().0.wrapping_mul(row).wrapping_add(column);
-                        let tile = background::full_tile_name(&name, row, column);
-                        let texture = self.load_texture(&tile, &description);
-                        self.op(Op::BgBitmapSetTexture, self.tile(i), texture);
+                        if (i as usize) < self.get(|r| r.mBitmapCount) {
+                            let tile = background::full_tile_name(&name, row, column);
+                            let texture = self.load_texture(&tile, &description);
+                            self.op(Op::BgBitmapSetTexture, self.tile(i), texture);
+                        }
                         column += 1;
                     }
                     row += 1;
@@ -682,7 +690,9 @@ impl Bg {
                 let row = unsafe { *f }.to_bits();
                 self.lock(true);
                 let i = self.grid().0.wrapping_mul(row).wrapping_add(b as u32);
-                self.op(Op::BgBitmapSetTexture, self.tile(i), a);
+                if (i as usize) < self.get(|r| r.mBitmapCount) {
+                    self.op(Op::BgBitmapSetTexture, self.tile(i), a);
+                }
                 self.lock(false);
                 0
             }
@@ -715,6 +725,9 @@ impl Bg {
                 0
             }
             C::FullDraw => {
+                if self.get(|r| r.mBitmapCount == 0 || r.mColumns == 0 || r.mRows == 0) {
+                    return 0;
+                }
                 let (tw, th) = self.texture_size(self.texture_of(self.tile(0)));
                 let window = self.window();
                 let (designed, grid) = self.get(|r| ((r.mDesignedWidth, r.mDesignedHeight), (r.mColumns, r.mRows)));
@@ -727,11 +740,13 @@ impl Bg {
                     let mut column = 0;
                     while column < self.grid().0 {
                         let i = self.grid().0.wrapping_mul(row).wrapping_add(column);
-                        let tile = background::full_tile_name(&name, row, column);
-                        let texture = self.op(Op::BgTextureLoad, tile.as_ptr() as isize, a);
-                        let bitmap = self.op(Op::BgBitmapNew, 0, 0);
-                        self.set_tile(i, bitmap);
-                        self.op(Op::BgBitmapSetTexture, bitmap, texture);
+                        if (i as usize) < self.get(|r| r.mBitmapCount) {
+                            let tile = background::full_tile_name(&name, row, column);
+                            let texture = self.op(Op::BgTextureLoad, tile.as_ptr() as isize, a);
+                            let bitmap = self.op(Op::BgBitmapNew, 0, 0);
+                            self.set_tile(i, bitmap);
+                            self.op(Op::BgBitmapSetTexture, bitmap, texture);
+                        }
                         column += 1;
                     }
                     row += 1;

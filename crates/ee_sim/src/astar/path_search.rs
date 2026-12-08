@@ -684,13 +684,17 @@ fn take_search(h: u64) -> Option<PathSearch> {
     PATH_SEARCHES.with(|m| m.borrow_mut().1.remove(&h))
 }
 
-fn with_search<R>(h: u64, f: impl FnOnce(&mut PathSearch) -> R) -> R {
-    let mut s = take_search(h).expect("live path search handle");
+fn try_with_search<R>(h: u64, f: impl FnOnce(&mut PathSearch) -> R) -> Option<R> {
+    let mut s = take_search(h)?;
     let r = f(&mut s);
     PATH_SEARCHES.with(|m| {
         m.borrow_mut().1.insert(h, s);
     });
-    r
+    Some(r)
+}
+
+fn with_search<R>(h: u64, f: impl FnOnce(&mut PathSearch) -> R) -> R {
+    try_with_search(h, f).expect("live path search handle")
 }
 
 fn tile(i: &[i64], at: usize) -> EePoint {
@@ -733,19 +737,21 @@ pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw)
             io.payload = crate::astar::pm::PathPayload::Points(with_search(h[0], |s| s.points()));
             0
         }
-        EE_PATH_PM_RESET => with_search(h[0], |s| {
-            s.reset(raw);
+        EE_PATH_PM_RESET => {
+            try_with_search(h[0], |s| s.reset(raw));
             0
-        }),
-        EE_PATH_PM_RELEASE => with_search(h[0], |s| {
-            s.reset(raw);
-            s.m.found = false;
-            if i[0] != 0 {
-                s.release_modifier(raw);
-                s.set_unit(raw, 0);
-            }
+        }
+        EE_PATH_PM_RELEASE => {
+            try_with_search(h[0], |s| {
+                s.reset(raw);
+                s.m.found = false;
+                if i[0] != 0 {
+                    s.release_modifier(raw);
+                    s.set_unit(raw, 0);
+                }
+            });
             0
-        }),
+        }
         EE_PATH_PM_START => with_search(h[0], |s| {
             let (from, to) = (tile(&i, 0), tile(&i, 2));
             s.cancel();
@@ -792,7 +798,7 @@ pub fn intercept(bounded: &AtomicU64, op: i32, io: &mut EePathIo, raw: &mut Raw)
             // PrepareBoundedMachine: the bounded machine of the map h1 (made again, corner checks on, for another)
             let map = h[1];
             let bh = bounded.load(Ordering::Relaxed);
-            let same = bh != 0 && with_search(bh, |s| s.map == map);
+            let same = bh != 0 && try_with_search(bh, |s| s.map == map).unwrap_or(false);
             if !same {
                 if let Some(mut s) = take_search(bh) {
                     s.reset(raw);
