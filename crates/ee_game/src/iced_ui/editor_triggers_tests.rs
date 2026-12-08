@@ -18,8 +18,11 @@ struct FakeTriggersHost {
     labels: BTreeMap<u32, String>,
     lists: BTreeMap<u32, Vec<String>>,
     selections: BTreeMap<u32, usize>,
+    sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    area_state: ([f32; 4], [f32; 2], u32),
+    active_sub: Option<usize>,
 }
 
 impl FakeTriggersHost {
@@ -96,6 +99,18 @@ impl EditorTriggersHost for FakeTriggersHost {
     fn is_checked(&mut self, control: u32) -> bool {
         self.checked.contains(&control)
     }
+
+    fn slider_value(&mut self, control: u32) -> Option<i32> {
+        self.sliders.get(&control).copied()
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        self.area_state
+    }
+
+    fn active_sub_index(&mut self) -> Option<usize> {
+        self.active_sub
+    }
 }
 
 fn synthetic_assets() -> Assets {
@@ -153,6 +168,54 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     assert!(Snapshot::read(&mut hidden_host).ui_hidden);
     hidden_host.checked.insert(CTL_HIDE_UI_CHECKBOX);
     assert!(!Snapshot::read(&mut hidden_host).ui_hidden);
+}
+
+#[test]
+fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() {
+    // 1. Live area rectangle coords (no hardcoded 0s)
+    let mut h = FakeTriggersHost { area_state: ([12.0, 24.0, 96.0, 128.0], [0.0, 0.0], 1 | 2), ..Default::default() };
+    h.labels.insert(CTL_LOAD_TEXT, "Scenario Ready".into());
+    let snap = Snapshot::read(&mut h);
+    assert_eq!(snap.status_text, "Scenario Ready");
+    assert_eq!(snap.area_props.len(), 4);
+    assert_eq!(snap.area_props[0].value, PropertyValue::Number { value: 12, min: 0, max: 400, step: 2 });
+    assert_eq!(snap.area_props[1].value, PropertyValue::Number { value: 24, min: 0, max: 400, step: 2 });
+    assert_eq!(snap.area_props[2].value, PropertyValue::Number { value: 96, min: 0, max: 400, step: 2 });
+    assert_eq!(snap.area_props[3].value, PropertyValue::Number { value: 128, min: 0, max: 400, step: 2 });
+
+    // Town-tile anchor mode
+    h.area_state = ([0.0; 4], [42.0, 84.0], 4);
+    let snap_pt = Snapshot::read(&mut h);
+    assert!(!snap_pt.area_is_rectangle);
+    assert_eq!(snap_pt.area_props.len(), 2);
+    assert_eq!(snap_pt.area_props[0].value, PropertyValue::Number { value: 42, min: 0, max: 400, step: 2 });
+    assert_eq!(snap_pt.area_props[1].value, PropertyValue::Number { value: 84, min: 0, max: 400, step: 2 });
+
+    // No area selected -> empty area_props and live status from no-area label
+    let mut no_area = FakeTriggersHost { active_sub: Some(4), ..Default::default() };
+    no_area.visible.insert(CTL_AREA_NO_SELECTION_LABEL);
+    no_area.labels.insert(CTL_AREA_NO_SELECTION_LABEL, "No Area Selected".into());
+    let snap_empty = Snapshot::read(&mut no_area);
+    assert!(snap_empty.area_props.is_empty());
+    assert_eq!(snap_empty.status_text, "No Area Selected");
+
+    // 2. GameAttribute condition reads live hour slider + min/max edits + string table labels
+    let mut g = FakeTriggersHost::default();
+    g.visible.insert(CTL_CONDITION_TYPE_COMBO);
+    g.selections.insert(CTL_CONDITION_TYPE_COMBO, 4); // GameAttribute
+    g.checked.insert(CTL_CONDITION_CHECK_2);
+    g.labels.insert(CTL_CONDITION_NUM_EDIT, "60".into());
+    g.labels.insert(CTL_CONDITION_NUM_EDIT_1, "300".into());
+    g.sliders.insert(CTL_CONDITION_HOUR_SLIDER, 14);
+    g.strings.insert(30399, "Stunde mindestens".into());
+    g.strings.insert(30304, "Neu".into());
+    let gsnap = Snapshot::read(&mut g);
+    assert_eq!(gsnap.condition_type, ConditionType::GameAttribute);
+    assert_eq!(gsnap.new_label, "Neu");
+    assert_eq!(gsnap.condition_props[3].value, PropertyValue::Number { value: 60, min: 0, max: 36000, step: 15 });
+    assert_eq!(gsnap.condition_props[4].value, PropertyValue::Number { value: 300, min: 0, max: 36000, step: 15 });
+    assert_eq!(gsnap.condition_props[6].label, "Stunde mindestens");
+    assert_eq!(gsnap.condition_props[6].value, PropertyValue::Number { value: 14, min: 0, max: 23, step: 1 });
 }
 
 #[test]

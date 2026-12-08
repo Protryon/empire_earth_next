@@ -88,6 +88,27 @@ fn read_is_visible(form: Cpp, id: u32) -> bool {
 }
 
 #[cfg(not(test))]
+fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
+    let ctl = control_by_id(form, id);
+    if ctl.is_null() {
+        return None;
+    }
+    direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
+}
+
+#[cfg(not(test))]
+fn read_area_state() -> ([f32; 4], [f32; 2], u32) {
+    let area_sub = crate::sim_driver::sed_host::trigger_sub(4);
+    if area_sub == 0 {
+        return ([0.0; 4], [0.0; 2], 0);
+    }
+    let mut rect = [0.0f32; 4];
+    let mut point = [0.0f32; 2];
+    let flags = crate::sim_driver::sed_host::ee_screens_sear_state(area_sub, &mut rect, &mut point);
+    (rect, point, flags)
+}
+
+#[cfg(not(test))]
 pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
 
 #[cfg(not(test))]
@@ -291,6 +312,27 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 
     fn is_checked(&mut self, control: u32) -> bool {
         read_is_checked(self.0, control)
+    }
+
+    fn slider_value(&mut self, control: u32) -> Option<i32> {
+        read_slider_value(self.0, control)
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        read_area_state()
+    }
+
+    fn active_sub_index(&mut self) -> Option<usize> {
+        let tab = crate::sim_driver::sed_host::trigger_tab();
+        if tab == 0 {
+            return None;
+        }
+        let idx = crate::sim_driver::sed_host::ee_screens_sets_control(
+            tab,
+            crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CURRENT_SCREEN,
+            0,
+        );
+        (idx < 5).then_some(idx)
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
