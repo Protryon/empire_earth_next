@@ -257,12 +257,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if ctl.is_null() {
             return None;
         }
-        let state = crate::sim_driver::sed_host::shell_op(
-            ctl as usize,
-            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
-            0,
-            0,
-        );
+        let state = crate::screens::uit_direct::editor_diplomacy_state(ctl);
         Some(match state {
             0 => editor_subscreens::DiplomaticStance::Ally,
             1 => editor_subscreens::DiplomaticStance::Enemy,
@@ -274,12 +269,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         let base =
             editor_subscreens::CTL_PLAYERS_ROW_BASE + (player_idx as u32) * editor_subscreens::CTL_PLAYERS_ROW_STRIDE;
         let ctl = control_by_id(self.0, base + 10);
-        let color_idx = if ctl.is_null() {
-            player_idx
-        } else {
-            crate::sim_driver::sed_host::shell_op(ctl as usize, crate::screens::shells::EE_SCREENS_SKOP_COLOR, 0, 0)
-                .max(0) as usize
-        };
+        let color_idx = if ctl.is_null() { player_idx } else { crate::screens::uit_direct::editor_color_index(ctl) };
         let mut rgb = [0.0f32; 3];
         ee_data::tables::ee_data_player_color(color_idx, 0, &mut rgb);
         [
