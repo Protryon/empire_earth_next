@@ -996,6 +996,27 @@ def editor_tab(g, a, coverage, form, tab, keys, what):
     time.sleep(2)
 
 
+def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
+    """A trigger-editor sub-tab (`Trigger`/`Condition`/`Effect`/`Object`/`Area`): clicks its iced sub-tab button when
+    `editor_triggers` is active, else runs `editorstep trigger N`."""
+    wanted = bool(iced_switches(a) & {'editor_triggers'})
+    listing = iced_listing(g, form, wanted, keys=(key,))
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
+    if match:
+        seq = g.command(f'iclick {form} {match[0][0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
+    else:
+        editor_step(g, form, f'trigger {sub_idx}')
+    time.sleep(1.5)
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1037,10 +1058,16 @@ def iced_tour(g, a, summary):
     ms('editor', form)
     for name, tab, keys in (('editor-map-tab', 0, ('se_tab_map', 'esub_tab_map')),
                             ('editor-players-tab', 5, ('se_tab_players', 'esub_tab_players')),
-                            ('editor-triggers-tab', 4, ('se_tab_triggers', 'et_tab_triggers')),
-                            ('editor-terrain-tab', 2, ('se_tab_terrain',))):
+                            ('editor-triggers-tab', 4, ('se_tab_triggers', 'et_tab_triggers'))):
         editor_tab(g, a, cov, form, tab, keys, name)
         ms(name, form)
+    for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
+                               ('editor-triggers-effects', 2, 'et_tab_effects'),
+                               ('editor-triggers-areas', 4, 'et_tab_areas')):
+        editor_trigger_sub(g, a, cov, form, sub_idx, key, name)
+        ms(name, form)
+    editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
+    ms('editor-terrain-tab', form)
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     if st['form'] == MAIN:
