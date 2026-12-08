@@ -17,6 +17,7 @@ mod cstr;
 pub mod file;
 #[allow(clippy::missing_safety_doc)]
 pub mod thread;
+pub mod udp;
 
 #[cfg(unix)]
 pub(crate) mod last_error;
