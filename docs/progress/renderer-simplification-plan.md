@@ -314,6 +314,40 @@ original's look. Each is a small change on the new renderer.
     per frame; R5 optimization), `Textures-4x` pack lookup in `renderer::textures` (classic pack override),
     and `EEUICCommandUnits` 3D command-target marker (`screens/cu_direct.rs`, part of the old UI layer; see R4
     inventory below).
+- 2026-12-08, extended R3 visual parity fixes (`r3-visual-fixes`):
+  - **R3.7 `World2dPass` viewport & D3D7 pixel centres**: `World2dDraws::viewport` carries the 3D scene viewport rect
+    for viewport-local in-world draws (`depth_test_zero == true`: HP bars and placement lines), applying
+    `scaled_viewport` and D3D7's +0.5px pixel-centre offset (`screen_to_clip_d3d7`), fixing the ~15–20px upward Y
+    shift (`world2d-bars`, `pointer-3d`, `world2d-placement`, `world2d-dragbox`, `world2d-damaged-bldg`: all
+    `<= 0.0053%`, minimap `0.0000%`).
+  - **Editor grid lines (`te_grid`)**: classic `DrawTerrainGrid` leaves the last terrain material texture bound when
+    no highlights were drawn, modulating the red grid lines at UV `(0, 0)`. `ro_views.rs` now inherits
+    `order.last().and_then(|&(t, _)| t)` when `draw.highlights.is_empty()` (`editor-grid-mid`: `3.5820% -> 0.0010%`,
+    `editor-grid-far`: `4.9601% -> 0.0006%`).
+  - **Space planet cliffs & cliff-edge rims**: `load_cliff_textures` keeps `GETexture`'s default point filtering,
+    `0.0` MIP bias, and 16-bit `A4R4G4B4` surface format (`pixel_depth: 16, has_alpha: true`). `MaterialDraw::point_sample`
+    (with `TerrainPass::point_sampler` and `flags` bit 7 `no_mip_bias`) + `Textures::named_a4r4g4b4` (filtering MIP
+    levels via `FormatOps(kPixelFormatA4R4G4B4)` and expanding `nibble * 17`) match classic bit-for-bit
+    (`space-stars-farthest`: `4.2268% -> 0.0011%`).
+  - **Extended reference report (`render_compare.py ab --set extended`, classic vs `wgpu`, all 15/15 shots `<= 0.0053%`, steady `yes/yes`)**:
+
+| Shot | Diff % | Max Δ | Steady (A/B) | Minimap Δ |
+|---|---:|---:|:---:|---:|
+| `editor-grid-mid` | 0.0010% | 204 | yes/yes | — |
+| `editor-grid-far` | 0.0006% | 147 | yes/yes | — |
+| `ortho-home-mid` | 0.0046% | 109 | yes/yes | — |
+| `ortho-home-far` | 0.0001% | 31 | yes/yes | — |
+| `space-home-mid` | 0.0029% | 132 | yes/yes | — |
+| `space-home-far` | 0.0013% | 42 | yes/yes | — |
+| `space-stars-farthest` | 0.0011% | 24 | yes/yes | — |
+| `trilinear-home-near` | 0.0028% | 144 | yes/yes | — |
+| `trilinear-home-far` | 0.0001% | 31 | yes/yes | — |
+| `world2d-bars` | 0.0039% | 76 | yes/yes | 0.0000% |
+| `pointer-3d` | 0.0036% | 76 | yes/yes | 0.0000% |
+| `world2d-placement` | 0.0053% | 151 | yes/yes | — |
+| `world2d-dragbox` | 0.0039% | 76 | yes/yes | — |
+| `world2d-labels` | 0.0036% | 59 | yes/yes | — |
+| `world2d-damaged-bldg` | 0.0039% | 76 | yes/yes | 0.0000% |
 
 ### `ee_render` Census Before / After R3
 

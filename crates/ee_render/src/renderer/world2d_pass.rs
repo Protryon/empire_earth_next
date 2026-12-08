@@ -7,6 +7,7 @@ use ee_base::plat_ui::font::{create_font, draw_into, PlatFont, PlatFontRegisterB
 use wgpu::util::DeviceExt;
 
 use super::frame::{Rect, Rgba};
+use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::textures::Textures;
 use super::world2d::{
@@ -240,10 +241,10 @@ impl World2dPass {
         self.ensure_resources(targets.device, targets.queue);
         let mut calls = 0u64;
         if !draws.quads.is_empty() {
-            calls += self.draw_quads(&draws.quads, targets);
+            calls += self.draw_quads(&draws.quads, draws.viewport, targets);
         }
         if !draws.lines.is_empty() {
-            calls += self.draw_lines(&draws.lines, textures, targets);
+            calls += self.draw_lines(&draws.lines, draws.viewport, textures, targets);
         }
         if !draws.labels.is_empty() {
             calls += self.draw_labels(&draws.labels, targets);
@@ -251,7 +252,7 @@ impl World2dPass {
         calls
     }
 
-    fn draw_quads(&mut self, quads: &[World2dQuad], targets: &FrameTargets<'_>) -> u64 {
+    fn draw_quads(&mut self, quads: &[World2dQuad], viewport: Option<[u32; 4]>, targets: &FrameTargets<'_>) -> u64 {
         let mut calls = 0u64;
         let mut i = 0;
         while i < quads.len() {
@@ -260,7 +261,17 @@ impl World2dPass {
             while j < quads.len() && (quads[j].depth_test_zero && targets.depth.is_some()) == depth_zero {
                 j += 1;
             }
-            let (verts, indices) = build_quad_vertices(&quads[i..j], targets.logical);
+            let (coord_size, phys_vp) = if depth_zero {
+                let vp = viewport.unwrap_or([0, 0, targets.logical.0, targets.logical.1]);
+                let Some(scaled) = scaled_viewport(vp, targets.logical, targets.physical) else {
+                    i = j;
+                    continue;
+                };
+                ((vp[2], vp[3]), Some(scaled))
+            } else {
+                (targets.logical, None)
+            };
+            let (verts, indices) = build_quad_vertices(&quads[i..j], coord_size);
             if !verts.is_empty() && !indices.is_empty() {
                 let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
                 let pipeline = self.pipeline(
@@ -286,8 +297,8 @@ impl World2dPass {
                         timestamp_writes: None,
                         occlusion_query_set: None,
                     });
-                    if depth_zero {
-                        pass.set_viewport(0.0, 0.0, targets.physical.0 as f32, targets.physical.1 as f32, 0.0, 0.0);
+                    if let Some([vx, vy, vw, vh]) = phys_vp {
+                        pass.set_viewport(vx, vy, vw, vh, 0.0, 0.0);
                     }
                     pass.set_pipeline(&pipeline);
                     pass.set_bind_group(0, &bg, &[]);
@@ -303,7 +314,13 @@ impl World2dPass {
         calls
     }
 
-    fn draw_lines(&mut self, lines: &[World2dLine], textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    fn draw_lines(
+        &mut self,
+        lines: &[World2dLine],
+        viewport: Option<[u32; 4]>,
+        textures: &mut Textures,
+        targets: &FrameTargets<'_>,
+    ) -> u64 {
         let mut calls = 0u64;
         let mut i = 0;
         while i < lines.len() {
@@ -316,7 +333,17 @@ impl World2dPass {
             {
                 j += 1;
             }
-            let verts = build_line_vertices(&lines[i..j], targets.logical);
+            let (coord_size, phys_vp) = if depth_zero {
+                let vp = viewport.unwrap_or([0, 0, targets.logical.0, targets.logical.1]);
+                let Some(scaled) = scaled_viewport(vp, targets.logical, targets.physical) else {
+                    i = j;
+                    continue;
+                };
+                ((vp[2], vp[3]), Some(scaled))
+            } else {
+                (targets.logical, None)
+            };
+            let verts = build_line_vertices(&lines[i..j], coord_size);
             if !verts.is_empty() {
                 let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
                 let pipeline = self.pipeline(
@@ -337,8 +364,8 @@ impl World2dPass {
                         timestamp_writes: None,
                         occlusion_query_set: None,
                     });
-                    if depth_zero {
-                        pass.set_viewport(0.0, 0.0, targets.physical.0 as f32, targets.physical.1 as f32, 0.0, 0.0);
+                    if let Some([vx, vy, vw, vh]) = phys_vp {
+                        pass.set_viewport(vx, vy, vw, vh, 0.0, 0.0);
                     }
                     pass.set_pipeline(&pipeline);
                     pass.set_bind_group(0, &bg, &[]);

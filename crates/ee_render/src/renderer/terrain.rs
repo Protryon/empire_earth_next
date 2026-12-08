@@ -349,11 +349,14 @@ impl TerrainCorner {
     }
 }
 
-/// One material's draw: its texture (None: untextured, the classic's material 0) and its corners' range.
+/// One material's draw: its texture (None: untextured, the classic's material 0), its corners' range, and whether
+/// it uses point filtering with 0.0 MIP bias (classic `load_cliff_textures` on space maps keeps `GETexture`'s default
+/// point filter and 0.0 bias).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialDraw {
     pub texture: Option<TextureId>,
     pub corners: std::ops::Range<u32>,
+    pub point_sample: bool,
 }
 
 /// One batch of 3D terrain overlay lines (editor grid, map grid-run lines, or 3D polylines) drawn after highlights
@@ -492,7 +495,7 @@ pub fn corners_by_material(
         }
         let end = corners.len() as u32;
         if end > start {
-            draws.push(MaterialDraw { texture, corners: start..end });
+            draws.push(MaterialDraw { texture, corners: start..end, point_sample: false });
         }
     }
     (corners, draws)
@@ -680,7 +683,7 @@ pub fn place_terrain(
     t.fog = fog.map(|(start, end, color)| Fog { start, end, color: super::sky::ambient_bytes(color) });
     if t.empty_view {
         t.corners = black_quads(&viewport.camera.m, viewport.rear_clipping_distance);
-        t.draws = vec![MaterialDraw { texture: None, corners: 0..t.corners.len() as u32 }];
+        t.draws = vec![MaterialDraw { texture: None, corners: 0..t.corners.len() as u32, point_sample: false }];
     }
 }
 

@@ -418,19 +418,35 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
         match plan_window(plan, size) {
             None => draw.empty_view = true,
             Some(window) => {
+                let cliff_count =
+                    if terrain.is_space_map() { super::rast::mesh_cliff_textures(mesh) as u32 } else { 0 };
                 let resolved: Vec<_> = map
                     .iter()
                     .map(|(named, index)| {
-                        let texture = named
-                            .as_ref()
-                            .and_then(|(name, load)| r.textures_mut().named(name, *load, || sky_texture_png(name)));
+                        let is_cliff = *index >= 1 && *index <= cliff_count;
+                        let texture = named.as_ref().and_then(|(name, load)| {
+                            if is_cliff {
+                                r.textures_mut().named_a4r4g4b4(name, *load, || sky_texture_png(name))
+                            } else {
+                                r.textures_mut().named(name, *load, || sky_texture_png(name))
+                            }
+                        });
                         (texture, *index)
                     })
                     .collect();
                 let order = material_order(&resolved, terrain.is_space_map());
+                let cliff_textures: Vec<Option<ee_render::renderer::textures::TextureId>> =
+                    resolved.iter().filter(|&&(_, idx)| idx >= 1 && idx <= cliff_count).map(|&(t, _)| t).collect();
                 draw.chunks = r.terrain_chunks(&points, window);
                 draw.window = mesh.terrain_window(terrain, window, ripple, time);
                 (draw.corners, draw.draws) = corners_by_material(&plan_polygons(plan), &order, &draw.window);
+                if !cliff_textures.is_empty() {
+                    for d in &mut draw.draws {
+                        if d.texture.is_some() && cliff_textures.contains(&d.texture) {
+                            d.point_sample = true;
+                        }
+                    }
+                }
                 let (x0, y0) = (plan.bottom_left_x, plan.bottom_left_y);
                 let bounds = (
                     x0,
@@ -449,7 +465,11 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
                     draw.grid_corners.extend(grid_corners(bounds, visible));
                     let end = draw.grid_corners.len() as u32;
                     if end > start {
-                        draw.grid_draws.push(LineDraw { texture: None, corners: start..end });
+                        // Classic `DrawTerrainGrid` leaves the last terrain material's texture bound when no
+                        // highlights were drawn, modulating the red grid lines by its texel at UV (0, 0).
+                        let inherited =
+                            if draw.highlights.is_empty() { order.last().and_then(|&(t, _)| t) } else { None };
+                        draw.grid_draws.push(LineDraw { texture: inherited, corners: start..end });
                     }
                 }
                 if !grid_runs.is_empty() {
