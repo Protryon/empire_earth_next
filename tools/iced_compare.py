@@ -269,7 +269,21 @@ def load_overrides(overrides_path=None, cli_overrides=()):
     return table
 
 
-def run(exercise, switches, on, data, extra, owner):
+DEFAULT_SIZE = (1024, 768)
+
+
+def parse_size(spec):
+    """Parse WxH (e.g. '1024x768') into (width, height) positive integers."""
+    m = re.fullmatch(r'\s*(\d+)[xX](\d+)\s*', str(spec))
+    if not m:
+        raise ValueError(f'invalid --size {spec!r}: expected WxH (e.g. 1024x768)')
+    w, h = int(m.group(1)), int(m.group(2))
+    if w <= 0 or h <= 0:
+        raise ValueError(f'invalid --size {spec!r}: width and height must be positive')
+    return (w, h)
+
+
+def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE):
     if exercise == 'won':
         driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--timeout', '900']
     else:
@@ -278,8 +292,11 @@ def run(exercise, switches, on, data, extra, owner):
             driver_cmd += ['--seed', '2']
     if data:
         driver_cmd += ['--data', data]
+    w, h = size
+    if not any('display.window_width' in x or 'display.window_height' in x for x in extra):
+        driver_cmd += ['--config', f'display.window_width={w}', '--config', f'display.window_height={h}']
     if not any('display.resolution.' in x for x in extra):
-        driver_cmd += ['--config', 'display.resolution.width=1024', '--config', 'display.resolution.height=768']
+        driver_cmd += ['--config', f'display.resolution.width={w}', '--config', f'display.resolution.height={h}']
     for s in switches:
         driver_cmd += ['--config', f'{s}={"true" if on else "false"}']
     driver_cmd += extra
@@ -300,20 +317,22 @@ def run(exercise, switches, on, data, extra, owner):
     return pathlib.Path(evidence[-1].strip())
 
 
-def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None):
-    """Compare all shared BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
+def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None,
+                 expected_size=DEFAULT_SIZE):
+    """Compare all BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
     overrides = dict(overrides or {})
     ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     bmps_a = find_bmps(ev_a)
     bmps_b = find_bmps(ev_b)
-    names = sorted(set(bmps_a) & set(bmps_b))
-    if not names:
-        raise RuntimeError(f'no capture in both {ev_a} and {ev_b}')
+    all_names = sorted(set(bmps_a) | set(bmps_b))
+    if not all_names:
+        raise RuntimeError(f'no capture in {ev_a} or {ev_b}')
 
     sum_a = load_summary_milestones(ev_a)
     sum_b = load_summary_milestones(ev_b)
 
+    size_label = f'{expected_size[0]}x{expected_size[1]}' if expected_size is not None else 'any'
     report = dict(
         exercise=exercise,
         a=str(ev_a),
@@ -321,6 +340,7 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         switches=list(switches),
         tolerance=tolerance,
         max_diff=max_diff,
+        expected_size=list(expected_size) if expected_size is not None else None,
         overrides=overrides,
         passed=True,
         failures=[],
@@ -331,28 +351,75 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         '',
         f'- A (toolkit): `{ev_a}`',
         f'- B (iced, {", ".join(switches) or "?"}): `{ev_b}`',
-        f'- tolerance {tolerance}; max diff {max_diff:.2f}%; images: A | B | difference',
+        f'- tolerance {tolerance}; max diff {max_diff:.2f}%; expected size {size_label}; images: A | B | difference',
         '',
         '| milestone | differing | limit | status | reason / notes | box (x0, y0, x1, y1) | image |',
         '|---|---|---|---|---|---|---|',
     ]
 
     state_mismatches = 0
-    for name in names:
-        rows, w, h, stats = compare(read_bmp(bmps_a[name]), read_bmp(bmps_b[name]), tolerance)
-        write_png(out / f'{name}.png', w, h, rows)
-
+    size_mismatches = 0
+    missing_milestones = 0
+    for name in all_names:
         ov = overrides.get(name)
         limit_pct = ov['max_diff'] if ov else max_diff
         override_reason = ov['reason'] if ov else None
+
+        in_a = name in bmps_a
+        in_b = name in bmps_b
+        if not in_a or not in_b:
+            missing_milestones += 1
+            missing_side = 'A' if not in_a else 'B'
+            reason = f'missing in run {missing_side}'
+            report['passed'] = False
+            report['failures'].append(f'{name}: {reason}')
+            report['milestones'][name] = dict(
+                share=None,
+                diff_pct=None,
+                pixels=None,
+                box=None,
+                size_a=None,
+                size_b=None,
+                size_match=None,
+                size_mismatch_reason=None,
+                missing=missing_side,
+                missing_reason=reason,
+                limit_pct=limit_pct,
+                override_reason=override_reason,
+                gameplay=False,
+                state_a=None,
+                state_b=None,
+                state_match=None,
+                state_mismatch_reason=None,
+                status='FAIL',
+            )
+            lines.append(f'| {name} | - | {limit_pct:.2f}% | FAIL | {reason} | - | - |')
+            print(f'{name:24}      - / {limit_pct:5.2f}%  FAIL  [{reason}]', flush=True)
+            continue
+
+        rows, w, h, stats = compare(read_bmp(bmps_a[name]), read_bmp(bmps_b[name]), tolerance)
+        write_png(out / f'{name}.png', w, h, rows)
 
         state_a = milestone_state(ev_a, name, sum_a, bmp_path=bmps_a[name])
         state_b = milestone_state(ev_b, name, sum_b, bmp_path=bmps_b[name])
         gameplay = is_gameplay_milestone(state_a, state_b)
         state_match, state_mismatch_reason = (check_gameplay_state(state_a, state_b) if gameplay else (None, None))
 
+        size_match = True
+        size_mismatch_reason = None
+        if expected_size is not None:
+            ew, eh = expected_size
+            wa, ha = stats['size_a']
+            wb, hb = stats['size_b']
+            if (wa, ha) != (ew, eh) or (wb, hb) != (ew, eh):
+                size_match = False
+                size_mismatch_reason = f'size mismatch: A={wa}x{ha} B={wb}x{hb} expected={ew}x{eh}'
+
         diff_pct = stats['share'] * 100.0
         milestone_failures = []
+        if not size_match:
+            size_mismatches += 1
+            milestone_failures.append(size_mismatch_reason)
         if diff_pct > limit_pct:
             milestone_failures.append(f'diff {diff_pct:.2f}% > limit {limit_pct:.2f}%')
         if gameplay and not state_match:
@@ -365,6 +432,10 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
             report['failures'].append(f'{name}: {"; ".join(milestone_failures)}')
 
         stats.update(
+            size_match=size_match,
+            size_mismatch_reason=size_mismatch_reason,
+            missing=None,
+            missing_reason=None,
             limit_pct=limit_pct,
             override_reason=override_reason,
             gameplay=gameplay,
@@ -377,6 +448,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         report['milestones'][name] = stats
 
         notes = []
+        if not size_match:
+            notes.append(size_mismatch_reason)
         if override_reason:
             notes.append(f'override: {override_reason}')
         if gameplay:
@@ -399,6 +472,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         passed=passed_count,
         failed=failed_count,
         state_mismatches=state_mismatches,
+        size_mismatches=size_mismatches,
+        missing_milestones=missing_milestones,
     )
 
     if overrides:
@@ -412,7 +487,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
     lines += [
         '',
         f'**Summary: {passed_count}/{len(report["milestones"])} passed, {failed_count} failed, '
-        f'{state_mismatches} state mismatches (tolerance={tolerance}, max_diff={max_diff:.2f}%)**',
+        f'{state_mismatches} state mismatches, {size_mismatches} size mismatches, '
+        f'{missing_milestones} missing (tolerance={tolerance}, max_diff={max_diff:.2f}%, size={size_label})**',
         '',
         f'**Gate: {"PASS" if report["passed"] else "FAIL"}**',
     ]
@@ -437,6 +513,8 @@ def main(argv=None):
     ap.add_argument('--tolerance', type=int, default=8, help='a channel difference counted as equal (default 8)')
     ap.add_argument('--max-diff', type=float, default=2.0,
                     help='maximum allowed percentage of differing pixels per milestone (default 2.0)')
+    ap.add_argument('--size', default='1024x768', metavar='WxH',
+                    help='required capture size WxH for both runs (default 1024x768)')
     ap.add_argument('--overrides', type=pathlib.Path,
                     help='JSON file mapping milestone -> {"max_diff": float, "reason": str}')
     ap.add_argument('--override', action='append', default=[], metavar='MILESTONE=MAX_DIFF:REASON',
@@ -454,15 +532,20 @@ def main(argv=None):
     if not math.isfinite(a.max_diff) or a.max_diff < 0.0:
         ap.error('--max-diff must be a non-negative finite number')
     try:
+        expected_size = parse_size(a.size)
+    except ValueError as e:
+        ap.error(str(e))
+    try:
         overrides = load_overrides(a.overrides, a.override)
     except (OSError, ValueError) as e:
         ap.error(str(e))
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
-    ev_a = a.a or run(a.exercise, switches, False, a.data, a.extra, a.owner)
-    ev_b = a.b or run(a.exercise, switches, True, a.data, a.extra, a.owner)
+    ev_a = a.a or run(a.exercise, switches, False, a.data, a.extra, a.owner, size=expected_size)
+    ev_b = a.b or run(a.exercise, switches, True, a.data, a.extra, a.owner, size=expected_size)
     try:
         report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
-                              max_diff=a.max_diff, overrides=overrides, exercise=a.exercise)
+                              max_diff=a.max_diff, overrides=overrides, exercise=a.exercise,
+                              expected_size=expected_size)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f'COMPARE {out} {"PASS" if report["passed"] else "FAIL"}')
