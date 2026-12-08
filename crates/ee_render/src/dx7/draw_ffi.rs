@@ -1194,12 +1194,20 @@ pub unsafe fn ge_mesh_data(model: Handle) -> crate::renderer::models::MeshData {
 
 /// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
 /// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and lights in use, the culling and the
-/// viewport's depth range.
+/// viewport's depth range. When `texture` is non-zero, also returns that texture's stage settings
+/// `(mip_map_bias, address_mode, color_mode, alpha_mode)`.
 ///
 /// # Safety
-/// `rast` is live; `screen` is one of its screens.
-pub unsafe fn ge_model_state(rast: *mut EeDx7Rasterizer, screen: u32) -> crate::renderer::models::ModelState {
-    use crate::renderer::models::{Blend, Compare, Depth, Lighting, ModelState};
+/// `rast` is live; `screen` is one of its screens; `texture` (if non-zero) is a live `GETexture`.
+pub unsafe fn ge_model_state(
+    rast: *mut EeDx7Rasterizer,
+    screen: u32,
+    texture: usize,
+) -> (
+    crate::renderer::models::ModelState,
+    (f32, crate::renderer::models::AddressMode, crate::renderer::models::StageOp, crate::renderer::models::StageOp),
+) {
+    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
     let r = &*rast;
     let s = &*r.ge_record(screen);
     let lighting = (s.lighting != 0).then(|| {
@@ -1220,7 +1228,7 @@ pub unsafe fn ge_model_state(rast: *mut EeDx7Rasterizer, screen: u32) -> crate::
         (a, b) => Blend::Other(a, b),
     };
     let v = s.viewport;
-    ModelState {
+    let state = ModelState {
         lighting,
         vertex_color: s.shading_color_source != 0,
         fog,
@@ -1231,5 +1239,17 @@ pub unsafe fn ge_model_state(rast: *mut EeDx7Rasterizer, screen: u32) -> crate::
         }),
         culling: ee_ge_rast_get(r.base(), EeGeRastVal::Culling) as u32,
         color_key: s.color_keying != 0,
-    }
+    };
+    let stage = if texture == 0 {
+        (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
+    } else {
+        let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(texture));
+        (
+            st.mip_map_bias.clamp(-16.0, 15.99),
+            AddressMode::from_ge(st.texture_addressing_mode),
+            StageOp::from_ge(st.color_mode),
+            StageOp::from_ge(st.alpha_mode),
+        )
+    };
+    (state, stage)
 }

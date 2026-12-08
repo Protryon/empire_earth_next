@@ -1,8 +1,10 @@
 //! The frame description: what the frame draws, built on the CPU each frame and tested without a device. Each pass
 //! reads its own typed list; there are no render states here, only what to draw.
 
+use super::effects::EffectDraws;
 use super::models::ModelDraws;
 use super::plan::FramePlan;
+use super::shadows::ShadowDraws;
 use super::sky::SkyDraw;
 use super::terrain::TerrainDraw;
 
@@ -84,9 +86,13 @@ pub struct FrameDesc {
     /// the terrain (its chunks, window, polygons from the terrain's frame start; its camera and fog from the
     /// scene's); None: no terrain
     pub terrain: Option<TerrainDraw>,
+    /// the ground shadows recorded since the last shadows' flush (`EEROGroundShadows::RenderScene`)
+    pub shadows: ShadowDraws,
     /// the models recorded since the last models' flush (the units' scene), and how their textures are sampled
     pub models: ModelDraws,
     pub model_sampler: super::terrain::TerrainSampler,
+    /// the effects recorded since the last effects' flush (quad batches + 3D effect models, in order)
+    pub effects: EffectDraws,
 }
 
 impl FrameDesc {
@@ -97,8 +103,10 @@ impl FrameDesc {
             quads: Vec::new(),
             sky: None,
             terrain: None,
+            shadows: ShadowDraws::default(),
             models: ModelDraws::default(),
             model_sampler: super::terrain::TerrainSampler { lod_bias: 0.0, ..Default::default() },
+            effects: EffectDraws::default(),
         }
     }
 
