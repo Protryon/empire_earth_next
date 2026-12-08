@@ -171,22 +171,6 @@ pub fn set_label(unit: usize, name: &[u8]) {
     });
 }
 
-/// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
-#[cfg(test)]
-pub fn draw_lines() {
-    unreachable!("no rasterizer in the tests")
-}
-
-/// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
-#[cfg(not(test))]
-pub fn draw_lines() {
-    with_pools(|p| {
-        for line in &p.lines {
-            super::gfxops_direct::draw_3d_line(&line.points, line.texture as *mut c_void, line.width);
-        }
-    });
-}
-
 /// Snapshot of the frame's 3D terrain polylines (`points`, `texture`, `width`) for the wgpu terrain pass.
 #[cfg(not(test))]
 pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, usize, f32)> {

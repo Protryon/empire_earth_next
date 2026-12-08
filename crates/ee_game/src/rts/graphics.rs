@@ -485,21 +485,9 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: usize) {
     c.raster_clear_rect(rasterizer, width, height, screen);
     crate::iced_ui::draw_frame();
     let mouse = c.mouse(graphics);
-    let pointer = super::frame::draw_pointer(mouse);
-    if pointer {
-        c.mouse_begin_frame(mouse);
-        let surface = c.surface(graphics);
-        c.mouse_save_under(mouse, surface);
-        let surface = c.surface(graphics);
-        c.mouse_draw(mouse, surface);
-    }
+    super::frame::draw_pointer(mouse);
     if c.raster_show(rasterizer, screen) == FAILED {
         c.restore_surfaces(graphics);
-    }
-    if pointer {
-        let u38 = c.u38(graphics);
-        c.mouse_restore_under(mouse, u38);
-        c.mouse_end_frame(mouse);
     }
     super::frame::end();
 }
@@ -589,10 +577,11 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
         crate::iced_ui::draw_frame();
         let mouse = c.mouse(graphics);
         #[cfg(not(test))]
-        let classic_mouse = draw_mouse && super::frame::draw_pointer(mouse);
+        if draw_mouse {
+            super::frame::draw_pointer(mouse);
+        }
         #[cfg(test)]
-        let classic_mouse = draw_mouse;
-        if classic_mouse {
+        if draw_mouse {
             c.mouse_begin_frame(mouse);
             let surface = c.surface(graphics);
             c.mouse_save_under(mouse, surface);
@@ -606,9 +595,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: usize, draw_mouse: bool, show
             }
             c.lobby_unlock();
         }
-        if classic_mouse {
-            // port: this frame's own save-under goes back (the windowed restore) in full screen too: GX presents a
-            // copy of the back buffer and keeps it
+        #[cfg(test)]
+        if draw_mouse {
             let u38 = c.u38(graphics);
             c.mouse_restore_under(mouse, u38);
             c.mouse_end_frame(mouse);

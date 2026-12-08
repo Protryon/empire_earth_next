@@ -855,10 +855,7 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
     assert_eq!(mesh_data.lods, vec![0..6, 6..9]);
     assert_eq!(mesh_data.indices, vec![0, 1, 2, 0, 2, 3, 0, 1, 3]);
 
-    // Renderer::preload_cem_model skips on Classic and preloads on Wgpu
-    let mut classic = Renderer::new(Engine::Classic);
-    assert!(classic.preload_cem_model(&cem, &[]).is_none(), "Classic does not preload");
-
+    // Renderer::preload_cem_model preloads straight into MeshTable
     let mut wgpu_ren = Renderer::new(Engine::Wgpu);
     let preloaded = wgpu_ren.preload_cem_model(&cem, &[]).expect("Wgpu preloads straight into MeshTable");
     assert_eq!(preloaded.root.key, key);

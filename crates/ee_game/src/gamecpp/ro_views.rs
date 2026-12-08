@@ -163,39 +163,29 @@ pub fn ee_gamecpp_wa_render_scene() {
     r.set_culling(CULL_NONE);
     ee_gamecpp_ro_lighting(EeGfxLighting::Off as u32);
     ee_gamecpp_ro_lighting(EeGfxLighting::SceneFog as u32);
-    let (mesh, terrain) = {
-        let s = snapshot();
-        (s.mesh(), s.terrain())
-    };
-    if water_classic(mesh) {
-        r.draw_water(mesh, terrain, orthographic());
-    }
+    let mesh = snapshot().mesh();
+    draw_water(mesh);
     draw_effect_queue(6);
     r.set_alpha_ref(alpha_ref);
 }
 
-/// Whether the classic path draws the water (else the new renderer drew it now, from the frame's terrain).
+/// Draws the water through the wgpu terrain pass, from the frame's terrain.
 #[cfg(not(test))]
-fn water_classic(mesh: *const EeGeTerrainMesh) -> bool {
+fn draw_water(mesh: *const EeGeTerrainMesh) {
     // SAFETY: the snapshot's mesh, live through the graphics thread's frame
     wa_water_frame(unsafe { &*mesh });
-    crate::rts::frame::classic(ee_render::renderer::Pass::Water)
+    crate::rts::frame::run_pass(ee_render::renderer::Pass::Water);
 }
 #[cfg(test)]
-fn water_classic(_: *const EeGeTerrainMesh) -> bool {
-    true
-}
+fn draw_water(_: *const EeGeTerrainMesh) {}
 
-/// The new renderer's water this frame (render.engine wgpu, docs/progress/renderer-simplification-plan.md R3.3), at
+/// The new renderer's water this frame (docs/progress/renderer-simplification-plan.md R3.3), at
 /// the water's scene (after the water's frame start stepped its animation): the plan's water polygons over the
 /// frame's terrain window, each water material's texture (its animation frame), the water's lit colour.
 #[cfg(not(test))]
 fn wa_water_frame(mesh: &EeGeTerrainMesh) {
     use ee_render::renderer::water::{water_color, water_draw};
-    use ee_render::renderer::Pass;
-    let wanted = ee_render::gx::ffi::with_renderer(|r| {
-        !r.classic(Pass::Water) && r.frame_mut().is_some_and(|f| f.terrain.is_some())
-    });
+    let wanted = ee_render::gx::ffi::with_renderer(|r| r.frame_mut().is_some_and(|f| f.terrain.is_some()));
     if !wanted {
         return;
     }
@@ -355,9 +345,9 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 #[cfg(not(test))]
 fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
-    use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad, Pass};
+    use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
     ee_render::gx::ffi::with_renderer(|r| {
-        if r.classic(Pass::Sky) || r.frame_mut().is_none() {
+        if r.frame_mut().is_none() {
             return;
         }
         let load =
@@ -386,8 +376,8 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
         corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
         plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
     };
-    use ee_render::renderer::{textures::TextureLoad, Pass};
-    if ee_render::gx::ffi::with_renderer(|r| r.classic(Pass::Terrain) || r.frame_mut().is_none()) {
+    use ee_render::renderer::textures::TextureLoad;
+    if ee_render::gx::ffi::with_renderer(|r| r.frame_mut().is_none()) {
         return;
     }
     let terrain = world_terrain();
@@ -609,106 +599,35 @@ pub(crate) fn area_effect_texture() -> usize {
 }
 
 /// The brush highlight's colour (`gBrushHighlightColor` 0x5293e8: GEColor's default white).
+#[cfg(not(test))]
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
 fn te_draw(_: *mut c_void) {
-    // the new renderer's terrain is drawn here, between the classic sky's and highlights' draws (render.engine wgpu)
-    if !terrain_classic() {
-        return;
-    }
-    let (mesh, terrain) = {
-        let s = snapshot();
-        (s.mesh(), s.terrain())
-    };
-    rast().draw_terrain(mesh, terrain, orthographic());
-}
-
-/// Whether the classic path draws the terrain (else the new renderer drew it now).
-#[cfg(not(test))]
-fn terrain_classic() -> bool {
-    crate::rts::frame::classic(ee_render::renderer::Pass::Terrain)
-}
-#[cfg(test)]
-fn terrain_classic() -> bool {
-    true
-}
-
-/// The editor's brush highlight and the map's coloured rectangles (the snapshot's).
-fn te_highlights(_: *mut c_void, opacity: f32) {
-    // the new renderer's terrain pass drew them with the terrain (render.engine wgpu)
     #[cfg(not(test))]
-    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
-        return;
-    }
-    let (r, ortho) = (rast(), orthographic());
-    // (copied out: the draws run without the snapshot's lock)
-    let (mesh, terrain, brush, colored) = {
-        let s = snapshot();
-        (s.mesh(), s.terrain(), s.brush_shown.then_some(s.brush_tiles), s.colored.clone())
-    };
-    if let Some(tiles) = brush {
-        r.draw_terrain_highlight(mesh, terrain, &tiles, &TE_BRUSH_COLOR, opacity, ortho);
-    }
-    for c in &colored {
-        r.draw_terrain_highlight(mesh, terrain, &c.mRect, &c.mColor, c.mOpacity, ortho);
-    }
+    crate::rts::frame::run_pass(ee_render::renderer::Pass::Terrain);
 }
 
-fn te_grid(_: *mut c_void) {
-    // the new renderer's terrain pass drew the editor grid with the terrain (render.engine wgpu)
-    #[cfg(not(test))]
-    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
-        return;
-    }
-    let (mesh, terrain) = {
-        let s = snapshot();
-        (s.mesh(), s.terrain())
-    };
-    rast().draw_terrain_grid(mesh, terrain, orthographic());
-}
-
-fn te_grid_lines(_: *mut c_void) {
-    // the new renderer's terrain pass drew the map's grid runs with the terrain (render.engine wgpu)
-    #[cfg(not(test))]
-    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
-        return;
-    }
-    // gU4E9330: the grid's phase, the lines' width
-    let width = globals::get!(gU4E9330);
-    let (r, ortho) = (rast(), orthographic());
-    let (mesh, terrain, runs) = {
-        let s = snapshot();
-        (s.mesh(), s.terrain(), s.grid_runs.clone())
-    };
-    r.draw_grid_lines(mesh, terrain, &runs, area_effect_texture(), width, ortho);
-}
-
-/// The frame's textured 3D lines (`gU529050`).
-fn te_lines(_: *mut c_void) {
-    // the new renderer's terrain pass drew the 3D polylines with the terrain (render.engine wgpu)
-    #[cfg(not(test))]
-    if !ee_render::gx::ffi::with_renderer(|r| r.classic(ee_render::renderer::Pass::Terrain)) {
-        return;
-    }
-    super::ro_lists::draw_lines();
-}
+/// Terrain highlights, editor grid, map grid-run lines, and 3D terrain polylines are all drawn by `TerrainPass`.
+fn te_highlights(_: *mut c_void, _opacity: f32) {}
+fn te_grid(_: *mut c_void) {}
+fn te_grid_lines(_: *mut c_void) {}
+fn te_lines(_: *mut c_void) {}
 
 fn te_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
     draw_effect_queue(4);
 }
 
-/// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
-/// ro_terrain.rs), from the frame's snapshot.
-/// `sky`: the classic path draws the sky (false: the new renderer drew it).
-pub fn ee_gamecpp_te_render_scene(ro: *mut c_void, sky: bool) {
+/// EEROTerrain::RenderScene: the terrain pass and the ground effects (ee_gfx ro_terrain.rs), from the frame's
+/// snapshot. Sky, highlights, grid, grid runs, and 3D polylines are drawn by the wgpu sky and terrain passes.
+pub fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let (space_map, grid_runs) = {
         let s = snapshot();
         (s.space_map, s.grid_runs.len())
     };
     let scene = EeGfxTerrainScene {
         context: std::ptr::null_mut(),
-        sky,
+        sky: false,
         space_map,
         draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
         orthographic: orthographic(),

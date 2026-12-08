@@ -64,53 +64,22 @@ fn ui(call: EeUiManagerCall) {
     ee_ui::direct::manager_call(ui_manager().cast(), call, 0, 0, 0);
 }
 
-/// Whether the classic path draws the new renderer's `pass` (rts/frame.rs; always under the classic engine).
-#[cfg(not(test))]
-fn classic(pass: ee_render::renderer::Pass) -> bool {
-    super::frame::classic(pass)
-}
-#[cfg(test)]
-fn classic(_: ee_render::renderer::Pass) -> bool {
-    true
-}
-
-/// The render object `kind`'s pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone). Each
-/// RenderScene first asks the new renderer whether the classic path still draws its pass (render.engine).
+/// The render object `kind`'s pass `which` (0 FrameStarting, 1 SceneStarting, 2 RenderScene, 3 FrameDone).
 pub fn pass(kind: u8, which: u32) {
-    use ee_render::renderer::Pass;
     let ro = core::ptr::null_mut();
-    let mut classic_sky = true;
-    if which == 2 {
-        let classic = match kind {
-            // the sky first (the new renderer's, once the scene's camera and lights are on it); the terrain at its
-            // place in the classic scene (ro_views te_draw), between the sky and the highlights, which stay classic
-            TERRAIN => {
-                #[cfg(not(test))]
-                {
-                    ro_views::te_place_sky();
-                    ro_views::te_place_terrain();
-                }
-                classic_sky = classic(Pass::Sky);
-                true
-            }
-            // the ground shadows at their place in the classic scene (ro_views ee_gamecpp_gs_render_scene), before
-            // the effects' ground queue
-            // the models at their place in the classic units' scene (ro_models scene_models), between its rings and
-            // its bars
-            // the water at its place in the classic scene (ro_views water_classic), before the effects' water pass
-            // in-world 2D (R3.7) is recorded and flushed at its own sites (bars, placement lines, labels, selection box);
-            // USER_INTERFACE stays classic so the classic HUD/editor panels still draw when ui_iced is off.
-            _ => true,
-        };
-        if !classic {
-            return;
+    if which == 2 && kind == TERRAIN {
+        #[cfg(not(test))]
+        {
+            ro_views::te_place_sky();
+            ro_views::te_place_terrain();
+            super::frame::run_pass(ee_render::renderer::Pass::Sky);
         }
     }
     match (kind, which) {
         (EFFECTS, 0) => render_object::ee_gamecpp_ro_queue_effects(ro),
         (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
         (TERRAIN, 0) => ro_views::ee_gamecpp_te_frame_starting(ro),
-        (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro, classic_sky),
+        (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro),
         (GROUND_SHADOWS, 0) => {
             render_object::ee_gamecpp_ro_fn10c036(ro);
             render_object::ee_gamecpp_ro_fill_render_lists(ro);

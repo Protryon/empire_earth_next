@@ -29,11 +29,10 @@ fn fog_factor(location: *const Ge3DPoint, fog: u32) -> f32 {
     ee_gamecpp_ro_fog_factor(*super::records::ref_of(location), fog)
 }
 fn model_draw(model: EeGfxModel, opacity: f32) -> i32 {
-    // the units' scene's models under render.engine wgpu: recorded for the new renderer (ro_models.rs)
-    if super::ro_models::record(model, opacity) {
-        return 0;
+    if !super::ro_models::record(model, opacity) {
+        super::ro_models::draw_model(model, opacity, super::rast::screen_index(), super::orthographic());
     }
-    super::gfxops_direct::model_draw(model as P, opacity, None)
+    0
 }
 fn camera() -> GeTransformation {
     super::ro_views::snapshot().camera
@@ -71,8 +70,8 @@ fn store_mesh(
 fn load_texture(name: *const u8, load: *const EeGfxTextureLoad) -> EeGfxModel {
     ee_gamecpp_ro_load_texture(name, super::records::ref_of(load))
 }
-fn draw_sky(model: EeGfxModel, sorted: bool) -> i32 {
-    super::gfxops_direct::model_draw(model as P, 1.0, Some(sorted))
+fn draw_sky(_model: EeGfxModel, _sorted: bool) -> i32 {
+    0
 }
 fn texture_32bit() -> bool {
     super::screen_flag(6, false)
@@ -82,11 +81,9 @@ fn bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
 }
 fn bar_draw(which: u32) -> i32 {
     if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        if super::ro_models::bar_draw(slot) {
-            return 0;
-        }
+        let _ = super::ro_models::bar_draw(slot);
     }
-    super::gfxops_direct::bar_draw(which as usize)
+    0
 }
 fn screen_lines(lines: *const EeGfxScreenLine, count: u32, start_u: f32, end_u: f32) -> i32 {
     ee_gamecpp_ru_screen_lines(super::slice_from_raw(lines, count as usize), start_u, end_u)

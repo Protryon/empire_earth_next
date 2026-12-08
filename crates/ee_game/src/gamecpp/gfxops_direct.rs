@@ -16,7 +16,7 @@ mod stubs {
     use core::ffi::{c_char, c_void};
 
     use super::super::P;
-    use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeColor, GeRectangle, GeTransformation, GeVector};
+    use ee_base::math::types::{Ge3DPoint, GeColor, GeRectangle, GeTransformation, GeVector};
     use ee_render::ge::smallobj::EeGeMatField;
     use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
     use ee_render::gfx::scene::EeGfxSceneFade;
@@ -39,25 +39,6 @@ mod stubs {
     pub(crate) fn sun_direction_mut<'a>() -> &'a mut GeVector {
         unreachable!("no scene in tests")
     }
-    pub(crate) fn bar_present(_: usize) -> bool {
-        false
-    }
-    pub(crate) fn bar_new(_: usize) {}
-    pub(crate) fn bar_delete(_: usize) {}
-    pub(crate) fn bar_set_rect(_: usize, _: &GeRectangle) {}
-    pub(crate) fn bar_set_colors(_: usize, _: *const GeColor) {}
-    pub(crate) fn bar_draw(_: usize) -> i32 {
-        0
-    }
-    pub(crate) fn lines_new(_: usize) {}
-    pub(crate) fn lines_delete() {}
-    pub(crate) fn line_init_texture(_: usize, _: *mut c_void) {}
-    pub(crate) fn ru_line_color(_: usize, _: Option<&GeColor>) {}
-    pub(crate) fn ru_line_coords(_: usize, _: f32, _: f32) {}
-    pub(crate) fn ru_line_set_xy(_: usize, _: bool, _: &Ge2DPoint) {}
-    pub(crate) fn lines_draw(_: u32) -> i32 {
-        0
-    }
     pub(crate) fn draw_screen_line(_: f32, _: f32, _: f32, _: f32, _: f32, _: f32) -> i32 {
         0
     }
@@ -75,8 +56,6 @@ mod stubs {
     pub(crate) fn glow_rows() -> u32 {
         0
     }
-    pub(crate) fn draw_text(_: f32, _: f32, _: *const u8, _: [f32; 3], _: u8, _: bool, _: impl FnOnce(P, f32)) {}
-    pub(crate) fn form_draw_text(_: bool, _: P, _: [f32; 4]) {}
     pub(crate) fn show_all_backgrounds(_: bool) {}
     pub(crate) fn selection_rectangle(_: P) -> *const GeRectangle {
         core::ptr::null()
@@ -108,9 +87,6 @@ mod stubs {
         0
     }
     pub(crate) fn create_model(_: u32, _: u32, _: u32, _: *const c_char, _: u32, _: Option<P>) -> P {
-        0
-    }
-    pub(crate) fn model_draw(_: P, _: f32, _: Option<bool>) -> i32 {
         0
     }
     pub(crate) fn volcano_model_prepare(_: P, _: &GeTransformation) -> Ge3DPoint {
@@ -157,12 +133,11 @@ mod imp {
     use crate::rts::ge_direct as ge;
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
-    use ee_render::dx7::draw_ffi::{ee_dx7r_draw_lines, ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
+    use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::dx7::rastobj::ee_dx7r_add_light;
     use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
-    use ee_render::ge::bmpobj::EeGeBmpOp;
     use ee_render::ge::cppobj::{self, plain};
-    use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_text_new};
+    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
     };
@@ -171,15 +146,8 @@ mod imp {
         ee_ge_mod_compute_bounding_volumes, ee_ge_mod_get, ee_ge_mod_prepare_transforms, ee_ge_mod_ptr,
         ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
     };
-    use ee_render::ge::prim::{
-        ee_ge_prim_destroy, ee_ge_prim_place, ee_ge_prim_set_opacities, ee_ge_prim_set_texture, ee_ge_prim_set_xy,
-        ee_ge_prim_vertices4, EeGePrim, EeGePrimKind,
-    };
-    use ee_render::ge::smallobj::{
-        ee_ge_mat_set, ee_ge_mat_set_texture, ee_ge_text_color, ee_ge_text_destroy, ee_ge_text_extent_of,
-        ee_ge_text_location, ee_ge_text_set_alignment, ee_ge_text_set_font, ee_ge_text_set_transparent, ee_ge_win_size,
-        EeGeMat, EeGeMatField,
-    };
+    use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
+    use ee_render::ge::smallobj::{ee_ge_mat_set, ee_ge_mat_set_texture, ee_ge_win_size, EeGeMat, EeGeMatField};
     use ee_render::ge::texobj::ee_ge_texman_load;
     use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_get_pair, EeGeTmVal};
     use ee_render::geval::vertarr::{ee_ge_pa_set_index, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
@@ -249,8 +217,6 @@ mod imp {
         ambient: GeColor,
         fog: GeColor,
         sun: GeVector,
-        bars: [*mut EeGePrim; 2],
-        lines: Vec<*mut EeGePrim>,
     }
     struct SceneCell(std::cell::UnsafeCell<Scene>);
     // SAFETY: the graphics thread alone reads and writes it
@@ -272,8 +238,6 @@ mod imp {
         ambient: WHITE,
         fog: WHITE,
         sun: GeVector { x: 0.0, y: 0.0, z: 0.0 },
-        bars: [std::ptr::null_mut(); 2],
-        lines: Vec::new(),
     }));
 
     fn scene<'a>() -> &'a mut Scene {
@@ -295,14 +259,6 @@ mod imp {
 
     pub(crate) fn sun_direction_mut<'a>() -> &'a mut GeVector {
         &mut scene().sun
-    }
-
-    pub(crate) fn bar_present(which: usize) -> bool {
-        !scene().bars[which].is_null()
-    }
-
-    fn line(i: usize) -> *mut EeGePrim {
-        scene().lines[i]
     }
 
     fn physical_frame(cx: P) -> u32 {
@@ -362,10 +318,6 @@ mod imp {
         globals::get!(gModelManager) as usize
     }
 
-    fn orthographic() -> bool {
-        pref::<bool>(&gobj::gOrthographicView)
-    }
-
     fn game_window() -> usize {
         globals::get!(gGameWindow) as usize
     }
@@ -385,15 +337,6 @@ mod imp {
     fn material0(m: P) -> *mut EeGeMat {
         let first = *rec::at_head_mut::<usize>(super::super::mod_ptr(m, EeGeModPtr::Materials) as usize, 0);
         super::super::cppobj_counted(first)
-    }
-
-    pub(crate) fn form_draw_text(editor: bool, text: P, mut rect: [f32; 4]) {
-        let form = if editor {
-            crate::screens::ui_objects::editor_form()
-        } else {
-            crate::screens::ui_objects::main_game_form()
-        };
-        ee_ui::direct::form_call_f(form, ee_ui::formobj::EeUiFormCall::DrawClippedText, text as isize, 0, &mut rect);
     }
 
     pub(crate) fn show_all_backgrounds(show: bool) {
@@ -450,18 +393,6 @@ mod imp {
     /// Unified GE/DX7 call bridge for the graphics thread's live render objects.
     enum GfxCmd<'a> {
         RastLight(bool),
-        BarNew(usize),
-        BarDelete(usize),
-        BarSetRect(usize, &'a GeRectangle),
-        BarSetColors(usize, *const GeColor),
-        BarDraw(usize),
-        LinesNew(usize),
-        LinesDelete,
-        LineInitTexture(usize, *mut c_void),
-        LineColor(usize, Option<&'a GeColor>),
-        LineCoords(usize, f32, f32),
-        LineSetXy(usize, bool, &'a Ge2DPoint),
-        LinesDraw(u32),
         ScreenLine(f32, f32, f32, f32, f32, f32),
         MatSet(P, EeGeMatField, u32),
         WindowSize(bool),
@@ -473,10 +404,8 @@ mod imp {
         GobjFrameCount(P, usize),
         LoadTexture(*const c_char, *const c_void),
         CreateModel(u32, u32, u32, *const c_char, u32, Option<P>),
-        ModelDraw(P, f32, Option<bool>),
         VolcanoPrepare(P, &'a GeTransformation, &'a mut Ge3DPoint),
         ModelSetTexture(P, P),
-        Draw3DLine(&'a [[f32; 4]], *mut c_void, f32),
         ScreenInfo(
             *mut ee_render::dx7::scrobj::EeDx7Screen,
             &'a mut (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>),
@@ -497,7 +426,6 @@ mod imp {
             bool,
         ),
         WeaponTagChain(P, usize, u32, &'a mut [f32; 3], &'a mut Vec<[f32; 16]>),
-        DrawText(f32, f32, *const u8, [f32; 3], u8, bool, &'a mut dyn FnMut(P, f32)),
     }
 
     fn exec(cmd: GfxCmd<'_>) -> i64 {
@@ -516,77 +444,6 @@ mod imp {
                         screen_index(),
                     );
                     0
-                }
-                GfxCmd::BarNew(which) => {
-                    scene().bars[which] = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Rhombus);
-                    0
-                }
-                GfxCmd::BarDelete(which) => {
-                    ee_ge_prim_destroy(std::mem::replace(&mut scene().bars[which], std::ptr::null_mut()));
-                    0
-                }
-                GfxCmd::BarSetRect(which, rect) => {
-                    ee_ge_prim_place(scene().bars[which], rect, 0.0);
-                    0
-                }
-                GfxCmd::BarSetColors(which, c) => {
-                    let base = c as usize;
-                    let stride = core::mem::size_of::<GeColor>();
-                    let v = [0, 1, 2, 3].map(|k| core::ptr::with_exposed_provenance::<c_void>(base + k * stride));
-                    ee_ge_prim_vertices4(scene().bars[which], EeGeBmpOp::VertexSetColor, v[0], v[1], v[2], v[3]);
-                    0
-                }
-                GfxCmd::BarDraw(which) => {
-                    let bar = std::ptr::addr_of_mut!(scene().bars[which]);
-                    ee_dx7r_draw_rhombus(ge::dx7r(rasterizer()), screen_index(), bar.cast()) as i64
-                }
-                GfxCmd::LinesNew(count) => {
-                    scene().lines =
-                        (0..count).map(|_| ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line)).collect();
-                    0
-                }
-                GfxCmd::LinesDelete => {
-                    for l in std::mem::take(&mut scene().lines) {
-                        ee_ge_prim_destroy(l);
-                    }
-                    0
-                }
-                GfxCmd::LineInitTexture(i, tex) => {
-                    ee_ge_prim_set_texture(line(i), tex, screen_index());
-                    0
-                }
-                GfxCmd::LineColor(i, color) => {
-                    const GREEN: GeColor = GeColor { red: 0.0, green: 1.0, blue: 0.0 };
-                    let c: *const GeColor = color.map_or(&GREEN, core::ptr::from_ref);
-                    ee_ge_prim_vertices4(
-                        line(i),
-                        EeGeBmpOp::VertexSetColor,
-                        c.cast(),
-                        c.cast(),
-                        std::ptr::null(),
-                        std::ptr::null(),
-                    );
-                    0
-                }
-                GfxCmd::LineCoords(i, u0, u1) => {
-                    let uv = [[u0, 0.0], [u1, 0.0]];
-                    ee_ge_prim_vertices4(
-                        line(i),
-                        EeGeBmpOp::VertexSetUv,
-                        uv[0].as_ptr().cast(),
-                        uv[1].as_ptr().cast(),
-                        std::ptr::null(),
-                        std::ptr::null(),
-                    );
-                    0
-                }
-                GfxCmd::LineSetXy(i, end, pt) => {
-                    ee_ge_prim_set_xy(line(i), end as u32, pt);
-                    0
-                }
-                GfxCmd::LinesDraw(count) => {
-                    ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), scene().lines.as_mut_ptr().cast(), count)
-                        as i64
                 }
                 GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1) => {
                     let mut prim = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line);
@@ -667,13 +524,6 @@ mod imp {
                         ) as i64
                     }
                 }
-                GfxCmd::ModelDraw(m, opacity, sky_sorted) => ee_dx7r_draw_model(
-                    ge::dx7r(rasterizer()),
-                    screen_index(),
-                    core::ptr::with_exposed_provenance_mut(m),
-                    if sky_sorted.is_some() { 1.0 } else { opacity },
-                    sky_sorted.unwrap_or_else(orthographic),
-                ) as i64,
                 GfxCmd::VolcanoPrepare(m, xf, out_center) => {
                     let mm = model(m);
                     ee_render::ge::modobj::EeGeModel::compute_normals(mm);
@@ -685,18 +535,6 @@ mod imp {
                 }
                 GfxCmd::ModelSetTexture(m, gobj) => {
                     ee_ge_mat_set_texture(material0(m), Gobj(gobj).texture(0) as *mut c_void, screen_index());
-                    0
-                }
-                GfxCmd::Draw3DLine(pts, tex, width) => {
-                    ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line(
-                        ge::dx7r(rasterizer()),
-                        screen_index(),
-                        pts.as_ptr(),
-                        pts.len(),
-                        tex,
-                        width,
-                        false,
-                    );
                     0
                 }
                 GfxCmd::ScreenInfo(dx7, out) => {
@@ -745,71 +583,12 @@ mod imp {
                     }
                     0
                 }
-                GfxCmd::DrawText(x, y, text, color, font_kind, free_camera, draw) => {
-                    let base_font = if font_kind == 3 { globals::get!(gFontTahoma10) } else { globals::get!(gU531994) };
-                    let mut txt = ee_ge_game_text_new(std::ptr::null_mut(), base_font);
-                    *(ee_ge_text_color(txt, true) as *mut [f32; 3]) = color;
-                    ee_ge_text_set_transparent(txt, true);
-                    ee_ge_text_set_alignment(txt, 1); // kTextAlignCenter
-                    if font_kind == 2 {
-                        ee_ge_text_set_font(txt, globals::get!(gFontTahoma16));
-                    } else if font_kind == 1 {
-                        ee_ge_text_set_font(txt, globals::get!(gFontTahoma12));
-                    }
-                    ee_render::ge::smallobj::text_set_c_string(txt, text.cast());
-                    *ee_ge_text_location(txt) = Ge2DPoint { x, y };
-                    let height = if free_camera {
-                        0.0
-                    } else {
-                        let e = &*ee_ge_text_extent_of(txt);
-                        e.bottom - e.top
-                    };
-                    draw(core::ptr::addr_of_mut!(txt) as P, height);
-                    ee_ge_text_destroy(txt);
-                    0
-                }
             }
         }
     }
 
     pub(crate) fn rast_light(update: bool) {
         exec(GfxCmd::RastLight(update));
-    }
-    pub(crate) fn bar_new(which: usize) {
-        exec(GfxCmd::BarNew(which));
-    }
-    pub(crate) fn bar_delete(which: usize) {
-        exec(GfxCmd::BarDelete(which));
-    }
-    pub(crate) fn bar_set_rect(which: usize, rect: &GeRectangle) {
-        exec(GfxCmd::BarSetRect(which, rect));
-    }
-    pub(crate) fn bar_set_colors(which: usize, c: *const GeColor) {
-        exec(GfxCmd::BarSetColors(which, c));
-    }
-    pub(crate) fn bar_draw(which: usize) -> i32 {
-        exec(GfxCmd::BarDraw(which)) as i32
-    }
-    pub(crate) fn lines_new(count: usize) {
-        exec(GfxCmd::LinesNew(count));
-    }
-    pub(crate) fn lines_delete() {
-        exec(GfxCmd::LinesDelete);
-    }
-    pub(crate) fn line_init_texture(i: usize, tex: *mut c_void) {
-        exec(GfxCmd::LineInitTexture(i, tex));
-    }
-    pub(crate) fn ru_line_color(i: usize, color: Option<&GeColor>) {
-        exec(GfxCmd::LineColor(i, color));
-    }
-    pub(crate) fn ru_line_coords(i: usize, u0: f32, u1: f32) {
-        exec(GfxCmd::LineCoords(i, u0, u1));
-    }
-    pub(crate) fn ru_line_set_xy(i: usize, end: bool, pt: &Ge2DPoint) {
-        exec(GfxCmd::LineSetXy(i, end, pt));
-    }
-    pub(crate) fn lines_draw(count: u32) -> i32 {
-        exec(GfxCmd::LinesDraw(count)) as i32
     }
     pub(crate) fn draw_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, op0: f32, op1: f32) -> i32 {
         exec(GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1)) as i32
@@ -853,9 +632,6 @@ mod imp {
     ) -> P {
         exec(GfxCmd::CreateModel(polygons, vertices, sub_models, name, flags, parent)) as P
     }
-    pub(crate) fn model_draw(m: P, opacity: f32, sky_sorted: Option<bool>) -> i32 {
-        exec(GfxCmd::ModelDraw(m, opacity, sky_sorted)) as i32
-    }
     pub(crate) fn volcano_model_prepare(m: P, xf: &GeTransformation) -> Ge3DPoint {
         let mut center = Ge3DPoint::default();
         exec(GfxCmd::VolcanoPrepare(m, xf, &mut center));
@@ -863,9 +639,6 @@ mod imp {
     }
     pub(crate) fn model_set_texture(m: P, gobj: P) {
         exec(GfxCmd::ModelSetTexture(m, gobj));
-    }
-    pub(crate) fn draw_3d_line(pts: &[[f32; 4]], tex: *mut c_void, width: f32) {
-        exec(GfxCmd::Draw3DLine(pts, tex, width));
     }
     pub(crate) fn dx7_screen_info(
         dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
@@ -892,26 +665,6 @@ mod imp {
         labels: bool,
     ) {
         exec(GfxCmd::DrawUnitLists(raster, frame, Box::new(scene), labels));
-    }
-
-    /// Creates a temporary centred transparent `GEText`, invokes `draw(text_handle, height)`, and destroys it.
-    /// `font_kind`: 0 = default (`gU531994`), 1 = Tahoma12, 2 = Tahoma16, 3 = Tahoma10.
-    pub(crate) fn draw_text(
-        x: f32,
-        y: f32,
-        text: *const u8,
-        color: [f32; 3],
-        font_kind: u8,
-        free_camera: bool,
-        draw: impl FnOnce(P, f32),
-    ) {
-        let mut draw = Some(draw);
-        let mut cb = |p: P, h: f32| {
-            if let Some(f) = draw.take() {
-                f(p, h);
-            }
-        };
-        exec(GfxCmd::DrawText(x, y, text, color, font_kind, free_camera, &mut cb));
     }
 
     pub(crate) fn weapon_point(cx: P, site: i32, ee_model: P, list: P, has_list: bool) -> Ge3DPoint {

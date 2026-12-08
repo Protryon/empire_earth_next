@@ -871,17 +871,11 @@ pub fn ee_gamecpp_ro_screen_point(point: Ge3DPoint) -> (f32, f32) {
 }
 
 /// The raster table's draw_text (EEE3DGoal::DrawPass3, 0xf13db): centred transparent Tahoma 10 at a point, clipped
-/// to the viewport by the game's or the scenario editor's form.
+/// to the viewport.
 pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
     let rect = view_rectangle(rast().viewport());
     let text_bytes = super::cstr_bytes(text.cast());
-    if super::ro_models::record_label(text_bytes, x, y, [red, green, blue], 3, &[rect]) {
-        return;
-    }
-    let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
-    super::gfxops_direct::draw_text(x, y, text, [red, green, blue], 3, true, |t, _| {
-        super::gfxops_direct::form_draw_text(free_camera, t, [rect.bottom, rect.left, rect.right, rect.top]);
-    });
+    let _ = super::ro_models::record_label(text_bytes, x, y, [red, green, blue], 3, &[rect]);
 }
 
 /// The raster table's screen_line (EEE3DMarchingLine::DrawPass4, 0xf3c68): a GELine between two screen points, its

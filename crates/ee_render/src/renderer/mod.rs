@@ -119,7 +119,7 @@ pub struct Renderer {
 
 impl Default for FramePlan {
     fn default() -> Self {
-        FramePlan::for_engine(Engine::Classic)
+        FramePlan::for_engine(Engine::Wgpu)
     }
 }
 
@@ -147,15 +147,12 @@ impl Renderer {
         self.meshes.load_cem_model(model, shared)
     }
 
-    /// Preloads a decoded glTF model straight into [`models::MeshTable`] when the new `Models` pass is active.
+    /// Preloads a decoded glTF model straight into [`models::MeshTable`].
     pub fn preload_cem_model(
         &mut self,
         model: &crate::ge::model_store::CemModel,
         shared: &[(u32, i32)],
     ) -> Option<gltf_mesh::LoadedModel> {
-        if self.classic(Pass::Models) {
-            return None;
-        }
         self.meshes.load_cem_model(model, shared)
     }
 

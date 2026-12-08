@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, GeVisiblePolygon, TextureOrder};
+use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder};
 use crate::ge::terrain_volume;
 use crate::ge::terrain_water::{self, WATER_GRID};
 use crate::ge::viewport::GeViewport;
@@ -29,11 +29,6 @@ use ee_sim::terrain::TerrainField;
 /// `GETM_VISIBLE_POINTS`: the side of the visible point arrays.
 pub const EE_GE_TM_SIDE: usize = 257;
 const SIDE: usize = EE_GE_TM_SIDE;
-/// The polygon arrays' capacities (`mTerrainPolygons[12000]`, `mWaterPolygons[5000]`).
-const TERRAIN_POLYGONS: usize = 12000;
-const WATER_POLYGONS: usize = 5000;
-/// Every clip flag (a skirt or cliff vertex starts clipped everywhere).
-const ALL_CLIPPED: u32 = 0x3f;
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// The calls a terrain mesh makes on other objects. `obj` is the object called; `a`, `b` as each says.
@@ -95,40 +90,6 @@ unsafe fn direct_op(op: EeGeTmOp, obj: usize, a: isize, b: isize) -> Option<isiz
 /// The host: `owner` is the C++ terrain mesh of the object calling.
 pub type EeGeTmHostFn = unsafe fn(owner: *mut c_void, op: EeGeTmOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
-/// `GETerrainMesh::GETMRenderVertex` (sizeof 0x28 on the original's 32 bits): the rasterizer fills the point and
-/// colour; the mesh writes the fog of war's visibility and, for a cliff vertex, the terrain visibility it copies.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeGeTmRenderVertex {
-    pub point: Ge3DPoint,
-    pub color: [f32; 3],
-    pub visibility: f32,
-    pub fog: f32,
-    pub clip_flags: u32,
-    pub linked_visibility: *mut f32,
-}
-
-/// `GETerrainMesh::GETMPolygon`: a visible triangle.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeGeTmPolygon {
-    pub vertices: [*mut EeGeTmRenderVertex; 3],
-    pub alpha: [f32; 3],
-    pub uv: [[f32; 2]; 3],
-}
-
-/// `GETerrainMesh::GETMMaterialView`: a material of the frame as the renderer reads it.
-#[derive(Clone, Copy, Debug)]
-pub struct EeGeTmMaterialView {
-    pub texture: *mut c_void,
-    pub polygons: *mut *mut EeGeTmPolygon,
-    pub polygon_count: usize,
-    pub indices: *mut *mut EeGeTmPolygon,
-    pub indices_length: usize,
-    pub strips: *mut *mut EeGeTmPolygon,
-    pub strips_length: usize,
-}
-
 /// The mesh's scalars and lists read through `ee_ge_tm_get` (`unsigned long`) and `ee_ge_tm_get_f` (`float`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,28 +116,10 @@ pub enum EeGeTmVal {
 struct Arrays {
     color_table: [[f32; 3]; 256],
     water_color: [f32; 3],
-    terrain_polygons: [EeGeTmPolygon; TERRAIN_POLYGONS],
-    terrain_vertices: [[EeGeTmRenderVertex; SIDE]; SIDE],
-    water_polygons: [EeGeTmPolygon; WATER_POLYGONS],
-    water_vertices: [[EeGeTmRenderVertex; SIDE]; SIDE],
+    terrain_visibility: [[f32; SIDE]; SIDE],
     water_texture_indices: [[u32; WATER_GRID]; WATER_GRID],
     terrain_visible: [[u8; SIDE]; SIDE],
     water_visible: [[u8; SIDE]; SIDE],
-}
-
-/// A material of the frame (`GETMMaterial`): its texture and polygon lists.
-#[derive(Clone, Debug, Default)]
-struct Material {
-    texture: usize,
-    polygons: Vec<*mut EeGeTmPolygon>,
-    indices: Vec<*mut EeGeTmPolygon>,
-    strips: Vec<*mut EeGeTmPolygon>,
-}
-
-impl Material {
-    fn of(texture: usize) -> Self {
-        Material { texture, ..Default::default() }
-    }
 }
 
 /// The terrain mesh.
@@ -185,23 +128,15 @@ pub struct EeGeTerrainMesh {
     /// The C++ terrain mesh (`this`).
     owner: usize,
     a: Box<Arrays>,
-    /// `mTerrainMaterialMap` (texture -> first list index; `std::map` order is the address order) and the list.
+    /// `mTerrainMaterialMap` (texture -> first list index; `std::map` order is the address order) and the textures.
     terrain_map: BTreeMap<usize, u32>,
-    terrain_materials: Vec<Material>,
-    /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList`. The original's
-    /// `mWaterMaterialMap` was never filled (only cleared and walked): it is gone.
+    terrain_materials: Vec<usize>,
+    /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList` textures.
     water_animation: Vec<usize>,
-    water_materials: Vec<Material>,
+    water_materials: Vec<usize>,
     /// `mVisibleTileRows`: (y, first x, last x).
     visible_rows: Vec<[i32; 3]>,
     texture_sets: Vec<usize>,
-    /// The skirt (`mEdge...`) and cliff vertices of the frame, each a heap vertex as the original's `new`.
-    #[allow(clippy::vec_box)]
-    edge_vertices: Vec<Box<EeGeTmRenderVertex>>,
-    edge_points: Vec<Ge3DPoint>,
-    #[allow(clippy::vec_box)]
-    cliff_vertices: Vec<Box<EeGeTmRenderVertex>>,
-    cliff_points: Vec<Ge3DPoint>,
     space_cliff_textures: Vec<usize>,
     visible_water_percentage: f32,
     visible_space_percentage: f32,
@@ -231,17 +166,6 @@ static WATER_LAST_TIME: AtomicU64 = AtomicU64::new(0);
 /// and frame 0 (no u32 time is this value).
 const WATER_RESTART: u64 = u64::MAX;
 
-/// A fresh render vertex as `GETMRenderVertex()` leaves it (the point at the origin, the colour white; the rest
-/// zero where the original left it unset).
-const FRESH_VERTEX: EeGeTmRenderVertex = EeGeTmRenderVertex {
-    point: Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-    color: WHITE,
-    visibility: 0.0,
-    fog: 0.0,
-    clip_flags: 0,
-    linked_visibility: std::ptr::null_mut(),
-};
-
 /// # Safety
 /// `p` is a live object from `ee_ge_tm_new`.
 unsafe fn tm<'a>(p: *mut EeGeTerrainMesh) -> &'a mut EeGeTerrainMesh {
@@ -251,8 +175,8 @@ unsafe fn tm<'a>(p: *mut EeGeTerrainMesh) -> &'a mut EeGeTerrainMesh {
 /// The arrays, zeroed then set as the original's member constructors left them.
 fn new_arrays() -> Box<Arrays> {
     let layout = std::alloc::Layout::new::<Arrays>();
-    // SAFETY: the layout is not zero-sized; every field of `Arrays` is valid when zeroed (floats, integers, null
-    // pointers), and the box takes the allocation with the same layout
+    // SAFETY: the layout is not zero-sized; every field of `Arrays` is valid when zeroed (floats and integers),
+    // and the box takes the allocation with the same layout
     let mut a = unsafe {
         let raw = std::alloc::alloc_zeroed(layout) as *mut Arrays;
         if raw.is_null() {
@@ -262,11 +186,6 @@ fn new_arrays() -> Box<Arrays> {
     };
     a.color_table = [WHITE; 256];
     a.water_color = WHITE;
-    for row in a.terrain_vertices.iter_mut().chain(a.water_vertices.iter_mut()) {
-        for v in row.iter_mut() {
-            v.color = WHITE;
-        }
-    }
     a
 }
 
@@ -298,10 +217,6 @@ impl EeGeTerrainMesh {
             water_materials: Vec::new(),
             visible_rows: Vec::new(),
             texture_sets: Vec::new(),
-            edge_vertices: Vec::new(),
-            edge_points: Vec::new(),
-            cliff_vertices: Vec::new(),
-            cliff_points: Vec::new(),
             space_cliff_textures: Vec::new(),
             visible_water_percentage: 0.0,
             visible_space_percentage: 0.0,
@@ -339,8 +254,6 @@ impl EeGeTerrainMesh {
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
         Self::delete_texture_sets(p);
-        tm(p).edge_vertices.clear();
-        tm(p).cliff_vertices.clear();
         Self::release_terrain_textures(p);
         drop(Box::from_raw(p));
     }
@@ -439,15 +352,14 @@ impl EeGeTerrainMesh {
         let view = terrain.view();
         let terrain_vis = &self.a.terrain_visible;
         let water_vis = &self.a.water_visible;
-        let terrain_verts = &mut self.a.terrain_vertices;
-        let water_verts = &mut self.a.water_vertices;
+        let terrain_visibility = &mut self.a.terrain_visibility;
         if let Some((water, space)) = terrain_mesh::fog_of_war(
             &view,
             &fog,
             |i, j| terrain_vis[i][j] != 0,
             |i, j| water_vis[i][j] != 0,
-            |i, j, v| terrain_verts[i][j].visibility = v,
-            |i, j, v| water_verts[i][j].visibility = v,
+            |i, j, v| terrain_visibility[i][j] = v,
+            |_i, _j, _v| {},
         ) {
             self.visible_water_percentage = water;
             self.visible_space_percentage = space;
@@ -478,8 +390,8 @@ impl EeGeTerrainMesh {
             let index = (frame.wrapping_add(i) % frames) as isize;
             let texture = Self::op(p, EeGeTmOp::SetTexture, set, index, 1) as usize;
             let m = tm(p);
-            if let Some(material) = m.water_materials.get_mut(i as usize) {
-                material.texture = texture;
+            if let Some(slot) = m.water_materials.get_mut(i as usize) {
+                *slot = texture;
             }
             m.water_animation[i as usize] = texture;
         }
@@ -567,60 +479,18 @@ impl EeGeTerrainMesh {
         let m = tm(p);
         m.terrain_map.clear();
         m.terrain_materials.clear();
-        m.water_materials = m.water_animation.iter().map(|&t| Material::of(t)).collect();
-        m.edge_points.clear();
-        m.edge_vertices.clear();
-        m.cliff_points.clear();
-        m.cliff_vertices.clear();
+        m.water_materials = m.water_animation.clone();
         // the terrain materials: the plan's textures in order (the map keeps a repeated texture's first index),
         // each referenced once per entry
         for (k, &texture) in plan.materials.iter().enumerate() {
             let m = tm(p);
             m.terrain_map.entry(texture).or_insert(k as u32);
-            m.terrain_materials.push(Material::of(texture));
+            m.terrain_materials.push(texture);
             if texture != 0 {
                 Self::op(p, EeGeTmOp::TexReference, texture, 0, 0);
             }
         }
-        // the skirt vertices (black, fully visible) and the cliff vertices (following a terrain vertex's
-        // visibility)
-        let m = tm(p);
-        for point in plan.edge_points.iter() {
-            m.edge_points.push(*point);
-            let v = EeGeTmRenderVertex { color: [0.0; 3], visibility: 1.0, clip_flags: ALL_CLIPPED, ..FRESH_VERTEX };
-            m.edge_vertices.push(Box::new(v));
-        }
-        for (k, point) in plan.cliff_points.iter().enumerate() {
-            m.cliff_points.push(*point);
-            let (a, b) = (plan.cliff_links[2 * k] as usize, plan.cliff_links[2 * k + 1] as usize);
-            let v = EeGeTmRenderVertex {
-                visibility: -1.0,
-                linked_visibility: &mut m.a.terrain_vertices[a][b].visibility,
-                clip_flags: ALL_CLIPPED,
-                ..FRESH_VERTEX
-            };
-            m.cliff_vertices.push(Box::new(v));
-        }
-        // the polygons, into the arrays and their materials' lists (a frame past an array's capacity stops
-        // there)
-        for (k, planned) in plan.terrain_polygons.iter().take(TERRAIN_POLYGONS).enumerate() {
-            let polygon = m.fill_polygon(planned, false, k);
-            if let Some(material) = m.terrain_materials.get_mut(planned.material as usize) {
-                material.polygons.push(polygon);
-            }
-        }
-        for (k, planned) in plan.water_polygons.iter().take(WATER_POLYGONS).enumerate() {
-            let polygon = m.fill_polygon(planned, true, k);
-            if let Some(material) = m.water_materials.get_mut(planned.material as usize) {
-                material.polygons.push(polygon);
-            }
-        }
-        for material in m.terrain_materials.iter_mut().chain(m.water_materials.iter_mut()) {
-            let n = material.polygons.len() + 2;
-            material.strips.resize(n, std::ptr::null_mut());
-            material.indices.resize(n, std::ptr::null_mut());
-        }
-        m.plan = plan;
+        tm(p).plan = plan;
     }
 
     /// The last frame's visible plan.
@@ -630,37 +500,13 @@ impl EeGeTerrainMesh {
 
     /// The water materials' textures, in list order (material i shows the water animation's frame after i).
     pub fn water_textures(&self) -> Vec<usize> {
-        self.water_materials.iter().map(|m| m.texture).collect()
+        self.water_materials.clone()
     }
 
     /// The fog of war's visibility of the visible window's terrain point `[a][b]` (None: not a visible point).
     pub fn point_visibility(&self, a: u32, b: u32) -> Option<f32> {
         let (a, b) = (a as usize, b as usize);
-        (a < SIDE && b < SIDE && self.a.terrain_visible[a][b] != 0).then(|| self.a.terrain_vertices[a][b].visibility)
-    }
-
-    /// A planned polygon into a polygon of the arrays: its corners as pointers, its alphas, and its texture
-    /// coordinates when the plan set them (a skirt polygon keeps its slot's, as the original did).
-    fn fill_polygon(&mut self, planned: &GeVisiblePolygon, water: bool, k: usize) -> *mut EeGeTmPolygon {
-        let mut vertices: [*mut EeGeTmRenderVertex; 3] = [std::ptr::null_mut(); 3];
-        for (v, slot) in vertices.iter_mut().enumerate() {
-            let r = planned.vertices[v];
-            *slot = match r.kind {
-                0 => &mut self.a.terrain_vertices[r.a as usize][r.b as usize],
-                1 => &mut self.a.water_vertices[r.a as usize][r.b as usize],
-                2 => self.edge_vertices[r.a as usize].as_mut(),
-                _ => self.cliff_vertices[r.a as usize].as_mut(),
-            };
-        }
-        let out = if water { &mut self.a.water_polygons[k] } else { &mut self.a.terrain_polygons[k] };
-        for v in 0..3 {
-            out.vertices[v] = vertices[v];
-            out.alpha[v] = planned.alpha[v];
-            if planned.uv_set != 0 {
-                out.uv[v] = planned.uv[v];
-            }
-        }
-        out
+        (a < SIDE && b < SIDE && self.a.terrain_visible[a][b] != 0).then(|| self.a.terrain_visibility[a][b])
     }
 
     /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by address, or by
@@ -672,14 +518,6 @@ impl EeGeTerrainMesh {
             entries.sort_by_key(|&(texture, _)| (order.key(texture), texture));
         }
         entries
-    }
-
-    fn materials(&mut self, water: bool) -> &mut Vec<Material> {
-        if water {
-            &mut self.water_materials
-        } else {
-            &mut self.terrain_materials
-        }
     }
 }
 
@@ -707,8 +545,8 @@ pub unsafe fn ee_ge_tm_get(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> u32 {
         EeGeTmVal::TerrainMaterialCount => m.terrain_materials.len() as u32,
         EeGeTmVal::WaterMaterialCount => m.water_materials.len() as u32,
         EeGeTmVal::SpaceCliffTextureCount => m.space_cliff_textures.len() as u32,
-        EeGeTmVal::EdgeVertexCount => m.edge_points.len() as u32,
-        EeGeTmVal::CliffVertexCount => m.cliff_points.len() as u32,
+        EeGeTmVal::EdgeVertexCount => m.plan.edge_points.len() as u32,
+        EeGeTmVal::CliffVertexCount => m.plan.cliff_points.len() as u32,
         EeGeTmVal::BottomLeftX => m.visible_bottom_left_x,
         EeGeTmVal::BottomLeftY => m.visible_bottom_left_y,
         EeGeTmVal::VisibleTileWidth => m.visible_tile_width,
@@ -826,101 +664,9 @@ pub unsafe fn ee_ge_tm_visible_row_parts(
     (*out_y, *out_start_x, *out_end_x) = (r[0], r[1], r[2]);
 }
 
-/// The render vertex array (`GetTerrainRenderVertexArray`, or with `water` `GetWaterRenderVertexArray`):
-/// `[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS]`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_render_vertices(p: *mut EeGeTerrainMesh, water: bool) -> *mut EeGeTmRenderVertex {
-    let a = &mut (*p).a;
-    if water {
-        a.water_vertices.as_mut_ptr().cast()
-    } else {
-        a.terrain_vertices.as_mut_ptr().cast()
-    }
-}
-
-/// The visible point flags (`GetTerrainPointVisibilityArray`, or with `water` the water's), as bytes.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_point_visibility(p: *mut EeGeTerrainMesh, water: bool) -> *mut u8 {
-    let a = &mut (*p).a;
-    if water {
-        a.water_visible.as_mut_ptr().cast()
-    } else {
-        a.terrain_visible.as_mut_ptr().cast()
-    }
-}
-
-/// `GetMaterialView(water, index, out)`.
-///
-/// # Safety
-/// `p` is live; the material exists; `out` is valid.
-pub unsafe fn ee_ge_tm_material(p: *mut EeGeTerrainMesh, water: bool, index: u32, out: *mut EeGeTmMaterialView) {
-    let m = &mut (*p).materials(water)[index as usize];
-    *out = EeGeTmMaterialView {
-        texture: m.texture as *mut c_void,
-        polygons: m.polygons.as_mut_ptr(),
-        polygon_count: m.polygons.len(),
-        indices: m.indices.as_mut_ptr(),
-        indices_length: m.indices.len(),
-        strips: m.strips.as_mut_ptr(),
-        strips_length: m.strips.len(),
-    };
-}
-
-/// `GetTerrainMaterialMap`: up to `capacity` (texture, index) entries in texture order; returns the entry count.
-///
-/// # Safety
-/// `p` is live; the out arrays hold `capacity` values.
-pub unsafe fn ee_ge_tm_material_map(
-    p: *const EeGeTerrainMesh,
-    textures: *mut *mut c_void,
-    indices: *mut u32,
-    capacity: usize,
-) -> usize {
-    let entries = (*p).material_map_in_order();
-    for (k, &(texture, index)) in entries.iter().take(capacity).enumerate() {
-        *textures.add(k) = texture as *mut c_void;
-        *indices.add(k) = index;
-    }
-    entries.len()
-}
-
-/// The skirt vertices (`cliff` false: `GetEdgeRenderVertices`) or the cliff vertices, as pointers.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_edge_vertices(p: *const EeGeTerrainMesh, cliff: bool) -> *const *mut EeGeTmRenderVertex {
-    let m = &*p;
-    if cliff {
-        m.cliff_vertices.as_ptr().cast()
-    } else {
-        m.edge_vertices.as_ptr().cast()
-    }
-}
-
-/// The skirt (or cliff) vertices' world points.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_tm_edge_points(p: *const EeGeTerrainMesh, cliff: bool) -> *const Ge3DPoint {
-    let m = &*p;
-    if cliff {
-        m.cliff_points.as_ptr()
-    } else {
-        m.edge_points.as_ptr()
-    }
-}
-
 #[cfg(test)]
 #[path = "tmobj_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "tmobj_golden.rs"]
-mod golden;
 
 /// The map's points as the new renderer's terrain reads them (`renderer::terrain`): the terrain's heights and
 /// normals, the mesh's colour table.
