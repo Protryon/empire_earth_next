@@ -17,13 +17,12 @@
 //! Every fixed text is the lobby's, by the old GUI's ids ([`Texts`], `ee_won_lobby::lobbystrings`); a dialog's own
 //! title and details (a status wait's, a message box's) come with it from the lobby.
 
-use ee_iced::{
-    ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedPanel, SkinnedToggle, UiRenderer,
-};
+use ee_iced::{ButtonSkin, Element, FlatButton, ProbeWrap, SkinnedButton, SkinnedToggle, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::won::skin::{NineSlicePanel, WonSkinAssets};
 
 /// Synthetic form ID for the WON dialogs overlay (`ui_iced.won_dialogs`).
 pub const FORM_WON_DIALOGS: u32 = 0xEE00_07D1;
@@ -1096,9 +1095,7 @@ impl Action {
 /// Graphics assets for WON dialogs.
 #[derive(Clone)]
 pub struct Assets {
-    background: iced_core::image::Handle,
-    panel: PanelSkin,
-    gold_panel: PanelSkin,
+    won: WonSkinAssets,
     button: ButtonSkin,
     controls: ControlSkins,
 }
@@ -1107,21 +1104,17 @@ impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
         Assets {
-            background: theme::synthetic_background(58),
-            panel: theme::synthetic_panel_skin(),
-            gold_panel: theme::synthetic_gold_panel_skin(),
+            won: WonSkinAssets::synthetic(),
             button: theme::synthetic_gold_button_skin(),
             controls: theme::synthetic_control_skins(),
         }
     }
 
     pub fn load() -> Result<Assets, String> {
-        let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
-        let panel = theme::load_panel_skin()?;
-        let gold_panel = theme::load_gold_panel_skin()?;
+        let won = WonSkinAssets::load()?;
         let button = theme::load_gold_button_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { background, panel, gold_panel, button, controls })
+        Ok(Assets { won, button, controls })
     }
 }
 
@@ -1462,7 +1455,7 @@ impl WonDialogsScreen {
     /// Builds the iced view tree for the active WON dialog at logical `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let bg: Element<'_, Message, R> = image(self.assets.background.clone())
+        let bg: Element<'_, Message, R> = image(self.assets.won.fleet_bg.clone())
             .width(Length::Fill)
             .height(Length::Fill)
             .content_fit(iced_core::ContentFit::Fill)
@@ -1506,7 +1499,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let validation = d.validate();
@@ -1668,7 +1661,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let input = ProbeWrap::new(
@@ -1724,7 +1717,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let validation = d.validate();
@@ -1790,7 +1783,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let input = ProbeWrap::new(
@@ -1850,7 +1843,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let input = ProbeWrap::new(
@@ -1906,7 +1899,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let header = table_header(
@@ -1994,7 +1987,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_LARGE_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.94, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let tab_btn = |tab: OptionsTab, key: &'static str, label: &str| -> Element<'_, Message, R> {
@@ -2282,7 +2275,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_MEDIUM_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.94, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let (done, total) = d.connected_counts();
         let pct = (d.progress_fraction() * 100.0).round() as u32;
@@ -2445,7 +2438,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_LARGE_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.94, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let header = table_header(
@@ -2562,7 +2555,7 @@ impl WonDialogsScreen {
                         .into(),
                 );
                 let confirm_rect = theme::scale_rect(RECT_NESTED_CONFIRM, size);
-                layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.96, true, sx, sy), confirm_rect));
+                layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), confirm_rect));
                 let flat_skin = theme::flat_button_skin(0.75, (14.0 * sy).max(10.0));
                 let yes_btn = FlatButton::new(flat_skin.clone(), "won_file_confirm_yes", t.yes.clone())
                     .on_press(Message::FileConfirmDeleteYes);
@@ -2610,7 +2603,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.94, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let mut col = column![
             centered_title(&d.title, sy, font_bold),
@@ -2649,7 +2642,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.94, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let flat_skin = theme::flat_button_skin(0.72, (14.0 * sy).max(10.0));
         let ok_btn = FlatButton::new(flat_skin.clone(), "won_confirm_ok", d.style.confirm_label(&self.texts))
@@ -2690,7 +2683,7 @@ impl WonDialogsScreen {
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let modal_rect = theme::scale_rect(RECT_COMPACT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.95, true, sx, sy), modal_rect));
+        layers.push(place_rect(NineSlicePanel::new(self.assets.won.dialog_back.clone(), sx, sy), modal_rect));
 
         let t = &self.texts;
         let title = if d.title.is_empty() { &t.init_failed_title } else { &d.title };

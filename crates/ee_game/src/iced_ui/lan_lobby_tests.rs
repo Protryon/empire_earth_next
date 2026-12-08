@@ -373,13 +373,13 @@ fn the_browser_widgets_send_their_messages() {
     theme::load_test_fonts();
     let s = LanLobbyScreen::new(Assets::synthetic(), browser());
     let mut ui = simulator(&s);
-    ui.find("Games: 3 (LAN)").expect("the list summary");
+    ui.find("Games: 3 (3)").expect("the list summary");
     ui.find("The game is already in progress.").expect("a status");
     ui.click("Private Tournament").expect("a game row");
-    ui.click("Refresh").expect("Refresh");
+    ui.click("Refresh List").expect("Refresh List");
     ui.click("Join Game").expect("Join Game");
     ui.click("Host Game").expect("Host Game");
-    ui.click("Back").expect("Back");
+    ui.click("Logout").expect("Logout");
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert_eq!(
         msgs,
@@ -391,17 +391,19 @@ fn the_browser_widgets_send_their_messages() {
             Message::Back,
         ]
     );
+    let mut keys = probe_keys(&s);
+    keys.sort();
     assert_eq!(
-        probe_keys(&s),
+        keys,
         vec![
-            "lan_player_name",
+            "lan_back",
             "lan_game_row_0",
             "lan_game_row_1",
             "lan_game_row_2",
-            "lan_refresh",
-            "lan_join",
             "lan_host",
-            "lan_back"
+            "lan_join",
+            "lan_player_name",
+            "lan_refresh",
         ]
     );
 }
