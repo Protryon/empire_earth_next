@@ -1159,6 +1159,58 @@ def ai_game(g, a, summary):
     summary['result'] = 'PASS'
 
 
+def _x11_drag_start(x0, y0, x1, y1, steps=10):
+    """Linux/X11: move pointer to (x0, y0), press button 1 and drag to (x1, y1), leaving button 1 held -> cleanup fn."""
+    import ctypes
+    if not sys.platform.startswith('linux'):
+        raise RuntimeError('scene drag capture requires Linux/X11 (XTest)')
+    x11 = ctypes.CDLL('libX11.so.6')
+    xtst = ctypes.CDLL('libXtst.so.6')
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XFlush.argtypes = [ctypes.c_void_p]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+    xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    dpy = x11.XOpenDisplay(None)
+    if not dpy:
+        raise RuntimeError('scene drag: XOpenDisplay failed (is DISPLAY set / xvfb-run active?)')
+    xtst.XTestFakeMotionEvent(dpy, -1, int(x0), int(y0), 0)
+    x11.XFlush(dpy)
+    time.sleep(0.15)
+    xtst.XTestFakeButtonEvent(dpy, 1, 1, 0)
+    x11.XFlush(dpy)
+    time.sleep(0.15)
+    for k in range(1, steps + 1):
+        mx = int(x0 + (x1 - x0) * k / steps)
+        my = int(y0 + (y1 - y0) * k / steps)
+        xtst.XTestFakeMotionEvent(dpy, -1, mx, my, 0)
+        x11.XFlush(dpy)
+        time.sleep(0.03)
+    time.sleep(0.3)
+
+    def release():
+        try:
+            xtst.XTestFakeButtonEvent(dpy, 1, 0, 0)
+            x11.XFlush(dpy)
+            time.sleep(0.1)
+        finally:
+            x11.XCloseDisplay(dpy)
+    return release
+
+
+def _check_minimap_region(pixels):
+    """Verify the HUD minimap region (0.83875..0.99875, 0.7258..0.9392) is non-blank -> dict(distinct, ok)."""
+    w, h, at = bmp_pixels(pixels)
+    x0, x1 = int(w * 0.84), int(w * 0.995)
+    y0, y1 = int(h * 0.73), int(h * 0.935)
+    colors = set()
+    for y in range(y0, y1, 2):
+        for x in range(x0, x1, 2):
+            colors.add(at(x, y))
+    return dict(box=[x0, y0, x1, y1], distinct=len(colors), ok=len(colors) >= 16)
+
+
 def scenes(g, a, summary):
     """--exercise scenes: one session of a reference set (render_scenes.py): its random map started (or, for an
     editor session, the scenario editor opened), then its steps; every shot taken with the simulation halted, the
@@ -1206,7 +1258,7 @@ def scenes(g, a, summary):
 
     for step in session['steps']:
         fixture_driver.dismiss(g, g.state())
-        if 'halt' in step:
+        if 'halt' in step and 'box_select' not in step and 'order' not in step:
             command(f'freeze {form} 0 0', ('frozen',))
             halt_at(step['halt'])
             command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
@@ -1230,32 +1282,94 @@ def scenes(g, a, summary):
             enum = fixture_driver.CALAMITIES[step['cast']]
             command(f'cast {form} {enum} {step.get("offset", 4)}', ('cast-started',))
             time.sleep(1.0)
+        elif 'screenevent' in step:
+            command(f'screenevent {form} {step["screenevent"]}', ('screen-event',))
+            time.sleep(step.get('sleep', 0.5))
+        elif 'key' in step:
+            command(f'key {form} {step["key"]} {step.get("ms", 100)}', ('key-pressed',))
+            time.sleep(step.get('sleep', 0.5))
+        elif 'lclick' in step:
+            window = fixture_driver.window_state(g)['window'] or (1024, 768)
+            fx, fy = step['lclick']
+            lclick(g, form, int(fx * window[0]), int(fy * window[1]),
+                   step.get('what', f'lclick {fx},{fy}'), settle=step.get('sleep', 0.5))
+        elif 'camera' in step:
+            x, y = (home['tx'], home['ty']) if step['camera'] == 'home' else step['camera']
+            command(f'camera {form} {round(x * 100)} {round(y * 100)}', ('camera-moved',))
+            if 'pointer' in step:
+                window = fixture_driver.window_state(g)['window'] or (1024, 768)
+                px, py = int(step['pointer'][0] * window[0]), int(step['pointer'][1] * window[1])
+                command(f'pointer {form} {px} {py} 60000', ('pointer-moved',))
+            time.sleep(step.get('sleep', 0.3))
+        elif 'box_select' in step:
+            command(f'freeze {form} 0 0', ('frozen',))
+            command(f'halt {form} 0 0', ('halted',))
+            bst = fixture_driver.box_state(g.raw())
+            left, top, right, bottom = bst['view'] or (0, 0, 1024, 768)
+            vw, vh = right - left, bottom - top
+            fx0, fy0, fx1, fy1 = step['box_select']
+            sel_box = (left + fx0 * vw, top + fy0 * vh, left + fx1 * vw, top + fy1 * vh)
+            fixture_driver.box_step(g, form, step.get('name', 'scene-select'), step.get('mode', 'select'), sel_box)
+            if 'halt' in step:
+                halt_at(step['halt'])
+            command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
+        elif 'order' in step:
+            command(f'freeze {form} 0 0', ('frozen',))
+            command(f'halt {form} 0 0', ('halted',))
+            fixture_driver.order_step(g, form, step['order'])
+            if 'halt' in step:
+                halt_at(step['halt'])
+            command(f'freeze {form} 1 {rs.FROZEN_MS}', ('frozen',))
         elif 'shot' in step:
+            if 'zoom' in step:
+                command(f'zoom {form} 0 {step["zoom"]}', ('zoomed',))
             if 'abs' in step:
                 x, y = step['abs']
-            else:
+                command(f'camera {form} {round(x * 100)} {round(y * 100)}', ('camera-moved',))
+            elif 'at' in step:
                 x, y = home['tx'] + step['at'][0], home['ty'] + step['at'][1]
-            command(f'zoom {form} 0 {step["zoom"]}', ('zoomed',))
-            command(f'camera {form} {round(x * 100)} {round(y * 100)}', ('camera-moved',))
+                command(f'camera {form} {round(x * 100)} {round(y * 100)}', ('camera-moved',))
             window = fixture_driver.window_state(g)['window'] or (1024, 768)
-            park = (int(rs.PARK[0] * window[0]), int(rs.PARK[1] * window[1]))
-            command(f'pointer {form} {park[0]} {park[1]} 60000', ('pointer-moved',))
-            time.sleep(2.0)
-            # the first frame presented after a request may have been begun before the camera moved (a busy machine
-            # draws a frame for seconds under WARP): with everything held, frames are taken until two in a row agree
-            first = fixture_driver.frame(g, step['shot'])
-            again = fixture_driver.frame(g, step['shot'] + '.again')
-            settle = 0
-            while first != again and settle < rs.SETTLE_FRAMES:
-                settle += 1
-                g.note(f'SCENE {step["shot"]}: the frame moved; another ({settle})')
-                first = again
+            drag_release = None
+            try:
+                if 'drag' in step:
+                    bst = fixture_driver.box_state(g.raw())
+                    left, top, right, bottom = bst['view'] or (0, 0, window[0], window[1])
+                    vw, vh = right - left, bottom - top
+                    fx0, fy0, fx1, fy1 = step['drag']
+                    x0, y0 = int(left + fx0 * vw), int(top + fy0 * vh)
+                    x1, y1 = int(left + fx1 * vw), int(top + fy1 * vh)
+                    command(f'pointer {form} {x0} {y0} 0', ('pointer-moved',))
+                    time.sleep(0.3)
+                    drag_release = _x11_drag_start(x0, y0, x1, y1)
+                else:
+                    pf = step.get('pointer', rs.PARK)
+                    px, py = int(pf[0] * window[0]), int(pf[1] * window[1])
+                    command(f'pointer {form} {px} {py} 60000', ('pointer-moved',))
+                    time.sleep(2.0)
+                # the first frame presented after a request may have been begun before the camera moved (a busy machine
+                # draws a frame for seconds under WARP): with everything held, frames are taken until two in a row agree
+                first = fixture_driver.frame(g, step['shot'])
                 again = fixture_driver.frame(g, step['shot'] + '.again')
-            (g.out / (step['shot'] + '.bmp')).write_bytes(first)
-            (g.out / (step['shot'] + '.again.bmp')).unlink()
+                settle = 0
+                while first != again and settle < rs.SETTLE_FRAMES:
+                    settle += 1
+                    g.note(f'SCENE {step["shot"]}: the frame moved; another ({settle})')
+                    first = again
+                    again = fixture_driver.frame(g, step['shot'] + '.again')
+                (g.out / (step['shot'] + '.bmp')).write_bytes(first)
+                (g.out / (step['shot'] + '.again.bmp')).unlink()
+            finally:
+                if drag_release is not None:
+                    drag_release()
             cam = fixture_driver.camera(g)
             row = dict(milestone=step['shot'], pt=g.state()['telemetry'].get('ticks'), camera=cam,
                        steady=first == again, settle_frames=settle)
+            if step.get('minimap_check'):
+                mm = _check_minimap_region(first)
+                row['minimap'] = mm
+                if not mm['ok']:
+                    raise RuntimeError(f'SCENE {step["shot"]}: minimap region blank ({mm["distinct"]} colors)')
             shots.append(row)
             results.append(row)
             g.note(f'SCENE {step["shot"]}: {fixture_driver._fmt(cam)} steady {first == again}')

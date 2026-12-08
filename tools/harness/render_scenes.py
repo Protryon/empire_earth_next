@@ -91,6 +91,52 @@ SETS = {
             dict(shot='nano-home-far', at=(0, 0), zoom=FAR),
         ]),
     ],
+    # extended R3 coverage: in-world 2D (R3.7: bars, selection rings, dragged box, building placement ghost & dotted
+    # lines, floating labels), minimap region check (R3.8), pointer over 3D view (R3.9), editor grid mode, space map
+    # star boxes, trilinear filtering, and orthographic camera view
+    'extended': [
+        dict(name='ui-world2d', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(box_select=(0.15, 0.15, 0.85, 0.85), halt=1000),
+            dict(shot='world2d-bars', at=(0, 0), zoom=MID, minimap_check=True),
+            dict(shot='pointer-3d', at=(0, 0), zoom=MID, pointer=(0.50, 0.45), minimap_check=True),
+            dict(lclick=(0.32, 0.878), what='build house', sleep=0.8),
+            dict(shot='world2d-placement', at=(2, 0), zoom=MID, pointer=(0.55, 0.45)),
+            dict(screenevent=0x0b01, sleep=0.5),
+            dict(shot='world2d-dragbox', at=(0, 0), zoom=MID, drag=(0.20, 0.25, 0.72, 0.62)),
+            dict(shot='world2d-labels', abs=(67.5, 84.5), zoom=MID, pointer=(0.44, 0.48)),
+            dict(camera='home', sleep=0.3),
+            dict(order='repair', halt=3600),
+            dict(lclick=(0.44, 0.48), what='select damaged settlement', sleep=0.8),
+            dict(shot='world2d-damaged-bldg', at=(0, 0), zoom=MID, minimap_check=True),
+        ]),
+        dict(name='ortho', lobby={}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(screenevent=0x0b1f, sleep=0.5),
+            dict(screenevent=0x0b1f, sleep=0.5),
+            dict(shot='ortho-home-mid', at=(0, 0), zoom=MID),
+            dict(shot='ortho-home-far', at=(0, 0), zoom=FAR),
+        ]),
+        dict(name='editor-grid', editor=True, steps=[
+            dict(edit=['tab 0', 'blank 40 40 3', 'tab 2', 'terrain 20 32 45 38 40', 'terrain 22 42 50 47 46',
+                       'terrain 31 44 38 50 33', 'terrain 41 30 36 35 31', 'tab 1', 'elevation raise 3 34 52 38 48',
+                       'elevation hills 2 48 52 52 48', 'elevation level 0 36 50 37 49']),
+            dict(key=0x14, ms=120, sleep=0.8),
+            dict(shot='editor-grid-mid', abs=(40, 42), zoom=MID),
+            dict(shot='editor-grid-far', abs=(40, 42), zoom=FAR),
+        ]),
+        dict(name='space', lobby={179: 'Planets Small', 183: 'Space Age'}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(shot='space-home-mid', at=(0, 0), zoom=MID),
+            dict(shot='space-home-far', at=(0, 0), zoom=FAR),
+            dict(shot='space-stars-farthest', abs=(58, 58), zoom=FARTHEST),
+        ]),
+        dict(name='trilinear', lobby={}, ai_players=1, config=['graphics.trilinear_filter=true'], steps=[
+            dict(halt=60),
+            dict(shot='trilinear-home-near', at=(0, 0), zoom=NEAR),
+            dict(shot='trilinear-home-far', at=(0, 0), zoom=FAR),
+        ]),
+    ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [
         dict(name='survey', lobby={}, ai_players=1, steps=[
