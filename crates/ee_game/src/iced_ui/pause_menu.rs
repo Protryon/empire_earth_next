@@ -10,6 +10,7 @@ use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::{ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::main_game_options::{
     OptionsHost, EE_SCREENS_GAME_GO_HIDE_RESIGN, EE_SCREENS_GAME_GO_USER_PAUSED, EE_SCREENS_GO_BRIEFING,
     EE_SCREENS_GO_EXIT, EE_SCREENS_GO_LOAD_SAVED_GAME, EE_SCREENS_GO_LOAD_SCENARIO, EE_SCREENS_GO_PAUSE,
@@ -253,7 +254,13 @@ pub struct PauseMenu {
     assets: Assets,
     texts: Texts,
     help: Option<usize>,
+    /// The toolkit's fonts for the button texts (`toolkit_text`).
+    fonts: FontCache,
 }
+
+/// The buttons' font (`dbuicontrols.csv` form 28: `tahoma_14`, scaled to the button) and border.
+const BUTTON_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+const BUTTON_BORDER: f32 = 2.0;
 
 /// Scales a button's fractional rectangle to `size`.
 pub(crate) fn button_rect(b: &ButtonDef, size: Size) -> Rectangle {
@@ -262,7 +269,7 @@ pub(crate) fn button_rect(b: &ButtonDef, size: Size) -> Rectangle {
 
 impl PauseMenu {
     pub fn new(assets: Assets, texts: Texts) -> PauseMenu {
-        PauseMenu { assets, texts, help: None }
+        PauseMenu { assets, texts, help: None, fonts: FontCache::default() }
     }
 
     /// Refreshes texts and visibility when form 28 (re)opens.
@@ -325,6 +332,7 @@ impl PauseMenu {
             focus_color: theme::BUTTON_FOCUS_COLOR,
         };
 
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
         for (n, b) in BUTTONS.iter().enumerate() {
             if !self.texts.visible[n] {
                 continue;
@@ -336,7 +344,9 @@ impl PauseMenu {
             if n == 0 && self.help.is_none() {
                 btn_skin.text_color = theme::BUTTON_FOCUS_COLOR;
             }
+            let placed = tk.button(&label, r, BUTTON_FONT, BUTTON_BORDER, btn_skin.text_color);
             let button = FlatButton::new(btn_skin, b.key, label)
+                .placed_label(placed)
                 .on_press(Message::Press(event))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
