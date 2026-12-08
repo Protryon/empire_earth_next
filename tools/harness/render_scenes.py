@@ -23,6 +23,8 @@ TIME_FACTOR = '4'
 FROZEN_MS = 4_000_000_000
 # where the pointer is held during captures (window fractions: over the panel at the bottom left)
 PARK = (0.04, 0.965)
+# editor sessions: hold pointer on the bottom frame border away from the left toolbar tabs and off the 3D terrain
+EDITOR_PARK = (0.50, 0.992)
 # frames taken past the first two of a shot when they differ (a frame begun before the camera moved, on a busy
 # machine): the shot is the first of two in a row that agree; still differing after these, it is flagged unsteady
 SETTLE_FRAMES = 4

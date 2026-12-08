@@ -133,14 +133,28 @@ Then `render.engine: wgpu` becomes the default; the old path stays one main merg
 
 ### R4. Delete
 
-- `dx7/`, `gx/` (but for what the new renderer reuses: adapter selection, `EE_WGPU_*` switches), `ge/`'s objects,
-  `geval/` where unused, the `Raster` trait, the 12 host-op enums, `ge/game_hosts.rs`, the render `cpp_shims!`
-  (`GraphicsCpp` and friends), the render glue in `ee_game/src/gamecpp` (`rast.rs`, `ro_*.rs`, `gfxops_direct.rs`,
-  `render_to.rs`, `effect_host.rs`, ...) and `rts/ge_direct.rs`, `render_lobby` (with the old lobby), the
-  surface-based text, `mouse_frame.rs` and the pointer thread, `EE_GX_*` switches without a successor,
-  `EE_DRAW2D_DIGEST`, the retired goldens.
-- `openformats/` loads straight into GPU-ready meshes and textures.
-- The census should show ee_render's unsafe near zero (the wgpu API is safe).
+Execute R4 in this order so `ge/` and `dx7/` are never deleted out from under live callers:
+1. **Load glTF straight into `MeshTable` (`openformats/`)** first, so models no longer flow through the GE bridge
+   (`gamecpp/ro_models.rs` recorder, `dx7/draw_ffi.rs` `GeModels`).
+2. **Move remaining sim/editor reads off `ge/` into `ee_sim` / `ee_data`** (keeping `oracle` seed 2 identical):
+   - `ge/physical*.rs` model-triangle hit tests (combat's line test);
+   - `ge/tmobj.rs` visibility/stats reads (`ambient_io.rs`, `ro_views.rs`);
+   - `ge/pixel.rs` `pack_float` (`app/minimap.rs`);
+   - `geval/values.rs` save/load codecs (`sim_host.rs`).
+3. **Handle `screens/cu_direct.rs:173` (`cu_model_draw`)** (old UI `EEUICCommandUnits` 3D command-target marker):
+   route through `ModelDraws` if R4 precedes `iced` Phase 3, or keep that path until `iced` Phase 3 removes
+   `cu_direct.rs` along with `ee_ui`.
+4. **Keep old-UI 2D paths** (`ee_ui` forms, `screens/*`, `ee_won_gui`, `render_lobby`) until `iced` Phase 3 — R4
+   must not delete them.
+5. **Delete the retired emulation layers**: `dx7/`, `gx/` (keeping only what the new renderer reuses: adapter
+   selection, `EE_WGPU_*` switches), `ge/`'s draw objects, `geval/` where unused, the `Raster` trait, the 12 host-op
+   enums, `ge/game_hosts.rs`, the render `cpp_shims!` (`GraphicsCpp` and friends), the render glue in
+   `ee_game/src/gamecpp` (`rast.rs`, `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `gfxops_direct.rs`,
+   `render_to.rs`, `effect_host.rs`, `render_object.rs`) and `rts/ge_direct.rs`, `rts/mouse_pointer.rs`,
+   surface-based text, `mouse_frame.rs` and the pointer thread, `EE_GX_*` switches without a successor,
+   `EE_DRAW2D_DIGEST`, and the retired goldens.
+6. The census should show `ee_render`'s unsafe near zero (the wgpu API is safe) and `ee_game`'s render-glue crust
+   removed (see the attribution and deletion tables below).
 
 ### R5. Then (MODERNIZATION_PLAN H11, H12)
 
@@ -363,6 +377,39 @@ back down in R3.4b and held flat through R3.9 + grid/specular:
 | R3.4b (`9fb4c2356`) | 595 | 650 | 1249 | 42 | 226 | 112 | 840 | 381 |
 | R3.9 + blockers (`r3-grid-specular-inv`) | 595 | 650 | 1249 | 42 | 226 | 112 | 840 | 381 |
 
+### `ee_game` Crust Attribution Since `efc44a3ad` (and R4 Deletion Recovery)
+
+Between `efc44a3ad` (R3.4a) and `19b89d6df` (R3 complete), `ee_game`'s crust rose (`crust_c_types 4062 -> 4163 (+101)`,
+`crust_raw_ptr_fns 1435 -> 1476 (+41)`, `crust_int_dispatch 1479 -> 1484 (+5)`, `crust_untyped_fns 1024 -> 1029 (+5)`,
+`crust_ptr_casts -52`). Splitting by commit history (`efc44a3ad..b31b10e6b` vs `b31b10e6b..19b89d6df`) shows that
+**100% of the rise came from non-R3 work** (Phase H1b Wave 8 `5bed16fcf` / `b31b10e6b`, which dissolved 105 internal
+`EeGameCpp` `O::` ops into direct functions and burned down `-221` `unsafe` in `ee_game`), while **R3's own share
+across R3.5–R3.9, grid/specular, and visual fixes was +0 on every metric**:
+
+| Slice | `c_types` | `raw_ptr_fns` | `int_dispatch` | `untyped_fns` | `ptr_casts` | `ee_fns` | Primary files |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Non-R3 (`efc44a3ad..b31b10e6b`, H1b Wave 8) | +101 | +41 | +5 | +5 | -52 | 0 | `gamecpp/mod.rs` (+44/+14/0/+1), `gfxops_direct.rs` (+9/+17/+5/+2), `app_direct_ops.rs` (+10/+7/0/+2), `scenario_host.rs` (+9/0/0/0), `persist_save.rs` (+7/0/0/0), + 35 other `gamecpp/` files |
+| **R3 (`b31b10e6b..19b89d6df`, R3.5–R3.9 + fixes)** | **+0** | **+0** | **+0** | **+0** | **+0** | **+0** | `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `rts/frame.rs`, `app/minimap.rs` |
+| **Total (`efc44a3ad..19b89d6df`)** | **+101** | **+41** | **+5** | **+5** | **-52** | **0** | |
+
+Every R3 bridge and classic render-glue file in `ee_game` is slated for deletion in R4 (step 5 above), which will
+drop `ee_game`'s crust well below `efc44a3ad`:
+
+| `ee_game` file slated for R4 deletion | `unsafe_total` | `c_types` | `raw_ptr_fns` | `int_dispatch` | `untyped_fns` | `ptr_casts` | Role |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `gamecpp/effect_host.rs` | 1 | 47 | 43 | 4 | 6 | 14 | Classic effect rasterizer host / `ee_dx7r_draw_polygon_array` |
+| `gamecpp/gfxops_direct.rs` | 5 | 30 | 21 | 7 | 2 | 8 | Classic 2D/3D `ee_dx7r_draw_*` shims & R3 recorders |
+| `gamecpp/rast.rs` | 1 | 12 | 21 | 1 | 0 | 2 | Classic `ee_dx7r_draw_terrain`/`water`/`model` wrappers |
+| `gamecpp/render_object.rs` | 1 | 25 | 22 | 1 | 2 | 10 | Classic GE render-object dispatch glue |
+| `gamecpp/render_to.rs` | 1 | 13 | 5 | 0 | 0 | 5 | Classic GE render-target / surface glue |
+| `gamecpp/ro_lists.rs` | 0 | 8 | 0 | 0 | 1 | 5 | Render-object list bridge |
+| `gamecpp/ro_models.rs` | 3 | 0 | 0 | 0 | 0 | 0 | R3 GE->`ModelDraws`/`EffectDraws` recorder bridge |
+| `gamecpp/ro_views.rs` | 2 | 22 | 18 | 1 | 0 | 6 | R3 GE->`SkyDraw`/`TerrainFrame`/`WaterFrame` bridge |
+| `rts/ge_direct.rs` | 23 | 22 | 16 | 1 | 3 | 17 | Classic GE screen/view clear & device glue |
+| `rts/mouse_pointer.rs` | 1 | 10 | 4 | 0 | 0 | 5 | Classic pointer thread & save-under blit glue |
+| `rts/frame.rs` (classic branches) | 0 | 0 | 0 | 0 | 0 | 0 | R3 `classic(pass)` dispatch & minimap seam |
+| **Total R4-deletable render glue** | **38** | **189** | **150** | **15** | **14** | **72** | |
+
 ### R4 Deletion Inventory (audited against `crates/ee_game/` under `render.engine=wgpu`)
 
 Audit of every remaining call into `ee_render::{dx7, ge, gx}` from `crates/ee_game/src/`:
@@ -392,105 +439,70 @@ Audit of every remaining call into `ee_render::{dx7, ge, gx}` from `crates/ee_ga
 - **Old UI 2D drawing**: `screens/editor_setlb_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_bitmap`, `ee_dx7r_draw_lines`), `screens/tk_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_lines`), `screens/mm_direct.rs` (`rast.draw_bitmap`), `screens/obj_direct.rs` (`rast.draw_bitmap`), `ge/list2d.rs` (`ee_dx7r_draw_{bitmap,lines,rhombus}` for `ee_ui` forms), `ge/game_hosts.rs` (`ee_dx7r_draw_text{,_clipped}`), `won_front.rs` / `won_glue.rs` (old WON lobby surfaces/bitmaps), `test_fixture.rs` (old UI widget inspection).
 - **One UI-owned 3D control draw (flagged)**: `screens/cu_direct.rs:173` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing). It still calls `rast.draw_model` -> `ee_dx7r_draw_model` when the old UI's `CommandUnits` control renders; it retires with `ee_ui` in iced Phase 3 (or can be routed through `ModelDraws` if R4 precedes iced Phase 3).
 
-## Hand-off (2026-12-07, end of lane `r1-renderer` round 4)
+## Hand-off (2026-12-08, R3 complete — ready for R4)
 
 ### Where it stands
 
-Under `render.engine: wgpu` the new renderer draws the sky (R3.1), the terrain (R3.2), the water (R3.3) and the
-units' scene's models (R3.4, first part); everything else is the classic path, in the same frame, into the same
-targets. `render.engine: classic` (the default) draws as before; the oracle cannot see either (seed 2 identical to
-origin/rust). Reference report: the Status above and `build/render_compare/r4-classic-vs-wgpu/report.md` (retail
-media: under `build/` only, never committed).
+All nine R3 passes (R3.1 sky, R3.2 terrain + editor grid/polylines, R3.3 water, R3.4 models + rings + specular,
+R3.5 ground shadows, R3.6 effects, R3.7 in-world 2D, R3.8 minimap GPU texture, R3.9 pointer sprite) are implemented
+in `crates/ee_render/src/renderer/` with **0 `unsafe`**, **0 `repr(C)`**, and **0 crust**.
 
-Open items, in the order they bite:
-- **R3.4's rest**: the selection and area rings (`ro_units.rs` `draw_selection`, `draw_rings`,
-  `draw_object_selection`, `draw_selection_rings`: model draws too, but `draw_rings` stores the ring mesh again per
-  unit with that unit's segment colours, so the mesh key needs the content, e.g. a hash of the vertex colours for
-  small meshes, in `ge_mesh_key`); the placements (`draw_placement`: a model, then screen lines: record the model,
-  flush before the lines); then `models(true)` can open before the rings and the classic units' scene only sets
-  states. The effects' models (projectiles, calamities) belong to R3.6.
-- **Terrain**: each chunk's tile layers resident on the GPU (today the visible plan's polygons are rebuilt and
-  uploaded each frame: cheap enough on the reference scenes, the next performance step); the editor's grid
-  (`mGridMode`) and the map's grid runs (`te_grid`, `te_grid_lines`: lines textured with the area-effect texture)
-  still classic after the new terrain.
-- **Not covered by a scene**: the star boxes (no space map in set `core`), the textures' trilinear path (the test
-  profile is bilinear), the orthographic view. Add a `space` session and a trilinear config run before trusting them.
-- **Models**: texture packs (`Textures-4x`) are not searched by the new path (the classic may use the pack); the
-  texture stage is taken as modulate (colour and alpha) and the address mode as wrap for every model texture; colour
-  keying (GX discards a keyed texel) and specular are not done (neither appeared in the scenes); the mesh table never
-  forgets a mesh (a new game keeps the last game's meshes on the GPU).
+- **`render.engine: wgpu` is the default** in both `crates/ee_render/src/renderer/engine.rs` (`Engine::default()`
+  and `Engine::from_index` fallback) and `crates/ee_game/src/app/settings.rs` (`mRenderEngine: 1`). `classic` stays
+  selectable in `config.yaml` as the fallback for one main merge before R4 deletes it.
+- **Visual parity**: `core` (27 shots) and `extended` (15 shots, covering world2d bars/placement/dragbox/labels/
+  damaged-bldg, minimap check, pointer-3d, ortho, editor-grid, space/star-boxes, trilinear) all pass steady
+  (`extended`: 15/15 shots `<= 0.0053%`, minimap `0.0000%`).
+- **Cross-platform harness**: `world2d-dragbox` uses the game's own cross-platform fixture commands (`draghold` /
+  `dragrelease` in `crates/ee_game/src/fixture/boxsel.rs`) with zero OS/X11 input injection; editor sessions park
+  the pointer at `EDITOR_PARK` away from the bottom-left editor toolbar tabs so hover tooltips cannot flake shots.
 
 ### How the module is organised (`crates/ee_render/src/renderer/`)
 
-- `engine.rs` `Engine` (classic | wgpu, from `config.yaml` `render.engine`); `plan.rs` `Pass` (draw order) and
-  `FramePlan` (each pass's `Path`; `Pass::PORTED` is the list the wgpu engine draws new).
-- `mod.rs` `Renderer`: lives with GX's device (`gx::ffi::with_renderer(|r| ...)`, a lock: never call it inside
-  itself). `begin_frame` / `end_frame` (`rts/frame.rs`), `run_pass(pass, targets)` draws a ported pass into the
-  frame's targets; `rts::frame::classic(pass)` is what the classic code asks at a pass's place (true: draw classic;
-  false: the new pass was just drawn, through `gx::ffi::draw_into_frame`, which submits GX's work first).
-- `frame.rs` `FrameDesc`: the frame's description, one typed field per pass (`sky`, `terrain` (+ `water`),
-  `models`), built on the CPU, tested without a device.
-- `ids.rs` `Table<T>` / `Id<T>`: typed generational ids. Textures (`textures.rs`, by name and load, decoded from the
-  game's PNGs, MIP levels made as the classic made them), meshes (`models.rs` `MeshTable`, by `MeshKey`).
-- Passes, each its own WGSL and the few states it needs: `sky.rs` (`SkyPass`), `terrain.rs` + `terrain_pass.rs`
-  (points texture by chunk, window texture for fog/ripple/wave; also the water's draw), `water.rs`, `models.rs` +
-  `model_pass.rs` (storage lists of pieces and states, instanced runs), `quad.rs` (the template), `capture.rs`
-  (read-back), `stats.rs` (`EE_RENDER_STATS`).
-- The bridges from the classic objects: `ee_game` `gamecpp/ro_views.rs` (`te_sky_meshes`, `te_terrain_frame`,
-  `te_place_*`, `wa_water_frame`), `gamecpp/ro_models.rs` (the model recorder), `ee_render` `dx7/draw_ffi.rs`
-  (`GeModels`, `ge_mesh_key`, `ge_mesh_data`, `ge_model_state`), `ge/tmobj.rs` (`MeshPoints`, `terrain_window`).
-  They go with R4.
+- `engine.rs` `Engine` (`Classic | Wgpu`, default `Wgpu`, from `config.yaml` `render.engine`); `plan.rs` `Pass`
+  (draw order: `Sky`, `Terrain`, `Water`, `Shadows`, `Models`, `Effects`, `World2d`, `Overlay`, `Pointer`) and
+  `FramePlan` (`Pass::PORTED` includes all passes).
+- `mod.rs` `Renderer`: currently co-located with GX's device (`gx::ffi::with_renderer(|r| ...)`; in R4 it takes sole
+  ownership of the wgpu device/queue/surface). `begin_frame` / `end_frame` (`rts/frame.rs`), `run_pass(pass, targets)`
+  draws each pass into the frame's colour/depth targets.
+- `frame.rs` `FrameDesc`: typed CPU-side frame description per pass, unit-tested without a GPU device.
+- `ids.rs` `Table<T>` / `Id<T>`: typed generational ids. `textures.rs` (`Textures`, PNG + MIP chains + A4R4G4B4
+  cliff textures), `models.rs` (`MeshTable`, keyed by `MeshKey` with FNV-1a `content_hash`).
+- Passes (each with its own WGSL and minimal pipeline state):
+  - `sky.rs` (`SkyPass`)
+  - `terrain.rs` + `terrain_pass.rs` (`TerrainPass`: terrain chunks, fog/ripple/wave window texture, highlights,
+    `Kind::Grid` editor grid/polylines, and water)
+  - `water.rs` (`WaterFrame`)
+  - `models.rs` + `model_pass.rs` (`ModelPass`: GPU frame blending, instanced runs, D3D7 diffuse + Blinn-Phong
+    specular, colour key, stage ops, address modes)
+  - `shadows.rs` (`ShadowDraws`, rendered through `ModelPass`)
+  - `effects.rs` + `effect_pass.rs` (`EffectPass`: batched camera/ground quads + 3D effect models in submission order)
+  - `world2d.rs` + `world2d_pass.rs` (`World2dPass`: viewport-local HP/build bars, placement lines, selection box,
+    floating labels via GPU text)
+  - `minimap.rs` (`MinimapDesc` GPU texture for iced HUD)
+  - `pointer.rs` (`PointerPass`: cursor sprite drawn last after iced overlay)
+  - `quad.rs` (template), `capture.rs` (read-back), `stats.rs` (`EE_RENDER_STATS`).
 
-### Adding a pass: the playbook
+### R4 Kickoff Checklist
 
-1. **Study the classic**: the render object's `RenderScene` (`ee_game` `rts/render_objects.rs`, `gamecpp/ro_*.rs`,
-   `ee_render` `gfx/ro_*.rs`) and its DX7 draw (`dx7/draw_*.rs`). Write down what it draws and the few states that
-   matter (GE's screen state at the draw; GX's fixed-function shader in `gx/shaders.rs` is the arithmetic).
-2. **Describe it**: a typed list in `FrameDesc`, built from the same facts the classic used, at the same moment of
-   the frame (frame start vs scene: clocks and animations step in between). Unit tests on the description.
-3. **The pass**: its pipeline(s) keyed by what changes, its WGSL reproducing the classic's per-vertex results
-   (bytes where the classic rounded to bytes, D3D7's pixel centres), pixel tests on the fallback adapter
-   (`test_gpu::fallback`).
-4. **Switch it**: add it to `Pass::PORTED`; at its place in the classic scene ask `rts::frame::classic(pass)` and skip
-   only that draw: never the whole RenderScene (the effects' queues are drawn inside them).
-5. **Compare**: build the test profile, copy the exe aside (`build/r4-exe/...`: a rebuild during a run would mix
-   builds), `render_compare.py ab --set core --b-config render.engine=wgpu -- --exe <copy>`, read every shot's
-   three-panel PNG; explain every difference above the noise floor; a wgpu tour (`fixture_game.py --exercise tour
-   --config render.engine=wgpu`), and look at its `gameplay.bmp`, not only the RENDER CHECK line.
+Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in order (see `### R4. Delete` and
+`### R4 Deletion Inventory` above):
+1. Load glTF straight into `MeshTable` in `openformats/` (removes `ro_models.rs` and `dx7/draw_ffi.rs` `GeModels`).
+2. Move the four remaining sim/editor `ge/` reads (`ge/physical*.rs`, `ge/tmobj.rs` visibility, `ge/pixel.rs`
+   `pack_float`, `geval/values.rs` save codecs) into `ee_sim` / `ee_data` and verify `oracle` seed 2 is identical.
+3. Decide `screens/cu_direct.rs:173` (`cu_model_draw`): route through `ModelDraws` if R4 lands before `iced` Phase 3,
+   or keep until `iced` Phase 3 deletes `cu_direct.rs`.
+4. Leave old-UI 2D paths (`ee_ui` forms, `screens/*`, `ee_won_gui`, `render_lobby`) intact until `iced` Phase 3.
+5. Move `Renderer` onto direct wgpu surface/device ownership and `Renderer::capture` (replacing GX present hooks),
+   then delete `dx7/`, `gx/` emulation, `ge/` draw objects, the 11 `ee_game` render-glue files listed above, and
+   the retired C++ goldens.
 
-### The reference scenes
+### Known Pitfalls to Watch in R4
 
-`tools/render_compare.py` (`run`, `compare`, `ab`) over `tools/harness/render_scenes.py` (set `core`: 12
-sessions, 27 shots). Each shot: the simulation halted at its PT (fixture `halt`), the graphics clock frozen
-(`freeze`: also restarts the water, ripple, cloud, grid and sway clocks), the camera placed and updated (`camera`),
-the pointer held, the colour fractal seeded (`EE_SIM_CAPTURE`), the terrain textures ordered by rank; frames are
-taken until two in a row agree (`SETTLE_FRAMES`). Read a report against the noise floor (two classic runs): the
-volcano's particles (up to 1.5%), the later ages' ambients (<0.1%), the minimap's corner (<0.1%), units' edges
-where the classic itself is unsteady (<0.1%). A shot at 80%+ is not a rendering difference: look at it (a dialog, a
-stale picture, another zoom).
-
-### Pitfalls met
-
-- Depth ties: the GPU's world-space depth and the classic's CPU camera-space depth round differently: a few pixels
-  where a unit's feet or a building's base meet the ground (<0.003%).
-- Addresses as order (the terrain textures' map): pin it (TEST ONLY) or the classic differs from itself.
-- Clocks that accumulate real time (clouds, water, grid, sway) and the water animation's shared last-step time.
-- 59b022549's blank view (the clears' rectangle order): references taken on rust between it and b74a06659 are
-  invalid; the old tour check passed it. `view_moves` now catches it.
-- A frame begun before the camera command (busy machine): the settle loop.
-- Lock order: `with_renderer` is a lock; read the GE objects (walks, names) outside it, then take it once.
-- Windows Python writes CRLF: strip CRs before staging.
-
-### The rest of R3, with notes
-
-- **R3.5 ground shadows** (`ro_views.rs` `ee_gamecpp_gs_render_scene`, `gfx/shadows.rs`): textured quads on the
-  ground per static shadow and per unit (the shadow model or texture at the unit's ground z); depth tested, not
-  written, blended; the effects' ground queue (2) is drawn inside the scene: keep it classic in place.
-- **R3.6 effects**: ~40 kinds in `gfx/effect_*.rs`; their state code stays, their `Raster` calls become instance
-  lists (sprites, ground quads/strips, 3D lines, models). Do them by draw primitive, not by kind: a sprite list, a
-  ground-quad list, the model recorder (already there) for the effects' models. The volcano scene is the noise
-  floor's largest: pin its particles first (their random draws per frame).
-- **R3.7 in-world 2D**: bars (`draw_bars`: rhombi with border colours, depth range 0..0), labels (GPU text),
-  placement lines, the selection box. Today they are drawn after the models' flush: keep that order.
-- **R3.8 the minimap** as a texture for the iced HUD (`gamecpp/minimap.rs`); its corner is in the noise floor now.
-- **R3.9 the pointer** as a sprite drawn last (`gfx/mouse_frame.rs` save-under goes).
+- **Lock order**: `with_renderer` takes a mutex; read game/GE state outside it, then acquire once.
+- **Depth ties**: GPU world-space depth vs classic CPU camera-space depth can differ by <0.003% where unit feet or
+  building bases meet terrain.
+- **Determinism (`oracle` seed 2)**: moving `ge/physical*.rs` and `ge/tmobj.rs` reads must not change any floating-
+  point arithmetic or ordering visible to the simulation.
+- **Cross-platform builds**: avoid redundant casts (`c_ulong as u32` breaks Windows clippy) and verify `tools/rust_build.py gate`
+  plus `tools/port/unsafe_census.py --ratchet`.
