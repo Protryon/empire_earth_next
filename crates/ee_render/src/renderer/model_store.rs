@@ -4,7 +4,8 @@
 //! Stores complete [`LoadedModel`] hierarchies (nodes, local transforms, materials, LOD ranges, bounding volumes, and
 //! preloaded [`MeshId`]s) keyed by generational [`ModelId`].
 //! Walking a model computes world transforms, frustum/orthographic visibility, root LOD selection, frame tweening, and
-//! material properties directly from [`LoadedNode`] (with per-frame [`NodeDrawState`] overrides supplied by the caller).
+//! material properties directly from [`LoadedNode`] (with instance-level [`ModelDrawState`] and sparse
+//! [`NodeOverride`]s supplied by the caller).
 
 use std::collections::VecDeque;
 
@@ -252,31 +253,94 @@ pub struct MaterialDrawOverride {
     pub alpha_mode: Option<StageOp>,
 }
 
-/// Per-node runtime animation, transform, opacity, and material overrides for one draw of a [`LoadedModel`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct NodeDrawState {
-    /// Local graphics transform (rows, column vectors); when `None`, uses `node.internal_transform(current_frame)`.
-    pub transform: Option<[[f32; 4]; 4]>,
-    pub scale: f32,
-    pub opacity: f32,
-    pub current_frame: u32,
-    pub next_frame: u32,
-    pub fraction: f32,
-    pub materials: Vec<MaterialDrawOverride>,
-    pub sub_models: Vec<NodeDrawState>,
+/// Computes a node's local graphics transform matching `GEModel::PrepareTransforms`:
+/// `post * scale3x3(internal * pre, scale)` (keeping translation unscaled before `post`).
+pub fn compose_graphics_transform(
+    internal: &[[f32; 4]; 4],
+    pre: Option<&[[f32; 4]; 4]>,
+    post: Option<&[[f32; 4]; 4]>,
+    scale: f32,
+) -> [[f32; 4]; 4] {
+    let mut t = match pre {
+        Some(p) => multiply(internal, p),
+        None => *internal,
+    };
+    if scale != 1.0 {
+        for row in &mut t[..3] {
+            row[0] *= scale;
+            row[1] *= scale;
+            row[2] *= scale;
+        }
+    }
+    t[3] = [0.0, 0.0, 0.0, 1.0];
+    match post {
+        Some(p) => multiply(p, &t),
+        None => t,
+    }
 }
 
-impl Default for NodeDrawState {
+/// Optional per-submodel runtime override inside [`ModelDrawState`], addressed by child index path from the root
+/// (e.g. `&[0]` for the first sub-model, `&[0, 2]` for its third child).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NodeOverride {
+    pub path: Vec<u32>,
+    /// Optional pre-model transform (e.g. turret yaw, wheel pitch), composed as `post * scale3x3(internal * pre)`.
+    pub pre_transform: Option<[[f32; 4]; 4]>,
+    /// Optional post-model transform (e.g. gate sub-model offset).
+    pub post_transform: Option<[[f32; 4]; 4]>,
+    /// Optional explicit local graphics transform (overrides [`compose_graphics_transform`] when set).
+    pub transform: Option<[[f32; 4]; 4]>,
+    pub scale: Option<f32>,
+    pub opacity: Option<f32>,
+    pub current_frame: Option<u32>,
+    pub next_frame: Option<u32>,
+    pub fraction: Option<f32>,
+    pub materials: Vec<MaterialDrawOverride>,
+}
+
+/// Instance-level per-frame draw state for one draw of a [`LoadedModel`] in [`ModelStore`].
+///
+/// Supplies the instance's world (post-model) transform, optional pre-model transform, scale, opacity, animation
+/// frame/tween state, root material overrides, and sparse per-submodel overrides (`node_overrides`). Animation frames
+/// and opacity propagate automatically down the hierarchy, and each node's local transform is computed directly from
+/// [`LoadedNode::internal_transform`] via [`compose_graphics_transform`] in pure safe Rust.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelDrawState {
+    /// Optional world (post-model) transform for the root node (`IDENTITY` when `None`).
+    pub world_transform: Option<[[f32; 4]; 4]>,
+    /// Optional pre-model transform for the root node (`IDENTITY` when `None`).
+    pub pre_transform: Option<[[f32; 4]; 4]>,
+    /// Optional explicit root graphics transform (overrides [`compose_graphics_transform`] when set).
+    pub root_transform: Option<[[f32; 4]; 4]>,
+    /// Uniform scale applied to the root node (sub-models inherit via parent transform and scale).
+    pub scale: f32,
+    /// Instance opacity propagated to all nodes unless overridden in [`NodeOverride`].
+    pub opacity: f32,
+    /// Current animation frame propagated to all nodes unless overridden in [`NodeOverride`].
+    pub current_frame: u32,
+    /// Next animation frame for tweening, propagated to all nodes unless overridden in [`NodeOverride`].
+    pub next_frame: u32,
+    /// Frame interpolation fraction `[0, 1]`, propagated to all nodes unless overridden in [`NodeOverride`].
+    pub fraction: f32,
+    /// Material overrides for the root node.
+    pub materials: Vec<MaterialDrawOverride>,
+    /// Sparse per-submodel overrides (empty for standard units/buildings/effects without per-part overrides).
+    pub node_overrides: Vec<NodeOverride>,
+}
+
+impl Default for ModelDrawState {
     fn default() -> Self {
         Self {
-            transform: None,
+            world_transform: None,
+            pre_transform: None,
+            root_transform: None,
             scale: 1.0,
             opacity: 1.0,
             current_frame: 0,
             next_frame: 0,
             fraction: 0.0,
             materials: Vec::new(),
-            sub_models: Vec::new(),
+            node_overrides: Vec::new(),
         }
     }
 }
@@ -404,7 +468,7 @@ impl ModelStore {
     pub fn record_model(
         &self,
         model: ModelId,
-        draw: &NodeDrawState,
+        draw: &ModelDrawState,
         view: &ModelView,
         detail: f32,
         state: ModelState,
@@ -414,7 +478,8 @@ impl ModelStore {
         let loaded = self.models.get(model)?;
         let before = dest.pieces.len();
         let mut state_slot: Option<u32> = None;
-        walk_node(&loaded.root, draw, view, detail, None, &state, &mut state_slot, meshes, dest);
+        let mut path = Vec::new();
+        walk_node(&loaded.root, draw, &mut path, view, detail, None, &state, &mut state_slot, meshes, dest);
         Some(dest.pieces.len() - before)
     }
 }
@@ -422,7 +487,8 @@ impl ModelStore {
 #[allow(clippy::too_many_arguments)]
 fn walk_node(
     node: &LoadedNode,
-    draw: &NodeDrawState,
+    draw: &ModelDrawState,
+    path: &mut Vec<u32>,
     view: &ModelView,
     detail: f32,
     parent: Option<(&[[f32; 4]; 4], f32)>,
@@ -431,12 +497,45 @@ fn walk_node(
     meshes: &MeshTable,
     dest: &mut ModelDraws,
 ) {
-    let local = draw.transform.unwrap_or_else(|| node.internal_transform(draw.current_frame));
-    let (transform, scale) = match parent {
-        None => (local, draw.scale),
-        Some((p, parent_scale)) => (multiply(p, &local), draw.scale * parent_scale),
+    let (local, node_scale, node_opacity, current_frame, next_frame, raw_fraction, mat_overrides) = if parent.is_none()
+    {
+        let cf = draw.current_frame;
+        let local = draw.root_transform.unwrap_or_else(|| {
+            compose_graphics_transform(
+                &node.internal_transform(cf),
+                draw.pre_transform.as_ref(),
+                draw.world_transform.as_ref(),
+                draw.scale,
+            )
+        });
+        (local, draw.scale, draw.opacity, cf, draw.next_frame, draw.fraction, draw.materials.as_slice())
+    } else {
+        let ov = if draw.node_overrides.is_empty() {
+            None
+        } else {
+            draw.node_overrides.iter().find(|o| o.path.as_slice() == path.as_slice())
+        };
+        let cf = ov.and_then(|o| o.current_frame).unwrap_or(draw.current_frame);
+        let nf = ov.and_then(|o| o.next_frame).unwrap_or(draw.next_frame);
+        let frac = ov.and_then(|o| o.fraction).unwrap_or(draw.fraction);
+        let op = ov.and_then(|o| o.opacity).unwrap_or(draw.opacity);
+        let sc = ov.and_then(|o| o.scale).unwrap_or(1.0);
+        let local = ov.and_then(|o| o.transform).unwrap_or_else(|| {
+            compose_graphics_transform(
+                &node.internal_transform(cf),
+                ov.and_then(|o| o.pre_transform.as_ref()),
+                ov.and_then(|o| o.post_transform.as_ref()),
+                sc,
+            )
+        });
+        let mats = ov.map(|o| o.materials.as_slice()).unwrap_or(&[]);
+        (local, sc, op, cf, nf, frac, mats)
     };
-    if view.node_visible(node, draw.current_frame, scale, &transform) {
+    let (transform, scale) = match parent {
+        None => (local, node_scale),
+        Some((p, parent_scale)) => (multiply(p, &local), node_scale * parent_scale),
+    };
+    if view.node_visible(node, current_frame, scale, &transform) {
         let lod = if parent.is_none() {
             let size = view.pixel_size(node, &transform, scale);
             level_of_detail(size, view.view_width, detail, node.lods.len() as u32)
@@ -445,9 +544,9 @@ fn walk_node(
         };
         if let Some(entry) = meshes.get(node.mesh) {
             if let Some(lod_range) = entry.lods.get(lod as usize) {
-                let frame = draw.current_frame.min(entry.frame_count.saturating_sub(1));
-                let (next_frame, fraction) = if draw.fraction != 0.0 {
-                    (draw.next_frame.min(entry.frame_count.saturating_sub(1)), draw.fraction)
+                let frame = current_frame.min(entry.frame_count.saturating_sub(1));
+                let (tween_next, fraction) = if raw_fraction != 0.0 {
+                    (next_frame.min(entry.frame_count.saturating_sub(1)), raw_fraction)
                 } else {
                     (frame, 0.0)
                 };
@@ -461,7 +560,7 @@ fn walk_node(
                     if end > lod_range.end {
                         continue;
                     }
-                    let ov = draw.materials.get(i);
+                    let ov = mat_overrides.get(i);
                     let texture = ov.and_then(|o| o.texture).unwrap_or(mat.texture);
                     let color = ov.and_then(|o| o.diffuse).unwrap_or(mat.diffuse);
                     let mat_opacity = ov.and_then(|o| o.opacity).unwrap_or(mat.opacity);
@@ -477,11 +576,11 @@ fn walk_node(
                         indices: first..end,
                         vertex_start: mat.vertex_start,
                         frame,
-                        next_frame,
+                        next_frame: tween_next,
                         fraction,
                         world: transform,
                         texture,
-                        diffuse: [color[0], color[1], color[2], mat_opacity * draw.opacity],
+                        diffuse: [color[0], color[1], color[2], mat_opacity * node_opacity],
                         ambient: color,
                         specular,
                         specular_power,
@@ -495,9 +594,13 @@ fn walk_node(
             }
         }
     }
-    let default_child = NodeDrawState::default();
     for (j, sub) in node.sub_models.iter().enumerate() {
-        let child_draw = draw.sub_models.get(j).unwrap_or(&default_child);
-        walk_node(sub, child_draw, view, detail, Some((&transform, scale)), state, state_slot, meshes, dest);
+        if !draw.node_overrides.is_empty() {
+            path.push(j as u32);
+        }
+        walk_node(sub, draw, path, view, detail, Some((&transform, scale)), state, state_slot, meshes, dest);
+        if !draw.node_overrides.is_empty() {
+            path.pop();
+        }
     }
 }

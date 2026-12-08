@@ -171,7 +171,7 @@ impl Renderer {
     pub fn record_model(
         &mut self,
         model: model_store::ModelId,
-        draw: &model_store::NodeDrawState,
+        draw: &model_store::ModelDrawState,
         view: &model_store::ModelView,
         detail: f32,
         state: models::ModelState,
@@ -185,7 +185,7 @@ impl Renderer {
         &mut self,
         target: RecordTarget,
         model: model_store::ModelId,
-        draw: &model_store::NodeDrawState,
+        draw: &model_store::ModelDrawState,
         view: &model_store::ModelView,
         detail: f32,
         state: models::ModelState,

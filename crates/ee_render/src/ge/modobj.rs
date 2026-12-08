@@ -1659,6 +1659,12 @@ impl EeGeModel {
     pub fn polygon_array_handle(&self, lod: u32) -> usize {
         self.polygons.as_ref().and_then(|p| p.get(lod as usize).copied()).unwrap_or(0)
     }
+    pub fn pre_transform(&self) -> [[f32; 4]; 4] {
+        self.pre.m
+    }
+    pub fn post_transform(&self) -> [[f32; 4]; 4] {
+        self.post.m
+    }
     pub fn graphics_transform(&self) -> [[f32; 4]; 4] {
         self.graphics.m
     }
