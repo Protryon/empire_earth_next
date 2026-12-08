@@ -106,10 +106,16 @@ SETS = {
             dict(shot='world2d-placement', at=(2, 0), zoom=MID, pointer=(0.55, 0.45)),
             dict(screenevent=0x0b01, sleep=0.5),
             dict(shot='world2d-dragbox', at=(0, 0), zoom=MID, drag=(0.20, 0.25, 0.72, 0.62)),
-            dict(shot='world2d-labels', abs=(67.5, 84.5), zoom=MID, pointer=(0.44, 0.48)),
             dict(camera='home', sleep=0.3),
             dict(lclick=(0.42, 0.46), what='select capitol', sleep=0.8),
             dict(shot='world2d-damaged-bldg', at=(0, 0), zoom=MID, minimap_check=True),
+        ]),
+        # floating unit label & non-own hover (R3.7): allied AI on Team 1 shares line-of-sight from PT 0 (a 2nd AI on
+        # Team 2 keeps the match live), so hovering over the allied AI's capitol populates debug_unit & debug_text in
+        # fill.rs (both classic and wgpu skip DrawLabels text when command_type != 0 per classic 0x516692)
+        dict(name='labels', lobby={62: '1', 63: '1', 64: '2'}, lobby_check={215: 1}, ai_players=2, steps=[
+            dict(halt=60),
+            dict(shot='world2d-labels', abs=(92.5, 57.0), zoom=MID, pointer=(0.55, 0.51)),
         ]),
         dict(name='ortho', lobby={}, ai_players=1, steps=[
             dict(halt=60),

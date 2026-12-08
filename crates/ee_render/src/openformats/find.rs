@@ -161,9 +161,17 @@ pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> (i32, Option<Pn
     }
 }
 
-/// Looks up and decodes a model on an `FSPath` handle.
+/// Looks up and decodes a model on an `FSPath` handle, preloading its meshes straight into the renderer's `MeshTable`
+/// when the wgpu models pass is active (R4.1).
 pub fn find_model_in_path(path: usize, name: &[u8], shared: &[(u32, i32)]) -> (i32, Option<CemModel>) {
-    find_model(&FsPathHost(path), name, shared)
+    let (status, model) = find_model(&FsPathHost(path), name, shared);
+    #[cfg(not(test))]
+    if let Some(ref cem) = model {
+        crate::gx::ffi::with_renderer(|r| {
+            r.preload_cem_model(cem, shared);
+        });
+    }
+    (status, model)
 }
 
 /// Looks up and decodes a texture on an `FSPath` handle.
