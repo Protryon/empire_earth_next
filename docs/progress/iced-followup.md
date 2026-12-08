@@ -204,6 +204,40 @@ family.
   drawn at `UIBFull`'s scale (`theme::map_backdrop`), from the picture the toolkit's `LoadBackground` decoded
   (kept on the background record; no file I/O on the UI poll path, no global cache).
 
+#### 5a, round 2: the band on the toolkit's text layout (`iced-assist`, 2026-12-08)
+
+- `toolkit_text` now places every one-line control text as the toolkit does, from the code: `label_line`
+  (`label_one_line_location`: the text rectangle the control's inset by border + 1, left / centred / right, centred
+  vertically, the fit-to-text margin), `button_line` (`UIButton::CopyData`: inset by the border only), `toggle_line`
+  (check box and radio label beside the 20 px column, or beside a scaled bitmap for radio tabs; measured: beside the
+  column the pen is at the label's own left edge), `list_row` (`UILBString`), and `TextLayout`/`ControlFont`
+  (`SetupFont`: the table size; `mScaleToControl` the closest size to the control's height less twice its border,
+  `height * 72 / 96 + 1`; the line-of-text controls scaled to the window). Most settings, diplomacy and chat texts are
+  scaled to their control, which is where the screens' guessed sizes (`25.8 * sy` ...) came from.
+- `ee_iced` `SkinnedToggle`, `FlatButton` and `SkinnedCombo` take `placed_label` (glyphs relative to the control).
+- Moved: settings (all tabs), random map, pause menu, post-game, chat input, chat log, diplomacy, custom campaign
+  (its boxes' bevel is the record's 1 px), civ builder (also its rectangles to the toolkit's whole pixels).
+- Measured with `--text-mask` (Windows, 1024 x 768; total / in text / non-text): settings video 2.34/2.33/0.01 ->
+  0.94/0.93/0.01, audio 2.38/2.20/0.18 -> 1.11/0.93/0.18, interface 2.31/2.09/0.22 -> 1.13/0.92/0.22, random map
+  2.80/2.73/0.06 -> 1.58/1.52/0.06, post-game 2.19/1.32/0.87 -> 1.96/1.27/0.69 (all PASS); custom campaign
+  4.02/3.37/0.64 -> 2.46/2.36/0.09, pause 3.38/2.26/1.12 -> 2.58/1.47/1.12, diplomacy 4.67/2.18/2.49 ->
+  3.67/1.18/2.49, chat input 2.36 -> 2.33, chat log 2.55 -> 2.46, civ builder 3.96/2.71/1.25 -> 3.61/2.17/1.44, civ
+  save 7.12 -> 6.57.
+- Found, not fixed yet:
+  - The in-game dialogs' non-text is the HUD's own ~1.1% (hud-selected): the portrait, stance and command icons and
+    the unit icon bar stand on the same pixels (shift 0) but differ in colour/filtering (A is crisper and more
+    saturated). Growing the HUD bitmaps by the `left..=right+1` pixel made it worse (hud 0.49 -> 1.36%,
+    hud-selected 1.60 -> 3.56%): reverted. Under a dialog the toolkit also leaves out the HUD texts the dialog's
+    rectangle covers (`UIForm::DrawClippedText` around the form's clip rectangles).
+  - Diplomacy and chat input's silver frame (`EEGenericBack`, small corners): the toolkit's left edge loses its
+    outer texel column, the top its outer two rows, the right edge its inner two columns; the iced frame draws the
+    whole 7-texel strips (`screens::frame` edges vs `SkinnedPanel`).
+  - Campaign scenario's backdrop (14% non-text): no global shift; the iced picture drifts against the toolkit's
+    from 0 at the left to -0.6 px at the right and bottom (the toolkit draws it about 0.6 px larger in both axes
+    than `map_backdrop_size`).
+  - Civ builder: the toolkit draws no text in its bonus lists (type 1011, `kDbControlCBListBox`; its scroll bar
+    shows that the list has lines), the iced lists do: toolkit ink 0.56% vs iced 2.31% is that list, not a face.
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then
