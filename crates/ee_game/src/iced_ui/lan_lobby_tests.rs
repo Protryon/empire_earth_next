@@ -498,3 +498,18 @@ fn pixels_of_the_browser_the_forms_and_the_game_room() {
     assert_ne!(b, h);
     assert_ne!(h, j);
 }
+
+#[test]
+fn control_actions_dispatch_to_lan_lobby_variants() {
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    assert!(s.update(Message::RefreshGames).iter().any(|a| matches!(a, Action::RefreshGames)));
+    assert!(!s.update(Message::Back).is_empty());
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_browser", |size| s.view::<Cpu>(size));
+    let st = LanLobbyScreen::new(Assets::synthetic(), staging(true, true));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_staging", |size| st.view::<Cpu>(size));
+}

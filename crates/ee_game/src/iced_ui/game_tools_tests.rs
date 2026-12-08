@@ -126,3 +126,9 @@ fn pixels_plain_and_hovered() {
     };
     assert_ne!(plain, hovered);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = GameTools::new(Assets::synthetic(), sample_texts());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("game_tools", |size| s.view::<Cpu>(size));
+}

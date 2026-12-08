@@ -310,3 +310,9 @@ fn pixels_victory_timeline_military_and_defeat() {
     };
     assert_ne!(summary, defeat_econ);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen(true);
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("post_game", |size| s.view::<Cpu>(size));
+}

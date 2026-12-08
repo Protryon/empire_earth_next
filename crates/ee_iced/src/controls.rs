@@ -118,8 +118,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
         let y1 = (raw.y + raw.height).round();
         let b = Rectangle { x: x0, y: y0, width: (x1 - x0).max(0.0), height: (y1 - y0).max(0.0) };
         let (sx, sy) = (self.scale_x, self.scale_y);
-        let ew = (7.0 * sx).round().max(1.0);
-        let eh = (7.0 * sy).round().max(1.0);
+        let ew = (7.0 * sx).max(1.0);
+        let eh = (7.0 * sy).max(1.0);
 
         // Translucent dark interior matching `EEUIBGenericBackground::DrawBackground` (`frame.rs`)
         if self.fill.a > 0.0 {
@@ -171,8 +171,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
 
         // Four corners
         if self.ornate {
-            let cw = (28.0 * sx).round().max(1.0);
-            let ch = (38.0 * sy).round().max(1.0);
+            let cw = (28.0 * sx).max(1.0);
+            let ch = (38.0 * sy).max(1.0);
             draw_img(&self.skin.large_corners[0], Rectangle { x: b.x, y: b.y, width: cw, height: ch });
             draw_img(&self.skin.large_corners[1], Rectangle { x: b.x, y: b.y + b.height - ch, width: cw, height: ch });
             draw_img(

@@ -351,3 +351,20 @@ fn golden_snapshots_for_editor_tabs_and_hidden_ui() {
     }
     let _ = TreeNode::leaf(0, "");
 }
+
+#[test]
+fn toolbar_and_tab_actions_emit_valid_scenario_editor_events() {
+    let mut host = FakeEditorHost::sample();
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let actions = screen.update(Message::Toolbar(ToolbarAction::MenuExit));
+    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_SCENARIO)));
+    let actions = screen.update(Message::Toolbar(ToolbarAction::Save));
+    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_SCENARIO)));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let mut host = FakeEditorHost::sample();
+    let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("scenario_editor", |size| screen.view::<Cpu>(size));
+}

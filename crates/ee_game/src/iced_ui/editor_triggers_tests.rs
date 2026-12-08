@@ -454,3 +454,40 @@ fn golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs() {
     let unique: BTreeSet<&String> = hashes.iter().collect();
     assert_eq!(unique.len(), 5, "all 5 sub-dialog snapshots should be visually distinct");
 }
+
+#[test]
+fn trigger_toolbar_events_match_toolkit_constants() {
+    let mut sample = FakeTriggersHost::sample();
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
+    let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::New));
+    assert!(actions.iter().any(
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY)
+    ));
+    let actions = screen.update(Message::EntryToolbar(EntryToolbarOp::Delete));
+    assert!(actions.iter().any(
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_DELETE_ENTRY)
+    ));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let mut sample = FakeTriggersHost::sample();
+    let screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut sample));
+    for viewport in crate::iced_ui::golden::LAYOUT_VIEWPORTS {
+        let mut renderer = Cpu::new(Font::DEFAULT, Pixels(16.0));
+        let probed = ee_iced::probe::probe(screen.view::<Cpu>(viewport), viewport, &mut renderer);
+        assert!(!probed.is_empty());
+        for p in &probed {
+            let b = p.bounds;
+            assert!(b.width > 0.0 && b.height > 0.0, "{} non-positive {b:?}", p.key);
+            assert!(
+                b.x >= -1.0
+                    && b.y >= -1.0
+                    && b.x + b.width <= viewport.width + 1.0
+                    && b.y + b.height <= viewport.height + 1.0,
+                "{} out of bounds {b:?} at {viewport:?}",
+                p.key
+            );
+        }
+    }
+}

@@ -259,3 +259,9 @@ fn pixels_active_and_cleared_tributes() {
     };
     assert_ne!(active, cleared);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let d = DiplomacyDialog::new(Assets::synthetic(), sample_snapshot(false));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("diplomacy", |size| d.view::<Cpu>(size));
+}

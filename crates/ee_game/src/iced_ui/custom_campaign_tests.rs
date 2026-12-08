@@ -156,3 +156,18 @@ fn pixels_first_and_second_selected() {
     };
     assert_ne!(first, second, "selecting a different campaign should change the rendered pixels");
 }
+
+#[test]
+fn emitted_events_are_valid_toolkit_custom_campaign_events() {
+    use crate::screens::custom_campaign::is_custom_campaign_event;
+    let mut s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));
+    assert!(is_custom_campaign_event(EVENT_SELECT));
+    assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_custom_campaign_event(ev)));
+    assert!(matches!(s.update(Message::Cancel), Some(Action::Event(ev)) if is_custom_campaign_event(ev)));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("custom_campaign", |size| s.view::<Cpu>(size));
+}

@@ -775,3 +775,21 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
     assert_eq!(db.controls.len(), 1);
     assert_eq!(db.controls[0].index, CTL_MINIMAP);
 }
+
+#[test]
+fn top_bar_events_match_toolkit_event_for_control() {
+    use crate::screens::factories::control_event_for;
+    use crate::screens::main_game::is_main_game_event;
+    for (ctl_ev, expected) in [
+        (23, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
+        (24, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+        (25, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
+        (26, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
+        (204, crate::screens::main_game::EE_SCREENS_MG_FLARE),
+        (249, crate::screens::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
+    ] {
+        let ev = control_event_for(ctl_ev, true, false);
+        assert_eq!(ev, expected, "control event {ctl_ev}");
+        assert!(is_main_game_event(ev), "control event {ctl_ev} -> {ev:#x}");
+    }
+}

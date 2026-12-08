@@ -242,3 +242,10 @@ fn golden_snapshots_for_campaign_editor() {
 
     assert_ne!(h_plain, h_edited, "edited campaign editor should render different pixels");
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let mut host = FakeCampaignEditorHost::sample();
+    let screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign_editor", |size| screen.view::<Cpu>(size));
+}

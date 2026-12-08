@@ -173,3 +173,9 @@ fn pixels_plain_and_hovered() {
     let hovered = check(&mut ui, "campaign_hovered");
     assert_ne!(plain, hovered);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen();
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign", |size| s.view::<Cpu>(size));
+}

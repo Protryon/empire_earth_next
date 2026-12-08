@@ -156,3 +156,19 @@ fn pixels_populated_and_empty() {
     };
     assert_ne!(populated, empty);
 }
+
+#[test]
+fn close_event_matches_toolkit_event_for_control() {
+    use crate::screens::chat::is_chat_event;
+    use crate::screens::factories::control_event_for;
+    let mut s = ChatLogDialog::new(Assets::synthetic(), texts_with_messages());
+    let ev = s.update(Message::Close).expect("close event");
+    assert_eq!(ev, control_event_for(213, true, false));
+    assert!(is_chat_event(ev));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = ChatLogDialog::new(Assets::synthetic(), texts_with_messages());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("chat_log", |size| s.view::<Cpu>(size));
+}

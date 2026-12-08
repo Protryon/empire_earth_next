@@ -1640,8 +1640,17 @@ impl EditorTriggersScreen {
         }
 
         let statement = container(
-            column![cond_header, column(cond_slots).spacing(3.0 * sy), eff_header, column(eff_slots).spacing(3.0 * sy)]
+            iced_widget::scrollable(
+                column![
+                    cond_header,
+                    column(cond_slots).spacing(3.0 * sy),
+                    eff_header,
+                    column(eff_slots).spacing(3.0 * sy),
+                ]
                 .spacing(4.0 * sy),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill),
         )
         .width(Length::Fill)
         .height(Length::FillPortion(5))

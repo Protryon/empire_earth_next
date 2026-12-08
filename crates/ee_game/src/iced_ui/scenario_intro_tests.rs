@@ -182,3 +182,9 @@ fn pixels_briefing_and_hints_pages() {
     };
     assert_ne!(briefing, hints);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("scenario_intro", |size| dlg.view::<Cpu>(size));
+}

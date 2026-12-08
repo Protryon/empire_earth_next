@@ -254,3 +254,19 @@ fn pixels_plain_hovered_and_multiplayer() {
     };
     assert_ne!(plain, mp);
 }
+
+#[test]
+fn every_button_event_is_a_valid_toolkit_options_event() {
+    use crate::screens::main_game_options::is_options_event;
+    let s = screen_sp();
+    for (i, button) in BUTTONS.iter().enumerate() {
+        let ev = s.event_for_button(i);
+        assert!(is_options_event(ev), "button {i} ({}): {ev:#x}", button.key);
+    }
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen_sp();
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("pause_menu", |size| s.view::<Cpu>(size));
+}

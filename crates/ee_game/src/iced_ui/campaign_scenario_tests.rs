@@ -163,3 +163,19 @@ fn pixels_default_and_hard_difficulty() {
     };
     assert_ne!(default, hard, "changing selection and difficulty should change pixels");
 }
+
+#[test]
+fn emitted_events_are_valid_toolkit_scenario_events() {
+    use crate::screens::scenario_screens::is_scenario_event;
+    let mut s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
+    assert!(is_scenario_event(EVENT_SELECT_SCENARIO));
+    assert!(is_scenario_event(EVENT_DIFFICULTY));
+    assert!(matches!(s.update(Message::Start), Some(Action::Event(ev)) if is_scenario_event(ev)));
+    assert!(matches!(s.update(Message::Back), Some(Action::Event(ev)) if is_scenario_event(ev)));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("campaign_scenario", |size| s.view::<Cpu>(size));
+}
