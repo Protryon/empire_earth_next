@@ -437,7 +437,7 @@ Audit of every remaining call into `ee_render::{dx7, ge, gx}` from `crates/ee_ga
 #### 3. Old UI 2D & UI-owned draws — STAYS until `iced` Phase 3 deletes the old UI
 
 - **Old UI 2D drawing**: `screens/editor_setlb_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_bitmap`, `ee_dx7r_draw_lines`), `screens/tk_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_lines`), `screens/mm_direct.rs` (`rast.draw_bitmap`), `screens/obj_direct.rs` (`rast.draw_bitmap`), `ge/list2d.rs` (`ee_dx7r_draw_{bitmap,lines,rhombus}` for `ee_ui` forms), `ge/game_hosts.rs` (`ee_dx7r_draw_text{,_clipped}`), `won_front.rs` / `won_glue.rs` (old WON lobby surfaces/bitmaps), `test_fixture.rs` (old UI widget inspection).
-- **One UI-owned 3D control draw (flagged)**: `screens/cu_direct.rs:173` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing). It still calls `rast.draw_model` -> `ee_dx7r_draw_model` when the old UI's `CommandUnits` control renders; it retires with `ee_ui` in iced Phase 3 (or can be routed through `ModelDraws` if R4 precedes iced Phase 3).
+- **One UI-owned 3D control draw (routed in R4.3)**: `screens/cu_direct.rs:171` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing) now routes through `gamecpp/ro_models.rs::draw_model` -> `Pass::Models` (`ModelDraws` / `ModelPass`) when `render.engine=wgpu`, keeping the classic `rast.draw_model` fallback only for `render.engine=classic`. Zero 3D draws remain on DX7 anywhere in the codebase under `wgpu`.
 
 ## Hand-off (2026-12-08, R3 complete — ready for R4)
 
@@ -506,3 +506,14 @@ Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in ord
   point arithmetic or ordering visible to the simulation.
 - **Cross-platform builds**: avoid redundant casts (`c_ulong as u32` breaks Windows clippy) and verify `tools/rust_build.py gate`
   plus `tools/port/unsafe_census.py --ratchet`.
+
+### R4.3 Completion (2026-12-08, branch `r4-3-baseline-cu`)
+
+- **Command-target 3D arrow routed to `wgpu`**: `crates/ee_game/src/screens/cu_direct.rs::cu_model_draw` now routes through `crates/ee_game/src/gamecpp/ro_models.rs::{dispatch_model_draw, draw_model}` into `Pass::Models` (`ModelDraws` / `ModelPass`) under `render.engine=wgpu`, with unit tests covering `wgpu` dispatch and `classic` fallback and zero added `unsafe` or crust. Literally zero 3D draws remain on DX7 anywhere in the codebase under `wgpu`.
+- **Final `classic` reference baselines saved (not committed)**:
+  - `core` (27 shots, all steady): `/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/render_compare/classic-baseline/core`
+  - `extended` (15 shots, all steady): `/home/ubuntu/empire_earth_next/.dev/worktree/wise-forest/build/render_compare/classic-baseline/extended`
+- **Visual parity (`wgpu` vs saved `classic` baseline)**:
+  - `extended` (15/15 steady): 14/15 shots `<= 0.0066%`, minimap `0.0000%` (3/3), `space-stars-farthest` `0.0408%`.
+  - `core` (27/27 steady): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
+- **Sim determinism**: `oracle` seed 2 exact match (`CT 3086 pt=43204 rng=65664aa9 oos=c2b4de7e`).
