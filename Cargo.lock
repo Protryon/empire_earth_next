@@ -677,6 +677,7 @@ dependencies = [
 name = "ee_iced"
 version = "0.1.0"
 dependencies = [
+ "ee_base",
  "iced_core",
  "iced_graphics",
  "iced_runtime",
@@ -685,6 +686,7 @@ dependencies = [
  "iced_wgpu",
  "iced_widget",
  "tiny-skia",
+ "ttf-parser",
  "wgpu",
 ]
 

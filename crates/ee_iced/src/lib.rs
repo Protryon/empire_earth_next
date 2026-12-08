@@ -18,6 +18,7 @@ pub mod events;
 pub mod golden;
 pub mod hud_widgets;
 pub mod overlay;
+pub mod placed_text;
 pub mod probe;
 pub mod skin;
 
@@ -34,6 +35,7 @@ pub use hud_widgets::{
     SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
 };
 pub use overlay::{Backdrop, Layer, Overlay, Target};
+pub use placed_text::{LineMetrics, PlacedGlyph, PlacedText};
 pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 pub use wgpu;
