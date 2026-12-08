@@ -289,6 +289,24 @@ pub(crate) fn sba_copied_enabled(bar: usize) -> bool {
 pub(crate) fn sba_show_count(bar: usize) -> bool {
     with_rec!(bar, StatusBar, SbaF, |r| r.mShowCount)
 }
+pub(crate) fn sba_bar_ptr(bar: usize) -> usize {
+    with_rec!(bar, StatusBar, SbaF, |r| r.mBar as usize)
+}
+pub(crate) fn sba_value_ptr(bar: usize) -> usize {
+    with_rec!(bar, StatusBar, SbaF, |r| r.mValue as usize)
+}
+pub(crate) fn sba_value2_ptr(bar: usize) -> usize {
+    with_rec!(bar, StatusBar, SbaF, |r| r.mValue2 as usize)
+}
+pub(crate) fn sba_enabled(bar: usize) -> bool {
+    with_rec!(bar, StatusBar, SbaF, |r| r.mEnabled)
+}
+pub(crate) fn sbt_count(button: usize) -> i32 {
+    with_rec!(button, StatusButton, SbbF, |r| r.mCount)
+}
+pub(crate) fn pt_button_object(p: usize) -> usize {
+    with_rec!(p, Portrait, PtF, |r| r.mButton as usize)
+}
 
 pub(crate) fn sbt_object_clear(button: usize) {
     with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject = core::ptr::null_mut())

@@ -19,7 +19,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
+use ee_iced::hud_widgets::{HudUnitIconBar, UnitIconSlot};
 use ee_iced::{
     Element, FixedCanvas, HudMinimap, HudStatusBar, LayeredQuad, Rgba, SpriteButton, TiledSprite, UiRenderer,
 };
@@ -194,16 +196,10 @@ pub fn normalize_texture_stem(raw: &str) -> String {
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
 pub fn cut_sprite(tex: &Rgba, uv: [i32; 4]) -> Rgba {
     let [l, t, r, b] = uv;
-    let (flip_h, x0, x1) = if l > r {
-        (true, (r + 1).max(0) as u32, (l + 1).max(0) as u32)
-    } else {
-        (false, l.max(0) as u32, r.max(0) as u32)
-    };
-    let (flip_v, y0, y1) = if t > b {
-        (true, (b + 1).max(0) as u32, (t + 1).max(0) as u32)
-    } else {
-        (false, t.max(0) as u32, b.max(0) as u32)
-    };
+    let (flip_h, x0, x1) =
+        if l > r { (true, r.max(0) as u32, l.max(0) as u32) } else { (false, l.max(0) as u32, r.max(0) as u32) };
+    let (flip_v, y0, y1) =
+        if t > b { (true, b.max(0) as u32, t.max(0) as u32) } else { (false, t.max(0) as u32, b.max(0) as u32) };
     let mut img = tex.cut(x0..x1, y0..y1);
     if flip_h {
         img = img.flip_h();
@@ -286,6 +282,8 @@ pub enum ControlRole {
     Portrait,
     /// Minimap (`26`).
     MiniMap,
+    /// Selected-units icon strip (`222`, `EEUICUnitIconBar`).
+    UnitIconBar,
     /// Static/dynamic bitmap (`223, 245..=252`).
     Bitmap,
 }
@@ -349,6 +347,7 @@ fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {
         1001 => Some(ControlRole::MiniMap),
         1006 => Some(ControlRole::StatusBar),
         1009 => Some(ControlRole::Portrait),
+        1014 => Some(ControlRole::UnitIconBar),
         _ => None,
     }
 }
@@ -991,6 +990,60 @@ pub struct MinimapSnapshot {
     pub show_camera_lines: bool,
 }
 
+impl MinimapSnapshot {
+    /// Builds a minimap snapshot from Renderer R3.8's persistent GPU texture readback (`Renderer::minimap()`).
+    /// When `gpu_composited_lines` is `true`, the GPU shader already drew the camera trapezoid into `rgba`, so
+    /// CPU line drawing is disabled to avoid double-drawing.
+    pub fn from_gpu_readback(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        camera_lines: [[f32; 4]; 4],
+        gpu_composited_lines: bool,
+    ) -> Self {
+        if width == 0 || height == 0 || rgba.len() != (width as usize) * (height as usize) * 4 {
+            return Self::default();
+        }
+        Self {
+            source: MinimapSource::GpuTexture(image::Handle::from_rgba(width, height, rgba)),
+            camera_lines,
+            show_camera_lines: !gpu_composited_lines,
+        }
+    }
+}
+
+/// Detailed live state of a toolkit `EEUIFMGStatusBar` (`30, 31, 50, 51`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusBarDetail {
+    pub cur: i32,
+    pub max: i32,
+    pub value_top: String,
+    pub value_bottom: String,
+    /// Unit-improvement icon cell index (`0..50` in `status_box::icon_cell_spec`).
+    pub icon_index: Option<usize>,
+    /// `1` blue, `2` yellow, `3` green.
+    pub color_code: u8,
+    /// `mEnabled`: whether the upgradeable button backdrop/border is shown.
+    pub enabled: bool,
+}
+
+/// One slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveUnitIcon {
+    pub button_id: i32,
+    pub health: f32,
+    pub marked: bool,
+}
+
+/// Live snapshot of the selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UnitIconBarSnapshot {
+    pub icon_w: f32,
+    pub icon_h: f32,
+    pub spacing: f32,
+    pub slots: Vec<LiveUnitIcon>,
+}
+
 // =====================================================================================================================
 // Live Snapshot & Host Trait
 // =====================================================================================================================
@@ -1013,6 +1066,30 @@ pub trait HudHost {
     fn is_pressed(&mut self, control: u32) -> bool;
     /// Status bar `(current, max)` for control `control`, if it is a status bar and visible.
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
+    /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
+    fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
+        None
+    }
+    /// Dynamic `dbbuttons.csv` row ID for portrait (`42`) or command buttons (`78..=86`, `110..=205`).
+    fn button_icon_id(&mut self, _control: u32) -> Option<i32> {
+        None
+    }
+    /// Whether a command/attribute button is currently disabled (draws dither overlay).
+    fn button_disabled(&mut self, _control: u32) -> bool {
+        false
+    }
+    /// Build queue count displayed on a command button (`0` = hidden).
+    fn button_queue_count(&mut self, _control: u32) -> i32 {
+        0
+    }
+    /// Dynamic `(normal, pressed)` unit-improvement icon indices (`0..50`) for attribute/upgrade buttons (`69..=77`).
+    fn attr_icon_indices(&mut self, _control: u32) -> (Option<usize>, Option<usize>) {
+        (None, None)
+    }
+    /// Live selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
+    fn unit_icon_bar(&mut self) -> UnitIconBarSnapshot {
+        UnitIconBarSnapshot::default()
+    }
     /// Help string id (`mStringTableID`) of control `control`.
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
@@ -1035,7 +1112,12 @@ pub struct LiveControl {
     pub rect_frac: [f32; 4],
     pub text: String,
     pub pressed: bool,
+    pub disabled: bool,
+    pub queue_count: i32,
+    pub button_icon_id: Option<i32>,
+    pub attr_icons: (Option<usize>, Option<usize>),
     pub status: Option<(i32, i32)>,
+    pub status_detail: Option<StatusBarDetail>,
     pub help: String,
 }
 
@@ -1045,6 +1127,7 @@ pub struct Snapshot {
     pub backgrounds: Vec<LiveBackground>,
     pub controls: Vec<LiveControl>,
     pub minimap: MinimapSnapshot,
+    pub unit_icon_bar: UnitIconBarSnapshot,
 }
 
 fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -> [f32; 4] {
@@ -1070,6 +1153,7 @@ impl Snapshot {
 
         let mut controls = Vec::new();
         let mut minimap = MinimapSnapshot::default();
+        let mut unit_icon_bar = UnitIconBarSnapshot::default();
         for ctl in &db.controls {
             if !host.is_visible(ctl.index) {
                 continue;
@@ -1084,20 +1168,50 @@ impl Snapshot {
                 let rh = (rect_frac[3] - rect_frac[1]) * if fh > 1.0 { fh } else { DESIGN.height };
                 minimap = host.minimap(rw, rh);
             }
+            if ctl.role == ControlRole::UnitIconBar {
+                unit_icon_bar = host.unit_icon_bar();
+            }
 
             let text = match ctl.role {
                 ControlRole::Label | ControlRole::Button | ControlRole::Portrait => host.label_text(ctl.index),
                 _ => String::new(),
             };
             let pressed = ctl.role == ControlRole::Button && host.is_pressed(ctl.index);
+            let disabled = ctl.role == ControlRole::Button && host.button_disabled(ctl.index);
+            let queue_count = if ctl.role == ControlRole::Button { host.button_queue_count(ctl.index) } else { 0 };
+            let button_icon_id = match ctl.role {
+                ControlRole::Button | ControlRole::Portrait => host.button_icon_id(ctl.index),
+                _ => None,
+            };
+            let attr_icons = if ctl.role == ControlRole::Button
+                && (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&ctl.index)
+            {
+                host.attr_icon_indices(ctl.index)
+            } else {
+                (None, None)
+            };
             let status = if ctl.role == ControlRole::StatusBar { host.status_bar(ctl.index) } else { None };
+            let status_detail =
+                if ctl.role == ControlRole::StatusBar { host.status_bar_detail(ctl.index) } else { None };
             let help_id = host.control_help_id(ctl.index);
             let help = if help_id != 0 { host.string(help_id) } else { String::new() };
 
-            controls.push(LiveControl { index: ctl.index, rect_frac, text, pressed, status, help });
+            controls.push(LiveControl {
+                index: ctl.index,
+                rect_frac,
+                text,
+                pressed,
+                disabled,
+                queue_count,
+                button_icon_id,
+                attr_icons,
+                status,
+                status_detail,
+                help,
+            });
         }
 
-        Snapshot { backgrounds, controls, minimap }
+        Snapshot { backgrounds, controls, minimap, unit_icon_bar }
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
@@ -1110,6 +1224,63 @@ impl Snapshot {
 // Assets & Pre-cut Sprite Atlas
 // =====================================================================================================================
 
+/// One row of `Data/db/dbbuttons.csv` (texture stem + 41-texel grid cell).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ButtonIconSpec {
+    pub texture: String,
+    pub col: i32,
+    pub row: i32,
+}
+
+/// Lazy on-demand cache of decoded button textures and cut `image::Handle`s keyed by `dbbuttons` row ID.
+#[derive(Debug, Default)]
+struct ButtonIconCache {
+    textures: HashMap<String, Option<Rgba>>,
+    handles: HashMap<i32, Option<image::Handle>>,
+}
+
+fn load_button_specs(root: &Path) -> HashMap<i32, ButtonIconSpec> {
+    let path = root.join("Data/db/dbbuttons.csv");
+    let Ok(bytes) = std::fs::read(&path) else {
+        return HashMap::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let Some((hdr, rows)) = parse_db_csv(&text) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::with_capacity(rows.len());
+    for row in &rows {
+        let Ok(id) = csv_col(&hdr, row, "row").parse::<i32>() else {
+            continue;
+        };
+        let texture = normalize_texture_stem(csv_col(&hdr, row, "mFileName"));
+        if texture.is_empty() {
+            continue;
+        }
+        let col = csv_col(&hdr, row, "mColumn").parse::<i32>().unwrap_or(0);
+        let r = csv_col(&hdr, row, "mRow").parse::<i32>().unwrap_or(0);
+        out.insert(id, ButtonIconSpec { texture, col, row: r });
+    }
+    out
+}
+
+/// Cuts one `EEButtonObject` face out of `tex` matching `ee_data::tables::button_cell`:
+/// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
+fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
+    if tex.width >= 256 {
+        let x0 = (col.saturating_mul(41) + 1).max(0) as u32;
+        let y0 = (row.saturating_mul(41) + 1).max(0) as u32;
+        let x1 = (x0 + 40).min(tex.width);
+        let y1 = (y0 + 40).min(tex.height);
+        if x1 > x0 && y1 > y0 {
+            return tex.cut(x0..x1, y0..y1);
+        }
+    } else if tex.width > 1 && tex.height > 1 {
+        return tex.cut(1..tex.width, 1..tex.height);
+    }
+    tex.clone()
+}
+
 /// Preloaded form 11 database definitions, fonts, and pre-cut HUD sprite handles.
 #[derive(Clone, Debug)]
 pub struct Assets {
@@ -1118,9 +1289,35 @@ pub struct Assets {
     pub font_bold: Font,
     /// Pre-cut sprite handles keyed by [`SpriteCut`] (avoids per-frame PNG cutting).
     pub sprites: HashMap<SpriteCut, image::Handle>,
+    /// Pre-cut unit-improvement / status-box icons (`0..50`, from `status_box::icon_cell_spec`).
+    pub status_icons: HashMap<usize, image::Handle>,
+    /// Disabled command button dither overlay (`textures\dither.png`).
+    pub dither: Option<image::Handle>,
+    /// `Data/db/dbbuttons.csv` row ID -> `(texture, col, row)`.
+    pub button_specs: HashMap<i32, ButtonIconSpec>,
+    button_cache: Arc<Mutex<ButtonIconCache>>,
 }
 
 impl Assets {
+    /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).
+    pub fn button_icon(&self, id: i32) -> Option<image::Handle> {
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = cache.handles.get(&id) {
+            return cached.clone();
+        }
+        let spec = self.button_specs.get(&id)?;
+        if !cache.textures.contains_key(&spec.texture) {
+            let loaded = theme::texture(&spec.texture).ok();
+            cache.textures.insert(spec.texture.clone(), loaded);
+        }
+        let handle = cache.textures.get(&spec.texture).and_then(|opt| opt.as_ref()).and_then(|tex| {
+            let cut = cut_button_cell(tex, spec.col, spec.row);
+            (cut.width > 0 && cut.height > 0).then(|| cut.handle())
+        });
+        cache.handles.insert(id, handle.clone());
+        handle
+    }
+
     /// Loads form 11's db definitions and preloads + cuts every referenced HUD texture from `Data/Textures/`.
     pub fn load() -> Result<Self, String> {
         let db = Form11Db::load_from_root(Path::new("."));
@@ -1160,11 +1357,35 @@ impl Assets {
             }
         }
 
+        let mut status_icons = HashMap::new();
+        for i in 0..50 {
+            if let Some((stem, uv)) = crate::screens::status_box::icon_cell_spec(i) {
+                if !raw_textures.contains_key(stem) {
+                    if let Ok(img) = theme::texture(stem) {
+                        raw_textures.insert(stem.to_owned(), img);
+                    }
+                }
+                if let Some(tex) = raw_textures.get(stem) {
+                    let cut_img = cut_sprite(tex, uv);
+                    if cut_img.width > 0 && cut_img.height > 0 {
+                        status_icons.insert(i, cut_img.handle());
+                    }
+                }
+            }
+        }
+
+        let dither = theme::texture("dither").ok().map(|img| img.handle());
+        let button_specs = load_button_specs(Path::new("."));
+
         Ok(Assets {
             db,
             font_regular: theme::sans(iced_core::font::Weight::Normal),
             font_bold: theme::sans(iced_core::font::Weight::Bold),
             sprites,
+            status_icons,
+            dither,
+            button_specs,
+            button_cache: Arc::new(Mutex::new(ButtonIconCache::default())),
         })
     }
 
@@ -1226,6 +1447,10 @@ impl Assets {
             font_regular: theme::sans(iced_core::font::Weight::Normal),
             font_bold: theme::sans(iced_core::font::Weight::Bold),
             sprites,
+            status_icons: HashMap::new(),
+            dither: None,
+            button_specs: HashMap::new(),
+            button_cache: Arc::new(Mutex::new(ButtonIconCache::default())),
         }
     }
 }
@@ -1275,6 +1500,8 @@ pub fn action_for_control(control: u32) -> Action {
 pub struct HudScreen {
     assets: Assets,
     snapshot: Snapshot,
+    /// Optional GPU-composited minimap override from Renderer R3.8 (`Renderer::minimap()`), cached by revision.
+    gpu_minimap: Option<(u64, MinimapSnapshot)>,
     hover_help: String,
     bg_by_id: HashMap<u32, usize>,
     ctl_by_index: HashMap<u32, usize>,
@@ -1301,7 +1528,27 @@ impl HudScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         let bg_by_id = assets.db.backgrounds.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
         let ctl_by_index = assets.db.controls.iter().enumerate().map(|(i, c)| (c.index, i)).collect();
-        HudScreen { assets, snapshot, hover_help: String::new(), bg_by_id, ctl_by_index }
+        HudScreen { assets, snapshot, gpu_minimap: None, hover_help: String::new(), bg_by_id, ctl_by_index }
+    }
+
+    /// Cached revision of the Renderer R3.8 GPU minimap (`0` when using CPU fallback).
+    pub fn gpu_minimap_revision(&self) -> u64 {
+        self.gpu_minimap.as_ref().map(|(rev, _)| *rev).unwrap_or(0)
+    }
+
+    /// Installs a GPU-composited minimap snapshot from Renderer R3.8 (`render.engine == wgpu`).
+    pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
+        self.gpu_minimap = Some((revision, snapshot));
+    }
+
+    /// Clears the Renderer R3.8 GPU minimap override, falling back to `snapshot.minimap` (`classic`).
+    pub fn clear_gpu_minimap(&mut self) {
+        self.gpu_minimap = None;
+    }
+
+    /// Returns the active minimap snapshot (Renderer R3.8 GPU texture when present, else CPU fallback).
+    pub fn active_minimap(&self) -> &MinimapSnapshot {
+        self.gpu_minimap.as_ref().map(|(_, m)| m).unwrap_or(&self.snapshot.minimap)
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -1366,7 +1613,11 @@ impl HudScreen {
             Vec::with_capacity(self.snapshot.backgrounds.len() + self.snapshot.controls.len());
 
         // 1. Visible backgrounds in exact `mDrawPriority` order.
+        let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT);
         for live_bg in &self.snapshot.backgrounds {
+            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO {
+                continue;
+            }
             let Some(&def_i) = self.bg_by_id.get(&live_bg.id) else { continue };
             let def = &self.assets.db.backgrounds[def_i];
             let rect = frac_to_rect(live_bg.rect_frac, viewport);
@@ -1419,28 +1670,60 @@ impl HudScreen {
 
             match def.role {
                 ControlRole::MiniMap => {
-                    let handle = self.snapshot.minimap.source.to_handle();
-                    let mm = HudMinimap::new(
-                        handle,
-                        self.snapshot.minimap.camera_lines,
-                        self.snapshot.minimap.show_camera_lines,
-                    );
+                    let active_mm = self.active_minimap();
+                    let handle = active_mm.source.to_handle();
+                    let mm = HudMinimap::new(handle, active_mm.camera_lines, active_mm.show_camera_lines);
                     items.push((rect, mm.into()));
                 }
+                ControlRole::UnitIconBar => {
+                    let bar = &self.snapshot.unit_icon_bar;
+                    if !bar.slots.is_empty() {
+                        let frame = def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned();
+                        let slots = bar
+                            .slots
+                            .iter()
+                            .map(|s| UnitIconSlot {
+                                icon: self.assets.button_icon(s.button_id),
+                                health: s.health,
+                                marked: s.marked,
+                            })
+                            .collect();
+                        let icon_h = if bar.icon_h > 1.0 { bar.icon_h } else { rect.height };
+                        let icon_w = if bar.icon_w > 1.0 { bar.icon_w } else { icon_h };
+                        let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing);
+                        items.push((rect, widget.into()));
+                    }
+                }
                 ControlRole::Button => {
-                    let normal = def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned();
-                    let pressed = def.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned();
+                    let (normal, pressed) = if let Some(norm_idx) = live_ctl.attr_icons.0 {
+                        let n = self.assets.status_icons.get(&norm_idx).cloned();
+                        let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
+                        (n, p)
+                    } else {
+                        (
+                            def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                            def.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
+                        )
+                    };
+                    let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
                     let help = live_ctl.help.clone();
                     let key = probe_key_for_control(live_ctl.index);
+                    let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
                     let mut btn = SpriteButton::new(key)
+                        .underlay(underlay)
+                        .dither(self.assets.dither.clone())
                         .normal(normal)
                         .pressed(pressed)
-                        .backdrop(def.backdrop.map(rgba_color))
+                        .backdrop(backdrop)
                         .forced_pressed(live_ctl.pressed)
+                        .disabled(live_ctl.disabled)
                         .on_press(Message::ControlClicked(live_ctl.index))
                         .on_hover(move |over| {
                             Message::HoverHelp(if over && !help.is_empty() { Some(help.clone()) } else { None })
                         });
+                    if live_ctl.queue_count > 0 {
+                        btn = btn.count_label(format!("{}", live_ctl.queue_count), font, text_size);
+                    }
                     if !live_ctl.text.is_empty() {
                         btn =
                             btn.label(live_ctl.text.clone(), font, text_size, text_color).align_x(def.align.to_iced());
@@ -1448,28 +1731,54 @@ impl HudScreen {
                     items.push((rect, btn.into()));
                 }
                 ControlRole::StatusBar => {
-                    let (cur, max) = live_ctl.status.unwrap_or((0, 0));
-                    let frac = if max > 0 { (cur as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
-                    let fill_color = if live_ctl.index == CTL_HP_BAR {
-                        if frac > 0.35 {
-                            Color::from_rgb8(46, 186, 68)
-                        } else {
-                            Color::from_rgb8(210, 56, 48)
-                        }
-                    } else {
-                        Color::from_rgb8(76, 152, 224)
-                    };
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));
-                    let bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100)).text(
-                        if max > 0 { format!("{cur}/{max}") } else { String::new() },
-                        font,
-                        text_size,
-                        text_color,
-                    );
-                    items.push((rect, bar.into()));
+                    if let Some(d) = &live_ctl.status_detail {
+                        let frac = if d.max > 0 { (d.cur as f32 / d.max as f32).clamp(0.0, 1.0) } else { 0.0 };
+                        let fill_color = match d.color_code {
+                            1 => Color::from_rgb8(56, 132, 224),
+                            2 => Color::from_rgb8(224, 196, 48),
+                            _ => Color::from_rgb8(0, 255, 0),
+                        };
+                        let icon = d.icon_index.and_then(|i| self.assets.status_icons.get(&i).cloned());
+                        let bar_text_size = (11.5 * scale_y).round().max(9.0);
+                        let bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+                            .icon(icon)
+                            .show_backdrop(false)
+                            .values(
+                                d.value_top.clone(),
+                                d.value_bottom.clone(),
+                                self.assets.font_regular,
+                                bar_text_size,
+                                text_color,
+                            );
+                        items.push((rect, bar.into()));
+                    } else {
+                        let (cur, max) = live_ctl.status.unwrap_or((0, 0));
+                        let frac = if max > 0 { (cur as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
+                        let fill_color = if live_ctl.index == CTL_HP_BAR {
+                            if frac > 0.35 {
+                                Color::from_rgb8(46, 186, 68)
+                            } else {
+                                Color::from_rgb8(210, 56, 48)
+                            }
+                        } else {
+                            Color::from_rgb8(76, 152, 224)
+                        };
+                        let bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+                            .text(
+                                if max > 0 { format!("{cur}/{max}") } else { String::new() },
+                                font,
+                                text_size,
+                                text_color,
+                            );
+                        items.push((rect, bar.into()));
+                    }
                 }
                 ControlRole::Portrait | ControlRole::Bitmap => {
-                    let sprite = def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned();
+                    let sprite = live_ctl
+                        .button_icon_id
+                        .and_then(|id| self.assets.button_icon(id))
+                        .or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
                         items.push((rect, TiledSprite::single(h).into()));
                     } else {

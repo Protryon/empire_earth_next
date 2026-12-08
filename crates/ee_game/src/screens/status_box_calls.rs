@@ -4,8 +4,49 @@
 //! unit, the complex unit, the held text, LoadIcons' description and textures). The ops `hud_direct.rs` answers
 //! from the record itself never get here.
 
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::status_box::*;
+
+/// Live visual metadata recorded by `EEUIFMGStatusBox` for the iced HUD (pure safe readback).
+#[derive(Default)]
+struct BoxVisuals {
+    /// Form 11 control index (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
+    bar_icons: BTreeMap<u32, usize>,
+    /// Form 11 control index (`30, 31, 50, 51`) -> bar color code (`1` blue, `2` yellow, `3` green).
+    bar_colors: BTreeMap<u32, u8>,
+    /// Form 11 control index (`69..=77`) -> `(normal_icon_idx, pressed_icon_idx)`.
+    attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
+}
+
+static BOX_VISUALS: Mutex<BoxVisuals> =
+    Mutex::new(BoxVisuals { bar_icons: BTreeMap::new(), bar_colors: BTreeMap::new(), attr_icons: BTreeMap::new() });
+
+fn bar_control_index(box_ctl: i64) -> Option<u32> {
+    match box_ctl {
+        EE_SCREENS_BOX_CTL_LEFT_BAR => Some(30),
+        EE_SCREENS_BOX_CTL_MIDDLE_BAR => Some(31),
+        EE_SCREENS_BOX_CTL_THIRD_BAR => Some(51),
+        EE_SCREENS_BOX_CTL_FOURTH_BAR => Some(50),
+        _ => None,
+    }
+}
+
+/// Returns `(icon_index, color_code)` for a status bar control (`30, 31, 50, 51`).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn bar_visual(control_index: u32) -> (Option<usize>, u8) {
+    let v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
+    (v.bar_icons.get(&control_index).copied(), v.bar_colors.get(&control_index).copied().unwrap_or(3))
+}
+
+/// Returns `(normal_icon_index, pressed_icon_index)` for an attribute/upgrade button (`69..=77`).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn attr_visual(control_index: u32) -> (Option<usize>, Option<usize>) {
+    let v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
+    v.attr_icons.get(&control_index).copied().unwrap_or((None, None))
+}
 
 /// The three unit improvement textures (`LoadIcons`' index 1..3; 0 is unused).
 const SB_TEXTURE_NAMES: [&[u8]; 4] =
@@ -61,6 +102,11 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         }
         EE_SCREENS_BOX_OP_CIV => c.sb_text_civ(call),
         EE_SCREENS_BOX_OP_BAR_ICON => {
+            if let Some(ctl_idx) = bar_control_index(a) {
+                if (0..50).contains(&b) {
+                    BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner()).bar_icons.insert(ctl_idx, b as usize);
+                }
+            }
             let bar = c.sb_bar_control(call, a);
             let bitmap = c.sb_bitmap(b);
             let rectangle = c.sb_icon_rect(b);
@@ -68,10 +114,25 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
         }
         EE_SCREENS_BOX_OP_BAR_RANGE => c.sb_bar_range(call, a, b),
         EE_SCREENS_BOX_OP_BAR_VALUE => c.sb_bar_value(call, a, b),
-        EE_SCREENS_BOX_OP_BAR_COLOR => c.sb_bar_color(call, a, if b == 1 || b == 2 { b as u32 } else { 0 }),
+        EE_SCREENS_BOX_OP_BAR_COLOR => {
+            if let Some(ctl_idx) = bar_control_index(a) {
+                let color = if b == 1 || b == 2 { b as u8 } else { 3 };
+                BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner()).bar_colors.insert(ctl_idx, color);
+            }
+            c.sb_bar_color(call, a, if b == 1 || b == 2 { b as u32 } else { 0 });
+        }
         EE_SCREENS_BOX_OP_BAR_ENABLED => c.sb_bar_enabled(call, a, b != 0),
         EE_SCREENS_BOX_OP_STRETCH => c.sb_stretch(call, a, b, cc),
         EE_SCREENS_BOX_OP_SET_BITMAP => {
+            if (0..9).contains(&a) && (0..50).contains(&cc) {
+                let mut v = BOX_VISUALS.lock().unwrap_or_else(|e| e.into_inner());
+                let entry = v.attr_icons.entry(69 + a as u32).or_insert((None, None));
+                if b == 0 {
+                    entry.0 = Some(cc as usize);
+                } else {
+                    entry.1 = Some(cc as usize);
+                }
+            }
             if b == 0 {
                 c.sb_button_set_normal(call, a, cc)
             } else {

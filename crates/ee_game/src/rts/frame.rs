@@ -80,6 +80,61 @@ pub fn sync_minimap() {
     }
 }
 
+/// Result of polling Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`).
+pub enum GpuMinimapRead {
+    /// `render.engine != wgpu` (or renderer has no minimap yet): keep the CPU minimap fallback.
+    Inactive,
+    /// Uploaded GPU minimap revision matches the caller's cached revision: reuse cached handle.
+    Unchanged,
+    /// New GPU-composited minimap frame read from `Renderer::minimap()`.
+    Updated {
+        revision: u64,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        camera_lines: [[f32; 4]; 4],
+        show_camera_lines: bool,
+    },
+}
+
+/// Reads Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`) when `render.engine == wgpu`.
+/// Uploads any pending `MinimapDesc` first, skips readback when `revision() == last_revision`, and returns
+/// [`GpuMinimapRead::Inactive`] when `render.engine == classic` so the CPU minimap fallback stays active.
+#[cfg(not(test))]
+pub fn read_gpu_minimap(last_revision: u64) -> GpuMinimapRead {
+    if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
+        return GpuMinimapRead::Inactive;
+    }
+    sync_minimap();
+    let mut out = GpuMinimapRead::Inactive;
+    draw_into_frame(&mut |r, targets| {
+        if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {
+            r.upload_minimap(&desc, targets.device, targets.queue);
+        }
+        let mm = r.minimap();
+        let rev = mm.revision();
+        let (w, h) = mm.size();
+        if w == 0 || h == 0 || rev == 0 {
+            return;
+        }
+        if rev == last_revision {
+            out = GpuMinimapRead::Unchanged;
+            return;
+        }
+        if let Some((rw, rh, rgba)) = mm.readback_rgba(targets.device, targets.queue) {
+            let (camera_lines, show_camera_lines) = mm.camera_lines();
+            out =
+                GpuMinimapRead::Updated { revision: rev, width: rw, height: rh, rgba, camera_lines, show_camera_lines };
+        }
+    });
+    out
+}
+
+#[cfg(test)]
+pub fn read_gpu_minimap(_last_revision: u64) -> GpuMinimapRead {
+    GpuMinimapRead::Inactive
+}
+
 /// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay when `render.engine == wgpu`.
 /// Returns `true` when the classic save-under/draw/restore-under path should draw the pointer instead.
 #[cfg(not(test))]

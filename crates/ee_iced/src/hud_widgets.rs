@@ -145,6 +145,8 @@ struct SpriteButtonState {
 /// Interactive HUD button drawn from sprite cuts (`normal` / `pressed`), with optional overlay icon and label.
 pub struct SpriteButton<'a, M> {
     key: &'static str,
+    underlay: Option<image::Handle>,
+    dither: Option<image::Handle>,
     normal: Option<image::Handle>,
     pressed: Option<image::Handle>,
     overlay: Option<image::Handle>,
@@ -152,6 +154,7 @@ pub struct SpriteButton<'a, M> {
     border_color: Option<Color>,
     border_width: f32,
     label: String,
+    count_label: String,
     font: iced_core::Font,
     text_size: f32,
     text_color: Color,
@@ -168,6 +171,8 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
     pub fn new(key: &'static str) -> Self {
         Self {
             key,
+            underlay: None,
+            dither: None,
             normal: None,
             pressed: None,
             overlay: None,
@@ -175,6 +180,7 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             border_color: None,
             border_width: 0.0,
             label: String::new(),
+            count_label: String::new(),
             font: iced_core::Font::DEFAULT,
             text_size: 12.0,
             text_color: Color::WHITE,
@@ -186,6 +192,26 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             on_press: None,
             on_hover: None,
         }
+    }
+
+    /// Icon image drawn full-bleed UNDER the normal/pressed border sprite (e.g. `EEUIFMGStatusButton` icon).
+    pub fn underlay(mut self, handle: Option<image::Handle>) -> Self {
+        self.underlay = handle;
+        self
+    }
+
+    /// Dither image drawn over `underlay` (under the border) when `disabled` is true.
+    pub fn dither(mut self, handle: Option<image::Handle>) -> Self {
+        self.dither = handle;
+        self
+    }
+
+    /// Build-queue count drawn at the top-left corner `(x + 3, y + 1)`.
+    pub fn count_label(mut self, label: impl Into<String>, font: iced_core::Font, size: f32) -> Self {
+        self.count_label = label.into();
+        self.font = font;
+        self.text_size = size;
+        self
     }
 
     pub fn normal(mut self, handle: Option<image::Handle>) -> Self {
@@ -367,10 +393,32 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             );
         }
 
+        if let Some(underlay) = &self.underlay {
+            let picture = image::Image::new(underlay.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            renderer.draw_image(picture, bounds, clip);
+            if self.disabled {
+                if let Some(dither) = &self.dither {
+                    renderer.with_layer(clip, |renderer| {
+                        let dp =
+                            image::Image::new(dither.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                        renderer.draw_image(dp, bounds, clip);
+                    });
+                }
+            }
+        }
+
         let sprite = if is_pressed { self.pressed.as_ref().or(self.normal.as_ref()) } else { self.normal.as_ref() };
         if let Some(handle) = sprite {
-            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
-            renderer.draw_image(picture, bounds, clip);
+            if self.underlay.is_some() {
+                renderer.with_layer(clip, |renderer| {
+                    let picture =
+                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                    renderer.draw_image(picture, bounds, clip);
+                });
+            } else {
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                renderer.draw_image(picture, bounds, clip);
+            }
         }
 
         if let Some(overlay) = &self.overlay {
@@ -385,10 +433,29 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
             renderer.draw_image(picture, inner, clip);
         }
 
-        if self.disabled {
+        if self.disabled && (self.underlay.is_none() || self.dither.is_none()) {
             renderer.fill_quad(
                 renderer::Quad { bounds, ..renderer::Quad::default() },
                 Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45)),
+            );
+        }
+
+        if !self.count_label.is_empty() {
+            renderer.fill_text(
+                iced_core::Text {
+                    content: self.count_label.clone(),
+                    bounds: Size::new((bounds.width - 4.0).max(1.0), bounds.height),
+                    size: Pixels(self.text_size),
+                    line_height: text::LineHeight::default(),
+                    font: self.font,
+                    align_x: text::Alignment::Left,
+                    align_y: alignment::Vertical::Top,
+                    shaping: text::Shaping::Advanced,
+                    wrapping: text::Wrapping::None,
+                },
+                Point::new(bounds.x + 3.0, bounds.y + 1.0),
+                Color::WHITE,
+                clip,
             );
         }
 
@@ -564,13 +631,18 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudMinimap> for Element<'a, M, i
 // HudStatusBar
 // =====================================================================================================================
 
-/// Toolkit-style status bar (HP / energy / progress) with translucent track, border, proportional fill, and text.
+/// Toolkit-style status bar (HP / energy / progress) with optional left icon, top/bottom value labels,
+/// proportional fill, and optional upgradeable backdrop.
 pub struct HudStatusBar {
     fraction: f32,
     fill_color: Color,
     track_color: Color,
     border_color: Color,
+    icon: Option<image::Handle>,
+    show_backdrop: bool,
     text: String,
+    value_top: String,
+    value_bottom: String,
     font: iced_core::Font,
     text_size: f32,
     text_color: Color,
@@ -585,13 +657,44 @@ impl HudStatusBar {
             fill_color,
             track_color,
             border_color,
+            icon: None,
+            show_backdrop: true,
             text: String::new(),
+            value_top: String::new(),
+            value_bottom: String::new(),
             font: iced_core::Font::DEFAULT,
             text_size: 11.0,
             text_color: Color::WHITE,
             width: Length::Fill,
             height: Length::Fill,
         }
+    }
+
+    pub fn icon(mut self, icon: Option<image::Handle>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn show_backdrop(mut self, show: bool) -> Self {
+        self.show_backdrop = show;
+        self
+    }
+
+    /// Toolkit `EEUIFMGStatusBar` two-line right-aligned values (`value_top` above the bar, `value_bottom` below).
+    pub fn values(
+        mut self,
+        value_top: impl Into<String>,
+        value_bottom: impl Into<String>,
+        font: iced_core::Font,
+        size: f32,
+        color: Color,
+    ) -> Self {
+        self.value_top = value_top.into();
+        self.value_bottom = value_bottom.into();
+        self.font = font;
+        self.text_size = size;
+        self.text_color = color;
+        self
     }
 
     pub fn text(mut self, text: impl Into<String>, font: iced_core::Font, size: f32, color: Color) -> Self {
@@ -634,14 +737,109 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
     ) {
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds,
-                border: Border { color: self.border_color, width: 1.0, radius: 0.0.into() },
-                ..renderer::Quad::default()
-            },
-            Background::Color(self.track_color),
-        );
+
+        let toolkit_mode = self.icon.is_some() || !self.value_top.is_empty() || !self.value_bottom.is_empty();
+        if toolkit_mode {
+            // Match `EEUIFMGStatusBar` (`status_bar_calls.rs`): optional upgradeable backdrop, left square icon,
+            // thin centered bar at `inset = height * 0.46`, top-right `value_top`, bottom-right `value_bottom`.
+            if self.show_backdrop {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds,
+                        border: Border { color: self.border_color, width: 1.0, radius: 0.0.into() },
+                        ..renderer::Quad::default()
+                    },
+                    Background::Color(self.track_color),
+                );
+            }
+            let border = 1.0;
+            let icon_size = (bounds.width.min(bounds.height) - (border * 2.0 + 0.125)).max(1.0);
+            if let Some(icon) = &self.icon {
+                let icon_rect = Rectangle {
+                    x: (bounds.x + border).round(),
+                    y: (bounds.y + border).round(),
+                    width: icon_size.round(),
+                    height: icon_size.round(),
+                };
+                let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                renderer.draw_image(picture, icon_rect, clip);
+            }
+            let inset = bounds.height * 0.46;
+            let bar_left = (bounds.x + icon_size).round();
+            let bar_right = (bounds.x + bounds.width - (border + 2.0)).round();
+            let bar_top = (bounds.y + inset).round();
+            let bar_bottom = (bounds.y + bounds.height - inset).round().max(bar_top + 2.0);
+            let bar_w = (bar_right - bar_left).max(0.0);
+            let bar_h = (bar_bottom - bar_top).max(2.0);
+            if bar_w > 1.0 {
+                let bar_rect = Rectangle { x: bar_left, y: bar_top, width: bar_w, height: bar_h };
+                renderer.fill_quad(
+                    renderer::Quad { bounds: bar_rect, ..renderer::Quad::default() },
+                    Background::Color(Color::from_rgb8(116, 116, 116)),
+                );
+                let fill_w = (bar_w * self.fraction).round();
+                if fill_w > 0.5 {
+                    let fill_rect = Rectangle { x: bar_left, y: bar_top, width: fill_w, height: bar_h };
+                    renderer.fill_quad(
+                        renderer::Quad { bounds: fill_rect, ..renderer::Quad::default() },
+                        Background::Color(self.fill_color),
+                    );
+                }
+            }
+            let text_right = bounds.x + bounds.width - border;
+            let text_w = (bounds.width - border * 2.0).max(1.0);
+            if !self.value_top.is_empty() {
+                let top_h = (bar_top - (bounds.y + border + 2.0)).max(self.text_size);
+                renderer.fill_text(
+                    iced_core::Text {
+                        content: self.value_top.clone(),
+                        bounds: Size::new(text_w, top_h),
+                        size: Pixels(self.text_size),
+                        line_height: text::LineHeight::default(),
+                        font: self.font,
+                        align_x: text::Alignment::Right,
+                        align_y: alignment::Vertical::Center,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: text::Wrapping::None,
+                    },
+                    Point::new(text_right, bounds.y + border + 2.0 + top_h * 0.5),
+                    self.text_color,
+                    clip,
+                );
+            }
+            if !self.value_bottom.is_empty() {
+                let bot_top = bar_bottom + 2.0;
+                let bot_h = (bounds.y + bounds.height - border - bot_top).max(self.text_size);
+                renderer.fill_text(
+                    iced_core::Text {
+                        content: self.value_bottom.clone(),
+                        bounds: Size::new(text_w, bot_h),
+                        size: Pixels(self.text_size),
+                        line_height: text::LineHeight::default(),
+                        font: self.font,
+                        align_x: text::Alignment::Right,
+                        align_y: alignment::Vertical::Center,
+                        shaping: text::Shaping::Advanced,
+                        wrapping: text::Wrapping::None,
+                    },
+                    Point::new(text_right, bot_top + bot_h * 0.5),
+                    self.text_color,
+                    clip,
+                );
+            }
+            return;
+        }
+
+        if self.show_backdrop {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: Border { color: self.border_color, width: 1.0, radius: 0.0.into() },
+                    ..renderer::Quad::default()
+                },
+                Background::Color(self.track_color),
+            );
+        }
         let inner_w = (bounds.width - 2.0).max(0.0) * self.fraction;
         let inner_h = (bounds.height - 2.0).max(0.0);
         if inner_w > 0.5 && inner_h > 0.5 {
@@ -674,6 +872,154 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
 
 impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudStatusBar> for Element<'a, M, iced_core::Theme, R> {
     fn from(w: HudStatusBar) -> Self {
+        Element::new(w)
+    }
+}
+
+// =====================================================================================================================
+// HudUnitIconBar (selected-units strip, control 222 / EEUICUnitIconBar)
+// =====================================================================================================================
+
+/// One unit slot in [`HudUnitIconBar`].
+#[derive(Clone, Debug)]
+pub struct UnitIconSlot {
+    pub icon: Option<image::Handle>,
+    pub health: f32,
+    pub marked: bool,
+}
+
+/// Selected-units icon strip (`EEUICUnitIconBar`, control 222): unit portrait icons with top HP bars and bevel frames.
+pub struct HudUnitIconBar {
+    slots: Vec<UnitIconSlot>,
+    frame: Option<image::Handle>,
+    icon_size: (f32, f32),
+    spacing: f32,
+    width: Length,
+    height: Length,
+}
+
+impl HudUnitIconBar {
+    pub fn new(slots: Vec<UnitIconSlot>, frame: Option<image::Handle>, icon_size: (f32, f32), spacing: f32) -> Self {
+        Self { slots, frame, icon_size, spacing: spacing.clamp(0.05, 1.0), width: Length::Fill, height: Length::Fill }
+    }
+}
+
+impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar {
+    fn size(&self) -> Size<Length> {
+        Size::new(self.width, self.height)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(self.width, self.height, Size::ZERO))
+    }
+
+    fn operate(&mut self, _tree: &mut Tree, layout: Layout<'_>, _renderer: &R, operation: &mut dyn Operation) {
+        let mut tag = ProbeTag { key: "hud_unit_icon_bar", label: String::new() };
+        operation.custom(None, layout.bounds(), &mut tag);
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        if self.slots.is_empty() || bounds.width <= 0.0 || bounds.height <= 0.0 {
+            return;
+        }
+        let icon_h = if self.icon_size.1 > 1.0 { self.icon_size.1 } else { bounds.height };
+        let icon_w = if self.icon_size.0 > 1.0 { self.icon_size.0 } else { icon_h };
+        let step = icon_w * self.spacing + 1.0;
+        let offset = bounds.height * 0.1;
+        let black_h = bounds.height * 0.18 + offset;
+        let bar_top = bounds.y + bounds.height * 0.09;
+        let bar_h = offset.max(1.0);
+        let icon_y = bounds.y + black_h;
+        let icon_draw_h = (icon_h - black_h).max(1.0);
+
+        // Pass 1: unit icons.
+        for (i, slot) in self.slots.iter().enumerate() {
+            let x = bounds.x + i as f32 * step;
+            if x >= bounds.x + bounds.width {
+                break;
+            }
+            if let Some(handle) = &slot.icon {
+                let rect = Rectangle { x, y: icon_y, width: icon_w, height: icon_draw_h };
+                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                renderer.draw_image(picture, rect, clip);
+            }
+        }
+
+        // Pass 2: black/red/green HP bar strips on top of the top strip of each icon.
+        renderer.with_layer(clip, |renderer| {
+            for (i, slot) in self.slots.iter().enumerate() {
+                let x = bounds.x + i as f32 * step;
+                if x >= bounds.x + bounds.width {
+                    break;
+                }
+                let hp = slot.health.clamp(0.0, 1.0);
+                let black_rect = Rectangle { x, y: bounds.y, width: icon_w, height: black_h };
+                renderer.fill_quad(
+                    renderer::Quad { bounds: black_rect, ..renderer::Quad::default() },
+                    Background::Color(Color::BLACK),
+                );
+                let bar_left = x + icon_w * 0.1;
+                let bar_total = icon_w * 0.8;
+                let green_w = (bar_total * hp).max(0.0);
+                let red_w = (bar_total - green_w).max(0.0);
+                if red_w > 0.5 {
+                    let red_rect = Rectangle { x: bar_left + green_w, y: bar_top, width: red_w, height: bar_h };
+                    renderer.fill_quad(
+                        renderer::Quad { bounds: red_rect, ..renderer::Quad::default() },
+                        Background::Color(Color::from_rgb8(255, 0, 0)),
+                    );
+                }
+                if green_w > 0.5 {
+                    let green_rect = Rectangle { x: bar_left, y: bar_top, width: green_w, height: bar_h };
+                    renderer.fill_quad(
+                        renderer::Quad { bounds: green_rect, ..renderer::Quad::default() },
+                        Background::Color(Color::from_rgb8(0, 255, 0)),
+                    );
+                }
+            }
+        });
+
+        // Pass 3: bevel frame overlay + optional red selection outline.
+        renderer.with_layer(clip, |renderer| {
+            for (i, slot) in self.slots.iter().enumerate() {
+                let x = bounds.x + i as f32 * step;
+                if x >= bounds.x + bounds.width {
+                    break;
+                }
+                let frame_rect = Rectangle { x, y: bounds.y, width: icon_w, height: icon_h };
+                if let Some(frame) = &self.frame {
+                    let picture =
+                        image::Image::new(frame.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                    renderer.draw_image(picture, frame_rect, clip);
+                }
+                if slot.marked {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: frame_rect,
+                            border: Border { color: Color::from_rgb8(255, 0, 0), width: 1.0, radius: 0.0.into() },
+                            ..renderer::Quad::default()
+                        },
+                        Background::Color(Color::TRANSPARENT),
+                    );
+                }
+            }
+        });
+    }
+}
+
+impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudUnitIconBar> for Element<'a, M, iced_core::Theme, R> {
+    fn from(w: HudUnitIconBar) -> Self {
         Element::new(w)
     }
 }

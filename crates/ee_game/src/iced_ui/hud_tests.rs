@@ -244,14 +244,14 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
     assert_eq!(normal.pixels[0], 0);
     assert_eq!(normal.pixels[12], 180);
 
-    // Horizontal flip (`left > right`, as in `dbuiback.csv` `(199,70,-1,140)`).
+    // Horizontal flip (`left > right`, as in `dbuiback.csv` `(199,70,-1,140)` -> `0..199` mirrored).
     let flipped_h = cut_sprite(&tex, [3, 0, -1, 2]);
-    assert_eq!((flipped_h.width, flipped_h.height), (4, 2));
-    assert_eq!(flipped_h.pixels[0], 180);
-    assert_eq!(flipped_h.pixels[12], 0);
+    assert_eq!((flipped_h.width, flipped_h.height), (3, 2));
+    assert_eq!(flipped_h.pixels[0], 120);
+    assert_eq!(flipped_h.pixels[8], 0);
 
     // Horizontal + vertical flip (as in control group pressed `(40,40,0,0)`).
-    let flipped_hv = cut_sprite(&tex, [3, 1, -1, -1]);
+    let flipped_hv = cut_sprite(&tex, [4, 2, 0, 0]);
     assert_eq!((flipped_hv.width, flipped_hv.height), (4, 2));
     assert_eq!((flipped_hv.pixels[0], flipped_hv.pixels[1]), (180, 120));
 }
@@ -505,4 +505,67 @@ fn pixels_idle_selected_and_topbar_states() {
     let top_screen = HudScreen::new(assets, Snapshot::read(&mut top_host));
     let mut top_sim = sim_of(&top_screen, size);
     golden::check(&mut top_sim, "hud_topbar_chat");
+}
+
+#[test]
+fn r38_gpu_minimap_seam_overrides_and_falls_back() {
+    let mut host = FakeHudHost::idle();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+
+    // Initially using CPU fallback (`classic` / headless).
+    assert_eq!(screen.gpu_minimap_revision(), 0);
+    assert!(matches!(screen.active_minimap().source, MinimapSource::CpuPixels { .. }));
+    assert!(screen.active_minimap().show_camera_lines);
+
+    // Install R3.8 GPU-composited minimap readback (`render.engine == wgpu`).
+    let gpu_rgba = vec![0x44u8; 32 * 32 * 4];
+    let lines = [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.8, 0.9], [0.8, 0.9, 0.2, 0.9], [0.2, 0.9, 0.1, 0.1]];
+    let gpu_snap = MinimapSnapshot::from_gpu_readback(32, 32, gpu_rgba, lines, true);
+    assert!(matches!(gpu_snap.source, MinimapSource::GpuTexture(_)));
+    assert!(!gpu_snap.show_camera_lines, "GPU shader already composited camera lines");
+
+    screen.set_gpu_minimap(0xDEAD_BEEF, gpu_snap);
+    assert_eq!(screen.gpu_minimap_revision(), 0xDEAD_BEEF);
+    assert!(matches!(screen.active_minimap().source, MinimapSource::GpuTexture(_)));
+
+    // Renders cleanly through Simulator with GpuTexture active.
+    {
+        let mut sim = sim_of(&screen, DESIGN);
+        let _ = sim.snapshot(&iced_core::Theme::Dark);
+    }
+
+    // Clearing GPU override restores CPU fallback cleanly.
+    screen.clear_gpu_minimap();
+    assert_eq!(screen.gpu_minimap_revision(), 0);
+    assert!(matches!(screen.active_minimap().source, MinimapSource::CpuPixels { .. }));
+}
+
+#[test]
+fn unit_selected_detail_status_bar_and_icon_bar_render() {
+    let mut host = FakeHudHost::with_unit_selected();
+    let mut snap = Snapshot::read(&mut host);
+    // Attach detailed status bar + unit icon bar slots and verify clean layout/rendering.
+    if let Some(hp) = snap.controls.iter_mut().find(|c| c.index == CTL_HP_BAR) {
+        hp.status_detail = Some(StatusBarDetail {
+            cur: 65,
+            max: 65,
+            value_top: "+ 0".to_owned(),
+            value_bottom: "65/65".to_owned(),
+            icon_index: Some(0),
+            color_code: 3,
+            enabled: false,
+        });
+    }
+    snap.unit_icon_bar = UnitIconBarSnapshot {
+        icon_w: 36.0,
+        icon_h: 36.0,
+        spacing: 1.0,
+        slots: vec![
+            LiveUnitIcon { button_id: 0, health: 1.0, marked: false },
+            LiveUnitIcon { button_id: 0, health: 0.5, marked: true },
+        ],
+    };
+    let screen = HudScreen::new(Assets::synthetic(), snap);
+    let mut sim = sim_of(&screen, DESIGN);
+    let _ = sim.snapshot(&iced_core::Theme::Dark);
 }

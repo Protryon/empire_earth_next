@@ -2619,7 +2619,15 @@ impl hud::HudHost for LiveHudHost {
         if ctl.is_null() {
             return false;
         }
-        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
+        let (shown, id) = direct::with_fields(ctl, |f| (f.mDisplayMode == 1, f.mId)).unwrap_or((false, 0));
+        if !shown {
+            return false;
+        }
+        let group = direct::form_call(self.0, ee_ui::formobj::EeUiFormCall::EntityGroupById, id as isize, 0) as Cpp;
+        if !group.is_null() && direct::group_call(group, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) == 0 {
+            return false;
+        }
+        true
     }
 
     fn control_rect(&mut self, control: u32) -> Option<[f32; 4]> {
@@ -2643,10 +2651,109 @@ impl hud::HudHost for LiveHudHost {
         if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
             return None;
         }
+        let bar = crate::screens::uit_direct::sba_bar_ptr(ctl as usize) as Cpp;
+        let target = if !bar.is_null() { bar } else { ctl };
         let mut f = [0.0f32; 4];
-        let cur = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
-        let max = direct::status_call(ctl, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
+        let cur = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
+        let max = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
         Some((cur as i32, max as i32))
+    }
+
+    fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
+            return None;
+        }
+        let bar = crate::screens::uit_direct::sba_bar_ptr(ctl as usize) as Cpp;
+        let (cur, max) = if !bar.is_null() {
+            let mut f = [0.0f32; 4];
+            let c = direct::status_call(bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
+                .unwrap_or(0) as i32;
+            let m = direct::status_call(bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(0)
+                as i32;
+            (c, m)
+        } else {
+            (0, 0)
+        };
+        let v1 = crate::screens::uit_direct::sba_value_ptr(ctl as usize) as Cpp;
+        let v2 = crate::screens::uit_direct::sba_value2_ptr(ctl as usize) as Cpp;
+        let value_bottom = if !v1.is_null() {
+            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(v1)).into_owned()
+        } else {
+            String::new()
+        };
+        let value_top = if !v2.is_null() {
+            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(v2)).into_owned()
+        } else {
+            String::new()
+        };
+        let (icon_index, color_code) = crate::screens::status_box_calls::bar_visual(control);
+        let enabled = crate::screens::uit_direct::sba_enabled(ctl as usize);
+        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled })
+    }
+
+    fn button_icon_id(&mut self, control: u32) -> Option<i32> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return None;
+        }
+        if control == hud::CTL_PORTRAIT {
+            let btn = crate::screens::uit_direct::pt_button_object(ctl as usize);
+            return (btn != 0).then(|| crate::screens::uit_direct::mg_object_id(btn) as i32);
+        }
+        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
+            || (110..=205).contains(&control);
+        if is_cmd && crate::screens::uit_direct::sbt_draw_icon(ctl as usize) {
+            let btn = crate::screens::uit_direct::sbt_object(ctl as usize);
+            return (btn != 0).then(|| crate::screens::uit_direct::mg_object_id(btn) as i32);
+        }
+        None
+    }
+
+    fn button_disabled(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
+            || (110..=205).contains(&control);
+        if is_cmd {
+            return crate::screens::uit_direct::sbt_draw_icon(ctl as usize)
+                && !crate::screens::uit_direct::sbt_available(ctl as usize);
+        }
+        false
+    }
+
+    fn button_queue_count(&mut self, control: u32) -> i32 {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return 0;
+        }
+        let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
+            || (110..=205).contains(&control);
+        if is_cmd && crate::screens::uit_direct::sbt_show_count(ctl as usize) {
+            crate::screens::uit_direct::sbt_count(ctl as usize)
+        } else {
+            0
+        }
+    }
+
+    fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
+        crate::screens::status_box_calls::attr_visual(control)
+    }
+
+    fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
+        let snap = crate::screens::shells_icon_bar::icon_bar_snapshot();
+        hud::UnitIconBarSnapshot {
+            icon_w: snap.icon_w,
+            icon_h: snap.icon_h,
+            spacing: snap.spacing,
+            slots: snap
+                .slots
+                .into_iter()
+                .map(|(button_id, health, marked)| hud::LiveUnitIcon { button_id, health, marked })
+                .collect(),
+        }
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
@@ -2677,7 +2784,9 @@ impl hud::HudHost for LiveHudHost {
 
 #[cfg(not(test))]
 fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
-    hud::Snapshot::read(&mut LiveHudHost(form))
+    static FORM11_DB: std::sync::OnceLock<hud::Form11Db> = std::sync::OnceLock::new();
+    let db = FORM11_DB.get_or_init(|| hud::Form11Db::load_from_root(std::path::Path::new(".")));
+    hud::Snapshot::read_with_db(&mut LiveHudHost(form), db)
 }
 
 #[cfg(not(test))]
@@ -3517,6 +3626,34 @@ pub fn draw_frame() {
         }
         let mut messages = Vec::new();
         let mut logical_size = Size::ZERO;
+        // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before acquiring `draw_overlay`'s lock.
+        for layer in &mut rt.layers {
+            if let Screen::Hud(h) = layer {
+                match crate::rts::frame::read_gpu_minimap(h.gpu_minimap_revision()) {
+                    crate::rts::frame::GpuMinimapRead::Inactive => h.clear_gpu_minimap(),
+                    crate::rts::frame::GpuMinimapRead::Unchanged => {}
+                    crate::rts::frame::GpuMinimapRead::Updated {
+                        revision,
+                        width,
+                        height,
+                        rgba,
+                        camera_lines,
+                        show_camera_lines,
+                    } => {
+                        h.set_gpu_minimap(
+                            revision,
+                            hud::MinimapSnapshot::from_gpu_readback(
+                                width,
+                                height,
+                                rgba,
+                                camera_lines,
+                                show_camera_lines,
+                            ),
+                        );
+                    }
+                }
+            }
+        }
         let (layers, overlay) = (&rt.layers, &mut rt.overlay);
         crate::rts::frame::overlay(&mut |t| {
             let target = ee_iced::Target {

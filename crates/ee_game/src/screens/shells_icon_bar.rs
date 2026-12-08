@@ -41,6 +41,52 @@ pub(crate) trait IconBarFfi {
 }
 
 #[cfg(not(test))]
+use std::sync::Mutex;
+
+/// Live snapshot of the selected-units icon bar (`EEUICUnitIconBar`, control 222) for the iced HUD.
+#[cfg(not(test))]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct IconBarSnapshot {
+    pub icon_w: f32,
+    pub icon_h: f32,
+    pub spacing: f32,
+    /// `(dbbuttons row id, health fraction 0..1, marked/red-outline)`
+    pub slots: Vec<(i32, f32, bool)>,
+}
+
+#[cfg(not(test))]
+static ICON_BAR_SNAPSHOT: Mutex<IconBarSnapshot> =
+    Mutex::new(IconBarSnapshot { icon_w: 0.0, icon_h: 0.0, spacing: 1.0, slots: Vec::new() });
+
+/// Returns the latest selected-units icon bar snapshot.
+#[cfg(not(test))]
+pub(crate) fn icon_bar_snapshot() -> IconBarSnapshot {
+    ICON_BAR_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[cfg(not(test))]
+fn record_icon_bar(state: &crate::screens::icon_bar::IconBar) {
+    let buttons = if !state.copied_buttons.is_empty() { &state.copied_buttons } else { &state.buttons };
+    let health = if !state.copied_health.is_empty() { &state.copied_health } else { &state.health };
+    let select_icons =
+        if !state.copied_select_icons.is_empty() { &state.copied_select_icons } else { &state.select_icons };
+    let icon = if state.copied_icon.right > state.copied_icon.left { state.copied_icon } else { state.icon };
+    let spacing = if state.copied_spacing > 0.0 { state.copied_spacing } else { state.spacing };
+    let mut slots = Vec::with_capacity(buttons.len().min(35));
+    for (i, &btn) in buttons.iter().enumerate().take(35) {
+        let btn_id = crate::screens::uit_direct::mg_object_id(btn as usize) as i32;
+        let hp = health.get(i).copied().unwrap_or(1.0).clamp(0.0, 1.0);
+        let marked = select_icons.iter().any(|&s| s as usize == i);
+        slots.push((btn_id, hp, marked));
+    }
+    let mut snap = ICON_BAR_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    snap.icon_w = (icon.right - icon.left).max(0.0);
+    snap.icon_h = (icon.bottom - icon.top).max(0.0);
+    snap.spacing = spacing.clamp(0.05, 1.0);
+    snap.slots = slots;
+}
+
+#[cfg(not(test))]
 pub(crate) struct Ffi;
 
 #[cfg(not(test))]
@@ -53,18 +99,24 @@ impl IconBarFfi for Ffi {
     fn call(&self, op: IconBarOp, state: &mut Self::State, ctl: Cpp) -> i64 {
         use crate::screens::icon_bar_ffi;
         match op {
-            IconBarOp::CopyData => icon_bar_ffi::copy_data(state, ctl),
+            IconBarOp::CopyData => {
+                let r = icon_bar_ffi::copy_data(state, ctl);
+                record_icon_bar(state);
+                r
+            }
             IconBarOp::Draw => icon_bar_ffi::draw(state, ctl),
             IconBarOp::MouseLUp => icon_bar_ffi::mouse_l_up(state, ctl),
             IconBarOp::MouseRUp => icon_bar_ffi::mouse_r_up(state, ctl),
             IconBarOp::MouseMove => icon_bar_ffi::mouse_move(state, ctl),
             IconBarOp::Update => {
                 icon_bar_ffi::update(state, ctl);
+                record_icon_bar(state);
                 0
             }
         }
     }
     fn free(&self, state: Self::State, ctl: Cpp) {
+        *ICON_BAR_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = IconBarSnapshot::default();
         crate::screens::icon_bar_ffi::free(state, ctl);
     }
 }
