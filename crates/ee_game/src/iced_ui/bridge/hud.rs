@@ -78,8 +78,8 @@ impl hud::HudHost for LiveHudHost {
         if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
             return None;
         }
-        let bar = crate::screens::uit_direct::sba_bar_ptr(ctl as usize) as Cpp;
-        let target = if !bar.is_null() { bar } else { ctl };
+        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
+        let target = if !refs.bar.is_null() { refs.bar } else { ctl };
         let mut f = [0.0f32; 4];
         let cur = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)?;
         let max = direct::status_call(target, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)?;
@@ -91,26 +91,24 @@ impl hud::HudHost for LiveHudHost {
         if ctl.is_null() || !direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
             return None;
         }
-        let bar = crate::screens::uit_direct::sba_bar_ptr(ctl as usize) as Cpp;
-        let (cur, max) = if !bar.is_null() {
+        let refs = crate::screens::uit_direct::hud_status_bar_refs(ctl);
+        let (cur, max) = if !refs.bar.is_null() {
             let mut f = [0.0f32; 4];
-            let c = direct::status_call(bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
+            let c = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::CurrentRangeValue, 0, 0, &mut f)
                 .unwrap_or(0) as i32;
-            let m = direct::status_call(bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f).unwrap_or(0)
-                as i32;
+            let m = direct::status_call(refs.bar, ee_ui::statusobj::EeUiStatusBarCall::MaxRange, 0, 0, &mut f)
+                .unwrap_or(0) as i32;
             (c, m)
         } else {
             (0, 0)
         };
-        let v1 = crate::screens::uit_direct::sba_value_ptr(ctl as usize) as Cpp;
-        let v2 = crate::screens::uit_direct::sba_value2_ptr(ctl as usize) as Cpp;
-        let value_bottom = if !v1.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(v1)).into_owned()
+        let value_bottom = if !refs.value_bottom.is_null() {
+            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_bottom)).into_owned()
         } else {
             String::new()
         };
-        let value_top = if !v2.is_null() {
-            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(v2)).into_owned()
+        let value_top = if !refs.value_top.is_null() {
+            String::from_utf8_lossy(&crate::screens::hud_direct::label_text(refs.value_top)).into_owned()
         } else {
             String::new()
         };
@@ -120,8 +118,7 @@ impl hud::HudHost for LiveHudHost {
                 m.hud_box_visuals.bar_colors.get(&control).copied().unwrap_or(3),
             )
         });
-        let enabled = crate::screens::uit_direct::sba_enabled(ctl as usize);
-        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled })
+        Some(hud::StatusBarDetail { cur, max, value_top, value_bottom, icon_index, color_code, enabled: refs.enabled })
     }
 
     fn button_icon_id(&mut self, control: u32) -> Option<i32> {
@@ -130,14 +127,12 @@ impl hud::HudHost for LiveHudHost {
             return None;
         }
         if control == hud::CTL_PORTRAIT {
-            let btn = crate::screens::uit_direct::pt_button_object(ctl as usize);
-            return (btn != 0).then(|| crate::screens::uit_direct::mg_object_id(btn) as i32);
+            return crate::screens::uit_direct::hud_portrait_icon_id(ctl);
         }
         let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
             || (110..=205).contains(&control);
-        if is_cmd && crate::screens::uit_direct::sbt_draw_icon(ctl as usize) {
-            let btn = crate::screens::uit_direct::sbt_object(ctl as usize);
-            return (btn != 0).then(|| crate::screens::uit_direct::mg_object_id(btn) as i32);
+        if is_cmd {
+            return crate::screens::uit_direct::hud_status_button_state(ctl).icon_id;
         }
         None
     }
@@ -150,8 +145,8 @@ impl hud::HudHost for LiveHudHost {
         let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
             || (110..=205).contains(&control);
         if is_cmd {
-            return crate::screens::uit_direct::sbt_draw_icon(ctl as usize)
-                && !crate::screens::uit_direct::sbt_available(ctl as usize);
+            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
+            return st.draw_icon && !st.available;
         }
         false
     }
@@ -163,8 +158,13 @@ impl hud::HudHost for LiveHudHost {
         }
         let is_cmd = (hud::CTL_ACTION_FIRST..hud::CTL_ACTION_FIRST + hud::CTL_ACTION_COUNT as u32).contains(&control)
             || (110..=205).contains(&control);
-        if is_cmd && crate::screens::uit_direct::sbt_show_count(ctl as usize) {
-            crate::screens::uit_direct::sbt_count(ctl as usize)
+        if is_cmd {
+            let st = crate::screens::uit_direct::hud_status_button_state(ctl);
+            if st.show_count {
+                st.count
+            } else {
+                0
+            }
         } else {
             0
         }
