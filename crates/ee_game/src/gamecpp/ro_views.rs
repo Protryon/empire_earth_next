@@ -395,14 +395,13 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
     let map: Vec<(Option<(String, TextureLoad)>, u32)> =
         mesh.material_map_in_order().into_iter().map(|(texture, index)| (te_texture_named(texture), index)).collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
-    let (highlights, grid_runs): (Vec<([i32; 4], [f32; 3], f32)>, Vec<[i32; 4]>) = {
+    let (highlights, grid_runs) = {
         let s = snapshot();
         let brush =
             s.brush_shown.then_some((s.brush_tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
-        (
-            brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect(),
-            s.grid_runs.clone(),
-        )
+        let highlights: Vec<_> =
+            brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
+        (highlights, s.grid_runs.clone())
     };
     let grid_mode = crate::rts::render_objects::grid_mode() != 0;
     let grid_phase = globals::get!(gU4E9330);

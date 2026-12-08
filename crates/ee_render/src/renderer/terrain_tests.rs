@@ -554,8 +554,8 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     let mut pass = TerrainPass::default();
     assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
-    let has_red = pixels.chunks_exact(4).any(|p| p[2] > 200 && p[1] == 0 && p[0] == 0);
-    let has_cyan = pixels.chunks_exact(4).any(|p| p[0] > 200 && p[1] > 200 && p[2] == 0);
+    let has_red = pixels.as_chunks::<4>().0.iter().any(|p| p[2] > 200 && p[1] == 0 && p[0] == 0);
+    let has_cyan = pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200 && p[1] > 200 && p[2] == 0);
     assert!(has_red, "editor grid draws red edges");
     assert!(has_cyan, "textured grid-run line draws with AreaEffect texture colour");
 
@@ -565,7 +565,7 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
     let clipped = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(
-        clipped.chunks_exact(4).all(|p| p == [0, 0, 0, 255]),
+        clipped.as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]),
         "grid and grid lines are clipped where z buffer is 0.0"
     );
 }
