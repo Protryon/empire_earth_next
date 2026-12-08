@@ -411,40 +411,48 @@ impl CampaignEditorScreen {
         ));
         layers.push(place(
             [797.8, 80.1, 939.9, 104.1],
-            ProbeWrap::new(
-                "ce_input_password",
-                &self.snapshot.password,
-                text_input("", &self.snapshot.password)
-                    .on_input(Message::PasswordChanged)
-                    .on_submit(Message::SubmitPassword)
-                    .font(body_font)
-                    .size(body_size)
-                    .padding([3.0 * sy, 4.0 * sx])
-                    .style(black_input_style),
-            )
-            .into(),
+            theme::bevel_frame(
+                ProbeWrap::new(
+                    "ce_input_password",
+                    &self.snapshot.password,
+                    text_input("", &self.snapshot.password)
+                        .on_input(Message::PasswordChanged)
+                        .on_submit(Message::SubmitPassword)
+                        .font(body_font)
+                        .size(body_size)
+                        .padding([1.0 * sy, 3.0 * sx])
+                        .style(black_input_style_borderless),
+                )
+                .into(),
+                2.0,
+                true,
+            ),
         ));
 
         // Campaign Description multi-line black box (leaves 19px scrollbar gutter on right matching toolkit)
         layers.push(place(
             [572.6, 135.2, 994.0, 384.5],
-            container(ProbeWrap::new(
-                "ce_input_description",
-                &self.snapshot.description,
-                text_input("", &self.snapshot.description)
-                    .on_input(Message::DescriptionChanged)
-                    .font(body_font)
-                    .size(body_size)
-                    .padding([3.0 * sy, 4.0 * sx])
-                    .style(black_input_style),
-            ))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::BLACK)),
-                ..container::Style::default()
-            })
-            .into(),
+            theme::bevel_frame(
+                container(ProbeWrap::new(
+                    "ce_input_description",
+                    &self.snapshot.description,
+                    text_input("", &self.snapshot.description)
+                        .on_input(Message::DescriptionChanged)
+                        .font(body_font)
+                        .size(body_size)
+                        .padding([2.0 * sy, 3.0 * sx])
+                        .style(black_input_style_borderless),
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::BLACK)),
+                    ..container::Style::default()
+                })
+                .into(),
+                2.0,
+                true,
+            ),
         ));
 
         // Background Image combo box (`alpha = 0.5`, white text, dropdown arrow from `uicontrols.png`)
@@ -483,7 +491,10 @@ impl CampaignEditorScreen {
             ([462.5, 580.8, 562.5, 619.8], "ce_btn_move_up", "Up", Message::MoveScenarioUp),
             ([462.5, 630.8, 562.5, 669.9], "ce_btn_move_down", "Down", Message::MoveScenarioDown),
         ] {
-            layers.push(place(px, FlatButton::new(flat.clone(), key, label).on_press(msg).into()));
+            layers.push(place(
+                px,
+                theme::bevel_frame(FlatButton::new(flat.clone(), key, label).on_press(msg).into(), 2.0, false),
+            ));
         }
 
         // Translucent list boxes (`alpha = 0.5`)
@@ -553,7 +564,7 @@ fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(rect: Rectangle, content: Element<'
     .into()
 }
 
-fn black_input_style(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
+fn black_input_style_borderless(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
     text_input::Style {
         background: Background::Color(Color::BLACK),
         border: Border::default(),
@@ -571,17 +582,21 @@ fn black_input<'a, R: UiRenderer + 'a>(
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message, R> {
     let body_font = theme::sans(iced_core::font::Weight::Normal);
-    ProbeWrap::new(
-        probe_key,
-        value,
-        text_input("", value)
-            .on_input(on_input)
-            .font(body_font)
-            .size(text_size)
-            .padding([3.0, 4.0])
-            .style(black_input_style),
+    theme::bevel_frame(
+        ProbeWrap::new(
+            probe_key,
+            value,
+            text_input("", value)
+                .on_input(on_input)
+                .font(body_font)
+                .size(text_size)
+                .padding([1.0, 3.0])
+                .style(black_input_style_borderless),
+        )
+        .into(),
+        2.0,
+        true,
     )
-    .into()
 }
 
 fn list_box<'a, R: UiRenderer + 'a>(
@@ -613,12 +628,12 @@ fn list_box<'a, R: UiRenderer + 'a>(
     let box_el = container(scrollable(column(rows).spacing(1.0).width(Length::Fill)).height(Length::Fill))
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding([2.0, 3.0])
+        .padding([1.0, 2.0])
         .style(|_| container::Style {
             background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
             ..container::Style::default()
         });
-    ProbeWrap::new(probe_key, probe_label, box_el).into()
+    ProbeWrap::new(probe_key, probe_label, theme::bevel_frame(box_el.into(), 2.0, true)).into()
 }
 
 fn readonly_list_box<'a, R: UiRenderer + 'a>(
@@ -638,12 +653,12 @@ fn readonly_list_box<'a, R: UiRenderer + 'a>(
     let box_el = container(scrollable(column(rows).spacing(1.0).width(Length::Fill)).height(Length::Fill))
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding([2.0, 3.0])
+        .padding([1.0, 2.0])
         .style(|_| container::Style {
             background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
             ..container::Style::default()
         });
-    ProbeWrap::new(probe_key, format!("{} assets", items.len()), box_el).into()
+    ProbeWrap::new(probe_key, format!("{} assets", items.len()), theme::bevel_frame(box_el.into(), 2.0, true)).into()
 }
 
 #[cfg(test)]

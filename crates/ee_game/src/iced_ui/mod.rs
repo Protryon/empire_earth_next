@@ -3801,19 +3801,35 @@ pub fn draw_frame() {
         let mut messages = Vec::new();
         let mut logical_size = Size::ZERO;
         // Poll Renderer R3.8's persistent GPU minimap (`Renderer::minimap()`) before acquiring `draw_overlay`'s lock.
+        let editor_mm_frac = (
+            scenario_editor::RECT_MINIMAP[2] - scenario_editor::RECT_MINIMAP[0],
+            scenario_editor::RECT_MINIMAP[3] - scenario_editor::RECT_MINIMAP[1],
+        );
         for layer in &mut rt.layers {
             match layer {
-                Screen::Hud(h) => match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision()) {
-                    crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
-                    crate::rts::frame::GpuMinimapView::Unchanged => {}
-                    crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
-                        h.set_gpu_minimap(
+                Screen::Hud(h) => {
+                    let (rw, rh) = h.minimap_rect_frac();
+                    match crate::rts::frame::poll_gpu_minimap(h.gpu_minimap_revision(), rw, rh) {
+                        crate::rts::frame::GpuMinimapView::Inactive => h.clear_gpu_minimap(),
+                        crate::rts::frame::GpuMinimapView::Unchanged => {}
+                        crate::rts::frame::GpuMinimapView::Updated {
                             revision,
-                            hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
-                        );
+                            view,
+                            camera_lines,
+                            show_camera_lines,
+                        } => {
+                            h.set_gpu_minimap(
+                                revision,
+                                hud::MinimapSnapshot::from_gpu_view(view, revision, camera_lines, show_camera_lines),
+                            );
+                        }
                     }
-                },
-                Screen::ScenarioEditor(se) => match crate::rts::frame::poll_gpu_minimap(se.gpu_minimap_revision()) {
+                }
+                Screen::ScenarioEditor(se) => match crate::rts::frame::poll_gpu_minimap(
+                    se.gpu_minimap_revision(),
+                    editor_mm_frac.0,
+                    editor_mm_frac.1,
+                ) {
                     crate::rts::frame::GpuMinimapView::Inactive => se.clear_gpu_minimap(),
                     crate::rts::frame::GpuMinimapView::Unchanged => {}
                     crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {
@@ -3823,7 +3839,11 @@ pub fn draw_frame() {
                         );
                     }
                 },
-                Screen::EditorTriggers(et) => match crate::rts::frame::poll_gpu_minimap(et.gpu_minimap_revision()) {
+                Screen::EditorTriggers(et) => match crate::rts::frame::poll_gpu_minimap(
+                    et.gpu_minimap_revision(),
+                    editor_mm_frac.0,
+                    editor_mm_frac.1,
+                ) {
                     crate::rts::frame::GpuMinimapView::Inactive => et.clear_gpu_minimap(),
                     crate::rts::frame::GpuMinimapView::Unchanged => {}
                     crate::rts::frame::GpuMinimapView::Updated { revision, view, camera_lines, show_camera_lines } => {

@@ -472,11 +472,14 @@ impl EeAppMiniMap {
     /// top-down 128 x 128 RGBA8 image for the iced HUD minimap seam (until Renderer R3.8 provides a GPU texture).
     pub fn composite_rgba(&self) -> Vec<u8> {
         let terrain = self.terrain_shadow.lock().unwrap_or_else(|e| e.into_inner());
+        let min_side = self.width.min(self.height);
+        let cell_extent = if min_side > 0 && min_side < SIDE { min_side as f32 } else { SIDE as f32 };
         let mut out = vec![0u8; 128 * 128 * 4];
         for y in 0..128usize {
-            let cy = y / 2;
+            let cy = (((y as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
             for x in 0..128usize {
-                let cx = x / 2;
+                let cx =
+                    (((x as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
                 let t565 = terrain.get(y * 128 + x).copied().unwrap_or(0);
                 let tr = (((t565 >> 11) & 0x1f) as u32 * 255 / 31) as u32;
                 let tg = (((t565 >> 5) & 0x3f) as u32 * 255 / 63) as u32;

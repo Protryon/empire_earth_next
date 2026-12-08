@@ -702,6 +702,37 @@ pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) 
         .into()
 }
 
+/// Toolkit 3D bevel highlight (`EEUIControl` raised top/left, sunken bottom/right).
+pub const BEVEL_LIGHT: Color = Color::from_rgb8(176, 194, 193);
+/// Toolkit 3D bevel shadow (`EEUIControl` sunken top/left, raised bottom/right).
+pub const BEVEL_DARK: Color = Color::from_rgb8(89, 101, 100);
+
+/// Wraps `content` in a crisp `thickness`-pixel 3D bevel (sunken when `sunken == true`, raised otherwise).
+pub fn bevel_frame<'a, M: 'a, R: UiRenderer + 'a>(
+    content: Element<'a, M, R>,
+    thickness: f32,
+    sunken: bool,
+) -> Element<'a, M, R> {
+    let (tl, br) = if sunken { (BEVEL_DARK, BEVEL_LIGHT) } else { (BEVEL_LIGHT, BEVEL_DARK) };
+    let t = thickness.max(1.0);
+    let h_bar = |c: Color| {
+        container(Space::new().width(Length::Fill).height(Length::Fixed(t)))
+            .width(Length::Fill)
+            .height(Length::Fixed(t))
+            .style(move |_| container::Style { background: Some(c.into()), ..Default::default() })
+    };
+    let v_bar = |c: Color| {
+        container(Space::new().width(Length::Fixed(t)).height(Length::Fill))
+            .width(Length::Fixed(t))
+            .height(Length::Fill)
+            .style(move |_| container::Style { background: Some(c.into()), ..Default::default() })
+    };
+    let inner = row![v_bar(tl), container(content).width(Length::Fill).height(Length::Fill), v_bar(br)]
+        .width(Length::Fill)
+        .height(Length::Fill);
+    column![h_bar(tl), inner, h_bar(br)].width(Length::Fill).height(Length::Fill).into()
+}
+
 /// Loads the game's built-in fonts into iced's text system once, and only them (for headless unit tests: a face
 /// the tests name and did not load must not come from the machine's fonts, or the goldens would differ between
 /// machines).

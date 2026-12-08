@@ -303,11 +303,16 @@ impl SaveGameDialog {
                     selection: Color::from_rgb8(50, 100, 200),
                 }
             });
-        let edit_box = container(edit)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_y(Length::Fill)
-            .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() });
+        let edit_box = theme::bevel_frame(
+            container(edit)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_y(Length::Fill)
+                .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() })
+                .into(),
+            2.0,
+            true,
+        );
         layers.push(theme::place(
             ProbeWrap::new("save_name", self.snapshot.file_name.clone(), edit_box),
             er.x,

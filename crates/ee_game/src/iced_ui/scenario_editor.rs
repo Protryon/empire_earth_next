@@ -1010,7 +1010,7 @@ impl ScenarioEditorScreen {
         };
         let font = theme::sans(iced_core::font::Weight::Normal);
         let text_sz = (11.0 * sy).clamp(8.5, 16.0);
-        let gold = Color::from_rgb8(245, 225, 145);
+        let gold = Color::from_rgb8(255, 248, 32);
         let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
@@ -1157,6 +1157,45 @@ impl ScenarioEditorScreen {
                 }
 
                 // Terrain Type list (`editor_terrain.rs`: header x=250, y=621, w=200, h=11; list y=636, h=85)
+                let make_scrollbar = || -> Element<'_, Message, R> {
+                    container(
+                        column![
+                            container(Space::new().width(Length::Fill).height(Length::Fixed(16.0 * sy))).style(|_| {
+                                container::Style {
+                                    background: Some(Background::Color(Color::from_rgb8(118, 125, 122))),
+                                    border: Border {
+                                        color: Color::from_rgb8(80, 86, 84),
+                                        width: 1.0,
+                                        radius: 0.0.into(),
+                                    },
+                                    ..container::Style::default()
+                                }
+                            }),
+                            Space::new().height(Length::Fill),
+                            container(Space::new().width(Length::Fill).height(Length::Fixed(16.0 * sy))).style(|_| {
+                                container::Style {
+                                    background: Some(Background::Color(Color::from_rgb8(118, 125, 122))),
+                                    border: Border {
+                                        color: Color::from_rgb8(80, 86, 84),
+                                        width: 1.0,
+                                        radius: 0.0.into(),
+                                    },
+                                    ..container::Style::default()
+                                }
+                            }),
+                        ]
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                    )
+                    .width(Length::Fixed(17.0 * sx))
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
+                        border: Border { color: Color::from_rgb8(89, 101, 100), width: 1.0, radius: 0.0.into() },
+                        ..container::Style::default()
+                    })
+                    .into()
+                };
                 layers.push(place(250.0, 621.0, 200.0, 11.0, make_header("Terrain Type")));
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette {
@@ -1180,14 +1219,20 @@ impl ScenarioEditorScreen {
                         .on_press(Message::SelectTerrain(item.id));
                     rows.push(b.into());
                 }
-                let list_el = container(scrollable(column(rows).spacing(0.0).width(Length::Fill)).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(dark_bg)),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    });
+                let list_inner = theme::bevel_frame(
+                    container(scrollable(column(rows).spacing(0.0).width(Length::Fill)).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(dark_bg)),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        })
+                        .into(),
+                    2.0,
+                    true,
+                );
+                let list_el = row![list_inner, make_scrollbar()].width(Length::Fill).height(Length::Fill);
                 layers.push(place(
                     250.0,
                     636.0,
@@ -1198,41 +1243,65 @@ impl ScenarioEditorScreen {
 
                 // Terrain Color list (`editor_terrain.rs`: header x=455, y=621, w=120, h=11; list y=636, h=85)
                 layers.push(place(455.0, 621.0, 120.0, 11.0, make_header("Terrain Color")));
-                const SWATCHES: [Color; 5] = [
-                    Color::from_rgb(146.0 / 255.0, 141.0 / 255.0, 122.0 / 255.0),
-                    Color::from_rgb(139.0 / 255.0, 134.0 / 255.0, 93.0 / 255.0),
-                    Color::from_rgb(129.0 / 255.0, 130.0 / 255.0, 130.0 / 255.0),
-                    Color::from_rgb(146.0 / 255.0, 141.0 / 255.0, 122.0 / 255.0),
-                    Color::from_rgb(136.0 / 255.0, 147.0 / 255.0, 152.0 / 255.0),
+                const SWATCH_RAMPS: [(Color, Color); 5] = [
+                    (
+                        Color::from_rgb(151.0 / 255.0, 146.0 / 255.0, 136.0 / 255.0),
+                        Color::from_rgb(138.0 / 255.0, 132.0 / 255.0, 102.0 / 255.0),
+                    ),
+                    (
+                        Color::from_rgb(144.0 / 255.0, 140.0 / 255.0, 113.0 / 255.0),
+                        Color::from_rgb(133.0 / 255.0, 125.0 / 255.0, 65.0 / 255.0),
+                    ),
+                    (
+                        Color::from_rgb(135.0 / 255.0, 136.0 / 255.0, 138.0 / 255.0),
+                        Color::from_rgb(122.0 / 255.0, 123.0 / 255.0, 122.0 / 255.0),
+                    ),
+                    (
+                        Color::from_rgb(151.0 / 255.0, 146.0 / 255.0, 136.0 / 255.0),
+                        Color::from_rgb(138.0 / 255.0, 132.0 / 255.0, 102.0 / 255.0),
+                    ),
+                    (
+                        Color::from_rgb(141.0 / 255.0, 151.0 / 255.0, 158.0 / 255.0),
+                        Color::from_rgb(128.0 / 255.0, 141.0 / 255.0, 145.0 / 255.0),
+                    ),
                 ];
                 let mut swatch_rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(5);
-                for (i, col) in SWATCHES.into_iter().enumerate() {
+                for (i, (left_c, right_c)) in SWATCH_RAMPS.into_iter().enumerate() {
                     let bdr = if i == 0 {
                         Border { color: Color::from_rgb8(240, 220, 80), width: 1.0, radius: 0.0.into() }
                     } else {
                         Border::default()
                     };
+                    let grad = iced_core::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
+                        .add_stop(0.0, left_c)
+                        .add_stop(1.0, right_c);
                     swatch_rows.push(
                         container(Space::new().width(Length::Fill).height(Length::Fill))
                             .width(Length::Fill)
                             .height(Length::Fixed(16.8 * sy))
                             .style(move |_| container::Style {
-                                background: Some(Background::Color(col)),
+                                background: Some(Background::Gradient(iced_core::Gradient::Linear(grad))),
                                 border: bdr,
                                 ..container::Style::default()
                             })
                             .into(),
                     );
                 }
-                let color_box = container(column(swatch_rows).width(Length::Fill).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
-                        border: Border::default(),
-                        ..container::Style::default()
-                    });
-                layers.push(place(455.0, 636.0, 104.0, 85.0, color_box.into()));
+                let color_inner = theme::bevel_frame(
+                    container(column(swatch_rows).width(Length::Fill).height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .style(|_| container::Style {
+                            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                            border: Border::default(),
+                            ..container::Style::default()
+                        })
+                        .into(),
+                    2.0,
+                    true,
+                );
+                let color_box = row![color_inner, make_scrollbar()].width(Length::Fill).height(Length::Fill);
+                layers.push(place(455.0, 636.0, 120.0, 85.0, color_box.into()));
 
                 // Terrain texture preview box (`editor_terrain.rs`: x = r[2] + 10 = 584, y = 647, 64x64)
                 let preview = container(Space::new().width(Length::Fill).height(Length::Fill))
@@ -1377,7 +1446,7 @@ impl ScenarioEditorScreen {
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
 
-        let hdr = container(text("Brush Size").font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
+        let hdr = container(text("Brush Size").font(font).size(text_sz).color(Color::from_rgb8(255, 248, 32)))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(alignment::Horizontal::Center)
@@ -1398,7 +1467,7 @@ impl ScenarioEditorScreen {
                         .height(Length::Fixed(16.0 * sy))
                         .content_fit(ContentFit::Fill),
                     Space::new().width(Length::Fixed(4.0 * sx)),
-                    container(text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
+                    container(text(*label).font(font).size(text_sz).color(Color::from_rgb8(255, 248, 32)))
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .align_y(alignment::Vertical::Center)

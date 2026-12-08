@@ -657,7 +657,7 @@ impl CivBuilderScreen {
                 let mut st = scrollable::default(theme, status);
                 st.vertical_rail.background = None;
                 st.vertical_rail.border = Border::default();
-                st.vertical_rail.scroller.background = Color::from_rgba(0.35, 0.32, 0.25, 0.35).into();
+                st.vertical_rail.scroller.background = Color::TRANSPARENT.into();
                 st
             })
             .into()
@@ -976,14 +976,20 @@ impl CivBuilderScreen {
         for (idx, file) in files.iter().enumerate() {
             let is_sel = selected == Some(idx);
             let item = button(
-                text(file.clone())
-                    .size(13.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(if is_sel { theme::BUTTON_FOCUS_COLOR } else { Color::WHITE }),
+                container(
+                    text(file.clone())
+                        .size(12.5 * sy)
+                        .font(theme::sans(iced_core::font::Weight::Normal))
+                        .color(if is_sel { theme::BUTTON_FOCUS_COLOR } else { Color::WHITE }),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
             )
             .on_press(on_select(idx))
-            .padding([1.5 * sy, 4.0 * sx])
+            .padding([0.0, 4.0 * sx])
             .width(Length::Fill)
+            .height(Length::Fixed(17.0 * sy))
             .style(move |_theme, status| {
                 let bg = if is_sel {
                     Some(FILE_SELECTED_BG.into())

@@ -1578,6 +1578,16 @@ impl HudScreen {
         self.gpu_minimap.as_ref().map(|(rev, _)| *rev).unwrap_or(0)
     }
 
+    /// Fractional `(width, height)` of the HUD minimap control (`CTL_MINIMAP`) relative to the form.
+    pub fn minimap_rect_frac(&self) -> (f32, f32) {
+        self.snapshot
+            .controls
+            .iter()
+            .find(|c| c.index == CTL_MINIMAP)
+            .map(|c| (c.rect_frac[2] - c.rect_frac[0], c.rect_frac[3] - c.rect_frac[1]))
+            .unwrap_or((128.0 / DESIGN.width, 128.0 / DESIGN.height))
+    }
+
     /// Installs a GPU-composited minimap snapshot from Renderer R3.8 (`render.engine == wgpu`).
     pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
         self.gpu_minimap = Some((revision, snapshot));
