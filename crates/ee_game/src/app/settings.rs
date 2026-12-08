@@ -180,6 +180,10 @@ pub struct EeAppSettingsFields {
     pub mIcedWonDialogs: bool,
     /// port: the multiplayer game staging room drawn by iced (config.yaml `ui_iced: won_staging`)
     pub mIcedWonStaging: bool,
+    /// port: explicit windowed client width in pixels (config.yaml `display: window_width`; 0 = auto 80% of display)
+    pub mWindowWidth: i32,
+    /// port: explicit windowed client height in pixels (config.yaml `display: window_height`; 0 = auto 80% of display)
+    pub mWindowHeight: i32,
 }
 
 impl Default for EeAppSettingsFields {
@@ -303,6 +307,8 @@ impl Default for EeAppSettingsFields {
             mIcedWonInternet: false,
             mIcedWonDialogs: false,
             mIcedWonStaging: false,
+            mWindowWidth: 0,
+            mWindowHeight: 0,
         }
     }
 }
@@ -475,7 +481,9 @@ fn setting_rows() -> Vec<Row> {
         row("display", "window_mode", Long, s_long!(mWindowMode), 0, 1, false), // 0 full screen, 1 windowed
         row("display.resolution", "width", Long, s_long!(mGameWindowWidth), 1, ANY_MAXIMUM, false),
         row("display.resolution", "height", Long, s_long!(mGameWindowHeight), 1, ANY_MAXIMUM, false),
-        row("display", "ui_scale", Long, s_long!(mUIScale), 0, 300, false), // percent; 0 Auto
+        row("display", "window_width", Long, s_long!(mWindowWidth), 0, ANY_MAXIMUM, false), // 0 auto (80% of display)
+        row("display", "window_height", Long, s_long!(mWindowHeight), 0, ANY_MAXIMUM, false), // 0 auto (80% of display)
+        row("display", "ui_scale", Long, s_long!(mUIScale), 0, 300, false),                 // percent; 0 Auto
         row("display", "render_resolution", Long, s_long!(mRenderResolution), 50, 100, false),
         row("display", "frame_rate_limit", Long, s_long!(mFrameRateLimit), -1, 1000, false), // 0 v-sync, -1 none
         row("display", "brightness", Long, s_long!(mBrightness), 50, 200, false),
@@ -865,4 +873,14 @@ pub fn after_load(s: &mut EeAppSettingsFields, d: &EeAppSettingsFields, korean: 
     s.mFullScreen = !cfg!(feature = "test_profile") && s.mWindowMode == 0;
     s.mWaitForVSync = s.mFrameRateLimit == 0;
     rewrite
+}
+
+/// Explicit windowed client size (`display.window_width` / `display.window_height` > 0 when not full screen).
+/// Returns `None` in full screen or when either dimension is 0 (auto: 80% of the display).
+pub fn pinned_window_size(s: &EeAppSettingsFields) -> Option<(u32, u32)> {
+    if !s.mFullScreen && s.mWindowWidth > 0 && s.mWindowHeight > 0 {
+        Some((s.mWindowWidth as u32, s.mWindowHeight as u32))
+    } else {
+        None
+    }
 }

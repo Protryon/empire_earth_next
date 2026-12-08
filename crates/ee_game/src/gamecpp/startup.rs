@@ -985,8 +985,16 @@ pub fn ee_gamecpp_startup_display() -> bool {
         s.mTextureBitDepth = OTHER_DEPTH;
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
-    // 80% of the display): the render scale fills the display's pixels
-    super::app_direct_ops::game_size_from_preferences();
+    // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
+    // (display.window_width / display.window_height > 0) pins both the game mode and the window's client area.
+    let pinned_window = super::global_objects::with_pref(|p| crate::app::settings::pinned_window_size(p));
+    if let Some((pw, ph)) = pinned_window {
+        let s = super::records::settings();
+        s.mGameWindowWidth = pw;
+        s.mGameWindowHeight = ph;
+    } else {
+        super::app_direct_ops::game_size_from_preferences();
+    }
     let modes = super::app_direct_ops::screen_mode_count(screen() as u32);
     let mut mode = [0 as u32; 5];
     let (w, hgt, bits) = (
@@ -1015,16 +1023,18 @@ pub fn ee_gamecpp_startup_display() -> bool {
     super::app_direct_ops::screen_desktop_rect(core::ptr::from_mut(&mut desktop).cast());
     let origin = [desktop.left, desktop.top];
     let r = if !super::global_objects::with_pref(|p| p.mFullScreen) {
-        // windowed, a window of 80% of the display that keeps its size (GXGameSize; the frames scale to it)
-        let (mut ww, mut wh) = (0i32, 0i32);
-        if super::app_direct_ops::display_logical_size(&mut ww, &mut wh) == 0 || ww <= 0 {
-            ww = 800;
-            wh = 600;
+        // windowed: either the pinned client size (display.window_width/height) or 80% of the display
+        let (ww, wh) = if let Some((pw, ph)) = pinned_window {
+            (pw, ph)
         } else {
-            ww = ww * 4 / 5;
-            wh = wh * 4 / 5;
-        }
-        let r = super::app_direct_ops::create_game_window(origin[0], origin[1], ww as u32, wh as u32, 1);
+            let (mut w, mut h) = (0i32, 0i32);
+            if super::app_direct_ops::display_logical_size(&mut w, &mut h) == 0 || w <= 0 {
+                (800u32, 600u32)
+            } else {
+                ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
+            }
+        };
+        let r = super::app_direct_ops::create_game_window(origin[0], origin[1], ww, wh, 1);
         if r == KESE_OK {
             super::window_os_op(2);
         }
