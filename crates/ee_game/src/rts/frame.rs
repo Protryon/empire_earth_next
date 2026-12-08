@@ -20,6 +20,13 @@ pub fn end() {
     }
 }
 
+/// Drops cached CPU/GPU meshes and model descriptions on active map/session teardown so content-hashed procedural
+/// meshes do not accumulate across games.
+pub fn clear_meshes() {
+    #[cfg(not(test))]
+    with_renderer(|r| r.clear_meshes());
+}
+
 /// Runs `pass` on the wgpu renderer into the current frame's targets.
 pub fn run_pass(pass: Pass) {
     draw_into_frame(&mut |r, targets| {
