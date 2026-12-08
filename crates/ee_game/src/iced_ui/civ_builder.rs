@@ -13,6 +13,7 @@ use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::civ_builder::{
     EE_SCREENS_CB_ACCEPT_CHANGES, EE_SCREENS_CB_ACCEPT_CHANGE_NAME, EE_SCREENS_CB_ACCEPT_LOAD,
     EE_SCREENS_CB_ACCEPT_SAVE, EE_SCREENS_CB_CANCEL_CHANGES, EE_SCREENS_CB_CANCEL_LOAD, EE_SCREENS_CB_CANCEL_NAME,
@@ -468,11 +469,29 @@ pub struct CivBuilderScreen {
     assets: Assets,
     snap: Snapshot,
     help: Option<HelpTarget>,
+    /// The toolkit's fonts for the labels (`toolkit_text`; every civ builder text control scales to its rectangle).
+    fonts: FontCache,
 }
 
-/// Helper for unit tests and layout scaling.
+/// A control's rectangle (`rect`: its `dbuicontrols.csv` fractions in 1024 x 768 design pixels) laid out as the
+/// toolkit lays it out (`theme::scale_frac_rect`: whole inclusive pixels).
 pub fn control_rect(rect: [f32; 4], size: Size) -> Rectangle {
-    theme::scale_rect(rect, size)
+    let [l, t, r, b] = rect;
+    theme::scale_frac_rect([l / DESIGN.width, t / DESIGN.height, r / DESIGN.width, b / DESIGN.height], size)
+}
+
+/// The pixels a bitmap button's picture covers (`theme::bitmap_frac_rect`: a pixel more right and down).
+fn bitmap_rect(rect: [f32; 4], size: Size) -> Rectangle {
+    let r = control_rect(rect, size);
+    Rectangle { width: r.width + 1.0, height: r.height + 1.0, ..r }
+}
+
+/// A placed text as an element (nothing when there is no text).
+fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
+    match text {
+        Some(t) => t.into(),
+        None => Space::new().into(),
+    }
 }
 
 impl CivBuilderScreen {
@@ -482,7 +501,7 @@ impl CivBuilderScreen {
     }
 
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
-        CivBuilderScreen { assets, snap, help: None }
+        CivBuilderScreen { assets, snap, help: None, fonts: FontCache::default() }
     }
 
     /// The currently active form ID (7, 15, 16, or 17).
@@ -671,6 +690,7 @@ impl CivBuilderScreen {
         interactive: bool,
     ) {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
         let main = &self.snap.main;
 
         // Background (`civbuilder_back`, 4 x 3 tiles)
@@ -684,14 +704,15 @@ impl CivBuilderScreen {
 
         // Control 0 (196): Civ Name Title
         let r = control_rect(RECT_TITLE, size);
-        let title = container(
-            text(main.civ_name.clone())
-                .size(24.0 * sy)
-                .font(theme::serif(iced_core::font::Weight::Bold))
-                .color(DARK_BLUE_TEXT),
-        )
-        .center_x(Length::Fill)
-        .center_y(Length::Fill);
+        let title = placed(tk.label(
+            &main.civ_name,
+            r,
+            ControlFont::times(14, true, FontScale::Control),
+            0.0,
+            Align::Center,
+            false,
+            DARK_BLUE_TEXT,
+        ));
         layers.push(theme::place(title, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
 
         // Control 1 (197): New Civ / Rename Button (when visible)
@@ -703,12 +724,15 @@ impl CivBuilderScreen {
                     .on_press(Message::Press(EE_SCREENS_CB_SHOW_CHANGE_NAME))
                     .into()
             } else {
-                container(
-                    text(main.new_civ_label.clone())
-                        .size(13.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Normal))
-                        .color(Color::WHITE),
-                )
+                container(placed(tk.label(
+                    &main.new_civ_label,
+                    r,
+                    ControlFont::tahoma(14, false, FontScale::Control),
+                    0.0,
+                    Align::Center,
+                    false,
+                    Color::WHITE,
+                )))
                 .center_x(Length::Fill)
                 .center_y(Length::Fill)
                 .style(|_| container::Style {
@@ -723,7 +747,7 @@ impl CivBuilderScreen {
 
         // Control 2 (198): Load Civ Button
         if main.show_load {
-            let r = control_rect(RECT_LOAD_BTN, size);
+            let r = bitmap_rect(RECT_LOAD_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.load_skin.clone(), "load_civ", "")
                     .on_press(Message::Press(EE_SCREENS_CB_SHOW_LOAD))
@@ -742,15 +766,15 @@ impl CivBuilderScreen {
         // Controls 3..6 (199..202): Column headers
         let r = control_rect(RECT_PURCHASED_LABEL, size);
         layers.push(theme::place(
-            container(
-                text(main.purchased_label.clone())
-                    .size(17.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(DARK_BLUE_TEXT),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(alignment::Vertical::Center),
+            placed(tk.label(
+                &main.purchased_label,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Left,
+                false,
+                DARK_BLUE_TEXT,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -759,16 +783,15 @@ impl CivBuilderScreen {
 
         let r = control_rect(RECT_PURCHASED_COST, size);
         layers.push(theme::place(
-            container(
-                text(main.cost_label.clone())
-                    .size(17.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Right)
-            .align_y(alignment::Vertical::Center),
+            placed(tk.label(
+                &main.cost_label,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Right,
+                false,
+                Color::WHITE,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -777,15 +800,15 @@ impl CivBuilderScreen {
 
         let r = control_rect(RECT_AVAILABLE_LABEL, size);
         layers.push(theme::place(
-            container(
-                text(main.available_label.clone())
-                    .size(17.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(DARK_BLUE_TEXT),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(alignment::Vertical::Center),
+            placed(tk.label(
+                &main.available_label,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Left,
+                false,
+                DARK_BLUE_TEXT,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -794,16 +817,15 @@ impl CivBuilderScreen {
 
         let r = control_rect(RECT_AVAILABLE_COST, size);
         layers.push(theme::place(
-            container(
-                text(main.cost_label.clone())
-                    .size(17.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Right)
-            .align_y(alignment::Vertical::Center),
+            placed(tk.label(
+                &main.cost_label,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Right,
+                false,
+                Color::WHITE,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -829,16 +851,15 @@ impl CivBuilderScreen {
         // Controls 9..10 (205..206): Total Points Spent
         let r = control_rect(RECT_SPENT_LABEL, size);
         layers.push(theme::place(
-            container(
-                text(main.points_spent_label.clone())
-                    .size(17.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(DARK_BLUE_TEXT),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Right)
-            .align_y(alignment::Vertical::Center),
+            placed(tk.label(
+                &main.points_spent_label,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Right,
+                false,
+                DARK_BLUE_TEXT,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -846,14 +867,15 @@ impl CivBuilderScreen {
         ));
         let r = control_rect(RECT_SPENT_VALUE, size);
         layers.push(theme::place(
-            container(
-                text(main.points_spent.clone())
-                    .size(16.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(DARK_BLUE_TEXT),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill),
+            placed(tk.label(
+                &main.points_spent,
+                r,
+                ControlFont::tahoma(14, false, FontScale::Control),
+                0.0,
+                Align::Center,
+                false,
+                DARK_BLUE_TEXT,
+            )),
             r.x,
             r.y,
             Length::Fixed(r.width),
@@ -864,16 +886,15 @@ impl CivBuilderScreen {
         if main.show_points_left {
             let r = control_rect(RECT_LEFT_LABEL, size);
             layers.push(theme::place(
-                container(
-                    text(main.points_left_label.clone())
-                        .size(16.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Normal))
-                        .color(DARK_BLUE_TEXT),
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(alignment::Horizontal::Right)
-                .align_y(alignment::Vertical::Center),
+                placed(tk.label(
+                    &main.points_left_label,
+                    r,
+                    ControlFont::tahoma(14, false, FontScale::Control),
+                    0.0,
+                    Align::Right,
+                    false,
+                    DARK_BLUE_TEXT,
+                )),
                 r.x,
                 r.y,
                 Length::Fixed(r.width),
@@ -881,14 +902,15 @@ impl CivBuilderScreen {
             ));
             let r = control_rect(RECT_LEFT_VALUE, size);
             layers.push(theme::place(
-                container(
-                    text(main.points_left.clone())
-                        .size(16.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Normal))
-                        .color(DARK_BLUE_TEXT),
-                )
-                .center_x(Length::Fill)
-                .center_y(Length::Fill),
+                placed(tk.label(
+                    &main.points_left,
+                    r,
+                    ControlFont::tahoma(14, false, FontScale::Control),
+                    0.0,
+                    Align::Center,
+                    false,
+                    DARK_BLUE_TEXT,
+                )),
                 r.x,
                 r.y,
                 Length::Fixed(r.width),
@@ -898,7 +920,7 @@ impl CivBuilderScreen {
 
         // Control 15 (211): Save Civ Button
         if main.show_save {
-            let r = control_rect(RECT_SAVE_BTN, size);
+            let r = bitmap_rect(RECT_SAVE_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.save_skin.clone(), "save_civ", "")
                     .on_press(Message::Press(EE_SCREENS_CB_SHOW_SAVE))
@@ -916,7 +938,7 @@ impl CivBuilderScreen {
 
         // Control 16 (212): Exit / Cancel Button
         if main.show_exit {
-            let r = control_rect(RECT_EXIT_BTN, size);
+            let r = bitmap_rect(RECT_EXIT_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.exit_skin.clone(), "exit_civ", "")
                     .on_press(Message::Press(EE_SCREENS_CB_CANCEL_CHANGES))
@@ -934,7 +956,7 @@ impl CivBuilderScreen {
 
         // Control 17 (448): Accept Changes Button
         if main.show_accept {
-            let r = control_rect(RECT_ACCEPT_BTN, size);
+            let r = bitmap_rect(RECT_ACCEPT_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.accept_skin.clone(), "accept_civ", "")
                     .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_CHANGES))
@@ -1060,6 +1082,7 @@ impl CivBuilderScreen {
         size: Size,
     ) {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
         // Forms 15/16/17 are designed at 800x600 (`dbuiforms.csv`); `EEUIBGenericBackground` scales edges to 800x600.
         let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let flat = theme::flat_button_skin(0.5, 13.5 * sy);
@@ -1079,14 +1102,15 @@ impl CivBuilderScreen {
                 // Title
                 let r = control_rect(RECT_NAME_LABEL, size);
                 layers.push(theme::place(
-                    container(
-                        text(title.clone())
-                            .size(22.0 * sy)
-                            .font(theme::sans(iced_core::font::Weight::Normal))
-                            .color(Color::WHITE),
-                    )
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    placed(tk.label(
+                        &title,
+                        r,
+                        ControlFont::tahoma(14, false, FontScale::Control),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -1145,14 +1169,15 @@ impl CivBuilderScreen {
                 // Control 0 (419): Title (`tahoma_24`, centered)
                 let r = control_rect(RECT_SAVE_TITLE, size);
                 layers.push(theme::place(
-                    container(
-                        text(title.clone())
-                            .size(22.0 * sy)
-                            .font(theme::sans(iced_core::font::Weight::Normal))
-                            .color(Color::WHITE),
-                    )
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    placed(tk.label(
+                        &title,
+                        r,
+                        ControlFont::tahoma(14, false, FontScale::Control),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -1161,16 +1186,15 @@ impl CivBuilderScreen {
                 // Control 6 (3353): Name label (`tahoma_16`, right-aligned)
                 let r = control_rect(RECT_SAVE_NAME_LABEL, size);
                 layers.push(theme::place(
-                    container(
-                        text(name_label.clone())
-                            .size(15.0 * sy)
-                            .font(theme::sans(iced_core::font::Weight::Normal))
-                            .color(Color::WHITE),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_x(alignment::Horizontal::Right)
-                    .align_y(alignment::Vertical::Center),
+                    placed(tk.label(
+                        &name_label,
+                        r,
+                        ControlFont::tahoma(14, false, FontScale::Control),
+                        0.0,
+                        Align::Right,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -1239,14 +1263,15 @@ impl CivBuilderScreen {
                 // Control 0 (424): Title
                 let r = control_rect(RECT_LOAD_TITLE, size);
                 layers.push(theme::place(
-                    container(
-                        text(title.clone())
-                            .size(22.0 * sy)
-                            .font(theme::sans(iced_core::font::Weight::Normal))
-                            .color(Color::WHITE),
-                    )
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    placed(tk.label(
+                        &title,
+                        r,
+                        ControlFont::tahoma(14, false, FontScale::Control),
+                        0.0,
+                        Align::Center,
+                        false,
+                        Color::WHITE,
+                    )),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
