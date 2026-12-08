@@ -26,6 +26,7 @@ pub mod gltf_mesh;
 pub mod ids;
 pub mod minimap;
 pub mod model_pass;
+pub mod model_store;
 pub mod models;
 pub mod plan;
 pub mod pointer;
@@ -98,8 +99,9 @@ pub struct Renderer {
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
     textures: textures::Textures,
-    /// the models' meshes (uploaded once) and their pass
+    /// the models' meshes (uploaded once), model descriptions, and their pass
     meshes: models::MeshTable,
+    model_store: model_store::ModelStore,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -132,10 +134,115 @@ impl Renderer {
         self.engine
     }
 
-    /// Drops every cached CPU and GPU mesh (called between games so old meshes do not accumulate).
+    /// Drops every cached CPU and GPU mesh and model description (called between games so old meshes do not accumulate).
     pub fn clear_meshes(&mut self) {
         self.meshes.clear();
+        self.model_store.clear();
         self.models.clear_meshes();
+    }
+
+    /// Inserts a renderer-owned [`gltf_mesh::LoadedModel`] into [`model_store::ModelStore`].
+    pub fn register_model(&mut self, model: gltf_mesh::LoadedModel) -> model_store::ModelId {
+        self.model_store.insert(model)
+    }
+
+    /// Registers or replaces a static [`gltf_mesh::LoadedModel`] under an opaque external handle key.
+    pub fn register_model_handle(&mut self, handle: u64, model: gltf_mesh::LoadedModel) -> model_store::ModelId {
+        self.model_store.register_handle(handle, model)
+    }
+
+    /// Registers or replaces a dynamic/procedural [`gltf_mesh::LoadedModel`] under an opaque external handle key.
+    pub fn register_dynamic_model_handle(
+        &mut self,
+        handle: u64,
+        model: gltf_mesh::LoadedModel,
+    ) -> model_store::ModelId {
+        self.model_store.register_dynamic_handle(handle, model)
+    }
+
+    /// Loads a decoded [`crate::ge::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
+    /// [`model_store::ModelStore`] under `handle`.
+    pub fn register_cem_model(
+        &mut self,
+        handle: u64,
+        model: &crate::ge::model_store::CemModel,
+        shared: &[(u32, i32)],
+    ) -> Option<model_store::ModelId> {
+        let loaded = self.meshes.load_cem_model(model, shared)?;
+        Some(self.model_store.register_handle(handle, loaded))
+    }
+
+    /// Unregisters the [`gltf_mesh::LoadedModel`] associated with `handle`.
+    pub fn unregister_model_handle(&mut self, handle: u64) -> bool {
+        self.model_store.unregister_handle(handle)
+    }
+
+    /// Looks up the [`model_store::ModelId`] registered for `handle`.
+    pub fn model_by_handle(&self, handle: u64) -> Option<model_store::ModelId> {
+        self.model_store.id_by_handle(handle)
+    }
+
+    /// Read-only access to the renderer-owned [`model_store::ModelStore`].
+    pub fn model_store(&self) -> &model_store::ModelStore {
+        &self.model_store
+    }
+
+    /// Mutable access to the renderer-owned [`model_store::ModelStore`].
+    pub fn model_store_mut(&mut self) -> &mut model_store::ModelStore {
+        &mut self.model_store
+    }
+
+    /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
+    /// `Pass::Models` draw list.
+    pub fn record_model(
+        &mut self,
+        model: model_store::ModelId,
+        draw: &model_store::NodeDrawState,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: models::ModelState,
+    ) -> usize {
+        self.record_model_for(RecordTarget::Models, model, draw, view, detail, state)
+    }
+
+    /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
+    /// `Pass::Shadows` draw list.
+    pub fn record_shadow(
+        &mut self,
+        model: model_store::ModelId,
+        draw: &model_store::NodeDrawState,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: models::ModelState,
+    ) -> usize {
+        self.record_model_for(RecordTarget::Shadows, model, draw, view, detail, state)
+    }
+
+    /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into `target` (`Models`,
+    /// `Shadows`, or `Effects`).
+    pub fn record_model_for(
+        &mut self,
+        target: RecordTarget,
+        model: model_store::ModelId,
+        draw: &model_store::NodeDrawState,
+        view: &model_store::ModelView,
+        detail: f32,
+        state: models::ModelState,
+    ) -> usize {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        let dest = match target {
+            RecordTarget::Shadows => &mut frame.shadows.draws,
+            RecordTarget::Models => &mut frame.models,
+            RecordTarget::Effects => &mut frame.effects.models,
+            RecordTarget::None => return 0,
+        };
+        let start = dest.pieces.len();
+        let count = self.model_store.record_model(model, draw, view, detail, state, &self.meshes, dest).unwrap_or(0);
+        let end = dest.pieces.len();
+        if target == RecordTarget::Effects && end > start {
+            frame.effects.record_models(start, end);
+        }
+        count
     }
 
     /// Loads a decoded glTF [`crate::ge::model_store::CemModel`] hierarchy straight into [`models::MeshTable`].

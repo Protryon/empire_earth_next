@@ -11,13 +11,36 @@ use std::ops::Range;
 
 use ee_base::png::Failure;
 
-use super::models::{MeshData, MeshHasher, MeshId, MeshKey, MeshTable, ModelVertex};
+use super::models::{AddressMode, MeshData, MeshHasher, MeshId, MeshKey, MeshTable, ModelVertex, StageOp};
+use super::textures::TextureId;
 use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::find::{find_model, OpenFormatHost};
 use crate::openformats::{gltf_to_model, Resolver};
 
-/// Material metadata decoded from a glTF model node (matching `CemMaterial` values).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Identity 4x4 transform matrix (rows, column vectors).
+pub const IDENTITY_TRANSFORM: [[f32; 4]; 4] =
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+
+/// Axis-aligned bounding box in model-local space (`min` = bottom-left-front, `max` = top-right-back).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelBounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl ModelBounds {
+    /// Unit bounding box `[0..1]^3`, matching `GEBoundingBox()`'s default constructor.
+    pub const UNIT: Self = Self { min: [0.0; 3], max: [1.0; 3] };
+}
+
+impl Default for ModelBounds {
+    fn default() -> Self {
+        Self::UNIT
+    }
+}
+
+/// Material metadata decoded from a glTF model node (matching `CemMaterial` values and renderer material properties).
+#[derive(Clone, Debug, PartialEq)]
 pub struct LoadedMaterial {
     pub name: Vec<u8>,
     pub texture_filename: Vec<u8>,
@@ -26,6 +49,53 @@ pub struct LoadedMaterial {
     pub lod_ranges: Vec<(u32, u32)>,
     pub vertex_start: u32,
     pub vertex_count: u32,
+    /// Optional default texture resolved in [`super::textures::Textures`].
+    pub texture: Option<TextureId>,
+    /// Material diffuse & ambient RGB colour (default white `[1.0; 3]`).
+    pub diffuse: [f32; 3],
+    /// Material opacity (default `1.0`).
+    pub opacity: f32,
+    /// Material specular RGB colour (default `[0.0; 3]`).
+    pub specular: [f32; 3],
+    /// Material specular power (default `0.0`).
+    pub specular_power: f32,
+    /// Texture stage MIP-map LOD bias (default `0.0`).
+    pub mip_map_bias: f32,
+    /// Texture addressing mode (default `AddressMode::Wrap`).
+    pub address_mode: AddressMode,
+    /// Texture stage colour combiner operation (default `StageOp::Modulate`).
+    pub color_mode: StageOp,
+    /// Texture stage alpha combiner operation (default `StageOp::Modulate`).
+    pub alpha_mode: StageOp,
+}
+
+impl Default for LoadedMaterial {
+    fn default() -> Self {
+        Self {
+            name: Vec::new(),
+            texture_filename: Vec::new(),
+            texture_index: 0,
+            lod_ranges: Vec::new(),
+            vertex_start: 0,
+            vertex_count: 0,
+            texture: None,
+            diffuse: [1.0; 3],
+            opacity: 1.0,
+            specular: [0.0; 3],
+            specular_power: 0.0,
+            mip_map_bias: 0.0,
+            address_mode: AddressMode::Wrap,
+            color_mode: StageOp::Modulate,
+            alpha_mode: StageOp::Modulate,
+        }
+    }
+}
+
+impl LoadedMaterial {
+    /// `(polygon_start, polygon_length)` for `lod`, or `(0, 0)` when out of range.
+    pub fn lod_range(&self, lod: u32) -> (u32, u32) {
+        self.lod_ranges.get(lod as usize).copied().unwrap_or((0, 0))
+    }
 }
 
 /// One node of a glTF model hierarchy loaded into [`MeshTable`].
@@ -35,6 +105,12 @@ pub struct LoadedNode {
     pub key: MeshKey,
     pub name: Vec<u8>,
     pub center: [f32; 3],
+    /// Per-frame bounding radius about `center`.
+    pub frame_radii: Vec<f32>,
+    /// Per-frame local-space bounding box.
+    pub frame_boxes: Vec<ModelBounds>,
+    /// Per-frame internal transform (rows, column vectors).
+    pub internal_transforms: Vec<[[f32; 4]; 4]>,
     pub lods: Vec<Range<u32>>,
     pub materials: Vec<LoadedMaterial>,
     pub frame_count: u32,
@@ -55,6 +131,21 @@ impl LoadedNode {
     /// Total number of meshes in this subtree (self plus all descendants).
     pub fn mesh_count(&self) -> usize {
         1 + self.sub_models.iter().map(LoadedNode::mesh_count).sum::<usize>()
+    }
+
+    /// Bounding radius of `frame` (or `0.0` if out of range).
+    pub fn frame_radius(&self, frame: u32) -> f32 {
+        self.frame_radii.get(frame as usize).copied().unwrap_or(0.0)
+    }
+
+    /// Local bounding box of `frame` (or [`ModelBounds::UNIT`] if out of range).
+    pub fn frame_box(&self, frame: u32) -> ModelBounds {
+        self.frame_boxes.get(frame as usize).copied().unwrap_or(ModelBounds::UNIT)
+    }
+
+    /// Internal transform of `frame` (or [`IDENTITY_TRANSFORM`] if out of range).
+    pub fn internal_transform(&self, frame: u32) -> [[f32; 4]; 4] {
+        self.internal_transforms.get(frame as usize).copied().unwrap_or(IDENTITY_TRANSFORM)
     }
 }
 
@@ -99,6 +190,7 @@ pub fn parse_materials(model: &CemModel, lod_count: u32) -> Vec<LoadedMaterial> 
                 lod_ranges,
                 vertex_start,
                 vertex_count,
+                ..LoadedMaterial::default()
             }
         })
         .collect()
@@ -250,6 +342,28 @@ fn load_cem_node(
         *dst = src;
     }
     let materials = parse_materials(model, counts.lod);
+    let mut frame_radii = vec![0.0f32; counts.frame as usize];
+    let mut frame_boxes = vec![ModelBounds::UNIT; counts.frame as usize];
+    let mut internal_transforms = vec![IDENTITY_TRANSFORM; counts.frame as usize];
+    for i in 0..counts.frame as usize {
+        let Some(frame) = model.frames.get(i) else { continue };
+        if let Some(radius) = frame.radius {
+            frame_radii[i] = radius;
+        }
+        for (k, &value) in frame.transform.iter().take(16).enumerate() {
+            internal_transforms[i][k / 4][k % 4] = value;
+        }
+        for (k, &value) in frame.bbox.iter().take(6).enumerate() {
+            match k {
+                0 => frame_boxes[i].min[0] = value,
+                1 => frame_boxes[i].min[1] = value,
+                2 => frame_boxes[i].min[2] = value,
+                3 => frame_boxes[i].max[0] = value,
+                4 => frame_boxes[i].max[1] = value,
+                _ => frame_boxes[i].max[2] = value,
+            }
+        }
+    }
     let mut sub_models = Vec::with_capacity(model.sub_models.len());
     for (i, sub) in model.sub_models.iter().enumerate() {
         path.push(i as u32);
@@ -263,6 +377,9 @@ fn load_cem_node(
         key,
         name: model.name.clone(),
         center,
+        frame_radii,
+        frame_boxes,
+        internal_transforms,
         lods,
         materials,
         frame_count: counts.frame,

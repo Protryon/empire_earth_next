@@ -546,6 +546,27 @@ Deleted the obsolete classic 3D DX7/GE/GX rendering paths and `Engine::Classic` 
   - `core` (27/27 steady `yes/yes`): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` (particle noise floor).
 
 #### Remaining Prerequisites Before Deleting `ge/` & Old-UI 2D
-- **R4.1 (preload) -> R4.1b (renderer-owned model description walk)**: R4.1 preloads glTF into `MeshTable`; R4.1b must move the model hierarchy/material/LOD walk off `GeModels` (`dx7/draw_ffi.rs` + `ro_models.rs`) onto renderer-owned model descriptions before `ge/`'s model store can be deleted.
-- **R4.2b (sim-owned collision geometry)**: Move model-triangle hit tests off `ge/physical_walk.rs::GameModels` onto sim-owned collision geometry (keeping `oracle` seed 2 bit-for-bit identical) before deleting `ge/`'s model store.
+- **R4.1b (renderer-owned model description walk) — COMPLETE** (see below).
+- **R4.2b (sim-owned collision geometry) — COMPLETE** (`0bd050725`, `ee_sim::geom::collision::CollisionStore`).
+- **Ready for R4.4b**: Both rendering (`ModelStore`) and simulation collision (`CollisionStore`) now walk renderer-/sim-owned model descriptions instead of `ge/`'s model store or `GeModels`; `ge/`'s model store and `dx7/draw_ffi.rs::GeModels` bridge are ready for deletion in R4.4b.
 - **`iced` Phase 3 (old-UI 2D retirement)**: Keep `dx7/draw2d*`, `gx` 2D textured quad/blit/text paths, `ge/list2d*`, `ge/game_hosts*`, `ee_ui`, `ee_won_gui`, `render_lobby`, and `test_fixture.rs` until `iced` Phase 3 removes the old UI.
+
+### R4.1b Completion (2026-12-08, branch `r4-1b-renderer-model-walk`)
+
+Replaced per-frame `GeModels::new` / `GEModel` hierarchy walking and per-frame `ge_mesh_key` hashing with a pure safe Rust, renderer-owned `ModelStore` walk (**0 `unsafe`, 0 `repr(C)`, 0 crust** inside `crates/ee_render/src/renderer/`):
+
+1. **Renderer-owned `ModelStore` & `LoadedModel` hierarchy** (`crates/ee_render/src/renderer/{gltf_mesh.rs, model_store.rs, mod.rs}`):
+   - Enriched `LoadedNode` / `LoadedMaterial` with per-frame bounding radii (`frame_radii`), local bounding boxes (`frame_boxes: Vec<ModelBounds>`), per-frame internal transforms (`internal_transforms`), per-LOD ranges, and full material properties (diffuse, opacity, specular, specular power, texture, MIP bias, address mode, colour/alpha stage ops).
+   - Added `ModelStore` (keyed by typed `ModelId = Id<LoadedModel>` plus opaque transition handles distinguishing static glTF models from dynamic/procedural models), `ModelView` (pure safe Rust perspective frustum & orthographic box visibility + screen `pixel_size` matching `ge/rastobj.rs` bit-for-bit), `NodeDrawState` / `MaterialDrawOverride`, and recursive `record_model` / `record_shadow` / `record_model_for` emitting `ModelPiece` directly from preloaded `MeshId`s.
+2. **Lifecycle hooks & `ro_models.rs` switch** (`crates/ee_render/src/ge/modobj.rs`, `crates/ee_game/src/gamecpp/ro_models.rs`):
+   - `EeGeModel::store_loaded` registers root glTF models into `Renderer`'s `ModelStore` at load; `EeGeModel::destroy` unregisters them; `Renderer::clear_meshes` clears `ModelStore` alongside `MeshTable`.
+   - Removed `GeModels::new` / `model_pieces` / `piece` from `ro_models.rs` and switched all model, shadow, effect-model, and standalone `draw_model` passes to walk `ModelStore` (`record_model_for`). Static glTF models walk directly with preloaded `MeshId`s (zero `ge_mesh_key` or `ge_mesh_data` per frame); procedural/dynamic models (selection rings, static shadow quad, volcano, farms, command arrow) sync into `ModelStore` as dynamic entries and share the exact same walk.
+3. **Tests & Verification**:
+   - Added 4 CPU + llvmpipe GPU unit tests in `crates/ee_render/src/renderer/model_tests.rs` verifying multi-node hierarchy transform/scale composition and culling, root LOD selection & orthographic culling, material/specular/override & handle lifecycle, and GPU rendering of `ModelStore` models + shadows without `GEModel`.
+   - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `extern_c_classify.py --check --strict`, `unsafe_census.py --ratchet cb11961b3` (`ee_game` `unsafe_blocks` `-1`, `unsafe_total` `-1`, `+0` crust across workspace): all PASS.
+   - Unit tests: `ee_render` 907 passed, `ee_game` 1,521 (+ 6 integration) passed (0 failed).
+   - `tools/gates.sh`: `GATES PASS` (`tour`, `ai-game` PT 11109, `lan-game` PT host=2669 joiner=2659).
+   - `oracle` seed 2: bit-for-bit identical (`CT 3086 pt=43204 tick=43204 ms=2700250 rng=65664aa9 oos=c2b4de7e units=373/e960cc94 ai=73ed1e7a inputs=3`).
+   - `render_compare.py` (`wgpu` vs saved classic baselines):
+     - `extended` (15/15 steady `yes/yes`): 14/15 shots `<= 0.0066%`, `space-stars-farthest` `0.0408%`, minimap `0.0000%` (3/3).
+     - `core` (27/27 steady `yes/yes`): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.0640%` (particle noise floor).
