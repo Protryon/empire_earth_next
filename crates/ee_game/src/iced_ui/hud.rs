@@ -199,18 +199,10 @@ pub fn normalize_texture_stem(raw: &str) -> String {
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
 pub fn cut_sprite(tex: &Rgba, uv: [i32; 4]) -> Rgba {
     let [l, t, r, b] = uv;
-    let (flip_h, x0, x1) = if l > r {
-        let start = r.max(0) as u32;
-        (true, start, start.saturating_add((l - r) as u32))
-    } else {
-        (false, l.max(0) as u32, r.max(0) as u32)
-    };
-    let (flip_v, y0, y1) = if t > b {
-        let start = b.max(0) as u32;
-        (true, start, start.saturating_add((t - b) as u32))
-    } else {
-        (false, t.max(0) as u32, b.max(0) as u32)
-    };
+    let (flip_h, x0, x1) =
+        if l > r { (true, r.max(0) as u32, l.max(0) as u32) } else { (false, l.max(0) as u32, r.max(0) as u32) };
+    let (flip_v, y0, y1) =
+        if t > b { (true, b.max(0) as u32, t.max(0) as u32) } else { (false, t.max(0) as u32, b.max(0) as u32) };
     let mut img = tex.cut(x0..x1, y0..y1);
     if flip_h {
         img = img.flip_h();

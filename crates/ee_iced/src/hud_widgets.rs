@@ -1465,8 +1465,8 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
         let draw_h = (bounds.height - 1.0).max(1.0);
         let offset = draw_h * 0.1;
         let black_h = (draw_h * 0.18 + offset).round();
-        let bar_top = (bounds.y + draw_h * 0.09).round();
-        let bar_bottom = (bounds.y + draw_h * 0.09 + offset).round().max(bar_top + 1.0);
+        let bar_top = (bounds.y + draw_h * 0.09).ceil();
+        let bar_bottom = (bounds.y + draw_h * 0.09 + offset).ceil().max(bar_top + 1.0);
         let bar_h = bar_bottom - bar_top;
         let icon_y = (bounds.y + black_h).round();
         let icon_draw_h = (icon_h - black_h + 1.0).max(1.0);
@@ -1499,7 +1499,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
                     Background::Color(Color::BLACK),
                 );
                 let bar_left = (x + icon_w * 0.1).round();
-                let bar_right = (x + icon_w * 0.9).round();
+                let bar_right = (x + icon_w * 0.9).round() + 1.0;
                 let bar_total = (bar_right - bar_left).max(0.0);
                 let green_w = (bar_total * hp).round();
                 let red_w = (bar_total - green_w).max(0.0);
