@@ -102,6 +102,26 @@ impl PlacedText {
         (self.metrics.ascent_em + self.metrics.descent_em) * self.size
     }
 
+    /// The colour the text draws in unless a widget gives another ([`PlacedText::draw_at`]).
+    pub fn color(&self) -> Color {
+        self.color
+    }
+
+    /// Draws the text (and its shadow) with its glyph positions taken from `origin`, in `color`: how a widget draws
+    /// the label it was given laid out (its hover or focus colour instead of the text's own).
+    pub fn draw_at<R: iced_core::text::Renderer<Font = Font>>(
+        &self,
+        renderer: &mut R,
+        origin: Point,
+        color: Color,
+        clip: Rectangle,
+    ) {
+        if let Some((shadow, offset)) = self.shadow {
+            self.draw_glyphs(renderer, origin + offset, shadow, clip);
+        }
+        self.draw_glyphs(renderer, origin, color, clip);
+    }
+
     fn draw_glyphs<R: iced_core::text::Renderer<Font = Font>>(
         &self,
         renderer: &mut R,
@@ -164,11 +184,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for PlacedText {
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let origin = layout.bounds().position();
-        if let Some((color, offset)) = self.shadow {
-            self.draw_glyphs(renderer, origin + offset, color, *viewport);
-        }
-        self.draw_glyphs(renderer, origin, self.color, *viewport);
+        self.draw_at(renderer, layout.bounds().position(), self.color, *viewport);
     }
 }
 
