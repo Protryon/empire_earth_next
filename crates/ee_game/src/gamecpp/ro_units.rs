@@ -39,6 +39,18 @@ pub fn lists_view() -> EeGfxRfilFrame {
 /// The raster table's `bar_set`: the bar rhombus `which` (0 the fill, 1 its back) given a rectangle and four
 /// vertex colours, each kept when null.
 pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
+    let r = if rect.is_null() { None } else { Some(*super::records::ref_of(rect)) };
+    let cs = if colors.is_null() {
+        None
+    } else {
+        let s = super::slice_from_raw(colors, 4);
+        Some([s[0], s[1], s[2], s[3]])
+    };
+    if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
+        if super::ro_models::bar_set(slot, r, cs) {
+            return;
+        }
+    }
     if !rect.is_null() {
         super::gfxops_direct::bar_set_rect(which as usize, super::records::ref_of(rect));
     }
@@ -53,6 +65,9 @@ pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *cons
 /// # Safety
 /// `lines` holds `count` (at most 64) lines.
 pub fn ee_gamecpp_ru_screen_lines(lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
+    if super::ro_models::record_placement_lines(lines, start_u, end_u) {
+        return 0;
+    }
     for (i, line) in lines.iter().enumerate() {
         super::gfxops_direct::ru_line_coords(i, start_u, end_u);
         super::gfxops_direct::ru_line_color(
@@ -84,6 +99,24 @@ pub fn ee_gamecpp_ru_label(
     bottom: f32,
 ) {
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
+    let text_bytes = super::cstr_bytes(text.cast());
+    let est_height = match font {
+        1 => 12.0,
+        2 => 16.0,
+        _ => 10.0,
+    };
+    let targets =
+        ee_render::gfx::units::label_targets(y, if free_camera { 0.0 } else { est_height }, bottom, free_camera);
+    let mut clips = Vec::with_capacity(2);
+    if targets & 1 != 0 || targets & 4 != 0 {
+        clips.push(*super::records::ref_of(view));
+    }
+    if targets & 2 != 0 {
+        clips.push(*super::records::ref_of(strip));
+    }
+    if super::ro_models::record_label(text_bytes, x, y, [color.red, color.green, color.blue], font as u8, &clips) {
+        return;
+    }
     super::gfxops_direct::draw_text(
         x,
         y,
@@ -120,6 +153,9 @@ pub fn ee_gamecpp_ru_label(
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
 fn ru_units_effects(_: *mut c_void) {
+    // Flush any R3.7 unit/object bars recorded right before effects pass 5.
+    #[cfg(not(test))]
+    crate::rts::frame::flush_world2d();
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(5);
 }
@@ -169,6 +205,9 @@ pub fn ee_gamecpp_ru_frame_done() {
     }
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(3);
+    // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
+    #[cfg(not(test))]
+    crate::rts::frame::flush_world2d();
 }
 
 /// EEROUnits::LoadMedia: the bar rhombi (the back first), ee_gfx's textures and models (the ring segments by the

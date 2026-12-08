@@ -2,11 +2,14 @@
 //! reads its own typed list; there are no render states here, only what to draw.
 
 use super::effects::EffectDraws;
+use super::minimap::MinimapDesc;
 use super::models::ModelDraws;
 use super::plan::FramePlan;
+use super::pointer::PointerDesc;
 use super::shadows::ShadowDraws;
 use super::sky::SkyDraw;
 use super::terrain::TerrainDraw;
+use super::world2d::World2dDraws;
 
 /// An RGBA colour, straight (not premultiplied) alpha, 0..1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -93,6 +96,13 @@ pub struct FrameDesc {
     pub model_sampler: super::terrain::TerrainSampler,
     /// the effects recorded since the last effects' flush (quad batches + 3D effect models, in order)
     pub effects: EffectDraws,
+    /// the in-world 2D primitives recorded since the last `Pass::World2d` flush (bars, placement lines, selection
+    /// box, floating labels)
+    pub world2d: World2dDraws,
+    /// the latest minimap pixels + camera trapezoid to upload to the GPU minimap texture (R3.8)
+    pub minimap: Option<MinimapDesc>,
+    /// the pointer sprite drawn last over the frame (after the iced overlay, R3.9)
+    pub pointer: Option<PointerDesc>,
 }
 
 impl FrameDesc {
@@ -107,6 +117,9 @@ impl FrameDesc {
             models: ModelDraws::default(),
             model_sampler: super::terrain::TerrainSampler { lod_bias: 0.0, ..Default::default() },
             effects: EffectDraws::default(),
+            world2d: World2dDraws::default(),
+            minimap: None,
+            pointer: None,
         }
     }
 

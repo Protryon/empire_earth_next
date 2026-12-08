@@ -32,8 +32,16 @@ impl Pass {
     ];
 
     /// The passes the new renderer draws under `render.engine: wgpu` (R3 adds one per step).
-    pub const PORTED: &'static [Pass] =
-        &[Pass::Sky, Pass::Terrain, Pass::Water, Pass::Shadows, Pass::Models, Pass::Effects];
+    pub const PORTED: &'static [Pass] = &[
+        Pass::Sky,
+        Pass::Terrain,
+        Pass::Water,
+        Pass::Shadows,
+        Pass::Models,
+        Pass::Effects,
+        Pass::World2d,
+        Pass::Pointer,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {

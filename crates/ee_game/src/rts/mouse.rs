@@ -159,6 +159,47 @@ const POINTER_FILES: [&core::ffi::CStr; 10] = [
     c"Textures\\Blank Pointer.png",
 ];
 
+/// The fourteen game-specific pointer pictures (slots 10..24, matching `gamecpp/ro_views.rs::MO_POINTER_FILES`).
+const EXTRA_POINTER_FILES: [&str; 14] = [
+    "Textures\\Convert Pointer.png",
+    "Textures\\Board Transport Pointer.png",
+    "Textures\\Leave Transport Pointer.png",
+    "Textures\\Calamity Pointer.png",
+    "Textures\\Invalid Calamity Pointer.png",
+    "Textures\\Rally Point Pointer.png",
+    "Textures\\Protected Conversion Pointer.png",
+    "Textures\\Protected Calamity Pointer.png",
+    "Textures\\Heal.png",
+    "Textures\\Invalid Heal.png",
+    "Textures\\Patrol Pointer.png",
+    "Textures\\Garrison Pointer.png",
+    "Textures\\Flare Pointer.png",
+    "Textures\\Attack Ground Pointer.png",
+];
+
+/// Pointer PNG path for slot `index` (0..24), used by the wgpu pointer sprite pass (R3.9).
+pub fn pointer_file(index: u32) -> Option<&'static str> {
+    let idx = index as usize;
+    if idx < POINTER_FILES.len() {
+        POINTER_FILES[idx].to_str().ok()
+    } else {
+        EXTRA_POINTER_FILES.get(idx - POINTER_FILES.len()).copied()
+    }
+}
+
+/// Live pointer state `(position, pointer_index, overlay_index, shift_mode)` for `mouse` (R3.9).
+#[cfg(not(test))]
+pub fn pointer_state(mouse: usize) -> Option<([f32; 2], u32, u32, bool)> {
+    if mouse == 0 {
+        return None;
+    }
+    let f = mf(&mut ee_base::shim::ShimFfi, mouse);
+    // Slot 6 is Blank Pointer; still valid (draws transparent).
+    let pointer = f.mPointer.max(0) as u32;
+    let overlay = f.mOverlay.max(0) as u32;
+    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.mShiftMode))
+}
+
 /// The smallest moves seen (`sMinXValue`, `sMinYValue`: 100 at the start).
 static MIN_X: AtomicI32 = AtomicI32::new(100);
 static MIN_Y: AtomicI32 = AtomicI32::new(100);
