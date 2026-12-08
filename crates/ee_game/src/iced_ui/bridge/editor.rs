@@ -88,6 +88,27 @@ fn read_is_visible(form: Cpp, id: u32) -> bool {
 }
 
 #[cfg(not(test))]
+fn read_slider_value(form: Cpp, id: u32) -> Option<i32> {
+    let ctl = control_by_id(form, id);
+    if ctl.is_null() {
+        return None;
+    }
+    direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).map(|v| v as i32)
+}
+
+#[cfg(not(test))]
+fn read_area_state() -> ([f32; 4], [f32; 2], u32) {
+    let area_sub = crate::sim_driver::sed_host::trigger_sub(4);
+    if area_sub == 0 {
+        return ([0.0; 4], [0.0; 2], 0);
+    }
+    let mut rect = [0.0f32; 4];
+    let mut point = [0.0f32; 2];
+    let flags = crate::sim_driver::sed_host::ee_screens_sear_state(area_sub, &mut rect, &mut point);
+    (rect, point, flags)
+}
+
+#[cfg(not(test))]
 pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
 
 #[cfg(not(test))]
@@ -125,6 +146,14 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     fn ui_hidden(&mut self) -> bool {
         let ctl = scenario_editor::CTL_HIDE_UI_CHECKBOX;
         self.is_visible(ctl) && !self.is_checked(ctl)
+    }
+
+    fn terrain_entries(&mut self) -> Vec<(String, String)> {
+        crate::screens::editor_terrain::terrain_type_entries()
+    }
+
+    fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
+        crate::screens::editor_terrain::terrain_color_ramps()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -212,6 +241,55 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     fn active_tab_index(&mut self) -> usize {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
+
+    fn diplomacy_stance(&mut self, a: usize, b: usize) -> Option<editor_subscreens::DiplomaticStance> {
+        if a == b {
+            return Some(editor_subscreens::DiplomaticStance::Ally);
+        }
+        if a >= 16 || b >= 16 {
+            return None;
+        }
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        let idx = crate::screens::editor_players::pair_index((lo + 1) as u32) + (hi - lo - 1) as u32;
+        let ctl = control_by_id(self.0, editor_subscreens::CTL_PLAYERS_DIPLOMACY_BASE + idx);
+        if ctl.is_null() {
+            return None;
+        }
+        let state = crate::sim_driver::sed_host::shell_op(
+            ctl as usize,
+            crate::screens::shells_seditor::EE_SCREENS_SKOP_DIPLOMACY_STATE,
+            0,
+            0,
+        );
+        Some(match state {
+            0 => editor_subscreens::DiplomaticStance::Ally,
+            1 => editor_subscreens::DiplomaticStance::Enemy,
+            _ => editor_subscreens::DiplomaticStance::Neutral,
+        })
+    }
+
+    fn player_color_rgb(&mut self, player_idx: usize) -> [u8; 3] {
+        let base =
+            editor_subscreens::CTL_PLAYERS_ROW_BASE + (player_idx as u32) * editor_subscreens::CTL_PLAYERS_ROW_STRIDE;
+        let ctl = control_by_id(self.0, base + 10);
+        let color_idx = if ctl.is_null() {
+            player_idx
+        } else {
+            crate::sim_driver::sed_host::shell_op(ctl as usize, crate::screens::shells::EE_SCREENS_SKOP_COLOR, 0, 0)
+                .max(0) as usize
+        };
+        let mut rgb = [0.0f32; 3];
+        ee_data::tables::ee_data_player_color(color_idx, 0, &mut rgb);
+        [
+            (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        ]
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        read_area_state()
+    }
 }
 
 #[cfg(not(test))]
@@ -291,6 +369,27 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
 
     fn is_checked(&mut self, control: u32) -> bool {
         read_is_checked(self.0, control)
+    }
+
+    fn slider_value(&mut self, control: u32) -> Option<i32> {
+        read_slider_value(self.0, control)
+    }
+
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        read_area_state()
+    }
+
+    fn active_sub_index(&mut self) -> Option<usize> {
+        let tab = crate::sim_driver::sed_host::trigger_tab();
+        if tab == 0 {
+            return None;
+        }
+        let idx = crate::sim_driver::sed_host::ee_screens_sets_control(
+            tab,
+            crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CURRENT_SCREEN,
+            0,
+        );
+        (idx < 5).then_some(idx)
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {

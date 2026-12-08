@@ -19,6 +19,8 @@ struct FakeEditorHost {
     lists: BTreeMap<u32, Vec<String>>,
     selections: BTreeMap<u32, usize>,
     checked: BTreeSet<u32>,
+    terrain_entries: Vec<(String, String)>,
+    terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     active_tab: usize,
     ui_hidden: bool,
 }
@@ -35,10 +37,15 @@ impl FakeEditorHost {
         h.lists.insert(CTL_MAP_HEIGHT, vec!["15".into(), "25".into()]);
         h.lists.insert(CTL_MAP_DEFAULT_TERRAIN, vec!["Grass".into()]);
         h.lists.insert(CTL_MAP_ELEVATION_FILE, vec!["<NONE>".into()]);
-        h.lists.insert(
-            CTL_TERRAIN_TYPE_LIST,
-            vec!["Grassland".into(), "Deep Ocean".into(), "Oak Forest".into(), "Granite Cliff".into()],
-        );
+        h.terrain_entries = vec![
+            ("Grassland".into(), "Grass".into()),
+            ("Deep Ocean".into(), "Water".into()),
+            ("Oak Forest".into(), "Forest".into()),
+            ("Granite Cliff".into(), "Rock".into()),
+        ];
+        h.terrain_color_ramps =
+            vec![vec![[0.6, 0.57, 0.53], [0.54, 0.51, 0.40]], vec![[0.56, 0.55, 0.44], [0.52, 0.49, 0.25]]];
+        h.selections.insert(CTL_TERRAIN_COLOR_LIST, 0);
         h.lists.insert(CTL_UNIT_LIST, vec!["Citizen".into(), "Clubman".into()]);
         h.lists.insert(CTL_TRIGGER_ENTRY_LIST, vec!["Victory Condition".into(), "Reinforcements".into()]);
         h
@@ -73,6 +80,14 @@ impl ScenarioEditorHost for FakeEditorHost {
     fn ui_hidden(&mut self) -> bool {
         self.ui_hidden
     }
+
+    fn terrain_entries(&mut self) -> Vec<(String, String)> {
+        self.terrain_entries.clone()
+    }
+
+    fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
+        self.terrain_color_ramps.clone()
+    }
 }
 
 fn synthetic_assets() -> Assets {
@@ -91,17 +106,23 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
-fn snapshot_reads_host_and_categorizes_terrains() {
+fn snapshot_reads_host_and_data_driven_terrains() {
     let mut host = FakeEditorHost::sample();
+    host.strings.insert(20500, "Pinselgroesse".into());
+    host.strings.insert(20511, "Gelaendetyp".into());
     let snap = Snapshot::read(&mut host);
     assert_eq!(snap.active_tab, EditorTab::Terrain);
     assert_eq!(snap.status_text, "Scenario: Troy.scn");
     assert_eq!(snap.help_text, "Paint terrain on the 3D map");
+    assert_eq!(snap.brush_size_header, "Pinselgroesse");
+    assert_eq!(snap.terrain_type_header, "Gelaendetyp");
     assert_eq!(snap.terrain_palette.len(), 4);
-    assert_eq!(snap.terrain_palette[0].category, "Ground");
+    assert_eq!(snap.terrain_palette[0].category, "Grass");
     assert_eq!(snap.terrain_palette[1].category, "Water");
     assert_eq!(snap.terrain_palette[2].category, "Forest");
     assert_eq!(snap.terrain_palette[3].category, "Rock");
+    assert_eq!(snap.terrain_color_ramps.len(), 2);
+    assert_eq!(snap.selected_terrain_color, Some(0));
 
     // Empty host stays empty (no demo/placeholder data)
     let mut empty = FakeEditorHost::default();
@@ -109,6 +130,8 @@ fn snapshot_reads_host_and_categorizes_terrains() {
     assert_eq!(snap_empty.active_tab, EditorTab::Map);
     assert!(snap_empty.terrain_palette.is_empty());
     assert_eq!(snap_empty.selected_terrain, None);
+    assert!(snap_empty.terrain_color_ramps.is_empty());
+    assert_eq!(snap_empty.selected_terrain_color, None);
     assert!(snap_empty.players.is_empty());
     assert!(snap_empty.unit_palette.is_empty());
     assert_eq!(snap_empty.selected_unit, None);

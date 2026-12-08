@@ -38,6 +38,9 @@ pub const CTL_HIDE_UI_CHECKBOX: u32 =
     crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_BASE: u32 = 220;
 pub const CTL_BRUSH_BASE: u32 = 2;
+pub const CTL_MAP_CREATE: u32 = 0x65;
+pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
+pub const CTL_MAP_HEIGHT_LABEL: u32 = 0x67;
 pub const CTL_MAP_DEFAULT_TERRAIN: u32 = 0x69;
 pub const CTL_MAP_STYLE: u32 = 0x6a;
 pub const CTL_MAP_WIDTH: u32 = 0x6b;
@@ -45,14 +48,32 @@ pub const CTL_MAP_HEIGHT: u32 = 0x6c;
 pub const CTL_MAP_SEED_RADIO: u32 = 0x6d;
 pub const CTL_MAP_BLANK_RADIO: u32 = 0x6e;
 pub const CTL_MAP_RANDOM_RADIO: u32 = 0x6f;
+pub const CTL_MAP_ELEVATION_FILE_LABEL: u32 = 0x74;
 pub const CTL_MAP_ELEVATION_FILE: u32 = 0x75;
 pub const CTL_ELEV_HILLS: u32 = 0x96;
 pub const CTL_ELEV_CLIFFS: u32 = 0x97;
 pub const CTL_ELEV_CLIFF_PATHS: u32 = 0xa0;
 pub const CTL_TERRAIN_PAINT: u32 = 0xc8;
 pub const CTL_TERRAIN_BULLDOZER: u32 = 0xca;
+pub const CTL_TERRAIN_TYPE_LABEL: u32 = 0xcb;
 pub const CTL_TERRAIN_TYPE_LIST: u32 = 0xcc;
+pub const CTL_TERRAIN_COLOR_LABEL: u32 = 0xce;
 pub const CTL_TERRAIN_COLOR_LIST: u32 = 0xcf;
+
+// String table IDs (`editor_map.rs`, `editor_brush.rs`, `editor_terrain.rs`).
+const IDS_MAP_HEIGHT: u32 = 20001;
+const IDS_BLANK: u32 = 20005;
+const IDS_RANDOM: u32 = 20006;
+const IDS_SEED: u32 = 20007;
+const IDS_DEFAULT_TERRAIN: u32 = 20008;
+const IDS_MAP_WIDTH: u32 = 20013;
+const IDS_BRUSH_SIZE: u32 = 20500;
+const IDS_SE_TINY: u32 = 20501;
+const IDS_SE_TERRAIN: u32 = 20508;
+const IDS_BULLDOZER: u32 = 20510;
+const IDS_TERRAIN_TYPE: u32 = 20511;
+const IDS_TERRAIN_COLOR: u32 = 20542;
+const IDS_ELEVATION_FILE: u32 = 30482;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
@@ -283,6 +304,14 @@ pub trait ScenarioEditorHost {
     }
     fn active_tab_index(&mut self) -> usize;
     fn ui_hidden(&mut self) -> bool;
+    /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
+    fn terrain_entries(&mut self) -> Vec<(String, String)> {
+        self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
+    }
+    /// Live terrain color ramps from `EESEUITerrainColorLB` (`dbterraincolor`).
+    fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
+        Vec::new()
+    }
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         MinimapSnapshot::default()
     }
@@ -296,14 +325,27 @@ pub struct Snapshot {
     pub active_player: usize,
     pub players: Vec<String>,
     pub brush_size: usize,
+    pub brush_size_header: String,
+    pub brush_size_labels: [String; 5],
     pub map_mode_index: usize,
+    pub map_mode_labels: [String; 3],
+    pub map_width_label: String,
+    pub map_height_label: String,
+    pub map_default_terrain_label: String,
+    pub map_elevation_file_label: String,
+    pub map_create_label: String,
     pub map_width_text: String,
     pub map_height_text: String,
     pub map_default_terrain_text: String,
     pub map_elevation_file_text: String,
     pub terrain_mode: TerrainPaintMode,
+    pub terrain_mode_labels: [String; 2],
+    pub terrain_type_header: String,
+    pub terrain_color_header: String,
     pub terrain_palette: Vec<PaletteItem>,
     pub selected_terrain: Option<u32>,
+    pub terrain_color_ramps: Vec<Vec<[f32; 3]>>,
+    pub selected_terrain_color: Option<usize>,
     pub elevation_tool: ElevationTool,
     pub elevation_props: Vec<PropertyRow>,
     pub unit_palette: Vec<PaletteItem>,
@@ -318,6 +360,24 @@ pub struct Snapshot {
     pub status_text: String,
     pub help_text: String,
     pub minimap: MinimapSnapshot,
+}
+
+fn tr(host: &mut impl ScenarioEditorHost, id: u32, fallback: &str) -> String {
+    let s = host.string(id);
+    if s.is_empty() {
+        fallback.to_string()
+    } else {
+        s
+    }
+}
+
+fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32, fallback: &str) -> String {
+    let s = host.label_text(control);
+    if !s.is_empty() {
+        s
+    } else {
+        tr(host, id, fallback)
+    }
 }
 
 fn selected_list_text(host: &mut impl ScenarioEditorHost, control: u32) -> String {
@@ -344,6 +404,10 @@ impl Snapshot {
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
         let brush_size = (0..BRUSH_SIZES.len()).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
+        let brush_size_header = tr(host, IDS_BRUSH_SIZE, "Brush Size");
+        let brush_size_labels = core::array::from_fn(|i| {
+            ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32, BRUSH_SIZES[i])
+        });
 
         let map_mode_index = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
             1
@@ -351,6 +415,24 @@ impl Snapshot {
             2
         } else {
             0
+        };
+        let map_mode_labels = [
+            ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK, "Blank"),
+            ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM, "Random"),
+            ctl_or_str(host, CTL_MAP_SEED_RADIO, IDS_SEED, "Seed"),
+        ];
+        let map_width_label = ctl_or_str(host, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, "Map Width");
+        let map_height_label = ctl_or_str(host, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, "Map Height");
+        let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN, "Default Terrain");
+        let map_elevation_file_label =
+            ctl_or_str(host, CTL_MAP_ELEVATION_FILE_LABEL, IDS_ELEVATION_FILE, "Elevation File");
+        let map_create_label = {
+            let live = host.label_text(CTL_MAP_CREATE);
+            if live.is_empty() {
+                "Create Map".into()
+            } else {
+                live
+            }
         };
         let map_width_text = selected_list_text(host, CTL_MAP_WIDTH);
         let map_height_text = selected_list_text(host, CTL_MAP_HEIGHT);
@@ -362,17 +444,26 @@ impl Snapshot {
         } else {
             TerrainPaintMode::Terrain
         };
+        let terrain_mode_labels = [
+            ctl_or_str(host, CTL_TERRAIN_PAINT, IDS_SE_TERRAIN, "Terrain"),
+            ctl_or_str(host, CTL_TERRAIN_BULLDOZER, IDS_BULLDOZER, "Bulldozer"),
+        ];
+        let terrain_type_header = ctl_or_str(host, CTL_TERRAIN_TYPE_LABEL, IDS_TERRAIN_TYPE, "Terrain Type");
+        let terrain_color_header = ctl_or_str(host, CTL_TERRAIN_COLOR_LABEL, IDS_TERRAIN_COLOR, "Terrain Color");
         let terrain_palette: Vec<PaletteItem> = host
-            .list_lines(CTL_TERRAIN_TYPE_LIST)
+            .terrain_entries()
             .into_iter()
             .enumerate()
-            .map(|(i, name)| PaletteItem::new(i as u32, categorize_terrain(&name), name))
+            .map(|(i, (name, category))| PaletteItem::new(i as u32, category, name))
             .collect();
         let selected_terrain = host
             .list_selection(CTL_TERRAIN_TYPE_LIST)
             .filter(|&i| i < terrain_palette.len())
             .map(|i| i as u32)
             .or_else(|| terrain_palette.first().map(|p| p.id));
+        let terrain_color_ramps = host.terrain_color_ramps();
+        let selected_terrain_color =
+            host.list_selection(CTL_TERRAIN_COLOR_LIST).filter(|&i| i < terrain_color_ramps.len());
 
         let elevation_tool = if host.is_checked(CTL_ELEV_CLIFFS) {
             ElevationTool::Cliffs
@@ -386,7 +477,7 @@ impl Snapshot {
             .list_lines(CTL_UNIT_LIST)
             .into_iter()
             .enumerate()
-            .map(|(i, name)| PaletteItem::new(i as u32, "Unit", name))
+            .map(|(i, name)| PaletteItem::new(i as u32, "", name))
             .collect();
         let selected_unit = host.list_selection(CTL_UNIT_LIST).filter(|&i| i < unit_palette.len()).map(|i| i as u32);
 
@@ -407,14 +498,27 @@ impl Snapshot {
             active_player,
             players,
             brush_size,
+            brush_size_header,
+            brush_size_labels,
             map_mode_index,
+            map_mode_labels,
+            map_width_label,
+            map_height_label,
+            map_default_terrain_label,
+            map_elevation_file_label,
+            map_create_label,
             map_width_text,
             map_height_text,
             map_default_terrain_text,
             map_elevation_file_text,
             terrain_mode,
+            terrain_mode_labels,
+            terrain_type_header,
+            terrain_color_header,
             terrain_palette,
             selected_terrain,
+            terrain_color_ramps,
+            selected_terrain_color,
             elevation_tool,
             elevation_props: Vec::new(),
             unit_palette,
@@ -430,19 +534,6 @@ impl Snapshot {
             help_text,
             minimap,
         }
-    }
-}
-
-fn categorize_terrain(name: &str) -> &'static str {
-    let lower = name.to_ascii_lowercase();
-    if lower.contains("water") || lower.contains("ocean") || lower.contains("sea") || lower.contains("shallows") {
-        "Water"
-    } else if lower.contains("forest") || lower.contains("wood") || lower.contains("tree") || lower.contains("jungle") {
-        "Forest"
-    } else if lower.contains("rock") || lower.contains("cliff") || lower.contains("mountain") {
-        "Rock"
-    } else {
-        "Ground"
     }
 }
 
@@ -743,14 +834,27 @@ impl ScenarioEditorScreen {
         self.snapshot.active_player = snapshot.active_player;
         self.snapshot.players = snapshot.players;
         self.snapshot.brush_size = snapshot.brush_size;
+        self.snapshot.brush_size_header = snapshot.brush_size_header;
+        self.snapshot.brush_size_labels = snapshot.brush_size_labels;
         self.snapshot.map_mode_index = snapshot.map_mode_index;
+        self.snapshot.map_mode_labels = snapshot.map_mode_labels;
+        self.snapshot.map_width_label = snapshot.map_width_label;
+        self.snapshot.map_height_label = snapshot.map_height_label;
+        self.snapshot.map_default_terrain_label = snapshot.map_default_terrain_label;
+        self.snapshot.map_elevation_file_label = snapshot.map_elevation_file_label;
+        self.snapshot.map_create_label = snapshot.map_create_label;
         self.snapshot.map_width_text = snapshot.map_width_text;
         self.snapshot.map_height_text = snapshot.map_height_text;
         self.snapshot.map_default_terrain_text = snapshot.map_default_terrain_text;
         self.snapshot.map_elevation_file_text = snapshot.map_elevation_file_text;
         self.snapshot.terrain_mode = snapshot.terrain_mode;
+        self.snapshot.terrain_mode_labels = snapshot.terrain_mode_labels;
+        self.snapshot.terrain_type_header = snapshot.terrain_type_header;
+        self.snapshot.terrain_color_header = snapshot.terrain_color_header;
         self.snapshot.terrain_palette = snapshot.terrain_palette;
         self.snapshot.selected_terrain = snapshot.selected_terrain;
+        self.snapshot.terrain_color_ramps = snapshot.terrain_color_ramps;
+        self.snapshot.selected_terrain_color = snapshot.selected_terrain_color;
         self.snapshot.elevation_tool = snapshot.elevation_tool;
         self.snapshot.unit_palette = snapshot.unit_palette;
         self.snapshot.selected_unit = snapshot.selected_unit;
@@ -966,7 +1070,7 @@ impl ScenarioEditorScreen {
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
         let arrow = &self.assets.chrome.controls.combo.arrow;
 
-        let make_header = |caption: &'static str| -> Element<'_, Message, R> {
+        let make_header = |caption: &'a str| -> Element<'a, Message, R> {
             container(text(caption).font(font).size(text_sz).color(gold))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1006,7 +1110,7 @@ impl ScenarioEditorScreen {
             EditorTab::Map | EditorTab::Tech => {
                 // Blank / Random / Seed radio buttons (`editor_map.rs`: x=25, y=616/636/656; radio icon 25..41,
                 // dark label box 45..125)
-                for (i, label) in ["Blank", "Random", "Seed"].iter().enumerate() {
+                for i in 0..3 {
                     let icon = if i == self.snapshot.map_mode_index { radio_on } else { radio_off };
                     let y = 616.0 + i as f32 * 20.0;
                     layers.push(place(
@@ -1020,24 +1124,31 @@ impl ScenarioEditorScreen {
                             .content_fit(ContentFit::Fill)
                             .into(),
                     ));
-                    let lbl = container(text(*label).font(font).size(text_sz).color(gold))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_y(alignment::Vertical::Center)
-                        .padding([0.0, 3.0 * sx])
-                        .style(move |_| container::Style {
-                            background: Some(Background::Color(dark_bg)),
-                            border: Border::default(),
-                            ..container::Style::default()
-                        });
+                    let lbl =
+                        container(text(self.snapshot.map_mode_labels[i].as_str()).font(font).size(text_sz).color(gold))
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .align_y(alignment::Vertical::Center)
+                            .padding([0.0, 3.0 * sx])
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(dark_bg)),
+                                border: Border::default(),
+                                ..container::Style::default()
+                            });
                     layers.push(place(45.0, y, 80.0, 19.0, lbl.into()));
                 }
                 // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs` exact rects, live values)
-                layers.push(place(130.0, 616.0, 75.0, 11.0, make_header("Map Width")));
+                layers.push(place(130.0, 616.0, 75.0, 11.0, make_header(self.snapshot.map_width_label.as_str())));
                 layers.push(place(130.0, 631.0, 75.0, 19.0, make_combo(self.snapshot.map_width_text.as_str())));
-                layers.push(place(210.0, 616.0, 75.0, 11.0, make_header("Map Height")));
+                layers.push(place(210.0, 616.0, 75.0, 11.0, make_header(self.snapshot.map_height_label.as_str())));
                 layers.push(place(210.0, 631.0, 75.0, 19.0, make_combo(self.snapshot.map_height_text.as_str())));
-                layers.push(place(130.0, 654.0, 154.0, 11.0, make_header("Default Terrain")));
+                layers.push(place(
+                    130.0,
+                    654.0,
+                    154.0,
+                    11.0,
+                    make_header(self.snapshot.map_default_terrain_label.as_str()),
+                ));
                 layers.push(place(
                     130.0,
                     669.0,
@@ -1045,7 +1156,13 @@ impl ScenarioEditorScreen {
                     19.0,
                     make_combo(self.snapshot.map_default_terrain_text.as_str()),
                 ));
-                layers.push(place(299.0, 616.0, 200.0, 11.0, make_header("Elevation File")));
+                layers.push(place(
+                    299.0,
+                    616.0,
+                    200.0,
+                    11.0,
+                    make_header(self.snapshot.map_elevation_file_label.as_str()),
+                ));
                 layers.push(place(
                     299.0,
                     631.0,
@@ -1066,7 +1183,7 @@ impl ScenarioEditorScreen {
                         focus_color: theme::BUTTON_FOCUS_COLOR,
                     },
                     "se_btn_create_map",
-                    "Create Map",
+                    self.snapshot.map_create_label.as_str(),
                 );
                 layers.push(place(25.0, 699.0, 260.0, 21.0, create_btn.into()));
             }
@@ -1076,13 +1193,14 @@ impl ScenarioEditorScreen {
 
                 // Terrain / Bulldozer radio buttons (`editor_terrain.rs`: x=115, y=621 and 645; radio icon 115..131,
                 // dark label box 135..240)
-                for (i, (mode, key, label)) in [
-                    (TerrainPaintMode::Terrain, "se_terrain_mode_paint", "Terrain"),
-                    (TerrainPaintMode::Bulldozer, "se_terrain_mode_bulldozer", "Bulldozer"),
+                for (i, (mode, key)) in [
+                    (TerrainPaintMode::Terrain, "se_terrain_mode_paint"),
+                    (TerrainPaintMode::Bulldozer, "se_terrain_mode_bulldozer"),
                 ]
                 .into_iter()
                 .enumerate()
                 {
+                    let label = self.snapshot.terrain_mode_labels[i].as_str();
                     let active = self.snapshot.terrain_mode == mode;
                     let icon = if active { radio_on } else { radio_off };
                     let y = 621.0 + i as f32 * 24.0;
@@ -1115,7 +1233,7 @@ impl ScenarioEditorScreen {
                         ..button::Style::default()
                     })
                     .on_press(Message::SelectTerrainMode(mode));
-                    layers.push(place(115.0, y, 125.0, 19.0, ProbeWrap::new(key, label, btn).into()));
+                    layers.push(place(115.0, y, 125.0, 19.0, ProbeWrap::new(key, label.to_string(), btn).into()));
                 }
 
                 // Terrain Type list (`editor_terrain.rs`: header x=250, y=621, w=200, h=11; list y=636, h=85)
@@ -1158,7 +1276,7 @@ impl ScenarioEditorScreen {
                     })
                     .into()
                 };
-                layers.push(place(250.0, 621.0, 200.0, 11.0, make_header("Terrain Type")));
+                layers.push(place(250.0, 621.0, 200.0, 11.0, make_header(self.snapshot.terrain_type_header.as_str())));
                 let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette {
                     let is_sel = self.snapshot.selected_terrain == Some(item.id);
@@ -1200,40 +1318,25 @@ impl ScenarioEditorScreen {
                     636.0,
                     200.0,
                     85.0,
-                    ProbeWrap::new("se_terrain_palette", "Terrain Type", list_el).into(),
+                    ProbeWrap::new("se_terrain_palette", self.snapshot.terrain_type_header.clone(), list_el).into(),
                 ));
 
                 // Terrain Color list (`editor_terrain.rs`: header x=455, y=621, w=120, h=11; list y=636, h=85)
-                layers.push(place(455.0, 621.0, 120.0, 11.0, make_header("Terrain Color")));
-                const SWATCH_RAMPS: [(Color, Color); 5] = [
-                    (
-                        Color::from_rgb(151.0 / 255.0, 146.0 / 255.0, 136.0 / 255.0),
-                        Color::from_rgb(138.0 / 255.0, 132.0 / 255.0, 102.0 / 255.0),
-                    ),
-                    (
-                        Color::from_rgb(144.0 / 255.0, 140.0 / 255.0, 113.0 / 255.0),
-                        Color::from_rgb(133.0 / 255.0, 125.0 / 255.0, 65.0 / 255.0),
-                    ),
-                    (
-                        Color::from_rgb(135.0 / 255.0, 136.0 / 255.0, 138.0 / 255.0),
-                        Color::from_rgb(122.0 / 255.0, 123.0 / 255.0, 122.0 / 255.0),
-                    ),
-                    (
-                        Color::from_rgb(151.0 / 255.0, 146.0 / 255.0, 136.0 / 255.0),
-                        Color::from_rgb(138.0 / 255.0, 132.0 / 255.0, 102.0 / 255.0),
-                    ),
-                    (
-                        Color::from_rgb(141.0 / 255.0, 151.0 / 255.0, 158.0 / 255.0),
-                        Color::from_rgb(128.0 / 255.0, 141.0 / 255.0, 145.0 / 255.0),
-                    ),
-                ];
-                let mut swatch_rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(5);
-                for (i, (left_c, right_c)) in SWATCH_RAMPS.into_iter().enumerate() {
-                    let bdr = if i == 0 {
+                layers.push(place(455.0, 621.0, 120.0, 11.0, make_header(self.snapshot.terrain_color_header.as_str())));
+                let mut swatch_rows: Vec<Element<'_, Message, R>> =
+                    Vec::with_capacity(self.snapshot.terrain_color_ramps.len());
+                for (i, ramp) in self.snapshot.terrain_color_ramps.iter().enumerate() {
+                    let bdr = if self.snapshot.selected_terrain_color == Some(i) {
                         Border { color: Color::from_rgb8(240, 220, 80), width: 1.0, radius: 0.0.into() }
                     } else {
                         Border::default()
                     };
+                    let first = ramp.first().copied().unwrap_or([0.0, 0.0, 0.0]);
+                    let last = ramp.last().copied().unwrap_or(first);
+                    let left_c =
+                        Color::from_rgb(first[0].clamp(0.0, 1.0), first[1].clamp(0.0, 1.0), first[2].clamp(0.0, 1.0));
+                    let right_c =
+                        Color::from_rgb(last[0].clamp(0.0, 1.0), last[1].clamp(0.0, 1.0), last[2].clamp(0.0, 1.0));
                     let grad = iced_core::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
                         .add_stop(0.0, left_c)
                         .add_stop(1.0, right_c);
@@ -1250,7 +1353,7 @@ impl ScenarioEditorScreen {
                     );
                 }
                 let color_inner = theme::bevel_frame(
-                    container(column(swatch_rows).width(Length::Fill).height(Length::Fill))
+                    container(scrollable(column(swatch_rows).width(Length::Fill)).height(Length::Fill))
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .style(|_| container::Style {
@@ -1395,9 +1498,9 @@ impl ScenarioEditorScreen {
         }
     }
 
-    fn push_brush_group<R: UiRenderer + 'static>(
-        &self,
-        layers: &mut Vec<Element<'_, Message, R>>,
+    fn push_brush_group<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
         sx: f32,
         sy: f32,
         font: iced_core::Font,
@@ -1408,18 +1511,24 @@ impl ScenarioEditorScreen {
         let radio_on = &self.assets.chrome.controls.radio.checked;
         let radio_off = &self.assets.chrome.controls.radio.unchecked;
 
-        let hdr = container(text("Brush Size").font(font).size(text_sz).color(Color::from_rgb8(255, 248, 32)))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Center)
-            .align_y(alignment::Vertical::Center)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
-                ..container::Style::default()
-            });
+        let hdr = container(
+            text(self.snapshot.brush_size_header.as_str())
+                .font(font)
+                .size(text_sz)
+                .color(Color::from_rgb8(255, 248, 32)),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(alignment::Horizontal::Center)
+        .align_y(alignment::Vertical::Center)
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+            ..container::Style::default()
+        });
         layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 11.0 * sy }, hdr));
 
-        for (idx, label) in BRUSH_SIZES.iter().enumerate() {
+        for (idx, &key) in BRUSH_KEYS.iter().enumerate() {
+            let label = self.snapshot.brush_size_labels[idx].as_str();
             let active = self.snapshot.brush_size == idx;
             let icon = if active { radio_on } else { radio_off };
             let btn = button(
@@ -1429,7 +1538,7 @@ impl ScenarioEditorScreen {
                         .height(Length::Fixed(16.0 * sy))
                         .content_fit(ContentFit::Fill),
                     Space::new().width(Length::Fixed(4.0 * sx)),
-                    container(text(*label).font(font).size(text_sz).color(Color::from_rgb8(255, 248, 32)))
+                    container(text(label).font(font).size(text_sz).color(Color::from_rgb8(255, 248, 32)))
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .align_y(alignment::Vertical::Center)
@@ -1449,7 +1558,7 @@ impl ScenarioEditorScreen {
             .on_press(Message::SelectBrushSize(idx));
             layers.push(place_rect(
                 Rectangle { x: 5.0 * sx, y: (628.0 + idx as f32 * 20.0) * sy, width: 100.0 * sx, height: 19.0 * sy },
-                ProbeWrap::new(BRUSH_KEYS[idx], *label, btn),
+                ProbeWrap::new(key, label.to_string(), btn),
             ));
         }
     }

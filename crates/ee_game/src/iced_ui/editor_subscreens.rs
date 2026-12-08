@@ -26,7 +26,11 @@ use iced_widget::{button, column, container, image, row, scrollable, text, Space
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction};
 use super::theme;
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
-use crate::screens::editor_map::MAP_SIZES;
+use crate::screens::editor_players::{
+    EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_END_EPOCH, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES,
+    EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST, EE_SCREENS_SEPL_IDS_SE_HUMAN,
+    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH,
+};
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_AREA_CHECK, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
     EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DISPLAY_EPOCH, EE_SCREENS_SE_DUPLICATE_ENTRY,
@@ -38,6 +42,9 @@ use crate::screens::scenario_editor::{
 // `editor_instructions.rs`, `editor_form.rs`).
 pub const CTL_TAB_BASE: u32 = 220;
 pub const CTL_MAP_CREATE: u32 = 0x65;
+pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
+pub const CTL_MAP_HEIGHT_LABEL: u32 = 0x67;
+pub const CTL_MAP_STYLE_LABEL: u32 = 0x68;
 pub const CTL_MAP_DEFAULT_TERRAIN: u32 = 0x69;
 pub const CTL_MAP_STYLE: u32 = 0x6a;
 pub const CTL_MAP_WIDTH: u32 = 0x6b;
@@ -46,32 +53,68 @@ pub const CTL_MAP_SEED_RADIO: u32 = 0x6d;
 pub const CTL_MAP_BLANK_RADIO: u32 = 0x6e;
 pub const CTL_MAP_RANDOM_RADIO: u32 = 0x6f;
 pub const CTL_MAP_SEED_EDIT: u32 = 0x70;
+pub const CTL_MAP_SEED_LABEL: u32 = 0x71;
+pub const CTL_MAP_LAND_HEIGHT_LABEL: u32 = 0x77;
 pub const CTL_MAP_LAND_HEIGHT: u32 = 0x79;
+pub const CTL_MAP_WATER_DEPTH_LABEL: u32 = 0x7b;
 pub const CTL_MAP_WATER_DEPTH: u32 = 0x7c;
+pub const CTL_PLAYERS_TABS: [u32; 5] = [0x12c, 0x15d, 0x170, 0x12d, 0x15a];
+pub const CTL_PLAYERS_RES_TITLE: u32 = 0x12e;
+pub const CTL_PLAYERS_RES_COL_BASE: u32 = 0x12f;
+pub const CTL_PLAYERS_START_EPOCH_LABEL: u32 = 0x13b;
+pub const CTL_PLAYERS_ALL_LABEL: u32 = 0x143;
+pub const CTL_PLAYERS_MAX_LABEL: u32 = 0x15b;
 pub const CTL_PLAYERS_MAX_COMBO: u32 = 0x15c;
+pub const CTL_PLAYERS_END_EPOCH_LABEL: u32 = 0x16b;
 pub const CTL_PLAYERS_ALL_RES_BASE: u32 = 400;
 pub const CTL_PLAYERS_ALL_END_EPOCH: u32 = 405;
 pub const CTL_PLAYERS_ALL_START_EPOCH: u32 = 406;
 pub const CTL_PLAYERS_ROW_BASE: u32 = 418;
 pub const CTL_PLAYERS_ROW_STRIDE: u32 = 24;
+pub const CTL_PLAYERS_DIPLOMACY_BASE: u32 = 1245;
 pub const CTL_TECH_ENABLED_LIST: u32 = 0x154;
 pub const CTL_TECH_DISABLED_LIST: u32 = 0x155;
 pub const CTL_AREA_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_AREA_NAME_EDIT: u32 = 0x7db;
+pub const CTL_AREA_NAME_LABEL: u32 = 0x7dc;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
 pub const CTL_AREA_CENTER_BTN: u32 = 0x89a;
+pub const CTL_INSTR_MAP_LABEL: u32 = 0x44c;
 pub const CTL_INSTR_MAP_FILES: u32 = 0x44d;
+pub const CTL_INSTR_MOVIE_LABEL: u32 = 0x44e;
 pub const CTL_INSTR_MOVIE_FILES: u32 = 0x44f;
+pub const CTL_INSTR_SOUND_LABEL: u32 = 0x450;
 pub const CTL_INSTR_SOUND_FILES: u32 = 0x451;
+pub const CTL_INSTR_TEXT_LABEL: u32 = 0x452;
 pub const CTL_INSTR_TEXT: u32 = 0x453;
+pub const CTL_INSTR_AFTERMATH_LABEL: u32 = 0x454;
 pub const CTL_INSTR_AFTERMATH: u32 = 0x455;
+pub const CTL_INSTR_HINTS_LABEL: u32 = 0x456;
 pub const CTL_INSTR_HINTS: u32 = 0x457;
 pub const CTL_INSTR_IMPORT: u32 = 0x458;
 pub const CTL_INSTR_EXPORT: u32 = 0x459;
+pub const CTL_INSTR_LOCALIZATION_LABEL: u32 = 0x45a;
 pub const CTL_INSTR_LOCALIZATION: u32 = 0x45b;
 pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
+
+// String table IDs (`editor_map.rs`, `editor_instructions.rs`, `editor_tscreen.rs`).
+const IDS_MAP_HEIGHT: u32 = 20001;
+const IDS_MAP_STYLE: u32 = 20002;
+const IDS_SEED: u32 = 20007;
+const IDS_DEFAULT_TERRAIN: u32 = 20008;
+const IDS_MAP_WIDTH: u32 = 20013;
+const IDS_WATER_DEPTH: u32 = 30484;
+const IDS_LAND_HEIGHT: u32 = 30485;
+const IDS_INSTR_MAP: u32 = 20543;
+const IDS_INSTR_MOVIE: u32 = 20544;
+const IDS_INSTR_SOUND: u32 = 20545;
+const IDS_INSTR_TEXT: u32 = 20549;
+const IDS_INSTR_AFTERMATH: u32 = 20550;
+const IDS_INSTR_HINTS: u32 = 20551;
+const IDS_INSTR_LOCALIZATION: u32 = 30473;
+const IDS_AREA_NAME: u32 = 30307;
 
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
@@ -274,6 +317,15 @@ pub trait EditorSubscreensHost {
         false
     }
     fn active_tab_index(&mut self) -> usize;
+    fn diplomacy_stance(&mut self, _a: usize, _b: usize) -> Option<DiplomaticStance> {
+        None
+    }
+    fn player_color_rgb(&mut self, _player_idx: usize) -> [u8; 3] {
+        [0, 0, 0]
+    }
+    fn area_state(&mut self) -> ([f32; 4], [f32; 2], u32) {
+        ([0.0; 4], [0.0; 2], 0)
+    }
 }
 
 /// Live data for one visible player row on Players Page 1 (`editor_players.rs`).
@@ -295,6 +347,13 @@ pub struct Snapshot {
     pub map_props: Vec<PropertyRow>,
     // Players
     pub players_page: PlayersPage,
+    pub players_tab_labels: [String; 5],
+    pub max_players_label: String,
+    pub all_players_label: String,
+    pub resources_label: String,
+    pub resource_col_labels: [String; 5],
+    pub start_epoch_label: String,
+    pub end_epoch_label: String,
     pub max_players_text: String,
     pub all_players_resources: [String; 5],
     pub all_players_start_epoch: String,
@@ -335,26 +394,36 @@ fn selected_list_text(host: &mut impl EditorSubscreensHost, control: u32) -> Str
     lines.get(sel).cloned().unwrap_or_default()
 }
 
-fn read_combo_row(host: &mut impl EditorSubscreensHost, id: u32, label: &str, control: u32) -> PropertyRow {
+fn tr(host: &mut impl EditorSubscreensHost, id: u32, fallback: &str) -> String {
+    let s = host.string(id);
+    if s.is_empty() {
+        fallback.to_string()
+    } else {
+        s
+    }
+}
+
+fn ctl_or_str(host: &mut impl EditorSubscreensHost, control: u32, id: u32, fallback: &str) -> String {
+    let s = host.label_text(control);
+    if !s.is_empty() {
+        s
+    } else {
+        tr(host, id, fallback)
+    }
+}
+
+fn read_combo_row(host: &mut impl EditorSubscreensHost, ids: (u32, u32, u32, u32), fallback: &str) -> PropertyRow {
+    let (id, label_ctl, label_id, control) = ids;
+    let label =
+        if label_ctl != 0 { ctl_or_str(host, label_ctl, label_id, fallback) } else { tr(host, label_id, fallback) };
     let options = host.list_lines(control);
     let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
-    PropertyRow { id, label: label.into(), value: PropertyValue::Cycle { options, selected } }
+    PropertyRow { id, label, value: PropertyValue::Cycle { options, selected } }
 }
 
 fn read_number_edit(host: &mut impl EditorSubscreensHost, control: u32) -> i32 {
     host.label_text(control).trim().parse::<i32>().unwrap_or(0)
 }
-
-const PLAYER_SWATCH_PALETTE: [[u8; 3]; 8] = [
-    [0, 0, 255],
-    [255, 0, 0],
-    [255, 255, 0],
-    [0, 255, 0],
-    [255, 128, 0],
-    [0, 255, 255],
-    [128, 0, 255],
-    [255, 128, 255],
-];
 
 impl Snapshot {
     /// Reads the live Scenario Editor sub-dialogs state from `host`. Empty live lists stay empty (no demo/placeholder data).
@@ -370,32 +439,14 @@ impl Snapshot {
         } else {
             MapMode::Blank
         };
-        let size_options: Vec<String> = {
-            let live = host.list_lines(CTL_MAP_WIDTH);
-            if live.is_empty() {
-                MAP_SIZES.iter().map(|s| s.to_string()).collect()
-            } else {
-                live
-            }
-        };
-        let width_sel = host.list_selection(CTL_MAP_WIDTH).filter(|&i| i < size_options.len()).unwrap_or(0);
-        let height_sel = host.list_selection(CTL_MAP_HEIGHT).filter(|&i| i < size_options.len()).unwrap_or(0);
         let map_props = vec![
-            PropertyRow {
-                id: 1,
-                label: "Width".into(),
-                value: PropertyValue::Cycle { options: size_options.clone(), selected: width_sel },
-            },
-            PropertyRow {
-                id: 2,
-                label: "Height".into(),
-                value: PropertyValue::Cycle { options: size_options, selected: height_sel },
-            },
-            read_combo_row(host, 3, "Default Terrain", CTL_MAP_DEFAULT_TERRAIN),
-            read_combo_row(host, 4, "Map Style", CTL_MAP_STYLE),
+            read_combo_row(host, (1, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, CTL_MAP_WIDTH), "Width"),
+            read_combo_row(host, (2, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, CTL_MAP_HEIGHT), "Height"),
+            read_combo_row(host, (3, 0, IDS_DEFAULT_TERRAIN, CTL_MAP_DEFAULT_TERRAIN), "Default Terrain"),
+            read_combo_row(host, (4, CTL_MAP_STYLE_LABEL, IDS_MAP_STYLE, CTL_MAP_STYLE), "Map Style"),
             PropertyRow {
                 id: 5,
-                label: "Random Seed".into(),
+                label: ctl_or_str(host, CTL_MAP_SEED_LABEL, IDS_SEED, "Random Seed"),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_SEED_EDIT),
                     min: 0,
@@ -405,7 +456,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 6,
-                label: "Water Depth".into(),
+                label: ctl_or_str(host, CTL_MAP_WATER_DEPTH_LABEL, IDS_WATER_DEPTH, "Water Depth"),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_WATER_DEPTH),
                     min: 0,
@@ -415,7 +466,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 7,
-                label: "Land Height".into(),
+                label: ctl_or_str(host, CTL_MAP_LAND_HEIGHT_LABEL, IDS_LAND_HEIGHT, "Land Height"),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_LAND_HEIGHT),
                     min: 0,
@@ -425,41 +476,69 @@ impl Snapshot {
             },
         ];
 
+        const TAB_FALLBACKS: [&str; 5] = ["Player Page 1", "Player Page 2", "AI Settings", "Tech Tree", "Options"];
+        let players_tab_labels = core::array::from_fn(|i| {
+            let s = host.label_text(CTL_PLAYERS_TABS[i]);
+            if s.is_empty() {
+                TAB_FALLBACKS[i].to_string()
+            } else {
+                s
+            }
+        });
+        let max_players_label = ctl_or_str(host, CTL_PLAYERS_MAX_LABEL, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, "Max Players");
+        let all_players_label = ctl_or_str(host, CTL_PLAYERS_ALL_LABEL, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, "All Players");
+        let resources_label = ctl_or_str(host, CTL_PLAYERS_RES_TITLE, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, "Resources");
+        const RES_FALLBACKS: [&str; 5] = ["Food", "Wood", "Stone", "Gold", "Iron"];
+        let resource_col_labels = core::array::from_fn(|i| {
+            ctl_or_str(
+                host,
+                CTL_PLAYERS_RES_COL_BASE + i as u32,
+                EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32,
+                RES_FALLBACKS[i],
+            )
+        });
+        let start_epoch_label =
+            ctl_or_str(host, CTL_PLAYERS_START_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_START_EPOCH, "Start Epoch");
+        let end_epoch_label = ctl_or_str(host, CTL_PLAYERS_END_EPOCH_LABEL, EE_SCREENS_SEPL_IDS_END_EPOCH, "End Epoch");
+
         let max_players_text = selected_list_text(host, CTL_PLAYERS_MAX_COMBO);
         let all_players_resources = core::array::from_fn(|i| host.label_text(CTL_PLAYERS_ALL_RES_BASE + i as u32));
         let all_players_start_epoch = selected_list_text(host, CTL_PLAYERS_ALL_START_EPOCH);
         let all_players_end_epoch = selected_list_text(host, CTL_PLAYERS_ALL_END_EPOCH);
 
+        let human_str = tr(host, EE_SCREENS_SEPL_IDS_SE_HUMAN, "Human");
+        let player_str = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER, "Player");
         let mut player_rows = Vec::new();
         for p in 0..16u32 {
             let base = CTL_PLAYERS_ROW_BASE + p * CTL_PLAYERS_ROW_STRIDE;
             if !host.is_visible(base + 1) {
                 continue;
             }
-            let title = if p == 0 { "Human".into() } else { format!("Player {}", p + 1) };
+            let title = if p == 0 { human_str.clone() } else { format!("{player_str} {}", p + 1) };
             let resources = core::array::from_fn(|c| host.label_text(base + 1 + c as u32));
             let end_epoch = selected_list_text(host, base + 6);
             let start_epoch = selected_list_text(host, base + 7);
-            player_rows.push(PlayerRowSnapshot {
-                title,
-                color_rgb: PLAYER_SWATCH_PALETTE[(p as usize) % PLAYER_SWATCH_PALETTE.len()],
-                resources,
-                start_epoch,
-                end_epoch,
-            });
+            let color_rgb = host.player_color_rgb(p as usize);
+            player_rows.push(PlayerRowSnapshot { title, color_rgb, resources, start_epoch, end_epoch });
         }
 
         let players: Vec<PaletteItem> = host
             .list_lines(CTL_PLAYER_COMBO)
             .into_iter()
             .enumerate()
-            .map(|(i, name)| PaletteItem::new(i as u32, if i == 0 { "Human" } else { "CPU" }, name))
+            .map(|(i, name)| PaletteItem::new(i as u32, if i == 0 { human_str.clone() } else { "CPU".into() }, name))
             .collect();
         let selected_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0) as u32;
 
         let mut diplomacy = [[DiplomaticStance::Neutral; 4]; 4];
-        for (i, row) in diplomacy.iter_mut().enumerate() {
-            row[i] = DiplomaticStance::Ally;
+        for (r, row) in diplomacy.iter_mut().enumerate() {
+            for (c, cell) in row.iter_mut().enumerate() {
+                *cell = host.diplomacy_stance(r, c).unwrap_or(if r == c {
+                    DiplomaticStance::Ally
+                } else {
+                    DiplomaticStance::Neutral
+                });
+            }
         }
 
         let area_mode =
@@ -472,86 +551,137 @@ impl Snapshot {
             .collect();
         let selected_area =
             host.list_selection(CTL_AREA_ENTRY_LIST).filter(|&i| i < areas_tree.len()).map(|i| i as u32 + 1);
-        let area_props = vec![
-            PropertyRow {
-                id: 1,
-                label: "Area Name".into(),
-                value: PropertyValue::Text(host.label_text(CTL_AREA_NAME_EDIT)),
-            },
-            PropertyRow {
-                id: 2,
-                label: "Left X".into(),
-                value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 1 },
-            },
-            PropertyRow {
-                id: 3,
-                label: "Top Y".into(),
-                value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 1 },
-            },
-            PropertyRow {
-                id: 4,
-                label: "Right X".into(),
-                value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 1 },
-            },
-            PropertyRow {
-                id: 5,
-                label: "Bottom Y".into(),
-                value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 1 },
-            },
-        ];
+        let (area_rect, area_point, area_flags) = host.area_state();
+        let mut area_props = vec![PropertyRow {
+            id: 1,
+            label: ctl_or_str(host, CTL_AREA_NAME_LABEL, IDS_AREA_NAME, "Area Name"),
+            value: PropertyValue::Text(host.label_text(CTL_AREA_NAME_EDIT)),
+        }];
+        if (area_flags & 2) != 0 {
+            area_props.extend([
+                PropertyRow {
+                    id: 2,
+                    label: "X1".into(),
+                    value: PropertyValue::Number { value: area_rect[0].round() as i32, min: 0, max: 400, step: 1 },
+                },
+                PropertyRow {
+                    id: 3,
+                    label: "Y1".into(),
+                    value: PropertyValue::Number { value: area_rect[1].round() as i32, min: 0, max: 400, step: 1 },
+                },
+                PropertyRow {
+                    id: 4,
+                    label: "X2".into(),
+                    value: PropertyValue::Number { value: area_rect[2].round() as i32, min: 0, max: 400, step: 1 },
+                },
+                PropertyRow {
+                    id: 5,
+                    label: "Y2".into(),
+                    value: PropertyValue::Number { value: area_rect[3].round() as i32, min: 0, max: 400, step: 1 },
+                },
+            ]);
+        } else if (area_flags & 4) != 0 {
+            area_props.extend([
+                PropertyRow {
+                    id: 2,
+                    label: "X".into(),
+                    value: PropertyValue::Number { value: area_point[0].round() as i32, min: 0, max: 400, step: 1 },
+                },
+                PropertyRow {
+                    id: 3,
+                    label: "Y".into(),
+                    value: PropertyValue::Number { value: area_point[1].round() as i32, min: 0, max: 400, step: 1 },
+                },
+            ]);
+        }
 
         let instruction_media_props = vec![
-            read_combo_row(host, 1, "Map Image (.jpg)", CTL_INSTR_MAP_FILES),
-            read_combo_row(host, 2, "Intro Movie (.mpg)", CTL_INSTR_MOVIE_FILES),
-            read_combo_row(host, 3, "Voiceover (.mp3)", CTL_INSTR_SOUND_FILES),
+            read_combo_row(host, (1, CTL_INSTR_MAP_LABEL, IDS_INSTR_MAP, CTL_INSTR_MAP_FILES), "Map Image (.jpg)"),
+            read_combo_row(
+                host,
+                (2, CTL_INSTR_MOVIE_LABEL, IDS_INSTR_MOVIE, CTL_INSTR_MOVIE_FILES),
+                "Intro Movie (.mpg)",
+            ),
+            read_combo_row(
+                host,
+                (3, CTL_INSTR_SOUND_LABEL, IDS_INSTR_SOUND, CTL_INSTR_SOUND_FILES),
+                "Voiceover (.mp3)",
+            ),
             PropertyRow {
                 id: 4,
-                label: "Localization File".into(),
+                label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION, "Localization File"),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_LOCALIZATION)),
             },
         ];
         let instruction_text_props = vec![
             PropertyRow {
                 id: 1,
-                label: "Instructions".into(),
+                label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, IDS_INSTR_TEXT, "Instructions"),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_TEXT)),
             },
-            PropertyRow { id: 2, label: "Hints".into(), value: PropertyValue::Text(host.label_text(CTL_INSTR_HINTS)) },
+            PropertyRow {
+                id: 2,
+                label: ctl_or_str(host, CTL_INSTR_HINTS_LABEL, IDS_INSTR_HINTS, "Hints"),
+                value: PropertyValue::Text(host.label_text(CTL_INSTR_HINTS)),
+            },
             PropertyRow {
                 id: 3,
-                label: "Aftermath".into(),
+                label: ctl_or_str(host, CTL_INSTR_AFTERMATH_LABEL, IDS_INSTR_AFTERMATH, "Aftermath"),
                 value: PropertyValue::Text(host.label_text(CTL_INSTR_AFTERMATH)),
             },
         ];
 
         let mut tech_palette = Vec::new();
         let mut disabled_techs = Vec::new();
-        for name in host.list_lines(CTL_TECH_ENABLED_LIST) {
+        let enabled_lines = host.list_lines(CTL_TECH_ENABLED_LIST);
+        let enabled_count = enabled_lines.len();
+        for name in enabled_lines {
             let id = tech_palette.len() as u32;
             tech_palette.push(PaletteItem::new(id, "Enabled", name).with_subtitle("Enabled"));
         }
-        for name in host.list_lines(CTL_TECH_DISABLED_LIST) {
+        let disabled_lines = host.list_lines(CTL_TECH_DISABLED_LIST);
+        let disabled_count = disabled_lines.len();
+        for name in disabled_lines {
             let id = tech_palette.len() as u32;
             disabled_techs.push(id);
             tech_palette.push(PaletteItem::new(id, "Disabled", name).with_subtitle("Disabled"));
         }
-        let selected_tech = tech_palette.first().map(|t| t.id);
+        let selected_tech =
+            host.list_selection(CTL_TECH_ENABLED_LIST).filter(|&i| i < enabled_count).map(|i| i as u32).or_else(|| {
+                host.list_selection(CTL_TECH_DISABLED_LIST)
+                    .filter(|&i| i < disabled_count)
+                    .map(|i| (enabled_count + i) as u32)
+            });
+
+        let row_base = CTL_PLAYERS_ROW_BASE + selected_player * CTL_PLAYERS_ROW_STRIDE;
+        let max_epoch =
+            host.list_lines(row_base + 7).len().max(host.list_lines(CTL_PLAYERS_ALL_START_EPOCH).len()).max(14) as i32;
+        let start_epoch_val = host
+            .list_selection(row_base + 7)
+            .or_else(|| host.list_selection(CTL_PLAYERS_ALL_START_EPOCH))
+            .map(|s| (s as i32 + 1).clamp(1, max_epoch))
+            .unwrap_or(1);
+        let end_epoch_val = host
+            .list_selection(row_base + 6)
+            .or_else(|| host.list_selection(CTL_PLAYERS_ALL_END_EPOCH))
+            .map(|s| (s as i32 + 1).clamp(1, max_epoch))
+            .unwrap_or(max_epoch);
 
         let tech_epoch_props = vec![
             PropertyRow {
                 id: 1,
-                label: "Start Epoch".into(),
-                value: PropertyValue::Number { value: 1, min: 1, max: 14, step: 1 },
+                label: start_epoch_label.clone(),
+                value: PropertyValue::Number { value: start_epoch_val, min: 1, max: max_epoch, step: 1 },
             },
             PropertyRow {
                 id: 2,
-                label: "End Epoch".into(),
-                value: PropertyValue::Number { value: 14, min: 1, max: 14, step: 1 },
+                label: end_epoch_label.clone(),
+                value: PropertyValue::Number { value: end_epoch_val, min: 1, max: max_epoch, step: 1 },
             },
             PropertyRow {
                 id: 3,
-                label: "Current Epoch".into(),
-                value: PropertyValue::Number { value: 1, min: 1, max: 14, step: 1 },
+                label: start_epoch_label.clone(),
+                value: PropertyValue::Number { value: start_epoch_val, min: 1, max: max_epoch, step: 1 },
             },
         ];
 
@@ -560,6 +690,13 @@ impl Snapshot {
             map_mode,
             map_props,
             players_page: PlayersPage::General,
+            players_tab_labels,
+            max_players_label,
+            all_players_label,
+            resources_label,
+            resource_col_labels,
+            start_epoch_label,
+            end_epoch_label,
             max_players_text,
             all_players_resources,
             all_players_start_epoch,
@@ -994,7 +1131,7 @@ impl EditorSubscreensScreen {
         let gold = Color::from_rgb8(255, 248, 32);
 
         let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
-        let dark_hdr = |caption: &'static str| -> Element<'_, Message, R> {
+        let dark_hdr = |caption: &'a str| -> Element<'a, Message, R> {
             container(text(caption).font(font).size(text_sz).color(gold))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1049,13 +1186,13 @@ impl EditorSubscreensScreen {
 
         // Top 5 sub-tab buttons (`editor_players.rs:678-688`: x = 0, 150, 300, 450, 600; w = 150, h = 25)
         let sub_tabs = [
-            ("Player Page 1", PlayersPage::General, "esub_players_general"),
-            ("Player Page 2", PlayersPage::Diplomacy, "esub_players_diplomacy"),
-            ("AI Settings", PlayersPage::Ai, "esub_players_ai"),
-            ("Tech Tree", PlayersPage::General, "esub_tab_tech"),
-            ("Options", PlayersPage::GameOptions, "esub_players_options"),
+            (PlayersPage::General, "esub_players_general"),
+            (PlayersPage::Diplomacy, "esub_players_diplomacy"),
+            (PlayersPage::Ai, "esub_players_ai"),
+            (PlayersPage::General, "esub_tab_tech"),
+            (PlayersPage::GameOptions, "esub_players_options"),
         ];
-        for (i, (label, page, key)) in sub_tabs.into_iter().enumerate() {
+        for (i, (page, key)) in sub_tabs.into_iter().enumerate() {
             let skin = FlatButtonSkin {
                 background: Color::BLACK,
                 pressed_background: Color::from_rgba(0.12, 0.12, 0.12, 0.95),
@@ -1067,14 +1204,14 @@ impl EditorSubscreensScreen {
             };
             let msg =
                 if i == 3 { Message::SelectSubscreen(SubscreenKind::Tech) } else { Message::SelectPlayersPage(page) };
-            let btn = FlatButton::new(skin, key, label).on_press(msg).into();
+            let btn = FlatButton::new(skin, key, self.snapshot.players_tab_labels[i].as_str()).on_press(msg).into();
             layers.push(place(i as f32 * 150.0, 0.0, 150.0, 25.0, theme::bevel_frame(btn, 3.0, i == 0)));
         }
 
         // Left column (`editor_players.rs:634, 662-663`: Max Players x=5,y=25,w=125; combo y=47,h=20; All Players y=74)
-        layers.push(place(5.0, 25.0, 125.0, 16.0, dark_hdr("Max Players")));
+        layers.push(place(5.0, 25.0, 125.0, 16.0, dark_hdr(self.snapshot.max_players_label.as_str())));
         layers.push(place(5.0, 47.0, 125.0, 20.0, dark_combo(self.snapshot.max_players_text.as_str())));
-        layers.push(place(5.0, 74.0, 100.0, 16.0, dark_hdr("All Players")));
+        layers.push(place(5.0, 74.0, 100.0, 16.0, dark_hdr(self.snapshot.all_players_label.as_str())));
         let set_all_skin = FlatButtonSkin {
             background: Color::BLACK,
             pressed_background: Color::from_rgba(0.15, 0.15, 0.15, 0.95),
@@ -1097,9 +1234,15 @@ impl EditorSubscreensScreen {
         ));
 
         // Resources header & 5 columns (`editor_players.rs:633, 637`: x=145, w=290; cols x=145+c*55, w=55, y=50)
-        layers.push(place(145.0, 25.0, 290.0, 16.0, dark_hdr("Resources")));
-        for (c, name) in ["Food", "Wood", "Stone", "Gold", "Iron"].iter().enumerate() {
-            layers.push(place(145.0 + c as f32 * 55.0, 50.0, 55.0, 16.0, dark_hdr(name)));
+        layers.push(place(145.0, 25.0, 290.0, 16.0, dark_hdr(self.snapshot.resources_label.as_str())));
+        for c in 0..5 {
+            layers.push(place(
+                145.0 + c as f32 * 55.0,
+                50.0,
+                55.0,
+                16.0,
+                dark_hdr(self.snapshot.resource_col_labels[c].as_str()),
+            ));
             layers.push(place(
                 145.0 + c as f32 * 55.0,
                 74.0,
@@ -1110,8 +1253,8 @@ impl EditorSubscreensScreen {
         }
 
         // Start Epoch / End Epoch headers & All Players combos (`editor_players.rs:640-641, 883-884`: x=440 & 620, w=175)
-        layers.push(place(440.0, 50.0, 175.0, 16.0, dark_hdr("Start Epoch")));
-        layers.push(place(620.0, 50.0, 175.0, 16.0, dark_hdr("End Epoch")));
+        layers.push(place(440.0, 50.0, 175.0, 16.0, dark_hdr(self.snapshot.start_epoch_label.as_str())));
+        layers.push(place(620.0, 50.0, 175.0, 16.0, dark_hdr(self.snapshot.end_epoch_label.as_str())));
         layers.push(place(440.0, 74.0, 175.0, 20.0, dark_combo(self.snapshot.all_players_start_epoch.as_str())));
         layers.push(place(620.0, 74.0, 175.0, 20.0, dark_combo(self.snapshot.all_players_end_epoch.as_str())));
 
