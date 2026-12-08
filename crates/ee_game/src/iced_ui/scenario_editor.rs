@@ -33,9 +33,19 @@ use crate::screens::scenario_editor::{
 pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
 
 // Toolkit control IDs on `EEUIFScenarioEditor` (`editor_form.rs`, `editor_brush.rs`, `editor_elevation.rs`,
-// `editor_terrain.rs`).
+// `editor_terrain.rs`, `editor_map.rs`, `editor_unit.rs`, `editor_tscreen.rs`).
+pub const CTL_HIDE_UI_CHECKBOX: u32 =
+    crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_BASE: u32 = 220;
 pub const CTL_BRUSH_BASE: u32 = 2;
+pub const CTL_MAP_DEFAULT_TERRAIN: u32 = 0x69;
+pub const CTL_MAP_STYLE: u32 = 0x6a;
+pub const CTL_MAP_WIDTH: u32 = 0x6b;
+pub const CTL_MAP_HEIGHT: u32 = 0x6c;
+pub const CTL_MAP_SEED_RADIO: u32 = 0x6d;
+pub const CTL_MAP_BLANK_RADIO: u32 = 0x6e;
+pub const CTL_MAP_RANDOM_RADIO: u32 = 0x6f;
+pub const CTL_MAP_ELEVATION_FILE: u32 = 0x75;
 pub const CTL_ELEV_HILLS: u32 = 0x96;
 pub const CTL_ELEV_CLIFFS: u32 = 0x97;
 pub const CTL_ELEV_CLIFF_PATHS: u32 = 0xa0;
@@ -43,6 +53,8 @@ pub const CTL_TERRAIN_PAINT: u32 = 0xc8;
 pub const CTL_TERRAIN_BULLDOZER: u32 = 0xca;
 pub const CTL_TERRAIN_TYPE_LIST: u32 = 0xcc;
 pub const CTL_TERRAIN_COLOR_LIST: u32 = 0xcf;
+pub const CTL_UNIT_LIST: u32 = 0x3f1;
+pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
 pub const CTL_TOOLBAR_SAVE: u32 = 11;
 pub const CTL_TOOLBAR_QUICK_LOAD: u32 = 12;
@@ -260,6 +272,15 @@ pub trait ScenarioEditorHost {
     fn string(&mut self, id: u32) -> String;
     fn label_text(&mut self, control: u32) -> String;
     fn list_lines(&mut self, control: u32) -> Vec<String>;
+    fn list_selection(&mut self, _control: u32) -> Option<usize> {
+        None
+    }
+    fn is_checked(&mut self, _control: u32) -> bool {
+        false
+    }
+    fn is_visible(&mut self, _control: u32) -> bool {
+        false
+    }
     fn active_tab_index(&mut self) -> usize;
     fn ui_hidden(&mut self) -> bool;
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
@@ -275,6 +296,11 @@ pub struct Snapshot {
     pub active_player: usize,
     pub players: Vec<String>,
     pub brush_size: usize,
+    pub map_mode_index: usize,
+    pub map_width_text: String,
+    pub map_height_text: String,
+    pub map_default_terrain_text: String,
+    pub map_elevation_file_text: String,
     pub terrain_mode: TerrainPaintMode,
     pub terrain_palette: Vec<PaletteItem>,
     pub selected_terrain: Option<u32>,
@@ -294,9 +320,14 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
 }
 
+fn selected_list_text(host: &mut impl ScenarioEditorHost, control: u32) -> String {
+    let lines = host.list_lines(control);
+    let sel = host.list_selection(control).unwrap_or(0);
+    lines.get(sel).cloned().unwrap_or_default()
+}
+
 impl Snapshot {
-    /// Reads the current Scenario Editor state from `host`, filling defaults where the live form has not yet populated
-    /// its sub-tab lists.
+    /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
         let active_tab = EditorTab::from_form_tab_index(host.active_tab_index());
         let ui_hidden = host.ui_hidden();
@@ -310,40 +341,92 @@ impl Snapshot {
             }
         };
 
-        let raw_terrains = host.list_lines(CTL_TERRAIN_TYPE_LIST);
-        let terrain_palette = if raw_terrains.is_empty() {
-            default_terrain_palette()
+        let players = host.list_lines(CTL_PLAYER_COMBO);
+        let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
+        let brush_size = (0..BRUSH_SIZES.len()).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
+
+        let map_mode_index = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
+            1
+        } else if host.is_checked(CTL_MAP_SEED_RADIO) {
+            2
         } else {
-            raw_terrains
-                .into_iter()
-                .enumerate()
-                .map(|(i, name)| PaletteItem::new(i as u32, categorize_terrain(&name), name))
-                .collect()
+            0
         };
-        let selected_terrain = terrain_palette.first().map(|p| p.id);
+        let map_width_text = selected_list_text(host, CTL_MAP_WIDTH);
+        let map_height_text = selected_list_text(host, CTL_MAP_HEIGHT);
+        let map_default_terrain_text = selected_list_text(host, CTL_MAP_DEFAULT_TERRAIN);
+        let map_elevation_file_text = selected_list_text(host, CTL_MAP_ELEVATION_FILE);
+
+        let terrain_mode = if host.is_checked(CTL_TERRAIN_BULLDOZER) {
+            TerrainPaintMode::Bulldozer
+        } else {
+            TerrainPaintMode::Terrain
+        };
+        let terrain_palette: Vec<PaletteItem> = host
+            .list_lines(CTL_TERRAIN_TYPE_LIST)
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| PaletteItem::new(i as u32, categorize_terrain(&name), name))
+            .collect();
+        let selected_terrain = host
+            .list_selection(CTL_TERRAIN_TYPE_LIST)
+            .filter(|&i| i < terrain_palette.len())
+            .map(|i| i as u32)
+            .or_else(|| terrain_palette.first().map(|p| p.id));
+
+        let elevation_tool = if host.is_checked(CTL_ELEV_CLIFFS) {
+            ElevationTool::Cliffs
+        } else if host.is_checked(CTL_ELEV_CLIFF_PATHS) {
+            ElevationTool::CliffPaths
+        } else {
+            ElevationTool::Hills
+        };
+
+        let unit_palette: Vec<PaletteItem> = host
+            .list_lines(CTL_UNIT_LIST)
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| PaletteItem::new(i as u32, "Unit", name))
+            .collect();
+        let selected_unit = host.list_selection(CTL_UNIT_LIST).filter(|&i| i < unit_palette.len()).map(|i| i as u32);
+
+        let trigger_tree: Vec<TreeNode> = host
+            .list_lines(CTL_TRIGGER_ENTRY_LIST)
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| TreeNode::leaf(i as u32 + 1, label))
+            .collect();
+        let selected_tree_node =
+            host.list_selection(CTL_TRIGGER_ENTRY_LIST).filter(|&i| i < trigger_tree.len()).map(|i| i as u32 + 1);
+
         let minimap = host.minimap(169.84, 169.84);
 
         Self {
             active_tab,
             ui_hidden,
-            active_player: 0,
-            players: (1..=8).map(|n| format!("Player {n}")).collect(),
-            brush_size: 0,
-            terrain_mode: TerrainPaintMode::Terrain,
+            active_player,
+            players,
+            brush_size,
+            map_mode_index,
+            map_width_text,
+            map_height_text,
+            map_default_terrain_text,
+            map_elevation_file_text,
+            terrain_mode,
             terrain_palette,
             selected_terrain,
-            elevation_tool: ElevationTool::Hills,
-            elevation_props: default_elevation_props(),
-            unit_palette: default_unit_palette(),
-            selected_unit: Some(0),
-            unit_props: default_unit_props(),
-            trigger_tree: default_trigger_tree(),
-            selected_tree_node: Some(1),
-            trigger_props: default_trigger_props(),
-            map_props: default_map_props(),
-            player_props: default_player_props(),
-            instruction_props: default_instruction_props(),
-            status_text: if status_text.is_empty() { "Ready".into() } else { status_text },
+            elevation_tool,
+            elevation_props: Vec::new(),
+            unit_palette,
+            selected_unit,
+            unit_props: Vec::new(),
+            trigger_tree,
+            selected_tree_node,
+            trigger_props: Vec::new(),
+            map_props: Vec::new(),
+            player_props: Vec::new(),
+            instruction_props: Vec::new(),
+            status_text,
             help_text,
             minimap,
         }
@@ -361,150 +444,6 @@ fn categorize_terrain(name: &str) -> &'static str {
     } else {
         "Ground"
     }
-}
-
-fn default_terrain_palette() -> Vec<PaletteItem> {
-    vec![
-        PaletteItem::new(0, "Water", "Ambients - Aquatic"),
-        PaletteItem::new(1, "Ground", "Ambients - Beach"),
-        PaletteItem::new(2, "Ground", "Ambients - Desert"),
-        PaletteItem::new(3, "Forest", "Ambients - Forest"),
-        PaletteItem::new(4, "Water", "Ambients - Marsh"),
-        PaletteItem::new(5, "Ground", "Grass"),
-        PaletteItem::new(6, "Rock", "Rock"),
-    ]
-}
-
-fn default_unit_palette() -> Vec<PaletteItem> {
-    vec![
-        PaletteItem::new(0, "Infantry", "Citizen").with_subtitle("Worker"),
-        PaletteItem::new(1, "Infantry", "Clubman"),
-        PaletteItem::new(2, "Infantry", "Swordsman"),
-        PaletteItem::new(3, "Cavalry", "Horseman"),
-        PaletteItem::new(4, "Siege", "Catapult"),
-        PaletteItem::new(5, "Building", "Town Center"),
-        PaletteItem::new(6, "Building", "Barracks"),
-        PaletteItem::new(7, "Nature", "Gold Mine"),
-    ]
-}
-
-fn default_elevation_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow {
-            id: 1,
-            label: "Elevation".into(),
-            value: PropertyValue::Number { value: 40, min: 0, max: 64, step: 4 },
-        },
-        PropertyRow {
-            id: 2,
-            label: "Strength".into(),
-            value: PropertyValue::Number { value: 10, min: 0, max: 16, step: 1 },
-        },
-        PropertyRow { id: 3, label: "Smooth Edges".into(), value: PropertyValue::Toggle(true) },
-    ]
-}
-
-fn default_unit_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow {
-            id: 1,
-            label: "Facing".into(),
-            value: PropertyValue::Number { value: 0, min: 0, max: 315, step: 45 },
-        },
-        PropertyRow {
-            id: 2,
-            label: "Group".into(),
-            value: PropertyValue::Cycle {
-                options: vec!["None".into(), "Group 1".into(), "Group 2".into(), "Group 3".into()],
-                selected: 0,
-            },
-        },
-        PropertyRow { id: 3, label: "Snap Grid".into(), value: PropertyValue::Toggle(false) },
-    ]
-}
-
-fn default_trigger_tree() -> Vec<TreeNode> {
-    vec![
-        TreeNode::branch(
-            1,
-            "Triggers",
-            true,
-            vec![
-                TreeNode::branch(
-                    10,
-                    "Victory Condition",
-                    true,
-                    vec![TreeNode::leaf(101, "Cond: Destroy Enemy TC"), TreeNode::leaf(102, "Effect: Declare Victory")],
-                ),
-                TreeNode::leaf(11, "Reinforcements"),
-            ],
-        ),
-        TreeNode::branch(
-            2,
-            "Areas",
-            true,
-            vec![TreeNode::leaf(201, "Start Camp"), TreeNode::leaf(202, "River Crossing")],
-        ),
-        TreeNode::branch(3, "Objects", false, vec![TreeNode::leaf(301, "Hero Unit")]),
-    ]
-}
-
-fn default_trigger_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory Condition".into()) },
-        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
-        PropertyRow { id: 3, label: "Loop".into(), value: PropertyValue::Toggle(false) },
-        PropertyRow {
-            id: 4,
-            label: "Operator".into(),
-            value: PropertyValue::Cycle { options: vec!["AND".into(), "OR".into()], selected: 0 },
-        },
-    ]
-}
-
-fn default_map_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow { id: 1, label: "Map Name".into(), value: PropertyValue::Text("Untitled Scenario".into()) },
-        PropertyRow {
-            id: 2,
-            label: "Climate".into(),
-            value: PropertyValue::Cycle {
-                options: vec!["Temperate".into(), "Desert".into(), "Arctic".into(), "Mediterranean".into()],
-                selected: 0,
-            },
-        },
-        PropertyRow { id: 3, label: "Reveal Map".into(), value: PropertyValue::Toggle(true) },
-        PropertyRow {
-            id: 4,
-            label: "Grid Size".into(),
-            value: PropertyValue::Number { value: 100, min: 40, max: 400, step: 20 },
-        },
-    ]
-}
-
-fn default_player_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow { id: 1, label: "Player Name".into(), value: PropertyValue::Text("Player 1".into()) },
-        PropertyRow {
-            id: 2,
-            label: "Start Epoch".into(),
-            value: PropertyValue::Number { value: 1, min: 1, max: 14, step: 1 },
-        },
-        PropertyRow { id: 3, label: "Human".into(), value: PropertyValue::Toggle(true) },
-        PropertyRow {
-            id: 4,
-            label: "Starting Food".into(),
-            value: PropertyValue::Number { value: 500, min: 0, max: 10000, step: 100 },
-        },
-    ]
-}
-
-fn default_instruction_props() -> Vec<PropertyRow> {
-    vec![
-        PropertyRow { id: 1, label: "Title".into(), value: PropertyValue::Text("Scenario Briefing".into()) },
-        PropertyRow { id: 2, label: "Objective".into(), value: PropertyValue::Text("Defeat all enemies".into()) },
-        PropertyRow { id: 3, label: "Show Intro".into(), value: PropertyValue::Toggle(true) },
-    ]
 }
 
 /// Shared Scenario Editor chrome textures (`scenpart.png`, `se buttons.png` sprites, and `uicontrols.png`).
@@ -797,17 +736,28 @@ impl ScenarioEditorScreen {
         self.snapshot = snapshot;
     }
 
-    /// Refreshes live status/tab/visibility fields from the UI thread without clobbering local filter/tree edits.
+    /// Refreshes live fields from the UI thread without clobbering local filter state.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot.active_tab = snapshot.active_tab;
-        if !snapshot.terrain_palette.is_empty() {
-            self.snapshot.terrain_palette = snapshot.terrain_palette;
-        }
-        self.snapshot.status_text = snapshot.status_text;
-        if !snapshot.help_text.is_empty() {
-            self.snapshot.help_text = snapshot.help_text;
-        }
         self.snapshot.ui_hidden = snapshot.ui_hidden;
+        self.snapshot.active_player = snapshot.active_player;
+        self.snapshot.players = snapshot.players;
+        self.snapshot.brush_size = snapshot.brush_size;
+        self.snapshot.map_mode_index = snapshot.map_mode_index;
+        self.snapshot.map_width_text = snapshot.map_width_text;
+        self.snapshot.map_height_text = snapshot.map_height_text;
+        self.snapshot.map_default_terrain_text = snapshot.map_default_terrain_text;
+        self.snapshot.map_elevation_file_text = snapshot.map_elevation_file_text;
+        self.snapshot.terrain_mode = snapshot.terrain_mode;
+        self.snapshot.terrain_palette = snapshot.terrain_palette;
+        self.snapshot.selected_terrain = snapshot.selected_terrain;
+        self.snapshot.elevation_tool = snapshot.elevation_tool;
+        self.snapshot.unit_palette = snapshot.unit_palette;
+        self.snapshot.selected_unit = snapshot.selected_unit;
+        self.snapshot.trigger_tree = snapshot.trigger_tree;
+        self.snapshot.selected_tree_node = snapshot.selected_tree_node;
+        self.snapshot.status_text = snapshot.status_text;
+        self.snapshot.help_text = snapshot.help_text;
         if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
             self.snapshot.minimap = snapshot.minimap;
         }
@@ -1030,7 +980,7 @@ impl ScenarioEditorScreen {
                 .into()
         };
 
-        let make_combo = |value: &'static str| -> Element<'_, Message, R> {
+        let make_combo = |value: &'a str| -> Element<'a, Message, R> {
             row![
                 container(text(value).font(font).size(text_sz).color(gold))
                     .width(Length::Fill)
@@ -1057,7 +1007,7 @@ impl ScenarioEditorScreen {
                 // Blank / Random / Seed radio buttons (`editor_map.rs`: x=25, y=616/636/656; radio icon 25..41,
                 // dark label box 45..125)
                 for (i, label) in ["Blank", "Random", "Seed"].iter().enumerate() {
-                    let icon = if i == 0 { radio_on } else { radio_off };
+                    let icon = if i == self.snapshot.map_mode_index { radio_on } else { radio_off };
                     let y = 616.0 + i as f32 * 20.0;
                     layers.push(place(
                         25.0,
@@ -1082,15 +1032,27 @@ impl ScenarioEditorScreen {
                         });
                     layers.push(place(45.0, y, 80.0, 19.0, lbl.into()));
                 }
-                // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs` exact rects)
+                // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs` exact rects, live values)
                 layers.push(place(130.0, 616.0, 75.0, 11.0, make_header("Map Width")));
-                layers.push(place(130.0, 631.0, 75.0, 19.0, make_combo("15")));
+                layers.push(place(130.0, 631.0, 75.0, 19.0, make_combo(self.snapshot.map_width_text.as_str())));
                 layers.push(place(210.0, 616.0, 75.0, 11.0, make_header("Map Height")));
-                layers.push(place(210.0, 631.0, 75.0, 19.0, make_combo("15")));
+                layers.push(place(210.0, 631.0, 75.0, 19.0, make_combo(self.snapshot.map_height_text.as_str())));
                 layers.push(place(130.0, 654.0, 154.0, 11.0, make_header("Default Terrain")));
-                layers.push(place(130.0, 669.0, 155.0, 19.0, make_combo("Grass")));
+                layers.push(place(
+                    130.0,
+                    669.0,
+                    155.0,
+                    19.0,
+                    make_combo(self.snapshot.map_default_terrain_text.as_str()),
+                ));
                 layers.push(place(299.0, 616.0, 200.0, 11.0, make_header("Elevation File")));
-                layers.push(place(299.0, 631.0, 200.0, 19.0, make_combo("<NONE>")));
+                layers.push(place(
+                    299.0,
+                    631.0,
+                    200.0,
+                    19.0,
+                    make_combo(self.snapshot.map_elevation_file_text.as_str()),
+                ));
 
                 // Create Map button (`editor_map.rs`: x=25, y=699, w=260, h=21, black fill + gray border)
                 let create_btn = FlatButton::new(

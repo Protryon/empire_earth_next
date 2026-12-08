@@ -97,6 +97,12 @@ pub const EE_SCREENS_SETN_GET_TERRAIN_ID: u32 = 3;
 pub const EE_SCREENS_SETN_GET_COLOR_COUNT: u32 = 4;
 pub const EE_SCREENS_SETN_GET_COLOR_ID: u32 = 5;
 
+/// Live terrain type names populated into `EESEUITerrainTypeLB` (`0xcc`).
+#[cfg(not(test))]
+pub(crate) fn terrain_type_names() -> Vec<String> {
+    super::editor_setlb_direct::terrain_type_names()
+}
+
 const IDS_SE_TERRAIN: i32 = 20508;
 const IDS_BULLDOZER: i32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;

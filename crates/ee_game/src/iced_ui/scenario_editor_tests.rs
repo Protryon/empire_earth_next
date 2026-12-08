@@ -1,6 +1,6 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Editor main shell (`scenario_editor.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::screens::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
@@ -17,6 +17,8 @@ struct FakeEditorHost {
     strings: BTreeMap<u32, String>,
     labels: BTreeMap<u32, String>,
     lists: BTreeMap<u32, Vec<String>>,
+    selections: BTreeMap<u32, usize>,
+    checked: BTreeSet<u32>,
     active_tab: usize,
     ui_hidden: bool,
 }
@@ -28,10 +30,17 @@ impl FakeEditorHost {
         h.labels.insert(CTL_HELP_LABEL, "Paint terrain on the 3D map".into());
         h.strings.insert(EDITOR_TABS[0].help, "Map Settings".into());
         h.strings.insert(EDITOR_TABS[2].help, "Terrain Brush".into());
+        h.lists.insert(CTL_PLAYER_COMBO, vec!["Player 1".into(), "Player 2".into()]);
+        h.lists.insert(CTL_MAP_WIDTH, vec!["15".into(), "25".into()]);
+        h.lists.insert(CTL_MAP_HEIGHT, vec!["15".into(), "25".into()]);
+        h.lists.insert(CTL_MAP_DEFAULT_TERRAIN, vec!["Grass".into()]);
+        h.lists.insert(CTL_MAP_ELEVATION_FILE, vec!["<NONE>".into()]);
         h.lists.insert(
             CTL_TERRAIN_TYPE_LIST,
             vec!["Grassland".into(), "Deep Ocean".into(), "Oak Forest".into(), "Granite Cliff".into()],
         );
+        h.lists.insert(CTL_UNIT_LIST, vec!["Citizen".into(), "Clubman".into()]);
+        h.lists.insert(CTL_TRIGGER_ENTRY_LIST, vec!["Victory Condition".into(), "Reinforcements".into()]);
         h
     }
 }
@@ -47,6 +56,14 @@ impl ScenarioEditorHost for FakeEditorHost {
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
         self.lists.get(&control).cloned().unwrap_or_default()
+    }
+
+    fn list_selection(&mut self, control: u32) -> Option<usize> {
+        self.selections.get(&control).copied()
+    }
+
+    fn is_checked(&mut self, control: u32) -> bool {
+        self.checked.contains(&control)
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -86,18 +103,30 @@ fn snapshot_reads_host_and_categorizes_terrains() {
     assert_eq!(snap.terrain_palette[2].category, "Forest");
     assert_eq!(snap.terrain_palette[3].category, "Rock");
 
-    // Empty host falls back to built-in default terrain palette
+    // Empty host stays empty (no demo/placeholder data)
     let mut empty = FakeEditorHost::default();
     let snap_empty = Snapshot::read(&mut empty);
     assert_eq!(snap_empty.active_tab, EditorTab::Map);
-    assert!(!snap_empty.terrain_palette.is_empty());
-    assert_eq!(snap_empty.status_text, "Ready");
+    assert!(snap_empty.terrain_palette.is_empty());
+    assert_eq!(snap_empty.selected_terrain, None);
+    assert!(snap_empty.players.is_empty());
+    assert!(snap_empty.unit_palette.is_empty());
+    assert_eq!(snap_empty.selected_unit, None);
+    assert!(snap_empty.trigger_tree.is_empty());
+    assert_eq!(snap_empty.selected_tree_node, None);
+    assert!(snap_empty.status_text.is_empty());
 }
 
 #[test]
 fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     let mut host = FakeEditorHost::sample();
-    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut snap = Snapshot::read(&mut host);
+    snap.trigger_tree = vec![TreeNode::branch(1, "Triggers", true, vec![TreeNode::leaf(10, "Victory")])];
+    snap.trigger_props = vec![
+        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory".into()) },
+        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
+    ];
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
 
     // Tab switches
     assert_eq!(screen.update(Message::SelectTab(EditorTab::Elevation)), vec![Action::TriggerControl(CTL_TAB_BASE + 1)]);
@@ -190,7 +219,13 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
 #[test]
 fn center_3d_viewport_is_transparent_in_hit_rects() {
     let mut host = FakeEditorHost::sample();
-    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut snap = Snapshot::read(&mut host);
+    snap.trigger_tree = vec![TreeNode::branch(1, "Triggers", true, vec![TreeNode::leaf(10, "Victory")])];
+    snap.trigger_props = vec![
+        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory".into()) },
+        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
+    ];
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
 
     for size in [SIZE, Size::new(1920.0, 1080.0)] {
         let rects = screen.hit_rects(size);
@@ -277,7 +312,13 @@ fn simulator_clicks_tabs_toolbar_brushes_and_probes_widgets() {
 #[test]
 fn minimap_snapshot_and_gpu_override_roundtrip() {
     let mut host = FakeEditorHost::sample();
-    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut snap = Snapshot::read(&mut host);
+    snap.trigger_tree = vec![TreeNode::branch(1, "Triggers", true, vec![TreeNode::leaf(10, "Victory")])];
+    snap.trigger_props = vec![
+        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory".into()) },
+        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
+    ];
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
     assert_eq!(screen.gpu_minimap_revision(), 0);
     assert!(!screen.active_minimap().show_camera_lines);
 
@@ -301,7 +342,13 @@ fn minimap_snapshot_and_gpu_override_roundtrip() {
 fn golden_snapshots_for_editor_tabs_and_hidden_ui() {
     theme::load_test_fonts();
     let mut host = FakeEditorHost::sample();
-    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut snap = Snapshot::read(&mut host);
+    snap.trigger_tree = vec![TreeNode::branch(1, "Triggers", true, vec![TreeNode::leaf(10, "Victory")])];
+    snap.trigger_props = vec![
+        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory".into()) },
+        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
+    ];
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
 
     // 1. Terrain tab
     let h_terrain = {
@@ -355,7 +402,13 @@ fn golden_snapshots_for_editor_tabs_and_hidden_ui() {
 #[test]
 fn toolbar_and_tab_actions_emit_valid_scenario_editor_events() {
     let mut host = FakeEditorHost::sample();
-    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut snap = Snapshot::read(&mut host);
+    snap.trigger_tree = vec![TreeNode::branch(1, "Triggers", true, vec![TreeNode::leaf(10, "Victory")])];
+    snap.trigger_props = vec![
+        PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text("Victory".into()) },
+        PropertyRow { id: 2, label: "Active".into(), value: PropertyValue::Toggle(true) },
+    ];
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
     let actions = screen.update(Message::Toolbar(ToolbarAction::MenuExit));
     assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_SCENARIO)));
     let actions = screen.update(Message::Toolbar(ToolbarAction::Save));

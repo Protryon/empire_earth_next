@@ -403,6 +403,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                     color_set: 0,
                 }));
             }
+            let mut names = TERRAIN_TYPE_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+            names.clear();
+            names.resize(n, String::new());
         }
         EE_SCREENS_SETNX_LINE_NAME => {
             let idx = i[0] as usize;
@@ -410,6 +413,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             let name_id = unsafe { crate::gamecpp::records::terrain(*(p[1] as *const usize).add(idx)).mNameID };
             let g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(mut bytes) = ee_base::util::strings::resource_string_for_get(name_id as u16) {
+                let mut names = TERRAIN_TYPE_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(slot) = names.get_mut(idx) {
+                    *slot = String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned();
+                }
                 bytes.push(0);
                 // SAFETY: live `UWideString` record and NUL-terminated text
                 unsafe {
@@ -522,6 +529,13 @@ impl Drop for StagedTerrainLine {
 }
 
 static STAGED_LINES: Mutex<Vec<StagedTerrainLine>> = Mutex::new(Vec::new());
+static TERRAIN_TYPE_NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Live terrain type names populated into `EESEUITerrainTypeLB` (`0xcc`).
+#[cfg(not(test))]
+pub(crate) fn terrain_type_names() -> Vec<String> {
+    TERRAIN_TYPE_NAMES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 static STAGED_COLORS: Mutex<Vec<Vec<[f32; 3]>>> = Mutex::new(Vec::new());
 
 extern "C" fn terrain_line_make() -> *mut c_void {

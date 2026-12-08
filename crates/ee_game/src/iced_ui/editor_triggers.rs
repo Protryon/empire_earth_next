@@ -49,6 +49,8 @@ use crate::screens::scenario_editor::{
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
+pub const CTL_HIDE_UI_CHECKBOX: u32 =
+    crate::screens::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
 pub const CTL_TAB_TRIGGER: u32 = EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as u32;
 pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
 pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
@@ -59,9 +61,18 @@ pub const CTL_DUPLICATE_BUTTON: u32 = 0x7d6;
 pub const CTL_DELETE_BUTTON: u32 = 0x7d7;
 pub const CTL_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
+pub const CTL_SHOW_DEBUG_IDS: u32 = 0x7de;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
 
 // Trigger sub-screen controls (`editor_trigger.rs`, group 9)
+pub const CTL_TRIGGER_COND_NOT: [u32; 2] = [0x9cc, 0x9cd];
+pub const CTL_TRIGGER_COND_COMBO: [u32; 2] = [0x9ce, 0x9cf];
+pub const CTL_TRIGGER_COND_OP: [u32; 2] =
+    [EE_SCREENS_SETR_FIRST_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR];
+pub const CTL_TRIGGER_EFF_DELAY: [u32; 2] = [0x9d2, 0x9d3];
+pub const CTL_TRIGGER_EFF_COMBO: [u32; 2] = [0x9d4, 0x9d5];
+pub const CTL_TRIGGER_EFF_OP: [u32; 2] =
+    [EE_SCREENS_SETR_FIRST_EFFECT_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR];
 pub const CTL_TRIGGER_IS_ON: u32 = 0x9e0;
 pub const CTL_TRIGGER_TIMER: u32 = 0x9e1;
 pub const CTL_TRIGGER_DURATION: u32 = 0x9e2;
@@ -72,19 +83,39 @@ pub const CTL_TRIGGER_COND_NEXT: u32 = 0x9dd;
 pub const CTL_TRIGGER_EFF_PREV: u32 = 0x9de;
 pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
 
-// Condition & Effect type combo boxes (`editor_subscreens.rs`, groups 12 & 13)
+// Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, `editor_controls.rs`, groups 12 & 13)
 pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
+pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
+pub const CTL_CONDITION_CHAT_EDIT: u32 = 0x915;
 pub const CTL_CONDITION_USE_AMOUNT: u32 = 0x91a;
 pub const CTL_CONDITION_USE_ATTR: u32 = 0x91b;
+pub const CTL_CONDITION_CHECK_0: u32 = 0x924;
+pub const CTL_CONDITION_CHECK_1: u32 = 0x925;
+pub const CTL_CONDITION_PLAYER_COMBO: u32 = 0x92e;
+pub const CTL_CONDITION_PLAYER2_COMBO: u32 = 0x92f;
+pub const CTL_CONDITION_COMBO_0: u32 = 0x933;
+pub const CTL_CONDITION_COMBO_1: u32 = 0x934;
+pub const CTL_CONDITION_SCEN_COMBO: u32 = 0x936;
 pub const CTL_EFFECT_TYPE_COMBO: u32 = 0x961;
+pub const CTL_EFFECT_NUM_EDIT: u32 = 0x979;
+pub const CTL_EFFECT_TEXT_EDIT: u32 = 0x983;
 pub const CTL_EFFECT_AREA_RADIO: u32 = 0x988;
 pub const CTL_EFFECT_OBJECT_RADIO: u32 = 0x989;
+pub const CTL_EFFECT_PLAYER_COMBO: u32 = 0x992;
+pub const CTL_EFFECT_ACTION_COMBO: u32 = 0x997;
+pub const CTL_EFFECT_COMBO_1: u32 = 0x998;
+pub const CTL_EFFECT_SCEN_COMBO: u32 = 0x99d;
+pub const CTL_EFFECT_CHECK_0: u32 = 0x9b5;
 
 // Object & Area controls (`editor_object.rs` & `editor_area.rs`, groups 10 & 11)
 pub const CTL_OBJECT_UNITS_RADIO: u32 = 0x834;
 pub const CTL_OBJECT_SPEC_RADIO: u32 = 0x835;
-pub const CTL_OBJECT_UNIT_LIST: u32 = 0x83a;
-pub const CTL_AREA_MODE_COMBO: u32 = 0x89a;
+pub const CTL_OBJECT_UNIT_LIST: u32 = 0x836;
+pub const CTL_OBJECT_MIN_EDIT: u32 = 0x837;
+pub const CTL_OBJECT_OWNER_COMBO: u32 = 0x841;
+pub const CTL_OBJECT_AREA_CHECK: u32 = 0x846;
+pub const CTL_OBJECT_ATTR_CHECK: u32 = 0x84a;
+pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
 
 // Fractional layout rectangles (1024 x 768 design).
 // Leaves `y = 0..447` completely transparent so the user can see the 3D map, click units, and drag areas.
@@ -270,6 +301,17 @@ impl ConditionType {
             ConditionType::ChatMessage => 5,
         }
     }
+
+    pub const fn from_combo_index(idx: usize) -> Self {
+        match idx {
+            1 => ConditionType::PlayerTechnology,
+            2 => ConditionType::TriggerAttribute,
+            3 => ConditionType::PlayerDiplomacy,
+            4 => ConditionType::GameAttribute,
+            5 => ConditionType::ChatMessage,
+            _ => ConditionType::PlayerAttribute,
+        }
+    }
 }
 
 /// Effect types from `editor_subscreens.rs` / `editor_effects.rs` (`EESETSEffect`).
@@ -323,6 +365,18 @@ impl EffectType {
             EffectType::Game => 3,
             EffectType::Ai => 4,
             EffectType::Trigger => 5,
+        }
+    }
+
+    pub const fn from_combo_index(idx: usize) -> Self {
+        match idx {
+            0 => EffectType::Object,
+            1 => EffectType::Player,
+            2 => EffectType::Media,
+            3 => EffectType::Game,
+            4 => EffectType::Ai,
+            5 => EffectType::Trigger,
+            _ => EffectType::Object,
         }
     }
 }
@@ -437,82 +491,76 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Reads the live trigger workbench state from `host`, falling back to clean defaults when the toolkit form has
-    /// not yet populated its sub-screen lists.
+    /// Reads the live trigger workbench state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl EditorTriggersHost) -> Self {
         let active_sub = detect_active_sub(host);
+        let ui_hidden = host.is_visible(CTL_HIDE_UI_CHECKBOX) && !host.is_checked(CTL_HIDE_UI_CHECKBOX);
+        let show_debug_ids = host.is_checked(CTL_SHOW_DEBUG_IDS);
+
         let raw_entries = host.list_lines(CTL_ENTRY_LIST);
-        let raw_empty = raw_entries.is_empty();
-        let entry_tree = if raw_empty {
-            default_entry_tree(active_sub)
-        } else {
-            raw_entries.into_iter().enumerate().map(|(i, label)| TreeNode::leaf(i as u32 + 1, label)).collect()
-        };
+        let has_live_entries = !raw_entries.is_empty();
+        let entry_tree: Vec<TreeNode> =
+            raw_entries.into_iter().enumerate().map(|(i, label)| TreeNode::leaf(i as u32 + 1, label)).collect();
         let selected_entry =
-            host.list_selection(CTL_ENTRY_LIST).map(|i| i as u32 + 1).or_else(|| entry_tree.first().map(|n| n.id));
-        let entry_name = {
-            let live = host.label_text(CTL_NAME_EDIT);
-            if live.is_empty() {
-                entry_tree.first().map(|n| n.label.clone()).unwrap_or_else(|| "Trigger 1".into())
-            } else {
-                live
-            }
-        };
+            host.list_selection(CTL_ENTRY_LIST).filter(|&i| i < entry_tree.len()).map(|i| i as u32 + 1);
+        let entry_name = host.label_text(CTL_NAME_EDIT);
         let entry_description = host.label_text(CTL_TEXT_EDIT);
-        let is_on = host.is_checked(CTL_TRIGGER_IS_ON);
-        let has_timer = host.is_checked(CTL_TRIGGER_TIMER);
-        let looping = host.is_checked(CTL_TRIGGER_LOOPING);
-        let cinematic = host.is_checked(CTL_TRIGGER_CINEMATIC);
-        let mut trigger_props = default_trigger_props(&entry_name, &entry_description);
-        if let Some(row) = trigger_props.iter_mut().find(|r| r.id == 3) {
-            row.value = PropertyValue::Toggle(is_on || raw_empty);
-        }
-        if let Some(row) = trigger_props.iter_mut().find(|r| r.id == 4) {
-            row.value = PropertyValue::Toggle(has_timer);
-        }
-        if let Some(row) = trigger_props.iter_mut().find(|r| r.id == 6) {
-            row.value = PropertyValue::Toggle(looping);
-        }
-        if let Some(row) = trigger_props.iter_mut().find(|r| r.id == 7) {
-            row.value = PropertyValue::Toggle(cinematic);
-        }
-        let selected_map_units = {
-            let live = host.list_lines(CTL_OBJECT_UNIT_LIST);
-            if live.is_empty() {
-                vec!["Citizen #104".into(), "Town Center #101".into()]
-            } else {
-                live
-            }
-        };
-        let action_palette = default_effect_actions();
-        let selected_action = action_palette.first().map(|a| a.id);
+
+        let trigger_props = read_trigger_props(host, &entry_name, &entry_description);
+        let trigger_conditions = read_trigger_conditions(host);
+        let trigger_effects = read_trigger_effects(host);
+
+        let condition_type = host
+            .list_selection(CTL_CONDITION_TYPE_COMBO)
+            .map(ConditionType::from_combo_index)
+            .unwrap_or(ConditionType::PlayerAttribute);
+        let condition_props = read_condition_props(host, condition_type);
+
+        let effect_type =
+            host.list_selection(CTL_EFFECT_TYPE_COMBO).map(EffectType::from_combo_index).unwrap_or(EffectType::Object);
+        let action_palette: Vec<PaletteItem> = host
+            .list_lines(CTL_EFFECT_ACTION_COMBO)
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| PaletteItem::new(i as u32, effect_type.label(), label))
+            .collect();
+        let selected_action =
+            host.list_selection(CTL_EFFECT_ACTION_COMBO).filter(|&i| i < action_palette.len()).map(|i| i as u32);
+        let effect_props = read_effect_props(host, effect_type);
+
+        let object_select_on_map = host.is_checked(CTL_OBJECT_UNITS_RADIO) || !host.is_checked(CTL_OBJECT_SPEC_RADIO);
+        let object_props = read_object_props(host);
+        let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
+
+        let area_is_rectangle = host.list_selection(CTL_AREA_MODE_COMBO).map(|s| s == 0).unwrap_or(true);
+        let area_props = read_area_props();
 
         Self {
             active_sub,
-            ui_hidden: false,
-            show_debug_ids: false,
+            ui_hidden,
+            show_debug_ids,
             entry_tree,
             selected_entry,
             entry_name,
             entry_description,
             trigger_props,
-            trigger_conditions: default_trigger_conditions(),
-            trigger_effects: default_trigger_effects(),
+            trigger_conditions,
+            trigger_effects,
             first_condition: 0,
             first_effect: 0,
-            condition_type: ConditionType::PlayerAttribute,
-            condition_props: default_condition_props(ConditionType::PlayerAttribute),
-            effect_type: EffectType::Player,
+            condition_type,
+            condition_props,
+            effect_type,
             action_palette,
             selected_action,
-            effect_props: default_effect_props(EffectType::Player),
-            object_select_on_map: true,
-            object_props: default_object_props(),
+            effect_props,
+            object_select_on_map,
+            object_props,
             selected_map_units,
-            area_is_rectangle: true,
-            area_props: default_area_props(),
-            has_live_entries: !raw_empty,
-            status_text: format!("Trigger Editor — {}", active_sub.label()),
+            area_is_rectangle,
+            area_props,
+            has_live_entries,
+            status_text: String::new(),
             minimap: host.minimap(169.84, 169.84),
         }
     }
@@ -532,190 +580,167 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
     }
 }
 
-fn default_entry_tree(sub: TriggerSubScreen) -> Vec<TreeNode> {
-    match sub {
-        TriggerSubScreen::Triggers => vec![
-            TreeNode::branch(
-                1,
-                "Intro Victory Check",
-                true,
-                vec![TreeNode::leaf(101, "IF: Player 1 Food >= 500"), TreeNode::leaf(102, "THEN: Display Victory")],
-            ),
-            TreeNode::branch(
-                2,
-                "Reinforcements Wave",
-                false,
-                vec![TreeNode::leaf(201, "IF: Elapsed Time >= 300s"), TreeNode::leaf(202, "THEN: Create Army")],
-            ),
-            TreeNode::leaf(3, "Cinematic Camera Pan"),
-        ],
-        TriggerSubScreen::Conditions => vec![
-            TreeNode::leaf(1, "<Player 1 Food >= 500>"),
-            TreeNode::leaf(2, "<Player 1 Researched Bronze>"),
-            TreeNode::leaf(3, "<Game Elapsed >= 300s>"),
-        ],
-        TriggerSubScreen::Effects => vec![
-            TreeNode::leaf(1, "<Give Player 1 250 Gold>"),
-            TreeNode::leaf(2, "<Display Briefing Text>"),
-            TreeNode::leaf(3, "<Activate Wave Trigger>"),
-        ],
-        TriggerSubScreen::Objects => {
-            vec![TreeNode::leaf(1, "<Player 1 Town Center>"), TreeNode::leaf(2, "<Enemy Garrison Units>")]
-        }
-        TriggerSubScreen::Areas => vec![TreeNode::leaf(1, "Start Base Area"), TreeNode::leaf(2, "Ambush Pass")],
-    }
+fn read_combo_row(host: &mut impl EditorTriggersHost, id: u32, label: &str, control: u32) -> PropertyRow {
+    let options = host.list_lines(control);
+    let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
+    PropertyRow { id, label: label.into(), value: PropertyValue::Cycle { options, selected } }
 }
 
-fn default_trigger_props(name: &str, desc: &str) -> Vec<PropertyRow> {
+fn read_number_edit(host: &mut impl EditorTriggersHost, control: u32) -> i32 {
+    host.label_text(control).trim().parse::<i32>().unwrap_or(0)
+}
+
+fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str) -> Vec<PropertyRow> {
     vec![
         PropertyRow { id: 1, label: "Name".into(), value: PropertyValue::Text(name.into()) },
         PropertyRow { id: 2, label: "Description".into(), value: PropertyValue::Text(desc.into()) },
-        PropertyRow { id: 3, label: "Trigger Is On".into(), value: PropertyValue::Toggle(true) },
-        PropertyRow { id: 4, label: "Conditions True For".into(), value: PropertyValue::Toggle(false) },
+        PropertyRow {
+            id: 3,
+            label: "Trigger Is On".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_IS_ON)),
+        },
+        PropertyRow {
+            id: 4,
+            label: "Conditions True For".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_TIMER)),
+        },
         PropertyRow {
             id: 5,
             label: "Duration (sec)".into(),
-            value: PropertyValue::Number { value: 5, min: 0, max: 3600, step: 5 },
+            value: PropertyValue::Number {
+                value: read_number_edit(host, CTL_TRIGGER_DURATION),
+                min: 0,
+                max: 3600,
+                step: 5,
+            },
         },
-        PropertyRow { id: 6, label: "Looping".into(), value: PropertyValue::Toggle(false) },
-        PropertyRow { id: 7, label: "Include in Cinematic".into(), value: PropertyValue::Toggle(false) },
-    ]
-}
-
-fn default_trigger_conditions() -> Vec<TriggerConditionClause> {
-    vec![
-        TriggerConditionClause {
-            negated: false,
-            condition_name: "<Player 1 Food >= 500>".into(),
-            operator: LogicalOp::And,
+        PropertyRow {
+            id: 6,
+            label: "Looping".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_LOOPING)),
         },
-        TriggerConditionClause {
-            negated: false,
-            condition_name: "<Player 1 Researched Bronze>".into(),
-            operator: LogicalOp::End,
+        PropertyRow {
+            id: 7,
+            label: "Include in Cinematic".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_CINEMATIC)),
         },
     ]
 }
 
-fn default_trigger_effects() -> Vec<TriggerEffectClause> {
-    vec![
-        TriggerEffectClause { delay_secs: 0, effect_name: "<Give Player 1 250 Gold>".into(), operator: LogicalOp::And },
-        TriggerEffectClause { delay_secs: 3, effect_name: "<Display Briefing Text>".into(), operator: LogicalOp::End },
-    ]
+fn logical_op_from_selection(sel: Option<usize>) -> LogicalOp {
+    match sel {
+        Some(1) => LogicalOp::And,
+        Some(2) => LogicalOp::Or,
+        _ => LogicalOp::End,
+    }
 }
 
-fn default_condition_props(ty: ConditionType) -> Vec<PropertyRow> {
+fn read_trigger_conditions(host: &mut impl EditorTriggersHost) -> Vec<TriggerConditionClause> {
+    let mut out = Vec::new();
+    for slot in 0..2 {
+        let combo = CTL_TRIGGER_COND_COMBO[slot];
+        let lines = host.list_lines(combo);
+        let sel = host.list_selection(combo);
+        if let Some(name) = sel.and_then(|i| lines.get(i).cloned()).filter(|n| !n.is_empty()) {
+            out.push(TriggerConditionClause {
+                negated: host.is_checked(CTL_TRIGGER_COND_NOT[slot]),
+                condition_name: name,
+                operator: logical_op_from_selection(host.list_selection(CTL_TRIGGER_COND_OP[slot])),
+            });
+        }
+    }
+    out
+}
+
+fn read_trigger_effects(host: &mut impl EditorTriggersHost) -> Vec<TriggerEffectClause> {
+    let mut out = Vec::new();
+    for slot in 0..2 {
+        let combo = CTL_TRIGGER_EFF_COMBO[slot];
+        let lines = host.list_lines(combo);
+        let sel = host.list_selection(combo);
+        if let Some(name) = sel.and_then(|i| lines.get(i).cloned()).filter(|n| !n.is_empty()) {
+            let delay_secs = host.label_text(CTL_TRIGGER_EFF_DELAY[slot]).trim().parse::<u32>().unwrap_or(0);
+            out.push(TriggerEffectClause {
+                delay_secs,
+                effect_name: name,
+                operator: logical_op_from_selection(host.list_selection(CTL_TRIGGER_EFF_OP[slot])),
+            });
+        }
+    }
+    out
+}
+
+fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -> Vec<PropertyRow> {
     match ty {
         ConditionType::AlwaysTrue => {
             vec![PropertyRow { id: 1, label: "Always Evaluates True".into(), value: PropertyValue::Toggle(true) }]
         }
         ConditionType::Object => vec![
-            PropertyRow {
-                id: 1,
-                label: "Scenario Object".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["<Player 1 Town Center>".into(), "<Enemy Garrison Units>".into()],
-                    selected: 0,
-                },
-            },
+            read_combo_row(host, 1, "Scenario Object", CTL_CONDITION_SCEN_COMBO),
             PropertyRow {
                 id: 2,
                 label: "Min Count".into(),
-                value: PropertyValue::Number { value: 1, min: 0, max: 500, step: 1 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
+                    min: 0,
+                    max: 500,
+                    step: 1,
+                },
             },
         ],
         ConditionType::PlayerAttribute => vec![
+            read_combo_row(host, 1, "Player", CTL_CONDITION_PLAYER_COMBO),
+            read_combo_row(host, 2, "Attribute", CTL_CONDITION_COMBO_0),
+            read_combo_row(host, 3, "Comparison", CTL_CONDITION_COMBO_1),
             PropertyRow {
-                id: 1,
-                label: "Player".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Player 1".into(), "Player 2".into(), "Any Human".into(), "Any Computer".into()],
-                    selected: 0,
-                },
+                id: 4,
+                label: "Use Amount".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_USE_AMOUNT)),
             },
-            PropertyRow {
-                id: 2,
-                label: "Attribute".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Food".into(), "Wood".into(), "Stone".into(), "Gold".into(), "Iron".into()],
-                    selected: 0,
-                },
-            },
-            PropertyRow {
-                id: 3,
-                label: "Comparison".into(),
-                value: PropertyValue::Cycle {
-                    options: vec![">=".into(), ">".into(), "==".into(), "<=".into(), "<".into()],
-                    selected: 0,
-                },
-            },
-            PropertyRow { id: 4, label: "Use Amount".into(), value: PropertyValue::Toggle(true) },
             PropertyRow {
                 id: 5,
                 label: "Amount".into(),
-                value: PropertyValue::Number { value: 500, min: 0, max: 100000, step: 50 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
+                    min: 0,
+                    max: 100000,
+                    step: 50,
+                },
             },
         ],
         ConditionType::PlayerTechnology => vec![
-            PropertyRow {
-                id: 1,
-                label: "Player".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 1".into(), "Player 2".into()], selected: 0 },
-            },
-            PropertyRow {
-                id: 2,
-                label: "Technology".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Bronze Age".into(), "Iron Age".into(), "Granary".into(), "Barracks".into()],
-                    selected: 0,
-                },
-            },
+            read_combo_row(host, 1, "Player", CTL_CONDITION_PLAYER_COMBO),
+            read_combo_row(host, 2, "Technology", CTL_CONDITION_COMBO_0),
         ],
         ConditionType::TriggerAttribute => vec![
-            PropertyRow {
-                id: 1,
-                label: "Target Trigger".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Intro Victory Check".into(), "Reinforcements Wave".into()],
-                    selected: 0,
-                },
-            },
-            PropertyRow { id: 2, label: "Is On".into(), value: PropertyValue::Toggle(true) },
-            PropertyRow { id: 3, label: "Has Fired".into(), value: PropertyValue::Toggle(false) },
-        ],
-        ConditionType::PlayerDiplomacy => vec![
-            PropertyRow {
-                id: 1,
-                label: "Player".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 1".into(), "Player 2".into()], selected: 0 },
-            },
+            read_combo_row(host, 1, "Target Trigger", CTL_CONDITION_SCEN_COMBO),
             PropertyRow {
                 id: 2,
-                label: "Towards".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 2".into(), "Player 1".into()], selected: 0 },
+                label: "Is On".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
             },
             PropertyRow {
                 id: 3,
-                label: "Stance".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Allied".into(), "Neutral".into(), "Enemy".into()],
-                    selected: 2,
-                },
+                label: "Has Fired".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
             },
         ],
+        ConditionType::PlayerDiplomacy => vec![
+            read_combo_row(host, 1, "Player", CTL_CONDITION_PLAYER_COMBO),
+            read_combo_row(host, 2, "Towards", CTL_CONDITION_PLAYER2_COMBO),
+            read_combo_row(host, 3, "Stance", CTL_CONDITION_COMBO_0),
+        ],
         ConditionType::GameAttribute => vec![
-            PropertyRow {
-                id: 1,
-                label: "Difficulty".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Easy".into(), "Normal".into(), "Hard".into()],
-                    selected: 1,
-                },
-            },
+            read_combo_row(host, 1, "Difficulty", CTL_CONDITION_COMBO_0),
             PropertyRow {
                 id: 2,
                 label: "Elapsed Min (s)".into(),
-                value: PropertyValue::Number { value: 60, min: 0, max: 36000, step: 15 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
+                    min: 0,
+                    max: 36000,
+                    step: 15,
+                },
             },
             PropertyRow {
                 id: 3,
@@ -723,192 +748,161 @@ fn default_condition_props(ty: ConditionType) -> Vec<PropertyRow> {
                 value: PropertyValue::Number { value: 0, min: 0, max: 23, step: 1 },
             },
         ],
-        ConditionType::ChatMessage => {
-            vec![PropertyRow { id: 1, label: "Chat Contains".into(), value: PropertyValue::Text("attack now".into()) }]
-        }
+        ConditionType::ChatMessage => vec![PropertyRow {
+            id: 1,
+            label: "Chat Contains".into(),
+            value: PropertyValue::Text(host.label_text(CTL_CONDITION_CHAT_EDIT)),
+        }],
     }
 }
 
-/// Built-in Empire Earth effect action catalog (`editor_effects.rs` / `editor_effects_ids.rs`).
-pub fn default_effect_actions() -> Vec<PaletteItem> {
-    vec![
-        PaletteItem::new(0, "Object", "Create Object").with_subtitle("Spawn unit in area"),
-        PaletteItem::new(1, "Object", "Remove Object").with_subtitle("Delete matching units"),
-        PaletteItem::new(2, "Object", "Change Owner").with_subtitle("Transfer ownership"),
-        PaletteItem::new(3, "Object", "Set Object Stance").with_subtitle("Aggressive / Defensive"),
-        PaletteItem::new(4, "Object", "Change Attribute").with_subtitle("HP / Attack / Speed"),
-        PaletteItem::new(5, "Player", "Modify Resource").with_subtitle("Food / Wood / Gold"),
-        PaletteItem::new(6, "Player", "Set Diplomacy").with_subtitle("Allied / Neutral / Enemy"),
-        PaletteItem::new(7, "Player", "Grant Technology").with_subtitle("Instant research"),
-        PaletteItem::new(8, "Player", "Minimap Flare").with_subtitle("Alert area on minimap"),
-        PaletteItem::new(9, "Media", "Display Text").with_subtitle("HUD / Objective message"),
-        PaletteItem::new(10, "Media", "Play Sound").with_subtitle("WAV / MP3 audio clip"),
-        PaletteItem::new(11, "Media", "Move Camera").with_subtitle("Pan / Snap to area"),
-        PaletteItem::new(12, "Media", "Send Chat Message").with_subtitle("In-game dialogue"),
-        PaletteItem::new(13, "Game", "Declare Victory").with_subtitle("Win scenario for player"),
-        PaletteItem::new(14, "Game", "Ambient Weather").with_subtitle("Rain / Snow / Clear"),
-        PaletteItem::new(15, "Game", "Trigger Calamity").with_subtitle("Earthquake / Plague"),
-        PaletteItem::new(16, "AI", "Toggle AI Behavior").with_subtitle("Active / Gather / Attack"),
-        PaletteItem::new(17, "AI", "Set Favorite Units").with_subtitle("Land / Air / Sea"),
-        PaletteItem::new(18, "Trigger", "Set Trigger State").with_subtitle("On / Off / Fired"),
-    ]
-}
-
-fn default_effect_props(ty: EffectType) -> Vec<PropertyRow> {
+fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<PropertyRow> {
     match ty {
         EffectType::Object => vec![
-            PropertyRow {
-                id: 1,
-                label: "Target Object".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["<Player 1 Town Center>".into(), "<Enemy Garrison Units>".into()],
-                    selected: 0,
-                },
-            },
-            PropertyRow { id: 2, label: "Use Area".into(), value: PropertyValue::Toggle(true) },
-            PropertyRow { id: 3, label: "Use Percent".into(), value: PropertyValue::Toggle(false) },
-            PropertyRow {
-                id: 4,
-                label: "Amount".into(),
-                value: PropertyValue::Number { value: 100, min: -10000, max: 10000, step: 25 },
-            },
-        ],
-        EffectType::Player => vec![
-            PropertyRow {
-                id: 1,
-                label: "Player".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 1".into(), "Player 2".into()], selected: 0 },
-            },
+            read_combo_row(host, 1, "Target Object", CTL_EFFECT_SCEN_COMBO),
             PropertyRow {
                 id: 2,
-                label: "Resource".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Gold".into(), "Food".into(), "Wood".into(), "Stone".into(), "Iron".into()],
-                    selected: 0,
-                },
+                label: "Use Area".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
             },
             PropertyRow {
                 id: 3,
+                label: "Use Percent".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
+            },
+            PropertyRow {
+                id: 4,
                 label: "Amount".into(),
-                value: PropertyValue::Number { value: 250, min: -50000, max: 50000, step: 50 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
+                    min: -10000,
+                    max: 10000,
+                    step: 25,
+                },
+            },
+        ],
+        EffectType::Player => vec![
+            read_combo_row(host, 1, "Player", CTL_EFFECT_PLAYER_COMBO),
+            read_combo_row(host, 2, "Resource", CTL_EFFECT_COMBO_1),
+            PropertyRow {
+                id: 3,
+                label: "Amount".into(),
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
+                    min: -50000,
+                    max: 50000,
+                    step: 50,
+                },
             },
         ],
         EffectType::Media => vec![
             PropertyRow {
                 id: 1,
                 label: "Message".into(),
-                value: PropertyValue::Text("Hold the pass until reinforcements arrive!".into()),
+                value: PropertyValue::Text(host.label_text(CTL_EFFECT_TEXT_EDIT)),
             },
-            PropertyRow { id: 2, label: "Clear Existing".into(), value: PropertyValue::Toggle(false) },
+            PropertyRow {
+                id: 2,
+                label: "Clear Existing".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
+            },
             PropertyRow {
                 id: 3,
                 label: "Duration (sec)".into(),
-                value: PropertyValue::Number { value: 8, min: 1, max: 120, step: 1 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
+                    min: 0,
+                    max: 120,
+                    step: 1,
+                },
             },
         ],
         EffectType::Game => vec![
-            PropertyRow {
-                id: 1,
-                label: "Player".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 1".into(), "Player 2".into()], selected: 0 },
-            },
-            PropertyRow {
-                id: 2,
-                label: "Weather".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Clear".into(), "Rain".into(), "Snow".into()],
-                    selected: 0,
-                },
-            },
+            read_combo_row(host, 1, "Player", CTL_EFFECT_PLAYER_COMBO),
+            read_combo_row(host, 2, "Weather", CTL_EFFECT_COMBO_1),
             PropertyRow {
                 id: 3,
                 label: "Game Speed".into(),
-                value: PropertyValue::Number { value: 10, min: 1, max: 20, step: 1 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
+                    min: 0,
+                    max: 20,
+                    step: 1,
+                },
             },
         ],
         EffectType::Ai => vec![
+            read_combo_row(host, 1, "AI Player", CTL_EFFECT_PLAYER_COMBO),
             PropertyRow {
-                id: 1,
-                label: "AI Player".into(),
-                value: PropertyValue::Cycle { options: vec!["Player 2".into(), "Player 3".into()], selected: 0 },
+                id: 2,
+                label: "AI Active".into(),
+                value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
             },
-            PropertyRow { id: 2, label: "AI Active".into(), value: PropertyValue::Toggle(true) },
             PropertyRow {
                 id: 3,
                 label: "Int Value".into(),
-                value: PropertyValue::Number { value: 5, min: 0, max: 100, step: 1 },
+                value: PropertyValue::Number {
+                    value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
+                    min: 0,
+                    max: 100,
+                    step: 1,
+                },
             },
         ],
         EffectType::Trigger => vec![
-            PropertyRow {
-                id: 1,
-                label: "Target Trigger".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["Intro Victory Check".into(), "Reinforcements Wave".into()],
-                    selected: 1,
-                },
-            },
-            PropertyRow {
-                id: 2,
-                label: "State".into(),
-                value: PropertyValue::Cycle {
-                    options: vec!["On".into(), "Off".into(), "Fired".into(), "Not Fired".into()],
-                    selected: 0,
-                },
-            },
+            read_combo_row(host, 1, "Target Trigger", CTL_EFFECT_SCEN_COMBO),
+            read_combo_row(host, 2, "State", CTL_EFFECT_COMBO_1),
         ],
     }
 }
 
-fn default_object_props() -> Vec<PropertyRow> {
+fn read_object_props(host: &mut impl EditorTriggersHost) -> Vec<PropertyRow> {
     vec![
-        PropertyRow {
-            id: 1,
-            label: "Owner".into(),
-            value: PropertyValue::Cycle {
-                options: vec!["Player 1".into(), "Player 2".into(), "Any Player".into()],
-                selected: 0,
-            },
-        },
-        PropertyRow {
-            id: 2,
-            label: "Class".into(),
-            value: PropertyValue::Cycle {
-                options: vec!["Any Class".into(), "Citizen".into(), "Swordsman".into(), "Town Center".into()],
-                selected: 0,
-            },
-        },
+        read_combo_row(host, 1, "Owner", CTL_OBJECT_OWNER_COMBO),
         PropertyRow {
             id: 3,
             label: "Min Count".into(),
-            value: PropertyValue::Number { value: 1, min: 0, max: 500, step: 1 },
+            value: PropertyValue::Number {
+                value: read_number_edit(host, CTL_OBJECT_MIN_EDIT),
+                min: 0,
+                max: 500,
+                step: 1,
+            },
         },
-        PropertyRow { id: 4, label: "In Area Filter".into(), value: PropertyValue::Toggle(false) },
-        PropertyRow { id: 5, label: "Has Attribute Filter".into(), value: PropertyValue::Toggle(false) },
+        PropertyRow {
+            id: 4,
+            label: "In Area Filter".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_AREA_CHECK)),
+        },
+        PropertyRow {
+            id: 5,
+            label: "Has Attribute Filter".into(),
+            value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_ATTR_CHECK)),
+        },
     ]
 }
 
-fn default_area_props() -> Vec<PropertyRow> {
+fn read_area_props() -> Vec<PropertyRow> {
     vec![
         PropertyRow {
             id: 1,
             label: "Left X".into(),
-            value: PropertyValue::Number { value: 12, min: 0, max: 400, step: 2 },
+            value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 2 },
         },
         PropertyRow {
             id: 2,
             label: "Top Y".into(),
-            value: PropertyValue::Number { value: 24, min: 0, max: 400, step: 2 },
+            value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 2 },
         },
         PropertyRow {
             id: 3,
             label: "Right X".into(),
-            value: PropertyValue::Number { value: 36, min: 0, max: 400, step: 2 },
+            value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 2 },
         },
         PropertyRow {
             id: 4,
             label: "Bottom Y".into(),
-            value: PropertyValue::Number { value: 48, min: 0, max: 400, step: 2 },
+            value: PropertyValue::Number { value: 0, min: 0, max: 400, step: 2 },
         },
     ]
 }
@@ -1037,10 +1031,31 @@ impl EditorTriggersScreen {
         self.snapshot = snapshot;
     }
 
-    /// Refreshes live status/list fields from the UI thread without clobbering local filter/expansion state.
+    /// Refreshes live fields from the UI thread without clobbering local filter state.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
-        self.snapshot.status_text = snapshot.status_text;
+        self.snapshot.active_sub = snapshot.active_sub;
+        self.snapshot.ui_hidden = snapshot.ui_hidden;
+        self.snapshot.show_debug_ids = snapshot.show_debug_ids;
+        self.snapshot.entry_tree = snapshot.entry_tree;
+        self.snapshot.selected_entry = snapshot.selected_entry;
+        self.snapshot.has_live_entries = snapshot.has_live_entries;
+        self.snapshot.entry_name = snapshot.entry_name;
+        self.snapshot.entry_description = snapshot.entry_description;
+        self.snapshot.trigger_props = snapshot.trigger_props;
+        self.snapshot.trigger_conditions = snapshot.trigger_conditions;
+        self.snapshot.trigger_effects = snapshot.trigger_effects;
+        self.snapshot.condition_type = snapshot.condition_type;
+        self.snapshot.condition_props = snapshot.condition_props;
+        self.snapshot.effect_type = snapshot.effect_type;
+        self.snapshot.action_palette = snapshot.action_palette;
+        self.snapshot.selected_action = snapshot.selected_action;
+        self.snapshot.effect_props = snapshot.effect_props;
+        self.snapshot.object_select_on_map = snapshot.object_select_on_map;
+        self.snapshot.object_props = snapshot.object_props;
         self.snapshot.selected_map_units = snapshot.selected_map_units;
+        self.snapshot.area_is_rectangle = snapshot.area_is_rectangle;
+        self.snapshot.area_props = snapshot.area_props;
+        self.snapshot.status_text = snapshot.status_text;
         if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
             self.snapshot.minimap = snapshot.minimap;
         }
@@ -1061,9 +1076,6 @@ impl EditorTriggersScreen {
         match msg {
             Message::SelectSubScreen(sub) => {
                 self.snapshot.active_sub = sub;
-                self.snapshot.entry_tree = default_entry_tree(sub);
-                self.snapshot.selected_entry = self.snapshot.entry_tree.first().map(|n| n.id);
-                self.snapshot.status_text = format!("Trigger Editor — {}", sub.label());
                 vec![Action::ScenarioControlEvent { control: sub.tab_control_id(), event: EE_SCREENS_SE_SHOW_TAB }]
             }
             Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
@@ -1159,7 +1171,6 @@ impl EditorTriggersScreen {
             }
             Message::SelectConditionType(ty) => {
                 self.snapshot.condition_type = ty;
-                self.snapshot.condition_props = default_condition_props(ty);
                 vec![Action::SelectListLine {
                     control: CTL_CONDITION_TYPE_COMBO,
                     line: ty.combo_index(),
@@ -1168,7 +1179,6 @@ impl EditorTriggersScreen {
             }
             Message::SelectEffectType(ty) => {
                 self.snapshot.effect_type = ty;
-                self.snapshot.effect_props = default_effect_props(ty);
                 self.action_category = Some(ty.label().into());
                 vec![Action::SelectListLine {
                     control: CTL_EFFECT_TYPE_COMBO,
@@ -1468,8 +1478,13 @@ impl EditorTriggersScreen {
 
         // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`850, 718, 18x18`)
         layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
+        let hide_ui_icon = if self.snapshot.ui_hidden {
+            &self.assets.chrome.controls.checkbox.unchecked
+        } else {
+            &self.assets.chrome.controls.checkbox.checked
+        };
         let hide_ui_btn = button(
-            image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
+            image::Image::new(hide_ui_icon.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .content_fit(ContentFit::Fill),
