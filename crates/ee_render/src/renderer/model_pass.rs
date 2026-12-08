@@ -422,10 +422,36 @@ impl ModelPass {
         textures: &mut Textures,
         targets: &FrameTargets<'_>,
     ) -> u64 {
+        self.draw_range(draws, 0..draws.pieces.len(), sampler, meshes, textures, targets)
+    }
+
+    /// Draws `draws.pieces[piece_range]` into the targets in their order, like ones instanced; the number of draw calls.
+    pub fn draw_range(
+        &mut self,
+        draws: &ModelDraws,
+        piece_range: std::ops::Range<usize>,
+        sampler: TerrainSampler,
+        meshes: &mut MeshTable,
+        textures: &mut Textures,
+        targets: &FrameTargets<'_>,
+    ) -> u64 {
         let (device, queue) = (targets.device, targets.queue);
-        if draws.pieces.is_empty() {
+        if piece_range.is_empty() || piece_range.end > draws.pieces.len() {
             return 0;
         }
+        let slice_draws;
+        let draws = if piece_range.start == 0 && piece_range.end == draws.pieces.len() {
+            draws
+        } else {
+            slice_draws = ModelDraws {
+                camera_inverse: draws.camera_inverse,
+                camera_to_clip: draws.camera_to_clip,
+                viewport: draws.viewport,
+                pieces: draws.pieces[piece_range].to_vec(),
+                states: draws.states.clone(),
+            };
+            &slice_draws
+        };
         let Some(depth) = targets.depth else { return 0 };
         let Some([x, y, w, h]) = scaled_viewport(draws.viewport, targets.logical, targets.physical) else { return 0 };
         self.upload(device, meshes, draws);

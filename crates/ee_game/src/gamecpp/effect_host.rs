@@ -991,6 +991,13 @@ fn exec_fx(cmd: FxCmd) -> i32 {
                 let polygons = BATCH_POLYGONS.load(Ordering::Relaxed) as *mut EeGePolygonArray;
                 let vertices = batch_vertices(which);
                 let (pa, va) = (&mut *polygons, &mut *vertices);
+                if let EeGeVertexArray::Color(a) = &*va {
+                    let n = (count as usize).min(a.vertices().len());
+                    let batch = ee_render::renderer::effects::EffectBatchKind::from_batch(which == 0);
+                    if super::ro_models::record_batch(batch, &a.vertices()[..n], texture as usize) {
+                        return 0;
+                    }
+                }
                 ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
                     super::rast::rasterizer_objects().1,
                     super::rast::screen_index(),

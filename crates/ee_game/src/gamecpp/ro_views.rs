@@ -229,6 +229,8 @@ fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
 }
 
 fn gs_effects(_: *mut c_void) {
+    // flush recorded ground shadows before the effects' ground queue (queue 2)
+    super::ro_models::scene_shadows(false);
     draw_effect_queue(2);
 }
 
@@ -282,7 +284,9 @@ pub fn ee_gamecpp_gs_render_scene() {
         tile_water: gs_tile_water,
         draw_effects: gs_effects,
     };
+    super::ro_models::scene_shadows(true);
     ee_gfx_ground_shadows_render(raster(), &scene);
+    super::ro_models::scene_shadows(false);
 }
 
 // ---- EEROTerrain

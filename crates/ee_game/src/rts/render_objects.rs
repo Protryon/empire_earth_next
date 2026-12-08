@@ -93,7 +93,8 @@ pub fn pass(kind: u8, which: u32) {
                 classic_sky = classic(Pass::Sky);
                 true
             }
-            GROUND_SHADOWS => classic(Pass::Shadows),
+            // the ground shadows at their place in the classic scene (ro_views ee_gamecpp_gs_render_scene), before
+            // the effects' ground queue
             // the models at their place in the classic units' scene (ro_models scene_models), between its rings and
             // its bars
             // the water at its place in the classic scene (ro_views water_classic), before the effects' water pass

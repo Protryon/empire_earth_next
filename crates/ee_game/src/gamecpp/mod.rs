@@ -1547,7 +1547,15 @@ pub(crate) fn mod_ptr(model: usize, ptr_kind: ee_render::ge::modobj::EeGeModPtr)
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).
 pub(crate) fn effect_queues_draw(kind: u32) {
+    // Queue 3 is EEE3DGoal's 2D text overlay (R3.7 in-world 2D); queues 2, 4, 5, 6 are 3D effects (R3.6).
+    let record = kind != 3;
+    if record {
+        ro_models::scene_effects(true);
+    }
     exec_host(HostCmd::EffectQueuesDraw(kind));
+    if record {
+        ro_models::scene_effects(false);
+    }
 }
 
 /// Loads a `UString` from an `FSFile` handle.

@@ -18,6 +18,8 @@
 //!   renderer (`gx::ffi::draw_overlay` until R4).
 
 pub mod capture;
+pub mod effect_pass;
+pub mod effects;
 pub mod engine;
 pub mod frame;
 pub mod ids;
@@ -25,6 +27,7 @@ pub mod model_pass;
 pub mod models;
 pub mod plan;
 pub mod quad;
+pub mod shadows;
 pub mod sky;
 pub mod stats;
 pub mod targets;
@@ -34,7 +37,11 @@ pub mod textures;
 pub mod water;
 
 #[cfg(test)]
+mod effect_tests;
+#[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod shadow_tests;
 #[cfg(test)]
 mod sky_tests;
 #[cfg(test)]
@@ -51,6 +58,16 @@ pub use frame::FrameDesc;
 pub use plan::{FramePlan, Pass, Path};
 pub use stats::FrameStats;
 pub use targets::FrameTargets;
+
+/// Which pass is currently recording classic `model_draw` / effect draws into `FrameDesc`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecordTarget {
+    #[default]
+    None,
+    Shadows,
+    Models,
+    Effects,
+}
 
 /// The renderer: the engine, the frame being built, the passes' GPU objects, the counters.
 #[derive(Default)]
@@ -77,8 +94,10 @@ pub struct Renderer {
     /// the models' meshes (uploaded once) and their pass
     meshes: models::MeshTable,
     models: model_pass::ModelPass,
-    /// the units' scene is recording its models for the new renderer (between its begin and flush)
-    recording_models: bool,
+    /// the effects' quad-batch pass
+    effects: effect_pass::EffectPass,
+    /// which scene is currently recording draws for the new renderer (between its begin and flush)
+    recording: RecordTarget,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
     last_size: (u32, u32),
 }
@@ -155,8 +174,11 @@ impl Renderer {
 
     /// One ported pass drawn; its draw calls. R3 adds each pass's arm.
     fn draw_pass(&mut self, pass: Pass, targets: &FrameTargets<'_>) -> u64 {
-        if pass == Pass::Models {
-            return self.draw_models(targets);
+        match pass {
+            Pass::Shadows => return self.draw_shadows(targets),
+            Pass::Models => return self.draw_models(targets),
+            Pass::Effects => return self.draw_effects(targets),
+            _ => {}
         }
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
@@ -173,6 +195,50 @@ impl Renderer {
         }
     }
 
+    /// The ground shadows recorded since the last flush drawn, and forgotten (the camera kept for the next).
+    fn draw_shadows(&mut self, targets: &FrameTargets<'_>) -> u64 {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        let sampler = frame.shadows.sampler;
+        let draws = frame.shadows.take_draws();
+        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets)
+    }
+
+    /// The effects recorded since the last flush drawn in submission order (quad batches + 3D effect models), and
+    /// forgotten (the camera kept for the next).
+    fn draw_effects(&mut self, targets: &FrameTargets<'_>) -> u64 {
+        let Some(frame) = self.frame.as_mut() else { return 0 };
+        if frame.effects.is_empty() {
+            return 0;
+        }
+        let draws = frame.effects.take_draws();
+        let mut calls = 0u64;
+        let mut i = 0;
+        while i < draws.ops.len() {
+            match &draws.ops[i] {
+                effects::EffectOp::Quads(_) => {
+                    let mut batch_indices = Vec::new();
+                    while let Some(effects::EffectOp::Quads(idx)) = draws.ops.get(i) {
+                        batch_indices.push(*idx);
+                        i += 1;
+                    }
+                    calls += self.effects.draw_batches(&draws, &batch_indices, &mut self.textures, targets);
+                }
+                effects::EffectOp::Models(range) => {
+                    calls += self.models.draw_range(
+                        &draws.models,
+                        range.clone(),
+                        draws.sampler,
+                        &mut self.meshes,
+                        &mut self.textures,
+                        targets,
+                    );
+                    i += 1;
+                }
+            }
+        }
+        calls
+    }
+
     /// The models recorded since the last flush drawn, and forgotten (the camera kept for the next).
     fn draw_models(&mut self, targets: &FrameTargets<'_>) -> u64 {
         let Some(frame) = self.frame.as_mut() else { return 0 };
@@ -185,14 +251,34 @@ impl Renderer {
         calls
     }
 
+    /// Starts or stops recording classic draws into `target` (ignored when that pass is still classic or no frame is
+    /// open).
+    pub fn set_recording(&mut self, target: RecordTarget) {
+        let pass = match target {
+            RecordTarget::None => {
+                self.recording = RecordTarget::None;
+                return;
+            }
+            RecordTarget::Shadows => Pass::Shadows,
+            RecordTarget::Models => Pass::Models,
+            RecordTarget::Effects => Pass::Effects,
+        };
+        self.recording = if !self.plan.classic(pass) && self.frame.is_some() { target } else { RecordTarget::None };
+    }
+
+    /// Which pass is currently recording draws for the new renderer.
+    pub fn recording(&self) -> RecordTarget {
+        self.recording
+    }
+
     /// The units' scene records its models from now (true) or stops (false; then `Pass::Models` draws them).
     pub fn set_recording_models(&mut self, on: bool) {
-        self.recording_models = on && !self.plan.classic(Pass::Models) && self.frame.is_some();
+        self.set_recording(if on { RecordTarget::Models } else { RecordTarget::None });
     }
 
     /// Whether the units' scene's model draws are recorded for the new renderer (else drawn the classic way).
     pub fn recording_models(&self) -> bool {
-        self.recording_models
+        self.recording == RecordTarget::Models
     }
 
     /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
@@ -254,7 +340,7 @@ impl Renderer {
             }
         }
         self.frame = None;
-        self.recording_models = false;
+        self.recording = RecordTarget::None;
         self.total.add(&self.current);
         self.current = FrameStats::default();
         (self.stats_every > 0 && self.total.frames >= self.stats_every).then(|| {
