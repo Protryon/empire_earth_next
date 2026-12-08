@@ -12,6 +12,7 @@ use iced_core::{Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{container, image, text, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CHECKED,
@@ -373,6 +374,23 @@ pub struct PostGameScreen {
     player_enabled: [bool; MAX_PLAYERS],
     graph_index: usize,
     help: Option<String>,
+    /// The toolkit's fonts for the labels (`toolkit_text`).
+    fonts: FontCache,
+}
+
+/// The screen's fonts (`dbuicontrols.csv` form 25): the title `tahoma_20_bold`, the player names `tahoma_14` and the
+/// column headers `tahoma_12` at the table's size; the exit button and the tabs `tahoma_14` scaled to the control.
+const TITLE_FONT: ControlFont = ControlFont::tahoma(20, true, FontScale::Table);
+const NAME_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Table);
+const HEADER_FONT: ControlFont = ControlFont::tahoma(12, false, FontScale::Table);
+const CONTROL_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Control);
+
+/// A placed text as an element (nothing when there is no text).
+fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
+    match text {
+        Some(t) => t.into(),
+        None => Space::new().into(),
+    }
 }
 
 /// Player row `i` (0..16) fractional `[top, bottom]`.
@@ -398,7 +416,15 @@ impl PostGameScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> PostGameScreen {
         let active_tab = texts.initial_tab;
-        PostGameScreen { assets, texts, active_tab, player_enabled: [true; MAX_PLAYERS], graph_index: 0, help: None }
+        PostGameScreen {
+            assets,
+            texts,
+            active_tab,
+            player_enabled: [true; MAX_PLAYERS],
+            graph_index: 0,
+            help: None,
+            fonts: FontCache::default(),
+        }
     }
 
     /// Refreshes texts and resets transient state when form 25 (re)opens.
@@ -470,14 +496,8 @@ impl PostGameScreen {
         for (c, (&(x0, x1), header)) in col_bounds.iter().zip(headers).enumerate() {
             // Column header (`tahoma_12`)
             let hr = theme::scale_frac_rect([x0, 0.1473, x1, 0.1734], size);
-            let hdr = container(
-                text(header.clone())
-                    .size(11.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .center_x(Length::Fill)
-            .center_y(Length::Fill);
+            let hdr =
+                placed(self.text_layout(size).label(header, hr, HEADER_FONT, 0.0, Align::Center, false, Color::WHITE));
             layers.push(theme::place(hdr, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
 
             if player_count == 0 {
@@ -543,6 +563,11 @@ impl PostGameScreen {
         }
     }
 
+    /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
+    fn text_layout(&self, size: Size) -> TextLayout<'_> {
+        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: DESIGN.height }
+    }
+
     /// Lays out form 25 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -567,12 +592,8 @@ impl PostGameScreen {
         let tab_label = &self.texts.tab_labels[self.active_tab.index()];
         let full_title = format!("{}{}{}", self.texts.main_title_prefix, self.texts.spaced_dash, tab_label);
         let title_r = theme::scale_frac_rect(TITLE_RECT, size);
-        let title_el = container(
-            text(full_title).size(18.0 * sy).font(theme::sans(iced_core::font::Weight::Bold)).color(Color::WHITE),
-        )
-        .center_x(Length::Fill)
-        .align_y(iced_core::alignment::Vertical::Top)
-        .padding(iced_core::Padding { top: 2.0 * sy, right: 0.0, bottom: 0.0, left: 0.0 });
+        let tk = self.text_layout(size);
+        let title_el = placed(tk.label(&full_title, title_r, TITLE_FONT, 0.0, Align::Center, false, Color::WHITE));
         layers.push(theme::place(
             title_el,
             title_r.x,
@@ -603,15 +624,7 @@ impl PostGameScreen {
             let nr = theme::scale_frac_rect([0.0929, top, 0.2385, bottom], size);
             let display_name =
                 if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
-            let name_el = container(
-                text(display_name)
-                    .size(13.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .center_y(Length::Fill)
-            .width(Length::Fill)
-            .height(Length::Fill);
+            let name_el = placed(tk.label(&display_name, nr, NAME_FONT, 0.0, Align::Left, false, Color::WHITE));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 
@@ -619,7 +632,9 @@ impl PostGameScreen {
         let er = theme::scale_frac_rect(EXIT_RECT, size);
         let mut btn_skin = theme::flat_button_skin(1.0, 13.0 * sy);
         btn_skin.font = theme::sans(iced_core::font::Weight::Normal);
-        let exit_btn = FlatButton::new(btn_skin.clone(), "exit", self.texts.exit_label.clone()).on_press(Message::Exit);
+        let exit_btn = FlatButton::new(btn_skin.clone(), "exit", self.texts.exit_label.clone())
+            .placed_label(tk.button(&self.texts.exit_label, er, CONTROL_FONT, 2.0, Color::WHITE))
+            .on_press(Message::Exit);
         layers.push(theme::place(exit_btn, er.x, er.y, Length::Fixed(er.width), Length::Fixed(er.height)));
 
         // Seven tab radio buttons (`pgs_tab_*`, controls 34..=40 in exact toolkit control order)
@@ -637,7 +652,9 @@ impl PostGameScreen {
             layers.push(theme::place(tab_bg, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
+            let placed_tab = tk.toggle(&label, r, CONTROL_FONT, 1.0, false, Color::WHITE);
             let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, self.active_tab == def.tab)
+                .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
                 .on_hover(move |over| Message::Hover(if over { Some(help.clone()) } else { None }));
             layers.push(theme::place(toggle, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
