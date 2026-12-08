@@ -8,7 +8,6 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_render::ge::modobj::{EeGeModPtr, EeGeModVal};
 use ee_render::gfx::effect_reads::layout as gfx;
-use ee_render::gfx::tags::ee_gfx_tags_find;
 
 use super::records::at_head_mut;
 use super::P;
@@ -56,7 +55,7 @@ pub fn ee_units_gobj_find_tags(gobj: u64, part: u8, tag_type: i32) -> u64 {
     let tags = *at_head_mut::<*const ee_render::gfx::tags::EeGfxGraphicTags>(gobj as P, gfx().gobj_tags as usize);
     let model = core::ptr::with_exposed_provenance_mut(ee_units_gobj_model(gobj, part as usize) as usize);
     // SAFETY: live `EeGfxGraphicTags` and `GEModel`
-    unsafe { ee_gfx_tags_find(tags, model, tag_type) as usize as u64 }
+    super::tags_find(tags, model, tag_type)
 }
 
 /// Reads an opaque `EeGfxTagList*` (op 0: len, op 1: point ptr at `index`) or `EeGfxTagPoint*` (op 2: `(mModel, mIndex)`).

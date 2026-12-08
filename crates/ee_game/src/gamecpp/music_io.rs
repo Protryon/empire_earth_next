@@ -82,6 +82,17 @@ struct MusicHost {
 }
 
 impl MusicHost {
+    fn volatile_time(p: *mut u32, set: Option<u32>) -> u32 {
+        // SAFETY: live volatile field on music manager
+        unsafe {
+            if let Some(v) = set {
+                write_volatile(p, v);
+                v
+            } else {
+                read_volatile(p)
+            }
+        }
+    }
     fn m(&self) -> &EeGamecppMusicMembers {
         members_mut(self.manager)
     }
@@ -126,12 +137,10 @@ impl Host for MusicHost {
         self.m_mut().mIntensity = i;
     }
     fn time_to_next_song(&self) -> u32 {
-        // SAFETY: volatile read of live field
-        unsafe { read_volatile(addr_of!(self.m().mTimeToNextSong)) }
+        Self::volatile_time(addr_of!(self.m().mTimeToNextSong) as *mut u32, None)
     }
     fn set_time_to_next_song(&mut self, t: u32) {
-        // SAFETY: volatile write of live field
-        unsafe { write_volatile(addr_of_mut!(self.m_mut().mTimeToNextSong), t) };
+        Self::volatile_time(addr_of_mut!(self.m_mut().mTimeToNextSong), Some(t));
     }
     fn requested_intensity(&self) -> u32 {
         self.m().mRequestedIntensity

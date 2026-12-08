@@ -109,7 +109,7 @@ fn mesh_get(what: ee_render::ge::tmobj::EeGeTmVal) -> u32 {
 
 fn mesh_get_f(what: ee_render::ge::tmobj::EeGeTmVal) -> f32 {
     // SAFETY: as mesh_get
-    unsafe { ee_render::ge::tmobj::ee_ge_tm_get_f(super::rast::world_mesh(), what) }
+    super::rast::mesh_get_f(super::rast::world_mesh(), what)
 }
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h

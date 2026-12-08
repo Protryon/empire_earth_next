@@ -260,7 +260,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                     let mut result = 1;
                     go(Op::FxMouseLock, 0, &[]);
                     if c.op == Op::MouseSet || fl(Op::FxMouseX, 0, &[]) != x || fl(Op::FxMouseY, 0, &[]) != y {
-                        gc::hf(gc::O::MouseSetPositionXY, 0, &[], &[x, y]);
+                        gc::mouse_set_position_xy(x, y);
                     } else {
                         result = 0;
                     }

@@ -10,7 +10,6 @@ use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::CppFile;
 use ee_base::ustring::EeUWideStringObj;
-use ee_render::ge::cppobj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::combat::goal_dispatch::EE_COMBAT_G_CLASS_NAME;
 use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
@@ -67,71 +66,56 @@ thread_local! {
 /// `ee_units_cls_cond_host`: the unit AI script file's read (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
 pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-    unsafe {
-        match op {
-            EE_UNITS_SCRIPT_H_NAME => {
-                let bytes = if a == 0 || b == 0 {
-                    &[][..]
-                } else {
-                    core::slice::from_raw_parts(core::ptr::with_exposed_provenance::<u8>(a as usize), b as usize)
-                };
-                SCRIPT_NAME.with(|s| {
-                    let mut v = s.borrow_mut();
-                    v.clear();
-                    v.extend_from_slice(bytes);
-                });
-                0
-            }
-            EE_UNITS_SCRIPT_H_FIND => SCRIPT_NAME.with(|s| {
-                let name = s.borrow();
-                let mut full = Vec::with_capacity(16 + name.len() + 4);
-                full.extend_from_slice(b"Unit AI Scripts\\");
-                full.extend_from_slice(&name);
-                full.extend_from_slice(b".tai");
-                let mut fs_name = EeFsString::from_bytes(&full);
-                let path = cppobj::counted::<EeFsPath>(g::get!(gDataPath) as usize);
-                let mut dir = TempSpec::startup();
-                let r = (*path).find_file(
-                    &fs_name,
-                    &mut *core::ptr::with_exposed_provenance_mut::<*mut EeFsSpec>(a as usize),
-                    &mut dir.0,
-                ) as i64;
-                fs_name.free();
-                r
-            }),
-            EE_UNITS_SCRIPT_H_OPEN => {
-                CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).open(FILE_ACCESS_READ) as i64
-            }
-            EE_UNITS_SCRIPT_H_GET_LENGTH => {
-                CppFile(core::ptr::with_exposed_provenance_mut(a as usize))
-                    .length(&mut *core::ptr::with_exposed_provenance_mut::<u32>(b as usize));
-                0
-            }
-            EE_UNITS_SCRIPT_H_READ => {
-                let len = c as u32 as usize;
-                let buf = if len == 0 {
-                    &mut []
-                } else {
-                    core::slice::from_raw_parts_mut(core::ptr::with_exposed_provenance_mut::<u8>(b as usize), len)
-                };
-                let (_, got) =
-                    CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).as_file_mut().read_bytes(buf);
-                if let Some(n) = got {
-                    *core::ptr::with_exposed_provenance_mut::<u32>(d as usize) = n;
-                }
-                0
-            }
-            EE_UNITS_SCRIPT_H_CLOSE => {
-                CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).close();
-                0
-            }
-            EE_UNITS_SCRIPT_H_DELETE => {
-                #[cfg(not(test))]
-                crate::screens::fs_direct::spec_delete(a as usize);
-                0
-            }
-            _ => 0,
+    match op {
+        EE_UNITS_SCRIPT_H_NAME => {
+            let bytes = super::slice_from_raw(core::ptr::with_exposed_provenance::<u8>(a as usize), b as usize);
+            SCRIPT_NAME.with(|s| {
+                let mut v = s.borrow_mut();
+                v.clear();
+                v.extend_from_slice(bytes);
+            });
+            0
         }
+        EE_UNITS_SCRIPT_H_FIND => SCRIPT_NAME.with(|s| {
+            let name = s.borrow();
+            let mut full = Vec::with_capacity(16 + name.len() + 4);
+            full.extend_from_slice(b"Unit AI Scripts\\");
+            full.extend_from_slice(&name);
+            full.extend_from_slice(b".tai");
+            let mut fs_name = EeFsString::from_bytes(&full);
+            let path =
+                rec::at_head_mut::<EeFsPath>(super::cppobj_counted::<EeFsPath>(g::get!(gDataPath) as usize) as P, 0);
+            let mut dir = TempSpec::startup();
+            let r = path.find_file(&fs_name, rec::at_head_mut::<*mut EeFsSpec>(a as usize, 0), &mut dir.0) as i64;
+            wstr::free_fs_str(&mut fs_name);
+            r
+        }),
+        EE_UNITS_SCRIPT_H_OPEN => {
+            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).open(FILE_ACCESS_READ) as i64
+        }
+        EE_UNITS_SCRIPT_H_GET_LENGTH => {
+            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).length(rec::at_head_mut::<u32>(b as usize, 0));
+            0
+        }
+        EE_UNITS_SCRIPT_H_READ => {
+            let buf =
+                super::slice_from_raw_mut(core::ptr::with_exposed_provenance_mut::<u8>(b as usize), c as u32 as usize);
+            let (_, got) = CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).as_file_mut().read_bytes(buf);
+            if let Some(n) = got {
+                *rec::at_head_mut::<u32>(d as usize, 0) = n;
+            }
+            0
+        }
+        EE_UNITS_SCRIPT_H_CLOSE => {
+            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).close();
+            0
+        }
+        EE_UNITS_SCRIPT_H_DELETE => {
+            #[cfg(not(test))]
+            crate::screens::fs_direct::spec_delete(a as usize);
+            0
+        }
+        _ => 0,
     }
 }
 
@@ -245,26 +229,28 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-/// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
-    let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
-    let host = EeUnitsGoalHost { context: core::ptr::from_mut(&mut ctx).cast(), op: goal_host_op };
+fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: &mut EeUnitsGoalContext) {
+    let host = EeUnitsGoalHost { context: core::ptr::from_mut(ctx).cast(), op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    ee_units_rust_goal(EE_UNITS_GOAL_DUMP, k, goal as usize as u64, 0, 0, &mut io, &host);
+    // SAFETY: live goal and stack context/io
+    unsafe { ee_units_rust_goal(cmd, k, goal as usize as u64, 0, 0, &mut io, &host) };
+}
+
+/// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
+pub fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
+    let mut ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
+    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, &mut ctx);
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
+pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
     let mut ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
-    let host = EeUnitsGoalHost { context: core::ptr::from_mut(&mut ctx).cast(), op: goal_host_op };
-    let mut io = EeUnitsGoalIo::default();
-    let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    ee_units_rust_goal(EE_UNITS_GOAL_DEBUG_LINE, k, goal as usize as u64, 0, 0, &mut io, &host);
+    run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, &mut ctx);
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-pub unsafe fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
+pub fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
     ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
 }
 
@@ -873,105 +859,98 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
     use ee_sim::units::ghost_more::{EE_UNITS_GHOST_M_CLASS_NAME, EE_UNITS_GHOST_M_START_FRAME};
     let ghost = core::ptr::with_exposed_provenance_mut::<c_void>(ghost as usize);
-    #[allow(unused_unsafe)]
-    unsafe {
-        let g_fields = || &*(ghost as *const ee_sim::units::obj_fields::EeUnitsGhostFields);
-        let ghost_model = || -> usize {
-            let gf = g_fields();
-            let pl = gf.mPlayer as usize as u64;
-            let cls = gf.mUnitClass as usize;
-            let ut = (*rec::uc_fields(cls)).mUnitType as usize;
-            let upg = ee_sim::units::player_upgrades::at(pl, ut);
-            (*(upg as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mModel.raw()
-        };
-        match op {
-            EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
-                #[cfg(not(test))]
-                {
-                    let pid = (*rec::pl_rts(g_fields().mPlayer as usize)).mPlayerID;
-                    i64::from(
-                        !crate::screens::civ_whole_ffi::ee_screens_aem_find(
-                            addr_of!(gobj::gAEManager).cast_mut().cast(),
-                            3,
-                            (b as i32) as f32,
-                            (c as i32) as f32,
-                            pid,
-                            true,
-                            null_mut(),
-                        )
-                        .is_null(),
+    let g_fields = || rec::at_head_mut::<ee_sim::units::obj_fields::EeUnitsGhostFields>(ghost as usize, 0);
+    let ghost_model = || -> usize {
+        let gf = g_fields();
+        let pl = gf.mPlayer as usize as u64;
+        let cls = gf.mUnitClass as usize;
+        let ut = rec::uc(cls).mUnitType as usize;
+        let upg = ee_sim::units::player_upgrades::at(pl, ut);
+        rec::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(upg as P, 0).mModel.raw()
+    };
+    match op {
+        EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
+            #[cfg(not(test))]
+            {
+                let pid = rec::pl_rts_mut(g_fields().mPlayer as usize).mPlayerID;
+                i64::from(
+                    !crate::screens::civ_whole_ffi::ee_screens_aem_find(
+                        addr_of!(gobj::gAEManager).cast_mut().cast(),
+                        3,
+                        (b as i32) as f32,
+                        (c as i32) as f32,
+                        pid,
+                        true,
+                        null_mut(),
                     )
-                }
-                #[cfg(test)]
-                0
+                    .is_null(),
+                )
             }
-            EE_UNITS_GHOST_VIEW_CONTAINS => {
-                let r = (*crate::gamecpp::rast::game_viewport()).view_rectangle;
-                let pt = *(core::ptr::with_exposed_provenance::<ee_base::math::types::Ge2DPoint>(a as usize));
-                i64::from(pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom)
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_GHOST_VIEW_CONTAINS => {
+            let r = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+            let pt = *rec::at_head_mut::<ee_base::math::types::Ge2DPoint>(a as usize, 0);
+            i64::from(pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom)
+        }
+        EE_UNITS_GHOST_POINT_UNIT_OR_TILE => i64::from(crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+            core::ptr::with_exposed_provenance::<c_void>(a as usize),
+            b as usize as *mut *mut c_void,
+            core::ptr::with_exposed_provenance_mut::<c_void>(c as usize),
+            true,
+        )),
+        EE_UNITS_GHOST_GET_MODEL => {
+            let _ = ghost_model();
+            0
+        }
+        EE_UNITS_GHOST_PICK_UNIT => {
+            #[cfg(not(test))]
+            {
+                let pt = *rec::at_head_mut::<[f32; 2]>(a as usize, 0);
+                crate::gamecpp::picker::pick_default_at(pt, 0, true) as i64
             }
-            EE_UNITS_GHOST_POINT_UNIT_OR_TILE => i64::from(crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_GHOST_POINT_TILE_XY => {
+            let xy = core::ptr::with_exposed_provenance_mut::<i32>(c as usize);
+            crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
                 core::ptr::with_exposed_provenance::<c_void>(a as usize),
                 b as usize as *mut *mut c_void,
-                core::ptr::with_exposed_provenance_mut::<c_void>(c as usize),
+                xy,
+                xy.wrapping_add(1),
                 true,
-            )),
-            EE_UNITS_GHOST_GET_MODEL => {
-                let _ = ghost_model();
-                0
-            }
-            EE_UNITS_GHOST_PICK_UNIT => {
-                #[cfg(not(test))]
-                {
-                    crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                        crate::gamecpp::picker::unit_picker() as *mut c_void,
-                        core::ptr::with_exposed_provenance::<f32>(a as usize),
-                        0,
-                        true,
-                    ) as usize as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_GHOST_POINT_TILE_XY => {
-                let xy = core::ptr::with_exposed_provenance_mut::<i32>(c as usize);
-                crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-                    core::ptr::with_exposed_provenance::<c_void>(a as usize),
-                    b as usize as *mut *mut c_void,
-                    xy,
-                    xy.add(1),
-                    true,
-                );
-                0
-            }
-            EE_UNITS_GHOST_NEW => {
-                #[cfg(not(test))]
-                {
-                    let unit_type = rec::uc(a as usize).mUnitType;
-                    let obj = Box::into_raw(Box::new(EeGhostUnitObj {
-                        fields: core::mem::zeroed(),
-                        m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
-                    }));
-                    ee_sim::units::ghost_more::ee_units_ghost_more(
-                        ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                        obj.cast(),
-                        core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
-                        unit_type as i64,
-                        c,
-                    );
-                    obj as usize as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_GHOST_M_START_FRAME => {
-                let model = ghost_model();
-                let frames = (*(model as *const ee_data::tables::EeDataGraphicObjectFields)).mStartFrames;
-                frames[b as usize] as i64
-            }
-            EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
-            _ => 0,
+            );
+            0
         }
+        EE_UNITS_GHOST_NEW => {
+            #[cfg(not(test))]
+            {
+                let unit_type = rec::uc(a as usize).mUnitType;
+                let obj = Box::into_raw(Box::new(EeGhostUnitObj {
+                    fields: super::mem_zeroed(),
+                    m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
+                }));
+                ee_sim::units::ghost_more::ee_units_ghost_more(
+                    ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
+                    obj.cast(),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
+                    unit_type as i64,
+                    c,
+                );
+                obj as usize as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_GHOST_M_START_FRAME => {
+            let model = ghost_model();
+            let frames = rec::at_head_mut::<ee_data::tables::EeDataGraphicObjectFields>(model, 0).mStartFrames;
+            frames[b as usize] as i64
+        }
+        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().mUnitClass as usize) as usize as i64,
+        _ => 0,
     }
 }
 

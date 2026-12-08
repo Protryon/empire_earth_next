@@ -11,7 +11,7 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
-use ee_render::gfx::tags::{ee_gfx_tag_point, ee_gfx_tags_scale, EeGfxTagList, EeGfxTagPoint};
+use ee_render::gfx::tags::{EeGfxTagList, EeGfxTagPoint};
 use ee_sim::world::view::UnitView;
 
 use super::{map, rast, records as rec, P};
@@ -149,28 +149,24 @@ pub fn ee_units_pm_host_carrier(
     m: Option<&mut [f32; 16]>,
     out: Option<&mut [f32; 3]>,
 ) -> u64 {
-    // SAFETY: live tag list, `[f32; 16]` layout-compatible with `GeTransformation`, and live unit/tag point
-    unsafe {
-        match which {
-            0 => carrier_tags(of) as u64,
-            1 => (*(core::ptr::with_exposed_provenance::<EeGfxTagList>(of as usize))).len() as u64,
-            2 => {
-                let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
-                if let Some(m) = m {
-                    let t = &mut *(m.as_mut_ptr() as *mut GeTransformation);
-                    ee_gfx_tags_scale(t, scale);
-                }
-                0
+    match which {
+        0 => carrier_tags(of) as u64,
+        1 => super::records::at_head_mut::<EeGfxTagList>(of as usize, 0).len() as u64,
+        2 => {
+            let scale = with_unit(of, |u| u.stats().map_or(0.0, |s| s.scale()));
+            if let Some(m) = m {
+                super::tags_scale(m.as_mut_ptr() as *mut GeTransformation, scale);
             }
-            _ => {
-                let tags = carrier_tags(of);
-                let m_ptr = m.map_or(std::ptr::null(), |m| m.as_ptr() as *const GeTransformation);
-                let out_ptr = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr() as *mut Ge3DPoint);
-                let frame = (*(of as *const ee_sim::world::unit::Unit)).physical_model.frame;
-                let point: *const EeGfxTagPoint = (*tags).point(index as usize);
-                ee_gfx_tag_point(point, frame, m_ptr, std::ptr::null(), out_ptr);
-                0
-            }
+            0
+        }
+        _ => {
+            let tags = carrier_tags(of);
+            let m_ptr = m.map_or(std::ptr::null(), |m| m.as_ptr() as *const GeTransformation);
+            let out_ptr = out.map_or(std::ptr::null_mut(), |o| o.as_mut_ptr() as *mut Ge3DPoint);
+            let frame = super::records::at_head_mut::<ee_sim::world::unit::Unit>(of as usize, 0).physical_model.frame;
+            let point: *const EeGfxTagPoint = super::records::ref_of(tags).point(index as usize);
+            super::tag_point(point, frame, m_ptr, out_ptr);
+            0
         }
     }
 }

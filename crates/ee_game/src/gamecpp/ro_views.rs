@@ -772,23 +772,46 @@ const MO_POINTER_FILES: [&CStr; 14] = [
 #[cfg(not(test))]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn ee_gamecpp_mo_load(mouse: *mut c_void, screen: *mut c_void) -> i32 {
-    use crate::rts::mouse::{load_pointer, MouseCpp};
-    use ee_base::shim::ShimFfi;
-    let mut result: i32 = 0;
-    // SAFETY: the live mouse, its pointer slots, and the game screen
+    exec_rv(RvCmd::MouseLoad(mouse as usize, screen as usize))
+}
+
+enum RvCmd<'a> {
+    #[cfg(not(test))]
+    MouseLoad(usize, usize),
+    RfilWrite(&'a rfil::EeGfxRfilFrame),
+    StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
+}
+
+fn exec_rv(cmd: RvCmd<'_>) -> i32 {
+    // SAFETY: live mouse/screen, rfil record, and storm effect handles
     unsafe {
-        for (i, name) in MO_POINTER_FILES.iter().enumerate() {
-            if result != 0 {
-                break;
+        match cmd {
+            #[cfg(not(test))]
+            RvCmd::MouseLoad(mouse, screen) => {
+                use crate::rts::mouse::{load_pointer, MouseCpp};
+                use ee_base::shim::ShimFfi;
+                let mut result: i32 = 0;
+                for (i, name) in MO_POINTER_FILES.iter().enumerate() {
+                    if result != 0 {
+                        break;
+                    }
+                    let slot = ShimFfi.slot(mouse, 10 + i as u32);
+                    result = load_pointer(&mut ShimFfi, name, screen, &mut *slot);
+                }
+                if result == 0 {
+                    result = crate::rts::mouse::ffi::load_direct(mouse, screen);
+                }
+                result
             }
-            let slot = ShimFfi.slot(mouse as usize, 10 + i as u32);
-            result = load_pointer(&mut ShimFfi, name, screen as usize, &mut *slot);
-        }
-        if result == 0 {
-            result = crate::rts::mouse::ffi::load_direct(mouse as usize, screen as usize);
+            RvCmd::RfilWrite(f) => {
+                rfil::write(f);
+                0
+            }
+            RvCmd::StormMove(effect, x, y, b) => {
+                ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) as i32
+            }
         }
     }
-    result
 }
 
 /// EEMouse::Release: the extra pointer images (the frame's op 5), then the engine's (RTSMouse::Release: op 6); 0.
@@ -826,8 +849,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.world_key = super::render_object::ee_gamecpp_ro_world_key();
     f.fighting = fighting;
     f.unit_count = unit_count;
-    // SAFETY: the record lives through the call
-    unsafe { rfil::write(&f) };
+    exec_rv(RvCmd::RfilWrite(&f));
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)
@@ -854,8 +876,7 @@ fn fx_put_bounds(out: &mut EeGameCppTileBounds, b: &[i32; 4]) {
 /// `effect` is a live effect, `bounds` its caller's rectangle.
 pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut EeGameCppTileBounds) {
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    // SAFETY: live storm effect handle and local bounds array
-    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x as i32, y as i32, b.as_mut_ptr()) } {
+    if exec_rv(RvCmd::StormMove(effect, x as i32, y as i32, &mut b)) != 0 {
         fx_put_bounds(out, &b);
     }
 }

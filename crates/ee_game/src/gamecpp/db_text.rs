@@ -17,7 +17,7 @@ use ee_data::content::{text_extension, Content};
 use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
 
-use ee_base::fs::path_obj::{new_memory_file, path_find_file_status};
+use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::CppFile;
 
 use super::P;
@@ -79,8 +79,7 @@ pub(crate) fn file_delete(file: P) {
 fn find_file(path: P, name: &[u8]) -> P {
     let c = c_text(name);
     let mut spec: *mut c_void = std::ptr::null_mut();
-    // SAFETY: the caller's live `FSPath`, a C string
-    if unsafe { path_find_file_status(path as *mut c_void, c.as_ptr(), &mut spec) } as i64 != DX_OK {
+    if super::path_find_file_status(path, c.as_ptr(), &mut spec) != DX_OK {
         return 0;
     }
     spec as P
@@ -106,10 +105,7 @@ fn read_whole_file(spec: P) -> Option<Vec<u8>> {
 /// `PlatMessageShow(title, text, PLAT_MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
 /// or rules document that cannot be served (the game stops at the verification).
 fn stop(title: &CStr, text: &CStr, line: u32) {
-    // SAFETY: C strings
-    unsafe {
-        ee_base::plat_core::message::PlatMessageShow(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
-    }
+    super::plat_message_show(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
     ee_base::error::verify_bytes(DX_FILE.to_bytes(), line, text.to_bytes());
 }
 

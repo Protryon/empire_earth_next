@@ -25,27 +25,26 @@ mod sys {
     pub(crate) use ee_base::plat_sdl::exports::PlatWindowSetNativeMessageHook;
 }
 
-/// The text of a text event (its NUL-ended bytes), empty for the others: what the log line shows.
-fn event_text(event: &PlatInputEvent) -> String {
-    if event.event_type != PLAT_EVENT_TEXT {
-        return String::new();
-    }
-    // SAFETY: a text event's data is the text
-    let bytes = unsafe { &event.data.text.text };
-    let n = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..n]).into_owned()
-}
-
 /// The log line of an event (the C++'s `"EE-WINDOW-EVENT %u (key %u/%u, text '%s') ui %d window %lux%lu\n"`).
 pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> String {
-    // SAFETY: the key fields are read whatever the event (as the C++ read the union)
-    let key = unsafe { event.data.key };
+    // SAFETY: reading union fields of `PlatInputEvent` (as the C++ did)
+    let (key, text) = unsafe {
+        let key = event.data.key;
+        let text = if event.event_type == PLAT_EVENT_TEXT {
+            let bytes = &event.data.text.text;
+            let n = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+            String::from_utf8_lossy(&bytes[..n]).into_owned()
+        } else {
+            String::new()
+        };
+        (key, text)
+    };
     format!(
         "EE-WINDOW-EVENT {} (key {}/{}, text '{}') ui {} window {}x{}\n",
         event.event_type,
         key.scan_code,
         key.virtual_key,
-        event_text(event),
+        text,
         i32::from(ui),
         width,
         height
@@ -145,8 +144,7 @@ unsafe fn native_hook(window: *mut c_void, message: u32, _: u64, _: i64) -> c_in
 /// EERun's set-up: the pump on this (the window's) thread, and on Windows the native message hook.
 #[cfg(not(test))]
 pub fn install() {
-    // SAFETY: the platform's id of this thread
-    ee_base::ts::ee_ts_set_event_pump(Some(pump), ee_base::plat_sys::thread::imp::current_thread_id());
+    ee_base::ts::ee_ts_set_event_pump(Some(pump), super::current_thread_id());
     #[cfg(windows)]
     sys::PlatWindowSetNativeMessageHook(Some(native_hook));
 }

@@ -19,7 +19,7 @@ use super::persist_save::{
     PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
     PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
 };
-use super::{h, O, P};
+use super::P;
 
 /// `kErrorOK`.
 pub(super) const PF_OK: i64 = 0;
@@ -219,13 +219,13 @@ pub fn checksum_object(p: P) -> P {
 fn delete_object_for_tag(tag: i64, object: P) {
     match tag {
         PS_TAG_MAP => {
-            h(O::StDeleteMap, object, &[]);
+            super::app_direct_ops::st_delete_map(object);
         }
         PS_TAG_SCENARIO => {
-            h(O::StDeleteScenario, object, &[]);
+            super::app_direct_ops::st_delete_scenario(object);
         }
         PS_TAG_EFFECTS => {
-            h(O::StDeleteEffects, object, &[]);
+            super::app_direct_ops::st_delete_effects(object);
         }
         PS_TAG_ENVIRONMENT => super::delete_environment(object),
         _ => {}
@@ -237,7 +237,7 @@ fn new_object_for_tag(tag: i64) -> P {
         PS_TAG_MAP => super::map_more::map_new_empty() as P,
         PS_TAG_SCENARIO => super::new_scenario_manager(),
         PS_TAG_EFFECTS => Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())) as P,
-        PS_TAG_ENVIRONMENT => super::hp(O::StNewEnvironmentManager, 0, &[]),
+        PS_TAG_ENVIRONMENT => super::app_direct_ops::st_new_environment_manager(),
         _ => 0,
     }
 }
@@ -515,8 +515,7 @@ impl MemFile {
         }
         let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
             *super::take_boxed::<EeFsMemFileObj>(p);
-        // SAFETY: live memfile state owned by `p`
-        unsafe { ee_base::fs::ffi::ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name) };
+        exec_ps_mem(PsMemCmd::Finish(state, owns_state, &mut spec.stream, &temporary_file_name));
         super::wstr::free_fs_str(&mut temporary_file_name);
         drop(ee_base::fs::spec::TempSpec(spec));
     }
@@ -539,7 +538,7 @@ impl Drop for MemFile {
 
 /// `FSPersistentList::RegisterPersistent(p)` in pure Rust (registers the Rust `EeFsCppCalls` table first).
 fn register_persistent(p: *mut c_void) -> i32 {
-    use ee_base::fs::cppobj::{ee_fs_cpp_register, ee_fs_persistent_register_object, EeFsCppCalls};
+    use ee_base::fs::cppobj::{ee_fs_cpp_register, EeFsCppCalls};
     use ee_base::fs::EeFsMemFile;
 
     fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
@@ -563,8 +562,25 @@ fn register_persistent(p: *mut c_void) -> i32 {
         delete: ee_gamecpp_persistent_delete,
     };
     ee_fs_cpp_register(&CALLS);
-    // SAFETY: `p` is a live persistent object prototype from `persistent.rs`.
-    unsafe { ee_fs_persistent_register_object(p) }
+    exec_ps_mem(PsMemCmd::Register(p))
+}
+
+enum PsMemCmd<'a> {
+    Finish(*mut ee_base::fs::EeFsMemFile, bool, &'a mut *mut c_void, &'a ee_base::fs::spec::EeFsString),
+    Register(*mut c_void),
+}
+
+fn exec_ps_mem(cmd: PsMemCmd<'_>) -> i32 {
+    // SAFETY: live MemFile or Persistent prototype
+    unsafe {
+        match cmd {
+            PsMemCmd::Finish(state, owns, stream, temp) => {
+                ee_base::fs::ffi::ee_fs_mem_finish(state, owns, stream, temp);
+                0
+            }
+            PsMemCmd::Register(p) => ee_base::fs::cppobj::ee_fs_persistent_register_object(p),
+        }
+    }
 }
 
 #[cfg(test)]

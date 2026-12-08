@@ -127,9 +127,59 @@ pub unsafe fn ee_gamecpp_picker_pick(
     unit as *mut c_void
 }
 
+/// Picks a unit from `gUnitPicker` at screen point `at`.
+#[cfg(not(test))]
+pub(crate) fn pick_default_at(at: [f32; 2], prefer_resources: i32, reference: bool) -> P {
+    let picker = unit_picker();
+    picker_lock(picker, true);
+    let unit = find_unit(picker, at.as_ptr() as *const Ge2DPoint, prefer_resources);
+    if reference && unit != 0 {
+        super::unit_reference(unit);
+    }
+    picker_lock(picker, false);
+    unit
+}
+
+enum PickCmd<'a> {
+    PmSetModel(*mut *mut c_void, *mut c_void),
+    PmAssign(*mut c_void, *const c_void),
+    PlacedPixelSize(usize, *const c_void, &'a GeViewport, bool, &'a mut f32),
+    FindUnit(
+        &'a EeGfxPickHost,
+        *const ee_render::ge::physical_walk::EeGePhysicalModels,
+        *mut EeGfxPickEntry,
+        u32,
+        &'a EeGfxPickView,
+        *const Ge2DPoint,
+        bool,
+    ),
+}
+
+fn exec_pick(cmd: PickCmd<'_>) -> P {
+    // SAFETY: live picker, placed-model, viewport, and rasterizer handles
+    unsafe {
+        match cmd {
+            PickCmd::PmSetModel(slot, model) => {
+                ee_ge_pm_set_model(slot, model);
+                0
+            }
+            PickCmd::PmAssign(dst, src) => {
+                ee_ge_pm_assign(dst, src);
+                0
+            }
+            PickCmd::PlacedPixelSize(rast_p, entry, vp, ortho, out) => {
+                *out = ee_ge_rast_placed_pixel_size(ee_render::ge::cppobj::plain(rast_p), entry, vp, ortho);
+                0
+            }
+            PickCmd::FindUnit(host, models, e, n, view, point, prefer) => {
+                ee_gfx_pick_find_unit(host, models, e, n, view, point, prefer) as P
+            }
+        }
+    }
+}
+
 fn set_entry_model(slot: &mut *const c_void, model: *mut c_void) {
-    // SAFETY: live picker entry's model slot
-    unsafe { ee_ge_pm_set_model(core::ptr::from_mut(slot).cast(), model) };
+    exec_pick(PickCmd::PmSetModel(core::ptr::from_mut(slot).cast(), model));
 }
 
 /// EEUnitPicker::Clear: the entries' models released, the picker emptied.
@@ -181,7 +231,7 @@ pub fn ee_gamecpp_picker_add_unit(picker: *mut c_void, unit: *mut c_void, loc: &
         let pm = &super::records::at_head_mut::<ee_sim::world::unit::Unit>(complex, 0).physical_model;
         let placed = PlacedModel { location: pm.location, model: pm.model as *mut _, scale: pm.scale, frame: pm.frame };
         // SAFETY: live picker entry and placed model
-        unsafe { ee_ge_pm_assign((entry as *mut EeGfxPickEntry).cast(), core::ptr::from_ref(&placed).cast()) };
+        exec_pick(PickCmd::PmAssign((entry as *mut EeGfxPickEntry).cast(), core::ptr::from_ref(&placed).cast()));
         entry.location = *loc;
     } else {
         entry.frame = 0;
@@ -278,14 +328,15 @@ fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
     let k = picker_mut(picker as P);
     let rast_p = super::globals::get!(gRasterizer) as usize;
     // SAFETY: live rasterizer and picker entry
-    unsafe {
-        ee_ge_rast_placed_pixel_size(
-            ee_render::ge::cppobj::plain(rast_p),
-            k.entries.add(index as usize) as *const c_void,
-            &k.viewport,
-            k.orthographic,
-        )
-    }
+    let mut out = 0.0;
+    exec_pick(PickCmd::PlacedPixelSize(
+        rast_p,
+        core::ptr::from_ref(entry_at(k as *const _ as P, index as usize)).cast(),
+        &k.viewport,
+        k.orthographic,
+        &mut out,
+    ));
+    out
 }
 
 fn pick_carrier(_: *mut c_void, unit: *mut c_void) -> *mut c_void {
@@ -362,7 +413,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: i32) -> P {
     let (e, n) = entries(picker);
     let models = ee_ge_physical_table();
     // SAFETY: the picker's entries under its lock, the model table, the caller's point
-    unsafe { ee_gfx_pick_find_unit(&host, models, e, n, &view, point, prefer_resources != 0) as P }
+    exec_pick(PickCmd::FindUnit(&host, models, e, n, &view, point, prefer_resources != 0))
 }
 
 fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {

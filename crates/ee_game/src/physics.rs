@@ -676,7 +676,7 @@ fn client_has_left() -> bool {
 fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
-    let text = gc::hp(gc::O::StrNew, 0, &[]);
+    let text = gc::str_new();
     gc::wstr::append(text, name);
     let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
@@ -689,7 +689,7 @@ fn send_auto_save(name: &[u8]) {
         V::string(text),
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-    gc::h(gc::O::StrFree, text, &[]);
+    gc::str_free(text);
     ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record, 15000, 12);
 }
 
@@ -851,10 +851,10 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 
 /// A string of the resource file as a chat log line.
 fn chat(id: i64) {
-    let text = gc::hp(gc::O::StrNew, 0, &[]);
+    let text = gc::str_new();
     gc::wstr::resource(text, id as i32 as i64);
     gc::wstr::add_chat(text);
-    gc::h(gc::O::StrFree, text, &[]);
+    gc::str_free(text);
 }
 
 /// The shift key is up (no keyboard: not).

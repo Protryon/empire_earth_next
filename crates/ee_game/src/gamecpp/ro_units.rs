@@ -13,9 +13,8 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::raster::{EeGfxRaster, EeGfxScreenLine};
 use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
-use ee_render::gfx::units_lists::draw_lists;
 
-use super::{h, hd, hf, pa, Owned, O, P};
+use super::P;
 
 /// The line batch's size (`new GELine[0x40]`).
 const RU_LINES: i64 = 0x40;
@@ -41,7 +40,7 @@ pub fn lists_view() -> EeGfxRfilFrame {
 /// vertex colours, each kept when null.
 pub fn ee_gamecpp_ru_bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
     if !rect.is_null() {
-        h(O::RuBarSetRect, 0, &[which as i64, pa(rect as P)]);
+        super::gfxops_direct::bar_set_rect(which as usize, super::records::ref_of(rect));
     }
     if !colors.is_null() {
         super::gfxops_direct::bar_set_colors(which as usize, colors.cast());
@@ -67,7 +66,7 @@ pub fn ee_gamecpp_ru_screen_lines(lines: &[EeGfxScreenLine], start_u: f32, end_u
         super::gfxops_direct::ru_line_set_xy(i, false, &line.start);
         super::gfxops_direct::ru_line_set_xy(i, true, &line.end);
     }
-    h(O::RuLinesDraw, 0, &[lines.len() as i64]) as i32
+    super::gfxops_direct::lines_draw(lines.len() as u32)
 }
 
 /// The raster table's `label`: a transparent centred text in the labels' font (`font` 0 the default, 1 Tahoma 12,
@@ -84,29 +83,39 @@ pub fn ee_gamecpp_ru_label(
     strip: *const GeRectangle,
     bottom: f32,
 ) {
-    let label = Owned::new(O::RuTextNew, O::RoTextDelete);
-    hf(O::RoTextSetColor, label.0, &[], &[color.red, color.green, color.blue]);
-    h(O::RoTextSetTransparent, label.0, &[]);
-    h(O::RoTextSetCentred, label.0, &[]);
-    if font == 2 {
-        super::gfxops_direct::text_set_font(label.0, true);
-    } else if font == 1 {
-        super::gfxops_direct::text_set_font(label.0, false);
-    }
-    h(O::RoTextSetText, label.0, &[text as usize as i64]);
-    hf(O::RoTextSetLocation, label.0, &[], &[x, y]);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
-    let height = if free_camera { 0.0 } else { hd(O::RuTextHeight, label.0, &[], &[]) };
-    let targets = ee_render::gfx::units::label_targets(y, height, bottom, free_camera);
-    if targets & 1 != 0 {
-        super::gfxops_direct::form_draw_text(false, label.0, *super::records::at_head_mut::<[f32; 4]>(view as P, 0));
-    }
-    if targets & 2 != 0 {
-        super::gfxops_direct::form_draw_text(false, label.0, *super::records::at_head_mut::<[f32; 4]>(strip as P, 0));
-    }
-    if targets & 4 != 0 {
-        super::gfxops_direct::form_draw_text(true, label.0, *super::records::at_head_mut::<[f32; 4]>(view as P, 0));
-    }
+    super::gfxops_direct::draw_text(
+        x,
+        y,
+        text,
+        [color.red, color.green, color.blue],
+        font as u8,
+        free_camera,
+        |label, height| {
+            let targets = ee_render::gfx::units::label_targets(y, height, bottom, free_camera);
+            if targets & 1 != 0 {
+                super::gfxops_direct::form_draw_text(
+                    false,
+                    label,
+                    *super::records::at_head_mut::<[f32; 4]>(view as P, 0),
+                );
+            }
+            if targets & 2 != 0 {
+                super::gfxops_direct::form_draw_text(
+                    false,
+                    label,
+                    *super::records::at_head_mut::<[f32; 4]>(strip as P, 0),
+                );
+            }
+            if targets & 4 != 0 {
+                super::gfxops_direct::form_draw_text(
+                    true,
+                    label,
+                    *super::records::at_head_mut::<[f32; 4]>(view as P, 0),
+                );
+            }
+        },
+    );
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
@@ -150,8 +159,7 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
         draw_effects: ru_units_effects,
         models: super::ro_models::scene_models,
     };
-    // SAFETY: the raster table, the view and the scene live through the call
-    unsafe { draw_lists(raster(), &frame, scene, labels) };
+    super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels);
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
@@ -166,25 +174,25 @@ pub fn ee_gamecpp_ru_frame_done() {
 /// EEROUnits::LoadMedia: the bar rhombi (the back first), ee_gfx's textures and models (the ring segments by the
 /// model detail), and the line batch: green, in the line texture, u from 0 to 3.
 pub fn ee_gamecpp_ru_load_media() {
-    h(O::RuBarNew, 0, &[1]);
-    h(O::RuBarNew, 0, &[0]);
+    super::gfxops_direct::bar_new(1);
+    super::gfxops_direct::bar_new(0);
     crate::gamecpp::gameops_direct::verify(0, &[super::gfxops_direct::bar_present(1) as i64, 1823], &[]);
     crate::gamecpp::gameops_direct::verify(0, &[super::gfxops_direct::bar_present(0) as i64, 1824], &[]);
     // SAFETY: the raster table
     ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail));
-    h(O::RuLinesNew, 0, &[RU_LINES]);
-    for i in 0..RU_LINES {
-        super::gfxops_direct::ru_line_color(i as usize, None);
-        h(O::RuLineInitTexture, 0, &[i, ee_render::gfx::ro_units::line_texture() as usize as i64]);
-        super::gfxops_direct::ru_line_coords(i as usize, 0.0, 3.0);
+    super::gfxops_direct::lines_new(RU_LINES as usize);
+    for i in 0..RU_LINES as usize {
+        super::gfxops_direct::ru_line_color(i, None);
+        super::gfxops_direct::line_init_texture(i, ee_render::gfx::ro_units::line_texture());
+        super::gfxops_direct::ru_line_coords(i, 0.0, 3.0);
     }
 }
 
 /// EEROUnits::ReleaseMedia: the bar rhombi, the line batch, then ee_gfx's textures, ring and selection models.
 pub fn ee_gamecpp_ru_release_media() {
-    h(O::RuBarDelete, 0, &[1]);
-    h(O::RuBarDelete, 0, &[0]);
-    h(O::RuLinesDelete, 0, &[]);
+    super::gfxops_direct::bar_delete(1);
+    super::gfxops_direct::bar_delete(0);
+    super::gfxops_direct::lines_delete();
     // SAFETY: the raster table
     ee_gfx_ro_units_release(raster());
 }

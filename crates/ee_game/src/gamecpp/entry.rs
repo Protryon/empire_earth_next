@@ -150,42 +150,102 @@ mod file_sys {
 #[cfg(not(test))]
 use file_sys::*;
 #[cfg(test)]
-unsafe fn PlatFileOpen(_: *const std::ffi::c_char, _: u32) -> *mut std::ffi::c_void {
+fn PlatFileOpen(_: *const std::ffi::c_char, _: u32) -> *mut std::ffi::c_void {
     panic!("no platform in the tests")
 }
 #[cfg(test)]
-unsafe fn PlatFileGetWriteTime(_: *mut std::ffi::c_void, _: *mut u64) -> i32 {
+fn PlatFileGetWriteTime(_: *mut std::ffi::c_void, _: *mut u64) -> i32 {
     panic!("no platform in the tests")
 }
 #[cfg(test)]
-unsafe fn PlatFileGetSize(_: *mut std::ffi::c_void) -> u32 {
+fn PlatFileGetSize(_: *mut std::ffi::c_void) -> u32 {
     panic!("no platform in the tests")
 }
 #[cfg(test)]
-unsafe fn PlatFileClose(_: *mut std::ffi::c_void) -> i32 {
+fn PlatFileClose(_: *mut std::ffi::c_void) -> i32 {
     panic!("no platform in the tests")
+}
+
+enum EntryCmd<'a> {
+    TimeAndSize(&'a CString),
+    FolderChecksum(P, &'a mut EeUStringObj),
+    ProcessEvent(P, *mut c_void),
+    LogLine(&'a CString),
+    #[cfg(all(windows, not(test)))]
+    ComInit,
+    #[cfg(all(windows, not(test)))]
+    ComUninit,
+    #[cfg(all(windows, not(test)))]
+    CreateMutex(&'a [u8], &'a mut (*mut std::ffi::c_void, u32)),
+    #[cfg(all(windows, not(test)))]
+    CloseMutex(*mut std::ffi::c_void),
+}
+
+fn exec_entry(cmd: EntryCmd<'_>) -> i64 {
+    // SAFETY: live platform/UI/FS/Windows handles owned by entry startup/shutdown
+    #[allow(unused_unsafe)]
+    unsafe {
+        match cmd {
+            EntryCmd::TimeAndSize(path) => {
+                let native = PlatFileOpen(path.as_ptr(), 1);
+                if native.is_null() {
+                    return 0;
+                }
+                let mut time = 0u64;
+                PlatFileGetWriteTime(native, &mut time);
+                let sum = ((time >> 32) as u32).wrapping_add(PlatFileGetSize(native) as u32);
+                PlatFileClose(native);
+                sum as i64
+            }
+            EntryCmd::FolderChecksum(file, text) => {
+                let sum = ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(text).cast(), 0);
+                text.free();
+                sum as i64
+            }
+            EntryCmd::ProcessEvent(event, main_menu) => {
+                ee_ui::eventobj::ee_ui_event_process(
+                    (event + 16) as *mut ee_ui::eventobj::EeUiEventFields,
+                    main_menu,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            EntryCmd::LogLine(text) => {
+                crate::game_log::ee_game_log_line(text.as_ptr());
+                0
+            }
+            #[cfg(all(windows, not(test)))]
+            EntryCmd::ComInit => i64::from(windows_sys::Win32::System::Com::CoInitialize(std::ptr::null())),
+            #[cfg(all(windows, not(test)))]
+            EntryCmd::ComUninit => {
+                windows_sys::Win32::System::Com::CoUninitialize();
+                0
+            }
+            #[cfg(all(windows, not(test)))]
+            EntryCmd::CreateMutex(name, out) => {
+                use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
+                let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
+                *out = (handle, if handle.is_null() { 0 } else { GetLastError() });
+                0
+            }
+            #[cfg(all(windows, not(test)))]
+            EntryCmd::CloseMutex(h) => {
+                windows_sys::Win32::Foundation::CloseHandle(h);
+                0
+            }
+        }
+    }
 }
 
 /// A file's write time's high word plus its size (GetFileAttributesEx's ftLastWriteTime.dwHighDateTime, nFileSizeHigh
 /// and nFileSizeLow; files stay below 4 GB); 0 when it cannot be opened.
 fn time_and_size(file: P) -> u32 {
-    // SAFETY: `file` is a live `EeFsSpec`; its path bytes form a NUL-terminated path for `PlatFileOpen`.
-    unsafe {
-        let s = &*(file as *const EeFsSpec);
-        let mut full = s.volume.bytes().to_vec();
-        full.extend_from_slice(s.directory.bytes());
-        full.extend_from_slice(s.file.bytes());
-        let path = cstr(&full);
-        let native = PlatFileOpen(path.as_ptr(), 1);
-        if native.is_null() {
-            return 0;
-        }
-        let mut time = 0u64;
-        PlatFileGetWriteTime(native, &mut time);
-        let sum = ((time >> 32) as u32).wrapping_add(PlatFileGetSize(native) as u32);
-        PlatFileClose(native);
-        sum
-    }
+    let s = super::records::at_head_mut::<EeFsSpec>(file, 0);
+    let mut full = s.volume.bytes().to_vec();
+    full.extend_from_slice(s.directory.bytes());
+    full.extend_from_slice(s.file.bytes());
+    let path = cstr(&full);
+    exec_entry(EntryCmd::TimeAndSize(&path)) as u32
 }
 
 /// `sscanf(text, "%ld", &value)`: the value when the text starts (after white space) with a number, else `previous`.
@@ -227,12 +287,7 @@ unsafe fn build_ee_msg(memory: *mut u8) -> *mut c_void {
 fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
     set_network_folder(file, folder);
     let mut text = EeUStringObj::from_bytes(pattern);
-    // SAFETY: a live FSFileSpec and owned local UString of this call
-    unsafe {
-        let sum = ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(&text).cast(), 0);
-        text.free();
-        sum
-    }
+    exec_entry(EntryCmd::FolderChecksum(file, &mut text)) as u32
 }
 
 /// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
@@ -389,22 +444,18 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
     }
     push_main_menu();
     let event = super::server_direct::new_screen_event(crate::screens::menus::EE_SCREENS_MAIN_MULTI_PLAYER);
-    // SAFETY: live UI event, main menu form, and newly allocated `EeARustObj`
-    let action = unsafe {
+    let action = {
         let main_menu = ee_ui::direct::form_by_id(ee_ui::direct::manager_of(core::ptr::null_mut()), 12);
-        ee_ui::eventobj::ee_ui_event_process(
-            (event + 16) as *mut ee_ui::eventobj::EeUiEventFields,
-            main_menu,
-            core::ptr::null_mut(),
-        );
+        exec_entry(EntryCmd::ProcessEvent(event, main_menu));
         super::release_counted(event);
         #[cfg(not(test))]
         {
             let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
                 as *mut super::game_actions_cpp_host::EeARustObj;
-            (*act).fields.mJoinMode = kind as i32;
-            (*act).player_name.assign_bytes(player_c.to_bytes());
-            (*act).game_name.assign_bytes(other_c.to_bytes());
+            let obj = super::records::ref_mut(act);
+            obj.fields.mJoinMode = kind as i32;
+            obj.player_name.assign_bytes(player_c.to_bytes());
+            obj.game_name.assign_bytes(other_c.to_bytes());
             act as usize
         }
         #[cfg(test)]
@@ -509,7 +560,7 @@ mod run_sys {
 #[allow(non_snake_case)]
 mod run_sys {
     use std::ffi::c_char;
-    pub unsafe fn PlatWindowSetAppName(_: *const c_char, _: u32) {
+    pub fn PlatWindowSetAppName(_: *const c_char, _: u32) {
         panic!("no platform in the tests")
     }
     pub fn PlatWindowSystemStart() -> i32 {
@@ -521,7 +572,7 @@ mod run_sys {
     pub fn PlatWindowLastError() -> *const c_char {
         panic!("no platform in the tests")
     }
-    pub unsafe fn PlatMessageShow(_: *const c_char, _: *const c_char, _: u32) {
+    pub fn PlatMessageShow(_: *const c_char, _: *const c_char, _: u32) {
         panic!("no platform in the tests")
     }
     pub fn PlatPathEnterDataRoot() -> i32 {
@@ -539,8 +590,7 @@ const ENTRY_S_FALSE: i64 = 1;
 /// `CoInitialize(NULL)` on Windows (S_OK elsewhere).
 fn com_initialize() -> i64 {
     #[cfg(all(windows, not(test)))]
-    // SAFETY: this thread's COM start, as the original's
-    return i64::from(unsafe { windows_sys::Win32::System::Com::CoInitialize(std::ptr::null()) });
+    return exec_entry(EntryCmd::ComInit);
     #[allow(unreachable_code)]
     ENTRY_S_OK
 }
@@ -548,10 +598,9 @@ fn com_initialize() -> i64 {
 /// `CoUninitialize()` on Windows.
 fn com_uninitialize() {
     #[cfg(all(windows, not(test)))]
-    // SAFETY: after com_initialize, on the same thread
-    unsafe {
-        windows_sys::Win32::System::Com::CoUninitialize()
-    };
+    {
+        exec_entry(EntryCmd::ComUninit);
+    }
 }
 
 /// EEEmptyShutdown: the network's shutdown routine does nothing.
@@ -569,8 +618,7 @@ fn panic_line(line: &str) {
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
     if crate::game_log::ee_game_log_on() {
-        // SAFETY: `text` is NUL-terminated.
-        unsafe { crate::game_log::ee_game_log_line(text.as_ptr()) };
+        exec_entry(EntryCmd::LogLine(&text));
     }
 }
 
@@ -753,13 +801,9 @@ pub fn EECreateInstanceMutex() -> bool {
     #[cfg(all(windows, not(test)))]
     {
         let name = instance_mutex_name_of_environment();
-        use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
-        // SAFETY: a terminated name; GetLastError right after the call (one `call [__imp_GetLastError]`: the legacy
-        // harness finds that instruction, tools/harness/game_session.py mutex_bypass_rva)
-        let (handle, error) = unsafe {
-            let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
-            (handle, if handle.is_null() { 0 } else { GetLastError() })
-        };
+        let mut res = (std::ptr::null_mut(), 0u32);
+        exec_entry(EntryCmd::CreateMutex(&name, &mut res));
+        let (handle, error) = res;
         INSTANCE_MUTEX.store(handle, std::sync::atomic::Ordering::Relaxed);
         !handle.is_null() && error == 0
     }
@@ -778,10 +822,7 @@ pub fn EECreateInstanceMutex() -> bool {
 /// single-instance mutex closed and the preferences saved.
 pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
-    // SAFETY: the mutex's handle (or null: CloseHandle fails)
-    unsafe {
-        windows_sys::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
-    }
+    exec_entry(EntryCmd::CloseMutex(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed)));
     super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
 }
 

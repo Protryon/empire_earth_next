@@ -1094,7 +1094,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
         EE_NETMSG_WACT_CHAT_LOG => {
             let text = std::ffi::CString::new(wstr::bytes(super::mrecord::string(m))).unwrap_or_default();
             // SAFETY: a C string for the call
-            unsafe { crate::game_log::ee_game_log_chat(prts(a).mPlayerID as u32, text.as_ptr()) };
+            super::game_log_chat(prts(a).mPlayerID as u32, text.as_ptr());
         }
         EE_NETMSG_WACT_SHOW_CHAT => {
             // the sender a's chat target's text (an observer's: the observers'), the line

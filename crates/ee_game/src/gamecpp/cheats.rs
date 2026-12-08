@@ -17,7 +17,6 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 use crate::app::cheat_capture::{capture_cheat_sweep, CheatCall, CheatSweepHost};
-use crate::app::world_capture::ee_app_capture_cheat_list;
 
 use super::P;
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
@@ -266,8 +265,7 @@ impl CheatHost for Host {
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        // SAFETY: our C string (CHLS, TEST ONLY: ee_game app world_capture.rs)
-        unsafe { ee_app_capture_cheat_list(line.as_ptr()) };
+        super::capture_cheat_list(line.as_ptr());
     }
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point
@@ -331,10 +329,8 @@ struct SweepHost;
 
 impl CheatSweepHost for SweepHost {
     fn parse(&mut self, line: &str) -> (i32, i32) {
-        let text = CString::new(line).unwrap_or_default();
         let (mut code, mut parameter) = (0i32, 0i32);
-        // SAFETY: live game cheats and local outputs
-        unsafe { ee_gamecpp_cheats_parse(game_cheats(), text.as_ptr(), &mut code, &mut parameter) };
+        super::records::ref_of(game_cheats()).parse(&mut Host, line.as_bytes(), &mut code, &mut parameter);
         (code, parameter)
     }
 

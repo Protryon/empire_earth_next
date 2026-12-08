@@ -341,13 +341,10 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_SEND_FULL_OPTIONS => {
             let options = super::records::lobby_options_ptr();
-            // SAFETY: the lobby's live options and map type
-            let message = unsafe {
-                super::mrecord::ee_gamecpp_new_full_options(
-                    super::records::opt_fields(options),
-                    (options + super::global_objects::OPT_MAP_TYPE) as *const c_void,
-                )
-            };
+            let message = super::new_full_options(
+                super::records::opt_fields(options),
+                options + super::global_objects::OPT_MAP_TYPE,
+            ) as *mut c_void;
             net::global().local_input(message, v[1] as u8);
             0
         }

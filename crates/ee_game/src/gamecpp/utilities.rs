@@ -212,7 +212,6 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
-    use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
     use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
     if !ee_ge_rast_active().is_null() {
         return;
@@ -228,15 +227,7 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let dx7 = super::rast::screen_dx7(on_screen.screen_object());
-            // SAFETY: the rasterizer's live DX7 screen and its enumerated video modes
-            let (name, supports_32, modes) = unsafe {
-                let name = super::rast::ustring_bytes(ee_dx7sc_name(dx7));
-                let supports_32 = ee_dx7sc_flag(dx7, 5);
-                let count = ee_dx7sc_mode_count(dx7);
-                let modes: Vec<(u32, EeGamecppVideoMode)> =
-                    (0..count).map(|k| (k, *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode))).collect();
-                (name, supports_32, modes)
-            };
+            let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(dx7);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
             let (r, mut memory) = on_screen.total_video_memory();
             let known = r == 0;

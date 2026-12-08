@@ -23,16 +23,67 @@ pub(crate) fn game_version() -> Vec<u8> {
     out
 }
 
-fn cmp_mbs(a: &[u8], b: &[u8], ignore_case: bool) -> bool {
-    let (a, b) = (z(a), z(b));
-    // SAFETY: two NUL-terminated texts
+enum SdCmd<'a> {
+    MbsCmp(&'a [u8], &'a [u8], bool),
+    EeGlue(ee_won_lobby::eeglue::EeWonEeGlueCall, isize, isize),
+    #[cfg(not(test))]
+    DialogShow(*mut c_void, u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
+    LoadSound(&'a mut EeUStringObj),
+    #[cfg(not(test))]
+    OpenSaveGame(crate::screens::game_cpp::EeScreensShimText, crate::screens::game_cpp::EeScreensShimText, *mut P),
+}
+
+fn exec_sd(cmd: SdCmd<'_>) -> isize {
+    // SAFETY: live platform string, WON glue, UI dialog, sound, and save-file handles
     unsafe {
-        if ignore_case {
-            ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0
-        } else {
-            ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0
+        match cmd {
+            SdCmd::MbsCmp(a, b, ignore_case) => {
+                let eq = if ignore_case {
+                    ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0
+                } else {
+                    ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0
+                };
+                eq as isize
+            }
+            SdCmd::EeGlue(call, a, b) => ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0),
+            #[cfg(not(test))]
+            SdCmd::DialogShow(manager, kind, text, data, first, second, flag) => {
+                crate::screens::dialog_inputs_ffi::ee_screens_dialog_show(
+                    manager,
+                    kind,
+                    text,
+                    1,
+                    data,
+                    first.map_or(core::ptr::null(), |f| f as *const c_void),
+                    second.map_or(core::ptr::null(), |f| f as *const c_void),
+                    core::ptr::null_mut(),
+                    flag,
+                );
+                0
+            }
+            SdCmd::LoadSound(s) => {
+                let (mut sample, mut instance): (u32, u32) = (0, 0);
+                super::startup::ee_gamecpp_startup_load_sound(
+                    core::ptr::from_ref(s).cast(),
+                    0x31,
+                    &mut sample,
+                    &mut instance,
+                    1,
+                );
+                s.free();
+                0
+            }
+            #[cfg(not(test))]
+            SdCmd::OpenSaveGame(name, dir, out) => {
+                (crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(name, dir, out) == 0) as isize
+            }
         }
     }
+}
+
+fn cmp_mbs(a: &[u8], b: &[u8], ignore_case: bool) -> bool {
+    let (a, b) = (z(a), z(b));
+    exec_sd(SdCmd::MbsCmp(&a, &b, ignore_case)) != 0
 }
 
 /// `PlatMbsICmp(a, b) == 0` (two texts, NUL-terminated here).
@@ -158,8 +209,7 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
 }
 
 fn eeglue_call(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize, b: isize) -> isize {
-    // SAFETY: lobby glue dispatch with caller-validated arguments.
-    unsafe { ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0) }
+    exec_sd(SdCmd::EeGlue(call, a, b))
 }
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
@@ -255,22 +305,7 @@ pub(crate) fn error_display_at(
     flag: bool,
 ) {
     #[cfg(not(test))]
-    {
-        // SAFETY: `manager` is a live `UIManager*` and `text` is a live `UWideString*`
-        unsafe {
-            crate::screens::dialog_inputs_ffi::ee_screens_dialog_show(
-                manager,
-                kind,
-                text,
-                1,
-                data,
-                first.map_or(core::ptr::null(), |f| f as *const c_void),
-                second.map_or(core::ptr::null(), |f| f as *const c_void),
-                core::ptr::null_mut(),
-                flag,
-            );
-        }
-    }
+    exec_sd(SdCmd::DialogShow(manager, kind, text, data, first, second, flag));
     #[cfg(test)]
     let _ = (manager, kind, text, data, first, second, flag);
 }
@@ -387,18 +422,7 @@ pub(crate) fn server_sound_play() {
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
 pub(crate) fn load_sound(name: &[u8]) {
     let mut s = EeUStringObj::from_bytes(name);
-    let (mut sample, mut instance): (u32, u32) = (0, 0);
-    // SAFETY: a live UString and the outputs
-    unsafe {
-        super::startup::ee_gamecpp_startup_load_sound(
-            core::ptr::from_ref(&s).cast(),
-            0x31,
-            &mut sample,
-            &mut instance,
-            1,
-        );
-        s.free();
-    }
+    exec_sd(SdCmd::LoadSound(&mut s));
 }
 
 /// The session's `EELoadSound` (1 out of synch, else booted).
@@ -513,10 +537,7 @@ pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
         let text = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
         // SAFETY: the texts for the call; `out` the caller's
-        unsafe {
-            crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(text(&name), text(directory), out as *mut P)
-                == 0
-        }
+        exec_sd(SdCmd::OpenSaveGame(text(&name), text(directory), out as *mut P)) != 0
     }
     #[cfg(test)]
     {

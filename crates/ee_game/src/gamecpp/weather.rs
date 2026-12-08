@@ -207,9 +207,40 @@ fn effect_reference(eff: P) {
     ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
 }
 
+enum WeatherCmd<'a> {
+    EffectRelease(P),
+    PointIo(Pf, &'a mut [i32; 2], bool),
+    RectIo(Pf, &'a mut EeGamecppStormRect, bool),
+}
+
+fn exec_weather(cmd: WeatherCmd<'_>) -> i64 {
+    // SAFETY: live effect and FSFile handles
+    unsafe {
+        match cmd {
+            WeatherCmd::EffectRelease(eff) => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_release(eff as *mut EeGfxEffectHead);
+                0
+            }
+            WeatherCmd::PointIo(file, pt, save) => {
+                ee_base::math::u2d::ee_u2d_point_io(file.0 as *mut c_void, pt.as_mut_ptr().cast(), false, save) as i64
+            }
+            WeatherCmd::RectIo(file, rect, save) => {
+                let f = file.0 as *mut c_void;
+                ee_base::math::u2d::ee_u2d_rect_io(
+                    f,
+                    ee_base::fs::cppfile::file_is_open(f),
+                    rect as *mut EeGamecppStormRect as *mut _,
+                    false,
+                    save,
+                );
+                0
+            }
+        }
+    }
+}
+
 fn effect_release(eff: P) {
-    // SAFETY: live `EEEffect*`
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_release(eff as *mut EeGfxEffectHead) };
+    exec_weather(WeatherCmd::EffectRelease(eff));
 }
 
 fn effect_tile_count(eff: P) -> u32 {
@@ -217,22 +248,11 @@ fn effect_tile_count(eff: P) -> u32 {
 }
 
 fn point_io(pt: &mut [i32; 2], file: Pf, save: bool) -> i64 {
-    // SAFETY: live file and point
-    unsafe { ee_base::math::u2d::ee_u2d_point_io(file.0 as *mut c_void, pt.as_mut_ptr().cast(), false, save) as i64 }
+    exec_weather(WeatherCmd::PointIo(file, pt, save))
 }
 
 fn rect_io(rect: &mut EeGamecppStormRect, file: Pf, save: bool) {
-    let f = file.0 as *mut c_void;
-    // SAFETY: live file and rectangle
-    unsafe {
-        ee_base::math::u2d::ee_u2d_rect_io(
-            f,
-            ee_base::fs::cppfile::file_is_open(f),
-            rect as *mut EeGamecppStormRect as *mut _,
-            false,
-            save,
-        );
-    }
+    exec_weather(WeatherCmd::RectIo(file, rect, save));
 }
 
 /// `Begin`: the goal in a random player's town (else the largest land, else any continent), the start over the
