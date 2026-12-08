@@ -1,9 +1,9 @@
 //! The units' scene's models through the new renderer (render.engine wgpu, docs/progress/renderer-simplification-plan.md
-//! R3.4). The classic scene (ee_render gfx ro_units.rs `render_scene`) keeps its order and its decisions: around its
-//! models' block it asks [`scene_models`] to record (true) and to draw what it recorded (false). In between, each
-//! model draw ([`record`]) walks the model's hierarchy as the classic draw would (`ModelSource` over the GE models),
-//! takes the scene's state of the moment (GE's), and adds the pieces to the frame's description: meshes and textures
-//! by key and name into the renderer's tables, never by address.
+//! R3.4 / R4.1b). The classic scene (ee_render gfx ro_units.rs `render_scene`) keeps its order and its decisions:
+//! around its models' block it asks [`scene_models`] to record (true) and to draw what it recorded (false). In between,
+//! each model draw ([`record`]) walks the renderer-owned [`ee_render::renderer::model_store::ModelStore`] directly
+//! (preloaded glTF hierarchies + synced procedural models), using preloaded `MeshId`s without `GeModels::new` or
+//! per-frame `ge_mesh_key` hashing.
 
 /// The ground shadows' block begins (true: record from now when the new renderer draws the ground shadows) or ends
 /// (false: what was recorded is drawn now, `Pass::Shadows`, before the effects' ground queue).
@@ -138,10 +138,18 @@ pub fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
 
 #[cfg(not(test))]
 mod live {
-    use ee_render::dx7::draw_ffi::{ge_mesh_data, ge_mesh_key, ge_model_state, GeModels};
+    use ee_render::dx7::draw_ffi::{ge_mesh_data, ge_mesh_key, ge_model_state};
+    use ee_render::ge::cppobj;
+    use ee_render::ge::modobj::EeGeModel;
+    use ee_render::ge::smallobj::{
+        ee_ge_mat_color, ee_ge_mat_get, ee_ge_mat_opacity, ee_ge_mat_texture, EeGeMat, EeGeMatField,
+    };
+    use ee_render::ge::texobj_tex::{ee_ge_tex_stage, EeGeTexture};
     use ee_render::gfx::raster::EeGfxModel;
     use ee_render::gx::ffi::with_renderer;
-    use ee_render::renderer::models::{model_pieces, piece};
+    use ee_render::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use ee_render::renderer::model_store::{MaterialDrawOverride, ModelView, NodeDrawState};
+    use ee_render::renderer::models::{AddressMode, MeshData, MeshKey, StageOp};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -280,50 +288,284 @@ mod live {
         found
     }
 
+    struct RawMaterialDraw {
+        texture: usize,
+        color: [f32; 3],
+        opacity: f32,
+        mip_map_bias: f32,
+        address_mode: AddressMode,
+        color_mode: StageOp,
+        alpha_mode: StageOp,
+    }
+
+    struct FlatDrawNode {
+        parent: Option<usize>,
+        transform: [[f32; 4]; 4],
+        scale: f32,
+        opacity: f32,
+        current_frame: u32,
+        next_frame: u32,
+        fraction: f32,
+        materials: Vec<RawMaterialDraw>,
+    }
+
+    struct FlatProceduralNode {
+        parent: Option<usize>,
+        key: MeshKey,
+        data: MeshData,
+        center: [f32; 3],
+        frame_radii: Vec<f32>,
+        frame_boxes: Vec<ModelBounds>,
+        internal_transforms: Vec<[[f32; 4]; 4]>,
+        materials: Vec<LoadedMaterial>,
+        frame_count: u32,
+        vertex_count: u32,
+    }
+
     fn record_for(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool, target: RecordTarget) -> bool {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
+        let handle = model.addr() as u64;
+        let viewport = *rast::frame_viewport_mut();
+        let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
-        // the walk and the state read the GE objects outside the renderer
-        // SAFETY: the live rasterizer, its screen and the scene's live model
-        let (walked, state, keys) = unsafe {
-            let mut source = GeModels::new(dx7, screen, orthographic);
-            let walked = model_pieces(&mut source, model.cast(), detail);
-            let (state, _) = ge_model_state(dx7, screen, 0);
-            let keys: Vec<_> = walked.iter().map(|(path, w)| ge_mesh_key(w.model, path)).collect();
-            (walked, state, keys)
+        // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key` or
+        // `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models sync into `ModelStore` first.
+        let static_id = if target != RecordTarget::Effects {
+            with_renderer(|r| r.model_store().static_id_by_handle(handle))
+        } else {
+            None
         };
-        if walked.is_empty() {
+        let need_procedural = static_id.is_none();
+
+        let mut flat_draw: Vec<FlatDrawNode> = Vec::new();
+        let mut flat_proc: Vec<FlatProceduralNode> = Vec::new();
+
+        // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
+        let state = unsafe {
+            let (state, _) = ge_model_state(dx7, screen, 0);
+            let mut queue: Vec<(usize, Option<usize>, Vec<u32>)> = vec![(model.addr(), None, Vec::new())];
+            let mut qi = 0;
+            while qi < queue.len() {
+                let (addr, parent, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
+                let m = &*cppobj::counted::<EeGeModel>(addr);
+                let mat_handles = m.material_handles();
+                let mut materials = Vec::with_capacity(mat_handles.len());
+                let mut proc_materials =
+                    if need_procedural { Vec::with_capacity(mat_handles.len()) } else { Vec::new() };
+                let lod_count = m.lod_count();
+                for &mh in mat_handles {
+                    if mh == 0 {
+                        materials.push(RawMaterialDraw {
+                            texture: 0,
+                            color: [1.0; 3],
+                            opacity: 1.0,
+                            mip_map_bias: 0.0,
+                            address_mode: AddressMode::Wrap,
+                            color_mode: StageOp::Modulate,
+                            alpha_mode: StageOp::Modulate,
+                        });
+                        if need_procedural {
+                            proc_materials.push(LoadedMaterial::default());
+                        }
+                        continue;
+                    }
+                    let mat: *mut EeGeMat = cppobj::counted(mh);
+                    let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
+                    let tex_ptr = ee_ge_mat_texture(mat, screen);
+                    let tex_addr = tex_ptr.addr();
+                    let (mip_map_bias, address_mode, color_mode, alpha_mode) = if tex_addr == 0 {
+                        (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
+                    } else {
+                        let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(tex_addr));
+                        (
+                            st.mip_map_bias.clamp(-16.0, 15.99),
+                            AddressMode::from_ge(st.texture_addressing_mode),
+                            StageOp::from_ge(st.color_mode),
+                            StageOp::from_ge(st.alpha_mode),
+                        )
+                    };
+                    materials.push(RawMaterialDraw {
+                        texture: tex_addr,
+                        color: [c[0], c[1], c[2]],
+                        opacity: ee_ge_mat_opacity(mat),
+                        mip_map_bias,
+                        address_mode,
+                        color_mode,
+                        alpha_mode,
+                    });
+                    if need_procedural {
+                        let mut lod_ranges = Vec::with_capacity(lod_count as usize);
+                        for lod in 0..lod_count {
+                            lod_ranges.push((
+                                ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                                ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+                            ));
+                        }
+                        proc_materials.push(LoadedMaterial {
+                            lod_ranges,
+                            vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+                            vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
+                            ..LoadedMaterial::default()
+                        });
+                    }
+                }
+                let node_idx = flat_draw.len();
+                flat_draw.push(FlatDrawNode {
+                    parent,
+                    transform: m.graphics_transform(),
+                    scale: m.graphics_scale(),
+                    opacity: m.opacity(),
+                    current_frame: m.current_frame(),
+                    next_frame: m.next_frame(),
+                    fraction: m.fractional(),
+                    materials,
+                });
+                if need_procedural {
+                    let raw_handle = core::ptr::with_exposed_provenance_mut(addr);
+                    let key = ge_mesh_key(raw_handle, &path);
+                    let data = ge_mesh_data(raw_handle);
+                    let frame_boxes = m
+                        .frame_boxes()
+                        .iter()
+                        .map(|b| ModelBounds {
+                            min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
+                            max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
+                        })
+                        .collect();
+                    let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
+                    flat_proc.push(FlatProceduralNode {
+                        parent,
+                        key,
+                        data,
+                        center: m.center(),
+                        frame_radii: m.frame_radii().to_vec(),
+                        frame_boxes,
+                        internal_transforms,
+                        materials: proc_materials,
+                        frame_count: m.frame_count(),
+                        vertex_count: m.vertex_count(),
+                    });
+                }
+                for (sub_i, &sub_addr) in m.sub_model_handles().iter().enumerate() {
+                    if sub_addr != 0 {
+                        let mut sub_path = path.clone();
+                        sub_path.push(sub_i as u32);
+                        queue.push((sub_addr, Some(node_idx), sub_path));
+                    }
+                }
+                qi += 1;
+            }
+            state
+        };
+
+        if flat_draw.is_empty() {
             return true;
         }
-        let names: Vec<_> =
-            walked.iter().map(|(_, w)| ro_views::te_texture_named(w.material.texture as usize)).collect();
+
+        // Resolve texture names outside the renderer lock (preserving lock order).
+        let named_per_node: Vec<Vec<_>> = flat_draw
+            .iter()
+            .map(|n| n.materials.iter().map(|m| ro_views::te_texture_named(m.texture)).collect())
+            .collect();
+
         with_renderer(|r| {
-            let (meshes, textures, frame) = r.models_parts();
-            let Some(frame) = frame else { return };
-            let dest = match target {
-                RecordTarget::Shadows => &mut frame.shadows.draws,
-                RecordTarget::Models => &mut frame.models,
-                RecordTarget::Effects => &mut frame.effects.models,
-                RecordTarget::None => return,
-            };
-            let start = dest.pieces.len();
-            let state = dest.state(state);
-            for (((_, w), key), named) in walked.iter().zip(keys).zip(&names) {
-                // SAFETY: as above (read once, when the mesh is first seen)
-                let mesh = meshes.id(key, || unsafe { ge_mesh_data(w.model) });
-                let texture =
-                    named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                let Some(entry) = meshes.get(mesh) else { continue };
-                if let Some(p) = piece(w, mesh, entry, texture, state) {
-                    dest.pieces.push(p);
+            let draw_parents: Vec<Option<usize>> = flat_draw.iter().map(|n| n.parent).collect();
+            let mut draw_nodes: Vec<Option<NodeDrawState>> = flat_draw
+                .into_iter()
+                .zip(named_per_node)
+                .map(|(n, names)| {
+                    let materials = n
+                        .materials
+                        .into_iter()
+                        .zip(names)
+                        .map(|(m, named)| {
+                            let texture = named.as_ref().and_then(|(name, load)| {
+                                r.textures_mut().named(name, *load, || model_texture_png(name))
+                            });
+                            MaterialDrawOverride {
+                                texture: Some(texture),
+                                diffuse: Some(m.color),
+                                opacity: Some(m.opacity),
+                                specular: Some([0.0; 3]),
+                                specular_power: Some(0.0),
+                                mip_map_bias: Some(m.mip_map_bias),
+                                address_mode: Some(m.address_mode),
+                                color_mode: Some(m.color_mode),
+                                alpha_mode: Some(m.alpha_mode),
+                            }
+                        })
+                        .collect();
+                    Some(NodeDrawState {
+                        transform: Some(n.transform),
+                        scale: n.scale,
+                        opacity: n.opacity,
+                        current_frame: n.current_frame,
+                        next_frame: n.next_frame,
+                        fraction: n.fraction,
+                        materials,
+                        sub_models: Vec::new(),
+                    })
+                })
+                .collect();
+            for idx in (1..draw_nodes.len()).rev() {
+                if let Some(mut child) = draw_nodes[idx].take() {
+                    child.sub_models.reverse();
+                    if let Some(p) = draw_parents[idx] {
+                        if let Some(parent_node) = draw_nodes[p].as_mut() {
+                            parent_node.sub_models.push(child);
+                        }
+                    }
                 }
             }
-            let end = dest.pieces.len();
-            if target == RecordTarget::Effects {
-                frame.effects.record_models(start, end);
-            }
+            let Some(mut draw_root) = draw_nodes[0].take() else { return };
+            draw_root.sub_models.reverse();
+
+            let model_id = if let Some(id) = static_id {
+                id
+            } else {
+                let proc_parents: Vec<Option<usize>> = flat_proc.iter().map(|n| n.parent).collect();
+                let (meshes, _, _) = r.models_parts();
+                let mut proc_nodes: Vec<Option<LoadedNode>> = flat_proc
+                    .into_iter()
+                    .map(|n| {
+                        let key = n.key;
+                        let data = n.data;
+                        let lods = data.lods.clone();
+                        let mesh = meshes.id(key.clone(), || data);
+                        Some(LoadedNode {
+                            mesh,
+                            name: key.name.clone(),
+                            key,
+                            center: n.center,
+                            frame_radii: n.frame_radii,
+                            frame_boxes: n.frame_boxes,
+                            internal_transforms: n.internal_transforms,
+                            lods,
+                            materials: n.materials,
+                            frame_count: n.frame_count,
+                            vertex_count: n.vertex_count,
+                            sub_models: Vec::new(),
+                        })
+                    })
+                    .collect();
+                for idx in (1..proc_nodes.len()).rev() {
+                    if let Some(mut child) = proc_nodes[idx].take() {
+                        child.sub_models.reverse();
+                        if let Some(p) = proc_parents[idx] {
+                            if let Some(parent_node) = proc_nodes[p].as_mut() {
+                                parent_node.sub_models.push(child);
+                            }
+                        }
+                    }
+                }
+                let Some(mut root) = proc_nodes[0].take() else { return };
+                root.sub_models.reverse();
+                r.register_dynamic_model_handle(handle, LoadedModel { root })
+            };
+
+            r.record_model_for(target, model_id, &draw_root, &view, detail, state);
         });
         true
     }

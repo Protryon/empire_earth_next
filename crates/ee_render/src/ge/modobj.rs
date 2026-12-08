@@ -603,6 +603,13 @@ impl EeGeModel {
     pub unsafe fn destroy(p: *mut Self) {
         let mut m = Box::from_raw(p);
         ee_sim::geom::collision::unregister_model(ee_sim::geom::collision::CollisionModelId(m.owner));
+        #[cfg(not(test))]
+        {
+            let handle = m.owner as u64;
+            crate::gx::ffi::with_renderer(|r| {
+                r.unregister_model_handle(handle);
+            });
+        }
         for i in 0..m.frame_count {
             if !m.is_shared(i) {
                 let array = at(&m.vertices, i);
@@ -897,6 +904,13 @@ impl EeGeModel {
             crate::openformats::find::cem_to_collision_model(model, shared, self.parent != 0, sub_ids)
         {
             ee_sim::geom::collision::register_model(ee_sim::geom::collision::CollisionModelId(self.owner), collision);
+        }
+        #[cfg(not(test))]
+        if self.parent == 0 {
+            let handle = self.owner as u64;
+            crate::gx::ffi::with_renderer(|r| {
+                r.register_cem_model(handle, model, shared);
+            });
         }
         model.result
     }
@@ -1641,6 +1655,39 @@ impl EeGeModel {
     }
     pub fn polygon_array_handle(&self, lod: u32) -> usize {
         self.polygons.as_ref().and_then(|p| p.get(lod as usize).copied()).unwrap_or(0)
+    }
+    pub fn graphics_transform(&self) -> [[f32; 4]; 4] {
+        self.graphics.m
+    }
+    pub fn graphics_scale(&self) -> f32 {
+        self.graphics_scale
+    }
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+    pub fn current_frame(&self) -> u32 {
+        self.current_frame
+    }
+    pub fn next_frame(&self) -> u32 {
+        self.next_frame
+    }
+    pub fn fractional(&self) -> f32 {
+        self.fractional
+    }
+    pub fn sub_model_handles(&self) -> &[usize] {
+        self.subs.as_deref().unwrap_or(&[])
+    }
+    pub fn material_handles(&self) -> &[usize] {
+        self.materials.as_deref().unwrap_or(&[])
+    }
+    pub fn frame_radii(&self) -> &[f32] {
+        self.radii.as_deref().unwrap_or(&[])
+    }
+    pub fn frame_boxes(&self) -> &[GeBoundingBox] {
+        self.boxes.as_deref().unwrap_or(&[])
+    }
+    pub fn internal_transforms(&self) -> &[GeTransformation] {
+        self.internal.as_deref().unwrap_or(&[])
     }
 }
 
