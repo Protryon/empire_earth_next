@@ -14,9 +14,10 @@
 
 use std::ffi::c_void;
 
-use crate::ge::physical_walk::{ee_ge_physical_line_walk, EeGePhysicalModels, GameModels, GePhysicalMaterial, Models};
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::geom::collision::{with_collision_store, CollisionModelId, CollisionStore};
+use ee_sim::geom::physical_walk::{line_walk, GePhysicalMaterial, Models, TriangleKey};
 
 use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
 
@@ -134,56 +135,50 @@ pub trait PickModels {
     fn sub_model(&self, m: *const c_void, index: u32) -> *const c_void;
 }
 
-/// Direct access to live `GEModel*` handles via [`GameModels`].
-struct Table<'a>(&'a EeGePhysicalModels);
-
-impl PickModels for Table<'_> {
+/// Direct access to sim-owned collision models via [`CollisionStore`].
+impl PickModels for CollisionStore {
     fn intersects(&self, entry: &EeGfxPickEntry, line: &Ge3DLine, lod: u32, distance: &mut f32) -> bool {
-        let (location, line) = (entry.location, *line);
-        // SAFETY: live model handle and valid pointers
-        unsafe {
-            ee_ge_physical_line_walk(
-                self.0,
-                entry.scale,
-                &location,
-                entry.model,
-                entry.frame,
-                &line,
-                lod,
-                distance,
-                false,
-            )
-        }
+        line_walk(
+            self,
+            entry.scale,
+            &entry.location,
+            CollisionModelId(entry.model as usize),
+            entry.frame,
+            line,
+            lod,
+            distance,
+            false,
+        )
     }
     fn has_parent(&self, m: *const c_void) -> bool {
-        GameModels.has_parent(m)
+        Models::has_parent(self, CollisionModelId(m as usize))
     }
     fn internal_transform(&self, m: *const c_void, frame: u32) -> GeTransformation {
-        GameModels.internal_transform(m, frame)
+        Models::internal_transform(self, CollisionModelId(m as usize), frame)
     }
     fn center(&self, m: *const c_void) -> Ge3DPoint {
-        GameModels.center(m)
+        Models::center(self, CollisionModelId(m as usize))
     }
     fn radius(&self, m: *const c_void, frame: u32) -> f32 {
-        GameModels.radius(m, frame)
+        Models::radius(self, CollisionModelId(m as usize), frame)
     }
     fn lod_count(&self, m: *const c_void) -> u32 {
-        GameModels.lod_count(m)
+        Models::lod_count(self, CollisionModelId(m as usize))
     }
     fn material_count(&self, m: *const c_void) -> u32 {
-        GameModels.material_count(m)
+        Models::material_count(self, CollisionModelId(m as usize))
     }
     fn material(&self, m: *const c_void, index: u32, lod: u32) -> GePhysicalMaterial {
-        GameModels.material(m, index, lod)
+        Models::material(self, CollisionModelId(m as usize), index, lod)
     }
     fn triangle(&self, m: *const c_void, frame: u32, lod: u32, polygon: u32, start: u32) -> [Ge3DPoint; 3] {
-        GameModels.triangle(m, crate::ge::physical_walk::TriangleKey { frame, lod, polygon, vertex_start: start })
+        Models::triangle(self, CollisionModelId(m as usize), TriangleKey { frame, lod, polygon, vertex_start: start })
     }
     fn sub_model_count(&self, m: *const c_void) -> u32 {
-        GameModels.sub_model_count(m)
+        Models::sub_model_count(self, CollisionModelId(m as usize))
     }
     fn sub_model(&self, m: *const c_void, index: u32) -> *const c_void {
-        GameModels.sub_model(m, index)
+        Models::sub_model(self, CollisionModelId(m as usize), index).0 as *const c_void
     }
 }
 
@@ -481,10 +476,9 @@ unsafe fn side_planes(planes: *const Ge3DPlane) -> Option<[Ge3DPlane; 4]> {
 /// `FindUnit` for the C++ (under its lock).
 ///
 /// # Safety
-/// `host`, `models`, `view` and `point` are valid; `entries` holds `count` entries the callbacks do not touch.
+/// `host`, `view` and `point` are valid; `entries` holds `count` entries the callbacks do not touch.
 pub unsafe fn ee_gfx_pick_find_unit(
     host: *const EeGfxPickHost,
-    models: *const EeGePhysicalModels,
     entries: *mut EeGfxPickEntry,
     count: u32,
     view: *const EeGfxPickView,
@@ -495,7 +489,8 @@ pub unsafe fn ee_gfx_pick_find_unit(
     unsafe {
         let view = *view;
         let point = *point;
-        find_unit(&mut &*host, &Table(&*models), entries_mut(entries, count), &view, point, prefer_resources)
+        let entries = entries_mut(entries, count);
+        with_collision_store(|store| find_unit(&mut &*host, store, entries, &view, point, prefer_resources))
     }
 }
 
@@ -504,11 +499,10 @@ pub unsafe fn ee_gfx_pick_find_unit(
 /// entries.
 ///
 /// # Safety
-/// `host` and `models` are valid; `entries` holds `count` entries; `planes` as said.
+/// `host` is valid; `entries` holds `count` entries; `planes` as said.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ee_gfx_pick_box(
     host: *const EeGfxPickHost,
-    models: *const EeGePhysicalModels,
     entries: *mut EeGfxPickEntry,
     count: u32,
     planes: *const Ge3DPlane,
@@ -521,11 +515,13 @@ pub unsafe fn ee_gfx_pick_box(
     unsafe {
         let planes = side_planes(planes);
         let entries = entries_mut(entries, count);
-        if all {
-            pick_units_in_rectangle(&mut &*host, &Table(&*models), entries, planes.as_ref(), kind, out);
-        } else {
-            pick_units(&mut &*host, &Table(&*models), entries, planes.as_ref(), player, kind, out);
-        }
+        with_collision_store(|store| {
+            if all {
+                pick_units_in_rectangle(&mut &*host, store, entries, planes.as_ref(), kind, out);
+            } else {
+                pick_units(&mut &*host, store, entries, planes.as_ref(), player, kind, out);
+            }
+        });
     }
 }
 

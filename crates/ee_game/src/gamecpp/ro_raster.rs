@@ -81,7 +81,7 @@ fn bar_set(which: u32, rect: *const GeRectangle, colors: *const EeGfxColor) {
 }
 fn bar_draw(which: u32) -> i32 {
     if let Some(slot) = ee_render::renderer::world2d::BarSlot::from_index(which) {
-        let _ = super::ro_models::bar_draw(slot);
+        super::ro_models::bar_draw(slot);
     }
     0
 }

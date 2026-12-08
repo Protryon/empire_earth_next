@@ -875,7 +875,7 @@ pub fn ee_gamecpp_ro_screen_point(point: Ge3DPoint) -> (f32, f32) {
 pub fn ee_gamecpp_ro_draw_text(x: f32, y: f32, text: *const u8, red: f32, green: f32, blue: f32) {
     let rect = view_rectangle(rast().viewport());
     let text_bytes = super::cstr_bytes(text.cast());
-    let _ = super::ro_models::record_label(text_bytes, x, y, [red, green, blue], 3, &[rect]);
+    super::ro_models::record_label(text_bytes, x, y, [red, green, blue], 3, &[rect]);
 }
 
 /// The raster table's screen_line (EEE3DMarchingLine::DrawPass4, 0xf3c68): a GELine between two screen points, its

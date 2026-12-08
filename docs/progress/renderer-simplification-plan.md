@@ -548,7 +548,7 @@ Deleted the obsolete classic 3D DX7/GE/GX rendering paths and `Engine::Classic` 
 #### Remaining Prerequisites Before Deleting `ge/` & Old-UI 2D
 - **R4.1b (renderer-owned model description walk) — COMPLETE** (see below).
 - **R4.2b (sim-owned collision geometry) — COMPLETE** (`0bd050725`, `ee_sim::geom::collision::CollisionStore`).
-- **Ready for R4.4b**: Both rendering (`ModelStore`) and simulation collision (`CollisionStore`) now walk renderer-/sim-owned model descriptions instead of `ge/`'s model store or `GeModels`; `ge/`'s model store and `dx7/draw_ffi.rs::GeModels` bridge are ready for deletion in R4.4b.
+- **R4.4b (GE model/physical bridge deletion) — COMPLETE** (see below).
 - **`iced` Phase 3 (old-UI 2D retirement)**: Keep `dx7/draw2d*`, `gx` 2D textured quad/blit/text paths, `ge/list2d*`, `ge/game_hosts*`, `ee_ui`, `ee_won_gui`, `render_lobby`, and `test_fixture.rs` until `iced` Phase 3 removes the old UI.
 
 ### R4.1b Completion (2026-12-08, branch `r4-1b-renderer-model-walk`)
@@ -570,3 +570,87 @@ Replaced per-frame `GeModels::new` / `GEModel` hierarchy walking and per-frame `
    - `render_compare.py` (`wgpu` vs saved classic baselines):
      - `extended` (15/15 steady `yes/yes`): 14/15 shots `<= 0.0066%`, `space-stars-farthest` `0.0408%`, minimap `0.0000%` (3/3).
      - `core` (27/27 steady `yes/yes`): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.0640%` (particle noise floor).
+
+### R4.4b Completion (2026-12-08, branch `r4-4b-delete-ge-bridge`)
+
+Deleted the retired `dx7/draw_ffi::GeModels` bridge, `ge/physical_walk` (`GameModels`), dead `ge/`/`geval/` 3D wrappers & retired goldens, and unused 3D render-glue bridges in `ee_game` (`-2,110` net LOC across 25 files: `+106 / -2,216` over `4dd7fa3b3`):
+
+1. **`dx7/draw_ffi::GeModels` & dead DX7 3D helpers deleted** (`be66ea9f1`, 2 files, `+5 / -163`): Removed the retired `GeModels` `ModelSource` bridge, its `Host` model/material hierarchy query helpers, and the unused `ee_dx7r_set_viewport` wrapper now that `ModelStore` owns model hierarchy walking (R4.1b).
+2. **`ge/physical_walk` & dead `ge/`/`geval/` 3D wrappers deleted** (`1be5c55bf`, 16 files, `+51 / -1,954`): Switched `gfx/pick_walk.rs::PickModels` directly onto `ee_sim::geom::collision::CollisionStore` and deleted `ge/physical_walk.rs` (`GameModels`, `ee_ge_physical_*`), its retired goldens (`golden_physical*`, `golden_physical_walk*`), `ee_ge_mod_triangle`, dead `ge/tmobj.rs` wrappers, dead `ge/rastobj.rs` 3D visibility methods and `golden_grast.txt`, and unused `geval/values.rs` transform/orientation codecs.
+3. **Dead 3D batch polygon array & render-glue bridges trimmed** (`a719e358b`, 7 files, `+50 / -99`): Removed the unused `BATCH_POLYGONS` GE polygon array from `gamecpp/effect_host.rs` (`EffectPass` generates quad indices directly), simplified obsolete `bool` classic-fallback returns on `ro_models::{record_batch, bar_set, bar_draw, record_placement_lines, record_label}` to `()`, and narrowed internal helpers in `ro_views.rs` and `rts/frame.rs`.
+
+#### Census Before / After R4.4b (`4dd7fa3b3` -> `r4-4b-delete-ge-bridge`)
+
+| Scope | `unsafe_blocks` | `unsafe_fn` | `unsafe_total` | `repr_c` | `test_unsafe` | `untyped_fns` | `int_dispatch` | `raw_ptr_fns` | `c_named_fns` | `ptr_casts` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` before | 532 | 631 | 1167 | 36 | 362 | 219 | 108 | 811 | 453 | 358 | 1359 |
+| `ee_render` after | 512 (`-20`) | 618 (`-13`) | 1134 (`-33`) | 36 (`0`) | 343 (`-19`) | 215 (`-4`) | 108 (`0`) | 796 (`-15`) | 438 (`-15`) | 350 (`-8`) | 1338 (`-21`) |
+| `ee_game` before | 2089 | 401 | 2504 | 210 | 166 | 1029 | 1478 | 1462 | 1209 | 3022 | 4155 |
+| `ee_game` after | 2089 (`0`) | 401 (`0`) | 2504 (`0`) | 210 (`0`) | 166 (`0`) | 1029 (`0`) | 1478 (`0`) | 1462 (`0`) | 1208 (`-1`) | 3021 (`-1`) | 4155 (`0`) |
+| **Workspace TOTAL** | **5708 (`-20`)** | **2343 (`-13`)** | **8125 (`-33`)** | **724 (`0`)** | **1495 (`-19`)** | **3992 (`-4`)** | **3305 (`0`)** | **4867 (`-15`)** | **3841 (`-16`)** | **6247 (`-9`)** | **11428 (`-21`)** |
+
+#### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --offline --workspace --no-deps --all-targets -- -D warnings`, `unsafe_census.py --ratchet 4dd7fa3b3`, `extern_c_classify.py --check --strict`: all PASS.
+- `tools/build_game.py` & `tools/build_game.py --test-profile`: both PASS.
+- Unit tests (`--test-threads=1`): `ee_data` 127 passed, `ee_game` 1,521 (+ 6 integration) passed, `ee_render` 900 passed, `ee_sim` 2,668 passed (0 failed).
+- `tools/gates.sh`: `GATES PASS` (`tour`, `ai-game` PT 10979, `lan-game` PT host=2666 joiner=2666).
+- `oracle` seed 2: exact match (`CT 3086 pt=43204 tick=43204 ms=2700250 rng=65664aa9 oos=c2b4de7e units=373/e960cc94 ai=73ed1e7a inputs=3`).
+
+#### Remaining Old-UI 2D Items Kept for `iced` Phase 3
+- `dx7/draw2d*` & `gx` 2D textured/colored quad, blit, and CPU text surfaces.
+- `ge/list2d*`, `ge/game_hosts*`, `ge/modobj.rs` (dynamic/procedural model handle registration), `ge/rastobj.rs` (2D rasterizer state).
+- `ee_ui` forms, `ee_won_gui`, `screens/*` (`editor_setlb_direct.rs`, `tk_direct.rs`, `mm_direct.rs`, `obj_direct.rs`, `cu_direct.rs`), `won_front.rs` / `won_glue.rs`, `rts/graphics.rs::render_lobby`, and `test_fixture.rs`.
+
+#### Visual Parity (`wgpu` vs Saved Classic Baselines)
+
+**`extended` (15/15 steady `yes/yes`, 14/15 `<= 0.0066%`, minimap `0.0000%` 3/3):**
+
+| Shot | PT | Diff % | Max Δ | Steady (A/B) | Minimap Δ |
+|---|---:|---:|---:|:---:|---:|
+| `editor-grid-mid` | 0 | 0.0010% | 204 | yes/yes | — |
+| `editor-grid-far` | 0 | 0.0006% | 147 | yes/yes | — |
+| `world2d-labels` | 60 | 0.0066% | 161 | yes/yes | — |
+| `ortho-home-mid` | 60 | 0.0061% | 109 | yes/yes | — |
+| `ortho-home-far` | 60 | 0.0002% | 86 | yes/yes | — |
+| `space-home-mid` | 60 | 0.0026% | 132 | yes/yes | — |
+| `space-home-far` | 60 | 0.0006% | 95 | yes/yes | — |
+| `space-stars-farthest` | 60 | 0.0408% | 29 | yes/yes | — |
+| `trilinear-home-near` | 60 | 0.0020% | 144 | yes/yes | — |
+| `trilinear-home-far` | 60 | 0.0002% | 86 | yes/yes | — |
+| `world2d-bars` | 1000 | 0.0057% | 136 | yes/yes | 0.0000% |
+| `pointer-3d` | 1000 | 0.0054% | 136 | yes/yes | 0.0000% |
+| `world2d-placement` | 1000 | 0.0043% | 151 | yes/yes | — |
+| `world2d-dragbox` | 1000 | 0.0057% | 136 | yes/yes | — |
+| `world2d-damaged-bldg` | 1000 | 0.0057% | 136 | yes/yes | 0.0000% |
+
+**`core` (27/27 steady `yes/yes`, 24/27 `<= 0.0054%`, `industrial-home-near` `0.0179%` ambient noise, `stone-home-farthest` `0.0309%`, `stone-volcano` `0.9252%` particle noise floor):**
+
+| Shot | PT | Diff % | Max Δ | Steady (A/B) |
+|---|---:|---:|---:|:---:|
+| `editor-mid` | 0 | 0.0003% | 23 | yes/yes |
+| `editor-far` | 0 | 0.0004% | 55 | yes/yes |
+| `editor-hills` | 0 | 0.0004% | 31 | yes/yes |
+| `editor-brush` | 0 | 0.0003% | 71 | yes/yes |
+| `industrial-home-near` | 60 | 0.0179% | 110 | yes/yes |
+| `industrial-home-far` | 60 | 0.0006% | 85 | yes/yes |
+| `middle-home-near` | 60 | 0.0033% | 194 | yes/yes |
+| `middle-home-far` | 60 | 0.0016% | 112 | yes/yes |
+| `nano-home-near` | 60 | 0.0018% | 202 | yes/yes |
+| `nano-home-far` | 60 | 0.0017% | 40 | yes/yes |
+| `map-coast` | 60 | 0.0019% | 52 | yes/yes |
+| `map-water` | 60 | 0.0002% | 23 | yes/yes |
+| `map-island` | 60 | 0.0011% | 50 | yes/yes |
+| `map-sky-corner` | 60 | 0.0000% | 1 | yes/yes |
+| `map-sky-far` | 60 | 0.0000% | 1 | yes/yes |
+| `map-forest` | 60 | 0.0014% | 49 | yes/yes |
+| `map-home-later` | 3600 | 0.0005% | 86 | yes/yes |
+| `map-overview` | 3600 | 0.0006% | 82 | yes/yes |
+| `stone-home-near` | 60 | 0.0020% | 144 | yes/yes |
+| `stone-home-mid` | 60 | 0.0054% | 136 | yes/yes |
+| `stone-home-far` | 60 | 0.0002% | 86 | yes/yes |
+| `stone-home-farthest` | 60 | 0.0309% | 69 | yes/yes |
+| `stone-fog-edge` | 60 | 0.0000% | 2 | yes/yes |
+| `stone-unexplored` | 60 | 0.0000% | 2 | yes/yes |
+| `stone-later-mid` | 1200 | 0.0054% | 136 | yes/yes |
+| `stone-volcano` | 1240 | 0.9252% | 162 | yes/yes |
+| `stone-volcano-later` | 1320 | 0.0001% | 52 | yes/yes |

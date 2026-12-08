@@ -1,8 +1,6 @@
-//! The frame through the new renderer (docs/progress/renderer-simplification-plan.md R2): each frame begins and
-//! ends in the renderer, and every pass asks at its place whether the classic path still draws it. Under
-//! `render.engine: wgpu` a ported pass is drawn by the renderer there, into the same targets (GX's back buffer and
-//! z buffer), between GX's submissions; under `classic`, or for a pass not yet ported, the classic path draws as
-//! before.
+//! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
+//! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
+//! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
 use ee_render::gx::ffi::{draw_into_frame, log_line, with_renderer};
 use ee_render::renderer::Pass;
@@ -60,7 +58,7 @@ pub fn is_wgpu_engine() -> bool {
 
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
 #[cfg(not(test))]
-pub fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
+fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
     let (w, h) = with_renderer(|r| r.last_size());
     if w == 0 || h == 0 {
         return;

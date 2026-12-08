@@ -17,10 +17,7 @@ use ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
-use ee_render::geval::vertarr::{
-    ee_ge_pa_destroy, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new, ee_ge_va_set_vertex,
-    EeGePolygonArray, EeGeVertexArray,
-};
+use ee_render::geval::vertarr::{ee_ge_va_destroy, ee_ge_va_new, ee_ge_va_set_vertex, EeGeVertexArray};
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
@@ -926,9 +923,8 @@ pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *cons
 // ---- the quad batches' arrays (EEEffect.cpp's 0x4e8db8, 0x4e8da8, 0x4e8df0; were EEGraphics.cpp's sEffectVertices,
 // sEffectPolygons): their Rust arrays (ee_render geval vertarr.rs)
 
-/// The camera batch's and the ground batch's coloured vertex arrays and their shared polygon array.
+/// The camera batch's and the ground batch's coloured vertex arrays.
 static BATCH_VERTICES: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
-static BATCH_POLYGONS: AtomicUsize = AtomicUsize::new(0);
 
 fn batch_vertices(which: u32) -> *mut EeGeVertexArray {
     BATCH_VERTICES[which as usize].load(Ordering::Relaxed) as *mut EeGeVertexArray
@@ -947,17 +943,8 @@ pub fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index:
     }
 }
 
-/// The quad batches' shared polygon array (two triangles per quad, 0x200 quads) and both vertex arrays (coloured).
+/// Allocates both quad-batch coloured vertex arrays (camera and ground batches).
 pub fn ee_gamecpp_fx_batch_create() {
-    let polygons = ee_ge_pa_new(0x400);
-    BATCH_POLYGONS.store(polygons as usize, Ordering::Relaxed);
-    let pa = super::records::at_head_mut::<ee_render::geval::vertarr::EeGePolygonArray>(polygons as P, 0);
-    let mut j: u32 = 0;
-    for i in 0..0x200u32 {
-        ee_ge_pa_set_indices(pa, j, i * 4, i * 4 + 1, i * 4 + 2);
-        ee_ge_pa_set_indices(pa, j + 1, i * 4, i * 4 + 2, i * 4 + 3);
-        j += 2;
-    }
     for v in &BATCH_VERTICES {
         v.store(ee_ge_va_new(1, 0x800) as usize, Ordering::Relaxed);
     }
@@ -975,10 +962,6 @@ fn exec_fx(cmd: FxCmd) -> i32 {
     unsafe {
         match cmd {
             FxCmd::BatchDelete => {
-                let polygons = BATCH_POLYGONS.swap(0, Ordering::Relaxed) as *mut EeGePolygonArray;
-                if !polygons.is_null() {
-                    ee_ge_pa_destroy(polygons);
-                }
                 for v in &BATCH_VERTICES {
                     let v = v.swap(0, Ordering::Relaxed) as *mut EeGeVertexArray;
                     if !v.is_null() {
@@ -993,7 +976,7 @@ fn exec_fx(cmd: FxCmd) -> i32 {
                 if let EeGeVertexArray::Color(a) = va {
                     let n = (count as usize).min(a.vertices().len());
                     let batch = ee_render::renderer::effects::EffectBatchKind::from_batch(which == 0);
-                    let _ = super::ro_models::record_batch(batch, &a.vertices()[..n], texture as usize);
+                    super::ro_models::record_batch(batch, &a.vertices()[..n], texture as usize);
                 }
                 0
             }
