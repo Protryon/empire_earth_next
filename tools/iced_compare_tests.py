@@ -257,51 +257,68 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn('missing in run B', md)
             self.assertIn('missing in run A', md)
 
-    def test_text_breakdown_diagnostic(self):
+    def test_dilate_grows_a_square(self):
+        mask = bytearray(25)
+        mask[2 * 5 + 2] = 1
+        grown = iced_compare.dilate(mask, 5, 5, 1)
+        self.assertEqual(sum(grown), 9)
+        self.assertEqual([i for i, v in enumerate(grown) if v], [6, 7, 8, 11, 12, 13, 16, 17, 18])
+        edge = bytearray(25)
+        edge[0] = 1
+        self.assertEqual(sum(iced_compare.dilate(edge, 5, 5, 1)), 4)
+        self.assertEqual(iced_compare.dilate(mask, 5, 5, 0), mask)
+
+    def test_text_mask_splits_text_from_chrome(self):
+        """A 20x20 screen: a 'glyph' at (2..5, 2) in A and one px further right in B (text), and a border
+        line at y=15 drawn only by B (non-text). The blank captures have no glyph but keep B's border."""
+        bg = (20, 40, 60)
+
+        def glyph(x0):
+            return lambda x, y: (230, 230, 230) if (y == 2 and x0 <= x < x0 + 4) else (
+                (200, 200, 0) if y == 15 and x0 == 3 else bg)
+
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)
-            ev_a = base / 'a'
-            ev_b = base / 'b'
-            ev_a.mkdir()
-            ev_b.mkdir()
-            # 1) 1px horizontal thin stroke (10 pixels out of 20x20 = 2.5% -> FAIL at 2.0%)
-            write_bmp24(ev_a / 'thin-stroke.bmp', 20, 20, lambda x, y: (20, 40, 60))
-            write_bmp24(
-                ev_b / 'thin-stroke.bmp', 20, 20,
-                lambda x, y: (220, 220, 220) if (y == 10 and 5 <= x < 15) else (20, 40, 60),
-            )
-            # 2) 5x5 solid square (25 pixels out of 20x20 = 6.25% -> 9 solid interior, 16 border/thin)
-            write_bmp24(ev_a / 'solid-box.bmp', 20, 20, lambda x, y: (20, 40, 60))
-            write_bmp24(
-                ev_b / 'solid-box.bmp', 20, 20,
-                lambda x, y: (220, 40, 60) if (5 <= x < 10 and 5 <= y < 10) else (20, 40, 60),
-            )
+            dirs = {k: base / k for k in ('a', 'b', 'ab', 'bb')}
+            for d in dirs.values():
+                d.mkdir()
+            write_bmp24(dirs['a'] / 'm.bmp', 20, 20, lambda x, y: (230, 230, 230) if (y == 2 and 2 <= x < 6) else bg)
+            write_bmp24(dirs['b'] / 'm.bmp', 20, 20, glyph(3))
+            write_bmp24(dirs['ab'] / 'm.bmp', 20, 20, lambda x, y: bg)
+            write_bmp24(dirs['bb'] / 'm.bmp', 20, 20, lambda x, y: (200, 200, 0) if y == 15 else bg)
+            out = base / 'out'
+            rc = iced_compare.main(['--a', str(dirs['a']), '--b', str(dirs['b']), '--a-blank', str(dirs['ab']),
+                                    '--b-blank', str(dirs['bb']), '--out', str(out), '--size', '20x20'])
+            self.assertEqual(rc, 1)  # 22 of 400 pixels differ: the verdict is the plain one
+            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            tm = rep['milestones']['m']['text_mask']
+            # the glyph moved: x=2 (only in A) and x=6 (only in B) differ, both inside the united ink
+            self.assertEqual(tm['text_pixels'], 2)
+            # the border: 20 pixels, outside any text
+            self.assertEqual(tm['non_text_pixels'], 20)
+            self.assertEqual(tm['total_pixels'], 22)
+            self.assertEqual(tm['chrome_pixels'], 20)
+            self.assertAlmostEqual(tm['non_text_pct'], 5.0)
+            self.assertAlmostEqual(tm['chrome_pct'], 5.0)
+            # ink: A's 4 px, B's 4 px; united 5 px (x 2..6), grown by 1: 7 x 3
+            self.assertAlmostEqual(tm['ink_a_pct'], 1.0)
+            self.assertAlmostEqual(tm['mask_pct'], 21 * 100.0 / 400)
+            self.assertTrue((out / 'm.nontext.png').is_file())
+            self.assertTrue((out / 'm.blank.png').is_file())
+            md = (out / 'report.md').read_text(encoding='utf-8')
+            self.assertIn('## Text mask', md)
+            self.assertIn('| m | 5.50% | 0.50% | 5.00% | 5.00% |', md)
 
-            out_plain = base / 'out_plain'
-            rc_plain = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_plain), '--size', '20x20'])
-            out_tb = base / 'out_tb'
-            rc_tb = iced_compare.main([
-                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_tb), '--size', '20x20', '--text-breakdown',
-            ])
-            # Verdict must be unchanged
-            self.assertEqual(rc_plain, 1)
-            self.assertEqual(rc_tb, rc_plain)
-
-            rep = json.loads((out_tb / 'report.json').read_text(encoding='utf-8'))
-            tb_thin = rep['milestones']['thin-stroke']['text_breakdown']
-            self.assertEqual(tb_thin['total_pixels'], 10)
-            self.assertEqual(tb_thin['solid_pixels'], 0)
-            self.assertEqual(tb_thin['thin_pixels'], 10)
-            self.assertAlmostEqual(tb_thin['solid_block_pct'], 0.0)
-
-            tb_solid = rep['milestones']['solid-box']['text_breakdown']
-            self.assertEqual(tb_solid['total_pixels'], 25)
-            self.assertEqual(tb_solid['solid_pixels'], 9)
-            self.assertEqual(tb_solid['thin_pixels'], 16)
-            self.assertAlmostEqual(tb_solid['solid_block_pct'], 2.25)
-
-            md = (out_tb / 'report.md').read_text(encoding='utf-8')
-            self.assertIn('## Text vs Non-Text Diagnostic Breakdown', md)
+    def test_text_mask_absent_without_blank_runs(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            ev_a, ev_b = make_pair(base, 'm', diff_pixels=1)
+            out = base / 'out'
+            self.assertEqual(iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
+                                                '--size', '10x10']), 0)
+            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            self.assertNotIn('text_mask', rep['milestones']['m'])
+            self.assertNotIn('## Text mask', (out / 'report.md').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

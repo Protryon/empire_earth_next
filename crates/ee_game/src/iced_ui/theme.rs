@@ -678,6 +678,44 @@ pub fn scale_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
     Rectangle { x: l, y: t, width: (r - l + 1.0).max(0.0), height: (b - t + 1.0).max(0.0) }
 }
 
+/// A form's dynamic map backdrop (`EEUIBMapBackground`, id -2): the picture its `LoadBackground` decoded and the
+/// picture's size in pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapBackdrop {
+    pub handle: iced_core::image::Handle,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The size [`map_backdrop`] draws a `width` x `height` picture at over a `size` window: `UIBFull::DrawBackground`
+/// maps the texture rectangle `0..=w-1` (its width `w - 1`) onto the whole form (`0..=W-1`, its width plus one: `W`),
+/// so each picture pixel spans `W / (w - 1)` and the picture overhangs the window's right and bottom edges by one
+/// pixel's span.
+pub fn map_backdrop_size(width: u32, height: u32, size: Size) -> Size {
+    let span = |n: u32, total: f32| if n > 1 { total * n as f32 / (n - 1) as f32 } else { total };
+    Size::new(span(width, size.width), span(height, size.height))
+}
+
+/// The full-window layer of a [`MapBackdrop`], drawn the toolkit's way ([`map_backdrop_size`]) and clipped to the
+/// window.
+pub fn map_backdrop<'a, M: 'a, R: UiRenderer + 'a>(backdrop: &MapBackdrop, size: Size) -> Element<'a, M, R> {
+    let drawn = map_backdrop_size(backdrop.width, backdrop.height, size);
+    let picture = iced_widget::image(backdrop.handle.clone())
+        .width(Length::Fixed(drawn.width))
+        .height(Length::Fixed(drawn.height))
+        .content_fit(iced_core::ContentFit::Fill);
+    container(picture).width(Length::Fixed(size.width)).height(Length::Fixed(size.height)).clip(true).into()
+}
+
+/// The pixels a toolkit bitmap control's picture covers for its fractional rectangle: the control's inclusive
+/// rectangle (`scale_frac_rect`) and one pixel more right and down (the toolkit's 2D bitmap spans
+/// `left..=right + 1`, measured on the scenario intro's icons at 1024 x 768: a 128 x 128 cut in a 107 x 108
+/// control covers 108 x 109).
+pub fn bitmap_frac_rect(rect: [f32; 4], size: Size) -> Rectangle {
+    let r = scale_frac_rect(rect, size);
+    Rectangle { width: r.width + 1.0, height: r.height + 1.0, ..r }
+}
+
 /// Places `content` at `(x, y)` sized `width` x `height` in a full-size layer.
 pub fn place<'a, M: 'a, R: UiRenderer + 'a>(
     content: impl Into<Element<'a, M, R>>,
@@ -737,6 +775,8 @@ pub(crate) fn load_test_fonts() {
     ONCE.call_once(|| {
         builtin_faces().for_each(ee_iced::load_font);
         ee_iced::forget_system_fonts();
+        // the toolkit's faces, for the screens' text laid out the toolkit's way (toolkit_text.rs)
+        ee_base::plat_ui::font::PlatFontRegisterBuiltIn();
     });
 }
 

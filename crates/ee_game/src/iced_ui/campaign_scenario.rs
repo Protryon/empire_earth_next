@@ -89,7 +89,7 @@ pub struct Snapshot {
     pub difficulties: Vec<String>,
     pub difficulty: usize,
     /// Dynamic campaign map backdrop loaded from the form's `-2` (`EEUIBMapBackground`), if present.
-    pub backdrop: Option<iced_core::image::Handle>,
+    pub backdrop: Option<theme::MapBackdrop>,
 }
 
 impl Snapshot {
@@ -221,7 +221,7 @@ impl CampaignScenarioScreen {
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         let mut images = self.assets.preload_images();
         if let Some(bg) = &self.snapshot.backdrop {
-            images.push(bg.clone());
+            images.push(bg.handle.clone());
         }
         images
     }
@@ -279,8 +279,14 @@ impl CampaignScenarioScreen {
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
         // Dynamic campaign backdrop (`-2`) when loaded, else tiled full-screen background (`bkg_boats_planes`)
-        let bg = self.snapshot.backdrop.as_ref().unwrap_or(&self.assets.background).clone();
-        layers.push(image(bg).width(Length::Fill).height(Length::Fill).content_fit(iced_core::ContentFit::Fill).into());
+        layers.push(match &self.snapshot.backdrop {
+            Some(backdrop) => theme::map_backdrop(backdrop, size),
+            None => image(self.assets.background.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(iced_core::ContentFit::Fill)
+                .into(),
+        });
 
         // Title (`cs_campaign_title_label_white`, control 0: `times_new_roman36_bold`)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);

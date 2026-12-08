@@ -471,35 +471,48 @@ include!(concat!(env!("OUT_DIR"), "/builtin_fonts.rs"));
 /// The built-in Liberation Sans faces (regular, bold): the game's Tahoma, for the iced UI
 /// (docs/progress/iced-migration-plan.md).
 pub fn builtin_sans() -> [&'static [u8]; 2] {
-    [K_SANS_REGULAR, K_SANS_BOLD]
+    let f = builtin_faces();
+    [f[0], f[1]]
 }
 
 /// The built-in Liberation Serif faces (regular, bold): the game's Times New Roman (the menus' titles), for the iced UI.
 pub fn builtin_serif() -> [&'static [u8]; 2] {
-    [K_SERIF_REGULAR, K_SERIF_BOLD]
+    let f = builtin_faces();
+    [f[4], f[5]]
+}
+
+/// The twelve built-in faces (sans, serif, mono; regular, bold, italic, bold italic), blank under the test switch
+/// `EE_TEST_BLANK_GLYPHS` (`blank_glyphs.rs`).
+fn builtin_faces() -> [&'static [u8]; 12] {
+    static BLANK: std::sync::OnceLock<[&'static [u8]; 12]> = std::sync::OnceLock::new();
+    super::blank_glyphs::faces(
+        [
+            K_SANS_REGULAR,
+            K_SANS_BOLD,
+            K_SANS_ITALIC,
+            K_SANS_BOLD_ITALIC,
+            K_SERIF_REGULAR,
+            K_SERIF_BOLD,
+            K_SERIF_ITALIC,
+            K_SERIF_BOLD_ITALIC,
+            K_MONO_REGULAR,
+            K_MONO_BOLD,
+            K_MONO_ITALIC,
+            K_MONO_BOLD_ITALIC,
+        ],
+        &BLANK,
+    )
 }
 
 /// Registers the twelve Liberation Sans/Serif/Mono faces built into the binary (Arial, Times New Roman, Courier New,
 /// each in its four styles, plus Tahoma and MS Sans Serif aliased to Arial). Replaces `src/Platform/Common/PlatFontData.c`.
 #[allow(non_snake_case)]
 pub fn PlatFontRegisterBuiltIn() -> c_int {
-    let faces: &[(&[u8], bool, bool, &'static [u8])] = &[
-        (b"Arial", false, false, K_SANS_REGULAR),
-        (b"Arial", true, false, K_SANS_BOLD),
-        (b"Arial", false, true, K_SANS_ITALIC),
-        (b"Arial", true, true, K_SANS_BOLD_ITALIC),
-        (b"Times New Roman", false, false, K_SERIF_REGULAR),
-        (b"Times New Roman", true, false, K_SERIF_BOLD),
-        (b"Times New Roman", false, true, K_SERIF_ITALIC),
-        (b"Times New Roman", true, true, K_SERIF_BOLD_ITALIC),
-        (b"Courier New", false, false, K_MONO_REGULAR),
-        (b"Courier New", true, false, K_MONO_BOLD),
-        (b"Courier New", false, true, K_MONO_ITALIC),
-        (b"Courier New", true, true, K_MONO_BOLD_ITALIC),
-    ];
+    let names: [&[u8]; 3] = [b"Arial", b"Times New Roman", b"Courier New"];
     let mut reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     let mut ok = 1;
-    for &(face, bold, italic, data) in faces {
+    for (i, data) in builtin_faces().into_iter().enumerate() {
+        let (face, bold, italic) = (names[i / 4], i % 2 == 1, i % 4 >= 2);
         if !reg.register(face, bold, italic, data) {
             ok = 0;
         }

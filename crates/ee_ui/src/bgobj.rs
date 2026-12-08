@@ -98,6 +98,10 @@ pub struct EeUiBackgroundFields {
     pub mKind: EeUiBgKind,
     /// Deallocator for Rust-allocated background subclasses (`Box::from_raw`), or `None` for plain `EeUiBackgroundFields`.
     pub mRustFree: Option<unsafe fn(*mut c_void)>,
+    /// The picture the background was cut from, kept by the game's kinds' `LoadBackground` for the iced UI (the
+    /// campaign map's: an `iced_core::image::Handle`, decoded once from the toolkit's own image file); dropped with
+    /// the record.
+    pub mPicture: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 /// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
@@ -405,6 +409,7 @@ impl Bg {
                 mIsVisible: visible,
                 mKind: EeUiBgKind::Bitmap,
                 mRustFree: None,
+                mPicture: None,
             }
         });
         self.op(Op::BgAdd, 0, 0);
@@ -468,6 +473,7 @@ impl Bg {
                 mIsVisible: false,
                 mKind: EeUiBgKind::Full,
                 mRustFree: None,
+                mPicture: None,
             }
         });
         self.set_name(name);

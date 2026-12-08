@@ -201,19 +201,26 @@ fn dynamic_backdrop_is_preloaded_and_overrides_default_background() {
     theme::load_test_fonts();
     let mut snap = sample_snapshot(false);
     let custom = theme::synthetic_background(210);
-    snap.backdrop = Some(custom.clone());
+    snap.backdrop = Some(theme::MapBackdrop { handle: custom.clone(), width: 64, height: 48 });
     let dlg = ScenarioIntroDialog::new(Assets::synthetic(), snap);
     let preloaded = dlg.preload_images();
     assert_eq!(preloaded.len(), 2);
     assert!(preloaded.contains(&custom));
     assert!(decode_backdrop_bytes(b"not-an-image").is_none());
-    assert!(load_backdrop_image("", None).is_none());
-    assert!(load_backdrop_image("Scenarios\\missing_map.jpg", Some("MissingCampaign")).is_none());
-    assert!(read_member_from_ssa(std::path::Path::new("nonexistent.ssa"), &["Scenarios\\map.jpg".into()]).is_none());
 }
 
 #[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("scenario_intro", |size| dlg.view::<Cpu>(size));
+}
+
+#[test]
+fn map_backdrop_spans_the_window_as_ubfull_draws_it() {
+    // UIBFull maps the texture rectangle 0..=w-1 onto the whole form: each picture pixel spans W / (w - 1)
+    let s = theme::map_backdrop_size(800, 600, Size::new(1024.0, 768.0));
+    assert!((s.width - 1024.0 * 800.0 / 799.0).abs() < 1e-3);
+    assert!((s.height - 768.0 * 600.0 / 599.0).abs() < 1e-3);
+    // a picture of one pixel (or none) covers the window exactly
+    assert_eq!(theme::map_backdrop_size(1, 0, Size::new(1024.0, 768.0)), Size::new(1024.0, 768.0));
 }

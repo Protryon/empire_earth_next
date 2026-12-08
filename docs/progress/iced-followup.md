@@ -185,6 +185,25 @@ family.
 - Still deferred to Phase 3: theme-as-data serde loader, typed sound-cache owner, HUD frame-time benchmark, and
   removing legacy toolkit forms once switches default on.
 
+### 5a. The text mask and the toolkit's text layout (`iced-assist`, 2026-12-08)
+
+- `tools/iced_compare.py --text-mask` measures text instead of guessing it: `EE_TEST_BLANK_GLYPHS=1` gives every
+  built-in face empty outlines (layout unchanged), both sides run once more that way, and each milestone's
+  difference is split into the part inside the text pixels (A and B united, grown 1 px) and the non-text part, plus
+  the blank captures' own difference. The old `--text-breakdown` (shape heuristics that counted moved borders and
+  icon edges as text) is gone. Windows baseline (`ac8c4bb90`, iced exercise): the settings tabs, random map, the
+  file pickers and single player are text only (non-text 0.01-0.22%); the in-game stack shares the HUD's ~1.1%
+  non-text; civ builder, diplomacy, campaign editor and the editor terrain tab carry 1.2-4.4% non-text.
+- "Text" in the mask is not only rasterization: the screens guessed font sizes per label (`25.8 * sy`, `20 * sy`
+  for Tahoma 24, ...) and cosmic-text lays text out with fractional advances and kerning, so lines are wider and
+  break at other words. `iced_ui/toolkit_text.rs` lays text out with the toolkit's own font (its whole-pixel
+  advances, ascent, line pitch, the multi-line label's word wrap and window-scaled size) and `ee_iced::PlacedText`
+  draws each glyph there; on the briefing every line now breaks and stands where the toolkit's does. The other
+  screens' labels still need moving to it.
+- The toolkit's 2D bitmap of a control covers `left..=right + 1` (`theme::bitmap_frac_rect`); map backdrops are
+  drawn at `UIBFull`'s scale (`theme::map_backdrop`), from the picture the toolkit's `LoadBackground` decoded
+  (kept on the background record; no file I/O on the UI poll path, no global cache).
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then
