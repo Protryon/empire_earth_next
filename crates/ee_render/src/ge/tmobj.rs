@@ -19,10 +19,8 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ge::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder};
-use crate::ge::terrain_volume;
 use crate::ge::terrain_water::{self, WATER_GRID};
 use crate::ge::viewport::GeViewport;
-use ee_base::math::types::Ge3DPoint;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::TerrainField;
 
@@ -568,32 +566,6 @@ pub unsafe fn ee_ge_tm_get_f(p: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 
     }
 }
 
-/// `SetVisibleWaterTilePercentage`.
-pub fn ee_ge_tm_set_water_percentage(m: &mut EeGeTerrainMesh, percentage: f32) {
-    m.visible_water_percentage = percentage;
-}
-
-/// `GetTileRowsInVolume`: the terrain's tile rows under the convex hull of `volume` as (y, first x, last x)
-/// triples into `out_rows` (room for `3 * TileRowCount`), the bounding box into `bounds`; returns the row count.
-pub fn ee_ge_tm_rows_in_volume(
-    terrain: &TerrainField,
-    volume: &[Ge3DPoint],
-    out_rows: &mut [i32],
-    bounds: &mut [i32; 4],
-) -> usize {
-    let (rows, min, max) = terrain_volume::tile_rows_in_volume_rows(volume, terrain.tile_rows());
-    for (k, (y, first, last)) in rows.iter().enumerate() {
-        out_rows[3 * k] = *y;
-        out_rows[3 * k + 1] = *first;
-        out_rows[3 * k + 2] = *last;
-    }
-    bounds[0] = min.0;
-    bounds[1] = min.1;
-    bounds[2] = max.0;
-    bounds[3] = max.1;
-    rows.len()
-}
-
 /// `RegisterTextureSet(set, id)`: returns the new id (the mesh deletes the set).
 pub fn ee_ge_tm_register_texture_set(m: &mut EeGeTerrainMesh, set: *mut c_void) -> u32 {
     m.texture_sets.push(set as usize);
@@ -642,11 +614,6 @@ pub unsafe fn ee_ge_tm_set_space_cliff_textures(p: *mut EeGeTerrainMesh, texture
     } else {
         std::slice::from_raw_parts(textures, count).iter().map(|&t| t as usize).collect()
     };
-}
-
-/// The visible tile row `index`: (y, first x, last x).
-pub fn ee_ge_tm_visible_row(m: &EeGeTerrainMesh, index: u32) -> [i32; 3] {
-    m.visible_rows[index as usize]
 }
 
 /// `GetVisibleTileRow(index, outY, outStartX, outEndX)`: the row's three values.

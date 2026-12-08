@@ -1335,36 +1335,6 @@ impl EeGeModel {
 
 // ---- the C++ forwarders' entry points
 
-/// The physical walks' triangle (`EeGePhysicalModels::triangle`, physical_walk.rs): the three corners of polygon
-/// `polygon` of LOD `lod`'s array at frame `frame`'s vertices, each index plus the material's first vertex
-/// `vertex_start` (`unsigned long` arithmetic), as `GetVertexArray(frame)->GetPoint(GetPolygonArray(lod)->
-/// GetVertexIndex1..3(polygon) + vertex_start)` read them.
-///
-/// # Safety
-/// `model` is a live C++ `GEModel*` with arrays at `frame` and `lod`; `out` holds three points.
-#[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-pub unsafe fn ee_ge_mod_triangle(
-    model: *const c_void,
-    frame: u32,
-    lod: u32,
-    polygon: u32,
-    vertex_start: u32,
-    out: *mut Ge3DPoint,
-) {
-    use crate::ge::vertarr::{ee_ge_pa_index, ee_ge_va_get, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
-    let m = &*cppobj::counted::<EeGeModel>(model as usize);
-    let vertices = m.vertices.as_ref().expect("a model's vertex arrays")[frame as usize];
-    let polygons = m.polygons.as_ref().expect("a model's polygon arrays")[lod as usize];
-    let v = &*(*(vertices as *const cppobj::CppArray)).rust.cast::<EeGeVertexArray>();
-    let p = &*(*(polygons as *const cppobj::CppArray)).rust.cast::<EeGePolygonArray>();
-    for corner in 0..3 {
-        let index = ee_ge_pa_index(p, polygon, corner).wrapping_add(vertex_start);
-        let mut pt = [0.0f32; 3];
-        ee_ge_va_get(v, EeGeVaField::Point, index, &mut pt);
-        *out.add(corner as usize) = Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] };
-    }
-}
-
 /// `GEModel(manager)`.
 ///
 /// # Safety

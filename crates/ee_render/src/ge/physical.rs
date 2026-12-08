@@ -8,7 +8,6 @@
 
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
-pub use ee_sim::geom::physical::{line_hits_triangle, triangle_box};
 
 /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether a model placed at `location` with `scale`, at a
 /// frame with `internal` transform, `center`, bounding `radius` and `bbox`, can be visible in the viewport: its
