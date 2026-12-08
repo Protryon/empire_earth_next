@@ -1041,6 +1041,7 @@ pub struct HudStatusBar {
     text_color: Color,
     width: Length,
     height: Length,
+    exclude_rects: Vec<Rectangle>,
 }
 
 impl HudStatusBar {
@@ -1060,7 +1061,14 @@ impl HudStatusBar {
             text_color: Color::WHITE,
             width: Length::Fill,
             height: Length::Fill,
+            exclude_rects: Vec::new(),
         }
+    }
+
+    /// Excludes covering dialog rectangles from status-bar text draws (matching `UIForm::DrawClippedText`).
+    pub fn clip_text_outside(mut self, rects: Vec<Rectangle>) -> Self {
+        self.exclude_rects = rects;
+        self
     }
 
     pub fn icon(mut self, icon: Option<image::Handle>) -> Self {
@@ -1181,10 +1189,12 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
             }
             let text_right = bounds.x + bounds.width - border;
             let text_w = (bounds.width - border * 2.0).max(1.0);
+            let pieces =
+                if self.exclude_rects.is_empty() { vec![clip] } else { subtract_rects(clip, &self.exclude_rects) };
             if !self.value_top.is_empty() {
                 let top_h = (bar_top - (bounds.y + border + 2.0)).max(self.text_size);
-                renderer.fill_text(
-                    iced_core::Text {
+                for piece in &pieces {
+                    let text_val = iced_core::Text {
                         content: self.value_top.clone(),
                         bounds: Size::new(text_w, top_h),
                         size: Pixels(self.text_size),
@@ -1194,17 +1204,20 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                         align_y: alignment::Vertical::Center,
                         shaping: text::Shaping::Advanced,
                         wrapping: text::Wrapping::None,
-                    },
-                    Point::new(text_right, bounds.y + border + 2.0 + top_h * 0.5),
-                    self.text_color,
-                    clip,
-                );
+                    };
+                    let pos = Point::new(text_right, bounds.y + border + 2.0 + top_h * 0.5);
+                    if self.exclude_rects.is_empty() {
+                        renderer.fill_text(text_val, pos, self.text_color, *piece);
+                    } else {
+                        renderer.with_layer(*piece, |r| r.fill_text(text_val, pos, self.text_color, clip));
+                    }
+                }
             }
             if !self.value_bottom.is_empty() {
                 let bot_top = bar_bottom + 2.0;
                 let bot_h = (bounds.y + bounds.height - border - bot_top).max(self.text_size);
-                renderer.fill_text(
-                    iced_core::Text {
+                for piece in &pieces {
+                    let text_val = iced_core::Text {
                         content: self.value_bottom.clone(),
                         bounds: Size::new(text_w, bot_h),
                         size: Pixels(self.text_size),
@@ -1214,11 +1227,14 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                         align_y: alignment::Vertical::Center,
                         shaping: text::Shaping::Advanced,
                         wrapping: text::Wrapping::None,
-                    },
-                    Point::new(text_right, bot_top + bot_h * 0.5),
-                    self.text_color,
-                    clip,
-                );
+                    };
+                    let pos = Point::new(text_right, bot_top + bot_h * 0.5);
+                    if self.exclude_rects.is_empty() {
+                        renderer.fill_text(text_val, pos, self.text_color, *piece);
+                    } else {
+                        renderer.with_layer(*piece, |r| r.fill_text(text_val, pos, self.text_color, clip));
+                    }
+                }
             }
             return;
         }
@@ -1243,8 +1259,10 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
             );
         }
         if !self.text.is_empty() {
-            renderer.fill_text(
-                iced_core::Text {
+            let pieces =
+                if self.exclude_rects.is_empty() { vec![clip] } else { subtract_rects(clip, &self.exclude_rects) };
+            for piece in &pieces {
+                let text_val = iced_core::Text {
                     content: self.text.clone(),
                     bounds: bounds.size(),
                     size: Pixels(self.text_size),
@@ -1254,11 +1272,14 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudStatusBar {
                     align_y: alignment::Vertical::Center,
                     shaping: text::Shaping::Advanced,
                     wrapping: text::Wrapping::None,
-                },
-                Point::new(bounds.center_x(), bounds.center_y()),
-                self.text_color,
-                clip,
-            );
+                };
+                let pos = Point::new(bounds.center_x(), bounds.center_y());
+                if self.exclude_rects.is_empty() {
+                    renderer.fill_text(text_val, pos, self.text_color, *piece);
+                } else {
+                    renderer.with_layer(*piece, |r| r.fill_text(text_val, pos, self.text_color, clip));
+                }
+            }
         }
     }
 }
@@ -1749,6 +1770,179 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<LayeredQuad> for Element<'a, M, 
     }
 }
 
+// =====================================================================================================================
+// DrawClippedText support: subtract_rects + ClippedLabel
+// =====================================================================================================================
+
+/// Splits `bounds` into non-overlapping rectangles outside every rectangle in `clips`
+/// (matching `UIForm::DrawClippedText` / `ee_ui::draw::draw_clipped_text`).
+pub fn subtract_rects(bounds: Rectangle, clips: &[Rectangle]) -> Vec<Rectangle> {
+    if bounds.width <= 0.0 || bounds.height <= 0.0 {
+        return Vec::new();
+    }
+    let mut pieces = vec![bounds];
+    for clip in clips {
+        if clip.width <= 0.0 || clip.height <= 0.0 {
+            continue;
+        }
+        let mut next = Vec::with_capacity(pieces.len());
+        let cl = clip.x;
+        let ct = clip.y;
+        let cr = clip.x + clip.width;
+        let cb = clip.y + clip.height;
+        for r in pieces {
+            let rl = r.x;
+            let rt = r.y;
+            let rr = r.x + r.width;
+            let rb = r.y + r.height;
+            if cr <= rl || cl >= rr || cb <= rt || ct >= rb {
+                next.push(r);
+                continue;
+            }
+            if ct > rt {
+                next.push(Rectangle { x: rl, y: rt, width: rr - rl, height: ct - rt });
+            }
+            if cb < rb {
+                next.push(Rectangle { x: rl, y: cb, width: rr - rl, height: rb - cb });
+            }
+            let mid_t = rt.max(ct);
+            let mid_b = rb.min(cb);
+            if mid_b > mid_t {
+                if cl > rl {
+                    next.push(Rectangle { x: rl, y: mid_t, width: cl - rl, height: mid_b - mid_t });
+                }
+                if cr < rr {
+                    next.push(Rectangle { x: cr, y: mid_t, width: rr - cr, height: mid_b - mid_t });
+                }
+            }
+        }
+        pieces = next;
+        if pieces.is_empty() {
+            break;
+        }
+    }
+    pieces
+}
+
+/// HUD text label that clips its text outside covering dialog rectangles (`UIForm::DrawClippedText`).
+pub struct ClippedLabel {
+    content: String,
+    font: iced_core::Font,
+    text_size: f32,
+    text_color: Color,
+    align_x: text::Alignment,
+    pad_x: f32,
+    background: Option<Color>,
+    border_color: Color,
+    border_width: f32,
+    exclude_rects: Vec<Rectangle>,
+}
+
+impl ClippedLabel {
+    pub fn new(
+        content: impl Into<String>,
+        font: iced_core::Font,
+        text_size: f32,
+        text_color: Color,
+        align_x: text::Alignment,
+        exclude_rects: Vec<Rectangle>,
+    ) -> Self {
+        Self {
+            content: content.into(),
+            font,
+            text_size,
+            text_color,
+            align_x,
+            pad_x: 0.0,
+            background: None,
+            border_color: Color::from_rgb8(120, 112, 92),
+            border_width: 0.0,
+            exclude_rects,
+        }
+    }
+
+    pub fn pad_x(mut self, pad_x: f32) -> Self {
+        self.pad_x = pad_x;
+        self
+    }
+
+    pub fn background(mut self, background: Option<Color>) -> Self {
+        self.background = background;
+        self
+    }
+
+    pub fn border(mut self, color: Color, width: f32) -> Self {
+        self.border_color = color;
+        self.border_width = width;
+        self
+    }
+}
+
+impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for ClippedLabel {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut R,
+        _theme: &iced_core::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else { return };
+        if self.background.is_some() || self.border_width > 0.0 {
+            let border = Border { color: self.border_color, width: self.border_width, radius: 0.0.into() };
+            renderer.fill_quad(
+                renderer::Quad { bounds, border, ..renderer::Quad::default() },
+                self.background.map(Background::Color).unwrap_or(Background::Color(Color::TRANSPARENT)),
+            );
+        }
+        if self.content.is_empty() {
+            return;
+        }
+        let pieces = subtract_rects(clip, &self.exclude_rects);
+        if pieces.is_empty() {
+            return;
+        }
+        let inner_w = (bounds.width - self.pad_x * 2.0).max(1.0);
+        let tx = match self.align_x {
+            text::Alignment::Left => bounds.x + self.pad_x,
+            text::Alignment::Right => bounds.x + bounds.width - self.pad_x,
+            _ => bounds.center_x(),
+        };
+        let pos = Point::new(tx, bounds.center_y());
+        for piece in pieces {
+            let text_val = iced_core::Text {
+                content: self.content.clone(),
+                bounds: Size::new(inner_w, bounds.height),
+                size: Pixels(self.text_size),
+                line_height: text::LineHeight::default(),
+                font: self.font,
+                align_x: self.align_x,
+                align_y: alignment::Vertical::Center,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::None,
+            };
+            renderer.with_layer(piece, |r| r.fill_text(text_val, pos, self.text_color, clip));
+        }
+    }
+}
+
+impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<ClippedLabel> for Element<'a, M, iced_core::Theme, R> {
+    fn from(w: ClippedLabel) -> Self {
+        Element::new(w)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1841,5 +2035,50 @@ mod tests {
         ]);
         let clicks: Vec<_> = sim.into_messages().collect();
         assert_eq!(clicks, vec![UnitIconClick { slot: 2, right_button: false, shift: true, ctrl: false }]);
+    }
+
+    #[test]
+    fn subtract_rects_splits_around_covering_dialogs() {
+        let base = Rectangle { x: 0.0, y: 560.0, width: 160.0, height: 20.0 };
+        // Disjoint dialog leaves base untouched.
+        let disjoint = Rectangle { x: 200.0, y: 50.0, width: 500.0, height: 400.0 };
+        assert_eq!(subtract_rects(base, &[disjoint]), vec![base]);
+
+        // Diplomacy dialog overlapping x >= 45 clips the right portion and preserves x = 0..45.
+        let diplomacy = Rectangle { x: 45.0, y: 50.0, width: 936.0, height: 601.0 };
+        assert_eq!(subtract_rects(base, &[diplomacy]), vec![Rectangle { x: 0.0, y: 560.0, width: 45.0, height: 20.0 }]);
+
+        // Fully covered label (e.g. HP readout at x=88..170) yields no visible pieces.
+        let hp_label = Rectangle { x: 88.0, y: 600.0, width: 82.0, height: 16.0 };
+        assert!(subtract_rects(hp_label, &[diplomacy]).is_empty());
+    }
+
+    #[test]
+    fn clipped_label_hides_text_inside_excluded_rect() {
+        let bytes = ee_base::plat_ui::font::builtin_sans()[0];
+        crate::load_font(bytes);
+        crate::forget_system_fonts();
+        let font = iced_core::Font::with_name("Liberation Sans");
+
+        let (w, h) = (120u32, 32u32);
+        let size = Size::new(w as f32, h as f32);
+        let exclude = Rectangle { x: 40.0, y: 0.0, width: 80.0, height: 32.0 };
+        let widget =
+            ClippedLabel::new("Ancient Greece", font, 16.0, Color::WHITE, text::Alignment::Left, vec![exclude]);
+        let mut renderer = iced_tiny_skia::Renderer::new(font, Pixels(16.0));
+        let element: Element<'_, (), iced_core::Theme, iced_tiny_skia::Renderer> = widget.into();
+        let cache = iced_runtime::user_interface::Cache::default();
+        let mut ui = iced_runtime::UserInterface::build(element, size, cache, &mut renderer);
+        let style = renderer::Style { text_color: Color::WHITE };
+        ui.draw(&mut renderer, &iced_core::Theme::Dark, &style, mouse::Cursor::Unavailable);
+        let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("pixmap");
+        let mut mask = tiny_skia::Mask::new(w, h).expect("mask");
+        let viewport = iced_graphics::Viewport::with_physical_size(Size::new(w, h), 1.0);
+        renderer.draw(&mut pixmap.as_mut(), &mut mask, &viewport, &[Rectangle::with_size(size)], Color::TRANSPARENT);
+
+        let left_ink = (0..40u32).any(|x| (0..h).any(|y| pixmap.pixel(x, y).unwrap().alpha() > 32));
+        let right_xs: Vec<u32> = (40..w).filter(|&x| (0..h).any(|y| pixmap.pixel(x, y).unwrap().alpha() > 0)).collect();
+        assert!(left_ink, "expected visible glyphs to the left of the excluded rect");
+        assert!(right_xs.is_empty(), "expected zero ink inside the excluded dialog rect, got x={right_xs:?}");
     }
 }

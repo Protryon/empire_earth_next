@@ -884,3 +884,17 @@ fn trigger_control_forwards_shift_modifier_to_status_button_handlers() {
     assert_eq!(host.can_produce_counts, vec![5]);
     assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
 }
+
+#[test]
+fn covering_dialog_clips_hud_text() {
+    theme::load_test_fonts();
+    let mut snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    assert!(snap.text_clip_rects.is_empty());
+
+    // Simulate the Diplomacy dialog (`[45, 50, 980, 650]` over `1023 x 767`) covering the HUD status box text.
+    snap.text_clip_rects.push([45.0 / 1023.0, 50.0 / 767.0, 980.0 / 1023.0, 650.0 / 767.0]);
+    let screen = HudScreen::new(Assets::synthetic(), snap);
+    let mut ui: Simulator<'_, Message, iced_core::Theme, iced_tiny_skia::Renderer> =
+        Simulator::with_size(iced_core::Settings::default(), DESIGN, screen.view::<iced_tiny_skia::Renderer>(DESIGN));
+    assert!(ui.snapshot(&iced_core::Theme::Dark).is_ok());
+}
