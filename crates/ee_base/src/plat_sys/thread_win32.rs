@@ -47,8 +47,8 @@ fn thread_handle(thread: *mut PlatThread) -> HANDLE {
 }
 
 pub fn PlatGetLastError() -> u32 {
-    // SAFETY: reads thread-local Win32 error state.
-    unsafe { GetLastError() }
+    // std reads it with GetLastError
+    std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32)
 }
 
 pub fn current_thread_id() -> u32 {

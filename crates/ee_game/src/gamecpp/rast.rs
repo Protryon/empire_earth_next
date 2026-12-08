@@ -467,8 +467,13 @@ pub(crate) fn frame_viewport() -> *mut GeViewport {
 }
 
 /// A `GERectangle` (bottom, left, right, top) as the rasterizer's clears take it: left, top, right, bottom.
-fn clear_rect(r: &GeRectangle) -> [f32; 4] {
+pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom]
+}
+
+/// `GERectangle(0, 0, inRight, inBottom)` as the rasterizer's clear takes it (left, top, right, bottom).
+pub(crate) fn screen_clear_rect(right: f32, bottom: f32) -> [f32; 4] {
+    clear_rect(&GeRectangle { bottom, left: 0.0, right, top: 0.0 })
 }
 
 fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
@@ -615,5 +620,12 @@ mod tests {
         // the members)
         let r = GeRectangle { bottom: 600.0, left: 10.0, right: 1024.0, top: 20.0 };
         assert_eq!(clear_rect(&r), [10.0, 20.0, 1024.0, 600.0]);
+    }
+
+    #[test]
+    fn the_screen_clear_is_the_whole_screen() {
+        // rts::ge_direct raster_clear_rect (the boxed WON lobby's letterbox): GERectangle(0, 0, inRight, inBottom),
+        // not the zero-height [bottom, 0, right, 0] that the direct call took after ee_dx7r_clear's reorder went
+        assert_eq!(screen_clear_rect(640.0, 480.0), [0.0, 0.0, 640.0, 480.0]);
     }
 }

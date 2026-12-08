@@ -15,6 +15,7 @@ use ee_render::dx7::surfobj::{
 use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen, EeGeRasterizer};
 
+use crate::gamecpp::rast::{clear_rect, screen_clear_rect};
 use ee_base::math::types::Ge2DPoint;
 use ee_render::gfx::mouse_frame::{ee_gfx_mouse_frame_call, EeGfxMouseSurfaces};
 
@@ -93,11 +94,11 @@ pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: u32) {}
 /// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
 pub fn raster_clear_view(rasterizer: usize, screen: u32) {
     let r = rs(rasterizer, screen).viewport.view_rectangle;
-    dx7r_ref(rasterizer).clear([r.bottom, r.left, r.right, r.top], BLACK_RGB, screen);
+    dx7r_ref(rasterizer).clear(clear_rect(&r), BLACK_RGB, screen);
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
-    dx7r_ref(rasterizer).clear([bottom, 0.0, right, 0.0], BLACK_RGB, screen);
+    dx7r_ref(rasterizer).clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
 }
 /// `ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(mDX7, inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {

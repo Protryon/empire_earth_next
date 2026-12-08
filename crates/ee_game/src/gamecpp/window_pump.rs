@@ -146,7 +146,7 @@ unsafe fn native_hook(window: *mut c_void, message: u32, _: u64, _: i64) -> c_in
 #[cfg(not(test))]
 pub fn install() {
     // SAFETY: the platform's id of this thread
-    ee_base::ts::ee_ts_set_event_pump(Some(pump), unsafe { ee_base::plat_sys::thread::imp::PlatCurrentThreadId() });
+    ee_base::ts::ee_ts_set_event_pump(Some(pump), ee_base::plat_sys::thread::imp::current_thread_id());
     #[cfg(windows)]
     sys::PlatWindowSetNativeMessageHook(Some(native_hook));
 }

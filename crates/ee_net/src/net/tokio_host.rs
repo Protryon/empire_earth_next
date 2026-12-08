@@ -197,6 +197,7 @@ impl TokioHost {
 
         let bind_addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0));
         let udp = self.handle.block_on(UdpSocket::bind(bind_addr)).map_err(|e| io_error_to_winsock(&e))?;
+        ee_base::plat_sys::udp::ignore_port_unreachable(&udp).map_err(|e| io_error_to_winsock(&e))?;
         if broadcast {
             udp.set_broadcast(true).map_err(|e| io_error_to_winsock(&e))?;
         }
@@ -331,6 +332,9 @@ impl Host for TokioHost {
             Ok(u) => u,
             Err(e) => return fail_io(&e),
         };
+        if let Err(e) = ee_base::plat_sys::udp::ignore_port_unreachable(&udp) {
+            return fail_io(&e);
+        }
         if broadcast {
             if let Err(e) = udp.set_broadcast(true) {
                 return fail_io(&e);
@@ -926,8 +930,8 @@ impl Host for TokioHost {
                         on_datagram(&mut buffer[..count], from_v4(peer));
                     }
                     Ok(Ok(_)) => continue,
-                    // Windows UDP sockets can report ICMP port-unreachable as ConnectionReset; keep listening.
-                    Ok(Err(e)) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                    // (no ConnectionReset from an ICMP port-unreachable: the socket was made with
+                    // `ee_base::plat_sys::udp::ignore_port_unreachable`)
                     Ok(Err(_)) | Err(_) => break,
                 }
             }

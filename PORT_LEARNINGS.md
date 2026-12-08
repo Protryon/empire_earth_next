@@ -46463,10 +46463,16 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **A race found on the way**: `golden_asyncop`'s "the game's socket thread" failed about once in 24 runs under
   load: the socket pump task held its `Arc<EeWonApiSocketThread>` until after it set `done`, so `stop(true)` returned
   while the task still held the thread and the caller's drop did not purge (the purge ran later on a runtime
-  thread). The task now drops its reference before it signals (`done` is its own `Arc`). Seen in Windows runs only,
-  still open there: `gamespy_loopback` (after `qr_shutdown` the client's `recv_from` gets the ICMP port-unreachable
-  as WSAECONNRESET, not a timeout), four iced pixel snapshots in `ee_game`, and `golden_asyncop`'s "wait time below
-  an hour+1" under heavy parallel load (a millisecond passes between the add and `wait_time`).
+  thread). The task now drops its reference before it signals (`done` is its own `Arc`).
+- **ICMP port-unreachable on Windows UDP**: `gamespy_loopback` failed on Windows: after `qr_shutdown` the client's
+  `recv_from` read the ICMP reply to its query as WSAECONNRESET instead of timing out. Every UDP socket the game makes
+  (tokio's in `ee_net` and `ee_won_net`) now goes through `ee_base::plat_sys::udp::ignore_port_unreachable`
+  (`SIO_UDP_CONNRESET` off; nothing to do on POSIX), and the test's client is made the same way.
+- **Still open (Windows runs)**: four iced pixel snapshots in `ee_game`; `golden_asyncop`'s "wait time below an
+  hour+1" under heavy parallel load (a millisecond passes between the add and `wait_time`); and `ee_net`
+  `tokio_host::udp_lan_query_collect_datagrams_real_time_window`, which is not the ICMP reset (its receiver never
+  sends): under machine load the responder task's 15 ms sleep ran 85-177 ms, so both datagrams land after the
+  120 ms window (7/10 passes without the UDP change, 5/10 with it, in the same loaded minute).
 - **Lesson**: an `io::Error` from an async runtime may carry only a kind; map by kind whenever `raw_os_error()` is
   None. A platform branch that only one machine's test run covers needs the other machine's run before a merge.
 
