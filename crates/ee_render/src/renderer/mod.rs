@@ -160,6 +160,22 @@ impl Renderer {
         self.model_store.register_dynamic_handle(handle, model)
     }
 
+    /// Returns the cached [`model_store::ModelId`] for `handle` when its hierarchy's [`models::MeshKey`]s still match
+    /// `keys`; otherwise invokes `build` with `&mut MeshTable` so missing meshes are extracted lazily and the updated
+    /// dynamic [`gltf_mesh::LoadedModel`] is registered under `handle`.
+    pub fn sync_dynamic_model_handle(
+        &mut self,
+        handle: u64,
+        keys: &[models::MeshKey],
+        build: impl FnOnce(&mut models::MeshTable) -> Option<gltf_mesh::LoadedModel>,
+    ) -> Option<model_store::ModelId> {
+        if let Some(id) = self.model_store.id_matching_keys(handle, keys) {
+            return Some(id);
+        }
+        let loaded = build(&mut self.meshes)?;
+        Some(self.model_store.register_dynamic_handle(handle, loaded))
+    }
+
     /// Loads a decoded [`crate::ge::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
     /// [`model_store::ModelStore`] under `handle`.
     pub fn register_cem_model(

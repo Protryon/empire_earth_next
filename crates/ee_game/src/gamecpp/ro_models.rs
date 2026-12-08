@@ -131,7 +131,7 @@ mod live {
     use ee_render::gx::ffi::with_renderer;
     use ee_render::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelView, NodeDrawState};
-    use ee_render::renderer::models::{AddressMode, MeshData, MeshKey, StageOp};
+    use ee_render::renderer::models::{AddressMode, MeshKey, StageOp};
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -287,19 +287,6 @@ mod live {
         materials: Vec<RawMaterialDraw>,
     }
 
-    struct FlatProceduralNode {
-        parent: Option<usize>,
-        key: MeshKey,
-        data: MeshData,
-        center: [f32; 3],
-        frame_radii: Vec<f32>,
-        frame_boxes: Vec<ModelBounds>,
-        internal_transforms: Vec<[[f32; 4]; 4]>,
-        materials: Vec<LoadedMaterial>,
-        frame_count: u32,
-        vertex_count: u32,
-    }
-
     fn record_for(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool, target: RecordTarget) -> bool {
         if model.is_null() || target == RecordTarget::None {
             return false;
@@ -309,7 +296,8 @@ mod live {
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
         // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key` or
-        // `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models sync into `ModelStore` first.
+        // `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached `LoadedModel`
+        // whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a `MeshTable` cache miss.
         let static_id = if target != RecordTarget::Effects {
             with_renderer(|r| r.model_store().static_id_by_handle(handle))
         } else {
@@ -318,10 +306,11 @@ mod live {
         let need_procedural = static_id.is_none();
 
         let mut flat_draw: Vec<FlatDrawNode> = Vec::new();
-        let mut flat_proc: Vec<FlatProceduralNode> = Vec::new();
+        let mut proc_nodes: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut proc_keys: Vec<MeshKey> = Vec::new();
 
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
-        let state = unsafe {
+        let (state, model_id) = unsafe {
             let (state, _) = ge_model_state(dx7, screen, 0);
             let mut queue: Vec<(usize, Option<usize>, Vec<u32>)> = vec![(model.addr(), None, Vec::new())];
             let mut qi = 0;
@@ -330,9 +319,6 @@ mod live {
                 let m = &*cppobj::counted::<EeGeModel>(addr);
                 let mat_handles = m.material_handles();
                 let mut materials = Vec::with_capacity(mat_handles.len());
-                let mut proc_materials =
-                    if need_procedural { Vec::with_capacity(mat_handles.len()) } else { Vec::new() };
-                let lod_count = m.lod_count();
                 for &mh in mat_handles {
                     if mh == 0 {
                         materials.push(RawMaterialDraw {
@@ -344,9 +330,6 @@ mod live {
                             color_mode: StageOp::Modulate,
                             alpha_mode: StageOp::Modulate,
                         });
-                        if need_procedural {
-                            proc_materials.push(LoadedMaterial::default());
-                        }
                         continue;
                     }
                     let mat: *mut EeGeMat = cppobj::counted(mh);
@@ -373,21 +356,6 @@ mod live {
                         color_mode,
                         alpha_mode,
                     });
-                    if need_procedural {
-                        let mut lod_ranges = Vec::with_capacity(lod_count as usize);
-                        for lod in 0..lod_count {
-                            lod_ranges.push((
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
-                                ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
-                            ));
-                        }
-                        proc_materials.push(LoadedMaterial {
-                            lod_ranges,
-                            vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
-                            vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
-                            ..LoadedMaterial::default()
-                        });
-                    }
                 }
                 let node_idx = flat_draw.len();
                 flat_draw.push(FlatDrawNode {
@@ -402,29 +370,8 @@ mod live {
                 });
                 if need_procedural {
                     let raw_handle = core::ptr::with_exposed_provenance_mut(addr);
-                    let key = ge_mesh_key(raw_handle, &path);
-                    let data = ge_mesh_data(raw_handle);
-                    let frame_boxes = m
-                        .frame_boxes()
-                        .iter()
-                        .map(|b| ModelBounds {
-                            min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
-                            max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
-                        })
-                        .collect();
-                    let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
-                    flat_proc.push(FlatProceduralNode {
-                        parent,
-                        key,
-                        data,
-                        center: m.center(),
-                        frame_radii: m.frame_radii().to_vec(),
-                        frame_boxes,
-                        internal_transforms,
-                        materials: proc_materials,
-                        frame_count: m.frame_count(),
-                        vertex_count: m.vertex_count(),
-                    });
+                    proc_keys.push(ge_mesh_key(raw_handle, &path));
+                    proc_nodes.push((addr, parent));
                 }
                 for (sub_i, &sub_addr) in m.sub_model_handles().iter().enumerate() {
                     if sub_addr != 0 {
@@ -435,9 +382,89 @@ mod live {
                 }
                 qi += 1;
             }
-            state
+            let model_id = if let Some(id) = static_id {
+                Some(id)
+            } else {
+                with_renderer(|r| {
+                    r.sync_dynamic_model_handle(handle, &proc_keys, |meshes| {
+                        let mut built: Vec<Option<LoadedNode>> = proc_nodes
+                            .iter()
+                            .zip(proc_keys.iter())
+                            .map(|(&(addr, _), key)| {
+                                let raw_handle = core::ptr::with_exposed_provenance_mut(addr);
+                                let mesh = meshes.id(key.clone(), || ge_mesh_data(raw_handle));
+                                let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
+                                let m = &*cppobj::counted::<EeGeModel>(addr);
+                                let lod_count = m.lod_count();
+                                let mat_handles = m.material_handles();
+                                let mut proc_materials = Vec::with_capacity(mat_handles.len());
+                                for &mh in mat_handles {
+                                    if mh == 0 {
+                                        proc_materials.push(LoadedMaterial::default());
+                                        continue;
+                                    }
+                                    let mat: *mut EeGeMat = cppobj::counted(mh);
+                                    let mut lod_ranges = Vec::with_capacity(lod_count as usize);
+                                    for lod in 0..lod_count {
+                                        lod_ranges.push((
+                                            ee_ge_mat_get(mat, EeGeMatField::PolygonStart, lod),
+                                            ee_ge_mat_get(mat, EeGeMatField::PolygonLength, lod),
+                                        ));
+                                    }
+                                    proc_materials.push(LoadedMaterial {
+                                        lod_ranges,
+                                        vertex_start: ee_ge_mat_get(mat, EeGeMatField::VertexStart, 0),
+                                        vertex_count: ee_ge_mat_get(mat, EeGeMatField::VertexLength, 0),
+                                        ..LoadedMaterial::default()
+                                    });
+                                }
+                                let frame_boxes = m
+                                    .frame_boxes()
+                                    .iter()
+                                    .map(|b| ModelBounds {
+                                        min: [b.bottom_left_front.x, b.bottom_left_front.y, b.bottom_left_front.z],
+                                        max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
+                                    })
+                                    .collect();
+                                let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
+                                Some(LoadedNode {
+                                    mesh,
+                                    name: key.name.clone(),
+                                    key: key.clone(),
+                                    center: m.center(),
+                                    frame_radii: m.frame_radii().to_vec(),
+                                    frame_boxes,
+                                    internal_transforms,
+                                    lods,
+                                    materials: proc_materials,
+                                    frame_count: m.frame_count(),
+                                    vertex_count: m.vertex_count(),
+                                    sub_models: Vec::new(),
+                                })
+                            })
+                            .collect();
+                        for idx in (1..built.len()).rev() {
+                            if let Some(mut child) = built[idx].take() {
+                                child.sub_models.reverse();
+                                if let Some(p) = proc_nodes[idx].1 {
+                                    if let Some(parent_node) = built[p].as_mut() {
+                                        parent_node.sub_models.push(child);
+                                    }
+                                }
+                            }
+                        }
+                        let mut root = built.first_mut()?.take()?;
+                        root.sub_models.reverse();
+                        Some(LoadedModel { root })
+                    })
+                })
+            };
+            (state, model_id)
         };
 
+        let Some(model_id) = model_id else {
+            return true;
+        };
         if flat_draw.is_empty() {
             return true;
         }
@@ -499,49 +526,6 @@ mod live {
             }
             let Some(mut draw_root) = draw_nodes[0].take() else { return };
             draw_root.sub_models.reverse();
-
-            let model_id = if let Some(id) = static_id {
-                id
-            } else {
-                let proc_parents: Vec<Option<usize>> = flat_proc.iter().map(|n| n.parent).collect();
-                let (meshes, _, _) = r.models_parts();
-                let mut proc_nodes: Vec<Option<LoadedNode>> = flat_proc
-                    .into_iter()
-                    .map(|n| {
-                        let key = n.key;
-                        let data = n.data;
-                        let lods = data.lods.clone();
-                        let mesh = meshes.id(key.clone(), || data);
-                        Some(LoadedNode {
-                            mesh,
-                            name: key.name.clone(),
-                            key,
-                            center: n.center,
-                            frame_radii: n.frame_radii,
-                            frame_boxes: n.frame_boxes,
-                            internal_transforms: n.internal_transforms,
-                            lods,
-                            materials: n.materials,
-                            frame_count: n.frame_count,
-                            vertex_count: n.vertex_count,
-                            sub_models: Vec::new(),
-                        })
-                    })
-                    .collect();
-                for idx in (1..proc_nodes.len()).rev() {
-                    if let Some(mut child) = proc_nodes[idx].take() {
-                        child.sub_models.reverse();
-                        if let Some(p) = proc_parents[idx] {
-                            if let Some(parent_node) = proc_nodes[p].as_mut() {
-                                parent_node.sub_models.push(child);
-                            }
-                        }
-                    }
-                }
-                let Some(mut root) = proc_nodes[0].take() else { return };
-                root.sub_models.reverse();
-                r.register_dynamic_model_handle(handle, LoadedModel { root })
-            };
 
             r.record_model_for(target, model_id, &draw_root, &view, detail, state);
         });
