@@ -161,8 +161,8 @@ pub struct EeAppSettingsFields {
     pub mIcedChatInput: bool,
     /// port: the splash / loading screen drawn by iced (config.yaml `ui_iced: splash`)
     pub mIcedSplash: bool,
-    /// port: the renderer, `ee_render::renderer::Engine`'s index (config.yaml `render.engine: classic | wgpu`;
-    /// docs/progress/renderer-simplification-plan.md)
+    /// port: legacy `config.yaml` `render.engine: classic | wgpu` field, accepted and ignored for backward config
+    /// compatibility (rendering always uses `wgpu`; docs/progress/renderer-simplification-plan.md)
     pub mRenderEngine: i32,
     /// port: the scenario editor sub-dialogs (Map/Players/Areas/Instructions/Groups/Tech) drawn by iced
     /// (config.yaml `ui_iced: editor_subscreens`)
@@ -363,7 +363,7 @@ enum Kind {
     Choice(&'static [&'static str]),
 }
 
-/// `render.engine`'s words, in `ee_render::renderer::Engine::ALL`'s order.
+/// Legacy `render.engine` words accepted and ignored for backward config compatibility (always uses `wgpu`).
 pub(crate) const RENDER_ENGINES: [&str; 2] = ["classic", "wgpu"];
 
 /// Where a row's member lives: typed accessors on the settings/options records, or C++ (a string).

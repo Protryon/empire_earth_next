@@ -4,7 +4,7 @@
 //! Stores complete [`LoadedModel`] hierarchies (nodes, local transforms, materials, LOD ranges, bounding volumes, and
 //! preloaded [`MeshId`]s) keyed by typed [`ModelId`] (and optional opaque external keys during the R4 transition).
 //! Walking a model computes world transforms, frustum/orthographic visibility, root LOD selection, frame tweening, and
-//! material properties directly from [`LoadedNode`] without touching `GEModel`, `GeModels`, or recomputing `MeshKey`s.
+//! material properties directly from [`LoadedNode`] (with per-frame [`NodeDrawState`] overrides supplied by the caller).
 
 use std::collections::{HashMap, VecDeque};
 
@@ -13,7 +13,6 @@ use crate::geval::viewport::GeViewport;
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
 use super::models::{level_of_detail, AddressMode, MeshKey, MeshTable, ModelDraws, ModelPiece, ModelState, StageOp};
-use super::shadows::ShadowDraws;
 use super::terrain::multiply;
 use super::textures::TextureId;
 
@@ -409,21 +408,6 @@ impl ModelStore {
         let mut state_slot: Option<u32> = None;
         walk_node(&loaded.root, draw, view, detail, None, &state, &mut state_slot, meshes, dest);
         Some(dest.pieces.len() - before)
-    }
-
-    /// Walks `model` directly from this store into a [`ShadowDraws`] list.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_shadow(
-        &self,
-        model: ModelId,
-        draw: &NodeDrawState,
-        view: &ModelView,
-        detail: f32,
-        state: ModelState,
-        meshes: &MeshTable,
-        dest: &mut ShadowDraws,
-    ) -> Option<usize> {
-        self.record_model(model, draw, view, detail, state, meshes, &mut dest.draws)
     }
 }
 

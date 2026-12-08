@@ -51,7 +51,7 @@ pub fn flush_world2d() {
     });
 }
 
-/// Returns `true` when the wgpu renderer is active (always true in non-test builds).
+/// Returns `true` in non-test builds (kept for `iced_ui/bridge/hud.rs`; rendering always uses `wgpu`).
 pub fn is_wgpu_engine() -> bool {
     #[cfg(not(test))]
     {
@@ -90,7 +90,7 @@ fn sync_minimap(rect_w_frac: f32, rect_h_frac: f32) {
 
 /// Result of polling Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`).
 pub enum GpuMinimapView {
-    /// `render.engine != wgpu` (or renderer has no minimap yet): keep the CPU minimap fallback.
+    /// Renderer has no minimap uploaded yet (or running in unit tests): keep the CPU minimap fallback.
     Inactive,
     /// Uploaded GPU minimap revision matches the caller's cached revision: reuse cached handle.
     Unchanged,
@@ -98,9 +98,9 @@ pub enum GpuMinimapView {
     Updated { revision: u64, view: ee_iced::wgpu::TextureView, camera_lines: [[f32; 4]; 4], show_camera_lines: bool },
 }
 
-/// Polls Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`) when `render.engine == wgpu`.
+/// Polls Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`).
 /// Composites and uploads at most once per frame (only when dirty), returns a cloned `wgpu::TextureView` with
-/// zero GPU readback, and returns [`GpuMinimapView::Inactive`] when `render.engine == classic`.
+/// zero GPU readback, and returns [`GpuMinimapView::Inactive`] before the first minimap upload.
 #[cfg(not(test))]
 pub fn poll_gpu_minimap(last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
     sync_minimap(rect_w_frac, rect_h_frac);

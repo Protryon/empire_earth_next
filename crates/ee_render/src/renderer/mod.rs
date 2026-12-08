@@ -1,21 +1,19 @@
-//! The new renderer (docs/progress/renderer-simplification-plan.md R2): one wgpu renderer in place of the Graphics
-//! Engine -> DX7 -> GX stack, built beside it and switched by `render.engine: classic | wgpu` (config.yaml).
+//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): draws all 3D passes (sky, terrain,
+//! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
-//! - [`Renderer`] holds the engine, the frame's plan ([`plan`]: which pass is drawn by which path), the passes'
-//!   GPU objects and the stats. It lives with GX's device (`gx::ffi::with_renderer`) until GX is deleted (R4).
+//! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
+//!   device (`gx::ffi::with_renderer`) until `iced` Phase 3 retires the old UI 2D back buffer.
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
-//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device. Until R4 they are GX's back
-//!   buffer and z buffer, handed over between GX's submissions, so a pass not yet ported keeps drawing through the
-//!   classic path into the same targets and the game stays playable at every step.
-//! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template).
-//!   Ported (R3): [`sky`] (the dome or the star boxes, the clouds), [`terrain`] (the map's points in chunks, the fog
-//!   of war as a texture, the visible plan's polygons; the pass in [`terrain_pass`]), [`water`] (the plan's water
-//!   polygons over the terrain's window: the wave and the fog of war; drawn by the terrain pass's water draw).
+//! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device (shared with GX's old-UI 2D
+//!   back buffer until `iced` Phase 3).
+//! - Each pass has its own pipelines and WGSL and the few states it needs ([`quad::QuadPass`] is the template):
+//!   [`sky`], [`terrain`] / [`terrain_pass`] (including [`water`]), [`models`] / [`model_pass`] (including
+//!   [`shadows`]), [`effects`] / [`effect_pass`], [`world2d`] / [`world2d_pass`], [`minimap`], and [`pointer`].
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
-//! - [`ids`]: typed ids into the renderer's tables (textures, meshes, chunks), never addresses.
+//! - [`ids`]: typed ids into the renderer's tables (textures, meshes, models), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
-//!   renderer (`gx::ffi::draw_overlay` until R4).
+//!   renderer (`gx::ffi::draw_overlay`).
 
 pub mod capture;
 pub mod effect_pass;
@@ -63,7 +61,7 @@ mod world2d_tests;
 
 pub use engine::Engine;
 pub use frame::FrameDesc;
-pub use plan::{FramePlan, Pass, Path};
+pub use plan::Pass;
 pub use stats::FrameStats;
 pub use targets::FrameTargets;
 
@@ -77,11 +75,9 @@ pub enum RecordTarget {
     Effects,
 }
 
-/// The renderer: the engine, the frame being built, the passes' GPU objects, the counters.
+/// The wgpu renderer: the frame being built, the passes' GPU objects, resource tables, and counters.
 #[derive(Default)]
 pub struct Renderer {
-    engine: Engine,
-    plan: FramePlan,
     frame: Option<FrameDesc>,
     current: FrameStats,
     total: FrameStats,
@@ -119,19 +115,9 @@ pub struct Renderer {
     last_size: (u32, u32),
 }
 
-impl Default for FramePlan {
-    fn default() -> Self {
-        FramePlan::for_engine(Engine::Wgpu)
-    }
-}
-
 impl Renderer {
-    pub fn new(engine: Engine) -> Renderer {
-        Renderer { engine, plan: FramePlan::for_engine(engine), ..Renderer::default() }
-    }
-
-    pub fn engine(&self) -> Engine {
-        self.engine
+    pub fn new() -> Renderer {
+        Renderer::default()
     }
 
     /// Drops every cached CPU and GPU mesh and model description (called between games so old meshes do not accumulate).
@@ -139,25 +125,6 @@ impl Renderer {
         self.meshes.clear();
         self.model_store.clear();
         self.models.clear_meshes();
-    }
-
-    /// Inserts a renderer-owned [`gltf_mesh::LoadedModel`] into [`model_store::ModelStore`].
-    pub fn register_model(&mut self, model: gltf_mesh::LoadedModel) -> model_store::ModelId {
-        self.model_store.insert(model)
-    }
-
-    /// Registers or replaces a static [`gltf_mesh::LoadedModel`] under an opaque external handle key.
-    pub fn register_model_handle(&mut self, handle: u64, model: gltf_mesh::LoadedModel) -> model_store::ModelId {
-        self.model_store.register_handle(handle, model)
-    }
-
-    /// Registers or replaces a dynamic/procedural [`gltf_mesh::LoadedModel`] under an opaque external handle key.
-    pub fn register_dynamic_model_handle(
-        &mut self,
-        handle: u64,
-        model: gltf_mesh::LoadedModel,
-    ) -> model_store::ModelId {
-        self.model_store.register_dynamic_handle(handle, model)
     }
 
     /// Returns the cached [`model_store::ModelId`] for `handle` when its hierarchy's [`models::MeshKey`]s still match
@@ -193,19 +160,9 @@ impl Renderer {
         self.model_store.unregister_handle(handle)
     }
 
-    /// Looks up the [`model_store::ModelId`] registered for `handle`.
-    pub fn model_by_handle(&self, handle: u64) -> Option<model_store::ModelId> {
-        self.model_store.id_by_handle(handle)
-    }
-
     /// Read-only access to the renderer-owned [`model_store::ModelStore`].
     pub fn model_store(&self) -> &model_store::ModelStore {
         &self.model_store
-    }
-
-    /// Mutable access to the renderer-owned [`model_store::ModelStore`].
-    pub fn model_store_mut(&mut self) -> &mut model_store::ModelStore {
-        &mut self.model_store
     }
 
     /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
@@ -219,19 +176,6 @@ impl Renderer {
         state: models::ModelState,
     ) -> usize {
         self.record_model_for(RecordTarget::Models, model, draw, view, detail, state)
-    }
-
-    /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into the current frame's
-    /// `Pass::Shadows` draw list.
-    pub fn record_shadow(
-        &mut self,
-        model: model_store::ModelId,
-        draw: &model_store::NodeDrawState,
-        view: &model_store::ModelView,
-        detail: f32,
-        state: models::ModelState,
-    ) -> usize {
-        self.record_model_for(RecordTarget::Shadows, model, draw, view, detail, state)
     }
 
     /// Walks `model` directly from [`model_store::ModelStore`] and records its pieces into `target` (`Models`,
@@ -261,15 +205,6 @@ impl Renderer {
         count
     }
 
-    /// Loads a decoded glTF [`crate::ge::model_store::CemModel`] hierarchy straight into [`models::MeshTable`].
-    pub fn load_cem_model(
-        &mut self,
-        model: &crate::ge::model_store::CemModel,
-        shared: &[(u32, i32)],
-    ) -> Option<gltf_mesh::LoadedModel> {
-        self.meshes.load_cem_model(model, shared)
-    }
-
     /// Preloads a decoded glTF model straight into [`models::MeshTable`].
     pub fn preload_cem_model(
         &mut self,
@@ -289,20 +224,8 @@ impl Renderer {
         self.meshes.load_gltf(input, resolve, shared)
     }
 
-    /// The engine switched (the settings read): the plan follows it from the next frame.
-    pub fn set_engine(&mut self, engine: Engine) {
-        self.engine = engine;
-        self.plan = FramePlan::for_engine(engine);
-    }
-
-    pub fn plan(&self) -> &FramePlan {
-        &self.plan
-    }
-
-    /// Whether the classic path draws `pass` this frame (the classic render objects ask before drawing).
-    pub fn classic(&self, pass: Pass) -> bool {
-        self.plan.classic(pass)
-    }
+    /// Backward-compatibility no-op for legacy `config.yaml` `render.engine` (rendering always uses `wgpu`).
+    pub fn set_engine(&mut self, _engine: Engine) {}
 
     /// `EE_RENDER_STATS=<n>`: a stats line every n frames.
     pub fn set_stats_every(&mut self, frames: u64) {
@@ -313,7 +236,7 @@ impl Renderer {
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };
         self.terrain_drawn = false;
-        self.frame.insert(FrameDesc::new(size, self.plan.clone()))
+        self.frame.insert(FrameDesc::new(size))
     }
 
     /// The frame being built (None outside `begin_frame`..`end_frame`).
@@ -321,13 +244,8 @@ impl Renderer {
         self.frame.as_mut()
     }
 
-    /// `pass` at its place in the frame: drawn into `targets` when the new renderer draws it (true), else counted
-    /// as the classic path's (false: the caller draws it the old way).
+    /// Runs `pass` into `targets` when both `targets` and an active frame are present.
     pub fn run_pass(&mut self, pass: Pass, targets: Option<&FrameTargets<'_>>) -> bool {
-        if self.plan.classic(pass) {
-            self.current.classic_passes += 1;
-            return false;
-        }
         let Some(targets) = targets else { return false };
         self.last_size = targets.logical;
         let Some(frame) = self.frame.as_mut() else { return false };
@@ -482,34 +400,14 @@ impl Renderer {
         }
     }
 
-    /// Starts or stops recording classic draws into `target` (ignored when that pass is still classic or no frame is
-    /// open).
+    /// Starts or stops recording scene draws into `target` (ignored when no frame is open).
     pub fn set_recording(&mut self, target: RecordTarget) {
-        let pass = match target {
-            RecordTarget::None => {
-                self.recording = RecordTarget::None;
-                return;
-            }
-            RecordTarget::Shadows => Pass::Shadows,
-            RecordTarget::Models => Pass::Models,
-            RecordTarget::Effects => Pass::Effects,
-        };
-        self.recording = if !self.plan.classic(pass) && self.frame.is_some() { target } else { RecordTarget::None };
+        self.recording = if self.frame.is_some() { target } else { RecordTarget::None };
     }
 
-    /// Which pass is currently recording draws for the new renderer.
+    /// Which pass is currently recording draws for the wgpu renderer.
     pub fn recording(&self) -> RecordTarget {
         self.recording
-    }
-
-    /// The units' scene records its models from now (true) or stops (false; then `Pass::Models` draws them).
-    pub fn set_recording_models(&mut self, on: bool) {
-        self.set_recording(if on { RecordTarget::Models } else { RecordTarget::None });
-    }
-
-    /// Whether the units' scene's model draws are recorded for the new renderer (else drawn the classic way).
-    pub fn recording_models(&self) -> bool {
-        self.recording == RecordTarget::Models
     }
 
     /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
