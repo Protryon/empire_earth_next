@@ -115,6 +115,7 @@ impl RgbaInput {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ThemeConfigOverride {
     design_width: Option<f32>,
     design_height: Option<f32>,
@@ -192,12 +193,6 @@ impl ThemeConfig {
             cfg.cjk_fallback_fonts = list;
         }
         Ok(cfg)
-    }
-
-    /// Reads and parses a theme JSON file from `path`.
-    pub fn try_load_from_path(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::from_json(&text)
     }
 
     /// Loads an optional theme JSON override file from `path`: returns `Ok(ThemeConfig::default())`
@@ -1023,16 +1018,33 @@ mod tests {
         assert_eq!(custom.generic_back_texture, GENERIC_BACK_TEXTURE);
         assert_eq!(custom.primary_font, "Liberation Sans");
 
-        // Invalid JSON and invalid field types return Err
+        // Invalid JSON, invalid field types, and unknown fields return Err
         assert!(ThemeConfig::from_json("not json").is_err());
         assert!(ThemeConfig::from_json(r#"{"gold_button_middle": [1]}"#).is_err());
         assert!(ThemeConfig::from_json(r#"{"button_focus_color": [999, 0, 0]}"#).is_err());
+        assert!(
+            ThemeConfig::from_json(r#"{"unknown_theme_field": 123}"#).is_err(),
+            "unknown JSON fields must be rejected by deny_unknown_fields"
+        );
+        assert!(
+            ThemeConfig::from_json(r#"{"gold_button_tex": "typo"}"#).is_err(),
+            "typos in override field names must return Err"
+        );
 
-        // Missing file returns default cleanly; corrupt existing file fails loudly
+        // Missing file returns default cleanly; valid file overrides; corrupt or unknown-field file fails loudly
         let missing = ThemeConfig::load_from_path(Path::new("/nonexistent/ee_ui_theme.json")).expect("missing ok");
         assert_eq!(missing, def);
 
-        let root = temp_dir("corrupt_theme");
+        let root = temp_dir("theme_files");
+        let valid_path = root.join("valid_theme.json");
+        std::fs::write(&valid_path, br#"{"primary_font": "Custom Font"}"#).unwrap();
+        let loaded = ThemeConfig::load_from_path(&valid_path).expect("valid override file");
+        assert_eq!(loaded.primary_font, "Custom Font");
+
+        let unknown_path = root.join("unknown_field_theme.json");
+        std::fs::write(&unknown_path, br#"{"not_a_real_field": true}"#).unwrap();
+        assert!(ThemeConfig::load_from_path(&unknown_path).is_err());
+
         let bad = root.join("ui_theme.json");
         std::fs::write(&bad, b"{not valid json").unwrap();
         assert!(ThemeConfig::load_from_path(&bad).is_err());

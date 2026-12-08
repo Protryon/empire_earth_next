@@ -793,3 +793,94 @@ fn top_bar_events_match_toolkit_event_for_control() {
         assert!(is_main_game_event(ev), "control event {ctl_ev} -> {ev:#x}");
     }
 }
+
+#[test]
+fn trigger_control_forwards_shift_modifier_to_status_button_handlers() {
+    use crate::iced_ui::bridge::hud::run_trigger_control;
+    use crate::screens::status_button::{
+        self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
+        EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
+        EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_SEND, EE_SCREENS_SB_OP_SHIFT,
+        EE_SCREENS_SB_SEND_REMOVE, EE_SCREENS_SB_SEND_RESEARCH,
+    };
+
+    struct MockUnitTrainHost {
+        live_shift: bool,
+        sends: Vec<(i64, i64)>,
+        can_produce_counts: Vec<i64>,
+    }
+
+    impl MockUnitTrainHost {
+        fn new(live_shift: bool) -> Self {
+            Self { live_shift, sends: Vec::new(), can_produce_counts: Vec::new() }
+        }
+    }
+
+    impl ButtonHost for MockUnitTrainHost {
+        fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
+            match op {
+                EE_SCREENS_SB_OP_IS_COMMAND => 0,
+                EE_SCREENS_SB_OP_NODE_KIND => 1,
+                EE_SCREENS_SB_OP_NODE_CLASS => 7,
+                EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
+                EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => 0,
+                EE_SCREENS_SB_OP_MOUSE_INSIDE => 1,
+                EE_SCREENS_SB_OP_SHIFT => self.live_shift as i64,
+                EE_SCREENS_SB_OP_CAN_PRODUCE => {
+                    self.can_produce_counts.push(a);
+                    1
+                }
+                EE_SCREENS_SB_OP_SEND => {
+                    self.sends.push((a, b));
+                    0
+                }
+                _ => 0,
+            }
+        }
+    }
+
+    fn dispatch_to_status_button(action: Action, host: &mut MockUnitTrainHost) {
+        let Action::TriggerControl { right_button, shift, .. } = action else {
+            panic!("expected TriggerControl");
+        };
+        run_trigger_control(right_button, shift, |is_right| {
+            if is_right {
+                status_button::right_button_up(host);
+            } else {
+                status_button::button_up(host);
+            }
+        });
+    }
+
+    // Shift+left-click queues 5 units even when live key state reports Shift is not held.
+    let mut host = MockUnitTrainHost::new(false);
+    dispatch_to_status_button(
+        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: true },
+        &mut host,
+    );
+    assert_eq!(host.can_produce_counts, vec![5]);
+    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+
+    // Unshifted left-click queues 1 unit even when live key state reports Shift is held.
+    let mut host = MockUnitTrainHost::new(true);
+    dispatch_to_status_button(
+        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: false },
+        &mut host,
+    );
+    assert_eq!(host.can_produce_counts, vec![1]);
+    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 0)]);
+
+    // Shift+right-click cancels 5 queued units even when live key state reports Shift is not held.
+    let mut host = MockUnitTrainHost::new(false);
+    dispatch_to_status_button(
+        Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: true },
+        &mut host,
+    );
+    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_REMOVE, 1)]);
+
+    // After dispatch exits, override is cleared and direct toolkit calls fall back to live key state.
+    let mut host = MockUnitTrainHost::new(true);
+    status_button::button_up(&mut host);
+    assert_eq!(host.can_produce_counts, vec![5]);
+    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+}
