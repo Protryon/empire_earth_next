@@ -284,8 +284,8 @@ impl ChatInputDialog {
         // Recipient radio buttons (controls 2..=5; hidden for observers)
         if !self.snapshot.is_observer {
             let mut radio_skin = self.assets.radio.clone();
-            radio_skin.text_size = 15.0 * sy;
-            radio_skin.icon_size = 18.0 * sy;
+            radio_skin.text_size = 13.5 * sy;
+            radio_skin.icon_size = 16.0 * sy;
             for recipient in Recipient::ALL {
                 let rr = theme::scale_frac_rect(RECT_RADIOS[recipient.index()], size);
                 let checked = self.snapshot.recipient == recipient;

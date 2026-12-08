@@ -211,7 +211,7 @@ impl CustomCampaignDialog {
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let title = container(
             text(self.snapshot.title.clone())
-                .size(26.0 * sy)
+                .size(22.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Normal))
                 .color(Color::BLACK),
         )
@@ -247,11 +247,11 @@ impl CustomCampaignDialog {
         let desc_scroll = scrollable(
             container(
                 text(self.snapshot.description.clone())
-                    .size(12.0 * sy)
+                    .size(11.5 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE),
             )
-            .padding([3.0 * sy, 5.0 * sx])
+            .padding([2.0 * sy, 3.0 * sx])
             .width(Length::Fill),
         )
         .width(Length::Fill)

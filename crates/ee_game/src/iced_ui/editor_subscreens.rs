@@ -1065,15 +1065,16 @@ impl EditorSubscreensScreen {
         let arrow = &self.assets.chrome.controls.combo.arrow;
         let gold = Color::from_rgb8(245, 225, 145);
 
+        let dark_bg = Color::from_rgba(0.0, 0.0, 0.0, 0.40);
         let dark_hdr = |caption: &'static str| -> Element<'_, Message, R> {
             container(text(caption).font(font).size(text_sz).color(gold))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(alignment::Horizontal::Center)
                 .align_y(alignment::Vertical::Center)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
-                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border::default(),
                     ..container::Style::default()
                 })
                 .into()
@@ -1085,37 +1086,37 @@ impl EditorSubscreensScreen {
                 .height(Length::Fill)
                 .padding([0.0, 3.0 * sx])
                 .align_y(alignment::Vertical::Center)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
-                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(dark_bg)),
+                    border: Border { color: Color::from_rgba(0.65, 0.65, 0.65, 0.45), width: 1.0, radius: 0.0.into() },
                     ..container::Style::default()
                 })
                 .into()
         };
 
         let dark_combo = |value: &'static str| -> Element<'_, Message, R> {
-            container(
-                row![
-                    text(value).font(font).size(text_sz).color(gold).width(Length::Fill),
-                    image::Image::new(arrow.clone())
-                        .width(Length::Fixed(16.0 * sx))
-                        .height(Length::Fixed(16.0 * sy))
-                        .content_fit(ContentFit::Fill),
-                ]
-                .align_y(alignment::Vertical::Center)
-                .padding([0.0, 2.0 * sx]),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
-                border: Border { color: Color::from_rgba(0.75, 0.75, 0.75, 0.55), width: 1.0, radius: 0.0.into() },
-                ..container::Style::default()
-            })
+            row![
+                container(text(value).font(font).size(text_sz).color(gold))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(alignment::Vertical::Center)
+                    .padding([0.0, 3.0 * sx])
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dark_bg)),
+                        border: Border::default(),
+                        ..container::Style::default()
+                    }),
+                image::Image::new(arrow.clone())
+                    .width(Length::Fixed(16.0 * sx))
+                    .height(Length::Fixed(16.0 * sy))
+                    .content_fit(ContentFit::Fill),
+            ]
+            .spacing(1.0 * sx)
+            .align_y(alignment::Vertical::Center)
             .into()
         };
 
-        // Top 5 sub-tab buttons (`Player Page 1`, `Player Page 2`, `AI Settings`, `Tech Tree`, `Options`)
+        // Top 5 sub-tab buttons (`editor_players.rs:678-688`: x = 0, 151, 302, 453, 604; w = 150, h = 22)
         let sub_tabs = [
             ("Player Page 1", PlayersPage::General, "esub_players_general"),
             ("Player Page 2", PlayersPage::Diplomacy, "esub_players_diplomacy"),
@@ -1127,7 +1128,7 @@ impl EditorSubscreensScreen {
             let skin = FlatButtonSkin {
                 background: Color::BLACK,
                 pressed_background: Color::from_rgba(0.12, 0.12, 0.12, 0.95),
-                border_color: Color::from_rgba(0.35, 0.35, 0.35, 0.7),
+                border_color: Color::from_rgb8(130, 130, 130),
                 font,
                 text_size: text_sz,
                 text_color: Color::WHITE,
@@ -1136,61 +1137,61 @@ impl EditorSubscreensScreen {
             let msg =
                 if i == 3 { Message::SelectSubscreen(SubscreenKind::Tech) } else { Message::SelectPlayersPage(page) };
             layers.push(place(
-                4.0 + i as f32 * 149.0,
+                i as f32 * 151.0,
                 0.0,
-                145.0,
-                21.0,
+                150.0,
+                22.0,
                 FlatButton::new(skin, key, label).on_press(msg).into(),
             ));
         }
 
-        // Left column: Max Players, All Players, Set All Players
-        layers.push(place(4.0, 24.0, 126.0, 16.0, dark_hdr("Max Players")));
-        layers.push(place(4.0, 44.0, 126.0, 19.0, dark_combo("2 Players")));
-        layers.push(place(4.0, 72.0, 102.0, 16.0, dark_hdr("All Players")));
+        // Left column (`editor_players.rs:634, 662-663`: Max Players x=5,y=25,w=125; combo y=47,h=20; All Players y=74)
+        layers.push(place(5.0, 25.0, 125.0, 16.0, dark_hdr("Max Players")));
+        layers.push(place(5.0, 47.0, 125.0, 19.0, dark_combo("2 Players")));
+        layers.push(place(5.0, 74.0, 100.0, 16.0, dark_hdr("All Players")));
         let set_all_skin = FlatButtonSkin {
             background: Color::BLACK,
             pressed_background: Color::from_rgba(0.15, 0.15, 0.15, 0.95),
-            border_color: Color::TRANSPARENT,
+            border_color: Color::from_rgb8(130, 130, 130),
             font,
             text_size: text_sz,
             text_color: Color::WHITE,
             focus_color: theme::BUTTON_FOCUS_COLOR,
         };
         layers.push(place(
-            4.0,
-            92.0,
-            102.0,
-            20.0,
+            5.0,
+            94.0,
+            100.0,
+            22.0,
             FlatButton::new(set_all_skin, "esub_players_set_all", "Set All Players").into(),
         ));
 
-        // Resources header & 5 columns
-        layers.push(place(144.0, 24.0, 276.0, 16.0, dark_hdr("Resources")));
+        // Resources header & 5 columns (`editor_players.rs:633, 637`: x=145, w=290; cols x=145+c*55, w=55, y=50)
+        layers.push(place(145.0, 25.0, 290.0, 16.0, dark_hdr("Resources")));
         for (c, name) in ["Food", "Wood", "Stone", "Gold", "Iron"].iter().enumerate() {
-            layers.push(place(144.0 + c as f32 * 55.0, 44.0, 52.0, 16.0, dark_hdr(name)));
-            layers.push(place(144.0 + c as f32 * 55.0, 72.0, 52.0, 19.0, dark_cell("1000")));
+            layers.push(place(145.0 + c as f32 * 55.0, 50.0, 53.0, 16.0, dark_hdr(name)));
+            layers.push(place(145.0 + c as f32 * 55.0, 74.0, 53.0, 24.0, dark_cell("1000")));
         }
 
-        // Start Epoch / End Epoch headers & All Players combos
-        layers.push(place(432.0, 44.0, 174.0, 16.0, dark_hdr("Start Epoch")));
-        layers.push(place(612.0, 44.0, 174.0, 16.0, dark_hdr("End Epoch")));
-        layers.push(place(432.0, 72.0, 174.0, 19.0, dark_combo("Prehistoric Age")));
-        layers.push(place(612.0, 72.0, 174.0, 19.0, dark_combo("Space Age")));
+        // Start Epoch / End Epoch headers & All Players combos (`editor_players.rs:640-641, 883-884`: x=440 & 620, w=175)
+        layers.push(place(440.0, 50.0, 175.0, 16.0, dark_hdr("Start Epoch")));
+        layers.push(place(620.0, 50.0, 175.0, 16.0, dark_hdr("End Epoch")));
+        layers.push(place(440.0, 74.0, 175.0, 19.0, dark_combo("Prehistoric Age")));
+        layers.push(place(620.0, 74.0, 175.0, 19.0, dark_combo("Space Age")));
 
-        // Player rows (`Human` blue, `Player 2` red)
+        // Player rows (`editor_players.rs:675`: y = 130 + r * 26, h = 24; swatch x = 113, w = 22)
         let default_rows = [
             ("Human", Color::from_rgb8(0, 0, 255), ["15000", "15000", "5000", "10000", "10000"]),
             ("Player 2", Color::from_rgb8(255, 0, 0), ["15000", "15000", "5000", "10000", "10000"]),
         ];
         for (r, (name, swatch, vals)) in default_rows.into_iter().enumerate() {
-            let y = 130.0 + r as f32 * 24.0;
-            layers.push(place(4.0, y, 102.0, 19.0, dark_cell(name)));
+            let y = 130.0 + r as f32 * 26.0;
+            layers.push(place(5.0, y, 100.0, 24.0, dark_cell(name)));
             layers.push(place(
-                110.0,
+                113.0,
                 y,
-                20.0,
-                19.0,
+                22.0,
+                24.0,
                 container(Space::new().width(Length::Fill).height(Length::Fill))
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -1202,10 +1203,10 @@ impl EditorSubscreensScreen {
                     .into(),
             ));
             for (c, val) in vals.iter().enumerate() {
-                layers.push(place(144.0 + c as f32 * 55.0, y, 52.0, 19.0, dark_cell(val)));
+                layers.push(place(145.0 + c as f32 * 55.0, y, 53.0, 24.0, dark_cell(val)));
             }
-            layers.push(place(432.0, y, 174.0, 19.0, dark_combo("Prehistoric Age")));
-            layers.push(place(612.0, y, 174.0, 19.0, dark_combo("Space Age")));
+            layers.push(place(440.0, y, 175.0, 19.0, dark_combo("Prehistoric Age")));
+            layers.push(place(620.0, y, 175.0, 19.0, dark_combo("Space Age")));
         }
     }
 

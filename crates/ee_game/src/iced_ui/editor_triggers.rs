@@ -20,7 +20,7 @@ use ee_iced::{
 use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
-use super::hud::is_point_in_rects;
+use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, CTL_TAB_BASE, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
 use crate::screens::editor_ids::{
@@ -395,10 +395,13 @@ pub trait EditorTriggersHost {
     fn list_selection(&mut self, control: u32) -> Option<usize>;
     fn is_visible(&mut self, control: u32) -> bool;
     fn is_checked(&mut self, control: u32) -> bool;
+    fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
+        MinimapSnapshot::default()
+    }
 }
 
 /// Immutable snapshot of the Scenario Editor Trigger / Condition / Effect / Action workbench.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub active_sub: TriggerSubScreen,
     pub ui_hidden: bool,
@@ -430,6 +433,7 @@ pub struct Snapshot {
     pub area_props: Vec<PropertyRow>,
     pub has_live_entries: bool,
     pub status_text: String,
+    pub minimap: MinimapSnapshot,
 }
 
 impl Snapshot {
@@ -509,6 +513,7 @@ impl Snapshot {
             area_props: default_area_props(),
             has_live_entries: !raw_empty,
             status_text: format!("Trigger Editor — {}", active_sub.label()),
+            minimap: host.minimap(169.84, 169.84),
         }
     }
 }
@@ -998,13 +1003,30 @@ fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(
 pub struct EditorTriggersScreen {
     assets: Assets,
     snapshot: Snapshot,
+    gpu_minimap: Option<(u64, MinimapSnapshot)>,
     action_category: Option<String>,
     action_filter: String,
 }
 
 impl EditorTriggersScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        Self { assets, snapshot, action_category: None, action_filter: String::new() }
+        Self { assets, snapshot, gpu_minimap: None, action_category: None, action_filter: String::new() }
+    }
+
+    pub fn gpu_minimap_revision(&self) -> u64 {
+        self.gpu_minimap.as_ref().map(|(rev, _)| *rev).unwrap_or(0)
+    }
+
+    pub fn set_gpu_minimap(&mut self, revision: u64, snapshot: MinimapSnapshot) {
+        self.gpu_minimap = Some((revision, snapshot));
+    }
+
+    pub fn clear_gpu_minimap(&mut self) {
+        self.gpu_minimap = None;
+    }
+
+    pub fn active_minimap(&self) -> &MinimapSnapshot {
+        self.gpu_minimap.as_ref().map(|(_, m)| m).unwrap_or(&self.snapshot.minimap)
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -1019,6 +1041,9 @@ impl EditorTriggersScreen {
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot.status_text = snapshot.status_text;
         self.snapshot.selected_map_units = snapshot.selected_map_units;
+        if snapshot.minimap.source.to_handle().is_some() || snapshot.minimap.source.gpu_view().is_some() {
+            self.snapshot.minimap = snapshot.minimap;
+        }
     }
 
     /// Logical rectangles occupied by visible Trigger Editor panels (`y = 447..768`) so `iced_ui::offer` lets 3D map
@@ -1274,10 +1299,10 @@ impl EditorTriggersScreen {
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
 
-        // 1. Upper `scenpart.png` panel (`y = 447..609`, exact 162px tile height so rows align 1:1 with `scenpart.png`;
-        //    the lower panel drawn next at `y = 606..768` cleanly covers rows 606..609).
+        // 1. Upper `scenpart.png` panel (`y = 448..610`, exact 162px tile height starting at y=448 per
+        //    `editor_trigx.rs:294`; the lower panel drawn next at `y = 606..768` cleanly covers rows 606..610).
         layers.push(place_rect(
-            Rectangle { x: 0.0, y: 447.0 * sy, width: size.width, height: 162.0 * sy },
+            Rectangle { x: 0.0, y: 448.0 * sy, width: size.width, height: 162.0 * sy },
             image::Image::new(self.assets.chrome.panel_bg.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1293,7 +1318,8 @@ impl EditorTriggersScreen {
                 .content_fit(ContentFit::Fill),
         ));
 
-        // 3. Five trigger sub-tab buttons (`Trigger`, `Condition`, `Effect`, `Object`, `Area`) at top-left of upper panel
+        // 3. Five trigger sub-tab buttons (`Trigger`, `Condition`, `Effect`, `Object`, `Area`) at exact
+        //    `editor_trigx.rs:1482-1485` coords (`left = k * 60 + 4, y = 458..477`, 58x20, bg 0.4)
         const SHORT_LABELS: [(&str, TriggerSubScreen); 5] = [
             ("Trigger", TriggerSubScreen::Triggers),
             ("Condition", TriggerSubScreen::Conditions),
@@ -1304,13 +1330,9 @@ impl EditorTriggersScreen {
         for (i, (label, sub)) in SHORT_LABELS.into_iter().enumerate() {
             let active = self.snapshot.active_sub == sub;
             let skin = FlatButtonSkin {
-                background: Color::from_rgba(0.0, 0.0, 0.0, if active { 0.35 } else { 0.48 }),
+                background: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
                 pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.65),
-                border_color: if active {
-                    Color::from_rgba(0.85, 0.85, 0.85, 0.7)
-                } else {
-                    Color::from_rgba(0.3, 0.25, 0.18, 0.65)
-                },
+                border_color: if active { Color::from_rgba(0.75, 0.75, 0.75, 0.65) } else { Color::TRANSPARENT },
                 font,
                 text_size: text_sz,
                 text_color: gold,
@@ -1318,14 +1340,14 @@ impl EditorTriggersScreen {
             };
             layers.push(place(
                 4.0 + i as f32 * 60.0,
-                455.0,
+                458.0,
                 58.0,
-                18.0,
+                20.0,
                 FlatButton::new(skin, sub.probe_key(), label).on_press(Message::SelectSubScreen(sub)).into(),
             ));
         }
 
-        // 4. Entry list box (`x = 4..304, y = 475..583`) + scrollbar strip (`306..322`)
+        // 4. Entry list box (`editor_tscreen.rs:158`: x = 4..304, y = 480..585)
         let entry_box: Element<'_, Message, R> = if self.snapshot.has_live_entries {
             TreeView::new(
                 editor_skin.clone(),
@@ -1344,7 +1366,7 @@ impl EditorTriggersScreen {
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .style(|_| container::Style {
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.44))),
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
                         border: Border {
                             color: Color::from_rgba(0.75, 0.75, 0.75, 0.65),
                             width: 1.0,
@@ -1355,13 +1377,56 @@ impl EditorTriggersScreen {
             )
             .into()
         };
-        layers.push(place(4.0, 475.0, 300.0, 108.0, entry_box));
+        layers.push(place(4.0, 480.0, 300.0, 105.0, entry_box));
 
-        // 5. `New` button (`x = 4..94, y = 587..603`)
+        // 4b. Side buttons right of the entry list (`editor_tscreen.rs:183-194`, `editor_shells.rs:536-548`:
+        //     priority up, priority down, debug IDs checkbox at x = 305, y = 500/520/540, 20x19)
+        let up_btn = button(
+            image::Image::new(self.assets.chrome.scroll_up.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(Message::EntryToolbar(EntryToolbarOp::PriorityUp));
+        layers.push(place(305.0, 500.0, 20.0, 19.0, ProbeWrap::new("et_btn_up", "Up", up_btn).into()));
+
+        let down_btn = button(
+            image::Image::new(self.assets.chrome.scroll_down.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(Message::EntryToolbar(EntryToolbarOp::PriorityDown));
+        layers.push(place(305.0, 520.0, 20.0, 19.0, ProbeWrap::new("et_btn_down", "Down", down_btn).into()));
+
+        let ids_icon = if self.snapshot.show_debug_ids {
+            &self.assets.chrome.controls.checkbox.checked
+        } else {
+            &self.assets.chrome.controls.checkbox.unchecked
+        };
+        let ids_btn = button(
+            image::Image::new(ids_icon.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(Message::EntryToolbar(EntryToolbarOp::ShowDebugIds));
+        layers.push(place(305.0, 540.0, 20.0, 19.0, ProbeWrap::new("et_chk_debug_ids", "Show IDs", ids_btn).into()));
+
+        // 5. `New` button (`editor_tscreen.rs:132`: x = 4..94, y = 586..606, 90x20)
         let new_skin = FlatButtonSkin {
-            background: Color::from_rgba(0.0, 0.0, 0.0, 0.48),
+            background: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
             pressed_background: Color::from_rgba(0.0, 0.0, 0.0, 0.70),
-            border_color: Color::from_rgba(0.35, 0.30, 0.22, 0.7),
+            border_color: Color::from_rgba(0.65, 0.65, 0.65, 0.6),
             font,
             text_size: text_sz,
             text_color: gold,
@@ -1369,9 +1434,9 @@ impl EditorTriggersScreen {
         };
         layers.push(place(
             4.0,
-            587.0,
+            586.0,
             90.0,
-            17.0,
+            20.0,
             FlatButton::new(new_skin, "et_btn_new", "New").on_press(Message::EntryToolbar(EntryToolbarOp::New)).into(),
         ));
 
@@ -1401,8 +1466,20 @@ impl EditorTriggersScreen {
             },
         ));
 
-        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`)
-        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size));
+        // 8. Bottom-right minimap (`854.16..1024, 598.16..768`) + Hide-UI corner checkbox (`850, 718, 18x18`)
+        layers.push(scenario_editor::view_editor_minimap::<Message, R>(size, self.active_minimap()));
+        let hide_ui_btn = button(
+            image::Image::new(self.assets.chrome.controls.checkbox.checked.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(Message::ToggleHideUi);
+        layers.push(place(851.0, 719.0, 16.0, 16.0, ProbeWrap::new("et_chk_hide_ui", "Hide UI", hide_ui_btn).into()));
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
