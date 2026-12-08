@@ -18,8 +18,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::geval::vertarr::{
-    ee_ge_pa_destroy, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new,
-    ee_ge_va_set_vertex, ee_ge_va_type, ee_ge_va_vertices, EeGePolygonArray, EeGeVertexArray,
+    ee_ge_pa_destroy, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new, ee_ge_va_set_vertex,
+    EeGePolygonArray, EeGeVertexArray,
 };
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
@@ -988,26 +988,14 @@ fn exec_fx(cmd: FxCmd) -> i32 {
                 0
             }
             FxCmd::BatchDraw(which, count, texture) => {
-                let polygons = BATCH_POLYGONS.load(Ordering::Relaxed) as *mut EeGePolygonArray;
                 let vertices = batch_vertices(which);
-                let (pa, va) = (&mut *polygons, &mut *vertices);
-                if let EeGeVertexArray::Color(a) = &*va {
+                let va = &*vertices;
+                if let EeGeVertexArray::Color(a) = va {
                     let n = (count as usize).min(a.vertices().len());
                     let batch = ee_render::renderer::effects::EffectBatchKind::from_batch(which == 0);
-                    if super::ro_models::record_batch(batch, &a.vertices()[..n], texture as usize) {
-                        return 0;
-                    }
+                    let _ = super::ro_models::record_batch(batch, &a.vertices()[..n], texture as usize);
                 }
-                ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
-                    super::rast::rasterizer_objects().1,
-                    super::rast::screen_index(),
-                    ee_ge_pa_indices(pa),
-                    count / 2,
-                    ee_ge_va_type(va),
-                    ee_ge_va_vertices(va),
-                    count,
-                    texture,
-                ) as i32
+                0
             }
             FxCmd::DecalImpact(geff, pt) => {
                 ee_gfx_effects_decal_impact(geff, pt);

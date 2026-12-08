@@ -171,13 +171,7 @@ pub(crate) fn cu_model_prepare(ctl: usize) {
 pub(crate) fn cu_model_draw(ctl: usize, screen: u32) {
     let m = with_rec!(ctl, CommandUnits, CuO, |r| r.mModel);
     let ortho = cu_ortho();
-    crate::gamecpp::ro_models::dispatch_model_draw(
-        m,
-        |model| crate::gamecpp::ro_models::draw_model(model, 1.0, screen, ortho),
-        |model| {
-            let _ = on(screen).draw_model(model as usize, 1.0, ortho);
-        },
-    );
+    crate::gamecpp::ro_models::draw_model(m, 1.0, screen, ortho);
 }
 
 // ---- the ground point under the mouse
