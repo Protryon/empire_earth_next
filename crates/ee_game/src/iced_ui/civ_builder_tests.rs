@@ -560,3 +560,9 @@ fn snapshot_load_dialog() {
     let mut sim = simulator(&s);
     check_snapshot(&mut sim, "civ_builder_load");
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen_with(DialogSnapshot::None);
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("civ_builder", |size| s.view::<Cpu>(size));
+}

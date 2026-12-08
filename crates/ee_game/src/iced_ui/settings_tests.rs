@@ -457,3 +457,9 @@ fn pixels_all_three_tabs() {
     };
     assert!(video != audio && audio != iface && video != iface);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen();
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("settings", |size| s.view::<Cpu>(size));
+}

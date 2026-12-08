@@ -217,3 +217,11 @@ fn pixels_load_game_and_scenario_picker() {
     assert_ne!(load_plain, load_selected);
     assert_ne!(load_plain, scen_plain);
 }
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen(FilePickerKind::LoadGame, load_game_snapshot(Some(0)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("file_picker_load", |size| s.view::<Cpu>(size));
+    let s2 = screen(FilePickerKind::Scenario, scenario_snapshot(Some(0)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("file_picker_scenario", |size| s2.view::<Cpu>(size));
+}

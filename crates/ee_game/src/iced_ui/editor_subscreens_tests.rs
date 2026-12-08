@@ -244,3 +244,24 @@ fn golden_snapshots_for_editor_subscreens() {
         }
     }
 }
+
+#[test]
+fn emitted_subscreen_events_are_valid_scenario_editor_events() {
+    let mut host = FakeSubscreensHost::sample(0);
+    let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let actions = screen.update(Message::SelectSubscreen(SubscreenKind::Areas));
+    assert!(actions.iter().any(
+        |a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_SHOW_TAB)
+    ));
+    let actions = screen.update(Message::CenterOnArea);
+    assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let mut host = FakeSubscreensHost::sample(0);
+    let screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("editor_subscreens", |size| {
+        screen.view::<Cpu>(size)
+    });
+}

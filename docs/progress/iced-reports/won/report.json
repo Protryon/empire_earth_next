@@ -1,0 +1,388 @@
+{
+  "exercise": "won",
+  "a": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/lan_game/20261208-084548-s0",
+  "b": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/lan_game/20261208-084629-s0",
+  "switches": [
+    "ui_iced.main_menu",
+    "ui_iced.single_player",
+    "ui_iced.settings",
+    "ui_iced.random_map",
+    "ui_iced.campaign",
+    "ui_iced.load_save",
+    "ui_iced.scenario_picker",
+    "ui_iced.pause_menu",
+    "ui_iced.chat_log",
+    "ui_iced.post_game",
+    "ui_iced.civ_builder",
+    "ui_iced.hud",
+    "ui_iced.save_game",
+    "ui_iced.game_tools",
+    "ui_iced.scenario_intro",
+    "ui_iced.diplomacy",
+    "ui_iced.scenario_editor",
+    "ui_iced.custom_campaign",
+    "ui_iced.campaign_scenario",
+    "ui_iced.civ_choice",
+    "ui_iced.chat_input",
+    "ui_iced.splash",
+    "ui_iced.editor_subscreens",
+    "ui_iced.campaign_editor",
+    "ui_iced.editor_triggers",
+    "ui_iced.lan_lobby",
+    "ui_iced.won_internet",
+    "ui_iced.won_dialogs",
+    "ui_iced.won_staging"
+  ],
+  "tolerance": 8,
+  "max_diff": 2.0,
+  "overrides": {},
+  "passed": false,
+  "failures": [
+    "host-lobby-open: diff 96.12% > limit 2.00%",
+    "host-staging-host: diff 2.71% > limit 2.00%",
+    "host-staging-ready: diff 3.00% > limit 2.00%",
+    "joiner-lobby-open: diff 96.12% > limit 2.00%",
+    "joiner-staging-joiner: diff 2.81% > limit 2.00%"
+  ],
+  "milestones": {
+    "host-create-dialog": {
+      "share": 0.018458048502604168,
+      "diff_pct": 1.8458,
+      "pixels": 14516,
+      "box": [
+        11,
+        50,
+        1012,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "host-lan-screen": {
+      "share": 0.01120758056640625,
+      "diff_pct": 1.1208,
+      "pixels": 8814,
+      "box": [
+        11,
+        50,
+        1012,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "host-lobby-open": {
+      "share": 0.961218516031901,
+      "diff_pct": 96.1219,
+      "pixels": 755933,
+      "box": [
+        0,
+        0,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "host-staging-host": {
+      "share": 0.027088165283203125,
+      "diff_pct": 2.7088,
+      "pixels": 21303,
+      "box": [
+        11,
+        50,
+        968,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "host-staging-ready": {
+      "share": 0.03002166748046875,
+      "diff_pct": 3.0022,
+      "pixels": 23610,
+      "box": [
+        11,
+        50,
+        997,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "joiner-lan-list": {
+      "share": 0.012889862060546875,
+      "diff_pct": 1.289,
+      "pixels": 10137,
+      "box": [
+        11,
+        50,
+        1012,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "joiner-lan-screen": {
+      "share": 0.01151275634765625,
+      "diff_pct": 1.1513,
+      "pixels": 9054,
+      "box": [
+        11,
+        50,
+        1012,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "joiner-lobby-open": {
+      "share": 0.9612172444661459,
+      "diff_pct": 96.1217,
+      "pixels": 755932,
+      "box": [
+        0,
+        0,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "joiner-staging-joiner": {
+      "share": 0.02809906005859375,
+      "diff_pct": 2.8099,
+      "pixels": 22098,
+      "box": [
+        11,
+        50,
+        968,
+        742
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_b": {
+        "form": null,
+        "stack": null,
+        "pt": null,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    }
+  },
+  "summary": {
+    "total": 9,
+    "passed": 4,
+    "failed": 5,
+    "state_mismatches": 0
+  }
+}

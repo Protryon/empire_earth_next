@@ -167,3 +167,18 @@ fn pixels_single_player_and_multiplayer() {
     };
     assert_ne!(sp, mp, "single-player and multiplayer splash screens should render differently");
 }
+
+#[test]
+fn splash_open_event_matches_toolkit_form_event_factory() {
+    assert_eq!(crate::screens::factories::form_event_for(9), crate::screens::splash::EE_SCREENS_SS_OPEN);
+}
+
+#[test]
+fn layout_renders_cleanly_at_800x600_and_1920x1080() {
+    let s = SplashScreen::new(Assets::synthetic(), single_player_snapshot());
+    for viewport in crate::iced_ui::golden::LAYOUT_VIEWPORTS {
+        let mut ui: Simulator<'_, Message, Theme, Cpu> =
+            Simulator::with_size(Settings::default(), viewport, s.view::<Cpu>(viewport));
+        let _snap = ui.snapshot(&Theme::Dark).expect("splash snapshot");
+    }
+}

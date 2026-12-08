@@ -961,3 +961,18 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
     assert_ne!(lobby_800, lobby_1024);
     assert_ne!(login_1024, lobby_1024);
 }
+
+#[test]
+fn won_server_select_open_event_matches_toolkit_form_event_factory() {
+    assert_eq!(crate::screens::factories::form_event_for(8), crate::screens::factories::EE_SCREENS_CPP_WNS_OPEN);
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_login", |size| s.view::<Cpu>(size));
+    let lobby = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_internet_lobby", |size| {
+        lobby.view::<Cpu>(size)
+    });
+}

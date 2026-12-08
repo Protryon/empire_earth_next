@@ -524,3 +524,23 @@ fn pixels_plain_and_combo_open() {
     };
     assert_ne!(plain, combo_open);
 }
+
+#[test]
+fn emitted_events_are_valid_toolkit_lobby_events() {
+    use crate::screens::lobby_form::is_lobby_event;
+    let mut s = screen();
+    for msg in [Message::StartGame, Message::Cancel, Message::ToggleCheck(0), Message::ToggleCheck(1)] {
+        let action = s.update(msg).expect("lobby action");
+        match action {
+            Action::LobbyEvent { event, .. }
+            | Action::LobbyCombo { event, .. }
+            | Action::LobbyCheckbox { event, .. } => assert!(is_lobby_event(event), "invalid lobby event {event:#x}"),
+        }
+    }
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen();
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("random_map", |size| s.view::<Cpu>(size));
+}

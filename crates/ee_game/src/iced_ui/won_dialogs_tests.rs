@@ -797,3 +797,15 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(connect_wait, lobby_file);
     assert_ne!(lobby_options, lobby_file);
 }
+
+#[test]
+fn dialog_controls_dispatch_expected_actions() {
+    let mut s = screen(WonDialog::DirectConnect(sample_direct_connect()));
+    assert!(!s.update(Message::DirectConnectCancel).is_empty());
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = screen(WonDialog::LanPort(LanPortDialog::new(8585, 33334)));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_dialogs", |size| s.view::<Cpu>(size));
+}

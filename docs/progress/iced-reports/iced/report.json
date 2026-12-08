@@ -1,0 +1,1543 @@
+{
+  "exercise": "iced",
+  "a": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/fixture_game/20261208-084103-s0",
+  "b": "/home/ubuntu/empire_earth_next/.dev/worktree/.wt-iced-i5/build/fixture_game/20261208-084344-s0",
+  "switches": [
+    "ui_iced.main_menu",
+    "ui_iced.single_player",
+    "ui_iced.settings",
+    "ui_iced.random_map",
+    "ui_iced.campaign",
+    "ui_iced.load_save",
+    "ui_iced.scenario_picker",
+    "ui_iced.pause_menu",
+    "ui_iced.chat_log",
+    "ui_iced.post_game",
+    "ui_iced.civ_builder",
+    "ui_iced.hud",
+    "ui_iced.save_game",
+    "ui_iced.game_tools",
+    "ui_iced.scenario_intro",
+    "ui_iced.diplomacy",
+    "ui_iced.scenario_editor",
+    "ui_iced.custom_campaign",
+    "ui_iced.campaign_scenario",
+    "ui_iced.civ_choice",
+    "ui_iced.chat_input",
+    "ui_iced.splash",
+    "ui_iced.editor_subscreens",
+    "ui_iced.campaign_editor",
+    "ui_iced.editor_triggers",
+    "ui_iced.lan_lobby",
+    "ui_iced.won_internet",
+    "ui_iced.won_dialogs",
+    "ui_iced.won_staging"
+  ],
+  "tolerance": 8,
+  "max_diff": 2.0,
+  "overrides": {},
+  "passed": false,
+  "failures": [
+    "campaign-editor: diff 6.80% > limit 2.00%",
+    "campaign-picker: diff 3.38% > limit 2.00%",
+    "campaign-scenario: diff 6.23% > limit 2.00%",
+    "chat-input: diff 2.71% > limit 2.00%",
+    "chat-log: diff 3.19% > limit 2.00%",
+    "civ-builder: diff 3.97% > limit 2.00%",
+    "civ-save: diff 7.44% > limit 2.00%",
+    "custom-campaign: diff 5.68% > limit 2.00%",
+    "diplomacy: diff 5.55% > limit 2.00%",
+    "editor-players-tab: diff 3.12% > limit 2.00%",
+    "editor-terrain-tab: diff 3.79% > limit 2.00%",
+    "main-menu: diff 3.04% > limit 2.00%",
+    "pause-menu: diff 3.98% > limit 2.00%",
+    "post-game: diff 3.19% > limit 2.00%",
+    "random-map-setup: diff 3.58% > limit 2.00%",
+    "scenario-intro: diff 15.25% > limit 2.00%",
+    "settings-audio: diff 3.62% > limit 2.00%",
+    "settings-interface: diff 3.54% > limit 2.00%",
+    "settings-video: diff 4.09% > limit 2.00%",
+    "single-player: diff 2.67% > limit 2.00%"
+  ],
+  "milestones": {
+    "campaign-editor": {
+      "share": 0.06804911295572917,
+      "diff_pct": 6.8049,
+      "pixels": 53516,
+      "box": [
+        0,
+        0,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 24,
+        "stack": [
+          12,
+          9,
+          24
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 24,
+        "stack": [
+          12,
+          9,
+          24
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "campaign-picker": {
+      "share": 0.03376007080078125,
+      "diff_pct": 3.376,
+      "pixels": 26550,
+      "box": [
+        43,
+        27,
+        942,
+        758
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 8,
+        "stack": [
+          12,
+          6,
+          8
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 8,
+        "stack": [
+          12,
+          6,
+          8
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "campaign-scenario": {
+      "share": 0.062253316243489586,
+      "diff_pct": 6.2253,
+      "pixels": 48958,
+      "box": [
+        52,
+        28,
+        972,
+        754
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 33,
+        "stack": [
+          12,
+          6,
+          8,
+          33
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 33,
+        "stack": [
+          12,
+          6,
+          8,
+          33
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "chat-input": {
+      "share": 0.027109781901041668,
+      "diff_pct": 2.711,
+      "pixels": 21320,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 18,
+        "stack": [
+          12,
+          6,
+          11,
+          18
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 18,
+        "stack": [
+          12,
+          6,
+          11,
+          18
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "chat-log": {
+      "share": 0.03188959757486979,
+      "diff_pct": 3.189,
+      "pixels": 25079,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 29,
+        "stack": [
+          12,
+          6,
+          11,
+          29
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 29,
+        "stack": [
+          12,
+          6,
+          11,
+          29
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "civ-builder": {
+      "share": 0.03967920939127604,
+      "diff_pct": 3.9679,
+      "pixels": 31205,
+      "box": [
+        21,
+        158,
+        864,
+        741
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 7,
+        "stack": [
+          12,
+          9,
+          7
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 7,
+        "stack": [
+          12,
+          9,
+          7
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "civ-choice": {
+      "share": 0.015970865885416668,
+      "diff_pct": 1.5971,
+      "pixels": 12560,
+      "box": [
+        0,
+        4,
+        1023,
+        763
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 35,
+        "stack": [
+          12,
+          6,
+          11,
+          35
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_b": {
+        "form": 35,
+        "stack": [
+          12,
+          6,
+          11,
+          35
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "civ-save": {
+      "share": 0.07438405354817708,
+      "diff_pct": 7.4384,
+      "pixels": 58498,
+      "box": [
+        21,
+        158,
+        864,
+        741
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 16,
+        "stack": [
+          12,
+          9,
+          7,
+          16
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 16,
+        "stack": [
+          12,
+          9,
+          7,
+          16
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "custom-campaign": {
+      "share": 0.05677668253580729,
+      "diff_pct": 5.6777,
+      "pixels": 44651,
+      "box": [
+        43,
+        27,
+        942,
+        758
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 34,
+        "stack": [
+          12,
+          6,
+          8,
+          34
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 34,
+        "stack": [
+          12,
+          6,
+          8,
+          34
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "diplomacy": {
+      "share": 0.055454254150390625,
+      "diff_pct": 5.5454,
+      "pixels": 43611,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 27,
+        "stack": [
+          12,
+          6,
+          11,
+          27
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 27,
+        "stack": [
+          12,
+          6,
+          11,
+          27
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "editor": {
+      "share": 0.0174560546875,
+      "diff_pct": 1.7456,
+      "pixels": 13728,
+      "box": [
+        25,
+        598,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "editor-map-tab": {
+      "share": 0.0174560546875,
+      "diff_pct": 1.7456,
+      "pixels": 13728,
+      "box": [
+        25,
+        598,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "editor-players-tab": {
+      "share": 0.03124237060546875,
+      "diff_pct": 3.1242,
+      "pixels": 24570,
+      "box": [
+        0,
+        0,
+        794,
+        180
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "editor-terrain-tab": {
+      "share": 0.03787867228190104,
+      "diff_pct": 3.7879,
+      "pixels": 29789,
+      "box": [
+        5,
+        598,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "editor-triggers-tab": {
+      "share": 0.016737620035807293,
+      "diff_pct": 1.6738,
+      "pixels": 13163,
+      "box": [
+        0,
+        458,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 4294967295,
+        "stack": [
+          12,
+          9,
+          4294967295
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "game-tools": {
+      "share": 0.015912373860677082,
+      "diff_pct": 1.5912,
+      "pixels": 12514,
+      "box": [
+        158,
+        28,
+        925,
+        712
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 9,
+        "stack": [
+          12,
+          9
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 9,
+        "stack": [
+          12,
+          9
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "hud": {
+      "share": 0.006441752115885417,
+      "diff_pct": 0.6442,
+      "pixels": 5066,
+      "box": [
+        2,
+        1,
+        1022,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_b": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 30,
+        "selection": []
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "hud-selected": {
+      "share": 0.018121083577473957,
+      "diff_pct": 1.8121,
+      "pixels": 14251,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 11,
+        "stack": [
+          12,
+          6,
+          11
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "load-game": {
+      "share": 0.011755625406901041,
+      "diff_pct": 1.1756,
+      "pixels": 9245,
+      "box": [
+        26,
+        22,
+        999,
+        743
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 13,
+        "stack": [
+          12,
+          6,
+          13
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 13,
+        "stack": [
+          12,
+          6,
+          13
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "main-menu": {
+      "share": 0.030364990234375,
+      "diff_pct": 3.0365,
+      "pixels": 23880,
+      "box": [
+        0,
+        3,
+        958,
+        765
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 12,
+        "stack": [
+          12
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 12,
+        "stack": [
+          12
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "pause-menu": {
+      "share": 0.039761861165364586,
+      "diff_pct": 3.9762,
+      "pixels": 31270,
+      "box": [
+        2,
+        1,
+        1023,
+        767
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 28,
+        "stack": [
+          12,
+          6,
+          11,
+          28
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 28,
+        "stack": [
+          12,
+          6,
+          11,
+          28
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "post-game": {
+      "share": 0.031903584798177086,
+      "diff_pct": 3.1904,
+      "pixels": 25090,
+      "box": [
+        30,
+        10,
+        1004,
+        745
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 25,
+        "stack": [
+          12,
+          6,
+          25
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 25,
+        "stack": [
+          12,
+          6,
+          25
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "random-map-setup": {
+      "share": 0.03577295939127604,
+      "diff_pct": 3.5773,
+      "pixels": 28133,
+      "box": [
+        43,
+        10,
+        1015,
+        749
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 26,
+        "stack": [
+          12,
+          6,
+          26
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 26,
+        "stack": [
+          12,
+          6,
+          26
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "save-game": {
+      "share": 0.00959014892578125,
+      "diff_pct": 0.959,
+      "pixels": 7542,
+      "box": [
+        26,
+        23,
+        999,
+        743
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": true,
+      "state_a": {
+        "form": 3,
+        "stack": [
+          12,
+          6,
+          11,
+          3
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_b": {
+        "form": 3,
+        "stack": [
+          12,
+          6,
+          11,
+          3
+        ],
+        "pt": 500,
+        "selection": [
+          16777217,
+          16777218,
+          16777219,
+          16777220,
+          16777221
+        ]
+      },
+      "state_match": true,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "scenario-intro": {
+      "share": 0.1525115966796875,
+      "diff_pct": 15.2512,
+      "pixels": 119940,
+      "box": [
+        0,
+        2,
+        1023,
+        765
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 19,
+        "stack": [
+          12,
+          6,
+          8,
+          19
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 19,
+        "stack": [
+          12,
+          6,
+          8,
+          19
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "scenario-picker": {
+      "share": 0.011652628580729166,
+      "diff_pct": 1.1653,
+      "pixels": 9164,
+      "box": [
+        26,
+        22,
+        999,
+        743
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 20,
+        "stack": [
+          12,
+          6,
+          20
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 20,
+        "stack": [
+          12,
+          6,
+          20
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    },
+    "settings-audio": {
+      "share": 0.036206563313802086,
+      "diff_pct": 3.6207,
+      "pixels": 28474,
+      "box": [
+        20,
+        9,
+        1003,
+        760
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "settings-interface": {
+      "share": 0.035387674967447914,
+      "diff_pct": 3.5388,
+      "pixels": 27830,
+      "box": [
+        20,
+        9,
+        1003,
+        760
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "settings-video": {
+      "share": 0.04089228312174479,
+      "diff_pct": 4.0892,
+      "pixels": 32159,
+      "box": [
+        20,
+        9,
+        1003,
+        760
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 5,
+        "stack": [
+          12,
+          5
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "single-player": {
+      "share": 0.026728312174479168,
+      "diff_pct": 2.6728,
+      "pixels": 21020,
+      "box": [
+        43,
+        27,
+        942,
+        692
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 6,
+        "stack": [
+          12,
+          6
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_b": {
+        "form": 6,
+        "stack": [
+          12,
+          6
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "FAIL"
+    },
+    "splash": {
+      "share": 0.017079671223958332,
+      "diff_pct": 1.708,
+      "pixels": 13432,
+      "box": [
+        196,
+        513,
+        843,
+        749
+      ],
+      "size_a": [
+        1024,
+        768
+      ],
+      "size_b": [
+        1024,
+        768
+      ],
+      "limit_pct": 2.0,
+      "override_reason": null,
+      "gameplay": false,
+      "state_a": {
+        "form": 23,
+        "stack": [
+          12,
+          6,
+          23
+        ],
+        "pt": 0,
+        "selection": []
+      },
+      "state_b": {
+        "form": 23,
+        "stack": [
+          12,
+          6,
+          23
+        ],
+        "pt": 0,
+        "selection": null
+      },
+      "state_match": null,
+      "state_mismatch_reason": null,
+      "status": "PASS"
+    }
+  },
+  "summary": {
+    "total": 31,
+    "passed": 11,
+    "failed": 20,
+    "state_mismatches": 0
+  }
+}

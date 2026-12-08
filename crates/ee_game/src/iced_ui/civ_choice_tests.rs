@@ -156,3 +156,18 @@ fn pixels_default_and_with_cancel_loading() {
     };
     assert_ne!(default, with_cancel, "different selection, cancel button and loading text should change pixels");
 }
+
+#[test]
+fn emitted_events_are_valid_toolkit_civ_choice_events() {
+    use crate::screens::civ_choice::is_civ_choice_event;
+    let mut s = CivChoiceScreen::new(Assets::synthetic(), sample_snapshot(Some(0), true));
+    assert!(is_civ_choice_event(EVENT_SELECT));
+    assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_civ_choice_event(ev)));
+    assert!(matches!(s.update(Message::Cancel), Some(Action::Event(ev)) if is_civ_choice_event(ev)));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let s = CivChoiceScreen::new(Assets::synthetic(), sample_snapshot(Some(0), false));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("civ_choice", |size| s.view::<Cpu>(size));
+}

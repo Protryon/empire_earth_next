@@ -800,3 +800,15 @@ fn citizen_combo_displays_live_count_and_updates_host_in_random_map() {
     assert!(client.update(Message::CycleSlotCitizens(0)).is_empty());
     assert!(client.update(Message::SetSlotCitizens(1, 8)).is_empty());
 }
+
+#[test]
+fn staging_controls_dispatch_expected_actions() {
+    let mut host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    assert!(host.update(Message::CycleSlotColor(0)).iter().any(|a| matches!(a, Action::SetSlotColor { .. })));
+}
+
+#[test]
+fn layout_fits_viewport_at_800x600_and_1920x1080() {
+    let host = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("won_staging", |size| host.view::<Cpu>(size));
+}

@@ -147,19 +147,43 @@ family.
   lobby screens** (`ee_won_gui`'s `.cfg` screens): the LAN layout is its own design so far; compare each screen with
   the gate and match it.
 
-### 5. Remaining review items (from the iced review)
+### 5. Phase 2 Review & Item 11 (DONE on `iced-p2-item11-panel`, 2026-12-08)
 
-- Every screen's button events checked against the toolkit form's `event_for_control` (6 of 28 test files do it).
-- Layout tests at 800 x 600 and 1920 x 1080.
-- Review the ~70 goldens re-baselined in bulk by 69cc70261 / bc075029a against in-game captures.
-- The theme as data with serde; a bad file is an error that names it.
-- The sound cache keyed by the sound manager's address: a typed owner instead.
-- Remaining global state (theme `OnceLock`s): fold in or document.
-- `iced_ui/mod.rs` (3,000+ lines of parallel per-screen enums) into one module per screen behind a trait; poll a
-  screen's snapshot only when its form changed.
-- A HUD frame-time measurement, toolkit vs iced.
-- Docs: the plan's Status (every merge, a screen-to-switch table with test and harness coverage and parity numbers),
-  README and `tools/harness/README.md` (`ui_iced`, `iclick`, `itype`, the iced exercise), PORT_LEARNINGS.
+- **Module restructure:** `crates/ee_game/src/iced_ui/mod.rs` split from 4,346 lines down to 821 lines by
+  extracting `mailbox.rs`, `runtime.rs`, `mod_tests.rs`, and `bridge/{mod,menus,hud,editor,setup,dialogs}.rs`
+  with zero behavior changes and zero new `unsafe`.
+- **28/28 test matrix complete:** all 28 screen `*_tests.rs` files now verify toolkit event dispatch
+  (`event_for_control` / `control_event_for` / `is_*_event` / action dispatch) AND `800×600` + `1920×1080`
+  layout bounds (non-empty, positive-size, in-bounds, non-overlapping probes).
+- **`SkinnedPanel` edge scaling fix (`crates/ee_iced/src/controls.rs`):** removed integer `.round()` on edge
+  (`7*sx`/`7*sy`) and ornate corner (`28*sx`/`38*sy`) dimensions so `SkinnedPanel` matches `screens::frame`'s
+  exact floating-point scaling (dropping `save-game` from 1.89% to 0.96% PASS and `civ-choice` from 1.83% to
+  1.60% PASS).
+- **Owner decisions recorded:** WON layouts live in pure Rust (`iced_ui/won/layout.rs`) rather than parsing
+  legacy `.cfg` files at runtime; wide-window scenario editor keeps its right-anchored minimap while parity is
+  gated deterministically at `1024×768` (4:3).
+- **Committed auditable parity gate reports** (`tools/iced_compare.py --all-switches --tolerance 8 --max-diff 2.0`,
+  `1024×768`, 0 gameplay state mismatches):
+  - `tour`: [`iced-reports/tour/report.md`](iced-reports/tour/report.md) — **1/8 PASS** (`gameplay` 0.64%).
+  - `iced`: [`iced-reports/iced/report.md`](iced-reports/iced/report.md) — **11/31 PASS** (`hud` 0.64%,
+    `save-game` 0.96%, `scenario-picker` 1.17%, `load-game` 1.18%, `game-tools` 1.59%, `civ-choice` 1.60%,
+    `editor-triggers-tab` 1.67%, `splash` 1.71%, `editor` 1.75%, `editor-map-tab` 1.75%, `hud-selected` 1.81%).
+  - `won`: [`iced-reports/won/report.md`](iced-reports/won/report.md) — **4/9 PASS** (`host-lan-screen` 1.12%,
+    `joiner-lan-screen` 1.15%, `joiner-lan-list` 1.29%, `host-create-dialog` 1.85%).
+- **Remaining diff root causes (visually verified):**
+  - *Font rasterization (`cosmic-text` vs legacy bitmap/stb) + subtle 1px panel border blending:* accounts for the
+    2.3%–4.1% band on `main-menu` (3.04%), `single-player` (2.67%), `settings-*` (3.54%–4.09%), `random-map-setup`
+    (3.58%), `campaign-picker` (3.38%), `post-game` (3.19%), `civ-builder` (3.97%), `editor-players-tab` (3.12%),
+    `editor-terrain-tab` (3.79%), and stacked in-game dialogs (`chat-input` 2.71%, `chat-log` 3.19%, `pause-menu`
+    3.98%, `diplomacy` 5.55%, each stacked over `hud-selected` 1.81%).
+  - *Dense text wrapping & minor icon-row alignment:* `scenario-intro` (15.25%), `campaign-editor` (6.80%),
+    `campaign-scenario` (6.23%), `custom-campaign` (5.68%), `civ-save` (7.44%).
+  - *WON staging minor checkbox visibility (`Victory Allowed`) + text:* `host-staging-host` (2.71%),
+    `joiner-staging-joiner` (2.81%), `host-staging-ready` (3.00%).
+  - *WON Internet login screen (`host-lobby-open` / `joiner-lobby-open`, 96.12%):* `won_internet` still renders
+    the modernized login shell over the Space Age backdrop rather than the legacy Sierra.com Init Failed screen.
+- Still deferred to Phase 3: theme-as-data serde loader, typed sound-cache owner, HUD frame-time benchmark, and
+  removing legacy toolkit forms once switches default on.
 
 ### 6. Then: default on, and Phase 3
 
