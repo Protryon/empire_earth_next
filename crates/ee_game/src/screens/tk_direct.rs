@@ -429,13 +429,13 @@ pub(crate) fn mb_keep_picture(b: usize) {
     let file = *scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile) as usize;
     let picture = ee_base::fs::spec::read_spec_bytes(file)
         .and_then(|(_, bytes)| crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes));
-    // SAFETY: the live background's record
-    unsafe { (*bg(b)).mPicture = picture.map(|h| Box::new(h) as Box<dyn core::any::Any + Send + Sync>) };
+    direct::with_background_mut(b as *mut c_void, |r| {
+        r.mPicture = picture.map(|h| Box::new(h) as Box<dyn core::any::Any + Send + Sync>);
+    });
 }
 /// Drops the background's kept picture (a load starting again).
 pub(crate) fn mb_forget_picture(b: usize) {
-    // SAFETY: the live background's record
-    unsafe { (*bg(b)).mPicture = None };
+    direct::with_background_mut(b as *mut c_void, |r| r.mPicture = None);
 }
 /// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile))`.
 pub(crate) fn mb_file_delete() {
