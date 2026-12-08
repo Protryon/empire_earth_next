@@ -615,6 +615,9 @@ impl EeGeModel {
             });
             m.collision_id = ee_sim::geom::collision::CollisionModelId::NULL;
         }
+        // Unconditionally clear `render_model_id` before unregistering: if the device is already down
+        // (e.g. during shutdown), `with_active_renderer` is a safe no-op, and generational `ModelId`s
+        // guarantee a stale id can never alias a newly registered model.
         #[cfg(not(test))]
         if let Some(id) = m.render_model_id.take() {
             crate::gx::ffi::with_active_renderer(|r| {
@@ -924,6 +927,9 @@ impl EeGeModel {
             self.collision_id =
                 ee_sim::world::game_hooks::with_world_mut(|w| w.collision_mut().insert_or_replace(old, collision));
         }
+        // Register root static models when the renderer is active. If a model is loaded before the
+        // device is up, `with_active_renderer` is a no-op and `render_model_id` remains `None`
+        // (the draw path falls back cleanly to `sync_dynamic_model` until registered).
         #[cfg(not(test))]
         if self.parent == 0 {
             let old = self.render_model_id.take();
@@ -1681,6 +1687,14 @@ impl EeGeModel {
     }
     pub fn sub_model_handles(&self) -> &[usize] {
         self.subs.as_deref().unwrap_or(&[])
+    }
+    /// Yields `(index, ptr)` for each non-null child `GEModel*` handle without exposing raw integer round-trips to callers.
+    pub fn sub_model_ptrs(&self) -> impl Iterator<Item = (usize, crate::dx7::draw::Handle)> + '_ {
+        self.sub_model_handles()
+            .iter()
+            .enumerate()
+            .filter(|&(_, &addr)| addr != 0)
+            .map(|(i, &addr)| (i, core::ptr::with_exposed_provenance_mut(addr)))
     }
     pub fn material_handles(&self) -> &[usize] {
         self.materials.as_deref().unwrap_or(&[])
