@@ -921,12 +921,8 @@ impl EeGeModel {
             crate::openformats::find::cem_to_collision_model(model, shared, self.parent != 0, sub_ids)
         {
             let old = self.collision_id;
-            self.collision_id = ee_sim::world::game_hooks::with_world_mut(|w| {
-                if !old.is_null() {
-                    w.collision_mut().remove(old);
-                }
-                w.collision_mut().insert(collision)
-            });
+            self.collision_id =
+                ee_sim::world::game_hooks::with_world_mut(|w| w.collision_mut().insert_or_replace(old, collision));
         }
         #[cfg(not(test))]
         if self.parent == 0 {
