@@ -284,6 +284,79 @@ original's look. Each is a small change on the new renderer.
   selection rings and area rings (their ring mesh is stored again per unit: needs a content key), the placements
   (a model and screen lines), the bars, labels and the effects' models. Stone session classic vs wgpu: every shot
   within 0.1% (unit edges; the classic is itself unsteady there) but stone-volcano 1.5% (the particles).
+- 2026-12-08, R3.4b (`9fb4c2356`, `2f9bd919b`): tree parity, stage ops, colour key, mesh clearing, and `ee_render`
+  census recovery. `MeshKey` gained a 64-bit FNV-1a `content_hash` over frame-0 vertices, LOD-0 indices, center,
+  and LOD/material counts (fixing broadleaf/conifer canopy collisions and per-unit dynamic ring meshes); per-material
+  `mip_map_bias`, `StageOp` (`Modulate`/`Diffuse`/`Texture`), `AddressMode` (`Wrap`/`Clamp`/`Mirror`), and
+  `ModelState::color_key` (`t.a == 0.0` discard) wired from `GETStage` / `GERScreenState`; case-insensitive PNG
+  lookup; `MeshTable::clear` + `ModelPass::clear_meshes` between games; typed `EeGeModel` accessors brought R3.4a's
+  census rise back down. `core` 27-shot report: `map-overview` 9.08% -> 0.0006%, 26/27 shots <= 0.031%.
+- 2026-12-08, R3.5 & R3.6 (`ef9227595`, `372e96b11`): ground shadows (`Pass::Shadows`, `renderer::shadows`) and
+  effects (`Pass::Effects`, `renderer::effects` + `effect_pass`) on wgpu. Static and unit ground shadows reuse
+  `ModelPass` with alpha blend, depth test `LessEqual` without depth writes, alpha test `> 0`, and no culling.
+  Effects are ported by draw primitive (batched camera/ground quads + 3D effect models recorded in submission order).
+- 2026-12-08, R3.7, R3.8 & R3.9 (`e33b69fb4`, `96581d687`): in-world 2D (`Pass::World2d`, `renderer::world2d` +
+  `world2d_pass`: health/build bars, placement lines, selection box, floating labels via GPU text), minimap GPU
+  texture (`renderer::minimap`, composited camera trapezoid for iced HUD), and pointer sprite (`Pass::Pointer`,
+  `renderer::pointer`, drawn last after the iced overlay without save-under).
+- 2026-12-08, R3 review blockers (`r3-grid-specular-inv`):
+  - **Terrain grid, map grid-run lines, and 3D terrain polylines** (`te_grid`, `te_grid_lines`, `te_lines`) ported
+    into `TerrainPass` (`Kind::Grid`: `LineList`, viewport depth `0..0`, depth test `Less` without writes, replace
+    blend, Nearest+Repeat sampler for `AreaEffect` textures), eliminating the last 3D terrain draws on DX7 under
+    `render.engine=wgpu`.
+  - **Specular lighting** implemented in `ModelPass` (`ModelLight::specular`, `ModelState::specular`,
+    `ModelPiece::{specular, specular_power}`), wired safely via `dx7::gx::device_light_specular` with exact
+    D3D7/GX Blinn-Phong arithmetic in GE camera space (`H = normalize(dir_cam + vec3(0, -1, 0))`), clamped and added
+    before fog.
+  - **Default switched to `render.engine=wgpu`** (`crates/ee_game/src/app/settings.rs`: `mRenderEngine: 1`), keeping
+    `classic` selectable in `config.yaml` as fallback for one main merge.
+  - **Known gaps deferred to R4/R5**: chunk-resident terrain tile layers (visible plan polygons are still rebuilt
+    per frame; R5 optimization), `Textures-4x` pack lookup in `renderer::textures` (classic pack override),
+    and `EEUICCommandUnits` 3D command-target marker (`screens/cu_direct.rs`, part of the old UI layer; see R4
+    inventory below).
+
+### `ee_render` Census Before / After R3
+
+All new code in `crates/ee_render/src/renderer/` has **0 `unsafe`**, **0 `repr(C)`**, and **0 crust**. R3.4a's
+temporary crust increase in `dx7/draw_ffi.rs` (`int_dispatch` +1, `raw_ptr_fns` +2, `ptr_casts` +2) was brought
+back down in R3.4b and held flat through R3.9 + grid/specular:
+
+| Milestone | `unsafe_blocks` | `unsafe_fn` | `unsafe_total` | `repr_c` | `untyped_fns` | `int_dispatch` | `raw_ptr_fns` | `ptr_casts` |
+|---|---|---|---|---|---|---|---|---|
+| pre-R0 (`57d0adb41`) | 779 | 756 | 1539 | 42 | 249 | 115 | 915 | 400 |
+| pre-R3.4a (`ea7ca0c21`) | 595 | 649 | 1248 | 42 | 226 | 112 | 841 | 381 |
+| R3.4a (`efc44a3ad`) | 596 | 653 | 1253 | 42 | 226 | 113 | 843 | 383 |
+| R3.4b (`9fb4c2356`) | 595 | 650 | 1249 | 42 | 226 | 112 | 840 | 381 |
+| R3.9 + blockers (`r3-grid-specular-inv`) | 595 | 650 | 1249 | 42 | 226 | 112 | 840 | 381 |
+
+### R4 Deletion Inventory (audited against `crates/ee_game/` under `render.engine=wgpu`)
+
+Audit of every remaining call into `ee_render::{dx7, ge, gx}` from `crates/ee_game/src/`:
+
+#### 1. 3D world passes — ZERO active DX7 draws under `render.engine=wgpu` (ready for R4 deletion)
+
+| Pass | Classic DX7/GE entry points | Status under `render.engine=wgpu` | R4 action |
+|---|---|---|---|
+| Sky (`Pass::Sky`) | `rast.rs::draw_model` / `ee_dx7r_draw_model` via `gfx/ro_terrain.rs` | Skipped (`!sky`); drawn by `SkyPass` | Delete classic sky models/draws & `ro_views::te_sky_meshes` bridge |
+| Terrain (`Pass::Terrain`) | `ee_dx7r_draw_terrain`, `ee_dx7r_draw_terrain_highlight`, `ee_dx7r_draw_terrain_grid`, `ee_dx7r_draw_grid_lines`, `ee_dx7r_draw_3d_line` | All skipped; drawn by `TerrainPass` (terrain + highlights + `Kind::Grid` lines/polylines) | Delete `dx7/draw_terrain.rs` draw calls, `rast.rs` terrain wrappers, `gfxops_direct::draw_3d_line` |
+| Water (`Pass::Water`) | `ee_dx7r_draw_water` (`ro_views.rs::wa_render_scene`) | Skipped; drawn by `TerrainPass::draw_water` | Delete `dx7/draw_terrain.rs::draw_water_and_mark` & `rast.rs::draw_water` |
+| Ground Shadows (`Pass::Shadows`) | `ee_dx7r_draw_model` via `gfx/shadows.rs` | Recorded to `ShadowDraws`, drawn by `ModelPass` | Delete classic shadow draw path |
+| Models (`Pass::Models`) | `ee_dx7r_draw_model` (`gfxops_direct.rs:670`), `dx7/draw_ffi.rs::{GeModels, ge_model_state}` | Recorded to `ModelDraws`, drawn by `ModelPass` | Delete `dx7/draw_model.rs`, `ro_models.rs` GE bridge once models load directly into `MeshTable` |
+| Effects (`Pass::Effects`) | `ee_dx7r_draw_polygon_array` (`effect_host.rs:1001`), `ee_dx7r_draw_model` | Recorded via `ro_models::record_batch` / `EffectDraws`, drawn by `EffectPass` | Delete `ee_dx7r_draw_polygon_array` & GE batch vertex/polygon arrays |
+| In-world 2D (`Pass::World2d`) | `ee_dx7r_draw_rhombus` (`gfxops_direct.rs:541`), `ee_dx7r_draw_lines` (`gfxops_direct.rs:588,596`), `ee_dx7r_draw_text` | Recorded to `World2dDraws`, drawn by `World2dPass` | Delete `gfxops_direct.rs` 2D world draw shims |
+| Minimap (`Pass::Overlay` / iced) | `app/minimap.rs` -> `renderer::minimap` (`MinimapDesc`) | Uploaded to GPU texture for iced HUD; classic bitmap path only when `ui_iced.hud=false` | Delete `screens/mm_direct.rs` bitmap draw after iced HUD replaces form 11 |
+| Pointer (`Pass::Pointer`) | `gfx/mouse_frame.rs` save-under blits, `rts/mouse_pointer.rs` | Drawn as sprite by `PointerPass` after iced overlay | Delete `gfx/mouse_frame.rs` save-under & pointer thread |
+
+#### 2. Non-draw GE/GX infrastructure in `ee_game` (R4 deletes or replaces)
+
+- **Device/window/frame lifecycle**: `app_direct_ops.rs` (`ee_ge_initialize`, `ee_dx7r_activate_screen`, `ee_dx7sc_*`, `ee_ge_win_*`), `rts/graphics.rs` (`render_lobby` software blit, `gx::ffi::draw_into_frame`), `rts/ge_direct.rs`, `gamecpp/rast.rs`, `gamecpp/gfxops_direct.rs`, `gamecpp/render_to.rs`, `gamecpp/effect_host.rs` — replaced in R4 when `Renderer` owns the wgpu surface/device directly without GX.
+- **Test hooks**: `fixture/poll.rs` (`gx::ffi::test_set_present_hook`, `test_read_frame`) — move directly onto `Renderer::capture`.
+- **Sim/editor reads still on `ge/`**: `ge/tmobj.rs` (`EeGeTerrainMesh` visibility/stats in `ambient_io.rs`, `ro_views.rs`), `ge/physical*.rs` (model-triangle hit tests), `ge/pixel.rs` (`pack_float` in `app/minimap.rs`), `geval/values.rs` (save/load codecs in `sim_host.rs`) — keep or move to `ee_sim`/`ee_data` before deleting `ge/`.
+
+#### 3. Old UI 2D & UI-owned draws — STAYS until `iced` Phase 3 deletes the old UI
+
+- **Old UI 2D drawing**: `screens/editor_setlb_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_bitmap`, `ee_dx7r_draw_lines`), `screens/tk_direct.rs` (`ee_dx7r_draw_rhombus`, `ee_dx7r_draw_lines`), `screens/mm_direct.rs` (`rast.draw_bitmap`), `screens/obj_direct.rs` (`rast.draw_bitmap`), `ge/list2d.rs` (`ee_dx7r_draw_{bitmap,lines,rhombus}` for `ee_ui` forms), `ge/game_hosts.rs` (`ee_dx7r_draw_text{,_clipped}`), `won_front.rs` / `won_glue.rs` (old WON lobby surfaces/bitmaps), `test_fixture.rs` (old UI widget inspection).
+- **One UI-owned 3D control draw (flagged)**: `screens/cu_direct.rs:173` (`cu_model_draw` in `EEUICCommandUnits`, the right-click command target marker drawn during `EEROUserInterface::RenderScene` UI polygon drawing). It still calls `rast.draw_model` -> `ee_dx7r_draw_model` when the old UI's `CommandUnits` control renders; it retires with `ee_ui` in iced Phase 3 (or can be routed through `ModelDraws` if R4 precedes iced Phase 3).
 
 ## Hand-off (2026-12-07, end of lane `r1-renderer` round 4)
 

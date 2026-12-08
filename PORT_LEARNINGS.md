@@ -46594,3 +46594,25 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   (`find_texture_in_path`), not under `Data/Textures` only.
 - **Python on Windows writes CRLF** (`Path.write_text` translates newlines): an edit script turned whole files to
   CRLF and a commit showed every line changed. Write with `newline=''` or strip the CRs before staging.
+
+## The renderer R3.5–R3.9, terrain grid/lines, and model specular (2026-12-08)
+
+- **Content-hash `MeshKey` for shared node names and dynamic meshes.** Many distinct models (e.g. maple vs spruce
+  trees) share `"Scene Root"` and identical vertex/frame/polygon counts, and selection/area rings mutate vertex
+  colours per unit. Including an FNV-1a 64-bit hash over frame-0 vertices, LOD-0 indices, center, and LOD/material
+  counts in `MeshKey` prevents silent GPU mesh collisions without ever using raw pointer addresses.
+- **Port effects by draw primitive, not by effect kind.** The ~40 effect kinds in `gfx/effect_*.rs` all emit either
+  camera/ground quad batches or 3D models. Recording quad batches (`EffectBatchKind`) and 3D models in submission
+  order into `EffectDraws` ports all ~40 kinds at once while preserving their existing state logic.
+- **Terrain overlay lines (`DrawTerrainGrid`, `DrawGridLines`, `Draw3DLine`) share one GPU state.** All three run in
+  `EEROTerrain::RenderScene` right after highlights under `depth_range(0.0, 0.0)`, `BLEND_ONE / BLEND_ZERO` (replace),
+  `ZBUFFER_TEST_ONLY`, and `COMPARE_LESS`. Depth 0.0 < depth_buffer draws them over all terrain while still clipping
+  them against the UI panels' `z = 0.0` clears. `AreaEffect` uses `STAGE_OP_TEXTURE` with point filtering and wrap
+  addressing, so textured grid-run lines use white vertex colour (`texture * 1 == texture`) and a `Nearest + Repeat`
+  sampler.
+- **D3D7 view-space specular maps directly to GE camera space.** D3D7 view space swaps GE camera Y and Z
+  (`z_d3d = y_cam`), which is an orthogonal reflection preserving dot products. Thus GX's infinite-viewer vector
+  `(0, 0, -1)` in D3D7 view space is `(0, -1, 0)` in GE camera space (`f.camera_inverse`), and `ModelPass` reproduces
+  `gx/shaders.rs` Blinn-Phong specular (`min(rgb + clamp(sacc, 0, 1), 1)` before fog) without a separate view matrix.
+- **Readback targets in `renderer::test_gpu` are `Bgra8Unorm`.** Pixel assertions in GPU unit tests read `[B, G, R, A]`
+  order, not RGBA.
