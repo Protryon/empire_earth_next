@@ -19,7 +19,7 @@ use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::won::skin::{self, place_design, NineSlicePanel, WonSkinAssets};
+use super::won::skin::{place_design, NineSlicePanel, WonSkinAssets};
 
 /// Form ID associated with the WON Internet lobby & account screens.
 pub const FORM_WON_INTERNET: u32 = 31;
@@ -1606,7 +1606,7 @@ impl WonRootScreen {
         let bg: Element<'_, Message, R> =
             ee_iced::TiledSprite::tiled(won.main_bg_tile.clone(), DESIGN.width / 100.0, DESIGN.height / 100.0).into();
         let fleet: Element<'_, Message, R> = place_design(
-            skin::RECT_TAB_BG,
+            won.layout.root.tab_bg,
             size,
             iced_widget::image(won.fleet_bg.clone())
                 .width(Length::Fill)
@@ -1614,7 +1614,7 @@ impl WonRootScreen {
                 .content_fit(iced_core::ContentFit::Fill),
         );
         let border: Element<'_, Message, R> =
-            place_design(skin::RECT_TAB_FRAME, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy));
+            place_design(won.layout.root.tab_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy));
 
         let mut layers: Vec<Element<'_, Message, R>> = vec![bg, fleet, border];
         self.push_top_nav(&mut layers, size, sx, sy);

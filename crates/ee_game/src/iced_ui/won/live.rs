@@ -1,13 +1,11 @@
 //! The LAN and WON lobby screens' live hosts: what the iced screens (`lan_lobby`, `won_internet`, `won_dialogs`,
 //! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
 
-use std::cell::Cell;
-
 use ee_base::plat_ui::event::PlatInput;
 use ee_iced::events::{self, KeyInput, TextInput};
 
 use super::super::{won_dialogs, won_internet, ScreenId};
-use super::{lobby_covered, LobbyState};
+use super::{lobby_covered, LobbyState, ModalPumpState};
 
 // ---- the lobby bridge: the WON lobby owns the UI thread while it is open and runs its own message loops (the
 // lobby's, each modal dialog's), which never reach the game's window pump. The platform's wait filter stands in
@@ -23,11 +21,8 @@ use super::{lobby_covered, LobbyState};
 // (`OnceLock`, never changed after: no mutable state). The state it acts on is the screen stack's mailbox.
 
 thread_local! {
-    /// The UI thread is inside `pump_begin` (an action it runs may enter one of the lobby's modal loops, whose
-    /// waits must not run the outer pump again unless an iced WON dialog is active).
-    static PUMPING: Cell<bool> = const { Cell::new(false) };
-    /// Guard against re-entrant dialog pumping while `WonDialogs` itself is pumping inside a modal loop.
-    static PUMPING_DIALOG: Cell<bool> = const { Cell::new(false) };
+    /// Active pump depth on the UI thread (outer loop = depth 0; nested `WonDialogs` modal loops = depth 1, 2, ...).
+    static MODAL_PUMP: ModalPumpState = const { ModalPumpState::new() };
 }
 
 /// Installs the lobby's wait filter (once; the lobby's loops are the platform wait's only callers).
@@ -59,25 +54,15 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
 /// The platform wait's filter (UI thread): `None` as a wait begins, then each event; true takes the event.
 fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
     let Some(input) = event else {
-        if PUMPING.get() {
-            // a modal loop entered from an action: if WonDialogs handles it, pump WonDialogs; else uncover the
-            // lobby's own dialog
-            if ee_won_lobby::lanview::active_dialog().is_some() && ScreenId::WonDialogs.is_enabled() {
-                if !PUMPING_DIALOG.get() {
-                    PUMPING_DIALOG.set(true);
-                    super::super::pump_begin();
-                    PUMPING_DIALOG.set(false);
-                }
-            } else if lobby_covered() && lobby_modal_open() {
-                // the stack emptied here (the pump does not run inside the action): the next pump opens the
-                // lobby's screen again once the dialog is gone
-                super::super::mailbox(|m| m.stack.clear());
-            }
-        } else {
-            PUMPING.set(true);
-            super::super::pump_begin();
-            PUMPING.set(false);
-        }
+        let depth = ee_won_lobby::lanview::dialog_depth();
+        let won_dialogs_on = ScreenId::WonDialogs.is_enabled();
+        let covered = lobby_covered();
+        let modal = lobby_modal_open();
+        MODAL_PUMP.with(|pump| {
+            pump.on_wait(depth, won_dialogs_on, covered, modal, super::super::pump_begin, || {
+                super::super::mailbox(|m| m.stack.clear())
+            });
+        });
         return false;
     };
     if !lobby_covered() {

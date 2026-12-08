@@ -1,7 +1,7 @@
 //! Pure safe Rust iced skin assets and widgets matching Empire Earth's WON Lobby (`ee_won_gui`) chrome.
 //!
-//! All geometry, 9-slice borders, and colours are encoded statically from the original WON Lobby design
-//! (`RootScreen.cfg`, `LanScreen.cfg`, `_LobbySkin.cfg`) — no runtime `.cfg` GUI parser is used.
+//! Skin borders, palette colors, and screen/dialog geometry are parsed directly from the game's
+//! `Data/WONLobby Resources/*.cfg` files via [`super::cfg::WonCfgLayout`] (100% safe Rust, no `ee_won_gui` runtime).
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use iced_core::{
 };
 use iced_widget::{container, Stack};
 
+use super::cfg::{WonCfgLayout, WonImageSizes};
 use crate::iced_ui::theme;
 
 /// WON Lobby standard palette (`_LobbySkin.cfg`).
@@ -27,17 +28,6 @@ pub const BORDER_LIGHT: Color = Color::from_rgb8(0xFF, 0xFF, 0xFF);
 pub const BORDER_SHADOW: Color = Color::from_rgb8(0xAC, 0xA8, 0x99);
 pub const BORDER_DARK: Color = Color::from_rgb8(0x71, 0x6F, 0x64);
 pub const TRANSLUCENT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.50);
-
-/// Exact `1024x768` tab body rectangles (shared with `won_internet.rs`).
-pub const RECT_TAB_FRAME: [f32; 4] = [4.0, 99.0, 1020.0, 692.0];
-pub const RECT_TAB_BG: [f32; 4] = [9.0, 104.0, 1015.0, 687.0];
-
-/// Top tab strip x-intervals (`TabOverlap: 4`, `TabHorzOffset: 2`, `SizeAtLeast: 140, 70`).
-pub const TOP_TAB_X: [[f32; 2]; 5] = [[4.0, 144.0], [140.0, 280.0], [276.0, 416.0], [412.0, 552.0], [548.0, 688.0]];
-pub const TOP_TAB_INACTIVE_X: [[f32; 2]; 5] =
-    [[6.0, 146.0], [142.0, 282.0], [278.0, 418.0], [414.0, 554.0], [550.0, 690.0]];
-pub const TOP_TAB_ACTIVE_Y: [f32; 2] = [30.0, 100.0];
-pub const TOP_TAB_INACTIVE_Y: [f32; 2] = [34.0, 104.0];
 
 /// A 9-slice image cut into 9 handles (`tl, t, tr, l, c, r, bl, b, br`).
 #[derive(Clone, Debug)]
@@ -204,34 +194,77 @@ impl WonCheckFrames {
     }
 }
 
+/// Integer floor 9-slice resample matching `ee_won_gui::StretchImage` (`floor(d * src / dst)`).
+fn stretch_9slice_floor(src: &Rgba, borders: [u32; 4], dw: u32, dh: u32) -> Rgba {
+    let sw = src.width.max(1);
+    let sh = src.height.max(1);
+    let l = borders[0].min(sw / 2).min(dw / 2);
+    let t = borders[1].min(sh / 2).min(dh / 2);
+    let r = borders[2].min(sw - l).min(dw - l);
+    let b = borders[3].min(sh - t).min(dh - t);
+    let mut pixels = vec![0u8; (dw * dh * 4) as usize];
+    let map = |d: u32, dl: u32, dr: u32, dlen: u32, slen: u32| -> u32 {
+        if d < dl {
+            d
+        } else if d >= dlen - dr {
+            slen - (dlen - d)
+        } else {
+            let smid = slen.saturating_sub(dl + dr).max(1);
+            let dmid = dlen.saturating_sub(dl + dr).max(1);
+            dl + ((d - dl) * smid) / dmid
+        }
+    };
+    for dy in 0..dh {
+        let sy = map(dy, t, b, dh, sh).min(sh - 1);
+        for dx in 0..dw {
+            let sx = map(dx, l, r, dw, sw).min(sw - 1);
+            let si = ((sy * sw + sx) * 4) as usize;
+            let di = ((dy * dw + dx) * 4) as usize;
+            pixels[di..di + 4].copy_from_slice(&src.pixels[si..si + 4]);
+        }
+    }
+    Rgba { width: dw, height: dh, pixels }
+}
+
 /// 4-state simple button strip (`CloseButton.png`, `ComboButton.png`, 80x20 -> 4 frames of 20x20).
 #[derive(Clone, Debug)]
 pub struct WonSimpleFrames {
     pub frames: [image::Handle; 4],
     pub slices: [WonNineSlice; 4],
+    pub baked_18x23: [image::Handle; 4],
+    pub baked_18x21: [image::Handle; 4],
 }
 
 impl WonSimpleFrames {
     pub fn cut_strip(strip: &Rgba) -> Self {
+        Self::cut_strip_borders(strip, [1, 1, 1, 1])
+    }
+
+    pub fn cut_strip_borders(strip: &Rgba, borders: [u32; 4]) -> Self {
         let cell_w = (strip.width / 4).max(1);
         let h = strip.height.max(1);
-        let f = |i: u32| {
+        let cell = |i: u32| {
             let x0 = i * cell_w;
             let x1 = (x0 + cell_w).min(strip.width);
-            strip.cut(x0..x1, 0..h).handle()
+            strip.cut(x0..x1, 0..h)
         };
-        let s = |i: u32| {
-            let x0 = i * cell_w;
-            let x1 = (x0 + cell_w).min(strip.width);
-            WonNineSlice::cut(&strip.cut(x0..x1, 0..h), [1, 1, 1, 1], false)
-        };
-        WonSimpleFrames { frames: [f(0), f(1), f(2), f(3)], slices: [s(0), s(1), s(2), s(3)] }
+        let f = |i: u32| cell(i).handle();
+        let s = |i: u32| WonNineSlice::cut(&cell(i), borders, false);
+        let b23 = |i: u32| stretch_9slice_floor(&cell(i), borders, 18, 23).handle();
+        let b21 = |i: u32| stretch_9slice_floor(&cell(i), borders, 18, 21).handle();
+        WonSimpleFrames {
+            frames: [f(0), f(1), f(2), f(3)],
+            slices: [s(0), s(1), s(2), s(3)],
+            baked_18x23: [b23(0), b23(1), b23(2), b23(3)],
+            baked_18x21: [b21(0), b21(1), b21(2), b21(3)],
+        }
     }
 }
 
-/// All artwork and 9-slice skins for the WON Lobby screens.
+/// All artwork, 9-slice skins, and `.cfg`-parsed layout geometry for the WON Lobby screens.
 #[derive(Clone, Debug)]
 pub struct WonSkinAssets {
+    pub layout: WonCfgLayout,
     pub main_bg_tile: image::Handle,
     pub fleet_bg: image::Handle,
     pub game_logo: image::Handle,
@@ -391,6 +424,7 @@ impl WonSkinAssets {
             Rgba { width: 80, height: 20, pixels }
         };
         WonSkinAssets {
+            layout: WonCfgLayout::synthetic(),
             main_bg_tile: solid_rgba(32, 32, [214, 204, 192, 255]).handle(),
             fleet_bg: solid_rgba(64, 48, [18, 24, 34, 255]).handle(),
             game_logo: framed_rgba(64, 36, [236, 228, 210, 255], [140, 120, 90, 255]).handle(),
@@ -426,20 +460,27 @@ impl WonSkinAssets {
         }
     }
 
-    /// Loads the real WON Lobby textures from `Data/WONLobby Resources/`.
+    /// Loads the real WON Lobby textures and `.cfg` layout geometry from `Data/WONLobby Resources/`.
     pub fn load() -> Result<Self, String> {
         let main_bg_tile = load_won_handle("Images/MainBackgroundTile.jpg")?;
         let fleet_bg = load_won_handle("Images/bkg_fleet.jpg")?;
-        let game_logo = load_won_handle("Images/Logo.jpg")?;
-        let sierra_logo = load_won_handle("Images/SierraLogo.png")?;
-        let default_banner = load_won_handle("Images/DefaultBanner.jpg")?;
+        let game_logo_img = load_won_jpg("Images/Logo.jpg")?;
+        let sierra_logo_img = load_won_png("Images/SierraLogo.png")?;
+        let default_banner_img = load_won_jpg("Images/DefaultBanner.jpg")?;
+
+        let img_sizes = WonImageSizes {
+            game_logo: [game_logo_img.width, game_logo_img.height],
+            sierra_logo: [sierra_logo_img.width, sierra_logo_img.height],
+            default_banner: [default_banner_img.width, default_banner_img.height],
+        };
+        let layout = WonCfgLayout::load_from_dir(Path::new("Data/WONLobby Resources"), img_sizes)?;
+        let sk = &layout.skin;
 
         let tab_border_img = load_won_png("Skin/TabBorder.png")?;
         let dialog_back_img = load_won_png("Skin/Dialog2.png")?;
         let tabs_img = load_won_png("Skin/Tabs.png")?;
         let menu_btn_img = load_won_png("Skin/MenuButtons.png")?;
         let option_btn_img = load_won_png("Skin/OptionButtons.png")?;
-        let header_btn_img = load_won_png("Skin/Header.png")?;
         let checkbox_img = load_won_png("Skin/Checkbox.png")?;
         let radio_img = load_won_png("Skin/Radio.png")?;
         let combo_img = load_won_png("Skin/ComboButton.png")?;
@@ -448,21 +489,43 @@ impl WonSkinAssets {
         let password_icon =
             load_won_handle("Icons/Password.png").unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
 
+        let tab_border = WonNineSlice::cut_tiled(
+            &tab_border_img,
+            sk.tab_frame_borders.edges,
+            true,
+            sk.tab_frame_borders.tile_horz,
+            sk.tab_frame_borders.tile_vert,
+        );
+        let dialog_back = WonNineSlice::cut_tiled(
+            &dialog_back_img,
+            sk.dialog_back_borders.edges,
+            false,
+            sk.dialog_back_borders.tile_horz,
+            sk.dialog_back_borders.tile_vert,
+        );
+        let tabs = WonButtonFrames::cut_strip(&tabs_img, sk.tab_button_borders.edges);
+        let menu_button = WonButtonFrames::cut_strip(&menu_btn_img, sk.push_button_borders.edges);
+        let option_button = WonButtonFrames::cut_strip(&option_btn_img, sk.push_button_borders.edges);
+        // `TransparentHeaderButton` (`_LobbySkin.cfg`) uses `OptionButtons.png` with transparent interior.
+        let header_button = WonButtonFrames::cut_strip_opts(&option_btn_img, sk.header_button_borders.edges, true);
+        let combo_button = WonSimpleFrames::cut_strip_borders(&combo_img, sk.combo_button_borders.edges);
+
         Ok(WonSkinAssets {
+            layout,
             main_bg_tile,
             fleet_bg,
-            game_logo,
-            sierra_logo,
-            default_banner,
-            tab_border: WonNineSlice::cut(&tab_border_img, [3, 3, 3, 3], true),
-            dialog_back: WonNineSlice::cut_tiled(&dialog_back_img, [25, 35, 25, 35], false, true, true),
-            tabs: WonButtonFrames::cut_strip(&tabs_img, [10, 5, 10, 5]),
-            menu_button: WonButtonFrames::cut_strip(&menu_btn_img, [10, 5, 10, 5]),
-            option_button: WonButtonFrames::cut_strip(&option_btn_img, [10, 5, 10, 5]),
-            header_button: WonButtonFrames::cut_strip_opts(&header_btn_img, [2, 2, 2, 2], true),
+            game_logo: game_logo_img.handle(),
+            sierra_logo: sierra_logo_img.handle(),
+            default_banner: default_banner_img.handle(),
+            tab_border,
+            dialog_back,
+            tabs,
+            menu_button,
+            option_button,
+            header_button,
             checkbox: WonCheckFrames::cut_strip(&checkbox_img),
             radio: WonCheckFrames::cut_strip(&radio_img),
-            combo_button: WonSimpleFrames::cut_strip(&combo_img),
+            combo_button,
             close_button: WonSimpleFrames::cut_strip(&close_img),
             password_icon,
         })
@@ -1036,7 +1099,7 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
                 shaping: text::Shaping::Advanced,
                 wrapping: text::Wrapping::None,
             },
-            Point::new(box_rect.x + pad_x, box_rect.center_y()),
+            Point::new(box_rect.x + pad_x, box_rect.center_y() - 0.5),
             TEXT_NORMAL,
             clip,
         );
@@ -1051,7 +1114,19 @@ impl<M: Clone, R: UiRenderer> Widget<M, iced_core::Theme, R> for WonCombo<M> {
             } else {
                 0
             };
-            self.combo_btn.slices[idx].draw(renderer, btn_rect, 1.0, 1.0, &clip);
+            if btn_rect.width.round() == 18.0 && btn_rect.height.round() == 23.0 {
+                let pic = image::Image::new(self.combo_btn.baked_18x23[idx].clone())
+                    .filter_method(image::FilterMethod::Nearest)
+                    .snap(false);
+                renderer.draw_image(pic, btn_rect, clip);
+            } else if btn_rect.width.round() == 18.0 && btn_rect.height.round() == 21.0 {
+                let pic = image::Image::new(self.combo_btn.baked_18x21[idx].clone())
+                    .filter_method(image::FilterMethod::Nearest)
+                    .snap(false);
+                renderer.draw_image(pic, btn_rect, clip);
+            } else {
+                self.combo_btn.slices[idx].draw(renderer, btn_rect, 1.0, 1.0, &clip);
+            }
         }
     }
 }
@@ -1374,22 +1449,33 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 ) -> Element<'a, M, R> {
     let w = size.width.round();
     let h = size.height.round();
+    let dw = w - theme::DESIGN.width;
+    let dh = h - theme::DESIGN.height;
+    let root = &skin.layout.root;
+    let border_face = skin.layout.skin.border_face;
 
-    // Edge-anchored native-pixel geometry (`RootScreen.cfg` / `LanScreen.cfg`).
-    let logo_rect = [w - 5.0 - 166.0, 4.0, w - 5.0, 4.0 + 93.0];
-    let banner_frame_x = ((w - 470.0) * 0.5).floor();
-    let banner_frame_y = h - 4.0 - 62.0;
-    let banner_frame_rect = [banner_frame_x, banner_frame_y, banner_frame_x + 470.0, banner_frame_y + 62.0];
-    let banner_rect = [banner_frame_x + 1.0, banner_frame_y + 1.0, banner_frame_x + 469.0, banner_frame_y + 61.0];
-    let divider_y = banner_frame_y - 6.0;
-    let divider_rect = [0.0, divider_y, w, divider_y + 2.0];
-    let sierra_y = (banner_frame_y + (62.0 - 21.0) * 0.5).floor();
-    let sierra_rect = [11.0, sierra_y, 11.0 + 81.0, sierra_y + 21.0];
-    let logout_y = (banner_frame_y + (62.0 - 40.0) * 0.5).floor();
-    let logout_rect = [w - 10.0 - 140.0, logout_y, w - 10.0, logout_y + 40.0];
-    let tab_frame_rect = [4.0, 99.0, w - 4.0, divider_y - 4.0];
-    let tab_face_rect = [7.0, 102.0, w - 7.0, divider_y - 7.0];
-    let tab_bg_rect = [9.0, 104.0, w - 9.0, divider_y - 9.0];
+    // Edge-anchored native-pixel geometry solved from `RootScreen.cfg` / `LanScreen.cfg`.
+    let logo_rect = [root.game_logo[0] + dw, root.game_logo[1], root.game_logo[2] + dw, root.game_logo[3]];
+    let bf_w = root.lower_banner_frame[2] - root.lower_banner_frame[0];
+    let bf_h = root.lower_banner_frame[3] - root.lower_banner_frame[1];
+    let banner_frame_x = ((w - bf_w) * 0.5).floor();
+    let banner_frame_y = root.lower_banner_frame[1] + dh;
+    let banner_frame_rect = [banner_frame_x, banner_frame_y, banner_frame_x + bf_w, banner_frame_y + bf_h];
+    let banner_rect =
+        [banner_frame_x + 1.0, banner_frame_y + 1.0, banner_frame_x + bf_w - 1.0, banner_frame_y + bf_h - 1.0];
+    let divider_rect = [0.0, root.lower_divider[1] + dh, w, root.lower_divider[3] + dh];
+    let sierra_rect = [root.sierra_logo[0], root.sierra_logo[1] + dh, root.sierra_logo[2], root.sierra_logo[3] + dh];
+    let logout_rect =
+        [root.back_button[0] + dw, root.back_button[1] + dh, root.back_button[2] + dw, root.back_button[3] + dh];
+    let tab_frame_rect = [root.tab_frame[0], root.tab_frame[1], root.tab_frame[2] + dw, root.tab_frame[3] + dh];
+    let [bl, bt, br, bb] = skin.layout.skin.tab_frame_borders.edges;
+    let tab_face_rect = [
+        tab_frame_rect[0] + bl as f32,
+        tab_frame_rect[1] + bt as f32,
+        tab_frame_rect[2] - br as f32,
+        tab_frame_rect[3] - bb as f32,
+    ];
+    let tab_bg_rect = [root.tab_bg[0], root.tab_bg[1], root.tab_bg[2] + dw, root.tab_bg[3] + dh];
 
     let mut stack = Stack::new().width(Length::Fill).height(Length::Fill);
 
@@ -1407,15 +1493,19 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     ));
 
     // 3. Inactive top tabs (drawn right-to-left BEFORE TabBorder so left tab's right edge overlaps right tab's left edge)
-    let tab_font_px = 16.0;
+    let tab_font_px = 18.5;
     for idx in (0..5).rev() {
         if idx == active_tab {
             continue;
         }
         let label = tab_labels[idx];
         let disabled = idx == 2 && !game_tab_enabled;
-        let rect =
-            [TOP_TAB_INACTIVE_X[idx][0], TOP_TAB_INACTIVE_Y[0], TOP_TAB_INACTIVE_X[idx][1], TOP_TAB_INACTIVE_Y[1]];
+        let rect = [
+            root.top_tab_inactive_x[idx][0],
+            root.top_tab_inactive_y[0],
+            root.top_tab_inactive_x[idx][1],
+            root.top_tab_inactive_y[1],
+        ];
         stack = stack.push(place_native(
             rect,
             WonButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled),
@@ -1428,7 +1518,10 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
         container(iced_widget::Space::new().width(Length::Fill).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| container::Style { background: Some(Background::Color(BORDER_FACE)), ..Default::default() }),
+            .style(move |_| container::Style {
+                background: Some(Background::Color(border_face)),
+                ..Default::default()
+            }),
     ));
     stack = stack.push(place_native(tab_bg_rect, WonClippedImage::new(skin.fleet_bg.clone(), 1014.0, 600.0)));
 
@@ -1437,7 +1530,12 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
 
     // 6. Active top tab (drawn ON TOP of TabBorder)
     if active_tab < 5 {
-        let rect = [TOP_TAB_X[active_tab][0], TOP_TAB_ACTIVE_Y[0], TOP_TAB_X[active_tab][1], TOP_TAB_ACTIVE_Y[1]];
+        let rect = [
+            root.top_tab_x[active_tab][0],
+            root.top_tab_active_y[0],
+            root.top_tab_x[active_tab][1],
+            root.top_tab_active_y[1],
+        ];
         stack = stack.push(place_native(
             rect,
             WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0).active(true),

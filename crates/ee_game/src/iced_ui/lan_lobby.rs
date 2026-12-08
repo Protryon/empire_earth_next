@@ -103,28 +103,10 @@ const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
 const ROW_HOVER_BG: Color = Color::from_rgba(0.19, 0.42, 0.77, 0.45);
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
-/// Design rectangles at 1024 x 768 matching `ServerListCtrl.cfg`, `CreateGameDialog.cfg`, and `GameStagingCtrl.cfg`.
-const RECT_LIST_FRAME: [f32; 4] = [9.0, 104.0, 1015.0, 637.0];
-const RECT_LIST_HEADER: [f32; 4] = [11.0, 106.0, 1013.0, 156.0];
-const RECT_LIST_BODY: [f32; 4] = [11.0, 156.0, 1013.0, 635.0];
-const RECT_LIST_SUMMARY: [f32; 4] = [14.0, 665.0, 156.0, 683.0];
-const RECT_PLAYER_NAME: [f32; 4] = [164.0, 656.0, 324.0, 678.0];
-const RECT_BTN_JOIN: [f32; 4] = [545.0, 642.0, 685.0, 682.0];
-const RECT_BTN_HOST: [f32; 4] = [705.0, 642.0, 845.0, 682.0];
-const RECT_BTN_REFRESH: [f32; 4] = [865.0, 642.0, 1005.0, 682.0];
-const RECT_CREATE_MODAL: [f32; 4] = [353.0, 257.0, 670.0, 511.0];
-const RECT_PASSWORD_MODAL: [f32; 4] = [353.0, 290.0, 669.0, 466.0];
-const RECT_STAGING_GAME_LABEL: [f32; 4] = [15.0, 108.0, 586.0, 126.0];
-const RECT_STAGING_CHAT_LOG: [f32; 4] = [15.0, 128.0, 586.0, 318.0];
+/// Fallback staging sub-rects (when `LanLobby` shows its built-in staging view without `WonStaging`).
 const RECT_STAGING_CHAT_INPUT: [f32; 4] = [15.0, 322.0, 434.0, 348.0];
 const RECT_STAGING_CHAT_TEAM: [f32; 4] = [440.0, 322.0, 526.0, 348.0];
 const RECT_STAGING_CHAT_SEND: [f32; 4] = [530.0, 322.0, 586.0, 348.0];
-const RECT_STAGING_START_BTN: [f32; 4] = [596.0, 181.0, 724.0, 230.0];
-const RECT_STAGING_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 724.0, 290.0];
-const RECT_STAGING_USERS: [f32; 4] = [735.0, 128.0, 1008.0, 314.0];
-const RECT_STAGING_BOTTOM_TAB_0: [f32; 4] = [15.0, 359.0, 138.0, 385.0];
-const RECT_STAGING_BOTTOM_TAB_1: [f32; 4] = [140.0, 359.0, 242.0, 385.0];
-const RECT_STAGING_BOTTOM_FRAME: [f32; 4] = [15.0, 385.0, 1008.0, 680.0];
 const RECT_STAGING_SETTINGS: [f32; 4] = [25.0, 394.0, 560.0, 672.0];
 const RECT_STAGING_ROSTER: [f32; 4] = [574.0, 394.0, 998.0, 672.0];
 
@@ -760,25 +742,26 @@ impl LanLobbyScreen {
     ) {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
+        let lan = &won.layout.lan;
 
         // Translucent 50% black backing + 2px sunken 3D frame over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `+Translucent`)
         layers.push(place_design(
-            RECT_LIST_FRAME,
+            lan.list_frame,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
 
         // Column header bar + filter combo row (`ServerListCtrl.cfg`)
-        layers.push(place_design(RECT_LIST_HEADER, size, self.view_list_header(sx, sy)));
+        layers.push(place_design(lan.list_header, size, self.view_list_header(sx, sy)));
 
         // Game list area directly over `bkg_fleet.jpg`
-        layers.push(place_design(RECT_LIST_BODY, size, self.view_games_list(sx, sy)));
+        layers.push(place_design(lan.list_body, size, self.view_games_list(sx, sy)));
 
         // Bottom-left summary (`Games: 0 (0)`)
         let count = self.snapshot.games.len().to_string();
         let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &count]);
         layers.push(place_design(
-            RECT_LIST_SUMMARY,
+            lan.list_summary,
             size,
             container(text(summary).size((12.0 * sy).max(9.0)).font(normal()).color(Color::WHITE))
                 .width(Length::Fill)
@@ -794,7 +777,7 @@ impl LanLobbyScreen {
             .padding([2.0 * sy, 5.0 * sx])
             .style(subtle_input_style);
         layers.push(place_design(
-            RECT_PLAYER_NAME,
+            lan.player_name,
             size,
             ProbeWrap::new("lan_player_name", self.snapshot.player_name.clone(), name_input),
         ));
@@ -808,14 +791,14 @@ impl LanLobbyScreen {
                 .disabled(!joinable)
                 .on_press_maybe(joinable.then_some(Message::JoinSelectedGame))
                 .into();
-        layers.push(place_design(RECT_BTN_JOIN, size, ProbeWrap::new("lan_join", t.join_game.clone(), join_btn)));
+        layers.push(place_design(lan.btn_join, size, ProbeWrap::new("lan_join", t.join_game.clone(), join_btn)));
 
         let host_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.host_game.clone(), btn_font_px, sx, sy)
                 .translucent(true)
                 .on_press(Message::OpenCreateModal)
                 .into();
-        layers.push(place_design(RECT_BTN_HOST, size, ProbeWrap::new("lan_host", t.host_game.clone(), host_btn)));
+        layers.push(place_design(lan.btn_host, size, ProbeWrap::new("lan_host", t.host_game.clone(), host_btn)));
 
         let refresh_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.refresh_list.clone(), btn_font_px, sx, sy)
@@ -823,7 +806,7 @@ impl LanLobbyScreen {
                 .on_press(Message::RefreshGames)
                 .into();
         layers.push(place_design(
-            RECT_BTN_REFRESH,
+            lan.btn_refresh,
             size,
             ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
         ));
@@ -844,16 +827,15 @@ impl LanLobbyScreen {
             let top_btn = container(iced_widget::Stack::new().push(hdr_bg).push(hdr_lbl))
                 .width(Length::Fill)
                 .height(Length::Fixed(27.0 * sy))
-                .style(|_| container::Style {
-                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.45).into()),
-                    ..Default::default()
-                });
+                .style(|_| container::Style { background: Some(skin::TRANSLUCENT_BG.into()), ..Default::default() });
             let filter_row: Element<'a, Message, R> = if with_combo {
                 row![
                     Space::new().width(Length::Fill),
-                    container(NineSlicePanel::new(won.combo_button.slices[0].clone(), 1.0, 1.0))
+                    image(won.combo_button.baked_18x21[0].clone())
                         .width(Length::Fixed(18.0 * sx))
-                        .height(Length::Fixed(21.0 * sy)),
+                        .height(Length::Fixed(21.0 * sy))
+                        .filter_method(iced_core::image::FilterMethod::Nearest)
+                        .content_fit(iced_core::ContentFit::Fill),
                 ]
                 .width(Length::Fill)
                 .height(Length::Fixed(22.0 * sy))
@@ -865,13 +847,14 @@ impl LanLobbyScreen {
             container(column![top_btn, filter_row].width(Length::Fill)).width(w).height(Length::Fill).into()
         };
 
+        let lan = &won.layout.lan;
         let cols = row![
-            col_cell(&t.icon_name, Length::Fixed(40.0 * sx), false),
-            col_cell(&t.skill_name, Length::Fixed(50.0 * sx), true),
+            col_cell(&t.icon_name, Length::Fixed(lan.col_icon_w * sx), false),
+            col_cell(&t.skill_name, Length::Fixed(lan.col_skill_w * sx), true),
             col_cell(&t.game_name, Length::Fill, true),
             col_cell(&t.starting_epoch, Length::Fixed(150.0 * sx), true),
             col_cell(&t.map_type, Length::Fixed(150.0 * sx), true),
-            col_cell(&t.players, Length::Fixed(70.0 * sx), true),
+            col_cell(&t.players, Length::Fixed(lan.col_players_w * sx), true),
             Space::new().width(Length::Fixed(4.0 * sx)),
         ]
         .width(Length::Fill)
@@ -989,7 +972,11 @@ impl LanLobbyScreen {
         let btn_px = (12.0 * sy).max(9.0);
 
         // `Dialog2.png` 9-slice modal directly over full-brightness browser (no dark dim backdrop)
-        layers.push(place_design(RECT_CREATE_MODAL, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        layers.push(place_design(
+            won.layout.lan.create_modal,
+            size,
+            NineSlicePanel::new(won.dialog_back.clone(), sx, sy),
+        ));
 
         // Header: title + close button + separator
         layers.push(place_design(
@@ -1108,7 +1095,11 @@ impl LanLobbyScreen {
         let won = &self.assets.won;
         let lbl_px = (12.0 * sy).max(9.0);
 
-        layers.push(place_design(RECT_PASSWORD_MODAL, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        layers.push(place_design(
+            won.layout.lan.password_modal,
+            size,
+            NineSlicePanel::new(won.dialog_back.clone(), sx, sy),
+        ));
         layers.push(place_design(
             [383.0, 300.0, 616.0, 320.0],
             size,
@@ -1171,12 +1162,13 @@ impl LanLobbyScreen {
     ) {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
+        let st = &won.layout.staging;
         let lbl_px = (12.0 * sy).max(9.0);
         let btn_px = (13.0 * sy).max(9.0);
 
         // Top-left Game label (`Game: <name>`)
         layers.push(place_design(
-            RECT_STAGING_GAME_LABEL,
+            st.game_label,
             size,
             row![
                 text(format!("{}: ", t.game_prefix)).size(lbl_px).font(normal()).color(Color::WHITE),
@@ -1198,7 +1190,7 @@ impl LanLobbyScreen {
                 lines.push(text(format!("{}: {}", entry.sender, entry.text)).size(lbl_px).font(normal()).color(color));
         }
         layers.push(place_design(
-            RECT_STAGING_CHAT_LOG,
+            st.chat_log,
             size,
             container(scrollable(lines).width(Length::Fill).height(Length::Fill))
                 .padding([4.0 * sy, 6.0 * sx])
@@ -1251,18 +1243,14 @@ impl LanLobbyScreen {
                 .disabled(primary_disabled)
                 .on_press_maybe(primary_msg)
                 .into();
-        layers.push(place_design(
-            RECT_STAGING_START_BTN,
-            size,
-            ProbeWrap::new(primary_key, primary_label, primary_btn),
-        ));
+        layers.push(place_design(st.start_btn, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
 
         let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
         let leave_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
                 .on_press(Message::LeaveGame)
                 .into();
-        layers.push(place_design(RECT_STAGING_LEAVE_BTN, size, ProbeWrap::new("lan_leave", leave_label, leave_btn)));
+        layers.push(place_design(st.leave_btn, size, ProbeWrap::new("lan_leave", leave_label, leave_btn)));
 
         // Top-right user list box
         let mut users = column![].spacing(2.0 * sy).width(Length::Fill);
@@ -1270,7 +1258,7 @@ impl LanLobbyScreen {
             users = users.push(text(p.name.clone()).size(lbl_px).font(normal()).color(Color::WHITE));
         }
         layers.push(place_design(
-            RECT_STAGING_USERS,
+            st.user_list,
             size,
             container(scrollable(users).width(Length::Fill).height(Length::Fill))
                 .padding([4.0 * sy, 8.0 * sx])
@@ -1281,17 +1269,17 @@ impl LanLobbyScreen {
 
         // BottomTabCtrl: Game Options / Team Chat tabs + frame
         layers.push(place_design(
-            RECT_STAGING_BOTTOM_TAB_0,
+            st.bottom_tab_0,
             size,
             WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy).active(true),
         ));
         layers.push(place_design(
-            RECT_STAGING_BOTTOM_TAB_1,
+            st.bottom_tab_1,
             size,
             WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy),
         ));
         layers.push(place_design(
-            RECT_STAGING_BOTTOM_FRAME,
+            st.bottom_frame,
             size,
             container(Space::new().width(Length::Fill).height(Length::Fill))
                 .width(Length::Fill)

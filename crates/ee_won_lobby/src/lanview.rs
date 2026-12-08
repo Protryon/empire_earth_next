@@ -88,6 +88,8 @@ pub struct Slot {
     pub client: Option<ClientId>,
     pub team: u8,
     pub color: u8,
+    /// starting citizen count (`1..=20`, slot option 3)
+    pub citizens: u8,
     /// the game file's transfer to this slot's player, in percent
     pub transfer_percent: u8,
 }
@@ -98,6 +100,7 @@ pub enum SlotOption {
     State = 0,
     Team = 1,
     Color = 2,
+    Citizens = 3,
 }
 
 /// The EE game's options (`GetOption(i)`, eeglue's table).
@@ -375,6 +378,7 @@ pub fn slots() -> Vec<Slot> {
                 client: (client != 0).then(|| ClientId(modelobj::get(client, MF::ClientId) as u16)),
                 team: raw(1),
                 color: raw(2),
+                citizens: raw(3),
                 transfer_percent: raw(5),
             }
         })
@@ -563,6 +567,11 @@ pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: 
 /// The lobby's active modal dialog (UI thread; `None` when no `lobbyops.rs` dialog is running).
 pub fn active_dialog() -> Option<LobbyDialog> {
     DIALOG_STACK.with(|s| s.borrow().last().cloned())
+}
+
+/// Number of currently nested `lobbyops.rs` modal dialogs on the UI thread (`0` when none).
+pub fn dialog_depth() -> usize {
+    DIALOG_STACK.with(|s| s.borrow().len())
 }
 
 /// Ends the lobby's active modal dialog loop (`true` = OK/Yes, `false` = Cancel/No).

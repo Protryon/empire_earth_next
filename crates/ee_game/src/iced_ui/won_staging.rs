@@ -116,6 +116,17 @@ const SLOT_BAN_KEYS: [&str; MAX_PLAYER_SLOTS] = [
     "ws_slot_ban_7",
 ];
 
+const SLOT_CITIZENS_KEYS: [&str; MAX_PLAYER_SLOTS] = [
+    "ws_slot_citizens_0",
+    "ws_slot_citizens_1",
+    "ws_slot_citizens_2",
+    "ws_slot_citizens_3",
+    "ws_slot_citizens_4",
+    "ws_slot_citizens_5",
+    "ws_slot_citizens_6",
+    "ws_slot_citizens_7",
+];
+
 const OBS_KIND_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kind_0", "ws_obs_kind_1"];
 const OBS_KICK_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kick_0", "ws_obs_kick_1"];
 const OBS_BAN_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ban_0", "ws_obs_ban_1"];
@@ -128,20 +139,6 @@ const STATUS_GOOD_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_WARN_COLOR: Color = Color::from_rgb8(235, 180, 65);
 const STATUS_BAD_COLOR: Color = Color::from_rgb8(230, 95, 95);
 const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
-
-/// Exact `1024x768` rectangles matching `GameStagingCtrl.cfg`, `GameOptionsCtrl.cfg`, and `PlayerOptionsCtrl.cfg`.
-const RECT_GAME_LABEL: [f32; 4] = [14.0, 106.0, 587.0, 123.0];
-const RECT_CHAT_LOG: [f32; 4] = [14.0, 124.0, 587.0, 319.0];
-const RECT_CHAT_INPUT_BOX: [f32; 4] = [14.0, 324.0, 587.0, 349.0];
-const RECT_CHAT_INPUT: [f32; 4] = [16.0, 326.0, 524.0, 347.0];
-const RECT_CHAT_SEND: [f32; 4] = [525.0, 326.0, 586.0, 348.0];
-const RECT_START_BTN: [f32; 4] = [596.0, 181.0, 723.0, 231.0];
-const RECT_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 723.0, 291.0];
-const RECT_USER_LIST: [f32; 4] = [735.0, 124.0, 1010.0, 315.0];
-const RECT_KICK_BTN: [f32; 4] = [822.0, 320.0, 922.0, 349.0];
-const RECT_BOTTOM_TAB_0: [f32; 4] = [14.0, 359.0, 138.0, 388.0];
-const RECT_BOTTOM_TAB_1: [f32; 4] = [141.0, 361.0, 239.0, 387.0];
-const RECT_BOTTOM_FRAME: [f32; 4] = [14.0, 387.0, 1010.0, 682.0];
 
 /// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
 /// `resource.name`). The numbered lists are the ones the game's option values index (`GameOptionsCtrl`: "keep these
@@ -177,11 +174,12 @@ pub struct Texts {
     /// `GameOptionsCtrl.NumberOfWonders`, `.WondersOff`
     pub wonders_label: String,
     pub wonders_off: String,
-    /// `GameOptionsCtrl.RevealMap`, `.LockTeams`, `.LockSpeed`, `.UseCustomCivs`
+    /// `GameOptionsCtrl.RevealMap`, `.LockTeams`, `.LockSpeed`, `.UseCustomCivs`, `.VictoryAllowed`
     pub reveal_map: String,
     pub lock_teams: String,
     pub lock_speed: String,
     pub custom_civs: String,
+    pub victory_allowed: String,
     /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
     pub lan_tab: String,
     pub direct_connect_tab: String,
@@ -257,6 +255,7 @@ impl Texts {
             lock_teams: get("GameOptionsCtrl", "LockTeams"),
             lock_speed: get("GameOptionsCtrl", "LockSpeed"),
             custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
+            victory_allowed: get("GameOptionsCtrl", "VictoryAllowed"),
             lan_tab: get("LobbyGlobal", "Lan"),
             direct_connect_tab: get("LobbyGlobal", "DirectConnect"),
             game_tab: get("LobbyGlobal", "Game"),
@@ -440,12 +439,21 @@ pub struct PlayerSlot {
     pub team: TeamChoice,
     /// the lobby's player colour (an index into [`Snapshot::colors`])
     pub color_idx: u8,
+    /// starting citizen count (`1..=20`, slot option 3; `PlayerOptionsCtrl.cfg` `CitizenCombo`)
+    pub citizens: u8,
     pub ready: bool,
 }
 
 impl PlayerSlot {
     pub fn open(slot_index: u8) -> Self {
-        PlayerSlot { slot_index, kind: SlotKind::Open, team: TeamChoice::None, color_idx: slot_index, ready: false }
+        PlayerSlot {
+            slot_index,
+            kind: SlotKind::Open,
+            team: TeamChoice::None,
+            color_idx: slot_index,
+            citizens: 5,
+            ready: false,
+        }
     }
 }
 
@@ -536,6 +544,8 @@ pub struct GameSettings {
     pub lock_teams: bool,
     pub lock_speed: bool,
     pub custom_civs_allowed: bool,
+    /// option 15 (`VictoryCheck`, `GameOptionsCtrl.VictoryAllowed`)
+    pub victory_allowed: bool,
 }
 
 impl Default for GameSettings {
@@ -558,6 +568,7 @@ impl Default for GameSettings {
             lock_teams: false,
             lock_speed: false,
             custom_civs_allowed: true,
+            victory_allowed: false,
         }
     }
 }
@@ -877,6 +888,8 @@ pub enum Message {
     SetSlotTeam(usize, TeamChoice),
     CycleSlotColor(usize),
     SetSlotColor(usize, u8),
+    CycleSlotCitizens(usize),
+    SetSlotCitizens(usize, u8),
     KickPlayer(u16),
     BanPlayer(u16),
     CycleObserverKind(usize),
@@ -897,6 +910,7 @@ pub enum Message {
     ToggleLockTeams,
     ToggleLockSpeed,
     ToggleCustomCivs,
+    ToggleVictory,
     // File transfer progress update
     UpdateTransferProgress { player_id: u16, percent: u8, status: TransferStatus },
     // Chat
@@ -914,6 +928,7 @@ pub enum Action {
     SetSlotKind { slot: usize, kind: SlotKind },
     SetSlotTeam { slot: usize, team: TeamChoice },
     SetSlotColor { slot: usize, color_idx: u8 },
+    SetSlotCitizens { slot: usize, citizens: u8 },
     KickPlayer { player_id: u16, ban: bool },
     SetObserverKind { slot: usize, kind: ObserverKind },
     SetGameMode(GameMode),
@@ -1137,6 +1152,38 @@ impl WonStagingScreen {
                 }
                 self.assign_unique_color(idx, color_idx)
             }
+            Message::CycleSlotCitizens(idx) => {
+                if !self.snapshot.is_host || self.snapshot.settings.game_mode != GameMode::RandomMap {
+                    return Vec::new();
+                }
+                let Some(slot) = self.snapshot.slots.get(idx) else { return Vec::new() };
+                if !slot.kind.is_active_player() {
+                    return Vec::new();
+                }
+                let vals = &self.assets.won.layout.staging.citizen_values;
+                let cur = slot.citizens.clamp(1, 20);
+                let next = vals
+                    .iter()
+                    .position(|&v| v == cur)
+                    .map(|p| vals[(p + 1) % vals.len()])
+                    .unwrap_or_else(|| if cur >= 20 { 1 } else { cur + 1 });
+                self.update(Message::SetSlotCitizens(idx, next))
+            }
+            Message::SetSlotCitizens(idx, citizens) => {
+                if !self.snapshot.is_host || self.snapshot.settings.game_mode != GameMode::RandomMap {
+                    return Vec::new();
+                }
+                let Some(slot) = self.snapshot.slots.get_mut(idx) else { return Vec::new() };
+                if !slot.kind.is_active_player() {
+                    return Vec::new();
+                }
+                let clamped = citizens.clamp(1, 20);
+                if slot.citizens == clamped {
+                    return Vec::new();
+                }
+                slot.citizens = clamped;
+                vec![Action::SetSlotCitizens { slot: idx, citizens: clamped }]
+            }
             Message::KickPlayer(player_id) => self.remove_human_player(player_id, false),
             Message::BanPlayer(player_id) => self.remove_human_player(player_id, true),
             Message::CycleObserverKind(idx) => {
@@ -1219,6 +1266,7 @@ impl WonStagingScreen {
             Message::ToggleLockTeams => self.toggle_flag("lock_teams", |s| &mut s.lock_teams),
             Message::ToggleLockSpeed => self.toggle_flag("lock_speed", |s| &mut s.lock_speed),
             Message::ToggleCustomCivs => self.toggle_flag("custom_civs_allowed", |s| &mut s.custom_civs_allowed),
+            Message::ToggleVictory => self.toggle_flag("victory_allowed", |s| &mut s.victory_allowed),
             Message::UpdateTransferProgress { player_id, percent, status } => {
                 if let Some(ft) = self.snapshot.file_transfer.as_mut() {
                     if let Some(p) = ft.players.iter_mut().find(|p| p.player_id == player_id) {
@@ -1338,9 +1386,11 @@ impl WonStagingScreen {
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
+        let st = &won.layout.staging;
+
         // 1. GameLabel (`Game: <name>`)
         layers.push(place_design(
-            RECT_GAME_LABEL,
+            st.game_label,
             size,
             row![
                 text(format!("{}: ", t.game_prefix)).size(lbl_px).font(font_norm).color(Color::WHITE),
@@ -1359,12 +1409,12 @@ impl WonStagingScreen {
             lines = lines.push(line);
         }
         layers.push(place_design(
-            RECT_CHAT_LOG,
+            st.chat_log,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
         layers.push(place_design(
-            [RECT_CHAT_LOG[0] + 2.0, RECT_CHAT_LOG[1] + 2.0, RECT_CHAT_LOG[2] - 2.0, RECT_CHAT_LOG[3] - 2.0],
+            [st.chat_log[0] + 2.0, st.chat_log[1] + 2.0, st.chat_log[2] - 2.0, st.chat_log[3] - 2.0],
             size,
             container(scrollable(lines).width(Length::Fill).height(Length::Fill))
                 .padding([2.0 * sy, 4.0 * sx])
@@ -1373,10 +1423,14 @@ impl WonStagingScreen {
         ));
 
         layers.push(place_design(
-            RECT_CHAT_INPUT_BOX,
+            [st.chat_input_box[0] + 2.0, st.chat_input_box[1] + 2.0, st.chat_send[0], st.chat_input_box[3] - 2.0],
             size,
-            SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(translucent_box_style),
         ));
+        layers.push(place_design(st.chat_input_box, size, SunkenFrame3D { thickness: 2.0, fill: None }));
         let chat_edit = text_input("", &self.chat_input)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
@@ -1385,7 +1439,7 @@ impl WonStagingScreen {
             .padding([2.0 * sy, 4.0 * sx])
             .style(transparent_input_style);
         layers.push(place_design(
-            RECT_CHAT_INPUT,
+            st.chat_input,
             size,
             ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit),
         ));
@@ -1395,7 +1449,7 @@ impl WonStagingScreen {
                 .translucent(true)
                 .on_press(Message::SendChat)
                 .into();
-        layers.push(place_design(RECT_CHAT_SEND, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
+        layers.push(place_design(st.chat_send, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
 
         // 3. Middle splitter buttons: Start Game / Ready stacked over Dissolve / Leave Game
         let (primary_key, primary_label, primary_msg, primary_disabled) = if self.snapshot.is_host {
@@ -1412,7 +1466,7 @@ impl WonStagingScreen {
                 .disabled(primary_disabled)
                 .on_press_maybe(primary_msg)
                 .into();
-        layers.push(place_design(RECT_START_BTN, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
+        layers.push(place_design(st.start_btn, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
 
         let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
         let leave_btn: Element<'_, Message, R> =
@@ -1420,7 +1474,7 @@ impl WonStagingScreen {
                 .translucent(true)
                 .on_press(Message::LeaveGame)
                 .into();
-        layers.push(place_design(RECT_LEAVE_BTN, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
+        layers.push(place_design(st.leave_btn, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
 
         // 4. Top-right GameUserList (`GameUserListCtrl.cfg`) + Kick button
         let mut users = column![].spacing(2.0 * sy).width(Length::Fill);
@@ -1434,21 +1488,21 @@ impl WonStagingScreen {
             }
         }
         layers.push(place_design(
-            RECT_USER_LIST,
+            st.user_list,
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
         layers.push(place_design(
-            [RECT_USER_LIST[0] + 2.0, RECT_USER_LIST[1] + 2.0, RECT_USER_LIST[2] - 2.0, RECT_USER_LIST[3] - 2.0],
+            [st.user_list[0] + 2.0, st.user_list[1] + 2.0, st.user_list[2] - 2.0, st.user_list[3] - 2.0],
             size,
             container(scrollable(users).width(Length::Fill).height(Length::Fill))
-                .padding([2.0 * sy, 6.0 * sx])
+                .padding(iced_core::Padding { top: 2.0 * sy, right: 6.0 * sx, bottom: 2.0 * sy, left: 46.0 * sx })
                 .width(Length::Fill)
                 .height(Length::Fill),
         ));
         let can_kick = self.snapshot.is_host && kick_target.is_some();
         layers.push(place_design(
-            RECT_KICK_BTN,
+            st.kick_btn,
             size,
             WonButton::new(won.option_button.clone(), t.kick.clone(), lbl_px, sx, sy)
                 .translucent(true)
@@ -1458,21 +1512,21 @@ impl WonStagingScreen {
 
         // 5. BottomTabCtrl: Game Options / Team Chat tabs + translucent TabBorder frame
         layers.push(place_design(
-            RECT_BOTTOM_TAB_1,
+            st.bottom_tab_1,
             size,
             WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy).translucent(true),
         ));
+        layers.push(place_design(st.bottom_frame, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
         layers.push(place_design(
-            RECT_BOTTOM_FRAME,
+            st.bottom_frame,
             size,
             container(Space::new().width(Length::Fill).height(Length::Fill))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(translucent_box_style),
         ));
-        layers.push(place_design(RECT_BOTTOM_FRAME, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy)));
         layers.push(place_design(
-            RECT_BOTTOM_TAB_0,
+            st.bottom_tab_0,
             size,
             WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy)
                 .translucent(true),
@@ -1520,7 +1574,7 @@ impl WonStagingScreen {
                               selected: usize,
                               on_select: fn(usize) -> Message| {
             layers.push(place_design(
-                [x0, y0, x0 + 150.0, y0 + 15.0],
+                [x0, y0 + 1.0, x0 + 150.0, y0 + 16.0],
                 size,
                 text(label.to_owned()).size(lbl_px).font(font_bold).color(Color::WHITE),
             ));
@@ -1533,27 +1587,25 @@ impl WonStagingScreen {
                     .into();
             let elem: Element<'a, Message, R> =
                 if is_host { ProbeWrap::new(key, current, combo).into() } else { combo };
-            let total_w = if is_host { 169.0 } else { 151.0 };
+            let total_w = 169.0;
             layers.push(place_design([x0, y0 + 16.0, x0 + total_w, y0 + 39.0], size, elem));
         };
 
         let unit_limits = unit_limit_options();
         let wonders_opts = t.wonders_options();
+        let st = &won.layout.staging;
+        let c1 = st.options_col1_x;
+        let c2 = st.options_col2_x;
+        let c3 = st.options_col3_x;
+        let oy = st.options_y0;
+        let step = st.options_row_step;
 
-        // Column 1 (`x = 39..208`)
+        // Column 1 (`GameOptionsCtrl.cfg`)
+        push_combo(c1, oy, &t.game_type, "ws_game_mode", &t.game_types, g.game_mode.index(), Message::GameModeSelected);
+        push_combo(c1, oy + step, &t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected);
         push_combo(
-            39.0,
-            396.0,
-            &t.game_type,
-            "ws_game_mode",
-            &t.game_types,
-            g.game_mode.index(),
-            Message::GameModeSelected,
-        );
-        push_combo(39.0, 434.0, &t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected);
-        push_combo(
-            39.0,
-            472.0,
+            c1,
+            oy + 2.0 * step,
             &t.map_type,
             "ws_map_type",
             &self.snapshot.map_types,
@@ -1561,8 +1613,8 @@ impl WonStagingScreen {
             Message::MapTypeSelected,
         );
         push_combo(
-            39.0,
-            510.0,
+            c1,
+            oy + 3.0 * step,
             &t.resources_label,
             "ws_resources",
             &t.resources,
@@ -1570,8 +1622,8 @@ impl WonStagingScreen {
             Message::ResourcesSelected,
         );
         push_combo(
-            39.0,
-            548.0,
+            c1,
+            oy + 4.0 * step,
             &t.unit_limit,
             "ws_unit_limit",
             &unit_limits,
@@ -1579,8 +1631,8 @@ impl WonStagingScreen {
             Message::UnitLimitSelected,
         );
         push_combo(
-            39.0,
-            586.0,
+            c1,
+            oy + 5.0 * step,
             &t.difficulty,
             "ws_difficulty",
             &t.difficulties,
@@ -1588,10 +1640,10 @@ impl WonStagingScreen {
             Message::DifficultySelected,
         );
 
-        // Column 2 (`x = 228..397`)
+        // Column 2 (`GameOptionsCtrl.cfg`)
         push_combo(
-            228.0,
-            396.0,
+            c2,
+            oy,
             &t.starting_epoch,
             "ws_epoch_start",
             &t.epochs,
@@ -1599,18 +1651,26 @@ impl WonStagingScreen {
             Message::StartEpochSelected,
         );
         push_combo(
-            228.0,
-            434.0,
+            c2,
+            oy + step,
             &t.ending_epoch,
             "ws_epoch_end",
             &t.epochs,
             g.ending_epoch_idx,
             Message::EndEpochSelected,
         );
-        push_combo(228.0, 472.0, &t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected);
         push_combo(
-            228.0,
-            510.0,
+            c2,
+            oy + 2.0 * step,
+            &t.game_variant,
+            "ws_variant",
+            &t.variants,
+            g.variant_idx,
+            Message::VariantSelected,
+        );
+        push_combo(
+            c2,
+            oy + 3.0 * step,
             &t.wonders_label,
             "ws_wonders",
             &wonders_opts,
@@ -1618,8 +1678,8 @@ impl WonStagingScreen {
             Message::WondersSelected,
         );
         push_combo(
-            228.0,
-            548.0,
+            c2,
+            oy + 4.0 * step,
             &t.game_speed,
             "ws_game_speed",
             &t.speeds,
@@ -1639,12 +1699,15 @@ impl WonStagingScreen {
             ));
         }
 
-        // Column 3 checkboxes (`x = 417..568`)
+        // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck)
+        let cy0 = st.options_check_y0;
+        let cstep = st.options_check_step;
         let checks = [
-            (416.0, "ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
-            (444.0, "ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
-            (472.0, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
-            (500.0, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
+            (cy0, "ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
+            (cy0 + cstep, "ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
+            (cy0 + 2.0 * cstep, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
+            (cy0 + 3.0 * cstep, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
+            (cy0 + 4.0 * cstep, "ws_victory", &t.victory_allowed, g.victory_allowed, Message::ToggleVictory),
         ];
         for (y0, key, label, checked, msg) in checks {
             let chk: Element<'a, Message, R> =
@@ -1652,7 +1715,7 @@ impl WonStagingScreen {
                     .disabled(!is_host)
                     .on_press_maybe(is_host.then_some(msg))
                     .into();
-            layers.push(place_design([417.0, y0, 568.0, y0 + 20.0], size, ProbeWrap::new(key, label.clone(), chk)));
+            layers.push(place_design([c3, y0, c3 + 151.0, y0 + 20.0], size, ProbeWrap::new(key, label.clone(), chk)));
         }
 
         if let Some(ft) = &self.snapshot.file_transfer {
@@ -1686,38 +1749,44 @@ impl WonStagingScreen {
     ) {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
+        let st = &won.layout.staging;
         let is_host = self.snapshot.is_host;
+        let is_random_map = self.snapshot.settings.game_mode == GameMode::RandomMap;
         let hdr_px = (13.0 * sy).max(8.0);
         let row_px = (13.0 * sy).max(8.0);
+        let hy = st.player_header_y;
+        let name_x0 = 605.0;
+        let name_x1 = name_x0 + st.player_name_w;
 
         // Header labels (`PlayerOptionsCtrl.cfg`)
         layers.push(place_design(
-            [605.0, 396.0, 755.0, 414.0],
+            [name_x0, hy, name_x1, hy + 18.0],
             size,
             text(t.players_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [765.0, 396.0, 804.0, 414.0],
+            [name_x1 + 10.0, hy, name_x1 + 49.0, hy + 18.0],
             size,
             text(t.team_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [845.0, 396.0, 905.0, 414.0],
+            [845.0, hy, 905.0, hy + 18.0],
             size,
             text(t.citizens_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
         layers.push(place_design(
-            [908.0, 396.0, 984.0, 414.0],
+            [908.0, hy, 984.0, hy + 18.0],
             size,
             text(t.observe.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
         ));
 
-        // 8 player slot rows (`y = 417 + idx * 33`)
+        // 8 player slot rows (`PlayerOptionsCtrl.cfg`)
         for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
-            let y0 = 417.0 + idx as f32 * 33.0;
+            let y0 = st.player_row_y0 + idx as f32 * st.player_row_step;
             let y1 = y0 + 23.0;
             let active = slot.kind.is_active_player();
             let can_edit = self.can_edit_slot(idx);
+            let can_edit_citizens = is_host && is_random_map;
 
             // Row number (`1.` .. `8.`)
             layers.push(place_design(
@@ -1753,7 +1822,7 @@ impl WonStagingScreen {
                         .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
                         .into();
                 layers.push(place_design(
-                    [765.0, y0, 801.0, y1],
+                    [765.0, y0, 802.0, y1],
                     size,
                     ProbeWrap::new(SLOT_TEAM_KEYS[idx], team_label, team_combo),
                 ));
@@ -1778,11 +1847,16 @@ impl WonStagingScreen {
                     ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), swatch),
                 ));
 
-                // Citizens display (`5`, matching `PlayerOptionsCtrl.cfg` default)
+                // Live per-slot CitizenCombo (`PlayerOptionsCtrl.cfg`: `1..=20`, host-only in RandomMap)
+                let citizens_label = slot.citizens.clamp(1, 20).to_string();
+                let citizens_combo: Element<'a, Message, R> =
+                    WonCombo::new(won.combo_button.clone(), citizens_label.clone(), row_px, sx, sy, can_edit_citizens)
+                        .on_press_maybe(can_edit_citizens.then_some(Message::CycleSlotCitizens(idx)))
+                        .into();
                 layers.push(place_design(
-                    [845.0, y0, 894.0, y1],
+                    [845.0, y0, 895.0, y1],
                     size,
-                    WonCombo::<Message>::new(won.combo_button.clone(), "5", row_px, sx, sy, can_edit),
+                    ProbeWrap::new(SLOT_CITIZENS_KEYS[idx], citizens_label, citizens_combo),
                 ));
 
                 // Observe checkbox (`x = 915..935`) or Kick/Ban probes for non-host human when host
@@ -1814,7 +1888,7 @@ impl WonStagingScreen {
                                 .disabled(true)
                                 .into();
                         layers.push(place_design(
-                            [915.0, y0, 935.0, y1],
+                            [914.0, y0 + 1.0, 934.0, y1 + 1.0],
                             size,
                             ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), obs),
                         ));
