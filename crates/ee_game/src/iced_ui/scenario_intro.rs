@@ -118,7 +118,7 @@ pub enum Message {
 }
 
 /// Snapshot of localized labels, scenario texts, and button visibility (read on the UI thread).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub button_labels: Vec<String>,
     pub no_description: String,
@@ -128,6 +128,8 @@ pub struct Snapshot {
     pub has_map: bool,
     pub has_sound: bool,
     pub in_game: bool,
+    /// Dynamic scenario briefing map backdrop loaded from the form's `-2` (`EEUIBMapBackground`), if present.
+    pub backdrop: Option<iced_core::image::Handle>,
 }
 
 impl Snapshot {
@@ -147,7 +149,17 @@ impl Snapshot {
         let flags = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0);
         let in_game = (flags & EE_SCREENS_SI_FLAG_IN_GAME) != 0;
 
-        Snapshot { button_labels, no_description, briefing, history, hints, has_map, has_sound, in_game }
+        Snapshot {
+            button_labels,
+            no_description,
+            briefing,
+            history,
+            hints,
+            has_map,
+            has_sound,
+            in_game,
+            backdrop: None,
+        }
     }
 }
 
@@ -216,9 +228,13 @@ pub(crate) fn button_rect(index: usize, size: Size) -> iced_core::Rectangle {
 }
 
 impl ScenarioIntroDialog {
-    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
+    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`] plus any dynamic backdrop).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        self.assets.preload_images()
+        let mut images = self.assets.preload_images();
+        if let Some(bg) = &self.snapshot.backdrop {
+            images.push(bg.clone());
+        }
+        images
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
@@ -302,7 +318,8 @@ impl ScenarioIntroDialog {
     /// Lays out form 19 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(self.assets.background.clone())
+        let bg = self.snapshot.backdrop.as_ref().unwrap_or(&self.assets.background).clone();
+        let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(bg)
             .width(Length::Fill)
             .height(Length::Fill)
             .content_fit(iced_core::ContentFit::Fill)
@@ -420,6 +437,123 @@ impl ScenarioIntroDialog {
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
+}
+
+/// Decodes PNG or JPEG backdrop bytes into an iced image handle.
+pub(crate) fn decode_backdrop_bytes(bytes: &[u8]) -> Option<iced_core::image::Handle> {
+    if bytes.starts_with(b"\x89PNG") {
+        let png = ee_base::png::png_to_texture(&[bytes]).ok()?;
+        let frame = png.frames.first()?;
+        let rgba = match frame.channels {
+            4 => ee_iced::Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
+            _ => ee_iced::Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
+        };
+        return Some(rgba.handle());
+    }
+    let mut input = ee_base::jpeg::SliceInput { data: bytes, pos: 0 };
+    let (w, h, px) = ee_base::jpeg::decode_argb(&mut input).ok()?;
+    let mut pixels = Vec::with_capacity(px.len() * 4);
+    for argb in px {
+        let r = ((argb >> 16) & 0xFF) as u8;
+        let g = ((argb >> 8) & 0xFF) as u8;
+        let b = (argb & 0xFF) as u8;
+        pixels.extend_from_slice(&[r, g, b, 255]);
+    }
+    Some(ee_iced::Rgba { width: w, height: h, pixels }.handle())
+}
+
+fn find_case_insensitive(base: &std::path::Path, rel: &str) -> Option<std::path::PathBuf> {
+    let direct = base.join(rel);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut cur = base.to_path_buf();
+    for part in rel.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        let next = cur.join(part);
+        if next.exists() {
+            cur = next;
+            continue;
+        }
+        let entries = std::fs::read_dir(&cur).ok()?;
+        let found = entries.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))?;
+        cur = found.path();
+    }
+    cur.is_file().then_some(cur)
+}
+
+fn read_member_from_ssa(ssa_path: &std::path::Path, keys: &[String]) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(ssa_path).ok()?;
+    let mut mem = ee_base::fs::EeFsMemFile::over(bytes.clone().into_boxed_slice(), 1000, true);
+    let mut archive = ee_base::fs::Archive::new();
+    if archive.read_header(&mut mem) != 0 || archive.read_fat(&mut mem) != 0 {
+        return None;
+    }
+    for key in keys {
+        if let Some(entry) = archive.fat_find(key.as_bytes()) {
+            let (code, member) = ee_base::fs::Archive::read_member(&bytes, entry);
+            if code == 0 && !member.contents().is_empty() {
+                return Some(member.contents().to_vec());
+            }
+        }
+    }
+    None
+}
+
+/// Loads a scenario briefing or campaign backdrop image (`file_name` from `EEUIBMapBackground::mName`) from disk
+/// (`Data/<file>`, `<file>`, case-insensitive) or from a campaign `.ssa` archive in `Data/Campaigns/`.
+pub(crate) fn load_backdrop_image(file_name: &str, campaign_hint: Option<&str>) -> Option<iced_core::image::Handle> {
+    let trimmed = file_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let slash_rel = trimmed.replace('\\', "/");
+    let root = std::path::Path::new(".");
+    for base in [std::path::Path::new("Data"), root] {
+        if let Some(path) = find_case_insensitive(base, &slash_rel) {
+            if let Ok(bytes) = std::fs::read(&path) {
+                if let Some(handle) = decode_backdrop_bytes(&bytes) {
+                    return Some(handle);
+                }
+            }
+        }
+    }
+
+    // Search campaign `.ssa` archives (active campaign first, then remaining `.ssa` files in `Data/Campaigns`).
+    let backslash_rel = trimmed.replace('/', "\\");
+    let mut keys = vec![backslash_rel.clone()];
+    if !backslash_rel.to_ascii_lowercase().starts_with("scenarios\\") {
+        keys.push(format!("scenarios\\{backslash_rel}"));
+    }
+    let campaigns_dir = std::path::Path::new("Data/Campaigns");
+    let mut tried = Vec::new();
+    if let Some(hint) = campaign_hint.map(str::trim).filter(|s| !s.is_empty()) {
+        let ssa_name =
+            if hint.to_ascii_lowercase().ends_with(".ssa") { hint.to_owned() } else { format!("{hint}.ssa") };
+        if let Some(path) = find_case_insensitive(campaigns_dir, &ssa_name) {
+            if let Some(bytes) = read_member_from_ssa(&path, &keys) {
+                if let Some(handle) = decode_backdrop_bytes(&bytes) {
+                    return Some(handle);
+                }
+            }
+            tried.push(path);
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(campaigns_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if tried.contains(&path) {
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ssa")) {
+                if let Some(bytes) = read_member_from_ssa(&path, &keys) {
+                    if let Some(handle) = decode_backdrop_bytes(&bytes) {
+                        return Some(handle);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

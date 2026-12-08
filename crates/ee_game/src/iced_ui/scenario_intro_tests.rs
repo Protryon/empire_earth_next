@@ -68,6 +68,7 @@ fn sample_snapshot(in_game: bool) -> Snapshot {
         has_map: true,
         has_sound: true,
         in_game,
+        backdrop: None,
     }
 }
 
@@ -181,6 +182,22 @@ fn pixels_briefing_and_hints_pages() {
         check(&mut ui, "scenario_intro_hints")
     };
     assert_ne!(briefing, hints);
+}
+
+#[test]
+fn dynamic_backdrop_is_preloaded_and_overrides_default_background() {
+    theme::load_test_fonts();
+    let mut snap = sample_snapshot(false);
+    let custom = theme::synthetic_background(210);
+    snap.backdrop = Some(custom.clone());
+    let dlg = ScenarioIntroDialog::new(Assets::synthetic(), snap);
+    let preloaded = dlg.preload_images();
+    assert_eq!(preloaded.len(), 2);
+    assert!(preloaded.contains(&custom));
+    assert!(decode_backdrop_bytes(b"not-an-image").is_none());
+    assert!(load_backdrop_image("", None).is_none());
+    assert!(load_backdrop_image("Scenarios\\missing_map.jpg", Some("MissingCampaign")).is_none());
+    assert!(read_member_from_ssa(std::path::Path::new("nonexistent.ssa"), &["Scenarios\\map.jpg".into()]).is_none());
 }
 
 #[test]

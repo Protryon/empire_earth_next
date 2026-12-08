@@ -74,7 +74,7 @@ pub enum Action {
 }
 
 /// Snapshot of localized labels, scenarios, difficulty, and description (read on the UI thread).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub title: String,
     pub select_label: String,
@@ -88,6 +88,8 @@ pub struct Snapshot {
     pub description: String,
     pub difficulties: Vec<String>,
     pub difficulty: usize,
+    /// Dynamic campaign map backdrop loaded from the form's `-2` (`EEUIBMapBackground`), if present.
+    pub backdrop: Option<iced_core::image::Handle>,
 }
 
 impl Snapshot {
@@ -150,6 +152,7 @@ impl Snapshot {
             description,
             difficulties,
             difficulty,
+            backdrop: None,
         }
     }
 }
@@ -214,9 +217,13 @@ pub(crate) fn difficulty_combo_rect(size: Size) -> iced_core::Rectangle {
 }
 
 impl CampaignScenarioScreen {
-    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`]).
+    /// The screen's pictures to upload before its first frame ([`Assets::preload_images`] plus any dynamic backdrop).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        self.assets.preload_images()
+        let mut images = self.assets.preload_images();
+        if let Some(bg) = &self.snapshot.backdrop {
+            images.push(bg.clone());
+        }
+        images
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
@@ -271,14 +278,9 @@ impl CampaignScenarioScreen {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // Tiled full-screen background (`bkg_boats_planes`)
-        layers.push(
-            image(self.assets.background.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(iced_core::ContentFit::Fill)
-                .into(),
-        );
+        // Dynamic campaign backdrop (`-2`) when loaded, else tiled full-screen background (`bkg_boats_planes`)
+        let bg = self.snapshot.backdrop.as_ref().unwrap_or(&self.assets.background).clone();
+        layers.push(image(bg).width(Length::Fill).height(Length::Fill).content_fit(iced_core::ContentFit::Fill).into());
 
         // Title (`cs_campaign_title_label_white`, control 0: `times_new_roman36_bold`)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);

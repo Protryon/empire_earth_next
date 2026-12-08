@@ -59,7 +59,11 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::SaveGame(snap)
         }
         ScreenId::GameTools => OpenedTexts::GameTools(game_tools::Texts::read(&mut host)),
-        ScreenId::ScenarioIntro => OpenedTexts::ScenarioIntro(scenario_intro::Snapshot::read(&mut host)),
+        ScreenId::ScenarioIntro => {
+            let mut snap = scenario_intro::Snapshot::read(&mut host);
+            snap.backdrop = read_form_backdrop(form, None);
+            OpenedTexts::ScenarioIntro(snap)
+        }
         ScreenId::Diplomacy => {
             let snap = diplomacy::Snapshot::read(&mut host);
             OpenedTexts::Diplomacy(Box::new(snap))
@@ -73,7 +77,15 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::CustomCampaign(snap)
         }
         ScreenId::CampaignScenario => {
-            let snap = campaign_scenario::Snapshot::read(&mut host);
+            let mut snap = campaign_scenario::Snapshot::read(&mut host);
+            let campaign = crate::screens::scenario_screens::ScenarioHost::text(
+                &mut host,
+                campaign_scenario::FORM_CAMPAIGN_SCENARIO,
+                crate::screens::scenario_screens::EE_SCREENS_TEXT_CS_CAMPAIGN_NAME,
+                0,
+            );
+            let campaign_name = String::from_utf8_lossy(&campaign);
+            snap.backdrop = read_form_backdrop(form, Some(campaign_name.as_ref()));
             OpenedTexts::CampaignScenario(Box::new(snap))
         }
         ScreenId::CivChoice => {
@@ -194,7 +206,15 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
         });
     } else if screen == ScreenId::CampaignScenario {
         let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-        let snap = campaign_scenario::Snapshot::read(&mut host);
+        let mut snap = campaign_scenario::Snapshot::read(&mut host);
+        let campaign = crate::screens::scenario_screens::ScenarioHost::text(
+            &mut host,
+            campaign_scenario::FORM_CAMPAIGN_SCENARIO,
+            crate::screens::scenario_screens::EE_SCREENS_TEXT_CS_CAMPAIGN_NAME,
+            0,
+        );
+        let campaign_name = String::from_utf8_lossy(&campaign);
+        snap.backdrop = read_form_backdrop(form, Some(campaign_name.as_ref()));
         mailbox(|m| {
             if m.last_campaign_scenario.as_ref() != Some(&snap) {
                 m.last_campaign_scenario = Some(snap.clone());
@@ -315,4 +335,42 @@ impl splash::SplashUiHost for LiveSplashHost {
 #[cfg(not(test))]
 fn read_splash_snapshot(form: Cpp) -> splash::Snapshot {
     splash::Snapshot::read(&mut LiveSplashHost(form))
+}
+
+/// Reads the live dynamic map/campaign backdrop (`id = -2`, `EEUIBMapBackground`) from `form`, when loaded by the
+/// toolkit (`mVisible && mBitmapCount > 0`), caching the decoded image by filename so per-frame polls stay cheap.
+#[cfg(not(test))]
+fn read_form_backdrop(form: Cpp, campaign_hint: Option<&str>) -> Option<iced_core::image::Handle> {
+    use std::sync::Mutex;
+    const BACKDROP_ID: u32 = 0xffff_fffe;
+    let bg = crate::screens::scr_direct::form_background(form as usize, BACKDROP_ID);
+    if bg == 0 {
+        return None;
+    }
+    let loaded = direct::with_background(bg as Cpp, |r| r.mIsVisible && r.mBitmapCount > 0).unwrap_or(false);
+    if !loaded {
+        return None;
+    }
+    let mut name_bytes = Vec::new();
+    crate::screens::scr_direct::background_texture_file(
+        bg,
+        crate::screens::game_cpp::EeScreensShimOut::of(&mut name_bytes),
+    );
+    let name = String::from_utf8_lossy(&name_bytes).into_owned();
+    if name.is_empty() {
+        return None;
+    }
+    static CACHE: Mutex<Option<(String, Option<iced_core::image::Handle>)>> = Mutex::new(None);
+    if let Ok(guard) = CACHE.lock() {
+        if let Some((cached_name, cached_handle)) = guard.as_ref() {
+            if cached_name == &name {
+                return cached_handle.clone();
+            }
+        }
+    }
+    let handle = scenario_intro::load_backdrop_image(&name, campaign_hint);
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((name, handle.clone()));
+    }
+    handle
 }
