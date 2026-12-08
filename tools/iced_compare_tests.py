@@ -257,6 +257,52 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn('missing in run B', md)
             self.assertIn('missing in run A', md)
 
+    def test_text_breakdown_diagnostic(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            ev_a = base / 'a'
+            ev_b = base / 'b'
+            ev_a.mkdir()
+            ev_b.mkdir()
+            # 1) 1px horizontal thin stroke (10 pixels out of 20x20 = 2.5% -> FAIL at 2.0%)
+            write_bmp24(ev_a / 'thin-stroke.bmp', 20, 20, lambda x, y: (20, 40, 60))
+            write_bmp24(
+                ev_b / 'thin-stroke.bmp', 20, 20,
+                lambda x, y: (220, 220, 220) if (y == 10 and 5 <= x < 15) else (20, 40, 60),
+            )
+            # 2) 5x5 solid square (25 pixels out of 20x20 = 6.25% -> 9 solid interior, 16 border/thin)
+            write_bmp24(ev_a / 'solid-box.bmp', 20, 20, lambda x, y: (20, 40, 60))
+            write_bmp24(
+                ev_b / 'solid-box.bmp', 20, 20,
+                lambda x, y: (220, 40, 60) if (5 <= x < 10 and 5 <= y < 10) else (20, 40, 60),
+            )
+
+            out_plain = base / 'out_plain'
+            rc_plain = iced_compare.main(['--a', str(ev_a), '--b', str(ev_b), '--out', str(out_plain), '--size', '20x20'])
+            out_tb = base / 'out_tb'
+            rc_tb = iced_compare.main([
+                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_tb), '--size', '20x20', '--text-breakdown',
+            ])
+            # Verdict must be unchanged
+            self.assertEqual(rc_plain, 1)
+            self.assertEqual(rc_tb, rc_plain)
+
+            rep = json.loads((out_tb / 'report.json').read_text(encoding='utf-8'))
+            tb_thin = rep['milestones']['thin-stroke']['text_breakdown']
+            self.assertEqual(tb_thin['total_pixels'], 10)
+            self.assertEqual(tb_thin['solid_pixels'], 0)
+            self.assertEqual(tb_thin['thin_pixels'], 10)
+            self.assertAlmostEqual(tb_thin['solid_block_pct'], 0.0)
+
+            tb_solid = rep['milestones']['solid-box']['text_breakdown']
+            self.assertEqual(tb_solid['total_pixels'], 25)
+            self.assertEqual(tb_solid['solid_pixels'], 9)
+            self.assertEqual(tb_solid['thin_pixels'], 16)
+            self.assertAlmostEqual(tb_solid['solid_block_pct'], 2.25)
+
+            md = (out_tb / 'report.md').read_text(encoding='utf-8')
+            self.assertIn('## Text vs Non-Text Diagnostic Breakdown', md)
+
 
 if __name__ == '__main__':
     unittest.main()

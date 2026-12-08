@@ -126,6 +126,91 @@ def compare(a, b, tolerance):
                                      size_a=[wa, ha], size_b=[wb, hb])
 
 
+def text_breakdown(a, b, tolerance, grad_threshold=24):
+    """Diagnostic breakdown of differing pixels into thin-stroke/edge (text/1px AA) vs solid-block/flat (non-text chrome).
+
+    Purely diagnostic: does NOT affect the strict gate PASS/FAIL verdict.
+    - solid_block: differing pixels whose full 3x3 neighborhood also differs (contiguous >=3x3 diff interior).
+    - thin_stroke: remaining differing pixels (1-2px glyph fringes and 1px border AA).
+    - high_grad: differing pixels where local 4-neighbor max channel gradient in A or B >= grad_threshold.
+    - flat_region: differing pixels on flat (low-gradient) areas.
+    """
+    wa, ha, ra = a
+    wb, hb, rb = b
+    w, h = wa, ha
+    mask = bytearray(w * h)
+    diff_coords = []
+    padded_b = []
+    for y in range(h):
+        row_a = ra[y]
+        row_b = (rb[y] if y < hb else b'')[:w * 3].ljust(w * 3, b'\x00')
+        padded_b.append(row_b)
+        base = y * w
+        for x in range(w):
+            i = x * 3
+            d = max(abs(row_a[i] - row_b[i]), abs(row_a[i + 1] - row_b[i + 1]), abs(row_a[i + 2] - row_b[i + 2]))
+            if d > tolerance:
+                mask[base + x] = 1
+                diff_coords.append((x, y))
+
+    total = len(diff_coords)
+    solid = 0
+    high_grad = 0
+    for x, y in diff_coords:
+        if 0 < x < w - 1 and 0 < y < h - 1:
+            up = (y - 1) * w + x
+            mid = y * w + x
+            dn = (y + 1) * w + x
+            if (mask[up - 1] and mask[up] and mask[up + 1]
+                    and mask[mid - 1] and mask[mid + 1]
+                    and mask[dn - 1] and mask[dn] and mask[dn + 1]):
+                solid += 1
+
+        is_edge = False
+        i = x * 3
+        for rows in (ra, padded_b):
+            row = rows[y]
+            r0, g0, b0 = row[i], row[i + 1], row[i + 2]
+            if x > 0:
+                j = i - 3
+                if max(abs(row[j] - r0), abs(row[j + 1] - g0), abs(row[j + 2] - b0)) >= grad_threshold:
+                    is_edge = True
+                    break
+            if x + 1 < w:
+                j = i + 3
+                if max(abs(row[j] - r0), abs(row[j + 1] - g0), abs(row[j + 2] - b0)) >= grad_threshold:
+                    is_edge = True
+                    break
+            if y > 0:
+                prow = rows[y - 1]
+                if max(abs(prow[i] - r0), abs(prow[i + 1] - g0), abs(prow[i + 2] - b0)) >= grad_threshold:
+                    is_edge = True
+                    break
+            if y + 1 < h:
+                nrow = rows[y + 1]
+                if max(abs(nrow[i] - r0), abs(nrow[i + 1] - g0), abs(nrow[i + 2] - b0)) >= grad_threshold:
+                    is_edge = True
+                    break
+        if is_edge:
+            high_grad += 1
+
+    thin = total - solid
+    flat = total - high_grad
+    denom = float(w * h) if (w * h) else 1.0
+    return dict(
+        total_pixels=total,
+        thin_pixels=thin,
+        solid_pixels=solid,
+        high_grad_pixels=high_grad,
+        flat_pixels=flat,
+        total_pct=round(total * 100.0 / denom, 4),
+        thin_stroke_pct=round(thin * 100.0 / denom, 4),
+        solid_block_pct=round(solid * 100.0 / denom, 4),
+        high_grad_pct=round(high_grad * 100.0 / denom, 4),
+        flat_region_pct=round(flat * 100.0 / denom, 4),
+    )
+
+
 def _parse_ids(count_str, ids_str):
     if ids_str == '-':
         return []
@@ -318,7 +403,7 @@ def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE):
 
 
 def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None, exercise=None,
-                 expected_size=DEFAULT_SIZE):
+                 expected_size=DEFAULT_SIZE, include_text_breakdown=False):
     """Compare all BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
     overrides = dict(overrides or {})
     ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
@@ -397,8 +482,11 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
             print(f'{name:24}      - / {limit_pct:5.2f}%  FAIL  [{reason}]', flush=True)
             continue
 
-        rows, w, h, stats = compare(read_bmp(bmps_a[name]), read_bmp(bmps_b[name]), tolerance)
+        img_a = read_bmp(bmps_a[name])
+        img_b = read_bmp(bmps_b[name])
+        rows, w, h, stats = compare(img_a, img_b, tolerance)
         write_png(out / f'{name}.png', w, h, rows)
+        tb = text_breakdown(img_a, img_b, tolerance) if include_text_breakdown else None
 
         state_a = milestone_state(ev_a, name, sum_a, bmp_path=bmps_a[name])
         state_b = milestone_state(ev_b, name, sum_b, bmp_path=bmps_b[name])
@@ -445,6 +533,8 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
             state_mismatch_reason=state_mismatch_reason,
             status=status,
         )
+        if tb is not None:
+            stats['text_breakdown'] = tb
         report['milestones'][name] = stats
 
         notes = []
@@ -475,6 +565,22 @@ def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overri
         size_mismatches=size_mismatches,
         missing_milestones=missing_milestones,
     )
+
+    if include_text_breakdown:
+        tb_rows = [(n, m['text_breakdown']) for n, m in report['milestones'].items() if m.get('text_breakdown')]
+        if tb_rows:
+            lines += [
+                '',
+                '## Text vs Non-Text Diagnostic Breakdown (informational; does not alter PASS/FAIL)',
+                '',
+                '| milestone | total diff | thin-stroke / edge | solid-block (>=3x3) | high-grad edge | flat-region |',
+                '|---|---|---|---|---|---|',
+            ]
+            for n, tb in tb_rows:
+                lines.append(
+                    f'| {n} | {tb["total_pct"]:.2f}% | {tb["thin_stroke_pct"]:.2f}% | '
+                    f'{tb["solid_block_pct"]:.2f}% | {tb["high_grad_pct"]:.2f}% | {tb["flat_region_pct"]:.2f}% |'
+                )
 
     if overrides:
         lines += ['', '## Overrides', '', '| milestone | max_diff | reason |', '|---|---|---|']
@@ -515,6 +621,8 @@ def main(argv=None):
                     help='maximum allowed percentage of differing pixels per milestone (default 2.0)')
     ap.add_argument('--size', default='1024x768', metavar='WxH',
                     help='required capture size WxH for both runs (default 1024x768)')
+    ap.add_argument('--text-breakdown', action='store_true',
+                    help='add diagnostic thin-stroke/edge vs solid-block/flat breakdown (does not alter PASS/FAIL)')
     ap.add_argument('--overrides', type=pathlib.Path,
                     help='JSON file mapping milestone -> {"max_diff": float, "reason": str}')
     ap.add_argument('--override', action='append', default=[], metavar='MILESTONE=MAX_DIFF:REASON',
@@ -545,7 +653,7 @@ def main(argv=None):
     try:
         report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
                               max_diff=a.max_diff, overrides=overrides, exercise=a.exercise,
-                              expected_size=expected_size)
+                              expected_size=expected_size, include_text_breakdown=a.text_breakdown)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f'COMPARE {out} {"PASS" if report["passed"] else "FAIL"}')
