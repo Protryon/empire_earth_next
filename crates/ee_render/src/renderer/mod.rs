@@ -22,6 +22,7 @@ pub mod effect_pass;
 pub mod effects;
 pub mod engine;
 pub mod frame;
+pub mod gltf_mesh;
 pub mod ids;
 pub mod minimap;
 pub mod model_pass;
@@ -135,6 +136,37 @@ impl Renderer {
     pub fn clear_meshes(&mut self) {
         self.meshes.clear();
         self.models.clear_meshes();
+    }
+
+    /// Loads a decoded glTF [`crate::ge::model_store::CemModel`] hierarchy straight into [`models::MeshTable`].
+    pub fn load_cem_model(
+        &mut self,
+        model: &crate::ge::model_store::CemModel,
+        shared: &[(u32, i32)],
+    ) -> Option<gltf_mesh::LoadedModel> {
+        self.meshes.load_cem_model(model, shared)
+    }
+
+    /// Preloads a decoded glTF model straight into [`models::MeshTable`] when the new `Models` pass is active.
+    pub fn preload_cem_model(
+        &mut self,
+        model: &crate::ge::model_store::CemModel,
+        shared: &[(u32, i32)],
+    ) -> Option<gltf_mesh::LoadedModel> {
+        if self.classic(Pass::Models) {
+            return None;
+        }
+        self.meshes.load_cem_model(model, shared)
+    }
+
+    /// Decodes raw `.glb` or `.gltf` bytes and loads the full hierarchy straight into [`models::MeshTable`].
+    pub fn load_gltf(
+        &mut self,
+        input: &[u8],
+        resolve: Option<&mut crate::openformats::Resolver>,
+        shared: &[(u32, i32)],
+    ) -> Result<gltf_mesh::LoadedModel, ee_base::png::Failure> {
+        self.meshes.load_gltf(input, resolve, shared)
     }
 
     /// The engine switched (the settings read): the plan follows it from the next frame.

@@ -151,6 +151,11 @@ impl MeshTable {
         self.table.get(id)
     }
 
+    /// Whether a mesh with `key` is already loaded in this table.
+    pub fn contains_key(&self, key: &MeshKey) -> bool {
+        self.by_key.contains_key(key)
+    }
+
     /// The data of a mesh not yet uploaded (the pass takes it once).
     pub fn take_data(&mut self, id: MeshId) -> Option<MeshData> {
         self.table.get_mut(id).and_then(|e| e.data.take())
