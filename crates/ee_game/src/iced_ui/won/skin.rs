@@ -1430,6 +1430,31 @@ pub fn place_design<'a, M: 'a, R: UiRenderer + 'a>(
     theme::place(content, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
 }
 
+/// Places `content` from a `1024x768` rectangle inside `root.tab_bg` (`[9, 104, 1015, 687]`)
+/// mapped proportionally into the live native-pixel `tab_bg` region for `size`.
+pub fn place_in_tab_bg<'a, M: 'a, R: UiRenderer + 'a>(
+    design_rect: [f32; 4],
+    tab_bg_design: [f32; 4],
+    size: Size,
+    content: impl Into<Element<'a, M, R>>,
+) -> Element<'a, M, R> {
+    let w = size.width.round();
+    let h = size.height.round();
+    let dw = w - theme::DESIGN.width;
+    let dh = h - theme::DESIGN.height;
+    let live_x0 = tab_bg_design[0];
+    let live_y0 = tab_bg_design[1];
+    let live_w = ((tab_bg_design[2] + dw) - live_x0).max(1.0);
+    let live_h = ((tab_bg_design[3] + dh) - live_y0).max(1.0);
+    let des_w = (tab_bg_design[2] - tab_bg_design[0]).max(1.0);
+    let des_h = (tab_bg_design[3] - tab_bg_design[1]).max(1.0);
+    let rx0 = live_x0 + ((design_rect[0] - tab_bg_design[0]) / des_w) * live_w;
+    let ry0 = live_y0 + ((design_rect[1] - tab_bg_design[1]) / des_h) * live_h;
+    let rx1 = live_x0 + ((design_rect[2] - tab_bg_design[0]) / des_w) * live_w;
+    let ry1 = live_y0 + ((design_rect[3] - tab_bg_design[1]) / des_h) * live_h;
+    place_native([rx0.round(), ry0.round(), rx1.round(), ry1.round()], content)
+}
+
 /// Shared WON Lobby `RootScreen` + `LanScreen` chrome (`MainBackgroundTile`, `Logo.jpg`, 5 top tabs,
 /// `bkg_fleet.jpg`, `TabBorder`, `LowerDivider`, `SierraLogo`, `DefaultBanner`, `Logout` button).
 ///
@@ -1439,6 +1464,36 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
     skin: &WonSkinAssets,
     size: Size,
     tab_labels: [&str; 5],
+    active_tab: usize,
+    game_tab_enabled: bool,
+    logout_label: &str,
+    logout_probe_key: &'static str,
+    on_logout: Option<M>,
+    content_layers: Vec<Element<'a, M, R>>,
+) -> Element<'a, M, R> {
+    won_root_chrome_tabs(
+        skin,
+        size,
+        tab_labels,
+        [None, None, None, None, None],
+        [None, None, None, None, None],
+        active_tab,
+        game_tab_enabled,
+        logout_label,
+        logout_probe_key,
+        on_logout,
+        content_layers,
+    )
+}
+
+/// Variant of [`won_root_chrome`] that also wires optional probe keys and click handlers for each of the 5 top tabs.
+#[allow(clippy::too_many_arguments)]
+pub fn won_root_chrome_tabs<'a, M: Clone + 'a, R: UiRenderer + 'a>(
+    skin: &WonSkinAssets,
+    size: Size,
+    tab_labels: [&str; 5],
+    tab_probe_keys: [Option<&'static str>; 5],
+    tab_on_press: [Option<M>; 5],
     active_tab: usize,
     game_tab_enabled: bool,
     logout_label: &str,
@@ -1505,9 +1560,17 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
             root.top_tab_inactive_x[idx][1],
             root.top_tab_inactive_y[1],
         ];
+        if let Some(key) = tab_probe_keys[idx] {
+            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            stack = stack.push(place_native(
+                probe_rect,
+                ProbeWrap::new(key, label, iced_widget::Space::new().width(Length::Fill).height(Length::Fill)),
+            ));
+        }
+        let msg = if disabled { None } else { tab_on_press[idx].clone() };
         stack = stack.push(place_native(
             rect,
-            WonButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled),
+            WonButton::new(skin.tabs.clone(), label, tab_font_px, 1.0, 1.0).disabled(disabled).on_press_maybe(msg),
         ));
     }
 
@@ -1535,9 +1598,22 @@ pub fn won_root_chrome<'a, M: Clone + 'a, R: UiRenderer + 'a>(
             root.top_tab_x[active_tab][1],
             root.top_tab_active_y[1],
         ];
+        if let Some(key) = tab_probe_keys[active_tab] {
+            let probe_rect = [rect[0] + 2.0, rect[1], rect[2] - 2.0, rect[3]];
+            stack = stack.push(place_native(
+                probe_rect,
+                ProbeWrap::new(
+                    key,
+                    tab_labels[active_tab],
+                    iced_widget::Space::new().width(Length::Fill).height(Length::Fill),
+                ),
+            ));
+        }
         stack = stack.push(place_native(
             rect,
-            WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0).active(true),
+            WonButton::new(skin.tabs.clone(), tab_labels[active_tab], tab_font_px, 1.0, 1.0)
+                .active(true)
+                .on_press_maybe(tab_on_press[active_tab].clone()),
         ));
     }
 

@@ -136,6 +136,26 @@ pub struct LoginScreenLayout {
     pub btn_back: [f32; 4],
 }
 
+/// `1024x768` rectangles for the WON Internet screens (`Root` overview, `InternetLobby`, `TOUDialog`, `CreditsDialog`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InternetLayout {
+    // Root overview panels inside `tab_bg` (`[9, 104, 1015, 687]`)
+    pub root_left_panel: [f32; 4],
+    pub root_right_panel: [f32; 4],
+    pub root_right_divider: [f32; 4],
+    pub root_enter_btn: [f32; 4],
+    // InternetLobby (`MainInternetTab.cfg` splitter layout inside `tab_bg`)
+    pub rooms_panel: [f32; 4],
+    pub games_panel: [f32; 4],
+    pub splitter_bar: [f32; 4],
+    pub chat_panel: [f32; 4],
+    pub users_panel: [f32; 4],
+    // `GenericDialog.cfg` modal overlays (`Dialog2.png`)
+    pub tou_dialog: [f32; 4],
+    pub credits_dialog: [f32; 4],
+    pub lobby_modal: [f32; 4],
+}
+
 /// Complete pure-Rust WON Lobby skin and layout geometry.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
@@ -143,6 +163,7 @@ pub struct WonLayout {
     pub skin: WonSkinMetrics,
     pub root: RootChromeLayout,
     pub login: LoginScreenLayout,
+    pub internet: InternetLayout,
     pub lan: LanLobbyLayout,
     pub staging: StagingLayout,
     pub dialog: DialogChromeLayout,
@@ -260,6 +281,20 @@ impl WonLayout {
             btn_other_multiplayer: [547.0, 606.0, 697.0, 681.0],
             btn_back: [707.0, 606.0, 857.0, 681.0],
         };
-        WonLayout { skin, root, login, lan, staging, dialog }
+        let internet = InternetLayout {
+            root_left_panel: [19.0, 114.0, 504.0, 677.0],
+            root_right_panel: [520.0, 114.0, 1005.0, 677.0],
+            root_right_divider: [525.0, 141.0, 1000.0, 142.0],
+            root_enter_btn: [35.0, 619.0, 295.0, 659.0],
+            rooms_panel: [14.0, 109.0, 224.0, 390.0],
+            games_panel: [232.0, 109.0, 1010.0, 390.0],
+            splitter_bar: [14.0, 396.0, 1010.0, 424.0],
+            chat_panel: [14.0, 430.0, 728.0, 682.0],
+            users_panel: [736.0, 430.0, 1010.0, 682.0],
+            tou_dialog: [222.0, 114.0, 802.0, 654.0],
+            credits_dialog: [282.0, 164.0, 742.0, 604.0],
+            lobby_modal: [252.0, 174.0, 772.0, 594.0],
+        };
+        WonLayout { skin, root, login, internet, lan, staging, dialog }
     }
 }
