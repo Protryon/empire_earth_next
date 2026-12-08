@@ -165,25 +165,29 @@ impl GameTools {
             .content_fit(iced_core::ContentFit::Fill)
             .into()];
 
-        // Title (`eee_game_tools_label`, control 0)
+        // Title (`eee_game_tools_label`, control 0, `times_new_roman36_bold`)
         let tr = theme::scale_frac_rect(TITLE_RECT, size);
         let title = container(
             text(self.texts.title.clone())
-                .size(34.0 * sy)
-                .font(theme::sans(iced_core::font::Weight::Bold))
+                .size(36.0 * sy)
+                .font(theme::serif(iced_core::font::Weight::Bold))
                 .color(TITLE_COLOR),
         )
         .center_x(Length::Fill)
         .center_y(Length::Fill);
-        layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
+        layers.push(theme::place(title, tr.x, tr.y - 3.0 * sy, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
-        // Four gold buttons in toolkit control order (controls 1..=4)
+        // Four gold buttons in toolkit control order (controls 1..=4, `tahoma_22_bold`)
         let mut skin = self.assets.skin.clone();
-        skin.text_size = 20.0 * sy;
+        skin.text_size = 22.0 * sy;
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = theme::scale_frac_rect(b.rect, size);
-            let button = SkinnedButton::new(skin.clone(), b.key, label)
+            let mut btn_skin = skin.clone();
+            if n == 0 && self.help.is_none() {
+                btn_skin.text_color = btn_skin.focus_color;
+            }
+            let button = SkinnedButton::new(btn_skin, b.key, label)
                 .on_press(Message::Press(b.event))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
