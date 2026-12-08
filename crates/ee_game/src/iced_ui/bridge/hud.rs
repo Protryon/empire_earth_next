@@ -207,6 +207,33 @@ impl hud::HudHost for LiveHudHost {
             None => hud::MinimapSnapshot::default(),
         }
     }
+
+    fn covering_rects(&mut self) -> Vec<[f32; 4]> {
+        use ee_ui::managerobj::EeUiManagerCall;
+        let manager = crate::gamecpp::globals::get!(gUIManager) as Cpp;
+        if manager.is_null() {
+            return Vec::new();
+        }
+        let count = direct::manager_call(manager, EeUiManagerCall::FormCount, 0, 0, 0).max(0);
+        let mut above = false;
+        let mut rects = Vec::new();
+        for i in 0..count {
+            let form = direct::manager_call(manager, EeUiManagerCall::StackedForm, i, 0, 0) as Cpp;
+            if form.is_null() {
+                continue;
+            }
+            if form == self.0 {
+                above = true;
+                continue;
+            }
+            if above && direct::manager_call(manager, EeUiManagerCall::IsFormVisible, form as isize, 0, 0) != 0 {
+                if let Some(r) = direct::form_rect(form) {
+                    rects.push([r.left, r.top, r.right, r.bottom]);
+                }
+            }
+        }
+        rects
+    }
 }
 
 #[cfg(not(test))]

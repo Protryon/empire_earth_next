@@ -31,8 +31,8 @@ pub use editor::{
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
 pub use hud_widgets::{
-    ButtonClick, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad, MinimapButton, MinimapEvent,
-    SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
+    subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
+    MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
 };
 pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use placed_text::{LineMetrics, PlacedGlyph, PlacedText};

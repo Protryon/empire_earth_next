@@ -77,6 +77,7 @@ pub struct SkinnedPanel {
     scale_y: f32,
     width: Length,
     height: Length,
+    clip_bounds: Option<Rectangle>,
 }
 
 impl SkinnedPanel {
@@ -89,7 +90,15 @@ impl SkinnedPanel {
             scale_y,
             width: Length::Fill,
             height: Length::Fill,
+            clip_bounds: None,
         }
+    }
+
+    /// Clips the panel fill, edges, and corners to `bounds` using the toolkit's `screens::frame` cropping rules
+    /// (e.g. when a form's `EEGenericBack` extends past its `dbuiforms.csv` rectangle).
+    pub fn clip_to(mut self, bounds: Rectangle) -> Self {
+        self.clip_bounds = Some(bounds);
+        self
     }
 }
 
@@ -118,6 +127,14 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
         let x1 = (raw.x + raw.width).round();
         let y1 = (raw.y + raw.height).round();
         let b = Rectangle { x: x0, y: y0, width: (x1 - x0).max(0.0), height: (y1 - y0).max(0.0) };
+        let vis = match self.clip_bounds {
+            Some(c) => match b.intersection(&c) {
+                Some(v) => v,
+                None => return,
+            },
+            None => b,
+        };
+        let Some(vis_vp) = vis.intersection(viewport) else { return };
         let (sx, sy) = (self.scale_x, self.scale_y);
         let ew = (7.0 * sx).max(1.0);
         let eh = (7.0 * sy).max(1.0);
@@ -125,70 +142,122 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
         // Translucent dark interior matching `EEUIBGenericBackground::DrawBackground` (`frame.rs`)
         if self.fill.a > 0.0 {
             renderer.fill_quad(
-                renderer::Quad { bounds: b, border: Border::default(), ..renderer::Quad::default() },
+                renderer::Quad { bounds: vis_vp, border: Border::default(), ..renderer::Quad::default() },
                 Background::Color(self.fill),
             );
         }
 
         let mut draw_img_clipped = |handle: &image::Handle, rect: Rectangle, clip_rect: Rectangle| {
             if rect.width > 0.0 && rect.height > 0.0 {
-                if let Some(clip) = clip_rect.intersection(viewport) {
+                if let Some(clip) = clip_rect.intersection(&vis_vp) {
                     let picture =
                         image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
-                    renderer.draw_image(picture, rect, clip);
+                    renderer.with_layer(clip, |renderer| {
+                        renderer.draw_image(picture, rect, clip);
+                    });
                 }
             }
         };
 
-        // Four edges (8-texel sprites with the `x=56` neighbor extended 1 texel outside and clipped to the 7-texel bar)
+        // Four edges (8-texel sprites with the `x=56` neighbor extended 1 texel outside and clipped to the 7-texel bar).
+        // When clipped by `vis`, right (`FRAME_FLIP_H`) and bottom (`FRAME_FLIP_V`) edges shift inward by the cropped
+        // span to match `screens::frame::edge` (which computes UVs on the clipped destination before flipping).
         let tx = ew / 7.0;
         let ty = eh / 7.0;
         let inner_h = (b.height - 2.0 * eh).max(0.0);
         let inner_w = (b.width - 2.0 * ew).max(0.0);
+        let left_bar = Rectangle { x: b.x, y: b.y + eh, width: ew, height: inner_h };
         draw_img_clipped(
             &self.skin.edge_left,
             Rectangle { x: b.x - tx, y: b.y + eh, width: ew + tx, height: inner_h },
-            Rectangle { x: b.x, y: b.y + eh, width: ew, height: inner_h },
+            left_bar,
         );
-        draw_img_clipped(
-            &self.skin.edge_right,
-            Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew + tx, height: inner_h },
-            Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew, height: inner_h },
-        );
+        let right_bar = Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew, height: inner_h };
+        if let Some(rc) = right_bar.intersection(&vis) {
+            let right_crop = ((b.x + b.width) - (rc.x + rc.width)).max(0.0);
+            draw_img_clipped(
+                &self.skin.edge_right,
+                Rectangle { x: b.x + b.width - ew - right_crop, y: b.y + eh, width: ew + tx, height: inner_h },
+                rc,
+            );
+        }
+        let top_bar = Rectangle { x: b.x + ew, y: b.y, width: inner_w, height: eh };
         draw_img_clipped(
             &self.skin.edge_top,
             Rectangle { x: b.x + ew, y: b.y, width: inner_w, height: eh + ty },
-            Rectangle { x: b.x + ew, y: b.y, width: inner_w, height: eh },
+            top_bar,
         );
-        draw_img_clipped(
-            &self.skin.edge_bottom,
-            Rectangle { x: b.x + ew, y: b.y + b.height - eh - ty, width: inner_w, height: eh + ty },
-            Rectangle { x: b.x + ew, y: b.y + b.height - eh, width: inner_w, height: eh },
-        );
+        let bottom_bar = Rectangle { x: b.x + ew, y: b.y + b.height - eh, width: inner_w, height: eh };
+        if let Some(bc) = bottom_bar.intersection(&vis) {
+            let bottom_crop = ((b.y + b.height) - (bc.y + bc.height)).max(0.0);
+            draw_img_clipped(
+                &self.skin.edge_bottom,
+                Rectangle { x: b.x + ew, y: b.y + b.height - eh - ty - bottom_crop, width: inner_w, height: eh + ty },
+                bc,
+            );
+        }
 
-        let mut draw_img = |handle: &image::Handle, rect: Rectangle| {
-            draw_img_clipped(handle, rect, *viewport);
+        let mut draw_corner = |handle: &image::Handle, corner_rect: Rectangle, flip_h: bool, flip_v: bool| {
+            if let Some(cc) = corner_rect.intersection(&vis) {
+                let dx = if flip_h { ((corner_rect.x + corner_rect.width) - (cc.x + cc.width)).max(0.0) } else { 0.0 };
+                let dy =
+                    if flip_v { ((corner_rect.y + corner_rect.height) - (cc.y + cc.height)).max(0.0) } else { 0.0 };
+                draw_img_clipped(
+                    handle,
+                    Rectangle {
+                        x: corner_rect.x - dx,
+                        y: corner_rect.y - dy,
+                        width: corner_rect.width,
+                        height: corner_rect.height,
+                    },
+                    cc,
+                );
+            }
         };
 
         // Four corners
         if self.ornate {
             let cw = (28.0 * sx).max(1.0);
             let ch = (38.0 * sy).max(1.0);
-            draw_img(&self.skin.large_corners[0], Rectangle { x: b.x, y: b.y, width: cw, height: ch });
-            draw_img(&self.skin.large_corners[1], Rectangle { x: b.x, y: b.y + b.height - ch, width: cw, height: ch });
-            draw_img(
+            draw_corner(&self.skin.large_corners[0], Rectangle { x: b.x, y: b.y, width: cw, height: ch }, false, false);
+            draw_corner(
+                &self.skin.large_corners[1],
+                Rectangle { x: b.x, y: b.y + b.height - ch, width: cw, height: ch },
+                false,
+                true,
+            );
+            draw_corner(
                 &self.skin.large_corners[2],
                 Rectangle { x: b.x + b.width - cw, y: b.y + b.height - ch, width: cw, height: ch },
+                true,
+                true,
             );
-            draw_img(&self.skin.large_corners[3], Rectangle { x: b.x + b.width - cw, y: b.y, width: cw, height: ch });
+            draw_corner(
+                &self.skin.large_corners[3],
+                Rectangle { x: b.x + b.width - cw, y: b.y, width: cw, height: ch },
+                true,
+                false,
+            );
         } else {
-            draw_img(&self.skin.small_corners[0], Rectangle { x: b.x, y: b.y, width: ew, height: eh });
-            draw_img(&self.skin.small_corners[1], Rectangle { x: b.x, y: b.y + b.height - eh, width: ew, height: eh });
-            draw_img(
+            draw_corner(&self.skin.small_corners[0], Rectangle { x: b.x, y: b.y, width: ew, height: eh }, false, false);
+            draw_corner(
+                &self.skin.small_corners[1],
+                Rectangle { x: b.x, y: b.y + b.height - eh, width: ew, height: eh },
+                false,
+                true,
+            );
+            draw_corner(
                 &self.skin.small_corners[2],
                 Rectangle { x: b.x + b.width - ew, y: b.y + b.height - eh, width: ew, height: eh },
+                true,
+                true,
             );
-            draw_img(&self.skin.small_corners[3], Rectangle { x: b.x + b.width - ew, y: b.y, width: ew, height: eh });
+            draw_corner(
+                &self.skin.small_corners[3],
+                Rectangle { x: b.x + b.width - ew, y: b.y, width: ew, height: eh },
+                true,
+                false,
+            );
         }
     }
 }

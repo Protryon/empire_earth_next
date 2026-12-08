@@ -24,7 +24,8 @@ use std::sync::{Arc, Mutex};
 use ee_iced::hud_widgets::{ButtonClick, HudUnitIconBar, MinimapEvent, UnitIconClick, UnitIconSlot};
 use ee_iced::wgpu;
 use ee_iced::{
-    Element, FixedCanvas, HudMinimap, HudStatusBar, LayeredQuad, Rgba, SpriteButton, TiledSprite, UiRenderer,
+    ClippedLabel, Element, FixedCanvas, HudMinimap, HudStatusBar, LayeredQuad, Rgba, SpriteButton, TiledSprite,
+    UiRenderer,
 };
 use iced_core::{alignment, image, text as iced_text, Border, Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{container, text, Space};
@@ -193,7 +194,8 @@ pub fn normalize_texture_stem(raw: &str) -> String {
 }
 
 /// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`.
-/// When `left > right`, mirrors horizontally (matching `dbuiback.csv` e.g. `(199,70,-1,140)`).
+/// When `left > right`, mirrors horizontally (matching `dbuiback.csv` inclusive reversed bounds e.g. `(199,70,-1,140)`
+/// which mirrors `0..200`, `(185,129,58,164)` which mirrors `59..186`).
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
 pub fn cut_sprite(tex: &Rgba, uv: [i32; 4]) -> Rgba {
     let [l, t, r, b] = uv;
@@ -1124,6 +1126,11 @@ pub trait HudHost {
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> MinimapSnapshot;
+    /// Rectangles `[left, top, right, bottom]` (in form pixels) of visible forms stacked above form 11,
+    /// used to clip HUD text underneath translucent dialogs (`UIForm::DrawClippedText`).
+    fn covering_rects(&mut self) -> Vec<[f32; 4]> {
+        Vec::new()
+    }
 }
 
 /// Live state of one visible form 11 background.
@@ -1158,6 +1165,8 @@ pub struct Snapshot {
     pub controls: Vec<LiveControl>,
     pub minimap: MinimapSnapshot,
     pub unit_icon_bar: UnitIconBarSnapshot,
+    /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
+    pub text_clip_rects: Vec<[f32; 4]>,
 }
 
 fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -> [f32; 4] {
@@ -1241,7 +1250,20 @@ impl Snapshot {
             });
         }
 
-        Snapshot { backgrounds, controls, minimap, unit_icon_bar }
+        let text_clip_rects = host
+            .covering_rects()
+            .into_iter()
+            .filter_map(|px| {
+                (fw > 1.0 && fh > 1.0 && px[2] > px[0] && px[3] > px[1]).then_some([
+                    px[0] / fw,
+                    px[1] / fh,
+                    px[2] / fw,
+                    px[3] / fh,
+                ])
+            })
+            .collect();
+
+        Snapshot { backgrounds, controls, minimap, unit_icon_bar, text_clip_rects }
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
@@ -1555,11 +1577,7 @@ pub fn is_point_in_rects(point: Point, rects: &[Rectangle]) -> bool {
 }
 
 fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
-    let x = (frac[0] * viewport.width).floor();
-    let y = (frac[1] * viewport.height).floor();
-    let x2 = (frac[2] * viewport.width).ceil();
-    let y2 = (frac[3] * viewport.height).ceil();
-    Rectangle { x, y, width: (x2 - x).max(0.0), height: (y2 - y).max(0.0) }
+    theme::scale_frac_rect(frac, viewport)
 }
 
 fn rgba_color(c: [u8; 4]) -> Color {
@@ -1706,6 +1724,8 @@ impl HudScreen {
         }
 
         // 2. Visible controls in draw order (in a fresh layer so controls render ON TOP of `LayeredQuad` backgrounds).
+        let text_clips: Vec<Rectangle> =
+            self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
         for live_ctl in &self.snapshot.controls {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
@@ -1798,7 +1818,7 @@ impl HudScreen {
                         };
                         let icon = d.icon_index.and_then(|i| self.assets.status_icons.get(&i).cloned());
                         let bar_text_size = (11.5 * scale_y).round().max(9.0);
-                        let bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+                        let mut bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
                             .icon(icon)
                             .show_backdrop(false)
                             .values(
@@ -1808,6 +1828,9 @@ impl HudScreen {
                                 bar_text_size,
                                 text_color,
                             );
+                        if !text_clips.is_empty() {
+                            bar = bar.clip_text_outside(text_clips.clone());
+                        }
                         items.push((rect, bar.into()));
                     } else {
                         let (cur, max) = live_ctl.status.unwrap_or((0, 0));
@@ -1821,23 +1844,30 @@ impl HudScreen {
                         } else {
                             Color::from_rgb8(76, 152, 224)
                         };
-                        let bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+                        let mut bar = HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
                             .text(
                                 if max > 0 { format!("{cur}/{max}") } else { String::new() },
                                 font,
                                 text_size,
                                 text_color,
                             );
+                        if !text_clips.is_empty() {
+                            bar = bar.clip_text_outside(text_clips.clone());
+                        }
                         items.push((rect, bar.into()));
                     }
                 }
                 ControlRole::Portrait | ControlRole::Bitmap => {
-                    let sprite = live_ctl
-                        .button_icon_id
-                        .and_then(|id| self.assets.button_icon(id))
-                        .or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
+                    let from_button = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
+                    let is_button_icon = from_button.is_some();
+                    let sprite =
+                        from_button.or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
-                        items.push((rect, TiledSprite::single(h).into()));
+                        let mut widget = TiledSprite::single(h);
+                        if is_button_icon {
+                            widget = widget.filter_method(image::FilterMethod::Nearest);
+                        }
+                        items.push((rect, widget.into()));
                     } else {
                         let bg_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(18, 16, 12, 0.9));
                         let frame = container(
@@ -1874,17 +1904,6 @@ impl HudScreen {
                     if content.is_empty() {
                         continue;
                     }
-                    let h_align = match def.align {
-                        TextAlign::Left => alignment::Horizontal::Left,
-                        TextAlign::Center => alignment::Horizontal::Center,
-                        TextAlign::Right => alignment::Horizontal::Right,
-                    };
-                    let lbl = text(content)
-                        .font(font)
-                        .size(text_size)
-                        .color(text_color)
-                        .align_x(h_align)
-                        .align_y(alignment::Vertical::Center);
                     let bg_opt = if live_ctl.index == CTL_HELP_INFO {
                         Some(Color::from_rgba8(0, 0, 0, 0.78))
                     } else {
@@ -1892,24 +1911,52 @@ impl HudScreen {
                     };
                     let border_w = def.border_width;
                     let pad_x = if def.align == TextAlign::Left { 4.0 } else { 0.0 };
-                    let mut c = container(lbl)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_x(h_align)
-                        .align_y(alignment::Vertical::Center)
-                        .padding(iced_core::Padding { top: 0.0, right: pad_x, bottom: 0.0, left: pad_x });
-                    if bg_opt.is_some() || border_w > 0.0 {
-                        c = c.style(move |_| container::Style {
-                            background: bg_opt.map(iced_core::Background::Color),
-                            border: Border {
-                                color: Color::from_rgb8(120, 112, 92),
-                                width: border_w,
-                                radius: 0.0.into(),
-                            },
-                            ..Default::default()
-                        });
+                    if !text_clips.is_empty() {
+                        let mut cl = ClippedLabel::new(
+                            content,
+                            font,
+                            text_size,
+                            text_color,
+                            def.align.to_iced(),
+                            text_clips.clone(),
+                        )
+                        .pad_x(pad_x)
+                        .background(bg_opt);
+                        if border_w > 0.0 {
+                            cl = cl.border(Color::from_rgb8(120, 112, 92), border_w);
+                        }
+                        items.push((rect, cl.into()));
+                    } else {
+                        let h_align = match def.align {
+                            TextAlign::Left => alignment::Horizontal::Left,
+                            TextAlign::Center => alignment::Horizontal::Center,
+                            TextAlign::Right => alignment::Horizontal::Right,
+                        };
+                        let lbl = text(content)
+                            .font(font)
+                            .size(text_size)
+                            .color(text_color)
+                            .align_x(h_align)
+                            .align_y(alignment::Vertical::Center);
+                        let mut c = container(lbl)
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .align_x(h_align)
+                            .align_y(alignment::Vertical::Center)
+                            .padding(iced_core::Padding { top: 0.0, right: pad_x, bottom: 0.0, left: pad_x });
+                        if bg_opt.is_some() || border_w > 0.0 {
+                            c = c.style(move |_| container::Style {
+                                background: bg_opt.map(iced_core::Background::Color),
+                                border: Border {
+                                    color: Color::from_rgb8(120, 112, 92),
+                                    width: border_w,
+                                    radius: 0.0.into(),
+                                },
+                                ..Default::default()
+                            });
+                        }
+                        items.push((rect, c.into()));
                     }
-                    items.push((rect, c.into()));
                 }
             }
         }
