@@ -3548,22 +3548,31 @@ pub fn draw_frame() {
             Screen::EditorSubscreens(e) => e.hit_rects(logical_size),
             _ => Vec::new(),
         };
+        let drawn_top = stack.last().copied();
         mailbox(|m| {
-            m.outbox.extend(sent);
-            m.text_focused = text_focused;
-            if clipboard.copied.is_some() {
-                m.clipboard_out = clipboard.copied.take();
+            if m.stack.last().copied() == drawn_top {
+                m.outbox.extend(sent);
+                m.text_focused = text_focused;
+                if clipboard.copied.is_some() {
+                    m.clipboard_out = clipboard.copied.take();
+                }
+                m.probed = probed;
+                m.hud_hit_rects = hud_hit_rects;
             }
-            m.probed = probed;
-            m.hud_hit_rects = hud_hit_rects;
         });
     });
 }
 
 /// The fixture's `ui-state.txt` lines for the screen: `iced <n> <key> <x> <y> <width> <height>` (the game's pixels).
 pub fn fixture_lines() -> String {
+    #[cfg(not(test))]
+    let live_form = top_form().1;
     mailbox(|m| {
         if m.stack.is_empty() {
+            return String::new();
+        }
+        #[cfg(not(test))]
+        if m.top_form != live_form && !m.stack.last().is_some_and(|&s| won::is_lobby_screen(s)) {
             return String::new();
         }
         m.probed

@@ -38,10 +38,13 @@ impl PanelSkin {
     /// Cuts `EEGenericBack.png` (64 x 64, or 2x/4x upscaled multiples) into edges and corners matching `screens::frame`.
     pub fn cut(texture: &Rgba) -> PanelSkin {
         let s = if texture.width >= 64 && texture.width.is_multiple_of(64) { texture.width / 64 } else { 1 };
-        let edge_l = texture.cut(57 * s..64 * s, 0..64 * s);
+        // Cut `56..64` (8 texels wide, including the `x=56` transparent-white neighbor from the 64x64 `EEGenericBack`
+        // texture) and clip to the 7-texel edge rect in `SkinnedPanel::draw`, so hardware linear filtering blends the
+        // `x=57` border with `x=56` identically to the toolkit's full-texture draw at every scale.
+        let edge_l = texture.cut(56 * s..64 * s, 0..64 * s);
         let edge_r = edge_l.flip_h();
-        let edge_b = edge_l.rotate_cw();
-        let edge_t = edge_b.flip_v();
+        let edge_t = edge_l.rotate_ccw();
+        let edge_b = edge_t.flip_v();
 
         let sc_tl = texture.cut(49 * s..56 * s, 0..7 * s);
         let sc_bl = sc_tl.flip_v();
@@ -126,30 +129,45 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedPanel {
             );
         }
 
-        let mut draw_img = |handle: &image::Handle, rect: Rectangle| {
+        let mut draw_img_clipped = |handle: &image::Handle, rect: Rectangle, clip_rect: Rectangle| {
             if rect.width > 0.0 && rect.height > 0.0 {
-                let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
-                renderer.draw_image(picture, rect, *viewport);
+                if let Some(clip) = clip_rect.intersection(viewport) {
+                    let picture =
+                        image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+                    renderer.draw_image(picture, rect, clip);
+                }
             }
         };
 
-        // Four edges
-        draw_img(
+        // Four edges (8-texel sprites with the `x=56` neighbor extended 1 texel outside and clipped to the 7-texel bar)
+        let tx = ew / 7.0;
+        let ty = eh / 7.0;
+        let inner_h = (b.height - 2.0 * eh).max(0.0);
+        let inner_w = (b.width - 2.0 * ew).max(0.0);
+        draw_img_clipped(
             &self.skin.edge_left,
-            Rectangle { x: b.x, y: b.y + eh, width: ew, height: (b.height - 2.0 * eh).max(0.0) },
+            Rectangle { x: b.x - tx, y: b.y + eh, width: ew + tx, height: inner_h },
+            Rectangle { x: b.x, y: b.y + eh, width: ew, height: inner_h },
         );
-        draw_img(
+        draw_img_clipped(
             &self.skin.edge_right,
-            Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew, height: (b.height - 2.0 * eh).max(0.0) },
+            Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew + tx, height: inner_h },
+            Rectangle { x: b.x + b.width - ew, y: b.y + eh, width: ew, height: inner_h },
         );
-        draw_img(
+        draw_img_clipped(
             &self.skin.edge_top,
-            Rectangle { x: b.x + ew, y: b.y, width: (b.width - 2.0 * ew).max(0.0), height: eh },
+            Rectangle { x: b.x + ew, y: b.y, width: inner_w, height: eh + ty },
+            Rectangle { x: b.x + ew, y: b.y, width: inner_w, height: eh },
         );
-        draw_img(
+        draw_img_clipped(
             &self.skin.edge_bottom,
-            Rectangle { x: b.x + ew, y: b.y + b.height - eh, width: (b.width - 2.0 * ew).max(0.0), height: eh },
+            Rectangle { x: b.x + ew, y: b.y + b.height - eh - ty, width: inner_w, height: eh + ty },
+            Rectangle { x: b.x + ew, y: b.y + b.height - eh, width: inner_w, height: eh },
         );
+
+        let mut draw_img = |handle: &image::Handle, rect: Rectangle| {
+            draw_img_clipped(handle, rect, *viewport);
+        };
 
         // Four corners
         if self.ornate {
@@ -332,7 +350,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedT
             width: icon_dim,
             height: icon_dim,
         };
-        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+        let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
         renderer.draw_image(picture, icon_rect, *viewport);
 
         if !self.label.is_empty() {
@@ -833,7 +851,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedSlider<'
             width: thumb_dim,
             height: thumb_dim,
         };
-        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+        let picture = image::Image::new(self.skin.thumb.clone()).filter_method(image::FilterMethod::Linear).snap(false);
         renderer.draw_image(picture, thumb_rect, *viewport);
     }
 }
@@ -1014,7 +1032,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
         // Down arrow sprite on the right
         let arrow_rect = Rectangle { x: (b.x + box_w).round(), y: b.y.round(), width: arrow_dim, height: arrow_dim };
         let handle = if state.open { &self.skin.arrow_pressed } else { &self.skin.arrow };
-        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+        let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
         renderer.draw_image(picture, arrow_rect, *viewport);
     }
 

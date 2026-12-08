@@ -86,26 +86,40 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
         if bounds.width <= 0.0 || bounds.height <= 0.0 {
             return;
         }
-        let cols = (self.across.ceil() as u32).clamp(1, 64);
-        let rows = (self.down.ceil() as u32).clamp(1, 64);
-        let tile_w = bounds.width / self.across;
-        let tile_h = bounds.height / self.down;
+        // Match `UIStretchedTiledBackground` (`ee_ui/src/background.rs`): inclusive `rect.width() = bounds.width - 1.0`,
+        // tile span `w = rect_w / across`, stride `w + 1.0`, each tile's `[x, x + w]` rounded to nearest inclusive
+        // pixel (`+ 1.0` exclusive). Single-tile sprites (`across == 1.0`, `down == 1.0`) fill `bounds` directly.
+        if (self.across - 1.0).abs() < 1e-4 && (self.down - 1.0).abs() < 1e-4 {
+            let picture = image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
+            renderer.draw_image(picture, bounds, clip);
+            return;
+        }
+        let rect_w = (bounds.width - 1.0).max(0.0);
+        let rect_h = (bounds.height - 1.0).max(0.0);
+        let tile_w = rect_w / self.across;
+        let tile_h = rect_h / self.down;
+        let stride_x = tile_w + 1.0;
+        let stride_y = tile_h + 1.0;
+        let cols = if self.across <= 1.0 { 1 } else { ((rect_w / stride_x).floor() as u32 + 1).clamp(1, 64) };
+        let rows = if self.down <= 1.0 { 1 } else { ((rect_h / stride_y).floor() as u32 + 1).clamp(1, 64) };
 
         for row in 0..rows {
-            let y0 = (bounds.y + row as f32 * tile_h).floor();
-            let y1 = (bounds.y + (row + 1) as f32 * tile_h).ceil();
+            let fy = bounds.y + row as f32 * stride_y;
+            let y0 = fy.round();
+            let y1 = (fy + tile_h).round() + 1.0;
             if y1 <= y0 {
                 continue;
             }
             for col in 0..cols {
-                let x0 = (bounds.x + col as f32 * tile_w).floor();
-                let x1 = (bounds.x + (col + 1) as f32 * tile_w).ceil();
+                let fx = bounds.x + col as f32 * stride_x;
+                let x0 = fx.round();
+                let x1 = (fx + tile_w).round() + 1.0;
                 if x1 <= x0 {
                     continue;
                 }
                 let tile_rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
                 let picture =
-                    image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+                    image::Image::new(self.handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
                 renderer.draw_image(picture, tile_rect, clip);
             }
         }
@@ -355,7 +369,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
 
         let sprite = if is_pressed { self.pressed.as_ref().or(self.normal.as_ref()) } else { self.normal.as_ref() };
         if let Some(handle) = sprite {
-            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Linear).snap(false);
             renderer.draw_image(picture, bounds, clip);
         }
 
@@ -367,7 +381,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 width: (bounds.width - inset * 2.0).max(1.0),
                 height: (bounds.height - inset * 2.0).max(1.0),
             };
-            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(true);
+            let picture = image::Image::new(overlay.clone()).filter_method(image::FilterMethod::Linear).snap(false);
             renderer.draw_image(picture, inner, clip);
         }
 
@@ -522,7 +536,7 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudMinimap {
         let Some(clip) = bounds.intersection(viewport) else { return };
         renderer.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, Background::Color(Color::BLACK));
         if let Some(handle) = &self.image {
-            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);
+            let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(false);
             renderer.draw_image(picture, bounds, clip);
         }
         if self.show_lines {
