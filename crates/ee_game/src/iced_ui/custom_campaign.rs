@@ -254,10 +254,13 @@ impl CustomCampaignDialog {
         // Description box (`choose_custom_camp_descrip_text_box`, control 1: `bgOp=0.4`)
         let dr = theme::scale_frac_rect(RECT_DESC_BOX, size);
         let box_font = self.fonts.get(Face::Sans, BOX_PX, false);
+        // the text inside the 1 px bevel: the label's text rectangle is a pixel further in
+        let inner =
+            iced_core::Rectangle { width: dr.width - 2.0 * BOX_BORDER, height: dr.height - 2.0 * BOX_BORDER, ..dr };
         let desc_text: Element<'_, Message, R> = match &box_font {
             Some(font) => {
                 let (glyphs, height) =
-                    toolkit_text::multi_line_label(font, &self.snapshot.description, dr, BOX_BORDER, false);
+                    toolkit_text::multi_line_label(font, &self.snapshot.description, inner, 0.0, false);
                 font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)).into()
             }
             None => Space::new().into(),
@@ -278,7 +281,7 @@ impl CustomCampaignDialog {
                     ..Default::default()
                 })
                 .into(),
-            2.0,
+            BOX_BORDER,
             true,
         );
         layers.push(theme::place(desc_box, dr.x, dr.y, Length::Fixed(dr.width), Length::Fixed(dr.height)));
@@ -321,15 +324,14 @@ impl CustomCampaignDialog {
             .collect();
         let list_box = theme::bevel_frame(
             container(
-                scrollable(column(rows).spacing(0.0).padding(BOX_BORDER + 1.0))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(|theme, status| {
+                scrollable(column(rows).spacing(0.0).padding(1.0)).width(Length::Fill).height(Length::Fill).style(
+                    |theme, status| {
                         let mut st = scrollable::default(theme, status);
                         st.vertical_rail.background = None;
                         st.vertical_rail.border = Border::default();
                         st
-                    }),
+                    },
+                ),
             )
             .width(Length::Fill)
             .height(Length::Fill)
@@ -339,7 +341,7 @@ impl CustomCampaignDialog {
                 ..Default::default()
             })
             .into(),
-            2.0,
+            BOX_BORDER,
             true,
         );
         let list_probed = ProbeWrap::new("campaign_list", "", list_box);
