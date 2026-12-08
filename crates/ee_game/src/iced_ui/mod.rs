@@ -2688,13 +2688,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn active_tab_index(&mut self) -> usize {
-        for idx in 0..7usize {
-            let ctl = direct::control(self.0, scenario_editor::CTL_TAB_BASE + idx as u32);
-            if !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false) {
-                return idx;
-            }
-        }
-        0
+        crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB)
     }
 
     fn ui_hidden(&mut self) -> bool {
@@ -2807,10 +2801,23 @@ fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         scenario_editor::Action::TriggerControl(control) => {
-            let ctl = direct::control(form, control);
-            if !ctl.is_null() {
-                let mut f = [0.0f32; 4];
-                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            if (scenario_editor::CTL_TAB_BASE..scenario_editor::CTL_TAB_BASE + 7).contains(&control) {
+                let tab_idx = control - scenario_editor::CTL_TAB_BASE;
+                let btn = crate::sim_driver::sed_host::slot(
+                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
+                );
+                crate::sim_driver::sed_host::shell_op(
+                    btn,
+                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
+                    0,
+                    0,
+                );
+            } else {
+                let ctl = direct::control(form, control);
+                if !ctl.is_null() {
+                    let mut f = [0.0f32; 4];
+                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                }
             }
         }
         scenario_editor::Action::SelectListLine { control, line } => {
@@ -2865,10 +2872,23 @@ fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Actio
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         editor_subscreens::Action::TriggerControl(control) => {
-            let ctl = direct::control(form, control);
-            if !ctl.is_null() {
-                let mut f = [0.0f32; 4];
-                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            if (editor_subscreens::CTL_TAB_BASE..editor_subscreens::CTL_TAB_BASE + 7).contains(&control) {
+                let tab_idx = control - editor_subscreens::CTL_TAB_BASE;
+                let btn = crate::sim_driver::sed_host::slot(
+                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
+                );
+                crate::sim_driver::sed_host::shell_op(
+                    btn,
+                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
+                    0,
+                    0,
+                );
+            } else {
+                let ctl = direct::control(form, control);
+                if !ctl.is_null() {
+                    let mut f = [0.0f32; 4];
+                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                }
             }
         }
         editor_subscreens::Action::SelectPlayer(idx) => {
@@ -2948,8 +2968,7 @@ impl campaign_editor::CampaignEditorUiHost for LiveCampaignEditorHost {
 
 #[cfg(not(test))]
 fn is_editor_triggers_tab_active(form: Cpp) -> bool {
-    let ctl = direct::control(form, editor_triggers::CTL_ENTRY_LIST);
-    !ctl.is_null() && direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+    scenario_editor::ScenarioEditorHost::active_tab_index(&mut LiveScenarioEditorHost(form)) == 4
 }
 
 #[cfg(not(test))]
@@ -3065,10 +3084,23 @@ fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
             }
         }
         editor_triggers::Action::TriggerControl(control) => {
-            let ctl = direct::control(form, control);
-            if !ctl.is_null() {
-                let mut f = [0.0f32; 4];
-                direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+            if (scenario_editor::CTL_TAB_BASE..scenario_editor::CTL_TAB_BASE + 7).contains(&control) {
+                let tab_idx = control - scenario_editor::CTL_TAB_BASE;
+                let btn = crate::sim_driver::sed_host::slot(
+                    crate::screens::editor_form::EE_SCREENS_SEFM_TAB_BUTTON + tab_idx,
+                );
+                crate::sim_driver::sed_host::shell_op(
+                    btn,
+                    crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT,
+                    0,
+                    0,
+                );
+            } else {
+                let ctl = direct::control(form, control);
+                if !ctl.is_null() {
+                    let mut f = [0.0f32; 4];
+                    direct::control_virtual(ctl, ee_ui::obj::EeUiOp::ButtonUp, 0, 0, &mut f);
+                }
             }
         }
         editor_triggers::Action::SetEditText { control, text, commit_event } => {
@@ -3704,12 +3736,12 @@ mod tests {
         // a map-editing tab (terrain, units): the main shell, or the toolkit's editor, never the sub-dialogs
         assert_eq!(editor_screen(false, false, true), Some(ScreenId::ScenarioEditor));
         assert_eq!(editor_screen(false, false, false), None);
-        // the tabs that cover the game view
+        // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
         use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
-        for tab in [TAB_MAP, TAB_PLAYERS, TAB_INSTRUCTIONS] {
+        for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
             assert!(editor_subscreens::is_subscreen_tab(tab as usize));
         }
-        for tab in [TAB_TERRAIN, TAB_UNITS] {
+        for tab in [TAB_MAP, TAB_TERRAIN, TAB_UNITS] {
             assert!(!editor_subscreens::is_subscreen_tab(tab as usize));
         }
     }

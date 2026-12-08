@@ -48,22 +48,11 @@ impl EditorSubscreensHost for FakeSubscreensHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let mut pixels = Vec::with_capacity(64 * 64 * 4);
-    for y in 0..64u32 {
-        for x in 0..64u32 {
-            let color = if x >= 57 {
-                [160, 185, 195, 255]
-            } else if (49..56).contains(&x) && y < 7 {
-                [210, 225, 230, 255]
-            } else if x < 28 && y < 38 {
-                [190, 190, 175, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            pixels.extend_from_slice(&color);
-        }
-    }
-    Assets { panel: PanelSkin::cut(&Rgba { width: 64, height: 64, pixels }) }
+    let full_bg = Rgba { width: 16, height: 16, pixels: [220, 205, 175, 255].repeat(16 * 16) }.handle();
+    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
+    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
+    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    Assets { full_bg, chrome: EditorChromeAssets::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet) }
 }
 
 fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
@@ -86,7 +75,7 @@ fn snapshot_reads_host_and_maps_form_tabs() {
     assert_eq!(snap.players[0].category, "Human");
     assert_eq!(snap.players[1].category, "CPU");
 
-    assert!(is_subscreen_tab(TAB_MAP as usize));
+    assert!(!is_subscreen_tab(TAB_MAP as usize));
     assert!(is_subscreen_tab(TAB_PLAYERS as usize));
     assert!(is_subscreen_tab(TAB_INSTRUCTIONS as usize));
     assert!(!is_subscreen_tab(2)); // Terrain
@@ -200,25 +189,22 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
 #[test]
 fn simulator_probes_and_clicks_subscreens() {
     theme::load_test_fonts();
-    let mut host = FakeSubscreensHost::sample(TAB_MAP as usize);
+    let mut host = FakeSubscreensHost::sample(TAB_PLAYERS as usize);
     let mut screen = EditorSubscreensScreen::new(synthetic_assets(), Snapshot::read(&mut host));
 
     let mut renderer = Cpu::new(Font::with_name("Fira Sans"), Pixels(16.0));
     let probed = ee_iced::probe::probe(screen.view::<Cpu>(SIZE), SIZE, &mut renderer);
     let keys: Vec<&str> = probed.iter().map(|p| p.key).collect();
-    for kind in SubscreenKind::ALL {
-        assert!(keys.contains(&kind.probe_key()), "missing tab probe key {}", kind.probe_key());
+    for expected in ["se_tab_map", "se_tab_players", "se_tab_triggers", "se_tab_terrain", "esub_players_general"] {
+        assert!(keys.contains(&expected), "missing probe key {expected} in {keys:?}");
     }
-    assert!(keys.contains(&"esub_map_props"));
-    assert!(keys.contains(&"esub_map_create_btn"));
-    assert!(keys.contains(&"esub_btn_close"));
 
-    // Click Players tab via Simulator
+    // Click AI Settings sub-tab via Simulator
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
-    ui.click("Players").expect("click Players tab");
+    ui.click("AI Settings").expect("click AI Settings");
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert!(msgs.contains(&Message::SelectSubscreen(SubscreenKind::Players)));
+    assert!(msgs.contains(&Message::SelectPlayersPage(PlayersPage::Ai)));
 
     // Switch to Areas and click Center Camera on Area
     screen.update(Message::SelectSubscreen(SubscreenKind::Areas));

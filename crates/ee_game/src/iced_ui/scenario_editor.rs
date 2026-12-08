@@ -14,20 +14,19 @@
 //! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
 
 use ee_iced::{
-    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, PanelSkin,
-    PropertyChange, PropertyGrid, PropertyRow, PropertyValue, SkinnedPanel, TreeNode, TreeView, UiRenderer,
+    toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, ProbeWrap, PropertyChange,
+    PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
 };
-use iced_core::{alignment, Background, Border, Color, Length, Point, Rectangle, Size};
-use iced_widget::{button, column, container, row, text, Space, Stack};
+use iced_core::{alignment, Background, Border, Color, ContentFit, Length, Point, Rectangle, Size};
+use iced_widget::{button, column, container, image, row, scrollable, text, Space, Stack};
 
 use super::hud::is_point_in_rects;
 use super::theme::{self, DESIGN};
-use crate::screens::editor_form::EDITOR_TABS;
+use crate::screens::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::screens::scenario_editor::{
-    EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DELETE_ENTRY,
-    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO,
-    EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_NEW_PLAYER,
-    EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO, EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
+    EE_SCREENS_SE_ELEVATION_TOOL, EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION,
+    EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER, EE_SCREENS_SE_OPEN_CIV_BUILDER, EE_SCREENS_SE_SAVE_SCENARIO,
+    EE_SCREENS_SE_SHOW_TAB, EE_SCREENS_SE_TEST_SCENARIO,
 };
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
@@ -55,11 +54,10 @@ pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
-// Fractional layout rectangles (1024 x 768 design, leaving the center 3D viewport completely transparent).
-pub const RECT_TOP_BAR: [f32; 4] = [0.0, 0.0, 1.0, 0.044];
-pub const RECT_SIDEBAR: [f32; 4] = [0.0, 0.044, 0.275, 0.950];
-pub const RECT_BOTTOM_BAR: [f32; 4] = [0.0, 0.950, 1.0, 1.0];
-pub const RECT_MINIMAP: [f32; 4] = [0.834, 0.779, 1.0, 0.950];
+// Fractional layout rectangles (1024 x 768 design, matching `editor_form.rs`: PANEL = [0, 606, 1023, 767],
+// MINI_MAP_SIZE = 169.84 at bottom-right; leaving y = 0..606 completely transparent for the 3D world).
+pub const RECT_BOTTOM_PANEL: [f32; 4] = [0.0, 606.0 / 768.0, 1.0, 1.0];
+pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84) / 768.0, 1.0, 1.0];
 pub const RECT_SHOW_UI_BTN: [f32; 4] = [0.90, 0.0, 1.0, 0.044];
 
 /// Brush size presets (`editor_brush.rs`, ids 2..=6).
@@ -503,16 +501,171 @@ fn default_instruction_props() -> Vec<PropertyRow> {
     ]
 }
 
+/// Shared Scenario Editor chrome textures (`scenpart.png`, `se buttons.png` sprites, and `uicontrols.png`).
+#[derive(Clone, Debug)]
+pub struct EditorChromeAssets {
+    pub panel_bg: iced_core::image::Handle,
+    /// `(normal, pressed)` 32x32 sprites for the 7 `EDITOR_TABS` + Civ Builder (index 7).
+    pub tab_icons: [(iced_core::image::Handle, iced_core::image::Handle); 8],
+    /// `(normal, pressed)` 32x32 sprites for the 6 `TOOLBAR_BUTTONS`.
+    pub toolbar_icons: [(iced_core::image::Handle, iced_core::image::Handle); 6],
+    pub controls: theme::ControlSkins,
+}
+
+impl EditorChromeAssets {
+    /// Cuts `se buttons.png` sprites at the exact coordinates from `editor_form.rs`.
+    pub fn from_textures(panel_rgba: &Rgba, buttons_rgba: &Rgba, controls_sheet: &Rgba) -> Self {
+        let s = if buttons_rgba.width >= 256 && buttons_rgba.width.is_multiple_of(256) {
+            buttons_rgba.width / 256
+        } else {
+            1
+        };
+        let cut32 = |x: u32, y: u32| {
+            let x0 = (x * s).min(buttons_rgba.width.saturating_sub(1));
+            let y0 = (y * s).min(buttons_rgba.height.saturating_sub(1));
+            let x1 = ((x + 32) * s).min(buttons_rgba.width);
+            let y1 = ((y + 32) * s).min(buttons_rgba.height);
+            buttons_rgba.cut(x0..x1, y0..y1).handle()
+        };
+        let mut tab_icons: Vec<(iced_core::image::Handle, iced_core::image::Handle)> = Vec::with_capacity(8);
+        for t in &EDITOR_TABS {
+            tab_icons
+                .push((cut32(t.normal[0] as u32, t.normal[1] as u32), cut32(t.pressed[0] as u32, t.pressed[1] as u32)));
+        }
+        // Civ Builder button (editor_form.rs:727-728)
+        tab_icons.push((cut32(192, 116), cut32(224, 116)));
+
+        let mut toolbar_icons: Vec<(iced_core::image::Handle, iced_core::image::Handle)> = Vec::with_capacity(6);
+        for t in &TOOLBAR_BUTTONS {
+            toolbar_icons.push((cut32(t.normal[0], t.normal[1]), cut32(t.pressed[0], t.pressed[1])));
+        }
+        let panel_bg = if panel_rgba.width >= 256 && panel_rgba.height >= 162 {
+            let tiled =
+                Rgba::tiles(&[panel_rgba.clone(), panel_rgba.clone(), panel_rgba.clone(), panel_rgba.clone()], 4);
+            tiled.cut(0..1024, 0..162).handle()
+        } else {
+            panel_rgba.handle()
+        };
+        Self {
+            panel_bg,
+            tab_icons: tab_icons.try_into().expect("8 tab icons"),
+            toolbar_icons: toolbar_icons.try_into().expect("6 toolbar icons"),
+            controls: theme::control_skins(controls_sheet),
+        }
+    }
+
+    pub fn load() -> Result<Self, String> {
+        let panel_rgba = theme::texture("scenpart")?;
+        let buttons_rgba = theme::texture("se buttons")?;
+        let controls_sheet = theme::texture(theme::UI_CONTROLS_TEXTURE)?;
+        Ok(Self::from_textures(&panel_rgba, &buttons_rgba, &controls_sheet))
+    }
+}
+
+/// Renders the Scenario Editor bottom-left 7 tab icons + Civ Builder icon and bottom-right 6 toolbar icons.
+pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
+    chrome: &'a EditorChromeAssets,
+    sx: f32,
+    sy: f32,
+    active_tab_idx: Option<usize>,
+    on_tab: impl Fn(usize) -> M,
+    on_civ_builder: M,
+    on_toolbar: impl Fn(ToolbarAction) -> M,
+) -> Vec<Element<'a, M, R>> {
+    const TAB_KEYS: [&str; 7] = [
+        "se_tab_map",
+        "se_tab_elevation",
+        "se_tab_terrain",
+        "se_tab_units",
+        "se_tab_triggers",
+        "se_tab_players",
+        "se_tab_instructions",
+    ];
+    const TAB_LABELS: [&str; 7] = ["Map", "Elevation", "Terrain", "Units", "Triggers", "Players", "Instr"];
+    const TOOLBAR_ACTIONS: [ToolbarAction; 6] = [
+        ToolbarAction::QuickLoad,
+        ToolbarAction::QuickSave,
+        ToolbarAction::Save,
+        ToolbarAction::Load,
+        ToolbarAction::Test,
+        ToolbarAction::MenuExit,
+    ];
+
+    let mut out = Vec::with_capacity(14);
+    for (i, t) in EDITOR_TABS.iter().enumerate() {
+        let active = active_tab_idx == Some(i);
+        let icon = if active { &chrome.tab_icons[i].1 } else { &chrome.tab_icons[i].0 };
+        let rect = Rectangle { x: (t.order as f32 * 44.0) * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
+        let btn = button(
+            image::Image::new(icon.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(on_tab(i));
+        out.push(place_rect(rect, ProbeWrap::new(TAB_KEYS[i], TAB_LABELS[i], btn)));
+    }
+
+    // Civ Builder icon at x = 6*44 + 32 + 12 = 308, y = 735
+    let civ_rect = Rectangle { x: 308.0 * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
+    let civ_btn = button(
+        image::Image::new(chrome.tab_icons[7].0.clone())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .content_fit(ContentFit::Fill),
+    )
+    .padding(0)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+    .on_press(on_civ_builder);
+    out.push(place_rect(civ_rect, ProbeWrap::new("se_tab_tech", "Tech", civ_btn)));
+
+    // 6 Toolbar buttons at their exact `TOOLBAR_BUTTONS` positions
+    for (i, tb) in TOOLBAR_BUTTONS.iter().enumerate() {
+        let act = TOOLBAR_ACTIONS[i];
+        let rect = Rectangle { x: tb.x as f32 * sx, y: tb.y as f32 * sy, width: 32.0 * sx, height: 32.0 * sy };
+        let btn = button(
+            image::Image::new(chrome.toolbar_icons[i].0.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        )
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
+        .on_press(on_toolbar(act));
+        out.push(place_rect(rect, ProbeWrap::new(act.probe_key(), act.label(), btn)));
+    }
+    out
+}
+
+/// Renders the bottom-right editor minimap (`854.16..1024, 598.16..768`) with the default grass terrain tint.
+pub fn view_editor_minimap<'a, M: 'a, R: UiRenderer + 'static>(size: Size) -> Element<'a, M, R> {
+    let rect = scale_rect(RECT_MINIMAP, size);
+    let inner = container(Space::new().width(Length::Fill).height(Length::Fill))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color::from_rgb8(99, 136, 74))),
+            border: Border { color: Color::from_rgb8(82, 98, 72), width: 1.0, radius: 0.0.into() },
+            ..container::Style::default()
+        });
+    place_rect(rect, inner)
+}
+
 /// GPU/CPU visual assets for [`ScenarioEditorScreen`].
 #[derive(Clone, Debug)]
 pub struct Assets {
-    pub panel: PanelSkin,
+    pub chrome: EditorChromeAssets,
 }
 
 impl Assets {
-    /// Loads the shared silver panel skin from `Data/Textures/EEGenericBack.png`.
+    /// Loads `scenpart.png`, `se buttons.png`, and `uicontrols.png`.
     pub fn load() -> Result<Self, String> {
-        Ok(Self { panel: theme::load_panel_skin()? })
+        Ok(Self { chrome: EditorChromeAssets::load()? })
     }
 }
 
@@ -610,6 +763,10 @@ impl ScenarioEditorScreen {
 
     /// Refreshes live status/tab/visibility fields from the UI thread without clobbering local filter/tree edits.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
+        self.snapshot.active_tab = snapshot.active_tab;
+        if !snapshot.terrain_palette.is_empty() {
+            self.snapshot.terrain_palette = snapshot.terrain_palette;
+        }
         self.snapshot.status_text = snapshot.status_text;
         if !snapshot.help_text.is_empty() {
             self.snapshot.help_text = snapshot.help_text;
@@ -618,17 +775,12 @@ impl ScenarioEditorScreen {
     }
 
     /// Logical rectangles occupied by visible Scenario Editor panels, used by `iced_ui::offer` so the center 3D
-    /// terrain canvas passes mouse clicks, drags, and wheel scrolls straight through to the editor world.
+    /// terrain canvas (`y = 0..606`) passes mouse clicks, drags, and wheel scrolls straight through to the editor world.
     pub fn hit_rects(&self, size: Size) -> Vec<Rectangle> {
         if self.snapshot.ui_hidden {
             vec![scale_rect(RECT_SHOW_UI_BTN, size)]
         } else {
-            vec![
-                scale_rect(RECT_TOP_BAR, size),
-                scale_rect(RECT_SIDEBAR, size),
-                scale_rect(RECT_BOTTOM_BAR, size),
-                scale_rect(RECT_MINIMAP, size),
-            ]
+            vec![scale_rect(RECT_BOTTOM_PANEL, size), scale_rect(RECT_MINIMAP, size)]
         }
     }
 
@@ -763,7 +915,8 @@ impl ScenarioEditorScreen {
         }
     }
 
-    /// Builds the iced view at `size`. The center 3D viewport is completely transparent.
+    /// Builds the iced view at `size`, matching the original `EEUIFScenarioEditor` bottom parchment panel (`y = 606..768`)
+    /// so the upper 3D viewport (`y = 0..606`) stays 100% transparent.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sx = size.width / DESIGN.width;
         let sy = size.height / DESIGN.height;
@@ -775,141 +928,247 @@ impl ScenarioEditorScreen {
             return place_rect(show_rect, btn);
         }
 
-        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(5);
-        layers.push(self.view_top_bar::<R>(size, sx, sy));
-        layers.push(self.view_sidebar::<R>(size, sx, sy));
-        layers.push(self.view_minimap::<R>(size, sx, sy));
-        layers.push(self.view_bottom_bar::<R>(size, sx, sy));
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(32);
+
+        // 1. Bottom parchment panel (`scenpart.png` at y = 606..768)
+        let panel_rect = scale_rect(RECT_BOTTOM_PANEL, size);
+        layers.push(place_rect(
+            panel_rect,
+            image::Image::new(self.assets.chrome.panel_bg.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill),
+        ));
+
+        // 2. Tab-specific controls inside the bottom panel (x = 0..850, y = 614..732)
+        self.push_tab_controls::<R>(&mut layers, sx, sy);
+
+        // 3. Bottom-left 7 tab icons + Civ Builder + bottom-right 6 toolbar icons (`se buttons.png`)
+        layers.extend(view_editor_icon_strip::<Message, R>(
+            &self.assets.chrome,
+            sx,
+            sy,
+            self.snapshot.active_tab.form_tab_index(),
+            |idx| Message::SelectTab(EditorTab::from_form_tab_index(idx)),
+            Message::SelectTab(EditorTab::Tech),
+            Message::Toolbar,
+        ));
+
+        // 4. Bottom-right minimap (`854.16..1024, 598.16..768`)
+        layers.push(view_editor_minimap::<Message, R>(size));
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 
-    fn view_top_bar<R: UiRenderer + 'static>(&self, size: Size, sx: f32, sy: f32) -> Element<'_, Message, R> {
-        let rect = scale_rect(RECT_TOP_BAR, size);
-        let bg = SkinnedPanel::new(self.assets.panel.clone(), 0.85, false, sx, sy);
+    fn push_tab_controls<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        sx: f32,
+        sy: f32,
+    ) {
+        let place = |x: f32, y: f32, w: f32, h: f32, el: Element<'a, Message, R>| -> Element<'a, Message, R> {
+            place_rect(Rectangle { x: x * sx, y: y * sy, width: w * sx, height: h * sy }, el)
+        };
+        let font = theme::sans(iced_core::font::Weight::Normal);
+        let text_sz = (11.0 * sy).clamp(8.5, 16.0);
+        let radio_on = &self.assets.chrome.controls.radio.checked;
+        let radio_off = &self.assets.chrome.controls.radio.unchecked;
+        let arrow = &self.assets.chrome.controls.combo.arrow;
 
-        let mut items: Vec<Element<'_, Message, R>> = Vec::new();
-        for tab in EditorTab::ALL {
-            let active = self.snapshot.active_tab == tab;
-            let btn = FlatButton::new(self.flat_skin(sy, active), tab.probe_key(), tab.label())
-                .on_press(Message::SelectTab(tab))
-                .on_hover(move |on| Message::HoverHelp(on.then(|| format!("{} Tab", tab.label()))));
-            items.push(container(btn).width(Length::Fixed(54.0 * sx)).height(Length::Fill).into());
-        }
-
-        items.push(Space::new().width(Length::Fill).into());
-
-        for act in [
-            ToolbarAction::HomeCamera,
-            ToolbarAction::QuickLoad,
-            ToolbarAction::QuickSave,
-            ToolbarAction::Load,
-            ToolbarAction::Save,
-            ToolbarAction::Test,
-            ToolbarAction::MenuExit,
-        ] {
-            let btn = FlatButton::new(self.flat_skin(sy, false), act.probe_key(), act.label())
-                .on_press(Message::Toolbar(act))
-                .on_hover(move |on| Message::HoverHelp(on.then(|| act.label().to_string())));
-            items.push(container(btn).width(Length::Fixed(48.0 * sx)).height(Length::Fill).into());
-        }
-
-        let hide_btn =
-            FlatButton::new(self.flat_skin(sy, false), "se_btn_hide_ui", "Hide").on_press(Message::ToggleHideUi);
-        items.push(container(hide_btn).width(Length::Fixed(44.0 * sx)).height(Length::Fill).into());
-
-        let bar_row = container(row(items).spacing(3.0 * sx).align_y(alignment::Vertical::Center))
-            .padding([4.0 * sy, 6.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill);
-
-        let stacked = Stack::with_children(vec![bg.into(), bar_row.into()]).width(Length::Fill).height(Length::Fill);
-        place_rect(rect, stacked)
-    }
-
-    fn view_sidebar<R: UiRenderer + 'static>(&self, size: Size, sx: f32, sy: f32) -> Element<'_, Message, R> {
-        let rect = scale_rect(RECT_SIDEBAR, size);
-        let bg = SkinnedPanel::new(self.assets.panel.clone(), 0.84, false, sx, sy);
-        let wskin = self.widget_skin(sy);
-
-        let title = text(format!("Scenario Editor — {}", self.snapshot.active_tab.label()))
-            .font(theme::sans(iced_core::font::Weight::Bold))
-            .size((13.5 * sy).clamp(11.0, 19.0))
-            .color(theme::BUTTON_FOCUS_COLOR);
-
-        // Player selector row
-        let player_name =
-            self.snapshot.players.get(self.snapshot.active_player).map(String::as_str).unwrap_or("Player 1");
-        let player_bar = row![
-            text("Owner:").font(wskin.font).size(wskin.text_size).color(wskin.muted_text_color),
-            button(text("<").font(wskin.font).size(wskin.text_size))
-                .padding([2.0 * sy, 6.0 * sx])
-                .on_press(Message::CyclePlayer(-1)),
-            text(player_name)
-                .font(theme::sans(iced_core::font::Weight::Bold))
-                .size(wskin.text_size)
-                .color(Color::WHITE)
+        let make_header = |caption: &'static str| -> Element<'_, Message, R> {
+            container(text(caption).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
                 .width(Length::Fill)
-                .align_x(alignment::Horizontal::Center),
-            button(text(">").font(wskin.font).size(wskin.text_size))
-                .padding([2.0 * sy, 6.0 * sx])
-                .on_press(Message::CyclePlayer(1)),
-        ]
-        .spacing(4.0 * sx)
-        .align_y(alignment::Vertical::Center)
-        .width(Length::Fill);
+                .height(Length::Fill)
+                .align_x(alignment::Horizontal::Center)
+                .align_y(alignment::Vertical::Center)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                    border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.7), width: 1.0, radius: 0.0.into() },
+                    ..container::Style::default()
+                })
+                .into()
+        };
 
-        let mut sections: Vec<Element<'_, Message, R>> = vec![title.into(), player_bar.into()];
-
-        // Shared Brush Size selector for Terrain and Elevation tabs
-        if self.snapshot.active_tab.has_brush() {
-            sections.push(self.view_brush_selector::<R>(sx, sy, &wskin));
-        }
-
-        // Tab-specific sidebar body
-        match self.snapshot.active_tab {
-            EditorTab::Terrain => {
-                let mode_row = row![
-                    container(
-                        FlatButton::new(
-                            self.flat_skin(sy, self.snapshot.terrain_mode == TerrainPaintMode::Terrain),
-                            "se_terrain_mode_paint",
-                            "Terrain",
-                        )
-                        .on_press(Message::SelectTerrainMode(TerrainPaintMode::Terrain)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(24.0 * sy)),
-                    container(
-                        FlatButton::new(
-                            self.flat_skin(sy, self.snapshot.terrain_mode == TerrainPaintMode::Bulldozer),
-                            "se_terrain_mode_bulldozer",
-                            "Bulldozer",
-                        )
-                        .on_press(Message::SelectTerrainMode(TerrainPaintMode::Bulldozer)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(24.0 * sy)),
+        let make_combo = |value: &'static str| -> Element<'_, Message, R> {
+            container(
+                row![
+                    text(value).font(font).size(text_sz).color(Color::WHITE).width(Length::Fill),
+                    image::Image::new(arrow.clone())
+                        .width(Length::Fixed(16.0 * sx))
+                        .height(Length::Fixed(16.0 * sy))
+                        .content_fit(ContentFit::Fill),
                 ]
-                .spacing(4.0 * sx)
-                .width(Length::Fill);
-                sections.push(mode_row.into());
+                .align_y(alignment::Vertical::Center)
+                .padding([0.0, 2.0 * sx]),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.42))),
+                border: Border { color: Color::from_rgba(0.25, 0.22, 0.16, 0.65), width: 1.0, radius: 0.0.into() },
+                ..container::Style::default()
+            })
+            .into()
+        };
 
-                let palette = PaletteList::new(
-                    wskin,
-                    "se_terrain_palette",
-                    &self.snapshot.terrain_palette,
-                    self.terrain_category.as_deref(),
-                    &self.terrain_filter,
-                    self.snapshot.selected_terrain,
-                    Message::SelectTerrain,
-                    Message::TerrainCategory,
-                    Message::TerrainFilter,
-                )
-                .view::<R>();
-                sections.push(palette);
+        match self.snapshot.active_tab {
+            EditorTab::Map | EditorTab::Tech => {
+                // Blank / Random / Seed radio buttons (`editor_map.rs`: x=10, y=616)
+                for (i, label) in ["Blank", "Random", "Seed"].iter().enumerate() {
+                    let icon = if i == 0 { radio_on } else { radio_off };
+                    let r = container(
+                        row![
+                            image::Image::new(icon.clone())
+                                .width(Length::Fixed(16.0 * sx))
+                                .height(Length::Fixed(16.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
+                        ]
+                        .spacing(4.0 * sx)
+                        .align_y(alignment::Vertical::Center),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding([0.0, 2.0 * sx])
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                        ..container::Style::default()
+                    });
+                    layers.push(place(10.0, 616.0 + i as f32 * 20.0, 105.0, 19.0, r.into()));
+                }
+                // Map Width, Map Height, Default Terrain, Elevation File (`editor_map.rs`)
+                layers.push(place(130.0, 616.0, 75.0, 14.0, make_header("Map Width")));
+                layers.push(place(130.0, 631.0, 75.0, 19.0, make_combo("15")));
+                layers.push(place(210.0, 616.0, 75.0, 14.0, make_header("Map Height")));
+                layers.push(place(210.0, 631.0, 75.0, 19.0, make_combo("15")));
+                layers.push(place(130.0, 653.0, 155.0, 14.0, make_header("Default Terrain")));
+                layers.push(place(130.0, 668.0, 155.0, 19.0, make_combo("Grass")));
+                layers.push(place(295.0, 616.0, 200.0, 14.0, make_header("Elevation File")));
+                layers.push(place(295.0, 631.0, 200.0, 19.0, make_combo("<NONE>")));
+
+                // Create Map button (`editor_map.rs`: 260 wide black button at x=10, y=701)
+                let create_btn = FlatButton::new(
+                    FlatButtonSkin {
+                        background: Color::BLACK,
+                        pressed_background: Color::from_rgba(0.15, 0.15, 0.15, 0.95),
+                        border_color: Color::TRANSPARENT,
+                        font,
+                        text_size: text_sz,
+                        text_color: Color::WHITE,
+                        focus_color: theme::BUTTON_FOCUS_COLOR,
+                    },
+                    "se_btn_create_map",
+                    "Create Map",
+                );
+                layers.push(place(10.0, 701.0, 260.0, 20.0, create_btn.into()));
+            }
+            EditorTab::Terrain => {
+                // Brush Size (`editor_brush.rs`: x=5, y=616)
+                self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
+
+                // Terrain / Bulldozer radio buttons (`editor_terrain.rs`: x=115, y=621)
+                for (i, (mode, key, label)) in [
+                    (TerrainPaintMode::Terrain, "se_terrain_mode_paint", "Terrain"),
+                    (TerrainPaintMode::Bulldozer, "se_terrain_mode_bulldozer", "Bulldozer"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let active = self.snapshot.terrain_mode == mode;
+                    let icon = if active { radio_on } else { radio_off };
+                    let btn = button(
+                        row![
+                            image::Image::new(icon.clone())
+                                .width(Length::Fixed(16.0 * sx))
+                                .height(Length::Fixed(16.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            text(label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
+                        ]
+                        .spacing(4.0 * sx)
+                        .align_y(alignment::Vertical::Center),
+                    )
+                    .padding([1.0 * sy, 2.0 * sx])
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_, _| button::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                        border: Border::default(),
+                        ..button::Style::default()
+                    })
+                    .on_press(Message::SelectTerrainMode(mode));
+                    layers.push(place(
+                        115.0,
+                        621.0 + i as f32 * 24.0,
+                        120.0,
+                        20.0,
+                        ProbeWrap::new(key, label, btn).into(),
+                    ));
+                }
+
+                // Terrain Type list (`editor_terrain.rs`: x=245, y=621, w=200, h=106)
+                layers.push(place(245.0, 621.0, 200.0, 14.0, make_header("Terrain Type")));
+                let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.terrain_palette.len());
+                for item in &self.snapshot.terrain_palette {
+                    let is_sel = self.snapshot.selected_terrain == Some(item.id);
+                    let fg = if is_sel { Color::from_rgb8(255, 240, 140) } else { Color::from_rgb8(245, 230, 165) };
+                    let bg = if is_sel { Color::from_rgba(0.18, 0.25, 0.14, 0.75) } else { Color::TRANSPARENT };
+                    let b = button(text(item.label.as_str()).font(font).size(text_sz).color(fg))
+                        .width(Length::Fill)
+                        .padding([1.0 * sy, 4.0 * sx])
+                        .style(move |_, _| button::Style {
+                            background: Some(Background::Color(bg)),
+                            text_color: fg,
+                            border: Border::default(),
+                            ..button::Style::default()
+                        })
+                        .on_press(Message::SelectTerrain(item.id));
+                    rows.push(b.into());
+                }
+                let list_el = container(scrollable(column(rows).spacing(0.0).width(Length::Fill)).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
+                        border: Border { color: Color::from_rgba(0.7, 0.7, 0.7, 0.55), width: 1.0, radius: 0.0.into() },
+                        ..container::Style::default()
+                    });
+                layers.push(place(
+                    245.0,
+                    636.0,
+                    200.0,
+                    91.0,
+                    ProbeWrap::new("se_terrain_palette", "Terrain Type", list_el).into(),
+                ));
+
+                // Terrain Color list (`editor_terrain.rs`: x=450, y=621, w=120, h=106)
+                layers.push(place(450.0, 621.0, 120.0, 14.0, make_header("Terrain Color")));
+                let color_box = container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.32, 0.36, 0.40, 0.65))),
+                        border: Border { color: Color::from_rgba(0.7, 0.7, 0.7, 0.55), width: 1.0, radius: 0.0.into() },
+                        ..container::Style::default()
+                    });
+                layers.push(place(450.0, 636.0, 120.0, 91.0, color_box.into()));
+
+                // Terrain texture preview box (`x=576..640, y=656..720`)
+                let preview = container(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgb8(115, 130, 110))),
+                        border: Border {
+                            color: Color::from_rgba(0.3, 0.25, 0.18, 0.8),
+                            width: 1.0,
+                            radius: 0.0.into(),
+                        },
+                        ..container::Style::default()
+                    });
+                layers.push(place(576.0, 656.0, 64.0, 64.0, preview.into()));
             }
             EditorTab::Elevation => {
+                self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
                 let mut tool_btns: Vec<Element<'_, Message, R>> = Vec::with_capacity(ElevationTool::ALL.len());
                 for tool in ElevationTool::ALL {
                     let active = self.snapshot.elevation_tool == tool;
@@ -919,211 +1178,166 @@ impl ScenarioEditorScreen {
                                 .on_press(Message::SelectElevationTool(tool)),
                         )
                         .width(Length::Fill)
-                        .height(Length::Fixed(24.0 * sy))
+                        .height(Length::Fixed(22.0 * sy))
                         .into(),
                     );
                 }
-                sections.push(row(tool_btns).spacing(3.0 * sx).width(Length::Fill).into());
-                sections.push(
+                layers.push(place(115.0, 621.0, 260.0, 24.0, row(tool_btns).spacing(4.0 * sx).into()));
+                layers.push(place(
+                    115.0,
+                    650.0,
+                    360.0,
+                    78.0,
                     PropertyGrid::new(
-                        wskin,
+                        self.widget_skin(sy),
                         "se_elevation_props",
                         &self.snapshot.elevation_props,
                         Message::PropertyChanged,
                     )
                     .view::<R>(),
-                );
+                ));
             }
             EditorTab::Units | EditorTab::Groups => {
-                let palette = PaletteList::new(
-                    wskin.clone(),
-                    "se_unit_palette",
-                    &self.snapshot.unit_palette,
-                    self.unit_category.as_deref(),
-                    &self.unit_filter,
-                    self.snapshot.selected_unit,
-                    Message::SelectUnit,
-                    Message::UnitCategory,
-                    Message::UnitFilter,
-                )
-                .height(Length::FillPortion(65))
-                .view::<R>();
-                sections.push(palette);
-                sections.push(
-                    PropertyGrid::new(wskin, "se_unit_props", &self.snapshot.unit_props, Message::PropertyChanged)
-                        .height(Length::FillPortion(35))
-                        .view::<R>(),
-                );
-            }
-            EditorTab::Triggers | EditorTab::Areas => {
-                let actions_row = row![
-                    container(
-                        FlatButton::new(self.flat_skin(sy, false), "se_trig_new", "New")
-                            .on_press(Message::TriggerAction(EE_SCREENS_SE_NEW_ENTRY)),
-                    )
+                let mut rows: Vec<Element<'_, Message, R>> = Vec::with_capacity(self.snapshot.unit_palette.len());
+                for item in &self.snapshot.unit_palette {
+                    let is_sel = self.snapshot.selected_unit == Some(item.id);
+                    let fg = if is_sel { Color::from_rgb8(255, 240, 140) } else { Color::WHITE };
+                    let b = button(text(item.label.as_str()).font(font).size(text_sz).color(fg))
+                        .width(Length::Fill)
+                        .padding([1.0 * sy, 4.0 * sx])
+                        .on_press(Message::SelectUnit(item.id));
+                    rows.push(b.into());
+                }
+                let unit_list = container(scrollable(column(rows).width(Length::Fill)).height(Length::Fill))
                     .width(Length::Fill)
-                    .height(Length::Fixed(22.0 * sy)),
-                    container(
-                        FlatButton::new(self.flat_skin(sy, false), "se_trig_dup", "Dup")
-                            .on_press(Message::TriggerAction(EE_SCREENS_SE_DUPLICATE_ENTRY)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(22.0 * sy)),
-                    container(
-                        FlatButton::new(self.flat_skin(sy, false), "se_trig_del", "Del")
-                            .on_press(Message::TriggerAction(EE_SCREENS_SE_DELETE_ENTRY)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(22.0 * sy)),
-                    container(
-                        FlatButton::new(self.flat_skin(sy, false), "se_trig_sort", "Sort")
-                            .on_press(Message::TriggerAction(EE_SCREENS_SE_ALPHA_SORT)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(22.0 * sy)),
-                    container(
-                        FlatButton::new(self.flat_skin(sy, false), "se_area_center", "Ctr")
-                            .on_press(Message::TriggerAction(EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fixed(22.0 * sy)),
-                ]
-                .spacing(3.0 * sx)
-                .width(Length::Fill);
-                sections.push(actions_row.into());
-
-                let tree = TreeView::new(
-                    wskin.clone(),
-                    "se_trigger_tree",
-                    &self.snapshot.trigger_tree,
-                    self.snapshot.selected_tree_node,
-                    Message::TreeSelect,
-                    Message::TreeToggle,
-                )
-                .height(Length::FillPortion(55))
-                .view::<R>();
-                sections.push(tree);
-
-                let props = PropertyGrid::new(
-                    wskin,
-                    "se_trigger_props",
-                    &self.snapshot.trigger_props,
-                    Message::PropertyChanged,
-                )
-                .height(Length::FillPortion(45))
-                .view::<R>();
-                sections.push(props);
-            }
-            EditorTab::Players => {
-                sections.push(
-                    PropertyGrid::new(wskin, "se_player_props", &self.snapshot.player_props, Message::PropertyChanged)
-                        .view::<R>(),
-                );
-            }
-            EditorTab::Instructions => {
-                sections.push(
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
+                        border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                        ..container::Style::default()
+                    });
+                layers.push(place(
+                    10.0,
+                    618.0,
+                    280.0,
+                    110.0,
+                    ProbeWrap::new("se_unit_palette", "Units", unit_list).into(),
+                ));
+                layers.push(place(
+                    300.0,
+                    618.0,
+                    360.0,
+                    110.0,
                     PropertyGrid::new(
-                        wskin,
-                        "se_instruction_props",
-                        &self.snapshot.instruction_props,
+                        self.widget_skin(sy),
+                        "se_unit_props",
+                        &self.snapshot.unit_props,
                         Message::PropertyChanged,
                     )
                     .view::<R>(),
-                );
+                ));
             }
-            EditorTab::Map | EditorTab::Tech => {
-                sections.push(
-                    PropertyGrid::new(wskin, "se_map_props", &self.snapshot.map_props, Message::PropertyChanged)
+            EditorTab::Triggers | EditorTab::Areas => {
+                let wskin = self.widget_skin(sy);
+                layers.push(place(
+                    10.0,
+                    618.0,
+                    340.0,
+                    110.0,
+                    TreeView::new(
+                        wskin.clone(),
+                        "se_trigger_tree",
+                        &self.snapshot.trigger_tree,
+                        self.snapshot.selected_tree_node,
+                        Message::TreeSelect,
+                        Message::TreeToggle,
+                    )
+                    .view::<R>(),
+                ));
+                layers.push(place(
+                    360.0,
+                    618.0,
+                    380.0,
+                    110.0,
+                    PropertyGrid::new(
+                        wskin,
+                        "se_trigger_props",
+                        &self.snapshot.trigger_props,
+                        Message::PropertyChanged,
+                    )
+                    .view::<R>(),
+                ));
+            }
+            EditorTab::Players | EditorTab::Instructions => {
+                let props = if self.snapshot.active_tab == EditorTab::Players {
+                    &self.snapshot.player_props
+                } else {
+                    &self.snapshot.instruction_props
+                };
+                layers.push(place(
+                    10.0,
+                    618.0,
+                    420.0,
+                    110.0,
+                    PropertyGrid::new(self.widget_skin(sy), "se_player_props", props, Message::PropertyChanged)
                         .view::<R>(),
-                );
+                ));
             }
         }
-
-        let body = container(column(sections).spacing(6.0 * sy).width(Length::Fill).height(Length::Fill))
-            .padding([8.0 * sy, 8.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill);
-
-        let stacked = Stack::with_children(vec![bg.into(), body.into()]).width(Length::Fill).height(Length::Fill);
-        place_rect(rect, stacked)
     }
 
-    fn view_brush_selector<R: UiRenderer + 'static>(
+    fn push_brush_group<R: UiRenderer + 'static>(
         &self,
+        layers: &mut Vec<Element<'_, Message, R>>,
         sx: f32,
         sy: f32,
-        wskin: &EditorWidgetSkin,
-    ) -> Element<'_, Message, R> {
-        let mut btns: Vec<Element<'_, Message, R>> = Vec::with_capacity(BRUSH_SIZES.len());
+        font: iced_core::Font,
+        text_sz: f32,
+    ) {
         const BRUSH_KEYS: [&str; 5] =
             ["se_brush_tiny", "se_brush_small", "se_brush_medium", "se_brush_large", "se_brush_huge"];
+        let radio_on = &self.assets.chrome.controls.radio.checked;
+        let radio_off = &self.assets.chrome.controls.radio.unchecked;
+
+        let hdr = container(text("Brush Size").font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(alignment::Horizontal::Center)
+            .align_y(alignment::Vertical::Center)
+            .style(|_| container::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                ..container::Style::default()
+            });
+        layers.push(place_rect(Rectangle { x: 5.0 * sx, y: 616.0 * sy, width: 100.0 * sx, height: 14.0 * sy }, hdr));
+
         for (idx, label) in BRUSH_SIZES.iter().enumerate() {
             let active = self.snapshot.brush_size == idx;
-            btns.push(
-                container(
-                    FlatButton::new(self.flat_skin(sy, active), BRUSH_KEYS[idx], *label)
-                        .on_press(Message::SelectBrushSize(idx)),
-                )
-                .width(Length::Fill)
-                .height(Length::Fixed(22.0 * sy))
-                .into(),
-            );
+            let icon = if active { radio_on } else { radio_off };
+            let btn = button(
+                row![
+                    image::Image::new(icon.clone())
+                        .width(Length::Fixed(16.0 * sx))
+                        .height(Length::Fixed(16.0 * sy))
+                        .content_fit(ContentFit::Fill),
+                    text(*label).font(font).size(text_sz).color(Color::from_rgb8(245, 225, 145)),
+                ]
+                .spacing(4.0 * sx)
+                .align_y(alignment::Vertical::Center),
+            )
+            .padding([0.0, 2.0 * sx])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_, _| button::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.38))),
+                border: Border::default(),
+                ..button::Style::default()
+            })
+            .on_press(Message::SelectBrushSize(idx));
+            layers.push(place_rect(
+                Rectangle { x: 5.0 * sx, y: (631.0 + idx as f32 * 19.0) * sy, width: 100.0 * sx, height: 18.0 * sy },
+                ProbeWrap::new(BRUSH_KEYS[idx], *label, btn),
+            ));
         }
-        column![
-            text("Brush Size").font(wskin.font).size((wskin.text_size - 1.0).max(10.0)).color(wskin.muted_text_color),
-            row(btns).spacing(2.0 * sx).width(Length::Fill),
-        ]
-        .spacing(2.0 * sy)
-        .width(Length::Fill)
-        .into()
-    }
-
-    fn view_minimap<R: UiRenderer + 'static>(&self, size: Size, sx: f32, sy: f32) -> Element<'_, Message, R> {
-        let rect = scale_rect(RECT_MINIMAP, size);
-        let bg = SkinnedPanel::new(self.assets.panel.clone(), 0.72, false, sx, sy);
-        let inner = container(
-            text("Minimap")
-                .font(theme::sans(iced_core::font::Weight::Normal))
-                .size((11.0 * sy).clamp(9.0, 15.0))
-                .color(Color::from_rgb8(170, 185, 195)),
-        )
-        .padding([6.0 * sy, 8.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(alignment::Horizontal::Center)
-        .align_y(alignment::Vertical::Top);
-        let stacked = Stack::with_children(vec![bg.into(), inner.into()]).width(Length::Fill).height(Length::Fill);
-        place_rect(rect, stacked)
-    }
-
-    fn view_bottom_bar<R: UiRenderer + 'static>(&self, size: Size, sx: f32, sy: f32) -> Element<'_, Message, R> {
-        let rect = scale_rect(RECT_BOTTOM_BAR, size);
-        let help_str = self.hovered_help.as_deref().unwrap_or(self.snapshot.help_text.as_str());
-        let bar = container(
-            row![
-                text(help_str)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .size((12.0 * sy).clamp(10.0, 16.0))
-                    .color(Color::WHITE)
-                    .width(Length::Fill),
-                text(&self.snapshot.status_text)
-                    .font(theme::sans(iced_core::font::Weight::Bold))
-                    .size((12.0 * sy).clamp(10.0, 16.0))
-                    .color(theme::BUTTON_FOCUS_COLOR),
-            ]
-            .spacing(12.0 * sx)
-            .align_y(alignment::Vertical::Center)
-            .width(Length::Fill),
-        )
-        .padding([4.0 * sy, 10.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.04, 0.05, 0.07, 0.90))),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..container::Style::default()
-        });
-        place_rect(rect, bar)
     }
 }
 
