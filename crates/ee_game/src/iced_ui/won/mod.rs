@@ -35,6 +35,8 @@ pub fn lobby_covered() -> bool {
 pub(super) struct LobbyState {
     /// a modal dialog of the lobby's own is up
     pub modal: bool,
+    /// an active `lobbyops.rs` modal dialog (`MessageBox`, `YesNo`, `RunOpWithStatus*`) is up for `WonDialogs`
+    pub iced_dialog: bool,
     /// this player is in a game (hosting or joined): the staging room
     pub in_game: bool,
     /// the Internet screens (the login or the rooms)
@@ -43,24 +45,29 @@ pub(super) struct LobbyState {
     pub lan: bool,
 }
 
-/// The screen iced shows: `None` when the lobby is not shown (`state` None: the toolkit's forms are chosen as
-/// usual); `Some(None)` when the lobby's own windows show (no iced screen is enabled for what it shows, or a modal
-/// dialog of its own is up); else the screen.
-pub(super) fn choose(state: Option<LobbyState>, enabled: impl Fn(ScreenId) -> bool) -> Option<Option<ScreenId>> {
+/// The iced screen stack while the lobby is shown: `None` when the lobby is not shown (`state` None: the toolkit's
+/// forms are chosen as usual); `Some(vec![])` when the lobby's own windows show (no iced screen is enabled for what
+/// it shows, or an unhandled modal dialog of its own is up); else `[base?, WonDialogs?]` bottom first.
+pub(super) fn choose_stack(state: Option<LobbyState>, enabled: impl Fn(ScreenId) -> bool) -> Option<Vec<ScreenId>> {
     let state = state?;
-    if state.modal {
-        return Some(None);
-    }
-    let screen = if state.in_game && enabled(ScreenId::WonStaging) {
+    let base = if state.in_game && enabled(ScreenId::WonStaging) {
         Some(ScreenId::WonStaging)
-    } else if state.internet {
+    } else if state.internet && enabled(ScreenId::WonInternet) {
         Some(ScreenId::WonInternet)
-    } else if state.lan {
+    } else if state.lan && enabled(ScreenId::LanLobby) {
         Some(ScreenId::LanLobby)
     } else {
         None
     };
-    Some(screen.filter(|&s| enabled(s)))
+    if state.iced_dialog && enabled(ScreenId::WonDialogs) {
+        let mut stack: Vec<ScreenId> = base.into_iter().collect();
+        stack.push(ScreenId::WonDialogs);
+        return Some(stack);
+    }
+    if state.modal {
+        return Some(Vec::new());
+    }
+    Some(base.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -77,34 +84,45 @@ mod tests {
 
     #[test]
     fn the_lobby_not_shown_leaves_the_choice_to_the_toolkit_forms() {
-        assert_eq!(choose(None, all), None);
+        assert_eq!(choose_stack(None, all), None);
     }
 
     #[test]
     fn a_modal_dialog_of_the_lobby_uncovers_it() {
         let s = LobbyState { modal: true, lan: true, ..Default::default() };
-        assert_eq!(choose(Some(s), all), Some(None));
+        assert_eq!(choose_stack(Some(s), all), Some(Vec::new()));
+    }
+
+    #[test]
+    fn an_iced_dialog_stacks_over_the_base_lobby_screen() {
+        let s = LobbyState { modal: true, iced_dialog: true, lan: true, ..Default::default() };
+        assert_eq!(choose_stack(Some(s), all), Some(vec![ScreenId::LanLobby, ScreenId::WonDialogs]));
+        // When WonDialogs is disabled, falls back to uncovering the lobby's own dialog
+        assert_eq!(choose_stack(Some(s), only(ScreenId::LanLobby)), Some(Vec::new()));
+        // Works over WonStaging too
+        let staging = LobbyState { modal: true, iced_dialog: true, lan: true, in_game: true, ..Default::default() };
+        assert_eq!(choose_stack(Some(staging), all), Some(vec![ScreenId::WonStaging, ScreenId::WonDialogs]));
     }
 
     #[test]
     fn each_lobby_state_has_its_screen() {
         let lan = LobbyState { lan: true, ..Default::default() };
-        assert_eq!(choose(Some(lan), all), Some(Some(ScreenId::LanLobby)));
+        assert_eq!(choose_stack(Some(lan), all), Some(vec![ScreenId::LanLobby]));
         let internet = LobbyState { internet: true, ..Default::default() };
-        assert_eq!(choose(Some(internet), all), Some(Some(ScreenId::WonInternet)));
+        assert_eq!(choose_stack(Some(internet), all), Some(vec![ScreenId::WonInternet]));
         let staging = LobbyState { lan: true, in_game: true, ..Default::default() };
-        assert_eq!(choose(Some(staging), all), Some(Some(ScreenId::WonStaging)));
-        assert_eq!(choose(Some(LobbyState::default()), all), Some(None));
+        assert_eq!(choose_stack(Some(staging), all), Some(vec![ScreenId::WonStaging]));
+        assert_eq!(choose_stack(Some(LobbyState::default()), all), Some(Vec::new()));
     }
 
     #[test]
     fn a_disabled_screen_leaves_the_lobby_its_windows() {
         let lan = LobbyState { lan: true, ..Default::default() };
-        assert_eq!(choose(Some(lan), only(ScreenId::WonStaging)), Some(None));
+        assert_eq!(choose_stack(Some(lan), only(ScreenId::WonStaging)), Some(Vec::new()));
         // in a game without the staging screen: the LAN screen keeps its own staging view
         let staging = LobbyState { lan: true, in_game: true, ..Default::default() };
-        assert_eq!(choose(Some(staging), only(ScreenId::LanLobby)), Some(Some(ScreenId::LanLobby)));
-        assert_eq!(choose(Some(staging), only(ScreenId::WonInternet)), Some(None));
+        assert_eq!(choose_stack(Some(staging), only(ScreenId::LanLobby)), Some(vec![ScreenId::LanLobby]));
+        assert_eq!(choose_stack(Some(staging), only(ScreenId::WonInternet)), Some(Vec::new()));
     }
 
     #[test]

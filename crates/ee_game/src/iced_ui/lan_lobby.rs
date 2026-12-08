@@ -1047,7 +1047,7 @@ impl LanLobbyScreen {
         layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.78, true, sx, sy), roster));
         layers.push(place_rect(
             container(self.view_roster(sx, sy))
-                .padding([12.0 * sy, 14.0 * sx])
+                .padding([14.0 * sy, 32.0 * sx])
                 .width(Length::Fill)
                 .height(Length::Fill),
             roster,

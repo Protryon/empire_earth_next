@@ -1,15 +1,31 @@
 //! The staging screen's live host (`won_staging.rs`): the current game's slots, options and chat through
-//! `ee_won_lobby::lanview`, and the screen's actions run on the lobby (UI thread). What the lobby has no notion of
-//! (civilizations per slot, observers, a countdown, cheats, recording) keeps the screen's defaults, and its actions
-//! do nothing.
+//! `ee_won_lobby::lanview`, its texts through `ee_won_lobby::lobbystrings`, the map types from the game's random map
+//! generators (as the old GUI's map type combo, `EELobbyFillMapTypeCombo`), and the screen's actions run on the
+//! lobby (UI thread). The lobby has no observer slots (the room shows none), and no countdown: Start Game starts.
 
 use ee_won_lobby::lanview::{self, GameOption, SlotOption, SlotState};
+use ee_won_lobby::lobbystrings;
 
 use super::super::won_staging::{self as ws, SlotKind, TeamChoice};
 
 struct LiveWonStagingHost;
 
 impl ws::WonStagingHost for LiveWonStagingHost {
+    fn texts(&mut self) -> ws::Texts {
+        ws::Texts::read(|r, n| lobbystrings::strings().get(r, n).map(str::to_owned))
+    }
+
+    fn map_types(&mut self) -> Vec<String> {
+        use ee_sim::rmap::object::{ee_rmap_generator_count, ee_rmap_generator_text};
+        (0..ee_rmap_generator_count())
+            .map(|i| String::from_utf8_lossy(crate::gamecpp::cstr_bytes(ee_rmap_generator_text(i, true))).into_owned())
+            .collect()
+    }
+
+    fn colors(&mut self) -> Vec<[u8; 3]> {
+        (0..lanview::PLAYER_COLORS).map(lanview::player_color).collect()
+    }
+
     fn local_player_id(&mut self) -> u16 {
         lanview::clients().iter().find(|c| c.is_me).map_or(0, |c| c.id.0)
     }
@@ -37,7 +53,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
                         is_host: c.captain,
                         is_local: c.is_me,
                     },
-                    (SlotState::Computer, _) => SlotKind::Computer(ws::AiDifficulty::default()),
+                    (SlotState::Computer, _) => SlotKind::Computer,
                     (SlotState::Closed, _) => SlotKind::Closed,
                     _ => SlotKind::Open,
                 };
@@ -50,7 +66,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
     }
 
     fn observers(&mut self) -> Vec<ws::ObserverSlot> {
-        (0..ws::MAX_OBSERVER_SLOTS as u8).map(ws::ObserverSlot::open).collect()
+        Vec::new()
     }
 
     fn settings(&mut self) -> ws::GameSettings {
@@ -69,8 +85,10 @@ impl ws::WonStagingHost for LiveWonStagingHost {
         g.ending_epoch_idx = idx(GameOption::EndEpoch);
         g.resources_idx = idx(GameOption::Resources);
         g.game_speed_idx = idx(GameOption::Speed);
-        g.victory_idx = idx(GameOption::Victory);
+        g.variant_idx = idx(GameOption::Variant);
         g.difficulty_idx = idx(GameOption::Difficulty);
+        g.unit_limit = o.get(GameOption::UnitLimit);
+        g.wonders_idx = idx(GameOption::Wonders);
         g.reveal_map = o.get(GameOption::RevealMap) != 0;
         g.lock_teams = o.get(GameOption::LockTeams) != 0;
         g.lock_speed = o.get(GameOption::LockSpeed) != 0;
@@ -108,7 +126,8 @@ impl ws::WonStagingHost for LiveWonStagingHost {
     }
 
     fn status_banner(&mut self) -> String {
-        lanview::game_name()
+        // the header names the game already (`settings().game_name`)
+        String::new()
     }
 }
 
@@ -124,7 +143,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             let state = match kind {
                 SlotKind::Open => SlotState::Open,
                 SlotKind::Closed => SlotState::Closed,
-                SlotKind::Computer(_) => SlotState::Computer,
+                SlotKind::Computer => SlotState::Computer,
                 SlotKind::Human { .. } => return,
             };
             lanview::set_slot_option(slot as u8, SlotOption::State, state.raw());
@@ -153,10 +172,11 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             option(GameOption::EndEpoch, end);
         }
         A::SetResources(v) => option(GameOption::Resources, v),
-        A::SetPopLimit(v) => option(GameOption::UnitLimit, v as usize),
         A::SetGameSpeed(v) => option(GameOption::Speed, v),
-        A::SetVictory(v) => option(GameOption::Victory, v),
+        A::SetVariant(v) => option(GameOption::Variant, v),
         A::SetDifficulty(v) => option(GameOption::Difficulty, v),
+        A::SetUnitLimit(v) => lanview::set_option(GameOption::UnitLimit, v),
+        A::SetWonders(v) => option(GameOption::Wonders, v),
         A::SetFlag { name, value } => {
             let flag = match name {
                 "reveal_map" => GameOption::RevealMap,
@@ -172,10 +192,6 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         }
         A::SetReady(_) | A::LaunchGame => lanview::toggle_ready_or_start(),
         A::LeaveGame => lanview::leave(),
-        A::SetSlotCiv { .. }
-        | A::SetObserverKind { .. }
-        | A::BrowseGameFile(_)
-        | A::StartCountdown(_)
-        | A::CancelCountdown => {}
+        A::SetObserverKind { .. } | A::BrowseGameFile(_) => {}
     }
 }

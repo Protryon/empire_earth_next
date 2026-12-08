@@ -84,6 +84,11 @@ def iced_on(a):
     return any(c.replace(' ', '').lower() in ('ui_iced.lan_lobby=true', 'ui_iced.lan_lobby=1') for c in a.config)
 
 
+def staging_iced_on(a):
+    """The run drives the iced staging room (--config ui_iced.won_staging=true)."""
+    return any(c.replace(' ', '').lower() in ('ui_iced.won_staging=true', 'ui_iced.won_staging=1') for c in a.config)
+
+
 class End(fixture_game.Game):
     """One end of the LAN game: the staged exe under the fixture, its evidence in out/<label>."""
 
@@ -244,19 +249,19 @@ def set_lan_name_iced(g, name):
     g.note(f'LOBBY LAN name set to {name!r}')
 
 
-def host_game_iced(g, name):
+def host_game_iced(g, name, launch_key='lan_launch'):
     g.iclick('lan_host', 'Host Game')
     g.capture('create-form')
     g.itype('lan_create_name', name, 'the game name')
     g.iclick('lan_create_confirm', 'Create Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
     g.note(f'LOBBY hosting {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
-    g.iced_index('lan_launch', 'the iced game room')
+    g.iced_index(launch_key, 'the iced game room')
     time.sleep(1)
     g.capture('staging-host')
 
 
-def join_game_iced(g, name, timeout):
+def join_game_iced(g, name, timeout, ready_key='lan_ready'):
     """Waits for the iced LAN list to show a game (Refresh every 20 s), selects the first and joins it."""
     end = time.monotonic() + timeout
     last_refresh = time.monotonic()
@@ -275,7 +280,7 @@ def join_game_iced(g, name, timeout):
     if name and st['lobby']['name'] != name:
         raise RuntimeError(f'[{g.label}] joined {st["lobby"]["name"]!r}, not {name!r}')
     g.note(f'LOBBY joined {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
-    g.iced_index('lan_ready', 'the iced game room')
+    g.iced_index(ready_key, 'the iced game room')
     time.sleep(1)
     g.capture('staging-joiner')
 
@@ -339,12 +344,16 @@ def run(a):
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset
         iced = iced_on(a)
+        staging_iced = staging_iced_on(a)
+        launch_key = 'ws_launch' if staging_iced else 'lan_launch'
+        ready_key = 'ws_ready' if staging_iced else 'lan_ready'
         summary['iced'] = iced
+        summary['won_staging'] = staging_iced
         if iced:
             set_lan_name_iced(host, 'lanhost')
             set_lan_name_iced(joiner, 'lanjoiner')
-            host_game_iced(host, a.game_name)
-            join_game_iced(joiner, a.game_name, a.discovery_timeout)
+            host_game_iced(host, a.game_name, launch_key=launch_key)
+            join_game_iced(joiner, a.game_name, a.discovery_timeout, ready_key=ready_key)
         else:
             set_lan_name(host, 'lanhost')
             set_lan_name(joiner, 'lanjoiner')
@@ -353,15 +362,15 @@ def run(a):
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
         summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
-        if iced:
-            joiner.iclick('lan_ready', 'Ready')
+        if iced or staging_iced:
+            joiner.iclick(ready_key, 'Ready')
         else:
             joiner.wonclick(ID_START, 'Ready')
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
         host.capture('staging-ready')
-        if iced:
-            host.iclick('lan_launch', 'Start Game')
+        if iced or staging_iced:
+            host.iclick(launch_key, 'Start Game')
         else:
             host.wonclick(ID_START, 'Start Game')
         for g in ends:

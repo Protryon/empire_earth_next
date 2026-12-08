@@ -1,23 +1,17 @@
-//! The EE Multiplayer Game Staging Room & Scenario Transfer screen (Phase 2.4d,
-//! `docs/progress/iced-migration-plan.md`) in iced:
-//! - **8-Player Slot Matrix (+ 2 Observer Slots)**: Host-controlled slot kind (Open, Closed,
-//!   Computer Easy/Standard/Hard, or Human player with name + ping badge), per-slot Civilization
-//!   picker (Random + standard & custom civs), Team selector (`-` / `1..=8` / `?`), Color swatch
-//!   picker enforcing unique colors (with conflict swap), Ready indicator/toggle, and Host Kick /
-//!   Ban actions.
-//! - **Full EE Multiplayer Game Settings Panel** (Host-editable, read-only for clients): Game Mode
-//!   (Random Map / Scenario / Saved Game + Load Scenario / Load Save button), Map Type, Map Size,
-//!   Starting & Ending Epochs (Prehistoric..Space), Resources, Population Limit, Game Speed,
-//!   Victory Condition, Difficulty, and 6 rule checkboxes (Reveal Map, Lock Teams, Lock Speed,
-//!   Allow Cheats, Record Game, Custom Civs Allowed).
-//! - **Scenario / Map File Transfer Progress (`eexfer.rs` parity)**: Status banner + per-player
-//!   progress bars (`0%..100%`, Complete / Transferring / Waiting / Failed) gating client Ready
-//!   and host Launch until all transfers complete.
-//! - **Staging Chat & Launch Controls**: Game-room chat log (system notices + player messages),
-//!   chat input, Ready toggle (clients), Launch Game with `5..=1` countdown (host), and Leave Game.
+//! The EE multiplayer game room (staging) in iced (Phase 2.4d, `docs/progress/iced-migration-plan.md`):
+//! - **The eight player slots (+ observers when the lobby has them)**: the host sets an empty slot open, to a
+//!   computer player or closed (`PlayerOptionsCtrl.UserNameCombo*`), and each player's team and colour (the lobby's
+//!   palette, unique per slot); ready marks; the host's kick and ban.
+//! - **The game's options** (the host edits them, the others read them): the game type and its file, the map type
+//!   (the game's random map generators), map size, starting and ending epoch, resources, game variant, difficulty,
+//!   game speed, the unit limit, and the rule flags (reveal map, lock teams, lock speed, custom civilizations).
+//! - **The game file's transfer** (a scenario or a saved game): each player's percentage.
+//! - **The game room's chat, Ready (the others), Start Game and Leave / Dissolve Game.**
 //!
-//! Pure-Rust state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`
-//! behind `config.yaml` `ui_iced.won_staging` (default `false`).
+//! Every text is the lobby's, by the old GUI's ids (`ee_won_lobby::lobbystrings`: [`Texts`]); the lists the
+//! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
+//! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs` behind `config.yaml`
+//! `ui_iced.won_staging` (default `false`).
 
 use ee_iced::{
     ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedCombo, SkinnedPanel, SkinnedToggle,
@@ -33,87 +27,28 @@ pub const FORM_WON_STAGING: u32 = 0xEE00_24D0;
 
 /// Number of playable slots in Empire Earth multiplayer (`EELobbyGame::mSlots[8]`).
 pub const MAX_PLAYER_SLOTS: usize = 8;
-/// Number of dedicated observer slots shown below the player matrix.
+/// Number of dedicated observer slots shown below the player matrix (when the lobby reports any).
 pub const MAX_OBSERVER_SLOTS: usize = 2;
-/// Default launch countdown duration in seconds (`5..=1`).
-pub const LAUNCH_COUNTDOWN_SECS: u8 = 5;
+/// Unit limit choices in `EELobbyGameOptionsCtrl` (`50..=1200` in steps of 50).
+pub const UNIT_LIMIT_STEP: u32 = 50;
+pub const UNIT_LIMIT_COUNT: usize = 24;
+/// Number of Wonders choices (`WondersOff`, `"1"`..=`"6"`).
+pub const WONDERS_COUNT: usize = 7;
 
-/// Game mode choices.
-pub const GAME_MODE_OPTIONS: [&str; 3] = ["Random Map", "Scenario", "Saved Game"];
+/// Unit limit option labels (`"50"`, `"100"`, ..., `"1200"`).
+pub fn unit_limit_options() -> Vec<String> {
+    (1..=UNIT_LIMIT_COUNT).map(|i| (i as u32 * UNIT_LIMIT_STEP).to_string()).collect()
+}
 
-/// Map type choices.
-pub const MAP_TYPE_OPTIONS: [&str; 7] =
-    ["Continental", "Plains", "Islands", "Mediterranean", "Highlands", "Large Islands", "Tournament Islands"];
+/// Index into [`unit_limit_options`] for a raw unit limit (`0` or out of range clamps to `0..UNIT_LIMIT_COUNT`).
+pub fn unit_limit_index(limit: u32) -> usize {
+    (limit / UNIT_LIMIT_STEP).saturating_sub(1).min((UNIT_LIMIT_COUNT - 1) as u32) as usize
+}
 
-/// Map size choices (Tiny..Gigantic).
-pub const MAP_SIZE_OPTIONS: [&str; 6] = ["Tiny", "Small", "Medium", "Large", "Huge", "Gigantic"];
-
-/// All 15 Empire Earth epochs (Prehistoric..Space).
-pub const EPOCH_OPTIONS: [&str; 15] = [
-    "Prehistoric Age",
-    "Stone Age",
-    "Copper Age",
-    "Bronze Age",
-    "Dark Age",
-    "Middle Ages",
-    "Renaissance",
-    "Imperial Age",
-    "Industrial Age",
-    "Atomic Age - WW1",
-    "Atomic Age - WW2",
-    "Atomic Age - Modern",
-    "Digital Age",
-    "Nano Age",
-    "Space Age",
-];
-
-/// Starting resources choices.
-pub const RESOURCE_OPTIONS: [&str; 4] = ["Low", "Standard", "High", "Tournament"];
-
-/// Population limit choices.
-pub const POP_LIMIT_OPTIONS: [&str; 6] = ["200", "400", "600", "800", "1000", "1200"];
-/// Parsed population limit values matching [`POP_LIMIT_OPTIONS`].
-pub const POP_LIMIT_VALUES: [u16; 6] = [200, 400, 600, 800, 1000, 1200];
-
-/// Game speed choices (Very Slow..Very Fast).
-pub const GAME_SPEED_OPTIONS: [&str; 5] = ["Very Slow", "Slow", "Normal", "Fast", "Very Fast"];
-
-/// Victory condition choices.
-pub const VICTORY_OPTIONS: [&str; 5] = ["Standard", "Conquest", "Wonder", "Regicide", "Tournament"];
-
-/// AI difficulty choices.
-pub const DIFFICULTY_OPTIONS: [&str; 3] = ["Easy", "Standard", "Hard"];
-
-/// Standard civilization choices (Random + EE civs).
-pub const STANDARD_CIV_OPTIONS: [&str; 12] = [
-    "Random",
-    "Ancient Greece",
-    "Assyria",
-    "Babylon",
-    "Byzantine",
-    "England",
-    "Franks",
-    "Germany",
-    "Italy",
-    "Novaya Russia",
-    "Russia",
-    "United States",
-];
-
-/// Extra custom civilization entries available when `custom_civs_allowed` is enabled.
-pub const CUSTOM_CIV_OPTIONS: [&str; 2] = ["Custom: Roman Empire", "Custom: Ottoman Empire"];
-
-/// Empire Earth's 8 multiplayer player colors.
-pub const COLOR_OPTIONS: [(&str, Color); 8] = [
-    ("Blue", Color::from_rgb(0.20, 0.45, 0.90)),
-    ("Red", Color::from_rgb(0.85, 0.20, 0.20)),
-    ("Yellow", Color::from_rgb(0.92, 0.80, 0.15)),
-    ("Green", Color::from_rgb(0.20, 0.72, 0.28)),
-    ("Orange", Color::from_rgb(0.92, 0.50, 0.12)),
-    ("Cyan", Color::from_rgb(0.18, 0.78, 0.85)),
-    ("Purple", Color::from_rgb(0.65, 0.28, 0.82)),
-    ("Gray", Color::from_rgb(0.62, 0.65, 0.68)),
-];
+/// Raw unit limit for an index into [`unit_limit_options`].
+pub fn unit_limit_from_index(idx: usize) -> u32 {
+    ((idx.min(UNIT_LIMIT_COUNT - 1) + 1) as u32) * UNIT_LIMIT_STEP
+}
 
 const SLOT_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = [
     "ws_slot_kind_0",
@@ -124,17 +59,6 @@ const SLOT_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = [
     "ws_slot_kind_5",
     "ws_slot_kind_6",
     "ws_slot_kind_7",
-];
-
-const SLOT_CIV_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_civ_0",
-    "ws_slot_civ_1",
-    "ws_slot_civ_2",
-    "ws_slot_civ_3",
-    "ws_slot_civ_4",
-    "ws_slot_civ_5",
-    "ws_slot_civ_6",
-    "ws_slot_civ_7",
 ];
 
 const SLOT_TEAM_KEYS: [&str; MAX_PLAYER_SLOTS] = [
@@ -195,6 +119,7 @@ const SLOT_BAN_KEYS: [&str; MAX_PLAYER_SLOTS] = [
 const OBS_KIND_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kind_0", "ws_obs_kind_1"];
 const OBS_KICK_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kick_0", "ws_obs_kick_1"];
 const OBS_BAN_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ban_0", "ws_obs_ban_1"];
+const OBS_READY_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ready_0", "ws_obs_ready_1"];
 
 /// Palette constants matching Empire Earth's staging room visual language.
 const TITLE_GOLD: Color = Color::from_rgb8(236, 201, 8);
@@ -223,32 +148,204 @@ const RECT_CHAT: [f32; 4] = [16.0, 498.0, 668.0, 700.0];
 const RECT_SETTINGS: [f32; 4] = [676.0, 62.0, 1008.0, 700.0];
 const RECT_BOTTOM_BAR: [f32; 4] = [16.0, 708.0, 1008.0, 756.0];
 
-/// AI difficulty for computer-controlled player slots.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AiDifficulty {
-    Easy,
-    #[default]
-    Standard,
-    Hard,
+/// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
+/// `resource.name`). The numbered lists are the ones the game's option values index (`GameOptionsCtrl`: "keep these
+/// numbered options in this order because they are looked up by id").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Texts {
+    /// `GameOptionsCtrl.GameType1..`: Random Map, Saved Game, Scenario (option 0's values)
+    pub game_types: Vec<String>,
+    /// `GameOptionsCtrl.MapSize1..`
+    pub map_sizes: Vec<String>,
+    /// `GameOptionsCtrl.Epoch1..`
+    pub epochs: Vec<String>,
+    /// `GameOptionsCtrl.Resources1..`
+    pub resources: Vec<String>,
+    /// `GameOptionsCtrl.GameVariant1..`
+    pub variants: Vec<String>,
+    /// `GameOptionsCtrl.Difficulty1..`
+    pub difficulties: Vec<String>,
+    /// `GameOptionsCtrl.GameSpeed1..`
+    pub speeds: Vec<String>,
+    /// `GameOptionsCtrl.GameType`, `.MapType`, `.MapSize`, `.StartingEpoch`, `.EndingEpoch`, `.Resources`,
+    /// `.GameVariant`, `.DifficultyLevel`, `.GameSpeed`, `.GameUnitLimit`
+    pub game_type: String,
+    pub map_type: String,
+    pub map_size: String,
+    pub starting_epoch: String,
+    pub ending_epoch: String,
+    pub resources_label: String,
+    pub game_variant: String,
+    pub difficulty: String,
+    pub game_speed: String,
+    pub unit_limit: String,
+    /// `GameOptionsCtrl.NumberOfWonders`, `.WondersOff`
+    pub wonders_label: String,
+    pub wonders_off: String,
+    /// `GameOptionsCtrl.RevealMap`, `.LockTeams`, `.LockSpeed`, `.UseCustomCivs`
+    pub reveal_map: String,
+    pub lock_teams: String,
+    pub lock_speed: String,
+    pub custom_civs: String,
+    /// `GameStagingCtrl.GameOptions`, `.LobbyChat`
+    pub game_options: String,
+    pub lobby_chat: String,
+    /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
+    pub ready: String,
+    pub not_ready: String,
+    pub start_game: String,
+    pub leave_game: String,
+    pub dissolve_game: String,
+    /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`
+    pub players_heading: String,
+    pub team_heading: String,
+    /// `PlayerOptionsCtrl.SlotOpen`, `.SlotComputer`, `.SlotClosed`, `.Observe`
+    pub slot_open: String,
+    pub slot_computer: String,
+    pub slot_closed: String,
+    pub observe: String,
+    /// `PlayerOptionsCtrl.TransferPercent` ("<s1>%")
+    pub transfer_percent: String,
+    /// `GameUserListCtrl.Kick`, `.Ban`
+    pub kick: String,
+    pub ban: String,
+    /// `ChatCtrl.PlayerKicked`, `.PlayerBanned` (with the chat's markup: `<l1>` the player, `<cN>` colours)
+    pub player_kicked: String,
+    pub player_banned: String,
+    /// `ChatCtrl.Send`
+    pub send: String,
+    /// `EELobbyFileDialog.Load`
+    pub load: String,
+    /// `EELobbyGame.EveryoneOnSameTeam`
+    pub everyone_on_same_team: String,
+    /// `LobbyGlobal.Cancel`
+    pub cancel: String,
 }
 
-impl AiDifficulty {
-    pub const fn label(self) -> &'static str {
-        match self {
-            AiDifficulty::Easy => "CPU (Easy)",
-            AiDifficulty::Standard => "CPU (Std)",
-            AiDifficulty::Hard => "CPU (Hard)",
+impl Texts {
+    /// The texts from a lookup by resource and name (`None`: no such text; it shows its id).
+    pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
+        let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
+        let options_lookup =
+            |prefix: &str| (1..).map_while(|n| lookup("GameOptionsCtrl", &format!("{prefix}{n}"))).collect();
+        Texts {
+            game_types: options_lookup("GameType"),
+            map_sizes: options_lookup("MapSize"),
+            epochs: options_lookup("Epoch"),
+            resources: options_lookup("Resources"),
+            variants: options_lookup("GameVariant"),
+            difficulties: options_lookup("Difficulty"),
+            speeds: options_lookup("GameSpeed"),
+            game_type: get("GameOptionsCtrl", "GameType"),
+            map_type: get("GameOptionsCtrl", "MapType"),
+            map_size: get("GameOptionsCtrl", "MapSize"),
+            starting_epoch: get("GameOptionsCtrl", "StartingEpoch"),
+            ending_epoch: get("GameOptionsCtrl", "EndingEpoch"),
+            resources_label: get("GameOptionsCtrl", "Resources"),
+            game_variant: get("GameOptionsCtrl", "GameVariant"),
+            difficulty: get("GameOptionsCtrl", "DifficultyLevel"),
+            game_speed: get("GameOptionsCtrl", "GameSpeed"),
+            unit_limit: get("GameOptionsCtrl", "GameUnitLimit"),
+            wonders_label: get("GameOptionsCtrl", "NumberOfWonders"),
+            wonders_off: get("GameOptionsCtrl", "WondersOff"),
+            reveal_map: get("GameOptionsCtrl", "RevealMap"),
+            lock_teams: get("GameOptionsCtrl", "LockTeams"),
+            lock_speed: get("GameOptionsCtrl", "LockSpeed"),
+            custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
+            game_options: get("GameStagingCtrl", "GameOptions"),
+            lobby_chat: get("GameStagingCtrl", "LobbyChat"),
+            ready: get("GameStagingCtrl", "Ready"),
+            not_ready: get("GameStagingCtrl", "NotReady"),
+            start_game: get("GameStagingCtrl", "StartGame"),
+            leave_game: get("GameStagingCtrl", "LeaveGame"),
+            dissolve_game: get("GameStagingCtrl", "DissolveGame"),
+            players_heading: get("PlayerOptionsCtrl", "PlayersHeading"),
+            team_heading: get("PlayerOptionsCtrl", "TeamHeading"),
+            slot_open: get("PlayerOptionsCtrl", "SlotOpen"),
+            slot_computer: get("PlayerOptionsCtrl", "SlotComputer"),
+            slot_closed: get("PlayerOptionsCtrl", "SlotClosed"),
+            observe: get("PlayerOptionsCtrl", "Observe"),
+            transfer_percent: get("PlayerOptionsCtrl", "TransferPercent"),
+            kick: get("GameUserListCtrl", "Kick"),
+            ban: get("GameUserListCtrl", "Ban"),
+            player_kicked: get("ChatCtrl", "PlayerKicked"),
+            player_banned: get("ChatCtrl", "PlayerBanned"),
+            send: get("ChatCtrl", "Send"),
+            load: get("EELobbyFileDialog", "Load"),
+            everyone_on_same_team: get("EELobbyGame", "EveryoneOnSameTeam"),
+            cancel: get("LobbyGlobal", "Cancel"),
+        }
+    }
+
+    /// The Wonders combo entries (`WondersOff`, `"1"`..=`"6"`).
+    pub fn wonders_options(&self) -> Vec<String> {
+        let mut opts = Vec::with_capacity(WONDERS_COUNT);
+        opts.push(self.wonders_off.clone());
+        for n in 1..WONDERS_COUNT {
+            opts.push(n.to_string());
+        }
+        opts
+    }
+
+    /// A percentage in the lobby's words (`TransferPercent`).
+    pub fn percent(&self, pct: u8) -> String {
+        ee_won_lobby::lobbystrings::fill(&self.transfer_percent, &[&pct.to_string()])
+    }
+
+    /// A slot's or an observer's occupant as the slot list names it.
+    fn slot_label(&self, kind: &SlotKind) -> String {
+        match kind {
+            SlotKind::Open => self.slot_open.clone(),
+            SlotKind::Closed => self.slot_closed.clone(),
+            SlotKind::Computer => self.slot_computer.clone(),
+            SlotKind::Human { name, .. } => name.clone(),
+        }
+    }
+
+    fn observer_label(&self, kind: &ObserverKind) -> String {
+        match kind {
+            ObserverKind::Open => self.observe.clone(),
+            ObserverKind::Closed => self.slot_closed.clone(),
+            ObserverKind::Human { name, .. } => name.clone(),
         }
     }
 }
 
-/// Kind of occupant in a player slot (`EELobbyPlayerSlot` option 0).
+/// A chat line of the lobby's (`ChatCtrl`'s markup) as plain text: `<l1>` is `name`, the colour and font marks
+/// (`<cN>`, `<fN>`) go.
+pub fn chat_text(markup: &str, name: &str) -> String {
+    let mut out = String::with_capacity(markup.len() + name.len());
+    let mut rest = markup;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let tail = &rest[start..];
+        // a mark: `<`, its kind (an ASCII letter), digits, `>`
+        let kind = tail.as_bytes().get(1).copied();
+        let digits = tail.get(2..).map_or(0, |d| d.bytes().take_while(u8::is_ascii_digit).count());
+        let closed = digits > 0 && tail.as_bytes().get(2 + digits) == Some(&b'>');
+        match kind {
+            Some(b'c' | b'f') if closed => rest = &tail[3 + digits..],
+            Some(b'l') if closed && digits == 1 && tail.as_bytes()[2] == b'1' => {
+                out.push_str(name);
+                rest = &tail[3 + digits..];
+            }
+            _ => {
+                out.push('<');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Kind of occupant in a player slot (`EELobbyPlayerSlot` option 0: open, computer, closed; or a client).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum SlotKind {
     #[default]
     Open,
     Closed,
-    Computer(AiDifficulty),
+    Computer,
     Human {
         player_id: u16,
         name: String,
@@ -264,7 +361,7 @@ impl SlotKind {
     }
 
     pub fn is_active_player(&self) -> bool {
-        matches!(self, SlotKind::Human { .. } | SlotKind::Computer(_))
+        matches!(self, SlotKind::Human { .. } | SlotKind::Computer)
     }
 
     pub fn is_host(&self) -> bool {
@@ -282,28 +379,11 @@ impl SlotKind {
         }
     }
 
-    pub fn display_label(&self) -> String {
-        match self {
-            SlotKind::Open => String::from("Open"),
-            SlotKind::Closed => String::from("Closed"),
-            SlotKind::Computer(diff) => diff.label().to_owned(),
-            SlotKind::Human { name, is_host, .. } => {
-                if *is_host {
-                    format!("{name} (Host)")
-                } else {
-                    name.clone()
-                }
-            }
-        }
-    }
-
-    /// Next non-human slot kind when host cycles an empty/AI slot.
+    /// Next non-human slot kind when the host cycles an empty or computer slot (`UserNameCombo`'s order).
     pub fn next_non_human(&self) -> SlotKind {
         match self {
-            SlotKind::Open => SlotKind::Computer(AiDifficulty::Easy),
-            SlotKind::Computer(AiDifficulty::Easy) => SlotKind::Computer(AiDifficulty::Standard),
-            SlotKind::Computer(AiDifficulty::Standard) => SlotKind::Computer(AiDifficulty::Hard),
-            SlotKind::Computer(AiDifficulty::Hard) => SlotKind::Closed,
+            SlotKind::Open => SlotKind::Computer,
+            SlotKind::Computer => SlotKind::Closed,
             SlotKind::Closed => SlotKind::Open,
             SlotKind::Human { .. } => self.clone(),
         }
@@ -343,22 +423,15 @@ impl TeamChoice {
 pub struct PlayerSlot {
     pub slot_index: u8,
     pub kind: SlotKind,
-    pub civ: String,
     pub team: TeamChoice,
+    /// the lobby's player colour (an index into [`Snapshot::colors`])
     pub color_idx: u8,
     pub ready: bool,
 }
 
 impl PlayerSlot {
     pub fn open(slot_index: u8) -> Self {
-        PlayerSlot {
-            slot_index,
-            kind: SlotKind::Open,
-            civ: String::from("Random"),
-            team: TeamChoice::None,
-            color_idx: slot_index % (COLOR_OPTIONS.len() as u8),
-            ready: false,
-        }
+        PlayerSlot { slot_index, kind: SlotKind::Open, team: TeamChoice::None, color_idx: slot_index, ready: false }
     }
 }
 
@@ -378,14 +451,6 @@ pub enum ObserverKind {
 }
 
 impl ObserverKind {
-    pub fn display_label(&self) -> String {
-        match self {
-            ObserverKind::Open => String::from("Open Observer"),
-            ObserverKind::Closed => String::from("Closed"),
-            ObserverKind::Human { name, .. } => format!("{name} (Obs)"),
-        }
-    }
-
     pub fn next_non_human(&self) -> Self {
         match self {
             ObserverKind::Open => ObserverKind::Closed,
@@ -408,38 +473,34 @@ impl ObserverSlot {
     }
 }
 
-/// Multiplayer game mode.
+/// Multiplayer game type (option 0; `GameOptionsCtrl.GameType1..3`'s order).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GameMode {
     #[default]
     RandomMap,
-    Scenario,
     SavedGame,
+    Scenario,
 }
 
 impl GameMode {
     pub const fn index(self) -> usize {
         match self {
             GameMode::RandomMap => 0,
-            GameMode::Scenario => 1,
-            GameMode::SavedGame => 2,
+            GameMode::SavedGame => 1,
+            GameMode::Scenario => 2,
         }
     }
 
     pub const fn from_index(idx: usize) -> Self {
         match idx {
-            1 => GameMode::Scenario,
-            2 => GameMode::SavedGame,
+            1 => GameMode::SavedGame,
+            2 => GameMode::Scenario,
             _ => GameMode::RandomMap,
         }
     }
-
-    pub const fn label(self) -> &'static str {
-        GAME_MODE_OPTIONS[self.index()]
-    }
 }
 
-/// Full Empire Earth multiplayer game settings (`EELobbyGame` 16 options).
+/// The game's options (`EELobbyGame`'s 16 options: the ones the room shows), each list option as its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GameSettings {
     pub game_name: String,
@@ -450,82 +511,40 @@ pub struct GameSettings {
     pub starting_epoch_idx: usize,
     pub ending_epoch_idx: usize,
     pub resources_idx: usize,
-    pub pop_limit_idx: usize,
-    pub game_speed_idx: usize,
-    pub victory_idx: usize,
+    pub variant_idx: usize,
     pub difficulty_idx: usize,
+    pub game_speed_idx: usize,
+    /// option 9, a number (`50..=1200` in steps of 50)
+    pub unit_limit: u32,
+    /// option 10 (`0` = Off, `1..=6` = number of wonders)
+    pub wonders_idx: usize,
     pub reveal_map: bool,
     pub lock_teams: bool,
     pub lock_speed: bool,
-    pub allow_cheats: bool,
-    pub record_game: bool,
     pub custom_civs_allowed: bool,
 }
 
 impl Default for GameSettings {
     fn default() -> Self {
         GameSettings {
-            game_name: String::from("Empire Earth Multiplayer"),
+            game_name: String::new(),
             game_mode: GameMode::RandomMap,
             selected_file: None,
-            map_type_idx: 0,       // Continental
-            map_size_idx: 2,       // Medium
-            starting_epoch_idx: 0, // Prehistoric Age
-            ending_epoch_idx: 13,  // Nano Age
-            resources_idx: 1,      // Standard
-            pop_limit_idx: 2,      // 600
-            game_speed_idx: 2,     // Normal
-            victory_idx: 0,        // Standard
-            difficulty_idx: 1,     // Standard
+            map_type_idx: 0,
+            map_size_idx: 2,
+            starting_epoch_idx: 0,
+            ending_epoch_idx: 13,
+            resources_idx: 1,
+            variant_idx: 0,
+            difficulty_idx: 1,
+            game_speed_idx: 1,
+            unit_limit: 400,
+            wonders_idx: 0,
             reveal_map: false,
             lock_teams: false,
             lock_speed: false,
-            allow_cheats: false,
-            record_game: false,
             custom_civs_allowed: true,
         }
-    }
-}
-
-impl GameSettings {
-    pub fn map_type_label(&self) -> &'static str {
-        MAP_TYPE_OPTIONS.get(self.map_type_idx).copied().unwrap_or(MAP_TYPE_OPTIONS[0])
-    }
-
-    pub fn map_size_label(&self) -> &'static str {
-        MAP_SIZE_OPTIONS.get(self.map_size_idx).copied().unwrap_or(MAP_SIZE_OPTIONS[2])
-    }
-
-    pub fn starting_epoch_label(&self) -> &'static str {
-        EPOCH_OPTIONS.get(self.starting_epoch_idx).copied().unwrap_or(EPOCH_OPTIONS[0])
-    }
-
-    pub fn ending_epoch_label(&self) -> &'static str {
-        EPOCH_OPTIONS.get(self.ending_epoch_idx).copied().unwrap_or(EPOCH_OPTIONS[13])
-    }
-
-    pub fn resources_label(&self) -> &'static str {
-        RESOURCE_OPTIONS.get(self.resources_idx).copied().unwrap_or(RESOURCE_OPTIONS[1])
-    }
-
-    pub fn pop_limit_value(&self) -> u16 {
-        POP_LIMIT_VALUES.get(self.pop_limit_idx).copied().unwrap_or(600)
-    }
-
-    pub fn pop_limit_label(&self) -> &'static str {
-        POP_LIMIT_OPTIONS.get(self.pop_limit_idx).copied().unwrap_or(POP_LIMIT_OPTIONS[2])
-    }
-
-    pub fn game_speed_label(&self) -> &'static str {
-        GAME_SPEED_OPTIONS.get(self.game_speed_idx).copied().unwrap_or(GAME_SPEED_OPTIONS[2])
-    }
-
-    pub fn victory_label(&self) -> &'static str {
-        VICTORY_OPTIONS.get(self.victory_idx).copied().unwrap_or(VICTORY_OPTIONS[0])
-    }
-
-    pub fn difficulty_label(&self) -> &'static str {
-        DIFFICULTY_OPTIONS.get(self.difficulty_idx).copied().unwrap_or(DIFFICULTY_OPTIONS[1])
     }
 }
 
@@ -540,15 +559,6 @@ pub enum TransferStatus {
 }
 
 impl TransferStatus {
-    pub const fn label(self) -> &'static str {
-        match self {
-            TransferStatus::Waiting => "Waiting",
-            TransferStatus::Transferring => "Transferring",
-            TransferStatus::Complete => "Complete",
-            TransferStatus::Failed => "Failed",
-        }
-    }
-
     pub const fn color(self) -> Color {
         match self {
             TransferStatus::Waiting => MUTED_TEXT,
@@ -600,6 +610,11 @@ impl FileTransferState {
             .find(|p| p.player_id == player_id)
             .is_none_or(|p| p.status == TransferStatus::Complete && p.percent >= 100)
     }
+
+    /// This player's percentage (100 when it has no transfer).
+    pub fn player_percent(&self, player_id: u16) -> u8 {
+        self.players.iter().find(|p| p.player_id == player_id).map_or(100, |p| p.percent.min(100))
+    }
 }
 
 /// One entry in the staging room chat log.
@@ -620,24 +635,20 @@ pub enum LaunchBlockReason {
     AllSameTeam,
 }
 
-impl LaunchBlockReason {
-    pub const fn message(self) -> &'static str {
-        match self {
-            LaunchBlockReason::NotHost => "Only the host can launch.",
-            LaunchBlockReason::NotEnoughPlayers => "Need at least 2 players.",
-            LaunchBlockReason::PlayersNotReady => "Waiting for players to ready.",
-            LaunchBlockReason::TransfersIncomplete => "Waiting for file transfers.",
-            LaunchBlockReason::AllSameTeam => "All players on the same team.",
-        }
-    }
-}
-
 /// Host abstraction for reading staging room state without live sockets or `ee_won_gui`.
 pub trait WonStagingHost {
+    /// The lobby's texts (the installed language's).
+    fn texts(&mut self) -> Texts;
+    /// The random map types' names (the game's generators, as the old GUI's map type combo lists them): the map
+    /// type option is an index into them.
+    fn map_types(&mut self) -> Vec<String>;
+    /// The lobby's player colours (red, green, blue): a slot's colour is an index into them.
+    fn colors(&mut self) -> Vec<[u8; 3]>;
     fn local_player_id(&mut self) -> u16;
     fn local_player_name(&mut self) -> String;
     fn is_host(&mut self) -> bool;
     fn slots(&mut self) -> Vec<PlayerSlot>;
+    /// The observers (none: the lobby has no observer slots, and the room shows none).
     fn observers(&mut self) -> Vec<ObserverSlot>;
     fn settings(&mut self) -> GameSettings;
     fn file_transfer(&mut self) -> Option<FileTransferState>;
@@ -648,6 +659,9 @@ pub trait WonStagingHost {
 /// Immutable snapshot of the staging room read on the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
+    pub texts: Texts,
+    pub map_types: Vec<String>,
+    pub colors: Vec<[u8; 3]>,
     pub local_player_id: u16,
     pub local_player_name: String,
     pub is_host: bool,
@@ -657,24 +671,30 @@ pub struct Snapshot {
     pub file_transfer: Option<FileTransferState>,
     pub chat: Vec<ChatEntry>,
     pub status_banner: String,
-    pub countdown_secs: Option<u8>,
 }
 
 impl Default for Snapshot {
     fn default() -> Self {
         Snapshot {
+            texts: Texts::default(),
+            map_types: Vec::new(),
+            colors: Vec::new(),
             local_player_id: 1,
-            local_player_name: String::from("Player"),
+            local_player_name: String::new(),
             is_host: true,
             slots: (0..MAX_PLAYER_SLOTS as u8).map(PlayerSlot::open).collect(),
-            observers: (0..MAX_OBSERVER_SLOTS as u8).map(ObserverSlot::open).collect(),
+            observers: Vec::new(),
             settings: GameSettings::default(),
             file_transfer: None,
             chat: Vec::new(),
-            status_banner: String::from("Staging Room"),
-            countdown_secs: None,
+            status_banner: String::new(),
         }
     }
+}
+
+/// The `idx`th entry of `list` (empty past its end).
+fn entry(list: &[String], idx: usize) -> &str {
+    list.get(idx).map_or("", String::as_str)
 }
 
 impl Snapshot {
@@ -687,12 +707,12 @@ impl Snapshot {
         slots.truncate(MAX_PLAYER_SLOTS);
 
         let mut observers = host.observers();
-        while observers.len() < MAX_OBSERVER_SLOTS {
-            observers.push(ObserverSlot::open(observers.len() as u8));
-        }
         observers.truncate(MAX_OBSERVER_SLOTS);
 
         Snapshot {
+            texts: host.texts(),
+            map_types: host.map_types(),
+            colors: host.colors(),
             local_player_id: host.local_player_id(),
             local_player_name: host.local_player_name(),
             is_host: host.is_host(),
@@ -702,17 +722,29 @@ impl Snapshot {
             file_transfer: host.file_transfer(),
             chat: host.chat_log(),
             status_banner: host.status_banner(),
-            countdown_secs: None,
         }
     }
 
-    /// Available civilization choices given `custom_civs_allowed`.
-    pub fn available_civs(&self) -> Vec<&'static str> {
-        let mut list = STANDARD_CIV_OPTIONS.to_vec();
-        if self.settings.custom_civs_allowed {
-            list.extend_from_slice(&CUSTOM_CIV_OPTIONS);
-        }
-        list
+    /// The number of player colours (at least one).
+    pub fn color_count(&self) -> u8 {
+        u8::try_from(self.colors.len()).unwrap_or(u8::MAX).max(1)
+    }
+
+    /// Player colour `idx` (grey when the lobby has none).
+    pub fn color(&self, idx: u8) -> Color {
+        self.colors.get(idx as usize).map_or(MUTED_TEXT, |&[r, g, b]| Color::from_rgb8(r, g, b))
+    }
+
+    pub fn map_type_label(&self) -> &str {
+        entry(&self.map_types, self.settings.map_type_idx)
+    }
+
+    pub fn map_size_label(&self) -> &str {
+        entry(&self.texts.map_sizes, self.settings.map_size_idx)
+    }
+
+    pub fn game_type_label(&self) -> &str {
+        entry(&self.texts.game_types, self.settings.game_mode.index())
     }
 
     /// Whether the local player is currently marked ready.
@@ -827,8 +859,6 @@ pub enum Message {
     // Player & observer slot controls
     CycleSlotKind(usize),
     SetSlotKind(usize, SlotKind),
-    CycleSlotCiv(usize),
-    SetSlotCiv(usize, String),
     CycleSlotTeam(usize),
     SetSlotTeam(usize, TeamChoice),
     CycleSlotColor(usize),
@@ -844,26 +874,23 @@ pub enum Message {
     StartEpochSelected(usize),
     EndEpochSelected(usize),
     ResourcesSelected(usize),
-    PopLimitSelected(usize),
-    GameSpeedSelected(usize),
-    VictorySelected(usize),
+    VariantSelected(usize),
     DifficultySelected(usize),
+    GameSpeedSelected(usize),
+    UnitLimitSelected(usize),
+    WondersSelected(usize),
     ToggleRevealMap,
     ToggleLockTeams,
     ToggleLockSpeed,
-    ToggleAllowCheats,
-    ToggleRecordGame,
     ToggleCustomCivs,
     // File transfer progress update
     UpdateTransferProgress { player_id: u16, percent: u8, status: TransferStatus },
     // Chat
     ChatInputChanged(String),
     SendChat,
-    // Ready, countdown & launch
+    // Ready & launch
     ToggleReady,
     LaunchGame,
-    CancelCountdown,
-    TickCountdown,
     LeaveGame,
 }
 
@@ -871,7 +898,6 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     SetSlotKind { slot: usize, kind: SlotKind },
-    SetSlotCiv { slot: usize, civ: String },
     SetSlotTeam { slot: usize, team: TeamChoice },
     SetSlotColor { slot: usize, color_idx: u8 },
     KickPlayer { player_id: u16, ban: bool },
@@ -882,15 +908,14 @@ pub enum Action {
     SetMapSize(usize),
     SetEpochRange { start: usize, end: usize },
     SetResources(usize),
-    SetPopLimit(u16),
-    SetGameSpeed(usize),
-    SetVictory(usize),
+    SetVariant(usize),
     SetDifficulty(usize),
+    SetGameSpeed(usize),
+    SetUnitLimit(u32),
+    SetWonders(usize),
     SetFlag { name: &'static str, value: bool },
     SendChat(String),
     SetReady(bool),
-    StartCountdown(u8),
-    CancelCountdown,
     LaunchGame,
     LeaveGame,
 }
@@ -945,13 +970,8 @@ impl WonStagingScreen {
         self.chat_input.clear();
     }
 
-    /// Live refresh from the UI thread: preserves local chat draft and active countdown if still valid.
-    pub fn refresh_snapshot(&mut self, mut snapshot: Snapshot) {
-        if let Some(secs) = self.snapshot.countdown_secs {
-            if snapshot.can_launch() {
-                snapshot.countdown_secs = Some(secs);
-            }
-        }
+    /// Live refresh from the UI thread: preserves local chat draft.
+    pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
     }
 
@@ -967,13 +987,6 @@ impl WonStagingScreen {
         self.snapshot.chat.push(ChatEntry { sender: String::new(), text: msg.into(), is_system: true });
     }
 
-    fn cancel_countdown_if_active(&mut self, actions: &mut Vec<Action>) {
-        if self.snapshot.countdown_secs.take().is_some() {
-            self.push_system_chat("Launch countdown cancelled.");
-            actions.push(Action::CancelCountdown);
-        }
-    }
-
     fn can_edit_slot(&self, slot_idx: usize) -> bool {
         let Some(slot) = self.snapshot.slots.get(slot_idx) else { return false };
         if self.snapshot.is_host {
@@ -986,7 +999,7 @@ impl WonStagingScreen {
     /// Assigns `target_color` to `slot_idx`, swapping with any other active slot holding that color
     /// so all active slots maintain distinct colors.
     fn assign_unique_color(&mut self, slot_idx: usize, target_color: u8) -> Vec<Action> {
-        let color = target_color % (COLOR_OPTIONS.len() as u8);
+        let color = target_color % self.snapshot.color_count();
         let old_color = self.snapshot.slots[slot_idx].color_idx;
         if old_color == color {
             return Vec::new();
@@ -1010,10 +1023,10 @@ impl WonStagingScreen {
 
     /// Picks the next color for `slot_idx`, preferring an unused color and swapping if all are taken.
     fn next_unique_color(&self, slot_idx: usize) -> u8 {
-        let n = COLOR_OPTIONS.len() as u8;
+        let n = self.snapshot.color_count();
         let current = self.snapshot.slots[slot_idx].color_idx % n;
         for step in 1..=n {
-            let candidate = (current + step) % n;
+            let candidate = ((u16::from(current) + u16::from(step)) % u16::from(n)) as u8;
             let taken = self
                 .snapshot
                 .slots
@@ -1024,7 +1037,7 @@ impl WonStagingScreen {
                 return candidate;
             }
         }
-        (current + 1) % n
+        ((u16::from(current) + 1) % u16::from(n)) as u8
     }
 
     /// Ensures a newly activated AI slot has a distinct color from existing active slots.
@@ -1041,8 +1054,27 @@ impl WonStagingScreen {
         }
     }
 
+    /// A host-only setting changed to `idx` of a list of `len` entries: `apply` runs;
+    /// nothing for a client or an index past the list.
+    fn set_option(&mut self, idx: usize, len: usize, apply: impl FnOnce(&mut GameSettings) -> Action) -> Vec<Action> {
+        if !self.snapshot.is_host || idx >= len {
+            return Vec::new();
+        }
+        vec![apply(&mut self.snapshot.settings)]
+    }
+
     /// Processes a widget [`Message`], mutating local UI state and returning any [`Action`]s.
     pub fn update(&mut self, msg: Message) -> Vec<Action> {
+        let texts = &self.snapshot.texts;
+        let (sizes, epochs, resources, variants, difficulties, speeds, map_types) = (
+            texts.map_sizes.len(),
+            texts.epochs.len(),
+            texts.resources.len(),
+            texts.variants.len(),
+            texts.difficulties.len(),
+            texts.speeds.len(),
+            self.snapshot.map_types.len(),
+        );
         match msg {
             Message::CycleSlotKind(idx) => {
                 if !self.snapshot.is_host {
@@ -1063,9 +1095,7 @@ impl WonStagingScreen {
                 if slot.kind.is_host() || slot.kind == kind {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                let activating = matches!(kind, SlotKind::Computer(_));
+                let activating = kind == SlotKind::Computer;
                 self.snapshot.slots[idx].kind = kind.clone();
                 if activating {
                     self.ensure_distinct_color_for(idx);
@@ -1073,28 +1103,7 @@ impl WonStagingScreen {
                 if !kind.is_human() {
                     self.snapshot.slots[idx].ready = false;
                 }
-                actions.push(Action::SetSlotKind { slot: idx, kind });
-                actions
-            }
-            Message::CycleSlotCiv(idx) => {
-                if !self.can_edit_slot(idx) {
-                    return Vec::new();
-                }
-                let civs = self.snapshot.available_civs();
-                let cur = civs.iter().position(|&c| c == self.snapshot.slots[idx].civ).unwrap_or(0);
-                let next = civs[(cur + 1) % civs.len()].to_owned();
-                self.update(Message::SetSlotCiv(idx, next))
-            }
-            Message::SetSlotCiv(idx, civ) => {
-                if !self.can_edit_slot(idx) {
-                    return Vec::new();
-                }
-                let civs = self.snapshot.available_civs();
-                if !civs.iter().any(|&c| c == civ) {
-                    return Vec::new();
-                }
-                self.snapshot.slots[idx].civ = civ.clone();
-                vec![Action::SetSlotCiv { slot: idx, civ }]
+                vec![Action::SetSlotKind { slot: idx, kind }]
             }
             Message::CycleSlotTeam(idx) => {
                 if !self.can_edit_slot(idx) {
@@ -1113,11 +1122,8 @@ impl WonStagingScreen {
                 if self.snapshot.settings.lock_teams && !self.snapshot.is_host {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
                 self.snapshot.slots[idx].team = team;
-                actions.push(Action::SetSlotTeam { slot: idx, team });
-                actions
+                vec![Action::SetSlotTeam { slot: idx, team }]
             }
             Message::CycleSlotColor(idx) => {
                 if !self.can_edit_slot(idx) {
@@ -1147,23 +1153,19 @@ impl WonStagingScreen {
                 vec![Action::SetObserverKind { slot: idx, kind: next }]
             }
             Message::GameModeSelected(idx) => {
-                if !self.snapshot.is_host || idx >= GAME_MODE_OPTIONS.len() {
+                if !self.snapshot.is_host || idx >= self.snapshot.texts.game_types.len() {
                     return Vec::new();
                 }
                 let mode = GameMode::from_index(idx);
                 if self.snapshot.settings.game_mode == mode {
                     return Vec::new();
                 }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
                 self.snapshot.settings.game_mode = mode;
                 if mode == GameMode::RandomMap {
                     self.snapshot.settings.selected_file = None;
                     self.snapshot.file_transfer = None;
                 }
-                self.push_system_chat(format!("Host changed Game Mode to {}.", mode.label()));
-                actions.push(Action::SetGameMode(mode));
-                actions
+                vec![Action::SetGameMode(mode)]
             }
             Message::RequestLoadFile => {
                 if !self.snapshot.is_host || self.snapshot.settings.game_mode == GameMode::RandomMap {
@@ -1171,130 +1173,53 @@ impl WonStagingScreen {
                 }
                 vec![Action::BrowseGameFile(self.snapshot.settings.game_mode)]
             }
-            Message::MapTypeSelected(idx) => {
-                if !self.snapshot.is_host || idx >= MAP_TYPE_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.map_type_idx = idx;
-                self.push_system_chat(format!("Host changed Map Type to {}.", MAP_TYPE_OPTIONS[idx]));
-                actions.push(Action::SetMapType(idx));
-                actions
-            }
-            Message::MapSizeSelected(idx) => {
-                if !self.snapshot.is_host || idx >= MAP_SIZE_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.map_size_idx = idx;
-                self.push_system_chat(format!("Host changed Map Size to {}.", MAP_SIZE_OPTIONS[idx]));
-                actions.push(Action::SetMapSize(idx));
-                actions
-            }
-            Message::StartEpochSelected(idx) => {
-                if !self.snapshot.is_host || idx >= EPOCH_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.starting_epoch_idx = idx;
-                if self.snapshot.settings.ending_epoch_idx < idx {
-                    self.snapshot.settings.ending_epoch_idx = idx;
-                }
-                let end = self.snapshot.settings.ending_epoch_idx;
-                self.push_system_chat(format!("Host changed Starting Epoch to {}.", EPOCH_OPTIONS[idx]));
-                actions.push(Action::SetEpochRange { start: idx, end });
-                actions
-            }
-            Message::EndEpochSelected(idx) => {
-                if !self.snapshot.is_host || idx >= EPOCH_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.ending_epoch_idx = idx;
-                if self.snapshot.settings.starting_epoch_idx > idx {
-                    self.snapshot.settings.starting_epoch_idx = idx;
-                }
-                let start = self.snapshot.settings.starting_epoch_idx;
-                self.push_system_chat(format!("Host changed Ending Epoch to {}.", EPOCH_OPTIONS[idx]));
-                actions.push(Action::SetEpochRange { start, end: idx });
-                actions
-            }
-            Message::ResourcesSelected(idx) => {
-                if !self.snapshot.is_host || idx >= RESOURCE_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.resources_idx = idx;
-                self.push_system_chat(format!("Host changed Resources to {}.", RESOURCE_OPTIONS[idx]));
-                actions.push(Action::SetResources(idx));
-                actions
-            }
-            Message::PopLimitSelected(idx) => {
-                if !self.snapshot.is_host || idx >= POP_LIMIT_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.pop_limit_idx = idx;
-                let val = POP_LIMIT_VALUES[idx];
-                self.push_system_chat(format!("Host changed Population Limit to {val}."));
-                actions.push(Action::SetPopLimit(val));
-                actions
-            }
-            Message::GameSpeedSelected(idx) => {
-                if !self.snapshot.is_host || idx >= GAME_SPEED_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.game_speed_idx = idx;
-                self.push_system_chat(format!("Host changed Game Speed to {}.", GAME_SPEED_OPTIONS[idx]));
-                actions.push(Action::SetGameSpeed(idx));
-                actions
-            }
-            Message::VictorySelected(idx) => {
-                if !self.snapshot.is_host || idx >= VICTORY_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.victory_idx = idx;
-                self.push_system_chat(format!("Host changed Victory Condition to {}.", VICTORY_OPTIONS[idx]));
-                actions.push(Action::SetVictory(idx));
-                actions
-            }
-            Message::DifficultySelected(idx) => {
-                if !self.snapshot.is_host || idx >= DIFFICULTY_OPTIONS.len() {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                self.snapshot.settings.difficulty_idx = idx;
-                self.push_system_chat(format!("Host changed Difficulty to {}.", DIFFICULTY_OPTIONS[idx]));
-                actions.push(Action::SetDifficulty(idx));
-                actions
-            }
-            Message::ToggleRevealMap => self.toggle_flag("reveal_map", "Reveal Map", |s| &mut s.reveal_map),
-            Message::ToggleLockTeams => self.toggle_flag("lock_teams", "Lock Teams", |s| &mut s.lock_teams),
-            Message::ToggleLockSpeed => self.toggle_flag("lock_speed", "Lock Speed", |s| &mut s.lock_speed),
-            Message::ToggleAllowCheats => self.toggle_flag("allow_cheats", "Allow Cheats", |s| &mut s.allow_cheats),
-            Message::ToggleRecordGame => self.toggle_flag("record_game", "Record Game", |s| &mut s.record_game),
-            Message::ToggleCustomCivs => {
-                let actions = self.toggle_flag("custom_civs_allowed", "Custom Civs", |s| &mut s.custom_civs_allowed);
-                if !self.snapshot.settings.custom_civs_allowed {
-                    for slot in &mut self.snapshot.slots {
-                        if CUSTOM_CIV_OPTIONS.iter().any(|&c| c == slot.civ) {
-                            slot.civ = String::from("Random");
-                        }
-                    }
-                }
-                actions
-            }
+            Message::MapTypeSelected(idx) => self.set_option(idx, map_types, |s| {
+                s.map_type_idx = idx;
+                Action::SetMapType(idx)
+            }),
+            Message::MapSizeSelected(idx) => self.set_option(idx, sizes, |s| {
+                s.map_size_idx = idx;
+                Action::SetMapSize(idx)
+            }),
+            Message::StartEpochSelected(idx) => self.set_option(idx, epochs, |s| {
+                s.starting_epoch_idx = idx;
+                s.ending_epoch_idx = s.ending_epoch_idx.max(idx);
+                Action::SetEpochRange { start: idx, end: s.ending_epoch_idx }
+            }),
+            Message::EndEpochSelected(idx) => self.set_option(idx, epochs, |s| {
+                s.ending_epoch_idx = idx;
+                s.starting_epoch_idx = s.starting_epoch_idx.min(idx);
+                Action::SetEpochRange { start: s.starting_epoch_idx, end: idx }
+            }),
+            Message::ResourcesSelected(idx) => self.set_option(idx, resources, |s| {
+                s.resources_idx = idx;
+                Action::SetResources(idx)
+            }),
+            Message::VariantSelected(idx) => self.set_option(idx, variants, |s| {
+                s.variant_idx = idx;
+                Action::SetVariant(idx)
+            }),
+            Message::DifficultySelected(idx) => self.set_option(idx, difficulties, |s| {
+                s.difficulty_idx = idx;
+                Action::SetDifficulty(idx)
+            }),
+            Message::GameSpeedSelected(idx) => self.set_option(idx, speeds, |s| {
+                s.game_speed_idx = idx;
+                Action::SetGameSpeed(idx)
+            }),
+            Message::UnitLimitSelected(idx) => self.set_option(idx, UNIT_LIMIT_COUNT, |s| {
+                let limit = unit_limit_from_index(idx);
+                s.unit_limit = limit;
+                Action::SetUnitLimit(limit)
+            }),
+            Message::WondersSelected(idx) => self.set_option(idx, WONDERS_COUNT, |s| {
+                s.wonders_idx = idx;
+                Action::SetWonders(idx)
+            }),
+            Message::ToggleRevealMap => self.toggle_flag("reveal_map", |s| &mut s.reveal_map),
+            Message::ToggleLockTeams => self.toggle_flag("lock_teams", |s| &mut s.lock_teams),
+            Message::ToggleLockSpeed => self.toggle_flag("lock_speed", |s| &mut s.lock_speed),
+            Message::ToggleCustomCivs => self.toggle_flag("custom_civs_allowed", |s| &mut s.custom_civs_allowed),
             Message::UpdateTransferProgress { player_id, percent, status } => {
                 if let Some(ft) = self.snapshot.file_transfer.as_mut() {
                     if let Some(p) = ft.players.iter_mut().find(|p| p.player_id == player_id) {
@@ -1314,11 +1239,7 @@ impl WonStagingScreen {
                     return Vec::new();
                 }
                 self.chat_input.clear();
-                let sender = if self.snapshot.local_player_name.is_empty() {
-                    String::from("Player")
-                } else {
-                    self.snapshot.local_player_name.clone()
-                };
+                let sender = self.snapshot.local_player_name.clone();
                 self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false });
                 vec![Action::SendChat(trimmed)]
             }
@@ -1350,104 +1271,60 @@ impl WonStagingScreen {
                 vec![Action::SetReady(next)]
             }
             Message::LaunchGame => {
-                if !self.snapshot.can_launch() || self.snapshot.countdown_secs.is_some() {
-                    return Vec::new();
-                }
-                self.snapshot.countdown_secs = Some(LAUNCH_COUNTDOWN_SECS);
-                self.push_system_chat(format!("Launching game in {LAUNCH_COUNTDOWN_SECS}..."));
-                vec![Action::StartCountdown(LAUNCH_COUNTDOWN_SECS)]
-            }
-            Message::CancelCountdown => {
-                if !self.snapshot.is_host {
-                    return Vec::new();
-                }
-                let mut actions = Vec::new();
-                self.cancel_countdown_if_active(&mut actions);
-                actions
-            }
-            Message::TickCountdown => {
-                let Some(secs) = self.snapshot.countdown_secs else { return Vec::new() };
                 if !self.snapshot.can_launch() {
-                    let mut actions = Vec::new();
-                    self.cancel_countdown_if_active(&mut actions);
-                    return actions;
+                    return Vec::new();
                 }
-                if secs <= 1 {
-                    self.snapshot.countdown_secs = None;
-                    self.push_system_chat("Game launching!");
-                    vec![Action::LaunchGame]
-                } else {
-                    let next = secs - 1;
-                    self.snapshot.countdown_secs = Some(next);
-                    self.push_system_chat(format!("Launching game in {next}..."));
-                    Vec::new()
-                }
+                vec![Action::LaunchGame]
             }
-            Message::LeaveGame => {
-                self.snapshot.countdown_secs = None;
-                vec![Action::LeaveGame]
-            }
+            Message::LeaveGame => vec![Action::LeaveGame],
         }
     }
 
-    fn toggle_flag(
-        &mut self,
-        name: &'static str,
-        display: &'static str,
-        field: impl FnOnce(&mut GameSettings) -> &mut bool,
-    ) -> Vec<Action> {
+    fn toggle_flag(&mut self, name: &'static str, field: impl FnOnce(&mut GameSettings) -> &mut bool) -> Vec<Action> {
         if !self.snapshot.is_host {
             return Vec::new();
         }
-        let mut actions = Vec::new();
-        self.cancel_countdown_if_active(&mut actions);
         let flag = field(&mut self.snapshot.settings);
         *flag = !*flag;
-        let value = *flag;
-        self.push_system_chat(format!("Host turned {display} {}.", if value { "ON" } else { "OFF" }));
-        actions.push(Action::SetFlag { name, value });
-        actions
+        vec![Action::SetFlag { name, value: *flag }]
     }
 
+    /// The host removes player `player_id` (a kick, or a ban): its slot opens, its transfer goes, and the chat says
+    /// so in the lobby's words (`ChatCtrl.PlayerKicked` / `.PlayerBanned`).
     fn remove_human_player(&mut self, player_id: u16, ban: bool) -> Vec<Action> {
         if !self.snapshot.is_host {
             return Vec::new();
         }
-        let verb = if ban { "banned" } else { "kicked" };
+        let mut removed = None;
         for slot in &mut self.snapshot.slots {
-            if let SlotKind::Human { player_id: pid, name, is_host, .. } = &slot.kind {
-                if *pid == player_id && !*is_host {
-                    let removed_name = name.clone();
+            if let SlotKind::Human { player_id: pid, name, is_host: false, .. } = &slot.kind {
+                if *pid == player_id {
+                    removed = Some(name.clone());
                     slot.kind = SlotKind::Open;
                     slot.ready = false;
-                    let mut actions = Vec::new();
-                    self.cancel_countdown_if_active(&mut actions);
-                    if let Some(ft) = self.snapshot.file_transfer.as_mut() {
-                        ft.players.retain(|p| p.player_id != player_id);
-                    }
-                    self.push_system_chat(format!("{removed_name} was {verb} from the game."));
-                    actions.push(Action::KickPlayer { player_id, ban });
-                    return actions;
+                    break;
                 }
             }
         }
-        for obs in &mut self.snapshot.observers {
-            if let ObserverKind::Human { player_id: pid, name, .. } = &obs.kind {
-                if *pid == player_id {
-                    let removed_name = name.clone();
-                    obs.kind = ObserverKind::Open;
-                    let mut actions = Vec::new();
-                    self.cancel_countdown_if_active(&mut actions);
-                    if let Some(ft) = self.snapshot.file_transfer.as_mut() {
-                        ft.players.retain(|p| p.player_id != player_id);
+        if removed.is_none() {
+            for obs in &mut self.snapshot.observers {
+                if let ObserverKind::Human { player_id: pid, name, .. } = &obs.kind {
+                    if *pid == player_id {
+                        removed = Some(name.clone());
+                        obs.kind = ObserverKind::Open;
+                        break;
                     }
-                    self.push_system_chat(format!("{removed_name} (Observer) was {verb} from the game."));
-                    actions.push(Action::KickPlayer { player_id, ban });
-                    return actions;
                 }
             }
         }
-        Vec::new()
+        let Some(name) = removed else { return Vec::new() };
+        if let Some(ft) = self.snapshot.file_transfer.as_mut() {
+            ft.players.retain(|p| p.player_id != player_id);
+        }
+        let markup = if ban { &self.snapshot.texts.player_banned } else { &self.snapshot.texts.player_kicked };
+        let line = chat_text(markup, &name);
+        self.push_system_chat(line);
+        vec![Action::KickPlayer { player_id, ban }]
     }
 
     /// Builds the iced view tree for the staging room at logical `size`.
@@ -1467,23 +1344,14 @@ impl WonStagingScreen {
         // 1. Header bar
         let hdr_rect = theme::scale_rect(RECT_HEADER, size);
         layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.80, false, sx, sy), hdr_rect));
-        let role_badge = if self.snapshot.is_host { "HOST" } else { "CLIENT" };
-        let role_color = if self.snapshot.is_host { STATUS_GOOD_COLOR } else { SUBHEADER_COLOR };
-        let status_text = if let Some(secs) = self.snapshot.countdown_secs {
-            format!("LAUNCHING IN {secs}...")
-        } else {
-            self.snapshot.status_banner.clone()
-        };
-        let status_color = if self.snapshot.countdown_secs.is_some() { STATUS_WARN_COLOR } else { SUBHEADER_COLOR };
+        let t = &self.snapshot.texts;
         let header_row = row![
-            text(format!("STAGING ROOM - {}", self.snapshot.settings.game_name))
+            text(self.snapshot.settings.game_name.clone())
                 .size((20.0 * sy).max(11.0))
                 .font(font_bold)
                 .color(TITLE_GOLD),
             Space::new().width(Length::Fill),
-            text(status_text).size((13.0 * sy).max(9.0)).font(font_bold).color(status_color),
-            Space::new().width(14.0 * sx),
-            text(role_badge).size((13.0 * sy).max(9.0)).font(font_bold).color(role_color),
+            text(self.snapshot.status_banner.clone()).size((13.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR),
         ]
         .align_y(alignment::Vertical::Center)
         .padding([0.0, 16.0 * sx]);
@@ -1540,28 +1408,24 @@ impl WonStagingScreen {
         let btn_h = bar_rect.height;
 
         let primary_btn: Element<'_, Message, R> = if self.snapshot.is_host {
-            if let Some(secs) = self.snapshot.countdown_secs {
-                SkinnedButton::new(btn_skin.clone(), "ws_cancel_launch", format!("Cancel ({secs}s)"))
-                    .on_press(Message::CancelCountdown)
-                    .into()
-            } else {
-                let mut b = SkinnedButton::new(btn_skin.clone(), "ws_launch", "Launch Game");
-                if self.snapshot.can_launch() {
-                    b = b.on_press(Message::LaunchGame);
-                }
-                b.into()
+            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_launch", t.start_game.clone());
+            if self.snapshot.can_launch() {
+                b = b.on_press(Message::LaunchGame);
             }
+            b.into()
         } else {
-            let label = if self.snapshot.local_is_ready() { "Not Ready" } else { "Ready" };
-            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_ready", label);
+            let label = if self.snapshot.local_is_ready() { &t.not_ready } else { &t.ready };
+            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_ready", label.clone());
             if self.snapshot.local_can_ready() {
                 b = b.on_press(Message::ToggleReady);
             }
             b.into()
         };
 
+        // the host's leaving ends the game for all (`GameStagingCtrl.DissolveGame`)
+        let leave_label = if self.snapshot.is_host { &t.dissolve_game } else { &t.leave_game };
         let leave_btn: Element<'_, Message, R> =
-            SkinnedButton::new(btn_skin, "ws_leave", "Leave Game").on_press(Message::LeaveGame).into();
+            SkinnedButton::new(btn_skin, "ws_leave", leave_label.clone()).on_press(Message::LeaveGame).into();
 
         let btn_row = row![
             Space::new().width(Length::Fill),
@@ -1585,17 +1449,14 @@ impl WonStagingScreen {
         font_bold: Font,
         font_norm: Font,
     ) -> Element<'a, Message, R> {
-        let kb = ft.file_size_bytes.div_ceil(1024);
+        let t = &self.snapshot.texts;
         let done = ft.completed_count();
         let total = ft.players.len();
         let banner_color = if ft.all_complete() { STATUS_GOOD_COLOR } else { STATUS_WARN_COLOR };
         let header = row![
-            text(format!("Scenario Transfer: {} ({kb} KB)", ft.file_name))
-                .size((12.0 * sy).max(9.0))
-                .font(font_bold)
-                .color(TITLE_GOLD),
+            text(ft.file_name.clone()).size((12.0 * sy).max(9.0)).font(font_bold).color(TITLE_GOLD),
             Space::new().width(Length::Fill),
-            text(format!("{done}/{total} Complete ({}%)", ft.overall_percent()))
+            text(format!("{done}/{total}  {}", t.percent(ft.overall_percent())))
                 .size((11.0 * sy).max(9.0))
                 .font(font_bold)
                 .color(banner_color),
@@ -1647,16 +1508,11 @@ impl WonStagingScreen {
                         .width(Length::Fixed(110.0 * sx)),
                     progress_bar,
                     Space::new().width(8.0 * sx),
-                    text(format!("{pct:>3}%"))
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_bold)
-                        .color(Color::WHITE)
-                        .width(Length::Fixed(38.0 * sx)),
-                    text(p.status.label())
+                    text(t.percent(pct))
                         .size((11.0 * sy).max(9.0))
                         .font(font_bold)
                         .color(p.status.color())
-                        .width(Length::Fixed(84.0 * sx)),
+                        .width(Length::Fixed(44.0 * sx)),
                 ]
                 .align_y(alignment::Vertical::Center),
             );
@@ -1675,17 +1531,26 @@ impl WonStagingScreen {
         font_bold: Font,
         font_norm: Font,
     ) -> Element<'a, Message, R> {
+        let t = &self.snapshot.texts;
         let hdr_sz = (11.0 * sy).max(9.0);
         let header = container(
             row![
                 text("#").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(18.0 * sx)),
-                text("Player / Slot").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::FillPortion(4)),
-                text("Civilization").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::FillPortion(3)),
-                text("Team").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(38.0 * sx)),
-                text("Color").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(52.0 * sx)),
-                text("Ping").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(42.0 * sx)),
-                text("Rdy").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(36.0 * sx)),
-                text("Actions").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(78.0 * sx)),
+                text(t.players_heading.clone())
+                    .size(hdr_sz)
+                    .font(font_bold)
+                    .color(TITLE_GOLD)
+                    .width(Length::FillPortion(4)),
+                text(t.team_heading.clone())
+                    .size(hdr_sz)
+                    .font(font_bold)
+                    .color(TITLE_GOLD)
+                    .width(Length::Fixed(38.0 * sx)),
+                Space::new().width(Length::Fixed(52.0 * sx)),
+                Space::new().width(Length::Fixed(42.0 * sx)),
+                // the ready marks' column (the old list's is an icon, `GameUserListCtrl.Ready`)
+                Space::new().width(Length::Fixed(36.0 * sx)),
+                Space::new().width(Length::Fixed(78.0 * sx)),
             ]
             .spacing(4.0 * sx)
             .padding([4.0 * sy, 6.0 * sx]),
@@ -1713,7 +1578,7 @@ impl WonStagingScreen {
 
             // Slot / Player cell
             let kind_cell: Element<'_, Message, R> = if self.snapshot.is_host && !slot.kind.is_human() {
-                FlatButton::new(small_flat.clone(), SLOT_KIND_KEYS[idx], slot.kind.display_label())
+                FlatButton::new(small_flat.clone(), SLOT_KIND_KEYS[idx], t.slot_label(&slot.kind))
                     .on_press(Message::CycleSlotKind(idx))
                     .into()
             } else {
@@ -1725,7 +1590,7 @@ impl WonStagingScreen {
                     MUTED_TEXT
                 };
                 container(
-                    text(slot.kind.display_label())
+                    text(t.slot_label(&slot.kind))
                         .size(cell_sz)
                         .font(if is_local || slot.kind.is_host() { font_bold } else { font_norm })
                         .color(text_color),
@@ -1735,17 +1600,6 @@ impl WonStagingScreen {
                 .align_y(alignment::Vertical::Center)
                 .padding([0.0, 4.0 * sx])
                 .into()
-            };
-
-            // Civ cell
-            let civ_cell: Element<'_, Message, R> = if active {
-                let mut b = FlatButton::new(small_flat.clone(), SLOT_CIV_KEYS[idx], slot.civ.clone());
-                if can_edit {
-                    b = b.on_press(Message::CycleSlotCiv(idx));
-                }
-                b.into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
             };
 
             // Team cell
@@ -1761,11 +1615,12 @@ impl WonStagingScreen {
 
             // Color cell
             let color_cell: Element<'_, Message, R> = if active {
-                let (cname, crgb) = COLOR_OPTIONS.get(slot.color_idx as usize).copied().unwrap_or(COLOR_OPTIONS[0]);
+                // a swatch of the lobby's colour (the lobby names none)
+                let crgb = self.snapshot.color(slot.color_idx);
                 let mut cskin = small_flat.clone();
                 cskin.background = Color::from_rgba(crgb.r, crgb.g, crgb.b, 0.78);
                 cskin.pressed_background = crgb;
-                let mut b = FlatButton::new(cskin, SLOT_COLOR_KEYS[idx], cname);
+                let mut b = FlatButton::new(cskin, SLOT_COLOR_KEYS[idx], String::new());
                 if can_edit {
                     b = b.on_press(Message::CycleSlotColor(idx));
                 }
@@ -1778,9 +1633,9 @@ impl WonStagingScreen {
             let ping_cell: Element<'_, Message, R> = match &slot.kind {
                 SlotKind::Human { ping_ms, is_host, .. } => {
                     let (label, color) = if *is_host {
-                        (String::from("HOST"), PING_GOOD_COLOR)
+                        (String::new(), PING_GOOD_COLOR)
                     } else {
-                        (format!("{ping_ms}ms"), ping_color(*ping_ms))
+                        (ping_ms.to_string(), ping_color(*ping_ms))
                     };
                     container(text(label).size((10.0 * sy).max(8.0)).font(font_bold).color(color))
                         .width(Length::Fill)
@@ -1814,13 +1669,13 @@ impl WonStagingScreen {
                 if let SlotKind::Human { player_id, is_host: false, .. } = slot.kind {
                     row![
                         container(
-                            FlatButton::new(small_flat.clone(), SLOT_KICK_KEYS[idx], "Kick")
+                            FlatButton::new(small_flat.clone(), SLOT_KICK_KEYS[idx], t.kick.clone())
                                 .on_press(Message::KickPlayer(player_id)),
                         )
                         .width(Length::FillPortion(1))
                         .height(Length::Fill),
                         container(
-                            FlatButton::new(small_flat.clone(), SLOT_BAN_KEYS[idx], "Ban")
+                            FlatButton::new(small_flat.clone(), SLOT_BAN_KEYS[idx], t.ban.clone())
                                 .on_press(Message::BanPlayer(player_id)),
                         )
                         .width(Length::FillPortion(1))
@@ -1845,7 +1700,6 @@ impl WonStagingScreen {
                         .color(MUTED_TEXT)
                         .width(Length::Fixed(18.0 * sx)),
                     container(kind_cell).width(Length::FillPortion(4)).height(Length::Fixed(row_h)),
-                    container(civ_cell).width(Length::FillPortion(3)).height(Length::Fixed(row_h)),
                     container(team_cell).width(Length::Fixed(38.0 * sx)).height(Length::Fixed(row_h)),
                     container(color_cell).width(Length::Fixed(52.0 * sx)).height(Length::Fixed(row_h)),
                     container(ping_cell).width(Length::Fixed(42.0 * sx)).height(Length::Fixed(row_h)),
@@ -1865,22 +1719,24 @@ impl WonStagingScreen {
             rows_col = rows_col.push(player_row);
         }
 
-        // Observer Slots section
-        rows_col = rows_col.push(
-            container(text("Observers").size((11.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR))
-                .padding([4.0 * sy, 6.0 * sx]),
-        );
+        // Observer slots (only when the lobby has them)
+        if !self.snapshot.observers.is_empty() {
+            rows_col = rows_col.push(
+                container(text(t.observe.clone()).size((11.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR))
+                    .padding([4.0 * sy, 6.0 * sx]),
+            );
+        }
 
         for (idx, obs) in self.snapshot.observers.iter().take(MAX_OBSERVER_SLOTS).enumerate() {
             let obs_kind_cell: Element<'_, Message, R> =
                 if self.snapshot.is_host && !matches!(obs.kind, ObserverKind::Human { .. }) {
-                    FlatButton::new(small_flat.clone(), OBS_KIND_KEYS[idx], obs.kind.display_label())
+                    FlatButton::new(small_flat.clone(), OBS_KIND_KEYS[idx], t.observer_label(&obs.kind))
                         .on_press(Message::CycleObserverKind(idx))
                         .into()
                 } else {
                     let is_local = matches!(obs.kind, ObserverKind::Human { is_local: true, .. });
                     container(
-                        text(obs.kind.display_label())
+                        text(t.observer_label(&obs.kind))
                             .size(cell_sz)
                             .font(if is_local { font_bold } else { font_norm })
                             .color(if is_local { TITLE_GOLD } else { MUTED_TEXT }),
@@ -1892,18 +1748,18 @@ impl WonStagingScreen {
                     .into()
                 };
 
-            let (ping_txt, rdy_txt, obs_actions): (String, &str, Element<'_, Message, R>) = match &obs.kind {
+            let (ping_txt, obs_ready, obs_actions): (String, Option<bool>, Element<'_, Message, R>) = match &obs.kind {
                 ObserverKind::Human { player_id, ping_ms, ready, .. } => {
                     let act: Element<'_, Message, R> = if self.snapshot.is_host {
                         row![
                             container(
-                                FlatButton::new(small_flat.clone(), OBS_KICK_KEYS[idx], "Kick")
+                                FlatButton::new(small_flat.clone(), OBS_KICK_KEYS[idx], t.kick.clone())
                                     .on_press(Message::KickPlayer(*player_id)),
                             )
                             .width(Length::FillPortion(1))
                             .height(Length::Fill),
                             container(
-                                FlatButton::new(small_flat.clone(), OBS_BAN_KEYS[idx], "Ban")
+                                FlatButton::new(small_flat.clone(), OBS_BAN_KEYS[idx], t.ban.clone())
                                     .on_press(Message::BanPlayer(*player_id)),
                             )
                             .width(Length::FillPortion(1))
@@ -1916,14 +1772,24 @@ impl WonStagingScreen {
                     } else {
                         Space::new().width(Length::Fill).height(Length::Fill).into()
                     };
-                    (format!("{ping_ms}ms"), if *ready { "Rdy" } else { "..." }, act)
+                    (ping_ms.to_string(), Some(*ready), act)
                 }
-                _ => (String::new(), "", Space::new().width(Length::Fill).height(Length::Fill).into()),
+                _ => (String::new(), None, Space::new().width(Length::Fill).height(Length::Fill).into()),
+            };
+            // the ready mark as the players' (a box, no words)
+            let obs_ready_cell: Element<'_, Message, R> = match obs_ready {
+                Some(ready) => container(SkinnedToggle::new(check_skin.clone(), OBS_READY_KEYS[idx], "", ready))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(alignment::Horizontal::Center)
+                    .align_y(alignment::Vertical::Center)
+                    .into(),
+                None => Space::new().width(Length::Fill).height(Length::Fill).into(),
             };
 
             let obs_row = container(
                 row![
-                    text(format!("O{}", idx + 1))
+                    text(format!("{}", MAX_PLAYER_SLOTS + idx + 1))
                         .size(cell_sz)
                         .font(font_bold)
                         .color(MUTED_TEXT)
@@ -1933,10 +1799,7 @@ impl WonStagingScreen {
                         .width(Length::Fixed(42.0 * sx))
                         .height(Length::Fixed(row_h))
                         .align_y(alignment::Vertical::Center),
-                    container(text(rdy_txt).size((10.0 * sy).max(8.0)).font(font_bold).color(STATUS_GOOD_COLOR))
-                        .width(Length::Fixed(36.0 * sx))
-                        .height(Length::Fixed(row_h))
-                        .align_y(alignment::Vertical::Center),
+                    container(obs_ready_cell).width(Length::Fixed(36.0 * sx)).height(Length::Fixed(row_h)),
                     container(obs_actions).width(Length::Fixed(78.0 * sx)).height(Length::Fixed(row_h)),
                 ]
                 .spacing(4.0 * sx)
@@ -1965,6 +1828,7 @@ impl WonStagingScreen {
         font_bold: Font,
         font_norm: Font,
     ) -> Element<'a, Message, R> {
+        let t = &self.snapshot.texts;
         let g = &self.snapshot.settings;
         let is_host = self.snapshot.is_host;
         let label_sz = (11.0 * sy).max(9.0);
@@ -1974,36 +1838,20 @@ impl WonStagingScreen {
         let mut combo_skin = self.assets.controls.combo.clone();
         combo_skin.text_size = (11.0 * sy).max(9.0);
 
-        let make_picker = |label: &'static str,
-                           key: &'static str,
-                           options: &[&'static str],
-                           selected: usize,
-                           on_select: fn(usize) -> Message|
-         -> Element<'a, Message, R> {
-            let value_text = options.get(selected).copied().unwrap_or("");
-            let control: Element<'a, Message, R> = if is_host {
-                SkinnedCombo::new(
-                    combo_skin.clone(),
-                    key,
-                    options.iter().map(|s| (*s).to_owned()).collect(),
-                    selected,
-                    on_select,
-                )
+        let read_only = |value: String| -> Element<'a, Message, R> {
+            container(text(value).size(label_sz).font(font_norm).color(Color::WHITE))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([2.0 * sy, 6.0 * sx])
+                .align_y(alignment::Vertical::Center)
+                .style(|_| container::Style {
+                    background: Some(READONLY_BG.into()),
+                    border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                })
                 .into()
-            } else {
-                container(text(value_text).size(label_sz).font(font_norm).color(Color::WHITE))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding([2.0 * sy, 6.0 * sx])
-                    .align_y(alignment::Vertical::Center)
-                    .style(|_| container::Style {
-                        background: Some(READONLY_BG.into()),
-                        border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                        ..Default::default()
-                    })
-                    .into()
-            };
-
+        };
+        let labelled = |label: &str, control: Element<'a, Message, R>| -> Element<'a, Message, R> {
             row![
                 text(format!("{label}:"))
                     .size(label_sz)
@@ -2016,30 +1864,38 @@ impl WonStagingScreen {
             .spacing(4.0 * sx)
             .into()
         };
+        let make_picker = |label: &str,
+                           key: &'static str,
+                           options: &[String],
+                           selected: usize,
+                           on_select: fn(usize) -> Message|
+         -> Element<'a, Message, R> {
+            let control = if is_host {
+                SkinnedCombo::new(combo_skin.clone(), key, options.to_vec(), selected, on_select).into()
+            } else {
+                read_only(entry(options, selected).to_owned())
+            };
+            labelled(label, control)
+        };
 
-        let title_suffix = if is_host { "" } else { " (Read-Only)" };
         let mut col = column![
-            text(format!("GAME SETTINGS{title_suffix}")).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
+            text(t.game_options.clone()).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
             Space::new().height(4.0 * sy),
-            make_picker(
-                "Game Mode",
-                "ws_game_mode",
-                &GAME_MODE_OPTIONS,
-                g.game_mode.index(),
-                Message::GameModeSelected
-            ),
+            make_picker(&t.game_type, "ws_game_mode", &t.game_types, g.game_mode.index(), Message::GameModeSelected),
         ]
         .spacing(5.0 * sy)
         .width(Length::Fill);
 
-        // Scenario / Save file row when applicable
+        // the scenario's or saved game's file
         if g.game_mode != GameMode::RandomMap {
-            let file_label = g.selected_file.as_deref().unwrap_or("None selected");
-            let btn_label = if g.game_mode == GameMode::Scenario { "Load Scenario" } else { "Load Save" };
+            let file_label = g.selected_file.clone().unwrap_or_default();
             let file_row: Element<'_, Message, R> = if is_host {
-                let load_btn =
-                    FlatButton::new(theme::flat_button_skin(0.65, (11.0 * sy).max(9.0)), "ws_load_file", btn_label)
-                        .on_press(Message::RequestLoadFile);
+                let load_btn = FlatButton::new(
+                    theme::flat_button_skin(0.65, (11.0 * sy).max(9.0)),
+                    "ws_load_file",
+                    t.load.clone(),
+                )
+                .on_press(Message::RequestLoadFile);
                 row![
                     text(file_label)
                         .size((10.0 * sy).max(8.0))
@@ -2052,103 +1908,104 @@ impl WonStagingScreen {
                 .spacing(4.0 * sx)
                 .into()
             } else {
-                text(format!("File: {file_label}"))
-                    .size((10.0 * sy).max(8.0))
-                    .font(font_norm)
-                    .color(STATUS_WARN_COLOR)
-                    .into()
+                text(file_label).size((10.0 * sy).max(8.0)).font(font_norm).color(STATUS_WARN_COLOR).into()
             };
             col = col.push(file_row);
         }
 
+        let unit_limits = unit_limit_options();
+        let wonders_opts = t.wonders_options();
         col = col
-            .push(make_picker("Map Type", "ws_map_type", &MAP_TYPE_OPTIONS, g.map_type_idx, Message::MapTypeSelected))
-            .push(make_picker("Map Size", "ws_map_size", &MAP_SIZE_OPTIONS, g.map_size_idx, Message::MapSizeSelected))
             .push(make_picker(
-                "Start Epoch",
+                &t.map_type,
+                "ws_map_type",
+                &self.snapshot.map_types,
+                g.map_type_idx,
+                Message::MapTypeSelected,
+            ))
+            .push(make_picker(&t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected))
+            .push(make_picker(
+                &t.starting_epoch,
                 "ws_epoch_start",
-                &EPOCH_OPTIONS,
+                &t.epochs,
                 g.starting_epoch_idx,
                 Message::StartEpochSelected,
             ))
             .push(make_picker(
-                "End Epoch",
+                &t.ending_epoch,
                 "ws_epoch_end",
-                &EPOCH_OPTIONS,
+                &t.epochs,
                 g.ending_epoch_idx,
                 Message::EndEpochSelected,
             ))
             .push(make_picker(
-                "Resources",
+                &t.resources_label,
                 "ws_resources",
-                &RESOURCE_OPTIONS,
+                &t.resources,
                 g.resources_idx,
                 Message::ResourcesSelected,
             ))
+            .push(make_picker(&t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected))
             .push(make_picker(
-                "Pop Limit",
-                "ws_pop_limit",
-                &POP_LIMIT_OPTIONS,
-                g.pop_limit_idx,
-                Message::PopLimitSelected,
-            ))
-            .push(make_picker(
-                "Game Speed",
-                "ws_game_speed",
-                &GAME_SPEED_OPTIONS,
-                g.game_speed_idx,
-                Message::GameSpeedSelected,
-            ))
-            .push(make_picker("Victory", "ws_victory", &VICTORY_OPTIONS, g.victory_idx, Message::VictorySelected))
-            .push(make_picker(
-                "Difficulty",
+                &t.difficulty,
                 "ws_difficulty",
-                &DIFFICULTY_OPTIONS,
+                &t.difficulties,
                 g.difficulty_idx,
                 Message::DifficultySelected,
-            ));
+            ))
+            .push(make_picker(&t.game_speed, "ws_game_speed", &t.speeds, g.game_speed_idx, Message::GameSpeedSelected))
+            .push(make_picker(
+                &t.unit_limit,
+                "ws_unit_limit",
+                &unit_limits,
+                unit_limit_index(g.unit_limit),
+                Message::UnitLimitSelected,
+            ))
+            .push(make_picker(&t.wonders_label, "ws_wonders", &wonders_opts, g.wonders_idx, Message::WondersSelected));
 
-        // 6 rule checkboxes (2 columns x 3 rows)
+        // the rule flags (2 columns x 2 rows)
         let mut check_skin = self.assets.controls.checkbox.clone();
         check_skin.text_size = (11.0 * sy).max(9.0);
         check_skin.icon_size = (15.0 * sy).max(11.0);
 
-        let make_check =
-            |key: &'static str, label: &'static str, checked: bool, msg: Message| -> Element<'a, Message, R> {
-                let mut t = SkinnedToggle::new(check_skin.clone(), key, label, checked);
-                if is_host {
-                    t = t.on_press(msg);
-                }
-                container(t).width(Length::FillPortion(1)).height(Length::Fixed((20.0 * sy).max(16.0))).into()
-            };
+        let make_check = |key: &'static str, label: &str, checked: bool, msg: Message| -> Element<'a, Message, R> {
+            let mut toggle = SkinnedToggle::new(check_skin.clone(), key, label.to_owned(), checked);
+            if is_host {
+                toggle = toggle.on_press(msg);
+            }
+            container(toggle).width(Length::FillPortion(1)).height(Length::Fixed((20.0 * sy).max(16.0))).into()
+        };
 
         col = col
             .push(Space::new().height(4.0 * sy))
             .push(row![
-                make_check("ws_reveal_map", "Reveal Map", g.reveal_map, Message::ToggleRevealMap),
-                make_check("ws_lock_teams", "Lock Teams", g.lock_teams, Message::ToggleLockTeams),
+                make_check("ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
+                make_check("ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
             ])
             .push(row![
-                make_check("ws_lock_speed", "Lock Speed", g.lock_speed, Message::ToggleLockSpeed),
-                make_check("ws_allow_cheats", "Allow Cheats", g.allow_cheats, Message::ToggleAllowCheats),
-            ])
-            .push(row![
-                make_check("ws_record_game", "Record Game", g.record_game, Message::ToggleRecordGame),
-                make_check("ws_custom_civs", "Custom Civs", g.custom_civs_allowed, Message::ToggleCustomCivs),
+                make_check("ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
+                make_check("ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
             ]);
 
-        // Launch readiness summary footer
+        // the launch's state: the ready count, the local download, or why the host cannot start
         let (ready_h, total_h) = self.snapshot.human_ready_counts();
+        let ready_line = format!("{} {ready_h}/{total_h}", t.ready);
         let (summary_text, summary_color) = match self.snapshot.launch_readiness() {
-            Ok(()) => (format!("All Ready ({ready_h}/{total_h}) - Ready to Launch"), STATUS_GOOD_COLOR),
-            Err(LaunchBlockReason::NotHost) => {
-                if self.snapshot.local_can_ready() {
-                    (format!("Ready: {ready_h}/{total_h} human(s)"), SUBHEADER_COLOR)
-                } else {
-                    (String::from("Downloading scenario file..."), STATUS_WARN_COLOR)
+            Ok(()) => (ready_line, STATUS_GOOD_COLOR),
+            Err(LaunchBlockReason::NotHost) => match &self.snapshot.file_transfer {
+                Some(ft) if !self.snapshot.local_can_ready() => {
+                    (t.percent(ft.player_percent(self.snapshot.local_player_id)), STATUS_WARN_COLOR)
                 }
+                _ => (ready_line, SUBHEADER_COLOR),
+            },
+            Err(LaunchBlockReason::TransfersIncomplete) => match &self.snapshot.file_transfer {
+                Some(ft) => (t.percent(ft.overall_percent()), STATUS_WARN_COLOR),
+                None => (ready_line, STATUS_WARN_COLOR),
+            },
+            Err(LaunchBlockReason::AllSameTeam) => (t.everyone_on_same_team.clone(), STATUS_WARN_COLOR),
+            Err(LaunchBlockReason::NotEnoughPlayers | LaunchBlockReason::PlayersNotReady) => {
+                (ready_line, STATUS_WARN_COLOR)
             }
-            Err(reason) => (reason.message().to_owned(), STATUS_WARN_COLOR),
         };
 
         col = col.push(Space::new().height(Length::Fill)).push(
@@ -2195,7 +2052,8 @@ impl WonStagingScreen {
                 ..Default::default()
             });
 
-        let chat_edit = text_input("Type a message to the staging room...", &self.chat_input)
+        let t = &self.snapshot.texts;
+        let chat_edit = text_input("", &self.chat_input)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
             .size((12.0 * sy).max(9.0))
@@ -2206,7 +2064,7 @@ impl WonStagingScreen {
             ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit).into();
 
         let send_btn: Element<'_, Message, R> =
-            FlatButton::new(theme::flat_button_skin(0.65, (12.0 * sy).max(9.0)), "ws_chat_send", "Send")
+            FlatButton::new(theme::flat_button_skin(0.65, (12.0 * sy).max(9.0)), "ws_chat_send", t.send.clone())
                 .on_press(Message::SendChat)
                 .into();
 
@@ -2218,7 +2076,7 @@ impl WonStagingScreen {
         .align_y(alignment::Vertical::Center);
 
         column![
-            text("Game Room Chat").size((13.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
+            text(t.lobby_chat.clone()).size((13.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
             Space::new().height(3.0 * sy),
             log_box,
             Space::new().height(5.0 * sy),

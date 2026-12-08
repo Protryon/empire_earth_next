@@ -24,8 +24,10 @@ use super::{lobby_covered, LobbyState};
 
 thread_local! {
     /// The UI thread is inside `pump_begin` (an action it runs may enter one of the lobby's modal loops, whose
-    /// waits must not run the pump again).
+    /// waits must not run the outer pump again unless an iced WON dialog is active).
     static PUMPING: Cell<bool> = const { Cell::new(false) };
+    /// Guard against re-entrant dialog pumping while `WonDialogs` itself is pumping inside a modal loop.
+    static PUMPING_DIALOG: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Installs the lobby's wait filter (once; the lobby's loops are the platform wait's only callers).
@@ -41,24 +43,32 @@ fn lobby_modal_open() -> bool {
         .is_some_and(|wm| wm.call(EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0) != 0)
 }
 
-/// The screen iced shows while the WON lobby is up (see [`super::choose`]).
-pub(in super::super) fn lobby_screen() -> Option<Option<ScreenId>> {
+/// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
+pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| LobbyState {
         modal: lobby_modal_open(),
+        iced_dialog: ee_won_lobby::lanview::active_dialog().is_some(),
         in_game: ee_won_lobby::lanview::in_game(),
         internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen() || ee_won_lobby::lanview::on_internet_screen(),
         lan: ee_won_lobby::lanview::on_lan_screen(),
     });
-    super::choose(state, ScreenId::is_enabled)
+    super::choose_stack(state, ScreenId::is_enabled)
 }
 
 /// The platform wait's filter (UI thread): `None` as a wait begins, then each event; true takes the event.
 fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
     let Some(input) = event else {
         if PUMPING.get() {
-            // a modal loop entered from an action: a dialog of the lobby's uncovers it
-            if lobby_covered() && lobby_modal_open() {
+            // a modal loop entered from an action: if WonDialogs handles it, pump WonDialogs; else uncover the
+            // lobby's own dialog
+            if ee_won_lobby::lanview::active_dialog().is_some() && ScreenId::WonDialogs.is_enabled() {
+                if !PUMPING_DIALOG.get() {
+                    PUMPING_DIALOG.set(true);
+                    super::super::pump_begin();
+                    PUMPING_DIALOG.set(false);
+                }
+            } else if lobby_covered() && lobby_modal_open() {
                 // the stack emptied here (the pump does not run inside the action): the next pump opens the
                 // lobby's screen again once the dialog is gone
                 super::super::mailbox(|m| m.stack.clear());
@@ -105,22 +115,29 @@ fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
 struct LiveWonInternetHost;
 
 impl won_internet::WonInternetHost for LiveWonInternetHost {
+    fn texts(&mut self) -> won_internet::Texts {
+        won_internet::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+    }
+
     fn connection_status(&mut self) -> won_internet::ConnectionStatus {
-        if ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2 {
+        if ee_won_lobby::lanview::on_internet_screen() {
             won_internet::ConnectionStatus::Authenticated
-        } else if ee_won_lobby::gameprv::ee_won_lobby_on_login_screen() {
+        } else if ee_won_lobby::lanview::internet_init_failed() {
+            won_internet::ConnectionStatus::Disconnected
+        } else if ee_won_lobby::lanview::on_login_screen() {
             won_internet::ConnectionStatus::Connected
         } else {
             won_internet::ConnectionStatus::Disconnected
         }
     }
 
+    // the announcements and the community news come from the WON servers (not wired yet: none)
     fn motd(&mut self) -> String {
-        String::from("Welcome to Empire Earth Online (WON.net).")
+        String::new()
     }
 
     fn server_news(&mut self) -> String {
-        String::from("All regions online.")
+        String::new()
     }
 
     fn username(&mut self) -> String {
@@ -128,19 +145,21 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn is_logged_in(&mut self) -> bool {
-        ee_won_lobby::gameprv::ee_won_lobby_game_screen_type() == 2
+        ee_won_lobby::lanview::on_internet_screen()
     }
 
     fn is_moderator(&mut self) -> bool {
-        false
+        ee_won_lobby::lanview::internet_is_moderator()
     }
 
+    // the terms of use and the credits are the servers' too (none yet: the screen shows the lobby's request to
+    // agree to the terms)
     fn tou_text(&mut self) -> String {
-        won_internet::DEFAULT_TOU_TEXT.to_owned()
+        String::new()
     }
 
     fn credits_text(&mut self) -> String {
-        won_internet::DEFAULT_CREDITS_TEXT.to_owned()
+        String::new()
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
@@ -152,7 +171,18 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
-        Vec::new()
+        ee_won_lobby::lanview::internet_players()
+            .into_iter()
+            .map(|c| won_internet::WonPlayerRow {
+                id: c.id.0,
+                name: c.name,
+                is_friend: false,
+                is_muted: false,
+                is_ignored: false,
+                is_moderator: false,
+                is_local: c.is_me,
+            })
+            .collect()
     }
 
     fn bad_users(&mut self) -> Vec<won_internet::BadUserEntry> {
@@ -167,8 +197,23 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
 struct LiveWonDialogsHost;
 
 impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
+    fn texts(&mut self) -> won_dialogs::Texts {
+        won_dialogs::Texts::read(|r, n| ee_won_lobby::lobbystrings::strings().get(r, n).map(str::to_owned))
+    }
+
     fn active_dialog(&mut self) -> Option<won_dialogs::WonDialog> {
-        None
+        let d = ee_won_lobby::lanview::active_dialog()?;
+        Some(match d.kind {
+            ee_won_lobby::lanview::LobbyDialogKind::MessageBox => {
+                won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::YesNo => {
+                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::yes_no(d.title, d.details))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
+                won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
+            }
+        })
     }
 }
 
@@ -178,9 +223,10 @@ pub(in super::super) fn read_won_internet_snapshot() -> won_internet::Snapshot {
 
 pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Action) {
     match action {
-        won_internet::Action::BackToMainMenu => ee_won_lobby::gameprv::lan_exit_lobby(),
-        won_internet::Action::RefreshGames => ee_won_lobby::gameprv::lan_refresh_games(),
+        won_internet::Action::BackToMainMenu => ee_won_lobby::lanview::exit_lobby(),
+        won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
+        won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
         won_internet::Action::SelectRootTab(_)
         | won_internet::Action::OpenOptions
         | won_internet::Action::Login { .. }
@@ -195,8 +241,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         | won_internet::Action::AddFriend(_)
         | won_internet::Action::ToggleIgnore { .. }
         | won_internet::Action::AdminAction { .. }
-        | won_internet::Action::RemoveBadUser(_)
-        | won_internet::Action::Logout => {}
+        | won_internet::Action::RemoveBadUser(_) => {}
     }
 }
 
@@ -208,6 +253,10 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
     match action {
         won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
         won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
+        won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
+        won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
+            ee_won_lobby::lanview::end_dialog(false);
+        }
         won_dialogs::Action::DirectConnect { .. }
         | won_dialogs::Action::DirectConnectSaveHistory(_)
         | won_dialogs::Action::SetLanPort(_)
@@ -218,9 +267,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         | won_dialogs::Action::AbortLaunch
         | won_dialogs::Action::LoadSavedGame { .. }
         | won_dialogs::Action::DeleteSavedGame { .. }
-        | won_dialogs::Action::CancelStatus
-        | won_dialogs::Action::ConfirmAccepted
-        | won_dialogs::Action::RetryLobby
-        | won_dialogs::Action::DismissDialog => {}
+        | won_dialogs::Action::RetryLobby => {}
     }
 }
