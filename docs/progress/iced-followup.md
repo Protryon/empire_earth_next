@@ -237,6 +237,10 @@ family.
     than `map_backdrop_size`).
   - Civ builder: the toolkit draws no text in its bonus lists (type 1011, `kDbControlCBListBox`; its scroll bar
     shows that the list has lines), the iced lists do: toolkit ink 0.56% vs iced 2.31% is that list, not a face.
+  - WON staging is text: host-staging-host 2.74% = 2.46 text + 0.28 non-text, host-staging-ready 3.03 = 2.54 +
+    0.49, joiner-staging-joiner 2.81 = 2.47 + 0.34; iced draws more ink (2.29-2.36% vs the lobby's 1.55-1.57%), so
+    its labels are larger or wider than the lobby GUI's: next, the same layout on the lobby's own fonts.
+  - The Internet lobby screens now pass (host/joiner-lobby-open 1.75%: 1.71 text, 0.04 non-text).
 
 ### 6. Then: default on, and Phase 3
 
