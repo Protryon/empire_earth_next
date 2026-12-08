@@ -2588,6 +2588,20 @@ struct LiveHudHost(Cpp);
 
 #[cfg(not(test))]
 impl hud::HudHost for LiveHudHost {
+    fn form_size(&mut self) -> (f32, f32) {
+        direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
+    }
+
+    fn background_state(&mut self, bg_id: u32) -> Option<(bool, [f32; 4])> {
+        let bg = direct::form_call(self.0, ee_ui::formobj::EeUiFormCall::BackgroundById, bg_id as isize, 0) as Cpp;
+        if bg.is_null() {
+            return None;
+        }
+        direct::with_background(bg, |b| {
+            (b.mIsVisible, [b.mRectangle.left, b.mRectangle.top, b.mRectangle.right, b.mRectangle.bottom])
+        })
+    }
+
     fn string(&mut self, id: u32) -> String {
         crate::screens::hud_direct::resource_string(id as i64)
             .map(|b| String::from_utf8_lossy(b).into_owned())
@@ -2607,7 +2621,23 @@ impl hud::HudHost for LiveHudHost {
         if ctl.is_null() {
             return false;
         }
-        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
+    }
+
+    fn control_rect(&mut self, control: u32) -> Option<[f32; 4]> {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return None;
+        }
+        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
+    }
+
+    fn is_pressed(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mLeftButtonDown).unwrap_or(false)
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -2627,6 +2657,23 @@ impl hud::HudHost for LiveHudHost {
             return 0;
         }
         direct::with_fields(ctl, |f| f.mStringTableID).unwrap_or(0)
+    }
+
+    fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
+        let (fw, fh) = self.form_size();
+        match crate::screens::mm_direct::minimap_snapshot(
+            fw.round().max(1.0) as u32,
+            fh.round().max(1.0) as u32,
+            rect_w,
+            rect_h,
+        ) {
+            Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
+                source: hud::MinimapSource::CpuPixels { width, height, pixels },
+                camera_lines,
+                show_camera_lines: true,
+            },
+            None => hud::MinimapSnapshot::default(),
+        }
     }
 }
 
@@ -2744,7 +2791,7 @@ impl civ_choice::CivChoiceUiHost for LiveCivChoiceHost {
         if ctl.is_null() {
             return false;
         }
-        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
     }
 
     fn label_text(&mut self, control: u32) -> String {
@@ -2779,7 +2826,7 @@ impl splash::SplashUiHost for LiveSplashHost {
         if ctl.is_null() {
             return false;
         }
-        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
     }
 
     fn status_bar(&mut self, control: u32) -> (i32, i32) {
@@ -2999,7 +3046,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         if ctl.is_null() {
             return false;
         }
-        direct::with_fields(ctl, |f| f.mDisplayMode != 0).unwrap_or(false)
+        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
