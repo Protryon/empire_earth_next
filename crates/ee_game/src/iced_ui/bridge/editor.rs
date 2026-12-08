@@ -41,12 +41,34 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         lines
     }
 
+    fn list_selection(&mut self, control: u32) -> Option<usize> {
+        use crate::screens::settings_form::SettingsHost;
+        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
+        let (rc, sel) = host.list_selection(control);
+        (rc == 0).then_some(sel as usize)
+    }
+
+    fn is_checked(&mut self, control: u32) -> bool {
+        use crate::screens::settings_form::SettingsHost;
+        let mut host = crate::screens::menus_ffi::Form(self.0, std::ptr::null_mut());
+        host.checkbox(control)
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        let ctl = direct::control(self.0, control);
+        if ctl.is_null() {
+            return false;
+        }
+        direct::with_fields(ctl, |f| f.mDisplayMode == 1).unwrap_or(false)
+    }
+
     fn active_tab_index(&mut self) -> usize {
         crate::sim_driver::sed_host::slot(crate::screens::editor_form::EE_SCREENS_SEFM_CURRENT_TAB)
     }
 
     fn ui_hidden(&mut self) -> bool {
-        false
+        let ctl = scenario_editor::CTL_HIDE_UI_CHECKBOX;
+        self.is_visible(ctl) && !self.is_checked(ctl)
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -113,6 +135,18 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
         <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
+    }
+
+    fn list_selection(&mut self, control: u32) -> Option<usize> {
+        <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
+    }
+
+    fn is_checked(&mut self, control: u32) -> bool {
+        <Self as scenario_editor::ScenarioEditorHost>::is_checked(self, control)
+    }
+
+    fn is_visible(&mut self, control: u32) -> bool {
+        <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
 
     fn active_tab_index(&mut self) -> usize {
