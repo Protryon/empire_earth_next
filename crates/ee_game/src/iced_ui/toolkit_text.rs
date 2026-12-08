@@ -146,7 +146,10 @@ pub fn window_scaled_px(table_font: &ToolkitFont, window_height: f32, designed_h
 
 /// A screen's toolkit fonts, made once per face, size and style (a font renders its glyph table when made).
 #[derive(Default)]
-pub struct FontCache(std::cell::RefCell<Vec<((Face, u32, bool), std::rc::Rc<ToolkitFont>)>>);
+pub struct FontCache(std::cell::RefCell<Vec<(FontKey, std::rc::Rc<ToolkitFont>)>>);
+
+/// A [`FontCache`] entry's face, pixel size and boldness.
+type FontKey = (Face, u32, bool);
 
 impl FontCache {
     /// The font `face` at `px` (bold or not), made on first use; `None` when the faces are not registered.
