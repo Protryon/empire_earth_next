@@ -153,6 +153,8 @@ fn stage_ops_address_modes_and_color_key_encode_cleanly() {
         texture: None,
         diffuse: [1.0; 4],
         ambient: [1.0; 3],
+        specular: [0.0; 3],
+        specular_power: 0.0,
         state: s,
         mip_map_bias: -1.0,
         address_mode: AddressMode::Wrap,
@@ -160,9 +162,9 @@ fn stage_ops_address_modes_and_color_key_encode_cleanly() {
         alpha_mode: StageOp::Diffuse,
     };
     let w = piece_words(&base);
-    assert_eq!(f32::from_bits(w[26]), -1.0);
-    assert_eq!(w[27] & 3, StageOp::Texture.bits());
-    assert_eq!((w[27] >> 2) & 3, StageOp::Diffuse.bits());
+    assert_eq!(f32::from_bits(w[30]), -1.0);
+    assert_eq!(w[31] & 3, StageOp::Texture.bits());
+    assert_eq!((w[31] >> 2) & 3, StageOp::Diffuse.bits());
     d.pieces = vec![base.clone(), ModelPiece { address_mode: AddressMode::Clamp, ..base }];
     assert_eq!(instance_runs(&d), vec![0..1, 1..2], "different address modes split instanced runs");
 }
@@ -211,9 +213,10 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
     let state = ModelState {
         lighting: Some(Lighting {
             ambient: [0.25, 0.5, 0.75],
-            lights: vec![DirectionalLight { diffuse: [1.0, 0.5, 0.0], to_light: [0.0, 0.0, 1.0] }],
+            lights: vec![ModelLight { diffuse: [1.0, 0.5, 0.0], specular: [0.2, 0.4, 0.6], to_light: [0.0, 0.0, 1.0] }],
         }),
         vertex_color: true,
+        specular: true,
         fog: Some(Fog { start: 10.0, end: 20.0, color: [255, 0, 51] }),
         alpha_test: Some((Compare::Greater, 12.0)),
         ..ModelState::default()
@@ -223,9 +226,17 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
     assert_eq!([f(w[0]), f(w[1]), f(w[2]), f(w[3])], [0.25, 0.5, 0.75, 1.0], "the ambient, lit");
     assert_eq!([f(w[4]), f(w[5]), f(w[6])], [10.0, 20.0, 1.0]);
     assert_eq!([f(w[8]), f(w[9]), f(w[10])], [1.0, 0.0, 0.2]);
-    assert_eq!((w[12], w[13], w[14], f(w[15])), (1, 1, 5, 12.0));
-    assert_eq!([f(w[16]), f(w[17]), f(w[18]), f(w[20]), f(w[21]), f(w[22])], [1.0, 0.5, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!((w[12], w[13], w[14], f(w[15])), (0b101, 1, 5, 12.0));
+    assert_eq!(
+        [f(w[16]), f(w[17]), f(w[18]), f(w[20]), f(w[21]), f(w[22]), f(w[24]), f(w[25]), f(w[26])],
+        [1.0, 0.5, 0.0, 0.2, 0.4, 0.6, 0.0, 0.0, 1.0]
+    );
     assert_eq!(state_words(&ModelState::default())[3], 0, "unlit");
+    assert_eq!(
+        state_words(&ModelState { specular: true, ..ModelState::default() })[12] & 4,
+        0,
+        "specular bit off when unlit"
+    );
     let p = ModelPiece {
         mesh: MeshTable::default().id(MeshKey::default(), MeshData::default),
         indices: 0..3,
@@ -237,6 +248,8 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
         texture: None,
         diffuse: [1.0, 0.0, 0.0, 0.5],
         ambient: [0.0, 1.0, 0.0],
+        specular: [0.25, 0.5, 0.75],
+        specular_power: 16.0,
         state: 4,
         mip_map_bias: -1.0,
         address_mode: AddressMode::Wrap,
@@ -245,7 +258,10 @@ fn states_and_pieces_cross_to_the_gpu_as_words() {
     };
     let w = piece_words(&p);
     assert_eq!(f(w[12]), 7.0, "the translation column");
-    assert_eq!((f(w[19]), f(w[21]), f(w[24]), w[25], f(w[26])), (0.5, 1.0, 0.5, 4, -1.0));
+    assert_eq!(
+        (f(w[19]), f(w[21]), f(w[24]), f(w[27]), f(w[28]), w[29], f(w[30])),
+        (0.5, 1.0, 0.25, 16.0, 0.5, 4, -1.0)
+    );
 }
 
 #[test]
@@ -269,6 +285,8 @@ fn like_pieces_in_a_row_are_one_instanced_draw() {
         texture: None,
         diffuse: [1.0; 4],
         ambient: [1.0; 3],
+        specular: [0.0; 3],
+        specular_power: 0.0,
         state: opaque,
         mip_map_bias: 0.0,
         address_mode: AddressMode::Wrap,
@@ -348,7 +366,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     let lit = d.state(ModelState {
         lighting: Some(Lighting {
             ambient: [0.25; 3],
-            lights: vec![DirectionalLight { diffuse: [0.5; 3], to_light: [0.0, 0.0, 1.0] }],
+            lights: vec![DirectionalLight { diffuse: [0.5; 3], to_light: [0.0, 0.0, 1.0] }.into()],
         }),
         ..ModelState::default()
     });
@@ -363,6 +381,8 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
         texture: None,
         diffuse: [1.0, 0.5, 0.0, 1.0],
         ambient: [1.0, 0.5, 0.0],
+        specular: [0.0; 3],
+        specular_power: 0.0,
         state: lit,
         mip_map_bias: 0.0,
         address_mode: AddressMode::Wrap,
@@ -460,4 +480,116 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     // clear_meshes drops GPU meshes cleanly
     pass.clear_meshes();
     assert!(!pass.holds(mesh), "cleared from GPU");
+}
+
+#[test]
+fn specular_highlight_matches_classic_blinn_phong_arithmetic() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 8;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let mut meshes = MeshTable::default();
+    let mut textures = Textures::default();
+    let mut pass = ModelPass::default();
+    // Normal pointing straight towards GE camera viewer (0, -1, 0), so N = (0, -1, 0), L = (0, -1, 0),
+    // H = normalize(L + V) = (0, -1, 0), dot(N, H) = 1.0 -> full specular highlight.
+    // Also test angled normal N = (0, -0.70710678, 0.70710678) with L = (0, 0, 1):
+    // H = normalize((0, 0, 1) + (0, -1, 0)) = (0, -0.70710678, 0.70710678) == N -> dot(N, H) = 1.0,
+    // while dot(N, L) = 0.70710678 (> 0). With power = 2.0 and angled N2 = (0, -1, 0), dot(N2, H) = 0.70710678 -> pow^2 = 0.5!
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let make_quad = |normal: [f32; 3]| {
+        let v = |x, y| ModelVertex { position: [x, y, 0.0], normal, color: 0xffff_ffff, uv: [0.0, 0.0] };
+        MeshData {
+            vertex_count: 4,
+            frame_count: 1,
+            vertices: vec![v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            lods: vec![0..6],
+        }
+    };
+    let mesh_peak = meshes.id(
+        MeshKey {
+            name: b"spec_peak".to_vec(),
+            vertices: 4,
+            frames: 1,
+            polygons: 2,
+            content_hash: 1,
+            ..Default::default()
+        },
+        || make_quad([0.0, -s, s]),
+    );
+    let mut d = ModelDraws {
+        camera_inverse: IDENTITY,
+        camera_to_clip: [[2.0, 0.0, 0.0, -1.0], [0.0, 2.0, 0.0, -1.0], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]],
+        viewport: [0, 0, size, size],
+        ..ModelDraws::default()
+    };
+    // Light from (0, 0, 1) with diffuse = 0 and specular = (0.0, 1.0, 0.5); ambient = (0.2, 0.0, 0.0)
+    // Material diffuse = ambient = (1.0, 0.0, 0.0), specular = (0.0, 0.5, 1.0), power = 4.0
+    // At N = (0, -s, s) == H: ndl = s > 0, ndh = 1.0 -> spec = (0.0, 0.5, 0.5), base = (0.2, 0.0, 0.0)
+    // Result RGB = (0.2, 0.5, 0.5) -> BGRA ~ (128, 128, 51, 255)
+    let spec_on = d.state(ModelState {
+        lighting: Some(Lighting {
+            ambient: [0.2, 0.0, 0.0],
+            lights: vec![ModelLight { diffuse: [0.0; 3], specular: [0.0, 1.0, 0.5], to_light: [0.0, 0.0, 1.0] }],
+        }),
+        specular: true,
+        ..ModelState::default()
+    });
+    let spec_off = d.state(ModelState {
+        lighting: Some(Lighting {
+            ambient: [0.2, 0.0, 0.0],
+            lights: vec![ModelLight { diffuse: [0.0; 3], specular: [0.0, 1.0, 0.5], to_light: [0.0, 0.0, 1.0] }],
+        }),
+        specular: false,
+        ..ModelState::default()
+    });
+    let piece = ModelPiece {
+        mesh: mesh_peak,
+        indices: 0..6,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 0,
+        fraction: 0.0,
+        world: IDENTITY,
+        texture: None,
+        diffuse: [1.0, 0.0, 0.0, 1.0],
+        ambient: [1.0, 0.0, 0.0],
+        specular: [0.0, 0.5, 1.0],
+        specular_power: 4.0,
+        state: spec_on,
+        mip_map_bias: 0.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Modulate,
+        alpha_mode: StageOp::Modulate,
+    };
+    let sampler = TerrainSampler::default();
+    let near = |a: u8, b: i32| (i32::from(a) - b).abs() <= 2;
+
+    // Specular ON: RGB = (0.2, 0.5, 0.5) -> BGRA = (128, 128, 51, 255)
+    test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![piece.clone()];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
+    let p = pixel(&px, size, 4, 4);
+    assert!(near(p[2], 51) && near(p[1], 128) && near(p[0], 128), "specular ON expected ~(128,128,51), got {p:?}");
+
+    // Specular OFF: RGB = (0.2, 0.0, 0.0) -> BGRA = (0, 0, 51, 255)
+    test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    d.pieces = vec![ModelPiece { state: spec_off, ..piece }];
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
+    let p = pixel(&px, size, 4, 4);
+    assert!(near(p[2], 51) && p[1] == 0 && p[0] == 0, "specular OFF expected ~(0,0,51), got {p:?}");
 }

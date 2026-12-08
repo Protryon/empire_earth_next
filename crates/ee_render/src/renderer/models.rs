@@ -250,11 +250,25 @@ impl Depth {
     }
 }
 
+/// One directional light of the models pass: its diffuse colour, specular colour, and direction towards it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModelLight {
+    pub diffuse: [f32; 3],
+    pub specular: [f32; 3],
+    pub to_light: [f32; 3],
+}
+
+impl From<DirectionalLight> for ModelLight {
+    fn from(l: DirectionalLight) -> Self {
+        ModelLight { diffuse: l.diffuse, specular: [0.0; 3], to_light: l.to_light }
+    }
+}
+
 /// The scene's lighting of a piece: the device's ambient (as its bytes) and its directional lights.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lighting {
     pub ambient: [f32; 3],
-    pub lights: Vec<DirectionalLight>,
+    pub lights: Vec<ModelLight>,
 }
 
 /// How a texture stage combines texture and diffuse colour or alpha (`GETStage` `kStageOp*`).
@@ -322,6 +336,8 @@ pub struct ModelState {
     pub culling: u32,
     /// GE's colour keying (`SetColorKeying`): discard texels with `t.a == 0.0`
     pub color_key: bool,
+    /// GE's specular enable (`SetSpecular` / `GXRS_SPECULARENABLE`): additive Blinn-Phong specular highlight
+    pub specular: bool,
 }
 
 /// One material of one model as drawn.
@@ -339,9 +355,11 @@ pub struct ModelPiece {
     /// model to world (rows, column vectors)
     pub world: [[f32; 4]; 4],
     pub texture: Option<TextureId>,
-    /// the material's colour and opacity (times the model's), and its ambient colour
+    /// the material's colour and opacity (times the model's), its ambient colour, and its specular colour + power
     pub diffuse: [f32; 4],
     pub ambient: [f32; 3],
+    pub specular: [f32; 3],
+    pub specular_power: f32,
     /// the piece's state: an index into [`ModelDraws::states`]
     pub state: u32,
     /// the texture stage's MIP-map LOD bias (clamped to -16..15.99, matching GX)
@@ -399,6 +417,8 @@ pub struct MaterialFacts<T> {
     pub vertex_start: u32,
     pub opacity: f32,
     pub color: [f32; 3],
+    pub specular: [f32; 3],
+    pub specular_power: f32,
     pub mip_map_bias: f32,
     pub address_mode: AddressMode,
     pub color_mode: StageOp,
@@ -542,6 +562,8 @@ pub fn piece<M, T>(
         texture,
         diffuse: [m.color[0], m.color[1], m.color[2], m.opacity * f.opacity],
         ambient: m.color,
+        specular: m.specular,
+        specular_power: m.specular_power,
         state,
         mip_map_bias: if texture.is_some() { m.mip_map_bias.clamp(-16.0, 15.99) } else { 0.0 },
         address_mode: m.address_mode,
@@ -551,9 +573,9 @@ pub fn piece<M, T>(
 }
 
 /// A piece's words for the GPU's piece list: the world transform by columns, the diffuse colour, the ambient colour,
-/// then (fraction, state, mip_map_bias, stage_flags): 28 words.
-pub fn piece_words(p: &ModelPiece) -> [u32; 28] {
-    let mut out = [0u32; 28];
+/// the specular colour + power, then (fraction, state, mip_map_bias, stage_flags): 32 words.
+pub fn piece_words(p: &ModelPiece) -> [u32; 32] {
+    let mut out = [0u32; 32];
     for column in 0..4 {
         for row in 0..4 {
             out[column * 4 + row] = p.world[row][column].to_bits();
@@ -565,10 +587,14 @@ pub fn piece_words(p: &ModelPiece) -> [u32; 28] {
     for (i, v) in p.ambient.iter().enumerate() {
         out[20 + i] = v.to_bits();
     }
-    out[24] = p.fraction.to_bits();
-    out[25] = p.state;
-    out[26] = p.mip_map_bias.to_bits();
-    out[27] = p.color_mode.bits() | (p.alpha_mode.bits() << 2) | (u32::from(p.texture.is_some()) << 4);
+    for (i, v) in p.specular.iter().enumerate() {
+        out[24 + i] = v.to_bits();
+    }
+    out[27] = p.specular_power.to_bits();
+    out[28] = p.fraction.to_bits();
+    out[29] = p.state;
+    out[30] = p.mip_map_bias.to_bits();
+    out[31] = p.color_mode.bits() | (p.alpha_mode.bits() << 2) | (u32::from(p.texture.is_some()) << 4);
     out
 }
 
@@ -576,19 +602,20 @@ pub fn piece_words(p: &ModelPiece) -> [u32; 28] {
 pub const MAX_LIGHTS: usize = 8;
 
 /// A state's words for the GPU's state list: the ambient (rgb, lit), the fog (start, end, on), its colour, the modes
-/// (vertex colour, light count, alpha test code, alpha reference), then eight lights (diffuse, direction towards
-/// it): 16 + 8 x 8 = 80 words.
-pub fn state_words(s: &ModelState) -> [u32; 80] {
-    let mut out = [0u32; 80];
+/// (vertex colour | color_key<<1 | specular<<2, light count, alpha test code, alpha reference), then eight lights
+/// (diffuse, specular, direction towards it): 16 + 8 x 12 = 112 words.
+pub fn state_words(s: &ModelState) -> [u32; 112] {
+    let mut out = [0u32; 112];
     let f = f32::to_bits;
     if let Some(l) = &s.lighting {
         out[0..3].copy_from_slice(&l.ambient.map(f));
         out[3] = f(1.0);
         out[13] = l.lights.len().min(MAX_LIGHTS) as u32;
         for (i, light) in l.lights.iter().take(MAX_LIGHTS).enumerate() {
-            let base = 16 + i * 8;
+            let base = 16 + i * 12;
             out[base..base + 3].copy_from_slice(&light.diffuse.map(f));
-            out[base + 4..base + 7].copy_from_slice(&light.to_light.map(f));
+            out[base + 4..base + 7].copy_from_slice(&light.specular.map(f));
+            out[base + 8..base + 11].copy_from_slice(&light.to_light.map(f));
         }
     }
     if let Some(fog) = s.fog {
@@ -597,7 +624,8 @@ pub fn state_words(s: &ModelState) -> [u32; 80] {
         out[6] = f(1.0);
         out[8..11].copy_from_slice(&fog.color.map(|c| f(f32::from(c) / 255.0)));
     }
-    out[12] = u32::from(s.vertex_color) | (u32::from(s.color_key) << 1);
+    let spec_enabled = s.specular && s.lighting.is_some();
+    out[12] = u32::from(s.vertex_color) | (u32::from(s.color_key) << 1) | (u32::from(spec_enabled) << 2);
     if let Some((compare, reference)) = s.alpha_test {
         out[14] = compare.code();
         out[15] = f(reference);

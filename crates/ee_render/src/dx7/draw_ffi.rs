@@ -1050,6 +1050,8 @@ impl crate::renderer::models::ModelSource for GeModels {
             vertex_start: m.vertex_start,
             opacity: m.opacity,
             color: m.color,
+            specular: [0.0; 3],
+            specular_power: 0.0,
             mip_map_bias,
             address_mode,
             color_mode,
@@ -1207,14 +1209,21 @@ pub unsafe fn ge_model_state(
     crate::renderer::models::ModelState,
     (f32, crate::renderer::models::AddressMode, crate::renderer::models::StageOp, crate::renderer::models::StageOp),
 ) {
-    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
+    use crate::renderer::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelLight, ModelState, StageOp};
     let r = &*rast;
     let s = &*r.ge_record(screen);
     let lighting = (s.lighting != 0).then(|| {
         let c = *crate::ge::rastobj::ee_ge_rast_color(r.base(), true);
         let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
-        let mut h = Host::new(&mut *rast, screen);
-        let lights = draw_terrain::terrain_lights(&mut h, [0.0; 3]).lights;
+        let device = r.device_of(screen);
+        let lights = (0..8u32)
+            .filter(|&i| EeDx7Rasterizer::light_in_use(i as usize))
+            .map(|i| super::gx::device_light_specular(device, i))
+            .filter(|&(kind, diffuse, specular, _)| {
+                kind == crate::renderer::terrain::LIGHT_DIRECTIONAL && (diffuse != [0.0; 3] || specular != [0.0; 3])
+            })
+            .map(|(_, diffuse, specular, d)| ModelLight { diffuse, specular, to_light: [-d[0], -d[1], -d[2]] })
+            .collect();
         Lighting { ambient: [byte(c.red), byte(c.green), byte(c.blue)], lights }
     });
     let fog = (s.fog_state == 1).then(|| crate::renderer::terrain::Fog {
@@ -1239,6 +1248,7 @@ pub unsafe fn ge_model_state(
         }),
         culling: ee_ge_rast_get(r.base(), EeGeRastVal::Culling) as u32,
         color_key: s.color_keying != 0,
+        specular: s.specular != 0,
     };
     let stage = if texture == 0 {
         (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
