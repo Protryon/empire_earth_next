@@ -602,6 +602,7 @@ impl EeGeModel {
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
         let mut m = Box::from_raw(p);
+        ee_sim::geom::collision::unregister_model(ee_sim::geom::collision::CollisionModelId(m.owner));
         for i in 0..m.frame_count {
             if !m.is_shared(i) {
                 let array = at(&m.vertices, i);
@@ -886,6 +887,16 @@ impl EeGeModel {
             let object = &mut *self.obj(created);
             object.parent = self.owner;
             object.store_loaded(sub, shared);
+        }
+        let sub_ids = self
+            .subs
+            .as_ref()
+            .map(|v| v.iter().copied().map(ee_sim::geom::collision::CollisionModelId).collect())
+            .unwrap_or_default();
+        if let Some(collision) =
+            crate::openformats::find::cem_to_collision_model(model, shared, self.parent != 0, sub_ids)
+        {
+            ee_sim::geom::collision::register_model(ee_sim::geom::collision::CollisionModelId(self.owner), collision);
         }
         model.result
     }

@@ -193,7 +193,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_uu_host_units_get: crate::gamecpp::unit_ai_host::uu_host_units_get,
     ee_units_uu_host_units_set: crate::gamecpp::app_direct_ops::ee_units_uu_host_units_set,
     ee_units_uu_host_world: crate::gamecpp::unit_ai_host::uu_host_world,
-    ee_units_cgq_intersects: crate::gamecpp::app_direct_ops::ee_units_cgq_intersects,
     ee_units_cu_host: crate::gamecpp::unit_complex_host::cu_host,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
     ee_gamecpp_calamity_class_random_location:
