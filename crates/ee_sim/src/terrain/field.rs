@@ -9,6 +9,7 @@
 //! is the caller's error, as it was).
 
 use std::fmt;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
@@ -63,6 +64,14 @@ fn quantized(v: GeVector) -> Option<&'static GeVector> {
     q
 }
 
+/// Last frame's terrain visibility statistics published by the renderer for ambient audio and UI reads.
+#[derive(Debug, Default)]
+struct VisibilityStats {
+    num_visible_tiles: AtomicU32,
+    visible_water_bits: AtomicU32,
+    visible_space_bits: AtomicU32,
+}
+
 /// The terrain of a map.
 pub struct TerrainField {
     /// `mPointRows` (each row owns its points).
@@ -83,6 +92,7 @@ pub struct TerrainField {
     maximum_z: f32,
     playable_width: i32,
     playable_height: i32,
+    visibility: VisibilityStats,
 }
 
 impl fmt::Debug for TerrainField {
@@ -118,6 +128,7 @@ impl Default for TerrainField {
             maximum_z: -f32::MAX,
             playable_width: 0,
             playable_height: 0,
+            visibility: VisibilityStats::default(),
         }
     }
 }
@@ -501,6 +512,32 @@ impl TerrainField {
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.
     pub fn save(&self, io: &mut impl FieldIo) -> i32 {
         mesh::save(io, &self.view(), (self.playable_width, self.playable_height), self.fractal_seed)
+    }
+
+    /// Publishes the last frame's visible tile count from the renderer.
+    pub fn set_visible_tile_count(&self, count: u32) {
+        self.visibility.num_visible_tiles.store(count, Ordering::Relaxed);
+    }
+
+    /// Publishes the last frame's visible water and space shares from the renderer.
+    pub fn set_visible_percentages(&self, water: f32, space: f32) {
+        self.visibility.visible_water_bits.store(water.to_bits(), Ordering::Relaxed);
+        self.visibility.visible_space_bits.store(space.to_bits(), Ordering::Relaxed);
+    }
+
+    /// The last frame's visible tile count (`NumVisibleTiles`).
+    pub fn num_visible_tiles(&self) -> u32 {
+        self.visibility.num_visible_tiles.load(Ordering::Relaxed)
+    }
+
+    /// The last frame's visible water tile share (`VisibleWaterPercentage`).
+    pub fn visible_water_percentage(&self) -> f32 {
+        f32::from_bits(self.visibility.visible_water_bits.load(Ordering::Relaxed))
+    }
+
+    /// The last frame's visible space tile share (`VisibleSpacePercentage`).
+    pub fn visible_space_percentage(&self) -> f32 {
+        f32::from_bits(self.visibility.visible_space_bits.load(Ordering::Relaxed))
     }
 }
 

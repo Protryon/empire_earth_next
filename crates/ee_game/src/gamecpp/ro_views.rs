@@ -454,7 +454,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &EeGeTerrainMesh) {
                     plan.tile_width.wrapping_add(x0).wrapping_add(1),
                     plan.tile_height.wrapping_add(y0).wrapping_add(1),
                 );
-                let visible = |x: u32, y: u32| mesh.point_visibility(x.wrapping_sub(x0), y.wrapping_sub(y0)).is_some();
+                let visible = |x: u32, y: u32| plan.is_point_visible(x, y);
                 for &(rect, color, opacity) in &highlights {
                     draw.highlights.extend(highlight_corners(rect, color, opacity, bounds, visible, |x, y| {
                         terrain.is_valid_tile(x, y)

@@ -459,7 +459,7 @@ impl EeAppMiniMap {
         for y in bottom..top {
             for x in left..right {
                 let c = self.pixel_color(h, light, x, y);
-                let packed = ee_render::ge::pixel::pack_float(R5G6B5, c[0], c[1], c[2], 1.0) as u16;
+                let packed = ee_data::pixel::pack_float(R5G6B5, c[0], c[1], c[2], 1.0) as u16;
                 bits[pitch * y as usize + x as usize] = packed;
                 if (0..128).contains(&x) && (0..128).contains(&y) {
                     shadow[128 * y as usize + x as usize] = packed;

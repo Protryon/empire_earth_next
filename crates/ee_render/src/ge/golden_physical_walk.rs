@@ -12,7 +12,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop)]
 
-use crate::ge::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed};
+use crate::ge::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed, TriangleKey};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
@@ -223,11 +223,11 @@ impl Models for World {
             polygon_length: mat.lengths[lod as usize] as u32,
         }
     }
-    fn triangle(&self, m: usize, frame: u32, lod: u32, polygon: u32, vertex_start: u32) -> [Ge3DPoint; 3] {
+    fn triangle(&self, m: usize, key: TriangleKey) -> [Ge3DPoint; 3] {
         let model = &self.0[m];
-        let p = model.polygons[lod as usize][polygon as usize];
-        let v = &model.vertices[frame as usize];
-        [0, 1, 2].map(|k| v[(p[k] as u32 + vertex_start) as usize])
+        let p = model.polygons[key.lod as usize][key.polygon as usize];
+        let v = &model.vertices[key.frame as usize];
+        [0, 1, 2].map(|k| v[(p[k] as u32 + key.vertex_start) as usize])
     }
     fn sub_model_count(&self, m: usize) -> u32 {
         self.0[m].subs.len() as u32

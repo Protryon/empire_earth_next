@@ -186,7 +186,7 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
         Some(match op {
             EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD => {
                 let mut rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
-                let r = (crate::host::game().ee_ge_color_load)(&mut rgb, f);
+                let r = ee_data::value_codecs::color_load(&mut rgb, ee_base::fs::CppFile(f));
                 pl.objects.mColor.red = rgb[0];
                 pl.objects.mColor.green = rgb[1];
                 pl.objects.mColor.blue = rgb[2];
@@ -194,7 +194,7 @@ pub fn rts_answer(op: i32, p: u64, io: &mut EeUnitsPlayerSaveIo, file: SaveFile)
             }
             EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE => {
                 let rgb = [pl.objects.mColor.red, pl.objects.mColor.green, pl.objects.mColor.blue];
-                (crate::host::game().ee_ge_color_save)(&rgb, f)
+                ee_data::value_codecs::color_save(&rgb, ee_base::fs::CppFile(f))
             }
             EE_UNITS_RTS_PLAYER_SAVE_SHADE => {
                 let c = pl.objects.mColor;

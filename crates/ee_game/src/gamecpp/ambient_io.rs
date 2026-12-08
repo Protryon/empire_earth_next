@@ -101,17 +101,6 @@ fn sample_id(object: P) -> u32 {
     crate::preload_media::sound_sample_id(object)
 }
 
-/// The world's terrain mesh's value `what`.
-fn mesh_get(what: ee_render::ge::tmobj::EeGeTmVal) -> u32 {
-    // SAFETY: the world's live mesh
-    super::rast::mesh_get(super::rast::world_mesh(), what) as u32
-}
-
-fn mesh_get_f(what: ee_render::ge::tmobj::EeGeTmVal) -> f32 {
-    // SAFETY: as mesh_get
-    super::rast::mesh_get_f(super::rast::world_mesh(), what)
-}
-
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const TYPE_FARM: u32 = 0x2a;
@@ -217,13 +206,13 @@ impl AmbientHost for AmbientIoHost {
         ee_base::time::ee_time_get()
     }
     fn visible_tiles(&mut self) -> u32 {
-        mesh_get(ee_render::ge::tmobj::EeGeTmVal::NumVisibleTiles) as u32
+        super::rast::world_terrain().num_visible_tiles()
     }
     fn visible_water(&mut self) -> f32 {
-        mesh_get_f(ee_render::ge::tmobj::EeGeTmVal::VisibleWaterPercentage)
+        super::rast::world_terrain().visible_water_percentage()
     }
     fn visible_space(&mut self) -> f32 {
-        mesh_get_f(ee_render::ge::tmobj::EeGeTmVal::VisibleSpacePercentage)
+        super::rast::world_terrain().visible_space_percentage()
     }
 }
 

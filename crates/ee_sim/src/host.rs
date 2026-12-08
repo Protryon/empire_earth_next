@@ -19,7 +19,7 @@ use crate::scenario::host::EeScenarioTiles;
 use crate::tech::area_effect::EeCxxAreaEffect;
 #[cfg(not(test))]
 use crate::units::group_host::EeUnitsGroupIo;
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
@@ -238,12 +238,6 @@ pub struct GameHost {
     pub ee_rts_player_remove_killed_units: fn(*mut c_void),
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
-    pub ee_ge_t_save: fn(&GeTransformation, *mut c_void) -> i32,
-    pub ee_ge_t_load: fn(&mut GeTransformation, *mut c_void) -> i32,
-    pub ee_ge_3d_point_save: fn(&Ge3DPoint, *mut c_void) -> i32,
-    pub ee_ge_3d_point_load: fn(&mut Ge3DPoint, *mut c_void) -> i32,
-    pub ee_ge_orientation_save: fn(&GeOrientation, *mut c_void) -> i32,
-    pub ee_ge_orientation_load: fn(&mut GeOrientation, *mut c_void) -> i32,
     pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
@@ -270,8 +264,6 @@ pub struct GameHost {
     pub ee_units_gemod_box_transform_top_z: fn(u64, u32, &[[f32; 4]; 4]) -> f32,
     pub ee_units_gemod_internal_transform: fn(u64, u32) -> [[f32; 4]; 4],
     pub ee_units_gemod_tag_point: fn(u64, [u32; 2]) -> [f32; 3],
-    pub ee_ge_color_load: fn(&mut [f32; 3], *mut c_void) -> i32,
-    pub ee_ge_color_save: fn(&[f32; 3], *mut c_void) -> i32,
     /// the class host (EEUnitClass.cpp)
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
