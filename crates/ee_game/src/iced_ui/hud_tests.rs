@@ -3,9 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ee_iced::hud_widgets::{ButtonClick, MinimapButton, MinimapEvent, UnitIconClick};
 use ee_iced::probe::Probed;
 use ee_iced::Rgba;
-use iced_core::{image, Point, Size};
+use iced_core::{image, keyboard, mouse, Event, Point, Size};
 use iced_test::Simulator;
 
 use super::*;
@@ -322,14 +323,27 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
         (CTL_HIDDEN_UNITS, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN)),
         (CTL_MINIMAP_FLARE, Action::MainGameEvent(EE_SCREENS_MG_FLARE)),
         (CTL_CANCEL_UI_MODE, Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)),
-        (CTL_IDLE_CITIZEN, Action::TriggerControl(CTL_IDLE_CITIZEN)),
-        (CTL_ACTION_FIRST, Action::TriggerControl(CTL_ACTION_FIRST)),
-        (CTL_ACTION_FIRST + 8, Action::TriggerControl(CTL_ACTION_FIRST + 8)),
-        (CTL_CONTROL_GROUP_FIRST, Action::TriggerControl(CTL_CONTROL_GROUP_FIRST)),
-        (CTL_CONTROL_GROUP_FIRST + 9, Action::TriggerControl(CTL_CONTROL_GROUP_FIRST + 9)),
+        (CTL_IDLE_CITIZEN, Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: false, shift: false }),
+        (CTL_ACTION_FIRST, Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
+        (
+            CTL_ACTION_FIRST + 8,
+            Action::TriggerControl { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false },
+        ),
+        (
+            CTL_CONTROL_GROUP_FIRST,
+            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST, right_button: false, shift: false },
+        ),
+        (
+            CTL_CONTROL_GROUP_FIRST + 9,
+            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST + 9, right_button: false, shift: false },
+        ),
     ];
     for &(ctl, ref expected) in expected_events {
-        assert_eq!(screen.update(Message::ControlClicked(ctl)), Some(expected.clone()), "control {ctl}");
+        assert_eq!(
+            screen.update(Message::ControlClicked(ctl, ButtonClick::default())),
+            Some(expected.clone()),
+            "control {ctl}"
+        );
     }
     assert_eq!(screen.update(Message::HoverHelp(Some("Diplomacy".to_owned()))), None);
     assert_eq!(screen.hover_help(), "Diplomacy");
@@ -426,7 +440,7 @@ fn simulator_clicks_top_bar_and_quick_buttons() {
         ("hud_flare", CTL_MINIMAP_FLARE),
     ] {
         let msgs = click_key(&screen, size, key);
-        assert!(msgs.contains(&Message::ControlClicked(ctl)), "key {key} emitted {msgs:?}");
+        assert!(msgs.contains(&Message::ControlClicked(ctl, ButtonClick::default())), "key {key} emitted {msgs:?}");
     }
 }
 
@@ -445,7 +459,7 @@ fn simulator_clicks_command_card_cancel_and_control_groups() {
         ("hud_grp_10", CTL_CONTROL_GROUP_FIRST + 9),
     ] {
         let msgs = click_key(&screen, size, key);
-        assert!(msgs.contains(&Message::ControlClicked(ctl)), "key {key} emitted {msgs:?}");
+        assert!(msgs.contains(&Message::ControlClicked(ctl, ButtonClick::default())), "key {key} emitted {msgs:?}");
     }
 }
 
@@ -568,4 +582,196 @@ fn unit_selected_detail_status_bar_and_icon_bar_render() {
     let screen = HudScreen::new(Assets::synthetic(), snap);
     let mut sim = sim_of(&screen, DESIGN);
     let _ = sim.snapshot(&iced_core::Theme::Dark);
+}
+
+#[test]
+fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
+    let mut host = FakeHudHost::idle();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let size = DESIGN;
+    let probed = collect_probes(&screen, size);
+    let mm = probed.iter().find(|p| p.key == "hud_minimap").expect("hud_minimap probe");
+
+    // Left-click at (25%, 75%) of minimap -> camera jump action with matching normalized coords.
+    let p_left = Point::new(mm.bounds.x + mm.bounds.width * 0.25, mm.bounds.y + mm.bounds.height * 0.75);
+    let p_drag = Point::new(mm.bounds.x + mm.bounds.width * 0.75, mm.bounds.y + mm.bounds.height * 0.50);
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_left);
+    sim.simulate([
+        Event::Mouse(mouse::Event::CursorMoved { position: p_left }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::CursorMoved { position: p_drag }),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let msgs: Vec<_> = sim.into_messages().collect();
+    let actions: Vec<_> = msgs.into_iter().filter_map(|m| screen.update(m)).collect();
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: false, u, v, .. })
+                if (*u - 0.25).abs() < 0.05 && (*v - 0.75).abs() < 0.05
+        )),
+        "expected left-click Action::Minimap, got {actions:?}"
+    );
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: true, u, v, .. })
+                if (*u - 0.75).abs() < 0.05 && (*v - 0.50).abs() < 0.05
+        )),
+        "expected left-drag Action::Minimap, got {actions:?}"
+    );
+
+    // Right-click at center of minimap with Shift held -> minimap order action.
+    let p_right = mm.bounds.center();
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_right);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+        Event::Mouse(mouse::Event::CursorMoved { position: p_right }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let msgs: Vec<_> = sim.into_messages().collect();
+    let actions: Vec<_> = msgs.into_iter().filter_map(|m| screen.update(m)).collect();
+    assert!(
+        actions.iter().any(|a| matches!(
+            a,
+            Action::Minimap(MinimapEvent { button: MinimapButton::Right, drag: false, shift: true, u, v, .. })
+                if (*u - 0.5).abs() < 0.05 && (*v - 0.5).abs() < 0.05
+        )),
+        "expected right-click Action::Minimap, got {actions:?}"
+    );
+}
+
+#[test]
+fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
+    let mut host = FakeHudHost::with_unit_selected();
+    host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
+    let mut db = Form11Db::builtin();
+    db.controls.push(ControlDef {
+        index: CTL_UNIT_ICON_BAR,
+        role: ControlRole::UnitIconBar,
+        rect_frac: [0.01, 0.945, 0.48, 0.995],
+        normal: None,
+        pressed: None,
+        backdrop: None,
+        border_width: 0.0,
+        font_size: 11.0,
+        font_bold: false,
+        text_color: [255, 255, 255, 255],
+        align: TextAlign::Left,
+        blocks_world_clicks: true,
+    });
+    let mut assets = Assets::synthetic();
+    assets.db = db.clone();
+    let mut snap = Snapshot::read_with_db(&mut host, &db);
+    snap.unit_icon_bar = UnitIconBarSnapshot {
+        icon_w: 36.0,
+        icon_h: 36.0,
+        spacing: 1.0,
+        slots: vec![
+            LiveUnitIcon { button_id: 1, health: 1.0, marked: false },
+            LiveUnitIcon { button_id: 2, health: 0.5, marked: false },
+            LiveUnitIcon { button_id: 3, health: 0.25, marked: true },
+        ],
+    };
+    let mut screen = HudScreen::new(assets, snap);
+    let size = DESIGN;
+    let probed = collect_probes(&screen, size);
+    let bar = probed.iter().find(|p| p.key == "hud_unit_icon_bar").expect("hud_unit_icon_bar probe");
+
+    // Left-click slot 1 (step = 37px -> center at x + 37 + 18 = x + 55).
+    let p_slot1 = Point::new(bar.bounds.x + 55.0, bar.bounds.center_y());
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_slot1);
+    sim.simulate([
+        Event::Mouse(mouse::Event::CursorMoved { position: p_slot1 }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(
+        actions,
+        vec![Action::UnitIconClick(UnitIconClick { slot: 1, right_button: false, shift: false, ctrl: false })]
+    );
+
+    // Right-click slot 2 with Ctrl held.
+    let p_slot2 = Point::new(bar.bounds.x + 92.0, bar.bounds.center_y());
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_slot2);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
+        Event::Mouse(mouse::Event::CursorMoved { position: p_slot2 }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(
+        actions,
+        vec![Action::UnitIconClick(UnitIconClick { slot: 2, right_button: true, shift: false, ctrl: true })]
+    );
+}
+
+#[test]
+fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
+    let mut host = FakeHudHost::with_unit_selected();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let size = DESIGN;
+    let probed = collect_probes(&screen, size);
+    let cmd1 = probed.iter().find(|p| p.key == "hud_cmd_1").expect("hud_cmd_1 probe");
+    let p = cmd1.bounds.center();
+
+    // Right-click on train/command button -> dequeue (`right_button: true`).
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p);
+    sim.simulate([
+        Event::Mouse(mouse::Event::CursorMoved { position: p }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: false }]);
+
+    // Shift+left-click on train/command button -> +5 queue (`shift: true`).
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+        Event::Mouse(mouse::Event::CursorMoved { position: p }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: false, shift: true }]);
+
+    // Shift+right-click -> dequeue 5 (`right_button: true, shift: true`).
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+        Event::Mouse(mouse::Event::CursorMoved { position: p }),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(actions, vec![Action::TriggerControl { control: CTL_ACTION_FIRST, right_button: true, shift: true }]);
+}
+
+#[test]
+fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
+    // Missing directory fails loudly (no silent fallback to builtin).
+    assert!(Form11Db::load_from_root(Path::new("/nonexistent/ee_form11_db")).is_err());
+
+    // Corrupt CSV (unterminated quote) fails loudly via `ee_data::text::parse_csv`.
+    let bad_csv = b"#eedata 1\n#table dbuiback\nmFormID,mBackgroundID\n\"unterminated";
+    assert!(Form11Db::parse_bytes(bad_csv, bad_csv).is_err());
+
+    // Valid `#eedata` CSV with quoted fields parses cleanly via `ee_data::text::parse_csv`.
+    let back_csv = b"#eedata 1\n#table dbuiback\nmFormID,mBackgroundID,mDrawPriority,mBackgroundType,mLeftOffset,mTopOffset,mRightOffset,mBottomOffset,mVisible,mRed,mGreen,mBlue,mOpacity\nscott_main_game_form,101,1,101,0.0,0.0,1.0,0.1,1,10,20,30,0.5\n";
+    let ctl_csv = b"#eedata 1\n#table dbuicontrols\nmFormID,mFormIndex,mControlType,mLeftOffset,mTopOffset,mRightOffset,mBottomOffset,mNormalFileName,mPressedFileName,mBackgroundOpacity,mBorderThickness,mFontTableIndex,mTextForegroundRed,mTextForegroundGreen,mTextForegroundBlue,mTextAlignment\nscott_main_game_form,26,1001,0.8,0.7,1.0,0.95,,,0,0,Arial12,255,255,255,0\n";
+    let db = Form11Db::parse_bytes(back_csv, ctl_csv).expect("valid eedata csv");
+    assert_eq!(db.backgrounds.len(), 1);
+    assert_eq!(db.controls.len(), 1);
+    assert_eq!(db.controls[0].index, CTL_MINIMAP);
 }

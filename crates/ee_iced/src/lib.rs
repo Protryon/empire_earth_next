@@ -29,10 +29,14 @@ pub use editor::{
     filter_palette_items, flatten_visible_nodes, palette_categories, toggle_tree_node, EditorWidgetSkin, FlatTreeNode,
     PaletteItem, PaletteList, PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, TreeView,
 };
-pub use hud_widgets::{FixedCanvas, HudMinimap, HudStatusBar, LayeredQuad, SpriteButton, TiledSprite};
+pub use hud_widgets::{
+    ButtonClick, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad, MinimapButton, MinimapEvent,
+    SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
+};
 pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use probe::{ProbeWrap, Probed};
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
+pub use wgpu;
 
 /// The renderer the game draws with (the tests draw the same widgets with `iced_tiny_skia`'s).
 pub type Renderer = iced_wgpu::Renderer;

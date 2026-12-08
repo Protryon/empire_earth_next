@@ -55,6 +55,18 @@ pub fn flush_world2d() {
     });
 }
 
+/// Returns `true` when `render.engine == wgpu`.
+pub fn is_wgpu_engine() -> bool {
+    #[cfg(not(test))]
+    {
+        with_renderer(|r| r.engine() == ee_render::renderer::Engine::Wgpu)
+    }
+    #[cfg(test)]
+    {
+        false
+    }
+}
+
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
 #[cfg(not(test))]
 pub fn sync_minimap() {
@@ -81,32 +93,25 @@ pub fn sync_minimap() {
 }
 
 /// Result of polling Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`).
-pub enum GpuMinimapRead {
+pub enum GpuMinimapView {
     /// `render.engine != wgpu` (or renderer has no minimap yet): keep the CPU minimap fallback.
     Inactive,
     /// Uploaded GPU minimap revision matches the caller's cached revision: reuse cached handle.
     Unchanged,
-    /// New GPU-composited minimap frame read from `Renderer::minimap()`.
-    Updated {
-        revision: u64,
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-        camera_lines: [[f32; 4]; 4],
-        show_camera_lines: bool,
-    },
+    /// Persistent GPU `wgpu::TextureView` ready for zero-readback binding in `iced_wgpu`.
+    Updated { revision: u64, view: ee_iced::wgpu::TextureView, camera_lines: [[f32; 4]; 4], show_camera_lines: bool },
 }
 
-/// Reads Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`) when `render.engine == wgpu`.
-/// Uploads any pending `MinimapDesc` first, skips readback when `revision() == last_revision`, and returns
-/// [`GpuMinimapRead::Inactive`] when `render.engine == classic` so the CPU minimap fallback stays active.
+/// Polls Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`) when `render.engine == wgpu`.
+/// Composites and uploads at most once per frame (only when dirty), returns a cloned `wgpu::TextureView` with
+/// zero GPU readback, and returns [`GpuMinimapView::Inactive`] when `render.engine == classic`.
 #[cfg(not(test))]
-pub fn read_gpu_minimap(last_revision: u64) -> GpuMinimapRead {
+pub fn poll_gpu_minimap(last_revision: u64) -> GpuMinimapView {
     if with_renderer(|r| r.engine() != ee_render::renderer::Engine::Wgpu) {
-        return GpuMinimapRead::Inactive;
+        return GpuMinimapView::Inactive;
     }
     sync_minimap();
-    let mut out = GpuMinimapRead::Inactive;
+    let mut out = GpuMinimapView::Inactive;
     draw_into_frame(&mut |r, targets| {
         if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {
             r.upload_minimap(&desc, targets.device, targets.queue);
@@ -118,21 +123,20 @@ pub fn read_gpu_minimap(last_revision: u64) -> GpuMinimapRead {
             return;
         }
         if rev == last_revision {
-            out = GpuMinimapRead::Unchanged;
+            out = GpuMinimapView::Unchanged;
             return;
         }
-        if let Some((rw, rh, rgba)) = mm.readback_rgba(targets.device, targets.queue) {
+        if let Some(view) = mm.view().cloned() {
             let (camera_lines, show_camera_lines) = mm.camera_lines();
-            out =
-                GpuMinimapRead::Updated { revision: rev, width: rw, height: rh, rgba, camera_lines, show_camera_lines };
+            out = GpuMinimapView::Updated { revision: rev, view, camera_lines, show_camera_lines };
         }
     });
     out
 }
 
 #[cfg(test)]
-pub fn read_gpu_minimap(_last_revision: u64) -> GpuMinimapRead {
-    GpuMinimapRead::Inactive
+pub fn poll_gpu_minimap(_last_revision: u64) -> GpuMinimapView {
+    GpuMinimapView::Inactive
 }
 
 /// Draws the mouse pointer sprite (`Pass::Pointer`, R3.9) after the iced overlay when `render.engine == wgpu`.
@@ -143,7 +147,6 @@ pub fn draw_pointer(mouse: usize) -> bool {
         with_renderer(|r| r.run_pass(Pass::Pointer, None));
         return true;
     }
-    sync_minimap();
     let Some((position, ptr_idx, ov_idx, shift_mode)) = super::mouse::pointer_state(mouse) else {
         return false;
     };

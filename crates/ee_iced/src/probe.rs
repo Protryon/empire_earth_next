@@ -36,11 +36,12 @@ impl Operation for Probe {
     }
 }
 
-/// The operation that finds whether a widget holds the keyboard focus (a text input being typed into): the game's
-/// keys then go to the screen, not to the game.
+/// The operation that finds whether a widget holds the keyboard focus (a text input being typed into)
+/// and collects the screen-space bounds of all focusable widgets so mouse clicks can update focus synchronously.
 #[derive(Default)]
 pub struct FocusProbe {
     pub focused: bool,
+    pub focusable_bounds: Vec<Rectangle>,
 }
 
 impl Operation for FocusProbe {
@@ -51,10 +52,13 @@ impl Operation for FocusProbe {
     fn focusable(
         &mut self,
         _id: Option<&iced_core::widget::Id>,
-        _bounds: Rectangle,
+        bounds: Rectangle,
         state: &mut dyn iced_core::widget::operation::Focusable,
     ) {
         self.focused |= state.is_focused();
+        if bounds.width > 0.0 && bounds.height > 0.0 {
+            self.focusable_bounds.push(bounds);
+        }
     }
 }
 
