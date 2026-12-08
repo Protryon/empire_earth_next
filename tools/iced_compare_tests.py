@@ -320,6 +320,56 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertNotIn('text_mask', rep['milestones']['m'])
             self.assertNotIn('## Text mask', (out / 'report.md').read_text(encoding='utf-8'))
 
+    def test_expected_milestone_missing_in_both_runs_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            # Populate all 'tour' milestones except 'settings-audio' (missing from BOTH A and B)
+            expected = iced_compare.EXPECTED_MILESTONES['tour']
+            omitted = 'settings-audio'
+            self.assertIn(omitted, expected)
+            ev_a = ev_b = None
+            for name in expected:
+                if name == omitted:
+                    continue
+                ev_a, ev_b = make_pair(base, name, diff_pixels=0, total_w=10, total_h=10)
+            out = base / 'out_missing_both'
+            rc = iced_compare.main([
+                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out),
+                '--size', '10x10', '--exercise', 'tour',
+            ])
+            self.assertEqual(rc, 1)
+            rep = json.loads((out / 'report.json').read_text(encoding='utf-8'))
+            self.assertFalse(rep['passed'])
+            self.assertEqual(rep['summary']['missing_milestones'], 1)
+            self.assertEqual(rep['summary']['total'], len(expected))
+            self.assertEqual(rep['milestones'][omitted]['status'], 'FAIL')
+            self.assertEqual(rep['milestones'][omitted]['missing'], 'both')
+            self.assertEqual(rep['milestones'][omitted]['missing_reason'], 'missing in both runs')
+            self.assertIn(f'{omitted}: missing in both runs', rep['failures'])
+            md = (out / 'report.md').read_text(encoding='utf-8')
+            self.assertIn('missing in both runs', md)
+            self.assertIn('**Gate: FAIL**', md)
+
+            # Adding the omitted milestone to both runs makes the tour gate PASS
+            make_pair(base, omitted, diff_pixels=0, total_w=10, total_h=10)
+            out_ok = base / 'out_complete'
+            rc = iced_compare.main([
+                '--a', str(ev_a), '--b', str(ev_b), '--out', str(out_ok),
+                '--size', '10x10', '--exercise', 'tour',
+            ])
+            self.assertEqual(rc, 0)
+            rep_ok = json.loads((out_ok / 'report.json').read_text(encoding='utf-8'))
+            self.assertTrue(rep_ok['passed'])
+            self.assertEqual(rep_ok['summary']['missing_milestones'], 0)
+            self.assertEqual(rep_ok['summary']['passed'], len(expected))
+
+    def test_expected_milestones_defined_for_all_exercises(self):
+        for ex in ('tour', 'iced', 'won'):
+            self.assertIn(ex, iced_compare.EXPECTED_MILESTONES)
+            self.assertGreater(len(iced_compare.EXPECTED_MILESTONES[ex]), 0)
+            self.assertEqual(len(iced_compare.EXPECTED_MILESTONES[ex]),
+                             len(set(iced_compare.EXPECTED_MILESTONES[ex])))
+
 
 if __name__ == '__main__':
     unittest.main()
