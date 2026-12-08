@@ -204,7 +204,7 @@ impl SinglePlayer {
             .into()];
 
         // Title (`single_player_menu_title`, `times_new_roman36_bold`)
-        let title_rect = theme::scale_rect([312.0, 20.0, 712.0, 64.0], size);
+        let title_rect = theme::scale_rect([312.0, 17.0, 712.0, 61.0], size);
         let title = container(
             text(self.texts.title.clone())
                 .size(36.0 * sy)
@@ -221,22 +221,26 @@ impl SinglePlayer {
             Length::Fixed(title_rect.height),
         ));
 
-        // Six gold buttons in toolkit control order (controls 1..=6)
+        // Six gold buttons in toolkit control order (controls 1..=6, `tahoma_22_bold`)
         let mut skin = self.assets.skin.clone();
-        skin.text_size = 20.0 * sy;
+        skin.text_size = 22.0 * sy;
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let button = SkinnedButton::new(skin.clone(), b.key, label)
+            let mut btn_skin = skin.clone();
+            if n == 0 && self.help.is_none() {
+                btn_skin.text_color = btn_skin.focus_color;
+            }
+            let button = SkinnedButton::new(btn_skin, b.key, label)
                 .on_press(Message::Press(b.event))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Player Name label (`sp_player_name_label`, control 7)
+        // Player Name label (`sp_player_name_label`, control 7, `tahoma_16_bold`)
         let label_rect = theme::scale_rect([220.0, 125.0, 520.0, 145.0], size);
         let name_label = text(self.texts.player_name_label.clone())
-            .size(14.0 * sy)
+            .size(16.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Bold))
             .color(Color::BLACK);
         layers.push(theme::place(
@@ -247,28 +251,37 @@ impl SinglePlayer {
             Length::Fixed(label_rect.height),
         ));
 
-        // Player Name edit box (`sp_player_name_edit_box`, control 8)
+        // Player Name edit box (`sp_player_name_edit_box`, control 8, `tahoma_14`)
         let edit_rect = theme::scale_rect([220.0, 145.0, 520.0, 171.0], size);
-        let edit = text_input("", &self.player_name)
-            .on_input(Message::PlayerNameChanged)
-            .font(theme::sans(iced_core::font::Weight::Normal))
-            .size(13.0 * sy)
-            .padding([3.0 * sy, 4.0 * sx])
-            .width(Length::Fill)
-            .style(|_theme, status| {
-                let (border_color, border_width) = match status {
-                    text_input::Status::Focused { .. } => (Color::from_rgb8(0, 0, 255), 1.0),
-                    _ => (Color::BLACK, 0.0),
-                };
-                text_input::Style {
-                    background: Color::BLACK.into(),
-                    border: Border { color: border_color, width: border_width, radius: 0.0.into() },
-                    icon: Color::WHITE,
-                    placeholder: Color::from_rgb8(160, 160, 160),
-                    value: Color::WHITE,
-                    selection: Color::from_rgb8(50, 100, 200),
-                }
-            });
+        let edit = container(
+            text_input("", &self.player_name)
+                .on_input(Message::PlayerNameChanged)
+                .font(theme::sans(iced_core::font::Weight::Normal))
+                .size(14.0 * sy)
+                .padding([2.0 * sy, 2.0 * sx])
+                .width(Length::Fill)
+                .style(|_theme, status| {
+                    let (border_color, border_width) = match status {
+                        text_input::Status::Focused { .. } => (Color::from_rgb8(0, 0, 255), 1.0),
+                        _ => (Color::BLACK, 0.0),
+                    };
+                    text_input::Style {
+                        background: Color::BLACK.into(),
+                        border: Border { color: border_color, width: border_width, radius: 0.0.into() },
+                        icon: Color::WHITE,
+                        placeholder: Color::from_rgb8(160, 160, 160),
+                        value: Color::WHITE,
+                        selection: Color::from_rgb8(50, 100, 200),
+                    }
+                }),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_| container::Style {
+            background: Some(Color::BLACK.into()),
+            border: Border { color: Color::from_rgb8(80, 85, 85), width: 1.0, radius: 0.0.into() },
+            ..Default::default()
+        });
         layers.push(theme::place(
             edit,
             edit_rect.x,

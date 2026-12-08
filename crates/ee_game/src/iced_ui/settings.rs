@@ -859,27 +859,27 @@ impl SettingsScreen {
             ));
         }
 
-        // Scaled skins
+        // Scaled skins (matched to toolkit rasterized sizes at 1024 x 768)
         let mut tab_skin = self.assets.controls.radio.clone();
-        tab_skin.text_size = 18.0 * sy;
+        tab_skin.text_size = 19.0 * sy;
         tab_skin.icon_size = 25.0 * sy;
         tab_skin.gap = 2.0 * sx;
 
         let mut radio_skin = self.assets.controls.radio.clone();
-        radio_skin.text_size = 14.0 * sy;
+        radio_skin.text_size = 14.5 * sy;
         radio_skin.icon_size = 19.0 * sy;
         radio_skin.gap = 2.0 * sx;
 
         let mut check_skin = self.assets.controls.checkbox.clone();
-        check_skin.text_size = 14.0 * sy;
+        check_skin.text_size = 14.5 * sy;
         check_skin.icon_size = 19.0 * sy;
         check_skin.gap = 2.0 * sx;
 
         let mut combo_skin = self.assets.controls.combo.clone();
-        combo_skin.text_size = 13.0 * sy;
+        combo_skin.text_size = 13.2 * sy;
 
         let slider_skin = self.assets.controls.slider.clone();
-        let bottom_btn_skin = theme::flat_button_skin(0.75, 16.0 * sy);
+        let bottom_btn_skin = theme::flat_button_skin(0.75, 19.0 * sy);
 
         let hover_msg = |help: &str| {
             let h = help.to_owned();
@@ -964,8 +964,8 @@ impl SettingsScreen {
 
         // Video Settings title (idx 0)
         layers.push(place(
-            title_label(&self.texts.video_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.0, 1004.0, 105.0],
+            title_label(&self.texts.video_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 69.0, 1004.0, 104.0],
         ));
 
         // Port display combo boxes (hidden in-game for 112..=114)
@@ -1058,8 +1058,8 @@ impl SettingsScreen {
 
         // Graphics Options section (idx 11, 13, 123)
         layers.push(place(
-            title_label(&self.texts.graphics_options_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 302.0, 1004.0, 337.0],
+            title_label(&self.texts.graphics_options_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 301.0, 1004.0, 336.0],
         ));
         if self.state.show_blood_visible {
             layers.push(place(
@@ -1085,7 +1085,7 @@ impl SettingsScreen {
 
         // Inner detail box: Model Detail (idx 74..=77)
         layers.push(place(
-            title_label(&self.texts.model_detail, 16.0, false, alignment::Horizontal::Left),
+            title_label(&self.texts.model_detail, 17.8, false, alignment::Horizontal::Left),
             [320.0, 465.0, 540.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
@@ -1104,7 +1104,7 @@ impl SettingsScreen {
 
         // Effect Detail (idx 78..=81)
         layers.push(place(
-            title_label(&self.texts.effect_detail, 16.0, false, alignment::Horizontal::Left),
+            title_label(&self.texts.effect_detail, 17.8, false, alignment::Horizontal::Left),
             [590.0, 465.0, 780.0, 489.0],
         ));
         for (key, label, lvl, y0, y1) in [
@@ -1177,8 +1177,8 @@ impl SettingsScreen {
 
         // Music Settings (idx 23..=32)
         layers.push(place(
-            label(&self.texts.audio_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.0, 1004.0, 105.0],
+            label(&self.texts.audio_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 69.0, 1004.0, 104.0],
         ));
         layers.push(place(
             label(&self.texts.music_volume, 15.0, true, alignment::Horizontal::Center),
@@ -1225,8 +1225,8 @@ impl SettingsScreen {
 
         // Sound Effects Settings (idx 33..=43, 65, 66, 119..=122)
         layers.push(place(
-            label(&self.texts.sound_fx_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 245.0, 1004.0, 280.0],
+            label(&self.texts.sound_fx_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 244.0, 1004.0, 279.0],
         ));
         layers.push(place(
             label(&self.texts.sound_volume, 15.0, true, alignment::Horizontal::Center),
@@ -1380,8 +1380,8 @@ impl SettingsScreen {
 
         // Interface Settings (idx 47..=64, 118)
         layers.push(place(
-            label(&self.texts.interface_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 70.0, 1004.0, 105.0],
+            label(&self.texts.interface_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 69.0, 1004.0, 104.0],
         ));
         layers.push(place(
             label(&self.texts.side_scroll, 15.0, true, alignment::Horizontal::Center),
@@ -1492,8 +1492,8 @@ impl SettingsScreen {
 
         // Save Options (idx 89..=95)
         layers.push(place(
-            label(&self.texts.save_options_title, 22.0, true, alignment::Horizontal::Center),
-            [20.0, 290.0, 1004.0, 325.0],
+            label(&self.texts.save_options_title, 25.8, true, alignment::Horizontal::Center),
+            [20.0, 289.0, 1004.0, 324.0],
         ));
         layers.push(place(
             label(&self.texts.autosave_freq, 15.0, true, alignment::Horizontal::Center),

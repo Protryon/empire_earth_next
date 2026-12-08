@@ -761,7 +761,7 @@ impl RandomMap {
             .height(Length::Fill)
             .content_fit(ContentFit::Fill);
         let label = text(value.clone())
-            .size(13.0 * sy)
+            .size(14.0 * sy)
             .font(theme::sans(iced_core::font::Weight::Normal))
             .color(Color::WHITE)
             .align_y(alignment::Vertical::Center);
@@ -840,7 +840,7 @@ impl RandomMap {
             let item = button(
                 container(
                     text(opt.clone())
-                        .size(13.0 * sy)
+                        .size(14.0 * sy)
                         .font(theme::sans(iced_core::font::Weight::Normal))
                         .color(Color::WHITE),
                 )
@@ -893,7 +893,7 @@ impl RandomMap {
         ));
 
         // Title (`m_ss_screen_title_label`, `times_new_roman36_bold`)
-        let title_rect = theme::scale_rect([310.0, 1.0, 710.0, 45.0], size);
+        let title_rect = theme::scale_rect([310.0, 0.0, 710.0, 42.0], size);
         let title = container(
             text(self.snapshot.title.clone())
                 .size(36.0 * sy)
@@ -912,10 +912,10 @@ impl RandomMap {
 
         // Column headers: Players, Team, Citizens, AI, Game Options
         let headers: [(&str, [f32; 4], Color, f32); 5] = [
-            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, 15.0),
-            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, 15.0),
-            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, 15.0),
-            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, 15.0),
+            (&self.snapshot.header_players, [75.0, 45.0, 219.0, 80.0], Color::BLACK, 16.0),
+            (&self.snapshot.header_team, [202.0, 45.0, 327.0, 80.0], Color::BLACK, 16.0),
+            (&self.snapshot.header_citizens, [327.0, 45.0, 427.0, 80.0], Color::BLACK, 16.0),
+            (&self.snapshot.header_ai, [416.0, 45.0, 510.0, 80.0], Color::BLACK, 16.0),
             (&self.snapshot.header_game_options, [512.0, 49.0, 1024.0, 80.0], Color::WHITE, 20.0),
         ];
         for (label, rect, color, pt) in headers {
@@ -930,8 +930,9 @@ impl RandomMap {
 
         // ---- Probed controls in toolkit control order ----
 
-        // Controls 10 & 11: Start Game, Cancel (framed bevel buttons, opacity 0.5 matching legacy)
-        let btn_skin = theme::flat_button_skin(0.50, 16.0 * sy);
+        // Controls 10 & 11: Start Game, Cancel (framed bevel buttons, opacity 0.5, `tahoma_16_bold`)
+        let mut btn_skin = theme::flat_button_skin(0.50, 16.0 * sy);
+        btn_skin.font = theme::sans(iced_core::font::Weight::Bold);
         let start_r = theme::scale_rect(START_GAME_RECT, size);
         layers.push(theme::place(
             FlatButton::new(btn_skin.clone(), "start_game", self.snapshot.start_game_label.clone())
@@ -959,7 +960,7 @@ impl RandomMap {
                     .push(
                         container(
                             text(slot.name.clone())
-                                .size(13.0 * sy)
+                                .size(14.0 * sy)
                                 .font(theme::sans(iced_core::font::Weight::Normal))
                                 .color(Color::WHITE),
                         )
@@ -1029,7 +1030,7 @@ impl RandomMap {
         let gt_label_r = theme::scale_rect([540.0, 80.0, 750.0, 100.0], size);
         layers.push(theme::place(
             text(self.snapshot.game_type_label.clone())
-                .size(13.0 * sy)
+                .size(14.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Normal))
                 .color(Color::WHITE),
             gt_label_r.x,
@@ -1043,7 +1044,7 @@ impl RandomMap {
             .push(
                 container(
                     text(self.snapshot.game_type_value.clone())
-                        .size(13.0 * sy)
+                        .size(14.0 * sy)
                         .font(theme::sans(iced_core::font::Weight::Normal))
                         .color(Color::WHITE),
                 )
@@ -1067,7 +1068,7 @@ impl RandomMap {
             let lr = theme::scale_rect(spec.label_rect, size);
             layers.push(theme::place(
                 text(combo.label.clone())
-                    .size(13.0 * sy)
+                    .size(14.0 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE),
                 lr.x,
@@ -1092,7 +1093,7 @@ impl RandomMap {
                     .content_fit(ContentFit::Fill),
                 Space::new().width(6.0 * sx),
                 text(check.label.clone())
-                    .size(13.0 * sy)
+                    .size(14.0 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE),
             ]
