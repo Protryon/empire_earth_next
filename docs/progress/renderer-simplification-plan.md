@@ -511,11 +511,11 @@ Before deleting `ge/`, `dx7/`, and `gx/`, execute R4's prerequisite steps in ord
 
 - **Command-target 3D arrow routed to `wgpu`**: `crates/ee_game/src/screens/cu_direct.rs::cu_model_draw` was routed through `crates/ee_game/src/gamecpp/ro_models.rs::draw_model` into `Pass::Models` (`ModelDraws` / `ModelPass`) with zero added `unsafe` or crust (the temporary `classic` fallback was subsequently deleted in R4.4a). Zero 3D draws remain on DX7 anywhere in the codebase.
 - **Capturing / comparing against a `classic` reference baseline (not committed)**:
-  - Capture `core` (27 shots) and `extended` (15 shots) from a pre-R4.4a commit (before classic 3D removal) with `python3 -I tools/render_compare.py run --set core --label classic --config render.engine=classic --data <data-root> --into <baseline-dir>/core` (and `--set extended --into <baseline-dir>/extended`).
+  - Capture `core` (27 shots) and `extended` (15 shots) from pre-R4.4a commit `26b9d20d6` (the last commit before classic 3D removal) with `python3 -I tools/render_compare.py run --set core --label classic --config render.engine=classic --data <data-root> --into <baseline-dir>/core` (and `--set extended --into <baseline-dir>/extended`).
   - Run `wgpu` on the current build (`python3 -I tools/render_compare.py run --set core --label wgpu --data <data-root> --into <wgpu-dir>/core`) and compare with `python3 -I tools/render_compare.py compare <baseline-dir>/core <wgpu-dir>/core` (and likewise for `extended`).
 - **Visual parity (`wgpu` vs saved `classic` baseline)**:
   - `extended` (15/15 steady): 14/15 shots `<= 0.0066%`, minimap `0.0000%` (3/3), `space-stars-farthest` `0.0408%`.
-  - `core` (27/27 steady): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
+  - `core` (27/27 steady on Linux; `industrial-home-near` is unsteady in both captures on Windows runs from ambient animation/citizen noise): 25/27 shots `<= 0.0054%` (`map-sky-corner`, `map-sky-far`, `stone-fog-edge`, `stone-unexplored` `0.0000%`), `stone-home-farthest` `0.0309%`, `stone-volcano` `1.1363%` (expected particle noise floor).
 - **Sim determinism**: `oracle` seed 2 exact match (`CT 3086 pt=43204 rng=65664aa9 oos=c2b4de7e`).
 
 ### R4.4a Completion (2026-12-08, branch `r4-4-delete-classic-3d`)
@@ -575,8 +575,8 @@ Moved model mesh/LOD/bounds/internal-transform hierarchy walking onto a pure saf
 
 Moved model-triangle collision/picking geometry into `ee_sim::geom::collision::CollisionStore` (world-owned with generational `CollisionModelId` handles, removing global collision state and preserving bit-exact hit-test arithmetic):
 
-- `CollisionStore` stores per-node frame vertices, triangle indices, bounding spheres/boxes, and internal transforms keyed by generational `CollisionModelId`, with `gfx/pick_walk.rs::PickModels` reading directly from `CollisionStore` instead of `ge/physical_walk.rs`.
-- Restored differential collision goldens verifying ray/line-segment hit tests against the original arithmetic across frames and sub-model hierarchies, with `oracle` seed 2 bit-for-bit identical.
+- `CollisionStore` stores per-node frame vertices, triangle indices, bounding spheres/boxes, and internal transforms keyed by generational `CollisionModelId`, with `gfx/pick_walk.rs::PickModels` reading directly from `CollisionStore` instead of `ge/physical_walk.rs`. Entries live for the lifetime of their owning `EeGeModel` (`insert_or_replace` in `EeGeModel::store_loaded`, per-model `remove` in `EeGeModel::destroy`) and are NOT cleared by `World::clear()` because persistent unit/building models outlive a single game.
+- Restored synthetic LCG differential collision goldens (`golden_physical*.txt`) verifying ray/line-segment and model-vs-model hit tests against the original arithmetic across frames and sub-model hierarchies, paired with real decoded glTF differential collision tests in `crates/ee_render/src/openformats/find_tests.rs`, with `oracle` seed 2 bit-for-bit identical.
 
 ### R4.4b Completion (2026-12-08, branch `r4-4b-delete-ge-bridge`)
 

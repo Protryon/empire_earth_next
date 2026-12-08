@@ -242,9 +242,6 @@ impl Renderer {
         self.meshes.load_gltf(input, resolve, shared)
     }
 
-    /// Backward-compatibility no-op for legacy `config.yaml` `render.engine` (rendering always uses `wgpu`).
-    pub fn set_engine(&mut self, _engine: Engine) {}
-
     /// `EE_RENDER_STATS=<n>`: a stats line every n frames.
     pub fn set_stats_every(&mut self, frames: u64) {
         self.stats_every = frames;

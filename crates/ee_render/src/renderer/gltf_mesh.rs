@@ -4,8 +4,8 @@
 //! [`MeshTable`] without routing mesh geometry through `GEModel` or `dx7/draw_ffi::ge_mesh_data`.
 //!
 //! The [`MeshKey`] content hash and vertex/index layouts match `ge_mesh_key` / `ge_mesh_data` bit-for-bit (including
-//! shared frames and per-LOD index ranges), so models preloaded directly from glTF hit [`MeshTable`] on their first
-//! draw while the classic fallback stays intact through R4.4.
+//! shared frames and per-LOD index ranges), so static models preloaded directly from glTF hit [`MeshTable`] and
+//! [`super::model_store::ModelStore`] on their first draw.
 
 use std::ops::Range;
 
