@@ -11,14 +11,15 @@
 //! itself: its [`Action`]s are the lobby's actions, and the next snapshot shows their outcome. Behind
 //! `config.yaml` `ui_iced.lan_lobby` (default off).
 
-use ee_iced::{
-    ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedPanel, SkinnedToggle, UiRenderer,
-};
+use ee_iced::{Element, ProbeWrap, UiRenderer};
 use ee_won_lobby::lanview::{ClientId, GameKey};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
-use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
+use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
-use super::theme::{self, ControlSkins, DESIGN};
+use super::theme::{self, DESIGN};
+use super::won::skin::{
+    self, place_design, EtchedSeparator, NineSlicePanel, WonButton, WonCheck, WonCombo, WonSkinAssets, WonSpriteButton,
+};
 
 /// The form id iced claims for the LAN lobby.
 pub const FORM_LAN_LOBBY: u32 = 30;
@@ -92,43 +93,60 @@ const SLOT_KICK_KEYS: [&str; MAX_STAGING_SLOTS] = [
     "lan_slot_kick_7",
 ];
 
-const TITLE_GOLD: Color = Color::from_rgb8(236, 201, 8);
-const SUBHEADER_COLOR: Color = Color::from_rgb8(218, 202, 160);
-const MUTED_TEXT: Color = Color::from_rgb8(170, 175, 182);
-const TEAM_CHAT_COLOR: Color = Color::from_rgb8(120, 200, 240);
-const WHISPER_COLOR: Color = Color::from_rgb8(220, 150, 230);
+const TEAM_CHAT_COLOR: Color = Color::from_rgb8(0xB0, 0xB0, 0xFF);
+const WHISPER_COLOR: Color = Color::from_rgb8(0x90, 0xFF, 0x90);
 const STATUS_OPEN_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_PROGRESS_COLOR: Color = Color::from_rgb8(235, 175, 70);
 const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
-const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
-const ROW_HOVER_BG: Color = Color::from_rgba(0.18, 0.24, 0.36, 0.65);
-const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
-const HEADER_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.85);
-const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
-const MODAL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.68);
+const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
+const ROW_HOVER_BG: Color = Color::from_rgba(0.19, 0.42, 0.77, 0.45);
+const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 
-/// Design rectangles at 1024 x 768.
-const RECT_HEADER: [f32; 4] = [24.0, 16.0, 1000.0, 72.0];
-const RECT_PLAYER_BAR: [f32; 4] = [24.0, 82.0, 1000.0, 128.0];
-const RECT_GAMES_PANEL: [f32; 4] = [24.0, 138.0, 1000.0, 686.0];
-const RECT_BOTTOM_BAR: [f32; 4] = [24.0, 698.0, 1000.0, 752.0];
-const RECT_MODAL: [f32; 4] = [252.0, 214.0, 772.0, 526.0];
-const RECT_STAGING_ROSTER: [f32; 4] = [24.0, 82.0, 700.0, 460.0];
-const RECT_STAGING_SETTINGS: [f32; 4] = [712.0, 82.0, 1000.0, 460.0];
-const RECT_STAGING_CHAT: [f32; 4] = [24.0, 470.0, 1000.0, 686.0];
+/// Design rectangles at 1024 x 768 matching `ServerListCtrl.cfg`, `CreateGameDialog.cfg`, and `GameStagingCtrl.cfg`.
+const RECT_LIST_HEADER: [f32; 4] = [7.0, 103.0, 1017.0, 152.0];
+const RECT_LIST_BODY: [f32; 4] = [7.0, 153.0, 1017.0, 635.0];
+const RECT_LIST_SUMMARY: [f32; 4] = [12.0, 658.0, 156.0, 680.0];
+const RECT_PLAYER_NAME: [f32; 4] = [164.0, 656.0, 324.0, 678.0];
+const RECT_BTN_JOIN: [f32; 4] = [547.0, 640.0, 687.0, 680.0];
+const RECT_BTN_HOST: [f32; 4] = [707.0, 640.0, 847.0, 680.0];
+const RECT_BTN_REFRESH: [f32; 4] = [867.0, 640.0, 1007.0, 680.0];
+const RECT_CREATE_MODAL: [f32; 4] = [353.0, 258.0, 669.0, 510.0];
+const RECT_PASSWORD_MODAL: [f32; 4] = [353.0, 290.0, 669.0, 466.0];
+const RECT_STAGING_GAME_LABEL: [f32; 4] = [15.0, 108.0, 586.0, 126.0];
+const RECT_STAGING_CHAT_LOG: [f32; 4] = [15.0, 128.0, 586.0, 318.0];
+const RECT_STAGING_CHAT_INPUT: [f32; 4] = [15.0, 322.0, 434.0, 348.0];
+const RECT_STAGING_CHAT_TEAM: [f32; 4] = [440.0, 322.0, 526.0, 348.0];
+const RECT_STAGING_CHAT_SEND: [f32; 4] = [530.0, 322.0, 586.0, 348.0];
+const RECT_STAGING_START_BTN: [f32; 4] = [596.0, 181.0, 724.0, 230.0];
+const RECT_STAGING_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 724.0, 290.0];
+const RECT_STAGING_USERS: [f32; 4] = [735.0, 128.0, 1008.0, 314.0];
+const RECT_STAGING_BOTTOM_TAB_0: [f32; 4] = [15.0, 359.0, 138.0, 385.0];
+const RECT_STAGING_BOTTOM_TAB_1: [f32; 4] = [140.0, 359.0, 242.0, 385.0];
+const RECT_STAGING_BOTTOM_FRAME: [f32; 4] = [15.0, 385.0, 1008.0, 680.0];
+const RECT_STAGING_SETTINGS: [f32; 4] = [25.0, 394.0, 560.0, 672.0];
+const RECT_STAGING_ROSTER: [f32; 4] = [574.0, 394.0, 998.0, 672.0];
 
 /// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
 /// `resource.name`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Texts {
-    /// `LobbyGlobal.Lan`
+    /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
     pub title: String,
+    pub direct_connect: String,
+    pub game_tab: String,
+    pub options_tab: String,
+    pub help_tab: String,
+    pub logout: String,
     /// `LobbyGlobal.Name`
     pub name: String,
     /// `ServerListCtrl.ListSummary` ("Games: <s1> (<s2>)")
     pub list_summary: String,
-    /// `ServerListCtrl.GameName`, `.Players`
+    /// `ServerListCtrl.IconName`, `.SkillName`, `.GameName`, `.Players`, `GameOptionsCtrl.StartingEpoch`, `.MapType`
+    pub icon_name: String,
+    pub skill_name: String,
     pub game_name: String,
+    pub starting_epoch: String,
+    pub map_type: String,
     pub players: String,
     /// `GameBrowserCtrl.StatusTitle`
     pub status: String,
@@ -138,14 +156,17 @@ pub struct Texts {
     pub status_in_progress: String,
     /// `LobbyGlobal.PasswordProtect`
     pub password_protect: String,
-    /// `LobbyGlobal.Refresh`, `ServerListCtrl.JoinGame`, `.HostGame`, `LobbyGlobal.Back`
+    /// `LobbyGlobal.Refresh`, `ServerListCtrl.RefreshList`, `.JoinGame`, `.HostGame`, `LobbyGlobal.Back`
     pub refresh: String,
+    pub refresh_list: String,
     pub join_game: String,
     pub host_game: String,
     pub back: String,
-    /// `CreateGameDialog.Title`, `.GameName`, `.CreateGame`
+    /// `CreateGameDialog.Title`, `.GameName`, `.SkillLevel`, `.OpenToPublic`, `.CreateGame`
     pub create_title: String,
     pub create_game_name: String,
+    pub skill_level: String,
+    pub open_to_public: String,
     pub create_game: String,
     /// `LobbyGlobal.Password`, `.OK`, `.Cancel`
     pub password: String,
@@ -153,7 +174,8 @@ pub struct Texts {
     pub cancel: String,
     /// `PasswordDialog.Title`
     pub password_title: String,
-    /// `GameStagingCtrl.PlayerOptions`, `.GameOptions`, `.LobbyChat`, `.TeamChat`
+    /// `GameStagingCtrl.Game`, `.PlayerOptions`, `.GameOptions`, `.LobbyChat`, `.TeamChat`
+    pub game_prefix: String,
     pub player_options: String,
     pub game_options: String,
     pub lobby_chat: String,
@@ -182,9 +204,18 @@ impl Texts {
         let teams = (1..=8).map_while(|n| lookup("PlayerOptionsCtrl", &format!("TeamCombo{n}"))).collect();
         Texts {
             title: get("LobbyGlobal", "Lan"),
+            direct_connect: get("LobbyGlobal", "DirectConnect"),
+            game_tab: get("LobbyGlobal", "Game"),
+            options_tab: get("LobbyGlobal", "Options"),
+            help_tab: get("LobbyGlobal", "Help"),
+            logout: get("RootScreen", "Logout"),
             name: get("LobbyGlobal", "Name"),
             list_summary: get("ServerListCtrl", "ListSummary"),
+            icon_name: get("ServerListCtrl", "IconName"),
+            skill_name: get("ServerListCtrl", "SkillName"),
             game_name: get("ServerListCtrl", "GameName"),
+            starting_epoch: get("GameOptionsCtrl", "StartingEpoch"),
+            map_type: get("GameOptionsCtrl", "MapType"),
             players: get("ServerListCtrl", "Players"),
             status: get("GameBrowserCtrl", "StatusTitle"),
             status_open: get("CreateGameDialog", "Open"),
@@ -192,16 +223,20 @@ impl Texts {
             status_in_progress: get("LobbyGameStatus", "GameInProgress"),
             password_protect: get("LobbyGlobal", "PasswordProtect"),
             refresh: get("LobbyGlobal", "Refresh"),
+            refresh_list: get("ServerListCtrl", "RefreshList"),
             join_game: get("ServerListCtrl", "JoinGame"),
             host_game: get("ServerListCtrl", "HostGame"),
             back: get("LobbyGlobal", "Back"),
             create_title: get("CreateGameDialog", "Title"),
             create_game_name: get("CreateGameDialog", "GameName"),
+            skill_level: get("CreateGameDialog", "SkillLevel"),
+            open_to_public: get("CreateGameDialog", "OpenToPublic"),
             create_game: get("CreateGameDialog", "CreateGame"),
             password: get("LobbyGlobal", "Password"),
             ok: get("LobbyGlobal", "OK"),
             cancel: get("LobbyGlobal", "Cancel"),
             password_title: get("PasswordDialog", "Title"),
+            game_prefix: get("LobbyGlobal", "Game"),
             player_options: get("GameStagingCtrl", "PlayerOptions"),
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
@@ -452,33 +487,17 @@ pub enum Action {
 /// The screen's pictures.
 #[derive(Clone)]
 pub struct Assets {
-    background: iced_core::image::Handle,
-    panel: PanelSkin,
-    gold_panel: PanelSkin,
-    button: ButtonSkin,
-    controls: ControlSkins,
+    won: WonSkinAssets,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets {
-            background: theme::synthetic_background(72),
-            panel: theme::synthetic_panel_skin(),
-            gold_panel: theme::synthetic_gold_panel_skin(),
-            button: theme::synthetic_gold_button_skin(),
-            controls: theme::synthetic_control_skins(),
-        }
+        Assets { won: WonSkinAssets::synthetic() }
     }
 
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets {
-            background: theme::tiled_background("bkg_caesar_battle", 4, 3)?,
-            panel: theme::load_panel_skin()?,
-            gold_panel: theme::load_gold_panel_skin()?,
-            button: theme::load_gold_button_skin()?,
-            controls: theme::load_control_skins()?,
-        })
+        Ok(Assets { won: WonSkinAssets::load()? })
     }
 }
 
@@ -695,47 +714,39 @@ impl LanLobbyScreen {
     /// The view at `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let mut layers: Vec<Element<'_, Message, R>> = vec![image(self.assets.background.clone())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill)
-            .into()];
-        match self.snapshot.mode {
-            ViewMode::Browser => self.push_browser_layers(&mut layers, size, sx, sy),
+        let t = &self.snapshot.texts;
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
+        let (active_tab, game_tab_enabled) = match self.snapshot.mode {
+            ViewMode::Browser => {
+                self.push_browser_layers(&mut layers, size, sx, sy);
+                (0, false)
+            }
             ViewMode::CreateModal => {
                 self.push_browser_layers(&mut layers, size, sx, sy);
                 self.push_create_modal_layers(&mut layers, size, sx, sy);
+                (0, false)
             }
             ViewMode::PasswordPrompt => {
                 self.push_browser_layers(&mut layers, size, sx, sy);
                 self.push_password_layers(&mut layers, size, sx, sy);
+                (0, false)
             }
-            ViewMode::Staging => self.push_staging_layers(&mut layers, size, sx, sy),
-        }
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    fn push_header<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        (sx, sy): (f32, f32),
-        title: String,
-        right: String,
-    ) {
-        let rect = theme::scale_rect(RECT_HEADER, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.78, false, sx, sy), rect));
-        let header_row = row![
-            text(title).size((24.0 * sy).max(12.0)).font(bold()).color(TITLE_GOLD),
-            Space::new().width(Length::Fill),
-            text(right).size((13.0 * sy).max(10.0)).font(normal()).color(SUBHEADER_COLOR),
-        ]
-        .align_y(alignment::Vertical::Center)
-        .padding([0.0, 18.0 * sx]);
-        layers.push(place_rect(
-            container(header_row).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
-            rect,
-        ));
+            ViewMode::Staging => {
+                self.push_staging_layers(&mut layers, size, sx, sy);
+                (2, true)
+            }
+        };
+        skin::won_root_chrome(
+            &self.assets.won,
+            size,
+            [&t.title, &t.direct_connect, &t.game_tab, &t.options_tab, &t.help_tab],
+            active_tab,
+            game_tab_enabled,
+            &t.logout,
+            "lan_back",
+            Some(Message::Back),
+            layers,
+        )
     }
 
     fn push_browser_layers<'a, R: UiRenderer + 'static>(
@@ -746,111 +757,180 @@ impl LanLobbyScreen {
         sy: f32,
     ) {
         let t = &self.snapshot.texts;
-        let count = self.snapshot.games.len().to_string();
-        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &t.title]);
-        self.push_header(layers, size, (sx, sy), t.title.clone(), summary);
+        let won = &self.assets.won;
 
-        let player_rect = theme::scale_rect(RECT_PLAYER_BAR, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.72, false, sx, sy), player_rect));
+        // Translucent 50% black backing over `bkg_fleet.jpg` (`ServerListCtrl.cfg`: `ComponentFlags: +Translucent`)
+        layers.push(place_design(
+            [7.0, 103.0, 1017.0, 635.0],
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.50).into()),
+                    border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                }),
+        ));
+
+        // Column header bar + filter combo row (`ServerListCtrl.cfg`)
+        layers.push(place_design(RECT_LIST_HEADER, size, self.view_list_header(sx, sy)));
+
+        // Game list area directly over `bkg_fleet.jpg`
+        layers.push(place_design(RECT_LIST_BODY, size, self.view_games_list(sx, sy)));
+
+        // Bottom-left summary (`Games: 0 (0)`)
+        let count = self.snapshot.games.len().to_string();
+        let summary = ee_won_lobby::lobbystrings::fill(&t.list_summary, &[&count, &count]);
+        layers.push(place_design(
+            RECT_LIST_SUMMARY,
+            size,
+            container(text(summary).size((12.0 * sy).max(9.0)).font(normal()).color(Color::WHITE))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+
+        // Subtle inline LAN player name field (keeps `lan_player_name` probe & live input working)
         let name_input = text_input("", &self.snapshot.player_name)
             .on_input(Message::PlayerNameChanged)
-            .size((14.0 * sy).max(10.0))
+            .size((11.0 * sy).max(8.0))
             .font(normal())
-            .padding([5.0 * sy, 8.0 * sx])
-            .style(input_style);
-        let name_probed: Element<'_, Message, R> =
-            ProbeWrap::new("lan_player_name", self.snapshot.player_name.clone(), name_input).into();
-        let player_bar = row![
-            text(t.name.clone()).size((14.0 * sy).max(10.0)).font(bold()).color(Color::WHITE),
-            Space::new().width(10.0 * sx),
-            container(name_probed).width(Length::Fixed(260.0 * sx)),
-        ]
-        .align_y(alignment::Vertical::Center)
-        .padding([0.0, 18.0 * sx]);
-        layers.push(place_rect(
-            container(player_bar).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
-            player_rect,
+            .padding([2.0 * sy, 5.0 * sx])
+            .style(subtle_input_style);
+        layers.push(place_design(
+            RECT_PLAYER_NAME,
+            size,
+            ProbeWrap::new("lan_player_name", self.snapshot.player_name.clone(), name_input),
         ));
 
-        let games_rect = theme::scale_rect(RECT_GAMES_PANEL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.76, true, sx, sy), games_rect));
-        layers.push(place_rect(
-            container(self.view_games_table(sx, sy))
-                .padding([12.0 * sy, 16.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill),
-            games_rect,
-        ));
-
-        let skin = scaled_button_skin(&self.assets.button, sy);
-        let bar_rect = theme::scale_rect(RECT_BOTTOM_BAR, size);
-        let (w, h) = (216.0 * sx, bar_rect.height);
+        // Bottom-right three `OptionButtons.png` buttons: Join Game, Host Game, Refresh List
+        let btn_font_px = (13.0 * sy).round().clamp(9.0, 18.0);
         let joinable = self.snapshot.selected().is_some_and(|g| g.joinable);
-        let refresh: Element<'_, Message, R> =
-            SkinnedButton::new(skin.clone(), "lan_refresh", t.refresh.clone()).on_press(Message::RefreshGames).into();
-        let mut join = SkinnedButton::new(skin.clone(), "lan_join", t.join_game.clone());
-        if joinable {
-            join = join.on_press(Message::JoinSelectedGame);
-        }
-        let join: Element<'_, Message, R> = join.into();
-        let host: Element<'_, Message, R> =
-            SkinnedButton::new(skin.clone(), "lan_host", t.host_game.clone()).on_press(Message::OpenCreateModal).into();
-        let back: Element<'_, Message, R> =
-            SkinnedButton::new(skin, "lan_back", t.back.clone()).on_press(Message::Back).into();
-        let buttons = row![
-            container(refresh).width(Length::Fixed(w)).height(Length::Fixed(h)),
-            Space::new().width(Length::Fill),
-            container(join).width(Length::Fixed(w)).height(Length::Fixed(h)),
-            Space::new().width(Length::Fill),
-            container(host).width(Length::Fixed(w)).height(Length::Fixed(h)),
-            Space::new().width(Length::Fill),
-            container(back).width(Length::Fixed(w)).height(Length::Fixed(h)),
+        let join_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.join_game.clone(), btn_font_px, sx, sy)
+                .disabled(!joinable)
+                .on_press_maybe(joinable.then_some(Message::JoinSelectedGame))
+                .into();
+        layers.push(place_design(RECT_BTN_JOIN, size, ProbeWrap::new("lan_join", t.join_game.clone(), join_btn)));
+
+        let host_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.host_game.clone(), btn_font_px, sx, sy)
+                .on_press(Message::OpenCreateModal)
+                .into();
+        layers.push(place_design(RECT_BTN_HOST, size, ProbeWrap::new("lan_host", t.host_game.clone(), host_btn)));
+
+        let refresh_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.refresh_list.clone(), btn_font_px, sx, sy)
+                .on_press(Message::RefreshGames)
+                .into();
+        layers.push(place_design(
+            RECT_BTN_REFRESH,
+            size,
+            ProbeWrap::new("lan_refresh", t.refresh_list.clone(), refresh_btn),
+        ));
+    }
+
+    fn view_list_header<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
+        let t = &self.snapshot.texts;
+        let won = &self.assets.won;
+        let hdr_px = (11.0 * sy).max(8.0);
+
+        let col_cell = |label: &str, w: Length, with_combo: bool| -> Element<'a, Message, R> {
+            let top_btn = container(text(label.to_owned()).size(hdr_px).font(normal()).color(Color::WHITE))
+                .width(Length::Fill)
+                .height(Length::Fixed(24.0 * sy))
+                .padding([0.0, 5.0 * sx])
+                .align_y(alignment::Vertical::Center)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.45).into()),
+                    border: Border { color: Color::from_rgb8(160, 160, 160), width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                });
+            let filter_row: Element<'a, Message, R> = if with_combo {
+                row![
+                    Space::new().width(Length::Fill),
+                    container(
+                        image(won.combo_button.frames[0].clone())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .content_fit(iced_core::ContentFit::Fill),
+                    )
+                    .width(Length::Fixed(18.0 * sx))
+                    .height(Length::Fixed(20.0 * sy)),
+                ]
+                .width(Length::Fill)
+                .height(Length::Fixed(22.0 * sy))
+                .align_y(alignment::Vertical::Center)
+                .into()
+            } else {
+                Space::new().width(Length::Fill).height(Length::Fixed(22.0 * sy)).into()
+            };
+            container(column![top_btn, filter_row].width(Length::Fill)).width(w).height(Length::Fill).into()
+        };
+
+        let cols = row![
+            col_cell(&t.icon_name, Length::Fixed(40.0 * sx), false),
+            col_cell(&t.skill_name, Length::Fixed(50.0 * sx), false),
+            col_cell(&t.game_name, Length::Fill, true),
+            col_cell(&t.starting_epoch, Length::Fixed(160.0 * sx), true),
+            col_cell(&t.map_type, Length::Fixed(160.0 * sx), true),
+            col_cell(&t.players, Length::Fixed(76.0 * sx), true),
         ]
         .width(Length::Fill)
         .height(Length::Fill);
-        layers.push(place_rect(buttons, bar_rect));
+
+        container(cols)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(|_| container::Style {
+                border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+                ..Default::default()
+            })
+            .into()
     }
 
-    fn view_games_table<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
+    fn view_games_list<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
         let t = &self.snapshot.texts;
-        let head = |s: &str, portion: u16| {
-            text(s.to_owned())
-                .size((13.0 * sy).max(10.0))
-                .font(bold())
-                .color(TITLE_GOLD)
-                .width(Length::FillPortion(portion))
-        };
-        let header = container(
-            row![head(&t.game_name, 5), head(&t.players, 2), head(&t.password_protect, 2), head(&t.status, 4)]
-                .padding([6.0 * sy, 10.0 * sx]),
-        )
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
-        .width(Length::Fill);
-
-        let mut rows = column![].spacing(3.0 * sy).width(Length::Fill);
+        let won = &self.assets.won;
+        let row_px = (12.0 * sy).max(9.0);
+        let mut rows = column![].spacing(1.0 * sy).width(Length::Fill);
         for (idx, game) in self.snapshot.games.iter().enumerate() {
             let selected = self.snapshot.selected_game == Some(game.key);
             let status = game.status();
-            let cell = |s: String, portion: u16, color: Color| {
-                text(s)
-                    .size((13.0 * sy).max(10.0))
-                    .font(if selected { bold() } else { normal() })
-                    .color(color)
-                    .width(Length::FillPortion(portion))
+            let icon_cell: Element<'a, Message, R> = if game.has_password {
+                container(
+                    image(won.password_icon.clone()).width(Length::Fixed(16.0 * sx)).height(Length::Fixed(16.0 * sy)),
+                )
+                .width(Length::Fixed(40.0 * sx))
+                .align_x(alignment::Horizontal::Center)
+                .into()
+            } else {
+                Space::new().width(Length::Fixed(40.0 * sx)).into()
             };
             let content = row![
-                cell(game.name.clone(), 5, Color::WHITE),
-                cell(format!("{}/{}", game.players, game.max_players), 2, Color::WHITE),
-                cell(if game.has_password { String::from("*") } else { String::new() }, 2, SUBHEADER_COLOR),
-                cell(status.label(t).to_owned(), 4, status.color()),
+                icon_cell,
+                Space::new().width(Length::Fixed(50.0 * sx)),
+                text(game.name.clone())
+                    .size(row_px)
+                    .font(if selected { bold() } else { normal() })
+                    .color(Color::WHITE)
+                    .width(Length::Fill),
+                text(status.label(t).to_owned())
+                    .size(row_px)
+                    .font(normal())
+                    .color(status.color())
+                    .width(Length::Fixed(160.0 * sx)),
+                Space::new().width(Length::Fixed(160.0 * sx)),
+                text(format!("{}/{}", game.players, game.max_players))
+                    .size(row_px)
+                    .font(normal())
+                    .color(Color::WHITE)
+                    .width(Length::Fixed(76.0 * sx)),
             ]
             .align_y(alignment::Vertical::Center)
-            .padding([5.0 * sy, 10.0 * sx]);
-            let alt = idx % 2 == 1;
+            .padding([3.0 * sy, 4.0 * sx]);
+
             let row_button: Element<'_, Message, R> = button(content)
                 .on_press(Message::SelectGame(game.key))
                 .width(Length::Fill)
@@ -860,19 +940,12 @@ impl LanLobbyScreen {
                         ROW_SELECTED_BG
                     } else if matches!(s, button::Status::Hovered | button::Status::Pressed) {
                         ROW_HOVER_BG
-                    } else if alt {
-                        ROW_ALT_BG
                     } else {
                         Color::TRANSPARENT
                     };
                     button::Style {
                         background: Some(background.into()),
                         text_color: Color::WHITE,
-                        border: Border {
-                            color: if selected { TITLE_GOLD } else { Color::TRANSPARENT },
-                            width: if selected { 1.0 } else { 0.0 },
-                            radius: 0.0.into(),
-                        },
                         ..Default::default()
                     }
                 })
@@ -882,68 +955,7 @@ impl LanLobbyScreen {
                 None => row_button,
             });
         }
-        column![header, Space::new().height(4.0 * sy), scrollable(rows).width(Length::Fill).height(Length::Fill)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    }
-
-    /// A modal form over the browser: the backdrop, the panel, the title, the fields and OK / Cancel.
-    #[allow(clippy::too_many_arguments)]
-    fn push_modal<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        (sx, sy): (f32, f32),
-        title: &str,
-        fields: Vec<(String, Element<'a, Message, R>)>,
-        ok: FlatButton<'a, Message>,
-        cancel: FlatButton<'a, Message>,
-    ) {
-        layers.push(
-            container(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(|_| container::Style { background: Some(MODAL_BACKDROP.into()), ..Default::default() })
-                .into(),
-        );
-        let rect = theme::scale_rect(RECT_MODAL, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.92, true, sx, sy), rect));
-        let mut body = column![
-            container(text(title.to_owned()).size((22.0 * sy).max(12.0)).font(bold()).color(TITLE_GOLD))
-                .width(Length::Fill)
-                .align_x(alignment::Horizontal::Center),
-            Space::new().height(18.0 * sy),
-        ]
-        .padding([24.0 * sy, 28.0 * sx])
-        .width(Length::Fill)
-        .height(Length::Fill);
-        for (label, field) in fields {
-            body = body.push(
-                row![
-                    text(label)
-                        .size((14.0 * sy).max(10.0))
-                        .font(bold())
-                        .color(Color::WHITE)
-                        .width(Length::Fixed(150.0 * sx)),
-                    container(field).width(Length::Fill).height(Length::Fixed(32.0 * sy)),
-                ]
-                .align_y(alignment::Vertical::Center),
-            );
-            body = body.push(Space::new().height(12.0 * sy));
-        }
-        body = body.push(Space::new().height(Length::Fill));
-        body = body.push(
-            row![
-                Space::new().width(Length::Fill),
-                container(ok).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(20.0 * sx),
-                container(cancel).width(Length::Fixed(140.0 * sx)).height(Length::Fixed(36.0 * sy)),
-                Space::new().width(Length::Fill),
-            ]
-            .align_y(alignment::Vertical::Center),
-        );
-        layers.push(place_rect(body, rect));
+        scrollable(rows).width(Length::Fill).height(Length::Fill).into()
     }
 
     fn input<'a, R: UiRenderer + 'static>(
@@ -959,9 +971,9 @@ impl LanLobbyScreen {
             .on_input(on_input)
             .on_submit(on_submit)
             .secure(secure)
-            .size((14.0 * sy).max(10.0))
+            .size((12.0 * sy).max(9.0))
             .font(normal())
-            .padding([6.0 * sy, 8.0 * sx])
+            .padding([3.0 * sy, 6.0 * sx])
             .style(input_style);
         ProbeWrap::new(key, value.to_owned(), field).into()
     }
@@ -975,32 +987,111 @@ impl LanLobbyScreen {
     ) {
         let t = &self.snapshot.texts;
         let f = &self.create_form;
-        let name = Self::input(
-            "lan_create_name",
-            &f.game_name,
-            Message::CreateGameNameChanged,
-            Message::ConfirmCreateGame,
-            false,
-            sx,
-            sy,
-        );
-        let password = Self::input(
-            "lan_create_password",
-            &f.password,
-            Message::CreatePasswordChanged,
-            Message::ConfirmCreateGame,
-            false,
-            sx,
-            sy,
-        );
-        let skin = theme::flat_button_skin(0.70, (15.0 * sy).max(11.0));
-        let mut create = FlatButton::new(skin.clone(), "lan_create_confirm", t.create_game.clone());
-        if !f.game_name.trim().is_empty() {
-            create = create.on_press(Message::ConfirmCreateGame);
-        }
-        let cancel = FlatButton::new(skin, "lan_create_cancel", t.cancel.clone()).on_press(Message::CancelCreateGame);
-        let fields = vec![(t.create_game_name.clone(), name), (t.password.clone(), password)];
-        self.push_modal(layers, size, (sx, sy), &t.create_title, fields, create, cancel);
+        let won = &self.assets.won;
+        let lbl_px = (12.0 * sy).max(9.0);
+        let btn_px = (12.0 * sy).max(9.0);
+
+        // `Dialog2.png` 9-slice modal directly over full-brightness browser (no dark dim backdrop)
+        layers.push(place_design(RECT_CREATE_MODAL, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+
+        // Header: title + close button + separator
+        layers.push(place_design(
+            [383.0, 267.0, 616.0, 287.0],
+            size,
+            text(t.create_title.clone()).size((14.0 * sy).max(10.0)).font(bold()).color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [622.0, 267.0, 642.0, 287.0],
+            size,
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelCreateGame)),
+        ));
+        layers.push(place_design([378.0, 289.0, 618.0, 293.0], size, EtchedSeparator));
+
+        // Game Name row
+        layers.push(place_design(
+            [383.0, 304.0, 466.0, 326.0],
+            size,
+            container(text(t.create_game_name.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+        layers.push(place_design(
+            [470.0, 304.0, 639.0, 326.0],
+            size,
+            Self::input(
+                "lan_create_name",
+                &f.game_name,
+                Message::CreateGameNameChanged,
+                Message::ConfirmCreateGame,
+                false,
+                sx,
+                sy,
+            ),
+        ));
+
+        // Skill Level row (display combo matching `CreateGameDialog.cfg`)
+        layers.push(place_design(
+            [383.0, 336.0, 466.0, 358.0],
+            size,
+            container(text(t.skill_level.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+        layers.push(place_design(
+            [470.0, 336.0, 639.0, 358.0],
+            size,
+            WonCombo::<Message>::new(won.combo_button.clone(), t.status_open.clone(), lbl_px, sx, sy, true),
+        ));
+
+        // Radio buttons: Open to Public / Password Protect
+        let has_pw = !f.password.is_empty();
+        layers.push(place_design(
+            [383.0, 370.0, 560.0, 392.0],
+            size,
+            WonCheck::<Message>::new(won.radio.clone(), !has_pw, t.open_to_public.clone(), lbl_px, sx, sy),
+        ));
+        layers.push(place_design(
+            [383.0, 396.0, 560.0, 418.0],
+            size,
+            WonCheck::<Message>::new(won.radio.clone(), has_pw, t.password_protect.clone(), lbl_px, sx, sy),
+        ));
+
+        // Password input (subtle/transparent when empty, always probed for tests & password entry)
+        let pw_field = text_input("", &f.password)
+            .on_input(Message::CreatePasswordChanged)
+            .on_submit(Message::ConfirmCreateGame)
+            .size(lbl_px)
+            .font(normal())
+            .padding([2.0 * sy, 6.0 * sx])
+            .style(if has_pw { input_style } else { subtle_input_style });
+        layers.push(place_design(
+            [470.0, 422.0, 639.0, 444.0],
+            size,
+            ProbeWrap::new("lan_create_password", f.password.clone(), pw_field),
+        ));
+
+        // Bottom centered buttons (`OptionButtons.png`): Create Game / Cancel
+        let can_create = !f.game_name.trim().is_empty();
+        let create_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.create_game.clone(), btn_px, sx, sy)
+                .disabled(!can_create)
+                .on_press_maybe(can_create.then_some(Message::ConfirmCreateGame))
+                .into();
+        layers.push(place_design(
+            [397.0, 461.0, 507.0, 489.0],
+            size,
+            ProbeWrap::new("lan_create_confirm", t.create_game.clone(), create_btn),
+        ));
+
+        let cancel_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.cancel.clone(), btn_px, sx, sy)
+                .on_press(Message::CancelCreateGame)
+                .into();
+        layers.push(place_design(
+            [515.0, 461.0, 625.0, 489.0],
+            size,
+            ProbeWrap::new("lan_create_cancel", t.cancel.clone(), cancel_btn),
+        ));
     }
 
     fn push_password_layers<'a, R: UiRenderer + 'static>(
@@ -1011,19 +1102,61 @@ impl LanLobbyScreen {
         sy: f32,
     ) {
         let t = &self.snapshot.texts;
-        let password = Self::input(
-            "lan_join_password",
-            &self.join_password,
-            Message::JoinPasswordChanged,
-            Message::ConfirmJoin,
-            true,
-            sx,
-            sy,
-        );
-        let skin = theme::flat_button_skin(0.70, (15.0 * sy).max(11.0));
-        let ok = FlatButton::new(skin.clone(), "lan_join_confirm", t.ok.clone()).on_press(Message::ConfirmJoin);
-        let cancel = FlatButton::new(skin, "lan_join_cancel", t.cancel.clone()).on_press(Message::CancelJoin);
-        self.push_modal(layers, size, (sx, sy), &t.password_title, vec![(t.password.clone(), password)], ok, cancel);
+        let won = &self.assets.won;
+        let lbl_px = (12.0 * sy).max(9.0);
+
+        layers.push(place_design(RECT_PASSWORD_MODAL, size, NineSlicePanel::new(won.dialog_back.clone(), sx, sy)));
+        layers.push(place_design(
+            [383.0, 300.0, 616.0, 320.0],
+            size,
+            text(t.password_title.clone()).size((14.0 * sy).max(10.0)).font(bold()).color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [622.0, 300.0, 642.0, 320.0],
+            size,
+            WonSpriteButton::new(won.close_button.clone(), Some(Message::CancelJoin)),
+        ));
+        layers.push(place_design([378.0, 322.0, 618.0, 326.0], size, EtchedSeparator));
+
+        layers.push(place_design(
+            [383.0, 344.0, 466.0, 368.0],
+            size,
+            container(text(t.password.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+        layers.push(place_design(
+            [470.0, 344.0, 639.0, 368.0],
+            size,
+            Self::input(
+                "lan_join_password",
+                &self.join_password,
+                Message::JoinPasswordChanged,
+                Message::ConfirmJoin,
+                true,
+                sx,
+                sy,
+            ),
+        ));
+
+        let ok_btn: Element<'_, Message, R> = WonButton::new(won.option_button.clone(), t.ok.clone(), lbl_px, sx, sy)
+            .on_press(Message::ConfirmJoin)
+            .into();
+        layers.push(place_design(
+            [397.0, 404.0, 507.0, 434.0],
+            size,
+            ProbeWrap::new("lan_join_confirm", t.ok.clone(), ok_btn),
+        ));
+
+        let cancel_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.cancel.clone(), lbl_px, sx, sy)
+                .on_press(Message::CancelJoin)
+                .into();
+        layers.push(place_design(
+            [515.0, 404.0, 625.0, 434.0],
+            size,
+            ProbeWrap::new("lan_join_cancel", t.cancel.clone(), cancel_btn),
+        ));
     }
 
     fn push_staging_layers<'a, R: UiRenderer + 'static>(
@@ -1034,191 +1167,22 @@ impl LanLobbyScreen {
         sy: f32,
     ) {
         let t = &self.snapshot.texts;
-        let (ready, total) = self.snapshot.ready_counts();
-        self.push_header(
-            layers,
+        let won = &self.assets.won;
+        let lbl_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).max(9.0);
+
+        // Top-left Game label (`Game: <name>`)
+        layers.push(place_design(
+            RECT_STAGING_GAME_LABEL,
             size,
-            (sx, sy),
-            self.snapshot.game_settings.game_name.clone(),
-            format!("{} {ready}/{total}", t.ready),
-        );
-
-        let roster = theme::scale_rect(RECT_STAGING_ROSTER, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.78, true, sx, sy), roster));
-        layers.push(place_rect(
-            container(self.view_roster(sx, sy))
-                .padding([14.0 * sy, 32.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill),
-            roster,
-        ));
-
-        let settings = theme::scale_rect(RECT_STAGING_SETTINGS, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.78, false, sx, sy), settings));
-        layers.push(place_rect(
-            container(self.view_settings(sx, sy))
-                .padding([12.0 * sy, 14.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill),
-            settings,
-        ));
-
-        let chat = theme::scale_rect(RECT_STAGING_CHAT, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.76, false, sx, sy), chat));
-        layers.push(place_rect(
-            container(self.view_chat(sx, sy)).padding([10.0 * sy, 16.0 * sx]).width(Length::Fill).height(Length::Fill),
-            chat,
-        ));
-
-        let bar = theme::scale_rect(RECT_BOTTOM_BAR, size);
-        let skin = scaled_button_skin(&self.assets.button, sy);
-        let (w, h) = (240.0 * sx, bar.height);
-        let primary: Element<'_, Message, R> = if self.snapshot.is_host {
-            let mut b = SkinnedButton::new(skin.clone(), "lan_launch", t.start_game.clone());
-            if self.snapshot.all_players_ready() {
-                b = b.on_press(Message::LaunchGame);
-            }
-            b.into()
-        } else {
-            let label = if self.snapshot.is_ready { t.not_ready.clone() } else { t.ready.clone() };
-            SkinnedButton::new(skin.clone(), "lan_ready", label).on_press(Message::ToggleReady).into()
-        };
-        let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
-        let leave: Element<'_, Message, R> =
-            SkinnedButton::new(skin, "lan_leave", leave_label).on_press(Message::LeaveGame).into();
-        layers.push(place_rect(
             row![
-                Space::new().width(Length::Fill),
-                container(primary).width(Length::Fixed(w)).height(Length::Fixed(h)),
-                Space::new().width(36.0 * sx),
-                container(leave).width(Length::Fixed(w)).height(Length::Fixed(h)),
-                Space::new().width(Length::Fill),
-            ]
-            .width(Length::Fill)
-            .height(Length::Fill),
-            bar,
+                text(format!("{}: ", t.game_prefix)).size(lbl_px).font(normal()).color(Color::WHITE),
+                text(self.snapshot.game_settings.game_name.clone()).size(lbl_px).font(normal()).color(Color::WHITE),
+            ],
         ));
-    }
 
-    fn view_roster<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let head =
-            |s: String, width: Length| text(s).size((12.0 * sy).max(10.0)).font(bold()).color(TITLE_GOLD).width(width);
-        let header = container(
-            row![
-                head(String::from("#"), Length::Fixed(24.0 * sx)),
-                head(t.players_heading.clone(), Length::FillPortion(3)),
-                head(t.team_heading.clone(), Length::Fixed(66.0 * sx)),
-                head(String::new(), Length::Fixed(64.0 * sx)),
-                head(String::new(), Length::Fixed(62.0 * sx)),
-                head(String::new(), Length::Fixed(56.0 * sx)),
-            ]
-            .spacing(6.0 * sx)
-            .padding([5.0 * sy, 8.0 * sx]),
-        )
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
-        .width(Length::Fill);
-
-        let small = theme::flat_button_skin(0.55, (12.0 * sy).max(9.0));
-        let mut check = self.assets.controls.checkbox.clone();
-        check.text_size = (12.0 * sy).max(9.0);
-        check.icon_size = (16.0 * sy).max(12.0);
-        let mut rows = column![].spacing(5.0 * sy).width(Length::Fill);
-        for (idx, p) in self.snapshot.staging_players.iter().take(MAX_STAGING_SLOTS).enumerate() {
-            let editable = (self.snapshot.is_host || p.is_local) && p.slot.is_some();
-            let row_h = 28.0 * sy;
-            let mut team = FlatButton::new(small.clone(), SLOT_TEAM_KEYS[idx], t.team(p.team));
-            let mut swatch_skin = small.clone();
-            let [r, g, b] = p.color_rgb;
-            swatch_skin.background = Color::from_rgba8(r, g, b, 0.85);
-            swatch_skin.pressed_background = Color::from_rgb8(r, g, b);
-            let mut color = FlatButton::new(swatch_skin, SLOT_COLOR_KEYS[idx], String::new());
-            if let (true, Some(slot)) = (editable, p.slot) {
-                team = team.on_press(Message::CyclePlayerTeam(slot));
-                color = color.on_press(Message::CyclePlayerColor(slot));
-            }
-            let mut ready = SkinnedToggle::new(check.clone(), SLOT_READY_KEYS[idx], "", p.is_host || p.ready);
-            if p.is_local && !p.is_host {
-                ready = ready.on_press(Message::ToggleReady);
-            }
-            let kick: Element<'_, Message, R> = if self.snapshot.is_host && !p.is_host {
-                FlatButton::new(small.clone(), SLOT_KICK_KEYS[idx], t.kick.clone())
-                    .on_press(Message::KickPlayer(p.id))
-                    .into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            };
-            let number = p.slot.map_or_else(String::new, |s| (s + 1).to_string());
-            let line = container(
-                row![
-                    text(number)
-                        .size((13.0 * sy).max(10.0))
-                        .font(bold())
-                        .color(MUTED_TEXT)
-                        .width(Length::Fixed(24.0 * sx)),
-                    text(p.name.clone())
-                        .size((13.0 * sy).max(10.0))
-                        .font(if p.is_local { bold() } else { normal() })
-                        .color(if p.is_host { TITLE_GOLD } else { Color::WHITE })
-                        .width(Length::FillPortion(3)),
-                    container(team).width(Length::Fixed(66.0 * sx)).height(Length::Fixed(row_h)),
-                    container(color).width(Length::Fixed(64.0 * sx)).height(Length::Fixed(row_h)),
-                    container(ready).width(Length::Fixed(62.0 * sx)).height(Length::Fixed(row_h)),
-                    container(kick).width(Length::Fixed(56.0 * sx)).height(Length::Fixed(row_h)),
-                ]
-                .spacing(6.0 * sx)
-                .align_y(alignment::Vertical::Center)
-                .padding([3.0 * sy, 8.0 * sx]),
-            )
-            .style(move |_| container::Style {
-                background: Some((if idx % 2 == 1 { ROW_ALT_BG } else { Color::TRANSPARENT }).into()),
-                ..Default::default()
-            })
-            .width(Length::Fill);
-            rows = rows.push(line);
-        }
-        column![
-            text(t.player_options.clone()).size((15.0 * sy).max(11.0)).font(bold()).color(SUBHEADER_COLOR),
-            Space::new().height(6.0 * sy),
-            header,
-            Space::new().height(4.0 * sy),
-            scrollable(rows).width(Length::Fill).height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-    }
-
-    fn view_settings<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
-        let mut col = column![
-            text(self.snapshot.texts.game_options.clone()).size((15.0 * sy).max(11.0)).font(bold()).color(TITLE_GOLD),
-            Space::new().height(10.0 * sy),
-        ]
-        .spacing(8.0 * sy)
-        .width(Length::Fill);
-        for (label, value) in &self.snapshot.game_settings.lines {
-            col = col.push(
-                row![
-                    text(label.clone())
-                        .size((13.0 * sy).max(10.0))
-                        .font(bold())
-                        .color(SUBHEADER_COLOR)
-                        .width(Length::Fixed(124.0 * sx)),
-                    text(value.clone()).size((13.0 * sy).max(10.0)).font(normal()).color(Color::WHITE),
-                ]
-                .align_y(alignment::Vertical::Center),
-            );
-        }
-        col.into()
-    }
-
-    fn view_chat<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let mut lines = column![].spacing(3.0 * sy).width(Length::Fill);
+        // Top-left chat log + input + team toggle + Send
+        let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
         for entry in &self.snapshot.chat {
             let color = if entry.whisper {
                 WHISPER_COLOR
@@ -1227,60 +1191,221 @@ impl LanLobbyScreen {
             } else {
                 Color::WHITE
             };
-            lines = lines.push(
-                text(format!("{}: {}", entry.sender, entry.text))
-                    .size((13.0 * sy).max(10.0))
-                    .font(normal())
-                    .color(color),
-            );
+            lines =
+                lines.push(text(format!("{}: {}", entry.sender, entry.text)).size(lbl_px).font(normal()).color(color));
         }
-        let log = container(scrollable(lines).width(Length::Fill).height(Length::Fill))
-            .padding([6.0 * sy, 8.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(INPUT_BG.into()),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            });
-        let edit = Self::input(
-            "lan_chat_input",
-            &self.chat_input,
-            Message::ChatInputChanged,
-            Message::SendChat,
-            false,
-            sx,
-            sy,
-        );
-        let send: Element<'_, Message, R> =
-            FlatButton::new(theme::flat_button_skin(0.65, (13.0 * sy).max(10.0)), "lan_chat_send", t.send.clone())
+        layers.push(place_design(
+            RECT_STAGING_CHAT_LOG,
+            size,
+            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
+                .padding([4.0 * sy, 6.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
+        layers.push(place_design(
+            RECT_STAGING_CHAT_INPUT,
+            size,
+            Self::input(
+                "lan_chat_input",
+                &self.chat_input,
+                Message::ChatInputChanged,
+                Message::SendChat,
+                false,
+                sx,
+                sy,
+            ),
+        ));
+        let team_chk: Element<'_, Message, R> =
+            WonCheck::new(won.checkbox.clone(), self.team_chat, t.team_chat.clone(), (11.0 * sy).max(8.0), sx, sy)
+                .on_press_maybe(Some(Message::ToggleTeamChat))
+                .into();
+        layers.push(place_design(
+            RECT_STAGING_CHAT_TEAM,
+            size,
+            ProbeWrap::new("lan_chat_team", t.team_chat.clone(), team_chk),
+        ));
+        let send_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), t.send.clone(), lbl_px, sx, sy)
                 .on_press(Message::SendChat)
                 .into();
-        let mut check = self.assets.controls.checkbox.clone();
-        check.text_size = (12.0 * sy).max(9.0);
-        check.icon_size = (16.0 * sy).max(12.0);
-        let team: Element<'_, Message, R> =
-            SkinnedToggle::new(check, "lan_chat_team", t.team_chat.clone(), self.team_chat)
-                .on_press(Message::ToggleTeamChat)
+        layers.push(place_design(
+            RECT_STAGING_CHAT_SEND,
+            size,
+            ProbeWrap::new("lan_chat_send", t.send.clone(), send_btn),
+        ));
+
+        // Middle splitter: Start Game / Ready stacked over Dissolve / Leave Game
+        let (primary_key, primary_label, primary_msg, primary_disabled) = if self.snapshot.is_host {
+            let ok = self.snapshot.all_players_ready();
+            ("lan_launch", t.start_game.clone(), ok.then_some(Message::LaunchGame), !ok)
+        } else {
+            let label = if self.snapshot.is_ready { t.not_ready.clone() } else { t.ready.clone() };
+            ("lan_ready", label, Some(Message::ToggleReady), false)
+        };
+        let primary_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), primary_label.clone(), btn_px, sx, sy)
+                .disabled(primary_disabled)
+                .on_press_maybe(primary_msg)
                 .into();
-        let title = if self.team_chat { t.team_chat.clone() } else { t.lobby_chat.clone() };
-        column![
-            text(title).size((14.0 * sy).max(10.0)).font(bold()).color(SUBHEADER_COLOR),
-            Space::new().height(4.0 * sy),
-            log,
-            Space::new().height(6.0 * sy),
-            row![
-                container(edit).width(Length::Fill).height(Length::Fixed(30.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(team).width(Length::Fixed(130.0 * sx)).height(Length::Fixed(30.0 * sy)),
-                Space::new().width(8.0 * sx),
-                container(send).width(Length::Fixed(96.0 * sx)).height(Length::Fixed(30.0 * sy)),
-            ]
-            .align_y(alignment::Vertical::Center),
+        layers.push(place_design(
+            RECT_STAGING_START_BTN,
+            size,
+            ProbeWrap::new(primary_key, primary_label, primary_btn),
+        ));
+
+        let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
+        let leave_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
+                .on_press(Message::LeaveGame)
+                .into();
+        layers.push(place_design(RECT_STAGING_LEAVE_BTN, size, ProbeWrap::new("lan_leave", leave_label, leave_btn)));
+
+        // Top-right user list box
+        let mut users = column![].spacing(2.0 * sy).width(Length::Fill);
+        for p in &self.snapshot.staging_players {
+            users = users.push(text(p.name.clone()).size(lbl_px).font(normal()).color(Color::WHITE));
+        }
+        layers.push(place_design(
+            RECT_STAGING_USERS,
+            size,
+            container(scrollable(users).width(Length::Fill).height(Length::Fill))
+                .padding([4.0 * sy, 8.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
+
+        // BottomTabCtrl: Game Options / Team Chat tabs + frame
+        layers.push(place_design(
+            RECT_STAGING_BOTTOM_TAB_0,
+            size,
+            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy).active(true),
+        ));
+        layers.push(place_design(
+            RECT_STAGING_BOTTOM_TAB_1,
+            size,
+            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy),
+        ));
+        layers.push(place_design(
+            RECT_STAGING_BOTTOM_FRAME,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
+
+        // Bottom-left Game Options summary + Bottom-right Player Roster
+        layers.push(place_design(RECT_STAGING_SETTINGS, size, self.view_settings(sx, sy)));
+        layers.push(place_design(RECT_STAGING_ROSTER, size, self.view_roster(sx, sy)));
+    }
+
+    fn view_roster<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
+        let t = &self.snapshot.texts;
+        let won = &self.assets.won;
+        let hdr_px = (11.0 * sy).max(8.0);
+        let row_px = (11.0 * sy).max(8.0);
+
+        let header = row![
+            Space::new().width(Length::Fixed(20.0 * sx)),
+            text(t.players_heading.clone())
+                .size(hdr_px)
+                .font(bold())
+                .color(Color::WHITE)
+                .width(Length::Fixed(150.0 * sx)),
+            text(t.team_heading.clone()).size(hdr_px).font(bold()).color(Color::WHITE).width(Length::Fixed(46.0 * sx)),
+            Space::new().width(Length::Fixed(28.0 * sx)),
+            Space::new().width(Length::Fixed(28.0 * sx)),
+            Space::new().width(Length::Fill),
         ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        .spacing(6.0 * sx);
+
+        let mut rows = column![].spacing(4.0 * sy).width(Length::Fill);
+        for (idx, p) in self.snapshot.staging_players.iter().take(MAX_STAGING_SLOTS).enumerate() {
+            let editable = (self.snapshot.is_host || p.is_local) && p.slot.is_some();
+            let row_h = 22.0 * sy;
+            let team_msg = if editable { p.slot.map(Message::CyclePlayerTeam) } else { None };
+            let color_msg = if editable { p.slot.map(Message::CyclePlayerColor) } else { None };
+
+            let team_w: Element<'_, Message, R> =
+                WonCombo::new(won.combo_button.clone(), t.team(p.team), row_px, sx, sy, editable)
+                    .on_press_maybe(team_msg)
+                    .into();
+            let [r, g, b] = p.color_rgb;
+            let mut color_btn = button(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(0)
+                .style(move |_, _| button::Style {
+                    background: Some(Color::from_rgb8(r, g, b).into()),
+                    border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                });
+            if let Some(m) = color_msg {
+                color_btn = color_btn.on_press(m);
+            }
+            let ready_w: Element<'_, Message, R> =
+                WonCheck::new(won.checkbox.clone(), p.is_host || p.ready, String::new(), row_px, sx, sy)
+                    .on_press_maybe((p.is_local && !p.is_host).then_some(Message::ToggleReady))
+                    .into();
+            let kick_w: Element<'_, Message, R> = if self.snapshot.is_host && !p.is_host {
+                let kb: Element<'_, Message, R> =
+                    WonButton::new(won.option_button.clone(), t.kick.clone(), row_px, sx, sy)
+                        .on_press(Message::KickPlayer(p.id))
+                        .into();
+                ProbeWrap::new(SLOT_KICK_KEYS[idx], t.kick.clone(), kb).into()
+            } else {
+                Space::new().width(Length::Fill).height(Length::Fill).into()
+            };
+
+            let number = p.slot.map_or_else(String::new, |s| format!("{}.", s + 1));
+            let line = row![
+                text(number).size(row_px).font(normal()).color(Color::WHITE).width(Length::Fixed(20.0 * sx)),
+                container(text(p.name.clone()).size(row_px).font(normal()).color(Color::WHITE))
+                    .width(Length::Fixed(150.0 * sx))
+                    .height(Length::Fixed(row_h))
+                    .padding([0.0, 4.0 * sx])
+                    .align_y(alignment::Vertical::Center)
+                    .style(framed_box_style),
+                container(ProbeWrap::new(SLOT_TEAM_KEYS[idx], t.team(p.team), team_w))
+                    .width(Length::Fixed(46.0 * sx))
+                    .height(Length::Fixed(row_h)),
+                container(ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), color_btn))
+                    .width(Length::Fixed(24.0 * sx))
+                    .height(Length::Fixed(row_h)),
+                container(ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), ready_w))
+                    .width(Length::Fixed(24.0 * sx))
+                    .height(Length::Fixed(row_h)),
+                container(kick_w).width(Length::Fixed(56.0 * sx)).height(Length::Fixed(row_h)),
+            ]
+            .spacing(6.0 * sx)
+            .align_y(alignment::Vertical::Center);
+            rows = rows.push(line);
+        }
+
+        column![header, Space::new().height(4.0 * sy), scrollable(rows).width(Length::Fill).height(Length::Fill)]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    fn view_settings<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
+        let lbl_px = (11.0 * sy).max(8.0);
+        let mut col = column![].spacing(6.0 * sy).width(Length::Fill);
+        for (label, value) in &self.snapshot.game_settings.lines {
+            col = col.push(
+                column![
+                    text(label.clone()).size(lbl_px).font(bold()).color(Color::WHITE),
+                    container(text(value.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                        .width(Length::Fixed(160.0 * sx))
+                        .padding([2.0 * sy, 5.0 * sx])
+                        .style(framed_box_style),
+                ]
+                .spacing(2.0 * sy),
+            );
+        }
+        col.into()
     }
 }
 
@@ -1292,31 +1417,41 @@ fn normal() -> Font {
     theme::sans(iced_core::font::Weight::Normal)
 }
 
-fn scaled_button_skin(skin: &ButtonSkin, sy: f32) -> ButtonSkin {
-    let mut s = skin.clone();
-    s.text_size = (18.0 * sy).max(11.0);
-    s
-}
-
-fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(
-    content: impl Into<Element<'a, M, R>>,
-    rect: iced_core::Rectangle,
-) -> Element<'a, M, R> {
-    theme::place(content, rect.x, rect.y, Length::Fixed(rect.width), Length::Fixed(rect.height))
+fn framed_box_style(_theme: &iced_core::Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.25).into()),
+        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+        ..Default::default()
+    }
 }
 
 fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
     let border = match status {
-        text_input::Status::Focused { .. } => TITLE_GOLD,
-        text_input::Status::Hovered => Color::WHITE,
-        _ => theme::CONTROL_BORDER_COLOR,
+        text_input::Status::Focused { .. } => skin::TEXT_ACTIVE,
+        _ => Color::WHITE,
     };
     text_input::Style {
         background: INPUT_BG.into(),
         border: Border { color: border, width: 1.0, radius: 0.0.into() },
         icon: Color::WHITE,
-        placeholder: MUTED_TEXT,
+        placeholder: skin::TEXT_DISABLED,
         value: Color::WHITE,
+        selection: ROW_SELECTED_BG,
+    }
+}
+
+fn subtle_input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
+    let focused = matches!(status, text_input::Status::Focused { .. });
+    text_input::Style {
+        background: Color::from_rgba(0.0, 0.0, 0.0, if focused { 0.55 } else { 0.0 }).into(),
+        border: Border {
+            color: if focused { skin::TEXT_ACTIVE } else { Color::TRANSPARENT },
+            width: if focused { 1.0 } else { 0.0 },
+            radius: 0.0.into(),
+        },
+        icon: Color::WHITE,
+        placeholder: Color::TRANSPARENT,
+        value: if focused { Color::WHITE } else { Color::from_rgba(1.0, 1.0, 1.0, 0.0) },
         selection: ROW_SELECTED_BG,
     }
 }

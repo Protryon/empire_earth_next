@@ -16,9 +16,10 @@ use ee_iced::{
     ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedPanel, SkinnedToggle, UiRenderer,
 };
 use iced_core::{alignment, Border, Color, Font, Length, Size};
-use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
+use iced_widget::{button, column, container, row, scrollable, text, text_input, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
+use super::won::skin::{self, place_design, NineSlicePanel, WonSkinAssets};
 
 /// Form ID associated with the WON Internet lobby & account screens.
 pub const FORM_WON_INTERNET: u32 = 31;
@@ -1050,7 +1051,7 @@ pub type Action = WonInternetAction;
 /// Graphics assets for the WON Internet screens.
 #[derive(Clone)]
 pub struct Assets {
-    background: iced_core::image::Handle,
+    won: WonSkinAssets,
     panel: PanelSkin,
     gold_panel: PanelSkin,
     button: ButtonSkin,
@@ -1061,7 +1062,7 @@ impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
         Assets {
-            background: theme::synthetic_background(88),
+            won: WonSkinAssets::synthetic(),
             panel: theme::synthetic_panel_skin(),
             gold_panel: theme::synthetic_gold_panel_skin(),
             button: theme::synthetic_gold_button_skin(),
@@ -1070,12 +1071,12 @@ impl Assets {
     }
 
     pub fn load() -> Result<Assets, String> {
-        let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
+        let won = WonSkinAssets::load()?;
         let panel = theme::load_panel_skin()?;
         let gold_panel = theme::load_gold_panel_skin()?;
         let button = theme::load_gold_button_skin()?;
         let controls = theme::load_control_skins()?;
-        Ok(Assets { background, panel, gold_panel, button, controls })
+        Ok(Assets { won, panel, gold_panel, button, controls })
     }
 }
 
@@ -1601,13 +1602,21 @@ impl WonRootScreen {
     /// Builds the iced view tree for the active WON Internet sub-view at logical `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
-        let bg: Element<'_, Message, R> = image(self.assets.background.clone())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill)
-            .into();
+        let won = &self.assets.won;
+        let bg: Element<'_, Message, R> =
+            ee_iced::TiledSprite::tiled(won.main_bg_tile.clone(), DESIGN.width / 100.0, DESIGN.height / 100.0).into();
+        let fleet: Element<'_, Message, R> = place_design(
+            skin::RECT_TAB_BG,
+            size,
+            iced_widget::image(won.fleet_bg.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(iced_core::ContentFit::Fill),
+        );
+        let border: Element<'_, Message, R> =
+            place_design(skin::RECT_TAB_FRAME, size, NineSlicePanel::new(won.tab_border.clone(), sx, sy));
 
-        let mut layers: Vec<Element<'_, Message, R>> = vec![bg];
+        let mut layers: Vec<Element<'_, Message, R>> = vec![bg, fleet, border];
         self.push_top_nav(&mut layers, size, sx, sy);
 
         match self.snapshot.sub_view {

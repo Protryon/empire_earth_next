@@ -13,14 +13,12 @@
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs` behind `config.yaml`
 //! `ui_iced.won_staging` (default `false`).
 
-use ee_iced::{
-    ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, SkinnedButton, SkinnedCombo, SkinnedPanel, SkinnedToggle,
-    UiRenderer,
-};
+use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
-use iced_widget::{column, container, image, row, scrollable, text, text_input, Space, Stack};
+use iced_widget::{button, column, container, row, scrollable, text, text_input, Space};
 
-use super::theme::{self, ControlSkins, DESIGN};
+use super::theme::{self, DESIGN};
+use super::won::skin::{self, place_design, WonButton, WonCheck, WonCombo, WonSkinAssets};
 
 /// Synthetic form ID for the iced WON/Multiplayer Staging Room screen.
 pub const FORM_WON_STAGING: u32 = 0xEE00_24D0;
@@ -121,32 +119,27 @@ const OBS_KICK_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kick_0", "ws_obs_kick
 const OBS_BAN_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ban_0", "ws_obs_ban_1"];
 const OBS_READY_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ready_0", "ws_obs_ready_1"];
 
-/// Palette constants matching Empire Earth's staging room visual language.
-const TITLE_GOLD: Color = Color::from_rgb8(236, 201, 8);
-const SUBHEADER_COLOR: Color = Color::from_rgb8(218, 202, 160);
-const MUTED_TEXT: Color = Color::from_rgb8(170, 175, 182);
-const SYSTEM_CHAT_COLOR: Color = Color::from_rgb8(240, 205, 90);
+/// Palette constants matching WON Lobby's staging room (`_LobbySkin.cfg`).
+const MUTED_TEXT: Color = skin::TEXT_DISABLED;
+const SYSTEM_CHAT_COLOR: Color = Color::from_rgb8(0xAA, 0xAA, 0xFF);
 const STATUS_GOOD_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_WARN_COLOR: Color = Color::from_rgb8(235, 180, 65);
 const STATUS_BAD_COLOR: Color = Color::from_rgb8(230, 95, 95);
-const PING_GOOD_COLOR: Color = Color::from_rgb8(115, 225, 130);
-const PING_MED_COLOR: Color = Color::from_rgb8(240, 195, 75);
-const PING_HIGH_COLOR: Color = Color::from_rgb8(235, 95, 95);
-const ROW_ALT_BG: Color = Color::from_rgba(0.05, 0.07, 0.10, 0.55);
-const HEADER_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.85);
-const INPUT_BG: Color = Color::from_rgba(0.04, 0.05, 0.08, 0.88);
-const READONLY_BG: Color = Color::from_rgba(0.05, 0.06, 0.09, 0.65);
-const PROGRESS_TRACK_BG: Color = Color::from_rgba(0.08, 0.10, 0.14, 0.90);
-const ROW_SELECTED_BG: Color = Color::from_rgba(0.14, 0.30, 0.56, 0.85);
+const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+const ROW_SELECTED_BG: Color = skin::HILIGHT_BG;
 
-/// Design rectangles at 1024 x 768.
-const RECT_HEADER: [f32; 4] = [16.0, 10.0, 1008.0, 56.0];
-const RECT_TRANSFER_BANNER: [f32; 4] = [16.0, 62.0, 668.0, 146.0];
-const RECT_SLOTS_FULL: [f32; 4] = [16.0, 62.0, 668.0, 492.0];
-const RECT_SLOTS_WITH_XFER: [f32; 4] = [16.0, 152.0, 668.0, 492.0];
-const RECT_CHAT: [f32; 4] = [16.0, 498.0, 668.0, 700.0];
-const RECT_SETTINGS: [f32; 4] = [676.0, 62.0, 1008.0, 700.0];
-const RECT_BOTTOM_BAR: [f32; 4] = [16.0, 708.0, 1008.0, 756.0];
+/// Exact `1024x768` rectangles matching `GameStagingCtrl.cfg`, `GameOptionsCtrl.cfg`, and `PlayerOptionsCtrl.cfg`.
+const RECT_GAME_LABEL: [f32; 4] = [15.0, 108.0, 586.0, 126.0];
+const RECT_CHAT_LOG: [f32; 4] = [15.0, 128.0, 586.0, 318.0];
+const RECT_CHAT_INPUT: [f32; 4] = [15.0, 322.0, 526.0, 348.0];
+const RECT_CHAT_SEND: [f32; 4] = [530.0, 322.0, 586.0, 348.0];
+const RECT_START_BTN: [f32; 4] = [596.0, 181.0, 724.0, 230.0];
+const RECT_LEAVE_BTN: [f32; 4] = [596.0, 241.0, 724.0, 290.0];
+const RECT_USER_LIST: [f32; 4] = [735.0, 128.0, 1008.0, 314.0];
+const RECT_KICK_BTN: [f32; 4] = [821.0, 320.0, 921.0, 348.0];
+const RECT_BOTTOM_TAB_0: [f32; 4] = [15.0, 359.0, 138.0, 385.0];
+const RECT_BOTTOM_TAB_1: [f32; 4] = [140.0, 359.0, 242.0, 385.0];
+const RECT_BOTTOM_FRAME: [f32; 4] = [15.0, 385.0, 1008.0, 680.0];
 
 /// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
 /// `resource.name`). The numbered lists are the ones the game's option values index (`GameOptionsCtrl`: "keep these
@@ -187,18 +180,28 @@ pub struct Texts {
     pub lock_teams: String,
     pub lock_speed: String,
     pub custom_civs: String,
-    /// `GameStagingCtrl.GameOptions`, `.LobbyChat`
+    /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
+    pub lan_tab: String,
+    pub direct_connect_tab: String,
+    pub game_tab: String,
+    pub options_tab: String,
+    pub help_tab: String,
+    pub logout: String,
+    /// `GameStagingCtrl.Game`, `.GameOptions`, `.LobbyChat`, `.TeamChat`
+    pub game_prefix: String,
     pub game_options: String,
     pub lobby_chat: String,
+    pub team_chat: String,
     /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
     pub ready: String,
     pub not_ready: String,
     pub start_game: String,
     pub leave_game: String,
     pub dissolve_game: String,
-    /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`
+    /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`, `.CitizensHeading`
     pub players_heading: String,
     pub team_heading: String,
+    pub citizens_heading: String,
     /// `PlayerOptionsCtrl.SlotOpen`, `.SlotComputer`, `.SlotClosed`, `.Observe`
     pub slot_open: String,
     pub slot_computer: String,
@@ -252,8 +255,16 @@ impl Texts {
             lock_teams: get("GameOptionsCtrl", "LockTeams"),
             lock_speed: get("GameOptionsCtrl", "LockSpeed"),
             custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
+            lan_tab: get("LobbyGlobal", "Lan"),
+            direct_connect_tab: get("LobbyGlobal", "DirectConnect"),
+            game_tab: get("LobbyGlobal", "Game"),
+            options_tab: get("LobbyGlobal", "Options"),
+            help_tab: get("LobbyGlobal", "Help"),
+            logout: get("RootScreen", "Logout"),
+            game_prefix: get("LobbyGlobal", "Game"),
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
+            team_chat: get("GameStagingCtrl", "TeamChat"),
             ready: get("GameStagingCtrl", "Ready"),
             not_ready: get("GameStagingCtrl", "NotReady"),
             start_game: get("GameStagingCtrl", "StartGame"),
@@ -261,6 +272,7 @@ impl Texts {
             dissolve_game: get("GameStagingCtrl", "DissolveGame"),
             players_heading: get("PlayerOptionsCtrl", "PlayersHeading"),
             team_heading: get("PlayerOptionsCtrl", "TeamHeading"),
+            citizens_heading: get("PlayerOptionsCtrl", "CitizensHeading"),
             slot_open: get("PlayerOptionsCtrl", "SlotOpen"),
             slot_computer: get("PlayerOptionsCtrl", "SlotComputer"),
             slot_closed: get("PlayerOptionsCtrl", "SlotClosed"),
@@ -923,32 +935,17 @@ pub enum Action {
 /// Graphics assets for the Multiplayer Staging Room screen.
 #[derive(Clone)]
 pub struct Assets {
-    background: iced_core::image::Handle,
-    panel: PanelSkin,
-    gold_panel: PanelSkin,
-    button: ButtonSkin,
-    controls: ControlSkins,
+    won: WonSkinAssets,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets {
-            background: theme::synthetic_background(64),
-            panel: theme::synthetic_panel_skin(),
-            gold_panel: theme::synthetic_gold_panel_skin(),
-            button: theme::synthetic_gold_button_skin(),
-            controls: theme::synthetic_control_skins(),
-        }
+        Assets { won: WonSkinAssets::synthetic() }
     }
 
     pub fn load() -> Result<Assets, String> {
-        let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
-        let panel = theme::load_panel_skin()?;
-        let gold_panel = theme::load_gold_panel_skin()?;
-        let button = theme::load_gold_button_skin()?;
-        let controls = theme::load_control_skins()?;
-        Ok(Assets { background, panel, gold_panel, button, controls })
+        Ok(Assets { won: WonSkinAssets::load()? })
     }
 }
 
@@ -1332,796 +1329,542 @@ impl WonStagingScreen {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let font_bold = theme::sans(iced_core::font::Weight::Bold);
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
-
-        let bg: Element<'_, Message, R> = image(self.assets.background.clone())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .content_fit(iced_core::ContentFit::Fill)
-            .into();
-
-        let mut layers: Vec<Element<'_, Message, R>> = vec![bg];
-
-        // 1. Header bar
-        let hdr_rect = theme::scale_rect(RECT_HEADER, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.gold_panel.clone(), 0.80, false, sx, sy), hdr_rect));
         let t = &self.snapshot.texts;
-        let header_row = row![
-            text(self.snapshot.settings.game_name.clone())
-                .size((20.0 * sy).max(11.0))
-                .font(font_bold)
-                .color(TITLE_GOLD),
-            Space::new().width(Length::Fill),
-            text(self.snapshot.status_banner.clone()).size((13.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR),
-        ]
-        .align_y(alignment::Vertical::Center)
-        .padding([0.0, 16.0 * sx]);
-        layers.push(place_rect(
-            container(header_row).width(Length::Fill).height(Length::Fill).align_y(alignment::Vertical::Center),
-            hdr_rect,
-        ));
+        let won = &self.assets.won;
+        let lbl_px = (12.0 * sy).max(9.0);
+        let btn_px = (13.0 * sy).max(9.0);
 
-        // 2. Optional Scenario / Map File Transfer Banner
-        if let Some(ft) = &self.snapshot.file_transfer {
-            let xfer_rect = theme::scale_rect(RECT_TRANSFER_BANNER, size);
-            layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.82, false, sx, sy), xfer_rect));
-            let xfer_content = self.view_transfer_panel(ft, sx, sy, font_bold, font_norm);
-            layers.push(place_rect(
-                container(xfer_content).padding([6.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-                xfer_rect,
-            ));
-        }
+        let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // 3. 8-Player + Observer Slot Matrix
-        let slots_rect = theme::scale_rect(
-            if self.snapshot.file_transfer.is_some() { RECT_SLOTS_WITH_XFER } else { RECT_SLOTS_FULL },
+        // 1. GameLabel (`Game: <name>`)
+        layers.push(place_design(
+            RECT_GAME_LABEL,
             size,
-        );
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.80, true, sx, sy), slots_rect));
-        let slots_content = self.view_slot_matrix(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(slots_content).padding([8.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-            slots_rect,
-        ));
-
-        // 4. Staging Chat Panel
-        let chat_rect = theme::scale_rect(RECT_CHAT, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.78, false, sx, sy), chat_rect));
-        let chat_content = self.view_chat_panel(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(chat_content).padding([8.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-            chat_rect,
-        ));
-
-        // 5. Full EE Multiplayer Game Settings Panel
-        let settings_rect = theme::scale_rect(RECT_SETTINGS, size);
-        layers.push(place_rect(SkinnedPanel::new(self.assets.panel.clone(), 0.82, false, sx, sy), settings_rect));
-        let settings_content = self.view_settings_panel(sx, sy, font_bold, font_norm);
-        layers.push(place_rect(
-            container(settings_content).padding([10.0 * sy, 12.0 * sx]).width(Length::Fill).height(Length::Fill),
-            settings_rect,
-        ));
-
-        // 6. Bottom Action Bar
-        let bar_rect = theme::scale_rect(RECT_BOTTOM_BAR, size);
-        let btn_skin = scaled_button_skin(&self.assets.button, sy);
-        let btn_w = 230.0 * sx;
-        let btn_h = bar_rect.height;
-
-        let primary_btn: Element<'_, Message, R> = if self.snapshot.is_host {
-            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_launch", t.start_game.clone());
-            if self.snapshot.can_launch() {
-                b = b.on_press(Message::LaunchGame);
-            }
-            b.into()
-        } else {
-            let label = if self.snapshot.local_is_ready() { &t.not_ready } else { &t.ready };
-            let mut b = SkinnedButton::new(btn_skin.clone(), "ws_ready", label.clone());
-            if self.snapshot.local_can_ready() {
-                b = b.on_press(Message::ToggleReady);
-            }
-            b.into()
-        };
-
-        // the host's leaving ends the game for all (`GameStagingCtrl.DissolveGame`)
-        let leave_label = if self.snapshot.is_host { &t.dissolve_game } else { &t.leave_game };
-        let leave_btn: Element<'_, Message, R> =
-            SkinnedButton::new(btn_skin, "ws_leave", leave_label.clone()).on_press(Message::LeaveGame).into();
-
-        let btn_row = row![
-            Space::new().width(Length::Fill),
-            container(primary_btn).width(Length::Fixed(btn_w)).height(Length::Fixed(btn_h)),
-            Space::new().width(32.0 * sx),
-            container(leave_btn).width(Length::Fixed(btn_w)).height(Length::Fixed(btn_h)),
-            Space::new().width(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill);
-        layers.push(place_rect(btn_row, bar_rect));
-
-        Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
-    }
-
-    fn view_transfer_panel<'a, R: UiRenderer + 'static>(
-        &'a self,
-        ft: &'a FileTransferState,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let done = ft.completed_count();
-        let total = ft.players.len();
-        let banner_color = if ft.all_complete() { STATUS_GOOD_COLOR } else { STATUS_WARN_COLOR };
-        let header = row![
-            text(ft.file_name.clone()).size((12.0 * sy).max(9.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().width(Length::Fill),
-            text(format!("{done}/{total}  {}", t.percent(ft.overall_percent())))
-                .size((11.0 * sy).max(9.0))
-                .font(font_bold)
-                .color(banner_color),
-        ]
-        .align_y(alignment::Vertical::Center);
-
-        let mut rows = column![].spacing(3.0 * sy).width(Length::Fill);
-        for p in &ft.players {
-            let pct = p.percent.min(100);
-            let fill_portion = u16::from(pct).max(1);
-            let rem_portion = u16::from(100u8.saturating_sub(pct));
-            let bar_color = p.status.color();
-            let bar_inner: Element<'_, Message, R> = if pct == 0 {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            } else if rem_portion == 0 {
-                container(Space::new().width(Length::Fill).height(Length::Fill))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .style(move |_| container::Style { background: Some(bar_color.into()), ..Default::default() })
-                    .into()
-            } else {
-                row![
-                    container(Space::new().width(Length::Fill).height(Length::Fill))
-                        .width(Length::FillPortion(fill_portion))
-                        .height(Length::Fill)
-                        .style(move |_| container::Style { background: Some(bar_color.into()), ..Default::default() }),
-                    Space::new().width(Length::FillPortion(rem_portion)).height(Length::Fill),
-                ]
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
-            };
-
-            let progress_bar = container(bar_inner)
-                .width(Length::FillPortion(4))
-                .height(Length::Fixed(12.0 * sy))
-                .style(|_| container::Style {
-                    background: Some(PROGRESS_TRACK_BG.into()),
-                    border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                });
-
-            rows = rows.push(
-                row![
-                    text(p.player_name.clone())
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_norm)
-                        .color(Color::WHITE)
-                        .width(Length::Fixed(110.0 * sx)),
-                    progress_bar,
-                    Space::new().width(8.0 * sx),
-                    text(t.percent(pct))
-                        .size((11.0 * sy).max(9.0))
-                        .font(font_bold)
-                        .color(p.status.color())
-                        .width(Length::Fixed(44.0 * sx)),
-                ]
-                .align_y(alignment::Vertical::Center),
-            );
-        }
-
-        column![header, Space::new().height(4.0 * sy), scrollable(rows).width(Length::Fill).height(Length::Fill)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    }
-
-    fn view_slot_matrix<'a, R: UiRenderer + 'static>(
-        &'a self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let hdr_sz = (11.0 * sy).max(9.0);
-        let header = container(
             row![
-                text("#").size(hdr_sz).font(font_bold).color(TITLE_GOLD).width(Length::Fixed(18.0 * sx)),
-                text(t.players_heading.clone())
-                    .size(hdr_sz)
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::FillPortion(4)),
-                text(t.team_heading.clone())
-                    .size(hdr_sz)
-                    .font(font_bold)
-                    .color(TITLE_GOLD)
-                    .width(Length::Fixed(38.0 * sx)),
-                Space::new().width(Length::Fixed(52.0 * sx)),
-                Space::new().width(Length::Fixed(42.0 * sx)),
-                // the ready marks' column (the old list's is an icon, `GameUserListCtrl.Ready`)
-                Space::new().width(Length::Fixed(36.0 * sx)),
-                Space::new().width(Length::Fixed(78.0 * sx)),
-            ]
-            .spacing(4.0 * sx)
-            .padding([4.0 * sy, 6.0 * sx]),
-        )
-        .style(|_| container::Style {
-            background: Some(HEADER_BG.into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-            ..Default::default()
-        })
-        .width(Length::Fill);
+                text(format!("{}: ", t.game_prefix)).size(lbl_px).font(font_norm).color(Color::WHITE),
+                text(self.snapshot.settings.game_name.clone()).size(lbl_px).font(font_norm).color(Color::WHITE),
+            ],
+        ));
 
-        let small_flat = theme::flat_button_skin(0.55, (11.0 * sy).max(8.0));
-        let mut check_skin = self.assets.controls.checkbox.clone();
-        check_skin.text_size = (10.0 * sy).max(8.0);
-        check_skin.icon_size = (14.0 * sy).max(10.0);
-
-        let mut rows_col = column![].spacing(3.0 * sy).width(Length::Fill);
-        let row_h = (25.0 * sy).max(18.0);
-        let cell_sz = (11.0 * sy).max(9.0);
-
-        for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
-            let can_edit = self.can_edit_slot(idx);
-            let active = slot.kind.is_active_player();
-            let is_local = slot.kind.is_local();
-
-            // Slot / Player cell
-            let kind_cell: Element<'_, Message, R> = if self.snapshot.is_host && !slot.kind.is_human() {
-                FlatButton::new(small_flat.clone(), SLOT_KIND_KEYS[idx], t.slot_label(&slot.kind))
-                    .on_press(Message::CycleSlotKind(idx))
-                    .into()
-            } else {
-                let text_color = if is_local {
-                    TITLE_GOLD
-                } else if slot.kind.is_human() {
-                    Color::WHITE
-                } else {
-                    MUTED_TEXT
-                };
-                container(
-                    text(t.slot_label(&slot.kind))
-                        .size(cell_sz)
-                        .font(if is_local || slot.kind.is_host() { font_bold } else { font_norm })
-                        .color(text_color),
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(alignment::Vertical::Center)
-                .padding([0.0, 4.0 * sx])
-                .into()
-            };
-
-            // Team cell
-            let team_cell: Element<'_, Message, R> = if active {
-                let mut b = FlatButton::new(small_flat.clone(), SLOT_TEAM_KEYS[idx], slot.team.label());
-                if can_edit && (self.snapshot.is_host || !self.snapshot.settings.lock_teams) {
-                    b = b.on_press(Message::CycleSlotTeam(idx));
-                }
-                b.into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            };
-
-            // Color cell
-            let color_cell: Element<'_, Message, R> = if active {
-                // a swatch of the lobby's colour (the lobby names none)
-                let crgb = self.snapshot.color(slot.color_idx);
-                let mut cskin = small_flat.clone();
-                cskin.background = Color::from_rgba(crgb.r, crgb.g, crgb.b, 0.78);
-                cskin.pressed_background = crgb;
-                let mut b = FlatButton::new(cskin, SLOT_COLOR_KEYS[idx], String::new());
-                if can_edit {
-                    b = b.on_press(Message::CycleSlotColor(idx));
-                }
-                b.into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            };
-
-            // Ping cell
-            let ping_cell: Element<'_, Message, R> = match &slot.kind {
-                SlotKind::Human { ping_ms, is_host, .. } => {
-                    let (label, color) = if *is_host {
-                        (String::new(), PING_GOOD_COLOR)
-                    } else {
-                        (ping_ms.to_string(), ping_color(*ping_ms))
-                    };
-                    container(text(label).size((10.0 * sy).max(8.0)).font(font_bold).color(color))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_y(alignment::Vertical::Center)
-                        .into()
-                }
-                _ => Space::new().width(Length::Fill).height(Length::Fill).into(),
-            };
-
-            // Ready cell
-            let ready_cell: Element<'_, Message, R> = match &slot.kind {
-                SlotKind::Human { is_host, is_local, .. } => {
-                    let mut toggle =
-                        SkinnedToggle::new(check_skin.clone(), SLOT_READY_KEYS[idx], "", *is_host || slot.ready);
-                    if *is_local && !*is_host && self.snapshot.local_can_ready() {
-                        toggle = toggle.on_press(Message::ToggleReady);
-                    }
-                    container(toggle)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .align_x(alignment::Horizontal::Center)
-                        .align_y(alignment::Vertical::Center)
-                        .into()
-                }
-                _ => Space::new().width(Length::Fill).height(Length::Fill).into(),
-            };
-
-            // Kick / Ban actions (Host only, non-host human)
-            let act_cell: Element<'_, Message, R> = if self.snapshot.is_host {
-                if let SlotKind::Human { player_id, is_host: false, .. } = slot.kind {
-                    row![
-                        container(
-                            FlatButton::new(small_flat.clone(), SLOT_KICK_KEYS[idx], t.kick.clone())
-                                .on_press(Message::KickPlayer(player_id)),
-                        )
-                        .width(Length::FillPortion(1))
-                        .height(Length::Fill),
-                        container(
-                            FlatButton::new(small_flat.clone(), SLOT_BAN_KEYS[idx], t.ban.clone())
-                                .on_press(Message::BanPlayer(player_id)),
-                        )
-                        .width(Length::FillPortion(1))
-                        .height(Length::Fill),
-                    ]
-                    .spacing(2.0 * sx)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into()
-                } else {
-                    Space::new().width(Length::Fill).height(Length::Fill).into()
-                }
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            };
-
-            let player_row = container(
-                row![
-                    text(format!("{}", idx + 1))
-                        .size(cell_sz)
-                        .font(font_bold)
-                        .color(MUTED_TEXT)
-                        .width(Length::Fixed(18.0 * sx)),
-                    container(kind_cell).width(Length::FillPortion(4)).height(Length::Fixed(row_h)),
-                    container(team_cell).width(Length::Fixed(38.0 * sx)).height(Length::Fixed(row_h)),
-                    container(color_cell).width(Length::Fixed(52.0 * sx)).height(Length::Fixed(row_h)),
-                    container(ping_cell).width(Length::Fixed(42.0 * sx)).height(Length::Fixed(row_h)),
-                    container(ready_cell).width(Length::Fixed(36.0 * sx)).height(Length::Fixed(row_h)),
-                    container(act_cell).width(Length::Fixed(78.0 * sx)).height(Length::Fixed(row_h)),
-                ]
-                .spacing(4.0 * sx)
-                .align_y(alignment::Vertical::Center)
-                .padding([2.0 * sy, 6.0 * sx]),
-            )
-            .style(move |_| container::Style {
-                background: Some((if idx % 2 == 1 { ROW_ALT_BG } else { Color::TRANSPARENT }).into()),
-                ..Default::default()
-            })
-            .width(Length::Fill);
-
-            rows_col = rows_col.push(player_row);
-        }
-
-        // Observer slots (only when the lobby has them)
-        if !self.snapshot.observers.is_empty() {
-            rows_col = rows_col.push(
-                container(text(t.observe.clone()).size((11.0 * sy).max(9.0)).font(font_bold).color(SUBHEADER_COLOR))
-                    .padding([4.0 * sy, 6.0 * sx]),
-            );
-        }
-
-        for (idx, obs) in self.snapshot.observers.iter().take(MAX_OBSERVER_SLOTS).enumerate() {
-            let obs_kind_cell: Element<'_, Message, R> =
-                if self.snapshot.is_host && !matches!(obs.kind, ObserverKind::Human { .. }) {
-                    FlatButton::new(small_flat.clone(), OBS_KIND_KEYS[idx], t.observer_label(&obs.kind))
-                        .on_press(Message::CycleObserverKind(idx))
-                        .into()
-                } else {
-                    let is_local = matches!(obs.kind, ObserverKind::Human { is_local: true, .. });
-                    container(
-                        text(t.observer_label(&obs.kind))
-                            .size(cell_sz)
-                            .font(if is_local { font_bold } else { font_norm })
-                            .color(if is_local { TITLE_GOLD } else { MUTED_TEXT }),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_y(alignment::Vertical::Center)
-                    .padding([0.0, 4.0 * sx])
-                    .into()
-                };
-
-            let (ping_txt, obs_ready, obs_actions): (String, Option<bool>, Element<'_, Message, R>) = match &obs.kind {
-                ObserverKind::Human { player_id, ping_ms, ready, .. } => {
-                    let act: Element<'_, Message, R> = if self.snapshot.is_host {
-                        row![
-                            container(
-                                FlatButton::new(small_flat.clone(), OBS_KICK_KEYS[idx], t.kick.clone())
-                                    .on_press(Message::KickPlayer(*player_id)),
-                            )
-                            .width(Length::FillPortion(1))
-                            .height(Length::Fill),
-                            container(
-                                FlatButton::new(small_flat.clone(), OBS_BAN_KEYS[idx], t.ban.clone())
-                                    .on_press(Message::BanPlayer(*player_id)),
-                            )
-                            .width(Length::FillPortion(1))
-                            .height(Length::Fill),
-                        ]
-                        .spacing(2.0 * sx)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .into()
-                    } else {
-                        Space::new().width(Length::Fill).height(Length::Fill).into()
-                    };
-                    (ping_ms.to_string(), Some(*ready), act)
-                }
-                _ => (String::new(), None, Space::new().width(Length::Fill).height(Length::Fill).into()),
-            };
-            // the ready mark as the players' (a box, no words)
-            let obs_ready_cell: Element<'_, Message, R> = match obs_ready {
-                Some(ready) => container(SkinnedToggle::new(check_skin.clone(), OBS_READY_KEYS[idx], "", ready))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_x(alignment::Horizontal::Center)
-                    .align_y(alignment::Vertical::Center)
-                    .into(),
-                None => Space::new().width(Length::Fill).height(Length::Fill).into(),
-            };
-
-            let obs_row = container(
-                row![
-                    text(format!("{}", MAX_PLAYER_SLOTS + idx + 1))
-                        .size(cell_sz)
-                        .font(font_bold)
-                        .color(MUTED_TEXT)
-                        .width(Length::Fixed(18.0 * sx)),
-                    container(obs_kind_cell).width(Length::FillPortion(7)).height(Length::Fixed(row_h)),
-                    container(text(ping_txt).size((10.0 * sy).max(8.0)).font(font_bold).color(PING_GOOD_COLOR))
-                        .width(Length::Fixed(42.0 * sx))
-                        .height(Length::Fixed(row_h))
-                        .align_y(alignment::Vertical::Center),
-                    container(obs_ready_cell).width(Length::Fixed(36.0 * sx)).height(Length::Fixed(row_h)),
-                    container(obs_actions).width(Length::Fixed(78.0 * sx)).height(Length::Fixed(row_h)),
-                ]
-                .spacing(4.0 * sx)
-                .align_y(alignment::Vertical::Center)
-                .padding([2.0 * sy, 6.0 * sx]),
-            )
-            .style(move |_| container::Style {
-                background: Some((if idx % 2 == 1 { ROW_ALT_BG } else { Color::TRANSPARENT }).into()),
-                ..Default::default()
-            })
-            .width(Length::Fill);
-
-            rows_col = rows_col.push(obs_row);
-        }
-
-        column![header, Space::new().height(3.0 * sy), scrollable(rows_col).width(Length::Fill).height(Length::Fill)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    }
-
-    fn view_settings_panel<'a, R: UiRenderer + 'static>(
-        &'a self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let g = &self.snapshot.settings;
-        let is_host = self.snapshot.is_host;
-        let label_sz = (11.0 * sy).max(9.0);
-        let row_h = (22.0 * sy).max(17.0);
-        let label_w = 104.0 * sx;
-
-        let mut combo_skin = self.assets.controls.combo.clone();
-        combo_skin.text_size = (11.0 * sy).max(9.0);
-
-        let read_only = |value: String| -> Element<'a, Message, R> {
-            container(text(value).size(label_sz).font(font_norm).color(Color::WHITE))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding([2.0 * sy, 6.0 * sx])
-                .align_y(alignment::Vertical::Center)
-                .style(|_| container::Style {
-                    background: Some(READONLY_BG.into()),
-                    border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                })
-                .into()
-        };
-        let labelled = |label: &str, control: Element<'a, Message, R>| -> Element<'a, Message, R> {
-            row![
-                text(format!("{label}:"))
-                    .size(label_sz)
-                    .font(font_bold)
-                    .color(SUBHEADER_COLOR)
-                    .width(Length::Fixed(label_w)),
-                container(control).width(Length::Fill).height(Length::Fixed(row_h)),
-            ]
-            .align_y(alignment::Vertical::Center)
-            .spacing(4.0 * sx)
-            .into()
-        };
-        let make_picker = |label: &str,
-                           key: &'static str,
-                           options: &[String],
-                           selected: usize,
-                           on_select: fn(usize) -> Message|
-         -> Element<'a, Message, R> {
-            let control = if is_host {
-                SkinnedCombo::new(combo_skin.clone(), key, options.to_vec(), selected, on_select).into()
-            } else {
-                read_only(entry(options, selected).to_owned())
-            };
-            labelled(label, control)
-        };
-
-        let mut col = column![
-            text(t.game_options.clone()).size((14.0 * sy).max(10.0)).font(font_bold).color(TITLE_GOLD),
-            Space::new().height(4.0 * sy),
-            make_picker(&t.game_type, "ws_game_mode", &t.game_types, g.game_mode.index(), Message::GameModeSelected),
-        ]
-        .spacing(5.0 * sy)
-        .width(Length::Fill);
-
-        // the scenario's or saved game's file
-        if g.game_mode != GameMode::RandomMap {
-            let file_label = g.selected_file.clone().unwrap_or_default();
-            let file_row: Element<'_, Message, R> = if is_host {
-                let load_btn = FlatButton::new(
-                    theme::flat_button_skin(0.65, (11.0 * sy).max(9.0)),
-                    "ws_load_file",
-                    t.load.clone(),
-                )
-                .on_press(Message::RequestLoadFile);
-                row![
-                    text(file_label)
-                        .size((10.0 * sy).max(8.0))
-                        .font(font_norm)
-                        .color(STATUS_WARN_COLOR)
-                        .width(Length::Fill),
-                    container(load_btn).width(Length::Fixed(104.0 * sx)).height(Length::Fixed(row_h)),
-                ]
-                .align_y(alignment::Vertical::Center)
-                .spacing(4.0 * sx)
-                .into()
-            } else {
-                text(file_label).size((10.0 * sy).max(8.0)).font(font_norm).color(STATUS_WARN_COLOR).into()
-            };
-            col = col.push(file_row);
-        }
-
-        let unit_limits = unit_limit_options();
-        let wonders_opts = t.wonders_options();
-        col = col
-            .push(make_picker(
-                &t.map_type,
-                "ws_map_type",
-                &self.snapshot.map_types,
-                g.map_type_idx,
-                Message::MapTypeSelected,
-            ))
-            .push(make_picker(&t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected))
-            .push(make_picker(
-                &t.starting_epoch,
-                "ws_epoch_start",
-                &t.epochs,
-                g.starting_epoch_idx,
-                Message::StartEpochSelected,
-            ))
-            .push(make_picker(
-                &t.ending_epoch,
-                "ws_epoch_end",
-                &t.epochs,
-                g.ending_epoch_idx,
-                Message::EndEpochSelected,
-            ))
-            .push(make_picker(
-                &t.resources_label,
-                "ws_resources",
-                &t.resources,
-                g.resources_idx,
-                Message::ResourcesSelected,
-            ))
-            .push(make_picker(&t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected))
-            .push(make_picker(
-                &t.difficulty,
-                "ws_difficulty",
-                &t.difficulties,
-                g.difficulty_idx,
-                Message::DifficultySelected,
-            ))
-            .push(make_picker(&t.game_speed, "ws_game_speed", &t.speeds, g.game_speed_idx, Message::GameSpeedSelected))
-            .push(make_picker(
-                &t.unit_limit,
-                "ws_unit_limit",
-                &unit_limits,
-                unit_limit_index(g.unit_limit),
-                Message::UnitLimitSelected,
-            ))
-            .push(make_picker(&t.wonders_label, "ws_wonders", &wonders_opts, g.wonders_idx, Message::WondersSelected));
-
-        // the rule flags (2 columns x 2 rows)
-        let mut check_skin = self.assets.controls.checkbox.clone();
-        check_skin.text_size = (11.0 * sy).max(9.0);
-        check_skin.icon_size = (15.0 * sy).max(11.0);
-
-        let make_check = |key: &'static str, label: &str, checked: bool, msg: Message| -> Element<'a, Message, R> {
-            let mut toggle = SkinnedToggle::new(check_skin.clone(), key, label.to_owned(), checked);
-            if is_host {
-                toggle = toggle.on_press(msg);
-            }
-            container(toggle).width(Length::FillPortion(1)).height(Length::Fixed((20.0 * sy).max(16.0))).into()
-        };
-
-        col = col
-            .push(Space::new().height(4.0 * sy))
-            .push(row![
-                make_check("ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
-                make_check("ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
-            ])
-            .push(row![
-                make_check("ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
-                make_check("ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
-            ]);
-
-        // the launch's state: the ready count, the local download, or why the host cannot start
-        let (ready_h, total_h) = self.snapshot.human_ready_counts();
-        let ready_line = format!("{} {ready_h}/{total_h}", t.ready);
-        let (summary_text, summary_color) = match self.snapshot.launch_readiness() {
-            Ok(()) => (ready_line, STATUS_GOOD_COLOR),
-            Err(LaunchBlockReason::NotHost) => match &self.snapshot.file_transfer {
-                Some(ft) if !self.snapshot.local_can_ready() => {
-                    (t.percent(ft.player_percent(self.snapshot.local_player_id)), STATUS_WARN_COLOR)
-                }
-                _ => (ready_line, SUBHEADER_COLOR),
-            },
-            Err(LaunchBlockReason::TransfersIncomplete) => match &self.snapshot.file_transfer {
-                Some(ft) => (t.percent(ft.overall_percent()), STATUS_WARN_COLOR),
-                None => (ready_line, STATUS_WARN_COLOR),
-            },
-            Err(LaunchBlockReason::AllSameTeam) => (t.everyone_on_same_team.clone(), STATUS_WARN_COLOR),
-            Err(LaunchBlockReason::NotEnoughPlayers | LaunchBlockReason::PlayersNotReady) => {
-                (ready_line, STATUS_WARN_COLOR)
-            }
-        };
-
-        col = col.push(Space::new().height(Length::Fill)).push(
-            container(text(summary_text).size((11.0 * sy).max(9.0)).font(font_bold).color(summary_color))
-                .padding([5.0 * sy, 8.0 * sx])
-                .width(Length::Fill)
-                .style(|_| container::Style {
-                    background: Some(HEADER_BG.into()),
-                    border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                }),
-        );
-
-        col.height(Length::Fill).into()
-    }
-
-    fn view_chat_panel<'a, R: UiRenderer + 'static>(
-        &'a self,
-        sx: f32,
-        sy: f32,
-        font_bold: Font,
-        font_norm: Font,
-    ) -> Element<'a, Message, R> {
+        // 2. Top-left GameChat (`GameStagingCtrl.cfg`)
         let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
         for entry in &self.snapshot.chat {
             let line = if entry.is_system {
-                text(format!("* {}", entry.text)).size((12.0 * sy).max(9.0)).font(font_norm).color(SYSTEM_CHAT_COLOR)
+                text(format!("* {}", entry.text)).size(lbl_px).font(font_norm).color(SYSTEM_CHAT_COLOR)
             } else {
-                text(format!("{}: {}", entry.sender, entry.text))
-                    .size((12.0 * sy).max(9.0))
-                    .font(font_norm)
-                    .color(Color::WHITE)
+                text(format!("{}: {}", entry.sender, entry.text)).size(lbl_px).font(font_norm).color(Color::WHITE)
             };
             lines = lines.push(line);
         }
+        layers.push(place_design(
+            RECT_CHAT_LOG,
+            size,
+            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
+                .padding([4.0 * sy, 6.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
 
-        let log_box = container(scrollable(lines).width(Length::Fill).height(Length::Fill))
-            .padding([5.0 * sy, 8.0 * sx])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(INPUT_BG.into()),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            });
-
-        let t = &self.snapshot.texts;
         let chat_edit = text_input("", &self.chat_input)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
-            .size((12.0 * sy).max(9.0))
+            .size(lbl_px)
             .font(font_norm)
-            .padding([4.0 * sy, 8.0 * sx])
+            .padding([3.0 * sy, 6.0 * sx])
             .style(input_style);
-        let chat_edit_probed: Element<'_, Message, R> =
-            ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit).into();
+        layers.push(place_design(
+            RECT_CHAT_INPUT,
+            size,
+            ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit),
+        ));
 
         let send_btn: Element<'_, Message, R> =
-            FlatButton::new(theme::flat_button_skin(0.65, (12.0 * sy).max(9.0)), "ws_chat_send", t.send.clone())
+            WonButton::new(won.option_button.clone(), t.send.clone(), lbl_px, sx, sy)
                 .on_press(Message::SendChat)
                 .into();
+        layers.push(place_design(RECT_CHAT_SEND, size, ProbeWrap::new("ws_chat_send", t.send.clone(), send_btn)));
 
-        let input_row = row![
-            container(chat_edit_probed).width(Length::Fill).height(Length::Fixed(28.0 * sy)),
-            Space::new().width(6.0 * sx),
-            container(send_btn).width(Length::Fixed(84.0 * sx)).height(Length::Fixed(28.0 * sy)),
-        ]
-        .align_y(alignment::Vertical::Center);
+        // 3. Middle splitter buttons: Start Game / Ready stacked over Dissolve / Leave Game
+        let (primary_key, primary_label, primary_msg, primary_disabled) = if self.snapshot.is_host {
+            let ok = self.snapshot.can_launch();
+            ("ws_launch", t.start_game.clone(), ok.then_some(Message::LaunchGame), !ok)
+        } else {
+            let label = if self.snapshot.local_is_ready() { t.not_ready.clone() } else { t.ready.clone() };
+            let ok = self.snapshot.local_can_ready();
+            ("ws_ready", label, ok.then_some(Message::ToggleReady), !ok)
+        };
+        let primary_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), primary_label.clone(), btn_px, sx, sy)
+                .disabled(primary_disabled)
+                .on_press_maybe(primary_msg)
+                .into();
+        layers.push(place_design(RECT_START_BTN, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
 
-        column![
-            text(t.lobby_chat.clone()).size((13.0 * sy).max(10.0)).font(font_bold).color(SUBHEADER_COLOR),
-            Space::new().height(3.0 * sy),
-            log_box,
-            Space::new().height(5.0 * sy),
-            input_row,
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
+        let leave_btn: Element<'_, Message, R> =
+            WonButton::new(won.option_button.clone(), leave_label.clone(), btn_px, sx, sy)
+                .on_press(Message::LeaveGame)
+                .into();
+        layers.push(place_design(RECT_LEAVE_BTN, size, ProbeWrap::new("ws_leave", leave_label, leave_btn)));
+
+        // 4. Top-right GameUserList (`GameUserListCtrl.cfg`) + Kick button
+        let mut users = column![].spacing(2.0 * sy).width(Length::Fill);
+        let mut kick_target: Option<u16> = None;
+        for slot in &self.snapshot.slots {
+            if let SlotKind::Human { player_id, name, is_host, .. } = &slot.kind {
+                if !*is_host && kick_target.is_none() {
+                    kick_target = Some(*player_id);
+                }
+                users = users.push(text(name.clone()).size(lbl_px).font(font_norm).color(Color::WHITE));
+            }
+        }
+        layers.push(place_design(
+            RECT_USER_LIST,
+            size,
+            container(scrollable(users).width(Length::Fill).height(Length::Fill))
+                .padding([4.0 * sy, 8.0 * sx])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
+        let can_kick = self.snapshot.is_host && kick_target.is_some();
+        layers.push(place_design(
+            RECT_KICK_BTN,
+            size,
+            WonButton::new(won.option_button.clone(), t.kick.clone(), lbl_px, sx, sy)
+                .disabled(!can_kick)
+                .on_press_maybe(if can_kick { kick_target.map(Message::KickPlayer) } else { None }),
+        ));
+
+        // 5. BottomTabCtrl: Game Options / Team Chat tabs + frame
+        layers.push(place_design(
+            RECT_BOTTOM_TAB_0,
+            size,
+            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy).active(true),
+        ));
+        layers.push(place_design(
+            RECT_BOTTOM_TAB_1,
+            size,
+            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy),
+        ));
+        layers.push(place_design(
+            RECT_BOTTOM_FRAME,
+            size,
+            container(Space::new().width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(framed_box_style),
+        ));
+
+        // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
+        self.push_game_options_layers(&mut layers, size, sx, sy, font_bold);
+
+        // 7. Bottom-right PlayerOptionsCtrl (exact 8-row layout matching `PlayerOptionsCtrl.cfg`)
+        self.push_player_options_layers(&mut layers, size, sx, sy, font_bold, font_norm);
+
+        skin::won_root_chrome(
+            won,
+            size,
+            [&t.lan_tab, &t.direct_connect_tab, &t.game_tab, &t.options_tab, &t.help_tab],
+            2,
+            true,
+            &t.logout,
+            "ws_logout",
+            Some(Message::LeaveGame),
+            layers,
+        )
+    }
+
+    fn push_game_options_layers<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+        font_bold: Font,
+    ) {
+        let g = &self.snapshot.settings;
+        let t = &self.snapshot.texts;
+        let won = &self.assets.won;
+        let is_host = self.snapshot.is_host;
+        let lbl_px = (11.0 * sy).max(8.0);
+        let val_px = (11.0 * sy).max(8.0);
+
+        let mut push_combo = |x0: f32,
+                              y0: f32,
+                              label: &str,
+                              key: &'static str,
+                              options: &[String],
+                              selected: usize,
+                              on_select: fn(usize) -> Message| {
+            layers.push(place_design(
+                [x0, y0, x0 + 150.0, y0 + 15.0],
+                size,
+                text(label.to_owned()).size(lbl_px).font(font_bold).color(Color::WHITE),
+            ));
+            let current = options.get(selected).cloned().unwrap_or_default();
+            let next_msg =
+                if is_host && !options.is_empty() { Some(on_select((selected + 1) % options.len())) } else { None };
+            let combo: Element<'a, Message, R> =
+                WonCombo::new(won.combo_button.clone(), current.clone(), val_px, sx, sy, is_host)
+                    .on_press_maybe(next_msg)
+                    .into();
+            let elem: Element<'a, Message, R> =
+                if is_host { ProbeWrap::new(key, current, combo).into() } else { combo };
+            layers.push(place_design([x0, y0 + 16.0, x0 + 150.0, y0 + 38.0], size, elem));
+        };
+
+        let unit_limits = unit_limit_options();
+        let wonders_opts = t.wonders_options();
+
+        // Column 1 (`x = 40..190`)
+        push_combo(
+            40.0,
+            396.0,
+            &t.game_type,
+            "ws_game_mode",
+            &t.game_types,
+            g.game_mode.index(),
+            Message::GameModeSelected,
+        );
+        push_combo(40.0, 434.0, &t.map_size, "ws_map_size", &t.map_sizes, g.map_size_idx, Message::MapSizeSelected);
+        push_combo(
+            40.0,
+            472.0,
+            &t.map_type,
+            "ws_map_type",
+            &self.snapshot.map_types,
+            g.map_type_idx,
+            Message::MapTypeSelected,
+        );
+        push_combo(
+            40.0,
+            510.0,
+            &t.resources_label,
+            "ws_resources",
+            &t.resources,
+            g.resources_idx,
+            Message::ResourcesSelected,
+        );
+        push_combo(
+            40.0,
+            548.0,
+            &t.unit_limit,
+            "ws_unit_limit",
+            &unit_limits,
+            unit_limit_index(g.unit_limit),
+            Message::UnitLimitSelected,
+        );
+        push_combo(
+            40.0,
+            586.0,
+            &t.difficulty,
+            "ws_difficulty",
+            &t.difficulties,
+            g.difficulty_idx,
+            Message::DifficultySelected,
+        );
+
+        // Column 2 (`x = 229..379`)
+        push_combo(
+            229.0,
+            396.0,
+            &t.starting_epoch,
+            "ws_epoch_start",
+            &t.epochs,
+            g.starting_epoch_idx,
+            Message::StartEpochSelected,
+        );
+        push_combo(
+            229.0,
+            434.0,
+            &t.ending_epoch,
+            "ws_epoch_end",
+            &t.epochs,
+            g.ending_epoch_idx,
+            Message::EndEpochSelected,
+        );
+        push_combo(229.0, 472.0, &t.game_variant, "ws_variant", &t.variants, g.variant_idx, Message::VariantSelected);
+        push_combo(
+            229.0,
+            510.0,
+            &t.wonders_label,
+            "ws_wonders",
+            &wonders_opts,
+            g.wonders_idx,
+            Message::WondersSelected,
+        );
+        push_combo(
+            229.0,
+            548.0,
+            &t.game_speed,
+            "ws_game_speed",
+            &t.speeds,
+            g.game_speed_idx,
+            Message::GameSpeedSelected,
+        );
+
+        if g.game_mode != GameMode::RandomMap && is_host {
+            let load_btn: Element<'a, Message, R> =
+                WonButton::new(won.option_button.clone(), t.load.clone(), lbl_px, sx, sy)
+                    .on_press(Message::RequestLoadFile)
+                    .into();
+            layers.push(place_design(
+                [194.0, 412.0, 224.0, 434.0],
+                size,
+                ProbeWrap::new("ws_load_file", t.load.clone(), load_btn),
+            ));
+        }
+
+        // Column 3 checkboxes (`x = 415..568`)
+        let checks = [
+            (414.0, "ws_reveal_map", &t.reveal_map, g.reveal_map, Message::ToggleRevealMap),
+            (442.0, "ws_custom_civs", &t.custom_civs, g.custom_civs_allowed, Message::ToggleCustomCivs),
+            (470.0, "ws_lock_teams", &t.lock_teams, g.lock_teams, Message::ToggleLockTeams),
+            (498.0, "ws_lock_speed", &t.lock_speed, g.lock_speed, Message::ToggleLockSpeed),
+        ];
+        for (y0, key, label, checked, msg) in checks {
+            let chk: Element<'a, Message, R> =
+                WonCheck::new(won.checkbox.clone(), checked, label.clone(), lbl_px, sx, sy)
+                    .disabled(!is_host)
+                    .on_press_maybe(is_host.then_some(msg))
+                    .into();
+            layers.push(place_design([415.0, y0, 568.0, y0 + 22.0], size, ProbeWrap::new(key, label.clone(), chk)));
+        }
+
+        if let Some(ft) = &self.snapshot.file_transfer {
+            layers.push(place_design(
+                [415.0, 588.0, 568.0, 624.0],
+                size,
+                column![
+                    text(ft.file_name.clone()).size(lbl_px).font(font_bold).color(skin::TEXT_ACTIVE),
+                    text(t.percent(ft.overall_percent())).size(lbl_px).font(font_bold).color(STATUS_GOOD_COLOR),
+                ],
+            ));
+        }
+
+        if matches!(self.snapshot.launch_readiness(), Err(LaunchBlockReason::AllSameTeam)) {
+            layers.push(place_design(
+                [415.0, 534.0, 568.0, 586.0],
+                size,
+                text(t.everyone_on_same_team.clone()).size(lbl_px).font(font_bold).color(STATUS_WARN_COLOR),
+            ));
+        }
+    }
+
+    fn push_player_options_layers<'a, R: UiRenderer + 'static>(
+        &'a self,
+        layers: &mut Vec<Element<'a, Message, R>>,
+        size: Size,
+        sx: f32,
+        sy: f32,
+        font_bold: Font,
+        font_norm: Font,
+    ) {
+        let t = &self.snapshot.texts;
+        let won = &self.assets.won;
+        let is_host = self.snapshot.is_host;
+        let hdr_px = (11.0 * sy).max(8.0);
+        let row_px = (11.0 * sy).max(8.0);
+
+        // Header labels (`PlayerOptionsCtrl.cfg`)
+        layers.push(place_design(
+            [605.0, 396.0, 755.0, 414.0],
+            size,
+            text(t.players_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [764.0, 396.0, 804.0, 414.0],
+            size,
+            text(t.team_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [852.0, 396.0, 912.0, 414.0],
+            size,
+            text(t.citizens_heading.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
+        ));
+        layers.push(place_design(
+            [920.0, 396.0, 996.0, 414.0],
+            size,
+            text(t.observe.clone()).size(hdr_px).font(font_bold).color(Color::WHITE),
+        ));
+
+        // 8 player slot rows (`y = 416 + idx * 32`)
+        for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
+            let y0 = 416.0 + idx as f32 * 32.0;
+            let y1 = y0 + 23.0;
+            let active = slot.kind.is_active_player();
+            let can_edit = self.can_edit_slot(idx);
+
+            // Row number (`1.` .. `8.`)
+            layers.push(place_design(
+                [580.0, y0, 602.0, y1],
+                size,
+                container(text(format!("{}.", idx + 1)).size(row_px).font(font_norm).color(Color::WHITE))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(alignment::Horizontal::Center)
+                    .align_y(alignment::Vertical::Center),
+            ));
+
+            // Player Name / Slot Kind combo (`x = 605..755`)
+            let slot_label = t.slot_label(&slot.kind);
+            let show_kind_btn = is_host;
+            let kind_msg = if is_host && !slot.kind.is_human() { Some(Message::CycleSlotKind(idx)) } else { None };
+            let kind_combo: Element<'a, Message, R> =
+                WonCombo::new(won.combo_button.clone(), slot_label.clone(), row_px, sx, sy, show_kind_btn)
+                    .on_press_maybe(kind_msg)
+                    .into();
+            let kind_elem: Element<'a, Message, R> = if is_host && !slot.kind.is_human() {
+                ProbeWrap::new(SLOT_KIND_KEYS[idx], slot_label, kind_combo).into()
+            } else {
+                kind_combo
+            };
+            layers.push(place_design([605.0, y0, 755.0, y1], size, kind_elem));
+
+            if active {
+                // Team combo (`x = 764..804`)
+                let team_label = slot.team.label().to_owned();
+                let team_combo: Element<'a, Message, R> =
+                    WonCombo::new(won.combo_button.clone(), team_label.clone(), row_px, sx, sy, can_edit)
+                        .on_press_maybe(can_edit.then_some(Message::CycleSlotTeam(idx)))
+                        .into();
+                layers.push(place_design(
+                    [764.0, y0, 804.0, y1],
+                    size,
+                    ProbeWrap::new(SLOT_TEAM_KEYS[idx], team_label, team_combo),
+                ));
+
+                // Color swatch (`x = 812..835`)
+                let swatch_color = self.snapshot.color(slot.color_idx);
+                let mut swatch = button(Space::new().width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(0)
+                    .style(move |_, _| button::Style {
+                        background: Some(swatch_color.into()),
+                        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+                        ..Default::default()
+                    });
+                if can_edit {
+                    swatch = swatch.on_press(Message::CycleSlotColor(idx));
+                }
+                layers.push(place_design(
+                    [812.0, y0, 835.0, y1],
+                    size,
+                    ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), swatch),
+                ));
+
+                // Citizens display (`5`, matching `PlayerOptionsCtrl.cfg` default)
+                layers.push(place_design(
+                    [852.0, y0, 902.0, y1],
+                    size,
+                    WonCombo::<Message>::new(won.combo_button.clone(), "5", row_px, sx, sy, can_edit),
+                ));
+
+                // Observe checkbox (`x = 928..950`) or Kick/Ban probes for non-host human when host
+                if let SlotKind::Human { player_id, is_host: target_host, .. } = &slot.kind {
+                    if is_host && !*target_host {
+                        let kick_btn: Element<'a, Message, R> =
+                            WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                                .on_press(Message::KickPlayer(*player_id))
+                                .into();
+                        let ban_btn: Element<'a, Message, R> =
+                            WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                                .on_press(Message::BanPlayer(*player_id))
+                                .into();
+                        layers.push(place_design(
+                            [914.0, y0, 954.0, y1],
+                            size,
+                            ProbeWrap::new(SLOT_KICK_KEYS[idx], t.kick.clone(), kick_btn),
+                        ));
+                        layers.push(place_design(
+                            [958.0, y0, 998.0, y1],
+                            size,
+                            ProbeWrap::new(SLOT_BAN_KEYS[idx], t.ban.clone(), ban_btn),
+                        ));
+                    } else {
+                        let obs: Element<'a, Message, R> =
+                            WonCheck::<Message>::new(won.checkbox.clone(), false, String::new(), row_px, sx, sy)
+                                .disabled(true)
+                                .into();
+                        layers.push(place_design(
+                            [928.0, y0, 952.0, y1],
+                            size,
+                            ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), obs),
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Optional observer rows (only rendered when host provides observers)
+        for (idx, obs) in self.snapshot.observers.iter().take(MAX_OBSERVER_SLOTS).enumerate() {
+            let y0 = 672.0 + idx as f32 * 22.0;
+            let label = t.observer_label(&obs.kind);
+            let is_human_obs = matches!(obs.kind, ObserverKind::Human { .. });
+            let kind_msg = if is_host && !is_human_obs { Some(Message::CycleObserverKind(idx)) } else { None };
+            let combo: Element<'a, Message, R> =
+                WonCombo::new(won.combo_button.clone(), label.clone(), row_px, sx, sy, is_host)
+                    .on_press_maybe(kind_msg)
+                    .into();
+            layers.push(place_design(
+                [605.0, y0, 755.0, y0 + 20.0],
+                size,
+                ProbeWrap::new(OBS_KIND_KEYS[idx], label, combo),
+            ));
+            if let ObserverKind::Human { player_id, ready, .. } = &obs.kind {
+                if is_host {
+                    let kb: Element<'a, Message, R> =
+                        WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                            .on_press(Message::KickPlayer(*player_id))
+                            .into();
+                    let bb: Element<'a, Message, R> =
+                        WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                            .on_press(Message::BanPlayer(*player_id))
+                            .into();
+                    layers.push(place_design(
+                        [914.0, y0, 954.0, y0 + 20.0],
+                        size,
+                        ProbeWrap::new(OBS_KICK_KEYS[idx], t.kick.clone(), kb),
+                    ));
+                    layers.push(place_design(
+                        [958.0, y0, 998.0, y0 + 20.0],
+                        size,
+                        ProbeWrap::new(OBS_BAN_KEYS[idx], t.ban.clone(), bb),
+                    ));
+                }
+                let ready_w: Element<'a, Message, R> =
+                    WonCheck::<Message>::new(won.checkbox.clone(), *ready, String::new(), row_px, sx, sy).into();
+                layers.push(place_design(
+                    [880.0, y0, 904.0, y0 + 20.0],
+                    size,
+                    ProbeWrap::new(OBS_READY_KEYS[idx], String::new(), ready_w),
+                ));
+            }
+        }
     }
 }
 
-fn ping_color(ping_ms: u16) -> Color {
-    if ping_ms <= 80 {
-        PING_GOOD_COLOR
-    } else if ping_ms <= 180 {
-        PING_MED_COLOR
-    } else {
-        PING_HIGH_COLOR
+fn framed_box_style(_theme: &iced_core::Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.50).into()),
+        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
+        ..Default::default()
     }
-}
-
-fn scaled_button_skin(skin: &ButtonSkin, sy: f32) -> ButtonSkin {
-    let mut s = skin.clone();
-    s.text_size = (17.0 * sy).max(11.0);
-    s
-}
-
-fn place_rect<'a, M: 'a, R: UiRenderer + 'a>(
-    content: impl Into<Element<'a, M, R>>,
-    rect: iced_core::Rectangle,
-) -> Element<'a, M, R> {
-    theme::place(content, rect.x, rect.y, Length::Fixed(rect.width), Length::Fixed(rect.height))
 }
 
 fn input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
     let border_color = match status {
-        text_input::Status::Focused { .. } => TITLE_GOLD,
-        text_input::Status::Hovered => Color::WHITE,
-        _ => theme::CONTROL_BORDER_COLOR,
+        text_input::Status::Focused { .. } => skin::TEXT_ACTIVE,
+        _ => Color::WHITE,
     };
     text_input::Style {
         background: INPUT_BG.into(),
         border: Border { color: border_color, width: 1.0, radius: 0.0.into() },
         icon: Color::WHITE,
-        placeholder: MUTED_TEXT,
+        placeholder: skin::TEXT_DISABLED,
         value: Color::WHITE,
         selection: ROW_SELECTED_BG,
     }

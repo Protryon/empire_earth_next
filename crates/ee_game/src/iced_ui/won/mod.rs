@@ -4,6 +4,8 @@
 
 use super::ScreenId;
 
+pub(super) mod skin;
+
 #[cfg(not(test))]
 mod lan;
 #[cfg(not(test))]
