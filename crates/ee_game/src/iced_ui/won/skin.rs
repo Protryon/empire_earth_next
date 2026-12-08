@@ -261,10 +261,11 @@ impl WonSimpleFrames {
     }
 }
 
-/// All artwork, 9-slice skins, and `.cfg`-parsed layout geometry for the WON Lobby screens.
+/// All artwork, 9-slice skins, and pure-Rust layout geometry for the WON Lobby screens.
 #[derive(Clone, Debug)]
 pub struct WonSkinAssets {
     pub layout: WonLayout,
+    pub main_bg: image::Handle,
     pub main_bg_tile: image::Handle,
     pub fleet_bg: image::Handle,
     pub game_logo: image::Handle,
@@ -425,6 +426,7 @@ impl WonSkinAssets {
         };
         WonSkinAssets {
             layout: WonLayout::new(),
+            main_bg: solid_rgba(64, 48, [34, 24, 18, 255]).handle(),
             main_bg_tile: solid_rgba(32, 32, [214, 204, 192, 255]).handle(),
             fleet_bg: solid_rgba(64, 48, [18, 24, 34, 255]).handle(),
             game_logo: framed_rgba(64, 36, [236, 228, 210, 255], [140, 120, 90, 255]).handle(),
@@ -462,6 +464,7 @@ impl WonSkinAssets {
 
     /// Loads the real WON Lobby textures from `Data/WONLobby Resources/` with pure-Rust layout geometry.
     pub fn load() -> Result<Self, String> {
+        let main_bg = load_won_handle("Images/main_menu_compilation.jpg")?;
         let main_bg_tile = load_won_handle("Images/MainBackgroundTile.jpg")?;
         let fleet_bg = load_won_handle("Images/bkg_fleet.jpg")?;
         let game_logo_img = load_won_jpg("Images/Logo.jpg")?;
@@ -507,6 +510,7 @@ impl WonSkinAssets {
 
         Ok(WonSkinAssets {
             layout,
+            main_bg,
             main_bg_tile,
             fleet_bg,
             game_logo: game_logo_img.handle(),

@@ -63,6 +63,7 @@ fn sample_snapshot(selected: Option<usize>, difficulty: usize) -> Snapshot {
         description: "Sail across the Aegean and besiege Troy.".into(),
         difficulties: vec!["Easy".into(), "Medium".into(), "Hard".into()],
         difficulty,
+        backdrop: None,
     }
 }
 
@@ -172,6 +173,18 @@ fn emitted_events_are_valid_toolkit_scenario_events() {
     assert!(is_scenario_event(EVENT_DIFFICULTY));
     assert!(matches!(s.update(Message::Start), Some(Action::Event(ev)) if is_scenario_event(ev)));
     assert!(matches!(s.update(Message::Back), Some(Action::Event(ev)) if is_scenario_event(ev)));
+}
+
+#[test]
+fn dynamic_backdrop_is_preloaded_and_overrides_default_background() {
+    theme::load_test_fonts();
+    let mut snap = sample_snapshot(Some(0), 1);
+    let custom = theme::synthetic_background(210);
+    snap.backdrop = Some(custom.clone());
+    let screen = CampaignScenarioScreen::new(Assets::synthetic(), snap);
+    let preloaded = screen.preload_images();
+    assert_eq!(preloaded.len(), 2);
+    assert!(preloaded.contains(&custom));
 }
 
 #[test]
