@@ -2,11 +2,11 @@
 //! `docs/progress/renderer-simplification-plan.md`).
 //!
 //! Stores complete [`LoadedModel`] hierarchies (nodes, local transforms, materials, LOD ranges, bounding volumes, and
-//! preloaded [`MeshId`]s) keyed by typed [`ModelId`] (and optional opaque external keys during the R4 transition).
+//! preloaded [`MeshId`]s) keyed by generational [`ModelId`].
 //! Walking a model computes world transforms, frustum/orthographic visibility, root LOD selection, frame tweening, and
 //! material properties directly from [`LoadedNode`] (with per-frame [`NodeDrawState`] overrides supplied by the caller).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 use crate::geval::viewport::GeViewport;
 
@@ -281,83 +281,84 @@ impl Default for NodeDrawState {
     }
 }
 
-/// Renderer-owned store of [`LoadedModel`] hierarchies, keyed by typed [`ModelId`] and optional opaque external keys.
+/// Renderer-owned store of [`LoadedModel`] hierarchies, keyed by generational [`ModelId`].
 #[derive(Default)]
 pub struct ModelStore {
     models: Table<LoadedModel>,
-    /// External handle -> `(id, is_dynamic)`. Static (`false`) entries come from glTF/CEM load; dynamic (`true`)
-    /// entries are procedural models whose geometry may be updated between draws (e.g. selection rings, farms).
-    by_handle: HashMap<u64, (ModelId, bool)>,
+    /// Per-slot metadata `(live_id, is_dynamic)` indexed by `ModelId::index()`.
+    /// Static (`false`) entries come from glTF/CEM load; dynamic (`true`) entries are procedural models whose geometry
+    /// may change between draws (e.g. selection rings, farms). Keeping the live `ModelId` also lets [`Self::clear`]
+    /// remove every slot via [`Table::remove`] so generations advance and stale ids never alias new models.
+    slots: Vec<Option<(ModelId, bool)>>,
 }
 
 impl ModelStore {
-    /// Inserts a [`LoadedModel`] and returns its typed [`ModelId`].
-    pub fn insert(&mut self, model: LoadedModel) -> ModelId {
-        self.models.insert(model)
-    }
-
-    /// Registers or replaces a static [`LoadedModel`] associated with an opaque external handle key.
-    pub fn register_handle(&mut self, handle: u64, model: LoadedModel) -> ModelId {
-        self.register_handle_inner(handle, model, false)
-    }
-
-    /// Registers or replaces a dynamic/procedural [`LoadedModel`] associated with an opaque external handle key.
-    pub fn register_dynamic_handle(&mut self, handle: u64, model: LoadedModel) -> ModelId {
-        self.register_handle_inner(handle, model, true)
-    }
-
-    fn register_handle_inner(&mut self, handle: u64, model: LoadedModel, dynamic: bool) -> ModelId {
-        if let Some(&(id, _)) = self.by_handle.get(&handle) {
-            if let Some(slot) = self.models.get_mut(id) {
-                *slot = model;
-                self.by_handle.insert(handle, (id, dynamic));
-                return id;
-            }
+    fn set_slot(&mut self, id: ModelId, dynamic: bool) {
+        let idx = id.index() as usize;
+        if idx >= self.slots.len() {
+            self.slots.resize(idx + 1, None);
         }
+        self.slots[idx] = Some((id, dynamic));
+    }
+
+    /// Inserts a static (glTF/CEM-loaded) [`LoadedModel`] and returns its generational [`ModelId`].
+    pub fn insert(&mut self, model: LoadedModel) -> ModelId {
         let id = self.models.insert(model);
-        self.by_handle.insert(handle, (id, dynamic));
+        self.set_slot(id, false);
         id
     }
 
-    /// Unregisters and frees the model associated with `handle` (returns `true` if one was removed).
-    pub fn unregister_handle(&mut self, handle: u64) -> bool {
-        if let Some((id, _)) = self.by_handle.remove(&handle) {
-            self.models.remove(id).is_some()
-        } else {
-            false
+    /// Inserts a dynamic/procedural [`LoadedModel`] and returns its generational [`ModelId`].
+    pub fn insert_dynamic(&mut self, model: LoadedModel) -> ModelId {
+        let id = self.models.insert(model);
+        self.set_slot(id, true);
+        id
+    }
+
+    /// Replaces an existing [`ModelId`] in place as dynamic if still live; otherwise inserts a new dynamic entry.
+    pub fn update_dynamic(&mut self, existing: Option<ModelId>, model: LoadedModel) -> ModelId {
+        if let Some(id) = existing {
+            if let Some(slot) = self.models.get_mut(id) {
+                *slot = model;
+                self.set_slot(id, true);
+                return id;
+            }
         }
+        self.insert_dynamic(model)
     }
 
-    /// Looks up the [`ModelId`] registered for `handle`.
-    pub fn id_by_handle(&self, handle: u64) -> Option<ModelId> {
-        self.by_handle.get(&handle).map(|&(id, _)| id)
+    /// Returns `true` when `id` is live and registered as a static (glTF/CEM) model.
+    pub fn is_static(&self, id: ModelId) -> bool {
+        self.models.get(id).is_some()
+            && matches!(self.slots.get(id.index() as usize), Some(Some((slot_id, false))) if *slot_id == id)
     }
 
-    /// Looks up a static (glTF-loaded) [`ModelId`] registered for `handle`, returning `None` for unregistered or
-    /// dynamic/procedural handles.
-    pub fn static_id_by_handle(&self, handle: u64) -> Option<ModelId> {
-        self.by_handle.get(&handle).and_then(|&(id, dynamic)| (!dynamic).then_some(id))
+    /// Returns `true` when `id` is live and registered as a dynamic/procedural model.
+    pub fn is_dynamic(&self, id: ModelId) -> bool {
+        self.models.get(id).is_some()
+            && matches!(self.slots.get(id.index() as usize), Some(Some((slot_id, true))) if *slot_id == id)
     }
 
-    /// Looks up the [`ModelId`] registered for `handle` when its node hierarchy (in breadth-first order) has the
-    /// exact same [`MeshKey`] sequence as `keys`. Used by procedural/effect draws to reuse cached [`LoadedModel`]s
-    /// without rebuilding or re-extracting vertex data when geometry has not changed.
-    pub fn id_matching_keys(&self, handle: u64, keys: &[MeshKey]) -> Option<ModelId> {
-        let &(id, _) = self.by_handle.get(&handle)?;
-        let loaded = self.models.get(id)?;
+    /// Returns `true` when `id` is live and its node hierarchy (in breadth-first order) has the exact same
+    /// [`MeshKey`] sequence as `keys`. Used by procedural/effect draws to reuse cached [`LoadedModel`]s without
+    /// rebuilding or re-extracting vertex data when geometry has not changed.
+    pub fn matches_keys(&self, id: ModelId, keys: &[MeshKey]) -> bool {
+        let Some(loaded) = self.models.get(id) else {
+            return false;
+        };
         let mut queue = VecDeque::new();
         queue.push_back(&loaded.root);
         let mut idx = 0;
         while let Some(node) = queue.pop_front() {
             if keys.get(idx) != Some(&node.key) {
-                return None;
+                return false;
             }
             idx += 1;
             for sub in &node.sub_models {
                 queue.push_back(sub);
             }
         }
-        (idx == keys.len()).then_some(id)
+        idx == keys.len()
     }
 
     /// Borrows a [`LoadedModel`] by its typed [`ModelId`].
@@ -372,8 +373,11 @@ impl ModelStore {
 
     /// Removes a [`LoadedModel`] by its typed [`ModelId`].
     pub fn remove(&mut self, id: ModelId) -> Option<LoadedModel> {
-        self.by_handle.retain(|_, &mut (v, _)| v != id);
-        self.models.remove(id)
+        let removed = self.models.remove(id)?;
+        if let Some(slot) = self.slots.get_mut(id.index() as usize) {
+            *slot = None;
+        }
+        Some(removed)
     }
 
     pub fn len(&self) -> usize {
@@ -384,10 +388,14 @@ impl ModelStore {
         self.models.is_empty()
     }
 
-    /// Clears all stored models (e.g. when [`MeshTable::clear`] drops cached meshes between games).
+    /// Clears all stored models (e.g. when [`MeshTable::clear`] drops cached meshes between games), advancing slot
+    /// generations so previously issued [`ModelId`]s become stale.
     pub fn clear(&mut self) {
-        self.models = Table::default();
-        self.by_handle.clear();
+        for entry in &mut self.slots {
+            if let Some((id, _)) = entry.take() {
+                self.models.remove(id);
+            }
+        }
     }
 
     /// Walks `model` directly from this store, emitting [`ModelPiece`]s into `dest` using preloaded [`MeshId`]s

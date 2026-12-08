@@ -1229,9 +1229,9 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
     };
 
     let mut store = ModelStore::default();
-    let handle = 0x1234_5678u64;
-    let id = store.register_handle(handle, LoadedModel { root: root.clone() });
-    assert_eq!(store.static_id_by_handle(handle), Some(id));
+    let id = store.insert(LoadedModel { root: root.clone() });
+    assert!(store.is_static(id));
+    assert!(!store.is_dynamic(id));
 
     let view = ModelView::default();
     let mut draws = ModelDraws::default();
@@ -1268,14 +1268,24 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
     assert_eq!(q.specular_power, 32.0);
     assert_eq!(q.address_mode, AddressMode::Mirror);
 
-    // Dynamic handle is NOT returned by static_id_by_handle; unregister removes it
-    let dyn_h = 0x9999u64;
-    let dyn_id = store.register_dynamic_handle(dyn_h, LoadedModel { root });
-    assert_eq!(store.id_by_handle(dyn_h), Some(dyn_id));
-    assert_eq!(store.static_id_by_handle(dyn_h), None);
-    assert!(store.unregister_handle(handle));
-    assert_eq!(store.id_by_handle(handle), None);
-    assert!(!store.unregister_handle(handle));
+    // Dynamic entry is NOT static; remove and clear invalidate generational ModelIds without aliasing
+    let dyn_id = store.insert_dynamic(LoadedModel { root: root.clone() });
+    assert!(store.is_dynamic(dyn_id));
+    assert!(!store.is_static(dyn_id));
+    assert!(store.remove(id).is_some());
+    assert!(!store.is_static(id));
+    assert!(store.get(id).is_none());
+    assert!(store.remove(id).is_none());
+
+    // After clear(), previously issued ModelIds stay stale even when slots are reused
+    store.clear();
+    assert!(store.get(dyn_id).is_none());
+    assert!(!store.is_dynamic(dyn_id));
+    let fresh_id = store.insert(LoadedModel { root });
+    assert_ne!(fresh_id, id);
+    assert_ne!(fresh_id, dyn_id);
+    assert!(store.is_static(fresh_id));
+    assert!(store.get(dyn_id).is_none());
 }
 
 #[test]
@@ -1403,7 +1413,6 @@ fn dynamic_model_sync_reuses_cached_model_and_extracts_mesh_data_lazily() {
     use super::Renderer;
 
     let mut ren = Renderer::new();
-    let handle = 0xfeed_faceu64;
     let key_a =
         MeshKey { name: b"sel_ring".to_vec(), path: vec![], vertices: 4, frames: 1, polygons: 2, content_hash: 0x1111 };
     let key_child = MeshKey {
@@ -1449,7 +1458,7 @@ fn dynamic_model_sync_reuses_cached_model_and_extracts_mesh_data_lazily() {
     // Frame 1 (cache miss): builds LoadedModel once and extracts both meshes once.
     let keys_a = [key_a.clone(), key_child.clone()];
     let id1 = ren
-        .sync_dynamic_model_handle(handle, &keys_a, |meshes| {
+        .sync_dynamic_model(None, &keys_a, |meshes| {
             build_calls += 1;
             make_model(meshes, &key_a, &key_child, &mut extract_calls)
         })
@@ -1460,7 +1469,7 @@ fn dynamic_model_sync_reuses_cached_model_and_extracts_mesh_data_lazily() {
     // Frames 2..=5 (unchanged keys): hits cached ModelId with zero rebuilds and zero extractions.
     for _ in 0..4 {
         let id_hit = ren
-            .sync_dynamic_model_handle(handle, &keys_a, |_| {
+            .sync_dynamic_model(Some(id1), &keys_a, |_| {
                 build_calls += 1;
                 panic!("builder must not run on repeated draw with unchanged MeshKeys");
             })
@@ -1473,18 +1482,18 @@ fn dynamic_model_sync_reuses_cached_model_and_extracts_mesh_data_lazily() {
     // Frame 6 (root geometry mutated, child unchanged): rebuilds LoadedModel once, extracts ONLY the new root mesh.
     let keys_b = [key_b.clone(), key_child.clone()];
     let id2 = ren
-        .sync_dynamic_model_handle(handle, &keys_b, |meshes| {
+        .sync_dynamic_model(Some(id1), &keys_b, |meshes| {
             build_calls += 1;
             make_model(meshes, &key_b, &key_child, &mut extract_calls)
         })
         .expect("mutated sync");
-    assert_eq!(id2, id1, "dynamic handle reuses its ModelId slot in-place");
+    assert_eq!(id2, id1, "dynamic sync reuses its ModelId slot in-place");
     assert_eq!(build_calls, 2);
     assert_eq!(extract_calls, 3, "only the mutated root mesh is extracted; child hits MeshTable");
 
     // Frame 7 (reverts back to keys_a): updates LoadedModel once, extracts ZERO meshes (both already in MeshTable).
     let id3 = ren
-        .sync_dynamic_model_handle(handle, &keys_a, |meshes| {
+        .sync_dynamic_model(Some(id2), &keys_a, |meshes| {
             build_calls += 1;
             make_model(meshes, &key_a, &key_child, &mut extract_calls)
         })

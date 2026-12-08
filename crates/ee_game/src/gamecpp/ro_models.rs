@@ -291,26 +291,26 @@ mod live {
         if model.is_null() || target == RecordTarget::None {
             return false;
         }
-        let handle = model.addr() as u64;
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
-        // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key` or
-        // `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached `LoadedModel`
-        // whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a `MeshTable` cache miss.
-        let static_id = if target != RecordTarget::Effects {
-            with_renderer(|r| r.model_store().static_id_by_handle(handle))
-        } else {
-            None
-        };
-        let need_procedural = static_id.is_none();
-
         let mut flat_draw: Vec<FlatDrawNode> = Vec::new();
         let mut proc_nodes: Vec<(usize, Option<usize>)> = Vec::new();
         let mut proc_keys: Vec<MeshKey> = Vec::new();
 
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
         let (state, model_id) = unsafe {
+            let existing_id = (*cppobj::counted::<EeGeModel>(model.addr())).render_model_id();
+            // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key`
+            // or `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached
+            // `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a
+            // `MeshTable` cache miss.
+            let static_id = if target != RecordTarget::Effects {
+                existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
+            } else {
+                None
+            };
+            let need_procedural = static_id.is_none();
             let (state, _) = ge_model_state(dx7, screen, 0);
             let mut queue: Vec<(usize, Option<usize>, Vec<u32>)> = vec![(model.addr(), None, Vec::new())];
             let mut qi = 0;
@@ -385,8 +385,8 @@ mod live {
             let model_id = if let Some(id) = static_id {
                 Some(id)
             } else {
-                with_renderer(|r| {
-                    r.sync_dynamic_model_handle(handle, &proc_keys, |meshes| {
+                let synced = with_renderer(|r| {
+                    r.sync_dynamic_model(existing_id, &proc_keys, |meshes| {
                         let mut built: Vec<Option<LoadedNode>> = proc_nodes
                             .iter()
                             .zip(proc_keys.iter())
@@ -457,7 +457,11 @@ mod live {
                         root.sub_models.reverse();
                         Some(LoadedModel { root })
                     })
-                })
+                });
+                if synced != existing_id {
+                    (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(synced);
+                }
+                synced
             };
             (state, model_id)
         };
