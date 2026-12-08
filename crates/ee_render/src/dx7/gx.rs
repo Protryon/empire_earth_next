@@ -66,6 +66,15 @@ pub fn device_light(device: H, index: u32) -> (u32, [f32; 3], [f32; 3]) {
     (light.dltType, [d.r, d.g, d.b], [dir.x, dir.y, dir.z])
 }
 
+/// `GXDevice::GetLight`: the light's type, diffuse colour, specular colour and direction (what the model pass reads).
+pub fn device_light_specular(device: H, index: u32) -> (u32, [f32; 3], [f32; 3], [f32; 3]) {
+    let light = gxffi::device_get_light(device, index).unwrap_or_default();
+    let d = light.dcvDiffuse;
+    let s = light.dcvSpecular;
+    let dir = light.dvDirection;
+    (light.dltType, [d.r, d.g, d.b], [s.r, s.g, s.b], [dir.x, dir.y, dir.z])
+}
+
 /// `PlatSleep(0)`.
 pub fn yield_now() {
     PlatSleep(0);

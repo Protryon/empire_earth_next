@@ -356,6 +356,17 @@ pub struct MaterialDraw {
     pub corners: std::ops::Range<u32>,
 }
 
+/// One batch of 3D terrain overlay lines (editor grid, map grid-run lines, or 3D polylines) drawn after highlights
+/// as `LineList` with depth range 0..0, depth test LESS (no writes), and replace blending.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineDraw {
+    pub texture: Option<TextureId>,
+    pub corners: std::ops::Range<u32>,
+}
+
+/// Maximum number of line segments per grid-line / 3D-polyline draw (matches DX7's 0x4b0 = 1200 line cap).
+pub const MAX_GRID_LINES: usize = 0x4b0;
+
 /// How the terrain's textures are sampled: clamped, linear, MIP levels by point or linearly, anisotropic (GX's
 /// texture filtering setting), the MIP bias.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -405,6 +416,10 @@ pub struct TerrainDraw {
     pub draws: Vec<MaterialDraw>,
     /// the editor's brush and the map's coloured rectangles, drawn over the terrain without the depth test
     pub highlights: Vec<TerrainCorner>,
+    /// 3D overlay line vertices (editor grid, map grid-run lines, terrain 3D polylines), drawn after highlights
+    /// as `LineList` with depth range 0..0, depth test LESS (no writes), and replace blending
+    pub grid_corners: Vec<TerrainCorner>,
+    pub grid_draws: Vec<LineDraw>,
     pub sampler: TerrainSampler,
     /// no visible tile row: the scene draws two black quads in front of the camera instead ([`black_quads`])
     pub empty_view: bool,
@@ -705,6 +720,117 @@ pub fn highlight_corners(
                     });
                 }
             }
+        }
+    }
+    out
+}
+
+/// Editor terrain grid (`DrawTerrainGrid`): two red edge lines `(x, y) -> (x, y+1)` and `(x, y) -> (x+1, y)` for
+/// every visible tile in `window = (start_x, start_y, end_x, end_y)` where `(x, y)`, `(x+1, y)`, and `(x, y+1)` are
+/// all visible.
+pub fn grid_corners(window: (u32, u32, u32, u32), visible: impl Fn(u32, u32) -> bool) -> Vec<TerrainCorner> {
+    let (start_x, start_y, end_x, end_y) = window;
+    let red = CornerColor::Constant([255, 0, 0]);
+    let mut out = Vec::new();
+    for y in start_y..end_y {
+        for x in start_x..end_x {
+            if visible(x, y) && visible(x + 1, y) && visible(x, y + 1) {
+                for (dx, dy) in [(0, 0), (0, 1), (0, 0), (1, 0)] {
+                    out.push(TerrainCorner {
+                        at: CornerAt::Point(x + dx, y + dy),
+                        color: red,
+                        visibility: None,
+                        alpha: Some(1.0),
+                        uv: [0.0, 0.0],
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Map grid-run lines (`DrawGridLines`): at most [`MAX_GRID_LINES`] lines between visible tile corners inside
+/// `window = (start_x, start_y, end_x, end_y)`, clamped to `z >= 0.0` (water surface), with texture V running from
+/// `phase` to `phase + 1.0`. When `textured_replace` is true (matching `AreaEffect`'s `STAGE_OP_TEXTURE`), corners
+/// are white so `texture * color == texture`; otherwise red.
+pub fn grid_line_corners(
+    lines: &[[i32; 4]],
+    phase: f32,
+    textured_replace: bool,
+    window: (u32, u32, u32, u32),
+    visible: impl Fn(u32, u32) -> bool,
+    height: impl Fn(u32, u32) -> f32,
+) -> Vec<TerrainCorner> {
+    let (start_x, start_y, end_x, end_y) = window;
+    let color = if textured_replace { CornerColor::White } else { CornerColor::Constant([255, 0, 0]) };
+    let end_v = phase + 1.0;
+    let in_range = |v: u32, start: u32, end: u32| v >= start && v < end;
+    let clamp_z = |z: f32| if z >= 0.0 { z } else { 0.0 };
+    let mut out = Vec::new();
+    for line in &lines[..lines.len().min(MAX_GRID_LINES)] {
+        let (x1, y1, x2, y2) = (line[0] as u32, line[1] as u32, line[2] as u32, line[3] as u32);
+        if !in_range(x1, start_x, end_x) || !in_range(x2, start_x, end_x) {
+            continue;
+        }
+        if !in_range(y1, start_y, end_y) || !in_range(y2, start_y, end_y) {
+            continue;
+        }
+        if !visible(x1, y1) || !visible(x2, y2) {
+            continue;
+        }
+        let z1 = clamp_z(height(x1, y1));
+        let z2 = clamp_z(height(x2, y2));
+        out.push(TerrainCorner {
+            at: CornerAt::World([x1 as f32, y1 as f32, z1]),
+            color,
+            visibility: None,
+            alpha: Some(1.0),
+            uv: [0.0, phase],
+        });
+        out.push(TerrainCorner {
+            at: CornerAt::World([x2 as f32, y2 as f32, z2]),
+            color,
+            visibility: None,
+            alpha: Some(1.0),
+            uv: [0.0, end_v],
+        });
+    }
+    out
+}
+
+/// Textured 3D polyline (`Draw3DLine`): at most [`MAX_GRID_LINES`] segments from `points` (`[x, y, z, v_advance]`),
+/// advancing and wrapping texture V identically to DX7's `draw_3d_line`.
+pub fn polyline_3d_corners(points: &[[f32; 4]], initial_v: f32, textured_replace: bool) -> Vec<TerrainCorner> {
+    if points.len() < 2 {
+        return Vec::new();
+    }
+    let count = points.len().min(MAX_GRID_LINES + 1);
+    let color = if textured_replace { CornerColor::White } else { CornerColor::Constant([255, 0, 0]) };
+    let mut out = Vec::with_capacity((count - 1) * 2);
+    let mut tv = initial_v;
+    for i in 1..count {
+        let a = points[i - 1];
+        let b = points[i];
+        out.push(TerrainCorner {
+            at: CornerAt::World([a[0], a[1], a[2]]),
+            color,
+            visibility: None,
+            alpha: Some(1.0),
+            uv: [0.0, tv],
+        });
+        tv += a[3];
+        out.push(TerrainCorner {
+            at: CornerAt::World([b[0], b[1], b[2]]),
+            color,
+            visibility: None,
+            alpha: Some(1.0),
+            uv: [0.0, tv],
+        });
+        if tv <= -1.0 {
+            tv = tv.ceil() - tv;
+        } else if tv > 1.0 {
+            tv -= tv.floor();
         }
     }
     out

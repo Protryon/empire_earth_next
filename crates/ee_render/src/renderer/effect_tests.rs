@@ -34,6 +34,7 @@ fn effect_state(blend: Blend, fog: Option<Fog>, alpha_ref: f32) -> ModelState {
         alpha_test: Some((Compare::Greater, alpha_ref)),
         culling: 0,
         color_key: false,
+        specular: false,
     }
 }
 

@@ -80,6 +80,7 @@ pub fn shadow_state(fog: Option<Fog>, light_fade: f32) -> ModelState {
         alpha_test: Some((Compare::Greater, 0.0)),
         culling: 0,
         color_key: false,
+        specular: false,
     }
 }
 

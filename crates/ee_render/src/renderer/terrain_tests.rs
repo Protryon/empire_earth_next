@@ -455,3 +455,117 @@ fn highlights_are_drawn_over_the_terrain_without_the_depth_test() {
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [0, 255, 0, 255], "opaque green over the blue, depth ignored");
 }
+
+#[test]
+fn terrain_grid_emits_two_red_edges_per_visible_tile() {
+    // 2x2 tiles (0..2, 0..2); point (2, 0) not visible -> tile (1, 0) skipped
+    let visible = |x: u32, y: u32| (x, y) != (2, 0);
+    let corners = grid_corners((0, 0, 2, 2), visible);
+    assert_eq!(corners.len(), 3 * 4, "3 visible tiles x 4 vertices (2 edges each)");
+    let p = CornerAt::Point;
+    let first_tile: Vec<_> = corners[..4].iter().map(|c| c.at).collect();
+    assert_eq!(first_tile, [p(0, 0), p(0, 1), p(0, 0), p(1, 0)]);
+    assert!(corners.iter().all(|c| c.color == CornerColor::Constant([255, 0, 0]) && c.alpha == Some(1.0)));
+    assert!(corners.iter().all(|c| c.visibility.is_none()));
+}
+
+#[test]
+fn grid_lines_filter_bounds_clamp_underwater_height_and_cap_at_1200() {
+    let lines = [
+        [0, 0, 1, 1], // valid, z1=-3 -> 0, z2=2 -> 2
+        [0, 0, 5, 0], // x2 out of bounds
+        [0, 0, 1, 0], // (1, 0) invisible
+    ];
+    let visible = |x: u32, y: u32| (x, y) != (1, 0);
+    let height = |x: u32, y: u32| if (x, y) == (0, 0) { -3.0 } else { 2.0 };
+    let corners = grid_line_corners(&lines, 0.25, true, (0, 0, 3, 3), visible, height);
+    assert_eq!(corners.len(), 2);
+    assert_eq!(corners[0].at, CornerAt::World([0.0, 0.0, 0.0]));
+    assert_eq!(corners[0].uv, [0.0, 0.25]);
+    assert_eq!(corners[0].color, CornerColor::White);
+    assert_eq!(corners[1].at, CornerAt::World([1.0, 1.0, 2.0]));
+    assert_eq!(corners[1].uv, [0.0, 1.25]);
+
+    // Untextured fallback uses red
+    let untex = grid_line_corners(&[[0, 0, 1, 1]], 0.0, false, (0, 0, 3, 3), |_, _| true, |_, _| 0.0);
+    assert_eq!(untex[0].color, CornerColor::Constant([255, 0, 0]));
+
+    // Cap at MAX_GRID_LINES (1200)
+    let many = vec![[0, 0, 1, 1]; MAX_GRID_LINES + 50];
+    let capped = grid_line_corners(&many, 0.0, false, (0, 0, 3, 3), |_, _| true, |_, _| 0.0);
+    assert_eq!(capped.len(), MAX_GRID_LINES * 2);
+}
+
+#[test]
+fn polyline_3d_advances_and_wraps_texture_v() {
+    assert!(polyline_3d_corners(&[[0.0, 0.0, 0.0, 0.5]], 0.0, false).is_empty());
+    let pts = [[0.0, 0.0, 1.0, 0.75], [1.0, 0.0, 1.0, 0.75], [2.0, 0.0, 1.0, 0.0]];
+    let corners = polyline_3d_corners(&pts, 0.5, true);
+    assert_eq!(corners.len(), 4);
+    assert_eq!(corners[0].uv, [0.0, 0.5]);
+    assert_eq!(corners[1].uv, [0.0, 1.25]);
+    // 1.25 > 1.0 wraps by subtracting floor(1.25) = 1.0 -> 0.25
+    assert_eq!(corners[2].uv, [0.0, 0.25]);
+    assert_eq!(corners[3].uv, [0.0, 1.0]);
+}
+
+#[test]
+fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 16;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let grid = Grid { size: (3, 3), z: flat, color: [1.0; 3], missing: vec![] };
+    let mut cache = PointCache::default();
+    let view = PointRect { x: 0, y: 0, w: 3, h: 3 };
+    let mut t = TerrainDraw {
+        points: (3, 3),
+        chunks: cache.refresh(&grid, &TerrainLights::gather([1.0; 3], []), view),
+        window: WindowUpload { rect: view, texels: vec![window_texel(1.0, None); 9] },
+        ..TerrainDraw::default()
+    };
+    // Map x, y in 0..2 to clip -1..1 so tile (1, 1)'s edges lie right through the middle of the target
+    t.camera_inverse = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    t.camera_to_clip = [[1.0, 0.0, 0.0, -1.0], [0.0, 1.0, 0.0, -1.0], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]];
+    t.viewport = [0, 0, size, size];
+    let mut textures = Textures::default();
+    let cyan_tex = textures.insert(Image { width: 1, height: 1, rgba: vec![0, 255, 255, 255] }, TextureLoad::default());
+    let grid_v = grid_corners((0, 0, 2, 2), |_, _| true);
+    let g_end = grid_v.len() as u32;
+    let line_v = grid_line_corners(&[[0, 0, 2, 2]], 0.0, true, (0, 0, 3, 3), |_, _| true, |_, _| 0.0);
+    let l_end = g_end + line_v.len() as u32;
+    t.grid_corners.extend(grid_v);
+    t.grid_corners.extend(line_v);
+    t.grid_draws.push(LineDraw { texture: None, corners: 0..g_end });
+    t.grid_draws.push(LineDraw { texture: Some(cyan_tex), corners: g_end..l_end });
+
+    // Depth buffer = 0.5 (> 0.0): depth_range 0..0 with LESS passes -> grid lines draw (BGRA readback)
+    test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 0.5);
+    let mut pass = TerrainPass::default();
+    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    let has_red = pixels.as_chunks::<4>().0.iter().any(|p| p[2] > 200 && p[1] == 0 && p[0] == 0);
+    let has_cyan = pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200 && p[1] > 200 && p[2] == 0);
+    assert!(has_red, "editor grid draws red edges");
+    assert!(has_cyan, "textured grid-run line draws with AreaEffect texture colour");
+
+    // Depth buffer = 0.0 (UI panel cleared z to 0.0): depth_range 0..0 with LESS fails -> nothing drawn
+    test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 0.0);
+    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    let clipped = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert!(
+        clipped.as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]),
+        "grid and grid lines are clipped where z buffer is 0.0"
+    );
+}

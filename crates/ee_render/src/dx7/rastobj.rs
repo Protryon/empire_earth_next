@@ -325,7 +325,7 @@ impl EeDx7Rasterizer {
         unsafe { ee_ge_rast_screen_set(self.base, screen, state, value) };
     }
 
-    fn device_of(&self, screen: u32) -> H {
+    pub(crate) fn device_of(&self, screen: u32) -> H {
         self.screens[screen as usize].mDevice
     }
 

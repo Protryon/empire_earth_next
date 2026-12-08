@@ -24,13 +24,13 @@ use super::textures::Textures;
 
 const SHADER: &str = r#"
 struct Frame { camera_inverse: mat4x4<f32>, camera_to_clip: mat4x4<f32>, pixel: vec4<f32> };
-struct Piece { world: mat4x4<f32>, diffuse: vec4<f32>, ambient: vec4<f32>, misc: vec4<u32> };
-struct Light { diffuse: vec4<f32>, to_light: vec4<f32> };
+struct Piece { world: mat4x4<f32>, diffuse: vec4<f32>, ambient: vec4<f32>, specular: vec4<f32>, misc: vec4<u32> };
+struct Light { diffuse: vec4<f32>, specular: vec4<f32>, to_light: vec4<f32> };
 struct State {
     ambient: vec4<f32>,    // rgb, lit
     fog: vec4<f32>,        // start, end, on
     fog_color: vec4<f32>,
-    modes: vec4<u32>,      // vertex colour, light count, alpha test code, alpha reference (bits)
+    modes: vec4<u32>,      // vertex colour | color_key<<1 | specular<<2, light count, alpha test code, alpha reference (bits)
     lights: array<Light, 8>,
 };
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -56,6 +56,7 @@ struct Out {
     @location(3) @interpolate(flat) state: u32,
     @location(4) @interpolate(flat) lod_bias: f32,
     @location(5) @interpolate(flat) stage_flags: u32,
+    @location(6) specular: vec3<f32>,
 };
 
 @vertex
@@ -78,18 +79,31 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     // the ARGB dword's bytes are B, G, R, A
     let col = unpack4x8unorm(v.color).zyxw;
     var color = col;
+    var spec = vec3<f32>(0.0);
     if (s.ambient.w != 0.0) {
         let n = normalize((p.world * vec4<f32>(normal, 0.0)).xyz);
         let from_vertex = (s.modes.x & 1u) != 0u;
+        let spec_on = ((s.modes.x >> 2u) & 1u) != 0u;
+        let n_cam = normalize((f.camera_inverse * vec4<f32>(n, 0.0)).xyz);
         let md = select(p.diffuse, col, from_vertex);
         let ma = select(p.ambient.rgb, col.rgb, from_vertex);
         var acc = ma * s.ambient.rgb;
+        var sacc = vec3<f32>(0.0);
         for (var i = 0u; i < min(s.modes.y, 8u); i = i + 1u) {
             let l = s.lights[i];
-            let ndl = dot(n, normalize(l.to_light.xyz));
+            let dir = normalize(l.to_light.xyz);
+            let ndl = dot(n, dir);
             acc = acc + md.rgb * l.diffuse.rgb * max(ndl, 0.0);
+            if (spec_on && ndl > 0.0) {
+                let dir_cam = normalize((f.camera_inverse * vec4<f32>(dir, 0.0)).xyz);
+                let h = normalize(dir_cam + vec3<f32>(0.0, -1.0, 0.0));
+                let ndh = max(dot(n_cam, h), 0.0);
+                let shine = select(1.0, pow(ndh, p.specular.w), p.specular.w > 0.0);
+                sacc = sacc + p.specular.rgb * l.specular.rgb * shine;
+            }
         }
         color = vec4<f32>(clamp(acc, vec3<f32>(0.0), vec3<f32>(1.0)), md.a);
+        spec = clamp(sacc, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     var out: Out;
     out.position = clip;
@@ -98,6 +112,7 @@ fn vs(v: In, @builtin(instance_index) instance: u32) -> Out {
     out.state = p.misc.y;
     out.lod_bias = bitcast<f32>(p.misc.z);
     out.stage_flags = p.misc.w;
+    out.specular = spec;
     out.fog = 1.0;
     if (s.fog.z != 0.0) {
         out.fog = clamp((s.fog.y - camera.y) / max(s.fog.y - s.fog.x, 1e-6), 0.0, 1.0);
@@ -140,6 +155,10 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     let color_key = (s.modes.x >> 1u) & 1u;
     if (textured != 0u && color_key != 0u && t.a == 0.0) {
         discard;
+    }
+    let spec_on = ((s.modes.x >> 2u) & 1u) != 0u;
+    if (spec_on) {
+        rgb = min(rgb + in.specular, vec3<f32>(1.0));
     }
     if (s.modes.z != 0u && !passes(s.modes.z, round(a * 255.0), bitcast<f32>(s.modes.w))) {
         discard;
