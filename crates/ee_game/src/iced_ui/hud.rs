@@ -1562,6 +1562,12 @@ fn frac_to_rect(frac: [f32; 4], viewport: Size) -> Rectangle {
     Rectangle { x, y, width: (x2 - x).max(0.0), height: (y2 - y).max(0.0) }
 }
 
+/// A control's bitmap covers its rectangle's `left..=right + 1` (and `top..=bottom + 1`; `theme::bitmap_frac_rect`):
+/// a pixel more than the rectangle's count each way.
+fn bitmap_rect(rect: Rectangle) -> Rectangle {
+    Rectangle { width: rect.width + 1.0, height: rect.height + 1.0, ..rect }
+}
+
 fn rgba_color(c: [u8; 4]) -> Color {
     Color::from_rgba8(c[0], c[1], c[2], c[3] as f32 / 255.0)
 }
@@ -1785,7 +1791,7 @@ impl HudScreen {
                         btn =
                             btn.label(live_ctl.text.clone(), font, text_size, text_color).align_x(def.align.to_iced());
                     }
-                    items.push((rect, btn.into()));
+                    items.push((bitmap_rect(rect), btn.into()));
                 }
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));
@@ -1837,7 +1843,7 @@ impl HudScreen {
                         .and_then(|id| self.assets.button_icon(id))
                         .or_else(|| def.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned());
                     if let Some(h) = sprite {
-                        items.push((rect, TiledSprite::single(h).into()));
+                        items.push((bitmap_rect(rect), TiledSprite::single(h).into()));
                     } else {
                         let bg_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(18, 16, 12, 0.9));
                         let frame = container(
