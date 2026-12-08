@@ -3,9 +3,9 @@
 //! briefing/hints/history text, hover help banner, and up to seven action buttons (Map, Briefing, History, Hints,
 //! Movie/Audio, Start Game, Back). All button presses dispatch through `screens::scenario_screens`.
 
-use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
-use iced_core::{alignment, Border, Color, Length, Size};
-use iced_widget::{container, scrollable, text, Stack};
+use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
+use iced_core::{Color, ContentFit, Length, Size};
+use iced_widget::{container, image, mouse_area, scrollable, text, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use crate::screens::scenario_screens::{
@@ -151,11 +151,12 @@ impl Snapshot {
     }
 }
 
-/// Graphics assets (`bkg_cyber_ninja` 4 x 3 tiles and `EEGenericBack` panel skin).
+/// Graphics assets (`bkg_cyber_ninja` 4 x 3 tiles, `EEGenericBack` panel skin, and 7 icon sprites).
 #[derive(Clone)]
 pub struct Assets {
     background: iced_core::image::Handle,
     panel: PanelSkin,
+    button_icons: [iced_core::image::Handle; 7],
 }
 
 impl Assets {
@@ -167,13 +168,37 @@ impl Assets {
 
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { background: theme::synthetic_background(80), panel: theme::synthetic_panel_skin() }
+        let icon = |v| theme::synthetic_background(v);
+        Assets {
+            background: theme::synthetic_background(80),
+            panel: theme::synthetic_panel_skin(),
+            button_icons: [icon(40), icon(60), icon(80), icon(100), icon(120), icon(140), icon(160)],
+        }
     }
 
     pub fn load() -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_cyber_ninja", 4, 3)?;
         let panel = theme::load_panel_skin()?;
-        Ok(Assets { background, panel })
+        let cut = |tex: &ee_iced::Rgba, top_half: bool| {
+            let s = (tex.width / 256).max(1);
+            let y0 = if top_half { 0 } else { 128 * s };
+            let y1 = if top_half { 128 * s } else { 256 * s };
+            tex.cut(0..(128 * s).min(tex.width), y0..y1.min(tex.height)).handle()
+        };
+        let map_tex = theme::texture("scenario_map")?;
+        let hist_tex = theme::texture("scenario_history")?;
+        let mov_tex = theme::texture("scenario_movie")?;
+        let cancel_tex = theme::texture("scenario_cancel")?;
+        let button_icons = [
+            cut(&map_tex, true),    // 0: map
+            cut(&map_tex, false),   // 1: briefing
+            cut(&hist_tex, true),   // 2: history
+            cut(&hist_tex, false),  // 3: hints
+            cut(&mov_tex, true),    // 4: movie
+            cut(&mov_tex, false),   // 5: start
+            cut(&cancel_tex, true), // 6: back
+        ];
+        Ok(Assets { background, panel, button_icons })
     }
 }
 
@@ -283,65 +308,68 @@ impl ScenarioIntroDialog {
             .content_fit(iced_core::ContentFit::Fill)
             .into()];
 
-        // Upper panel (`si_screen_upper_background`, opacity 0.5) — shown on text pages
+        // Upper backdrop tint (`si_screen_upper_background`, opacity 0.5, borderless) — shown on text pages
         if self.page != Page::Map {
             let ur = theme::scale_frac_rect(RECT_UPPER_PANEL, size);
-            layers.push(theme::place(
-                SkinnedPanel::new(self.assets.panel.clone(), 0.5, true, sx, sy),
-                ur.x,
-                ur.y,
-                Length::Fixed(ur.width),
-                Length::Fixed(ur.height),
-            ));
+            let tint = container(Space::new()).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
+                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()),
+                ..Default::default()
+            });
+            layers.push(theme::place(tint, ur.x, ur.y, Length::Fixed(ur.width), Length::Fixed(ur.height)));
         }
 
-        // Lower button bar panel (`si_screen_lower_background`, opacity 0.6)
+        // Full-screen outer border (`si_screen_borders`, opacity 0.0, corners true, 800x600 design scale)
+        let (panel_sx, panel_sy) = (size.width / 800.0, size.height / 600.0);
+        layers.push(theme::place(
+            SkinnedPanel::new(self.assets.panel.clone(), 0.0, true, panel_sx, panel_sy),
+            0.0,
+            0.0,
+            Length::Fixed(size.width),
+            Length::Fixed(size.height),
+        ));
+
+        // Lower button bar panel (`si_screen_lower_background`, opacity 0.6, 800x600 design scale)
         let lr = theme::scale_frac_rect(RECT_LOWER_PANEL, size);
         layers.push(theme::place(
-            SkinnedPanel::new(self.assets.panel.clone(), 0.6, true, sx, sy),
+            SkinnedPanel::new(self.assets.panel.clone(), 0.6, true, panel_sx, panel_sy),
             lr.x,
             lr.y,
             Length::Fixed(lr.width),
             Length::Fixed(lr.height),
         ));
 
-        // Active page title (`si_title`, control 8)
+        // Active page title (`si_title`, control 8: `tahoma_24`, centered, white)
         let title_str = self.active_title();
         if !title_str.is_empty() {
             let tr = theme::scale_frac_rect(RECT_TITLE, size);
             let title = container(
                 text(title_str.to_owned())
-                    .size(22.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Bold))
-                    .color(theme::BUTTON_FOCUS_COLOR),
+                    .size(20.0 * sy)
+                    .font(theme::sans(iced_core::font::Weight::Normal))
+                    .color(Color::WHITE),
             )
-            .align_x(alignment::Horizontal::Left)
+            .center_x(Length::Fill)
             .center_y(Length::Fill);
             layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
         }
 
-        // Scrollable briefing / history / hints body (`si_text_label`, control 7)
+        // Scrollable briefing / history / hints body (`si_text_label`, control 7: `tahoma_16_bold`, transparent)
         let body_str = self.active_body();
         if !body_str.is_empty() {
             let br = theme::scale_frac_rect(RECT_TEXT, size);
-            let body = container(
-                scrollable(
+            let body = scrollable(
+                container(
                     text(body_str.to_owned())
-                        .size(15.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Normal))
+                        .size(16.0 * sy)
+                        .line_height(text::LineHeight::Absolute((17.0 * sy).into()))
+                        .font(theme::sans(iced_core::font::Weight::Bold))
                         .color(Color::WHITE),
                 )
-                .width(Length::Fill)
-                .height(Length::Fill),
+                .padding(iced_core::Padding { top: 2.0 * sy, right: 20.0 * sx, bottom: 0.0, left: 2.0 * sx })
+                .width(Length::Fill),
             )
             .width(Length::Fill)
-            .height(Length::Fill)
-            .padding([8.0 * sy, 10.0 * sx])
-            .style(|_| container::Style {
-                background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.35).into()),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
-                ..Default::default()
-            });
+            .height(Length::Fill);
             layers.push(theme::place(body, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
         }
 
@@ -366,24 +394,28 @@ impl ScenarioIntroDialog {
             layers.push(theme::place(help, hr.x, hr.y, Length::Fixed(hr.width), Length::Fixed(hr.height)));
         }
 
-        // Bottom bar buttons in toolkit control order (controls 0..=6)
+        // Bottom bar icon buttons in toolkit control order (controls 0..=6)
         for (idx, def) in BUTTONS.iter().enumerate() {
             if !self.is_button_visible(idx) {
                 continue;
             }
-            let is_active = def.page == Some(self.page);
-            let mut skin = theme::flat_button_skin(if is_active { 0.8 } else { 0.55 }, 14.0 * sy);
-            skin.font = theme::sans(iced_core::font::Weight::Bold);
-            if is_active {
-                skin.text_color = theme::BUTTON_FOCUS_COLOR;
-                skin.border_color = theme::BUTTON_FOCUS_COLOR;
-            }
             let label = self.snapshot.button_labels.get(idx).cloned().unwrap_or_default();
             let r = theme::scale_frac_rect(def.rect, size);
-            let btn = FlatButton::new(skin, def.key, label)
+            let icon = image(self.assets.button_icons[idx].clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Fill);
+            let interactive = mouse_area(icon)
                 .on_press(Message::Press(idx))
-                .on_hover(move |over| Message::Hover(idx, over));
-            layers.push(theme::place(btn, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+                .on_enter(Message::Hover(idx, true))
+                .on_exit(Message::Hover(idx, false));
+            layers.push(theme::place(
+                ProbeWrap::new(def.key, label, interactive),
+                r.x,
+                r.y,
+                Length::Fixed(r.width),
+                Length::Fixed(r.height),
+            ));
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

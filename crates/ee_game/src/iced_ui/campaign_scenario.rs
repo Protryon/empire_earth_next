@@ -13,7 +13,7 @@ use crate::screens::custom_campaign::{
 };
 use crate::screens::scenario_screens::{
     ScenarioHost, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
-    EE_SCREENS_GAME_DIFFICULTY, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, EE_SCREENS_TEXT_CS_DESCRIPTION, SC_FORM_SELECT,
+    EE_SCREENS_GAME_DIFFICULTY, EE_SCREENS_TEXT_CS_DESCRIPTION, SC_FORM_SELECT,
 };
 
 /// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
@@ -40,7 +40,7 @@ const RECT_SCENARIO_LIST: [f32; 4] = [0.05083089, 0.18122555, 0.44183773, 0.5071
 const RECT_INTRO_LABEL: [f32; 4] = [0.5591398, 0.12907432, 0.9501466, 0.15514994];
 const RECT_INTRO_TEXT: [f32; 4] = [0.5591398, 0.18122555, 0.9501466, 0.5071708];
 const RECT_DIFFICULTY_LABEL: [f32; 4] = [0.12903225, 0.5202086, 0.37341154, 0.5462842];
-pub(crate) const RECT_DIFFICULTY_COMBO: [f32; 4] = [0.12903225, 0.547588, 0.37341154, 0.585];
+pub(crate) const RECT_DIFFICULTY_COMBO: [f32; 4] = [0.12903225, 0.547588, 0.37341154, 0.5736];
 pub(crate) const RECT_BTN_START: [f32; 4] = [0.05083089, 0.88265973, 0.44183773, 0.9908735];
 pub(crate) const RECT_BTN_BACK: [f32; 4] = [0.5591398, 0.88265973, 0.9501466, 0.9908735];
 
@@ -91,12 +91,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Reads campaign name, scenario list, description, difficulty, and labels from `host`.
+    /// Reads campaign title, scenario list, description, difficulty, and labels from `host`.
     pub fn read(host: &mut impl ScenarioHost) -> Snapshot {
-        let raw_name = host.text(FORM_CAMPAIGN_SCENARIO, EE_SCREENS_TEXT_CS_CAMPAIGN_NAME, 0);
-        let name = String::from_utf8_lossy(&raw_name).into_owned();
         let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = if name.is_empty() { string(IDS_TITLE_FALLBACK) } else { name };
+        let title = string(IDS_TITLE_FALLBACK);
         let select_label = string(IDS_SELECT_SCENARIO);
         let intro_label = string(IDS_SCENARIO_INTRO);
         let difficulty_label = string(IDS_DIFFICULTY);
@@ -182,7 +180,8 @@ impl Assets {
 
     pub fn load() -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_boats_planes", 4, 3)?;
-        let button = theme::load_gold_button_skin()?;
+        let button_tex = theme::texture("eegenericbutton")?;
+        let button = theme::gold_button_skin(&button_tex);
         let combo = theme::load_control_skins()?.combo;
         Ok(Assets { background, button, combo })
     }
@@ -281,12 +280,12 @@ impl CampaignScenarioScreen {
                 .into(),
         );
 
-        // Title (`cs_campaign_title_label_white`, control 0)
+        // Title (`cs_campaign_title_label_white`, control 0: `times_new_roman36_bold`)
         let tr = theme::scale_frac_rect(RECT_TITLE, size);
         let title = container(
             text(self.snapshot.title.clone())
-                .size(30.0 * sy)
-                .font(theme::sans(iced_core::font::Weight::Bold))
+                .size(36.0 * sy)
+                .font(theme::serif(iced_core::font::Weight::Bold))
                 .color(TITLE_COLOR),
         )
         .center_x(Length::Fill)
@@ -297,7 +296,7 @@ impl CampaignScenarioScreen {
         let slr = theme::scale_frac_rect(RECT_SELECT_LABEL, size);
         let select_hdr = container(
             text(self.snapshot.select_label.clone())
-                .size(16.0 * sy)
+                .size(14.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Bold))
                 .color(Color::WHITE),
         )
@@ -315,13 +314,13 @@ impl CampaignScenarioScreen {
             .map(|(i, name)| {
                 let selected = self.snapshot.selected_scenario == Some(i);
                 let row_text = text(name.clone())
-                    .size(14.0 * sy)
+                    .size(13.0 * sy)
                     .font(theme::sans(iced_core::font::Weight::Normal))
                     .color(Color::WHITE)
                     .align_x(alignment::Horizontal::Left);
                 button(row_text)
                     .width(Length::Fill)
-                    .padding([4.0 * sy, 8.0 * sx])
+                    .padding([1.0 * sy, 3.0 * sx])
                     .style(move |_theme, status| {
                         let bg = if selected {
                             Some(LIST_SELECTED_BG.into())
@@ -341,7 +340,7 @@ impl CampaignScenarioScreen {
             .height(Length::Fill)
             .style(|_| container::Style {
                 background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()),
-                border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+                border: Border { color: Color::from_rgb8(89, 101, 100), width: 2.0, radius: 0.0.into() },
                 ..Default::default()
             });
         layers.push(theme::place(
@@ -356,7 +355,7 @@ impl CampaignScenarioScreen {
         let ilr = theme::scale_frac_rect(RECT_INTRO_LABEL, size);
         let intro_hdr = container(
             text(self.snapshot.intro_label.clone())
-                .size(16.0 * sy)
+                .size(14.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Bold))
                 .color(Color::WHITE),
         )
@@ -376,10 +375,11 @@ impl CampaignScenarioScreen {
                 container(
                     text(intro_body.clone())
                         .size(14.0 * sy)
+                        .line_height(text::LineHeight::Absolute((16.0 * sy).into()))
                         .font(theme::sans(iced_core::font::Weight::Normal))
                         .color(Color::WHITE),
                 )
-                .padding([6.0 * sy, 8.0 * sx])
+                .padding(iced_core::Padding { top: 3.0 * sy, right: 32.0 * sx, bottom: 2.0 * sy, left: 6.0 * sx })
                 .width(Length::Fill),
             )
             .width(Length::Fill)
@@ -389,7 +389,7 @@ impl CampaignScenarioScreen {
         .height(Length::Fill)
         .style(|_| container::Style {
             background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.5).into()),
-            border: Border { color: theme::CONTROL_BORDER_COLOR, width: 1.0, radius: 0.0.into() },
+            border: Border { color: Color::from_rgb8(89, 101, 100), width: 2.0, radius: 0.0.into() },
             ..Default::default()
         });
         layers.push(theme::place(intro_box, ir.x, ir.y, Length::Fixed(ir.width), Length::Fixed(ir.height)));
@@ -398,7 +398,7 @@ impl CampaignScenarioScreen {
         let dlr = theme::scale_frac_rect(RECT_DIFFICULTY_LABEL, size);
         let diff_hdr = container(
             text(self.snapshot.difficulty_label.clone())
-                .size(16.0 * sy)
+                .size(14.0 * sy)
                 .font(theme::sans(iced_core::font::Weight::Bold))
                 .color(Color::WHITE),
         )
@@ -406,10 +406,11 @@ impl CampaignScenarioScreen {
         .center_y(Length::Fill);
         layers.push(theme::place(diff_hdr, dlr.x, dlr.y, Length::Fixed(dlr.width), Length::Fixed(dlr.height)));
 
-        // Difficulty combo (`cs_difficulty_combo_box`, control 6)
+        // Difficulty combo (`cs_difficulty_combo_box`, control 6: `mBackgroundOpacity: 1.0`)
         let dr = theme::scale_frac_rect(RECT_DIFFICULTY_COMBO, size);
         let mut combo_skin = self.assets.combo.clone();
-        combo_skin.text_size = 14.0 * sy;
+        combo_skin.background = Color::BLACK;
+        combo_skin.text_size = 13.0 * sy;
         let combo = SkinnedCombo::new(
             combo_skin,
             "difficulty",

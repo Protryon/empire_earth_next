@@ -9,7 +9,6 @@ type Cpu = iced_tiny_skia::Renderer;
 const SIZE: Size = Size::new(1024.0, 768.0);
 
 struct FakeScenarioHost {
-    campaign_name: String,
     scenarios: Vec<String>,
     selected: u32,
     description: String,
@@ -28,7 +27,6 @@ impl ScenarioHost for FakeScenarioHost {
 
     fn text(&mut self, _form: u32, which: u32, arg: u32) -> Vec<u8> {
         match which {
-            EE_SCREENS_TEXT_CS_CAMPAIGN_NAME => self.campaign_name.as_bytes().to_vec(),
             EE_SCREENS_TEXT_CS_DESCRIPTION => self.description.as_bytes().to_vec(),
             EE_SCREENS_TEXT_FORM_LIST_DATA => {
                 let line = (arg & 0xffff) as usize;
@@ -92,14 +90,13 @@ fn update_handles_scenario_difficulty_start_and_back() {
 #[test]
 fn snapshot_read_populates_scenarios_and_difficulty() {
     let mut host = FakeScenarioHost {
-        campaign_name: "English Campaign".into(),
         scenarios: vec!["Mission 1".into(), "Mission 2".into()],
         selected: 1,
         description: "Hold the channel.".into(),
         difficulty: 2,
     };
     let snap = Snapshot::read(&mut host);
-    assert_eq!(snap.title, "English Campaign");
+    assert_eq!(snap.title, "S7056");
     assert_eq!(snap.select_label, "S7090");
     assert_eq!(snap.intro_label, "S7098");
     assert_eq!(snap.difficulty_label, "S30279");
@@ -114,13 +111,7 @@ fn snapshot_read_populates_scenarios_and_difficulty() {
 
 #[test]
 fn snapshot_read_uses_title_fallback_when_campaign_name_empty() {
-    let mut host = FakeScenarioHost {
-        campaign_name: String::new(),
-        scenarios: Vec::new(),
-        selected: 0,
-        description: String::new(),
-        difficulty: 0,
-    };
+    let mut host = FakeScenarioHost { scenarios: Vec::new(), selected: 0, description: String::new(), difficulty: 0 };
     let snap = Snapshot::read(&mut host);
     assert_eq!(snap.title, "S7056");
     assert_eq!(snap.selected_scenario, None);

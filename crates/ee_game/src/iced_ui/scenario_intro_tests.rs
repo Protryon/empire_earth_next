@@ -139,7 +139,9 @@ fn buttons_click_and_probe_respects_visibility() {
     let dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
     let mut ui = simulator(&dlg);
     ui.find("Primary Objective: Conquer the fortress before dusk.").expect("briefing text");
-    ui.click("Hints").expect("Hints button");
+    let p = button_rect(3, SIZE).center();
+    ui.point_at(p);
+    ui.simulate(ee_iced::events::click_at(p));
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert!(msgs.contains(&Message::Press(3)));
 
