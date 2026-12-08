@@ -7,17 +7,21 @@ Runs the fixture driver's exercise twice through a harness slot (tools/harness/s
 (the toolkit draws), B with them on (iced draws), extra fixture_game.py options after `--`. Then, for every
 milestone capture (`<name>.bmp`) the two runs share, writes `<name>.png` into the output folder: A | B | the
 difference (black where equal, brighter where they differ), and `report.md` / `report.json`: each milestone's
-share of differing pixels (any channel off by more than --tolerance) and the box around them.
+share of differing pixels (any channel off by more than --tolerance), its limit (--max-diff or per-milestone
+override with a reason), gameplay state match (PT and selection), PASS/FAIL verdict, and the box around differing
+pixels.
 
-Read the report for the screens the switches move: they should differ only where the iced version is meant to
-(text rendering, the hover help line). Gameplay milestones differ in every run (the game moves); they are listed
-for completeness. Pure Python: no image library.
+Exits non-zero when any milestone exceeds its allowed threshold or any gameplay milestone has mismatched state
+(PT or selection) between A and B. Pure Python: no image library.
 """
 
 import argparse
 import json
+import math
+import os
 import pathlib
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -25,6 +29,11 @@ import time
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+GAME_FORM = 11
+
+# Built-in per-milestone overrides: {milestone_name: {"max_diff": float_percent, "reason": str}}.
+# Empty by default so --max-diff (2.0%) is enforced on every milestone unless explicitly overridden with a reason.
+DEFAULT_OVERRIDES = {}
 
 
 def read_bmp(path):
@@ -79,8 +88,139 @@ def compare(a, b, tolerance):
                 diff[i + 2] = v // 3
                 box = (x, y, x, y) if box is None else (min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y))
         rows.append(row_a + gap + row_b + gap + bytes(diff))
-    return rows, w * 3 + 16, h, dict(share=differ / (w * h), pixels=differ, box=box,
-                                    size_a=[wa, ha], size_b=[wb, hb])
+    share = differ / (w * h)
+    return rows, w * 3 + 16, h, dict(share=share, diff_pct=round(share * 100.0, 4), pixels=differ, box=box,
+                                     size_a=[wa, ha], size_b=[wb, hb])
+
+
+def _parse_ids(count_str, ids_str):
+    if ids_str == '-':
+        return []
+    return [int(v) for v in ids_str.split(',')][:int(count_str)]
+
+
+def parse_ui_state(text):
+    """Extract form, stack, PT (ticks), and selection from a fixture <milestone>.txt dump."""
+    info = dict(form=None, stack=None, pt=None, selection=None)
+    for line in text.splitlines():
+        p = line.split()
+        try:
+            if p[:1] == ['form'] and len(p) >= 2:
+                info['form'] = int(p[1])
+            elif p[:1] == ['stack'] and len(p) >= 2:
+                info['stack'] = [int(v) for v in p[1:]]
+            elif p[:2] == ['game', 'ms'] and len(p) >= 5 and p[3] == 'ticks':
+                info['pt'] = int(p[4])
+            elif p[:1] == ['selection'] and len(p) == 3:
+                info['selection'] = _parse_ids(p[1], p[2])
+        except (IndexError, ValueError):
+            pass
+    return info
+
+
+def load_summary_milestones(ev_dir):
+    """Load per-milestone metadata from summary.json (or milestones.json fallback) -> {name: row}."""
+    for fname in ('summary.json', 'milestones.json'):
+        p = ev_dir / fname
+        if not p.is_file():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        rows = data.get('milestones', []) if isinstance(data, dict) else data
+        if isinstance(rows, list):
+            return {r['milestone']: r for r in rows if isinstance(r, dict) and 'milestone' in r}
+    return {}
+
+
+def milestone_state(ev_dir, name, summary_map):
+    """Combine summary.json metadata and <name>.txt dump for a single milestone -> dict(form, stack, pt, selection)."""
+    state = dict(form=None, stack=None, pt=None, selection=None)
+    txt = ev_dir / f'{name}.txt'
+    if txt.is_file():
+        state.update(parse_ui_state(txt.read_text(encoding='latin-1', errors='replace')))
+    row = summary_map.get(name)
+    if isinstance(row, dict):
+        if row.get('form') is not None:
+            state['form'] = int(row['form'])
+        if row.get('stack') is not None:
+            state['stack'] = [int(v) for v in row['stack']]
+        if row.get('pt') is not None:
+            state['pt'] = int(row['pt'])
+        if row.get('selection') is not None:
+            state['selection'] = [int(v) for v in row['selection']]
+    return state
+
+
+def is_gameplay_milestone(state_a, state_b):
+    """True when the milestone is on the game form (11) or an in-game dialog stacked over form 11."""
+    for st in (state_a, state_b):
+        if st.get('form') == GAME_FORM:
+            return True
+        stack = st.get('stack')
+        if stack and GAME_FORM in stack:
+            return True
+    return False
+
+
+def check_gameplay_state(state_a, state_b):
+    """Verify PT and selection match between A and B -> (matched: bool, reason: str or None)."""
+    pt_a, pt_b = state_a.get('pt'), state_b.get('pt')
+    sel_a, sel_b = state_a.get('selection'), state_b.get('selection')
+    issues = []
+    if pt_a is None or pt_b is None:
+        issues.append(f'missing PT (A={pt_a}, B={pt_b})')
+    elif pt_a != pt_b:
+        issues.append(f'PT mismatch (A={pt_a}, B={pt_b})')
+    if sel_a is None or sel_b is None:
+        issues.append(f'missing selection (A={sel_a}, B={sel_b})')
+    elif sorted(sel_a) != sorted(sel_b):
+        issues.append(f'selection mismatch (A={sorted(sel_a)}, B={sorted(sel_b)})')
+    if issues:
+        return False, '; '.join(issues)
+    return True, None
+
+
+def validate_override_entry(name, entry):
+    if not isinstance(entry, dict):
+        raise ValueError(f'override for {name!r} must be an object with max_diff and reason')
+    if 'max_diff' not in entry or 'reason' not in entry:
+        raise ValueError(f'override for {name!r} must specify both max_diff and reason')
+    val = float(entry['max_diff'])
+    if not math.isfinite(val) or val < 0.0:
+        raise ValueError(f'override for {name!r} has invalid max_diff: {entry["max_diff"]!r}')
+    reason = str(entry['reason']).strip()
+    if not reason:
+        raise ValueError(f'override for {name!r} must include a non-empty reason')
+    return dict(max_diff=val, reason=reason)
+
+
+def parse_cli_override(spec):
+    """Parse MILESTONE=MAX_DIFF:REASON into (name, {max_diff, reason})."""
+    if '=' not in spec:
+        raise ValueError(f'invalid --override {spec!r}: expected MILESTONE=MAX_DIFF:REASON')
+    name, rest = spec.split('=', 1)
+    name = name.strip()
+    if not name or ':' not in rest:
+        raise ValueError(f'invalid --override {spec!r}: expected MILESTONE=MAX_DIFF:REASON')
+    val_str, reason = rest.split(':', 1)
+    return name, validate_override_entry(name, dict(max_diff=float(val_str), reason=reason))
+
+
+def load_overrides(overrides_path=None, cli_overrides=()):
+    """Build the merged per-milestone override table: DEFAULT_OVERRIDES <- JSON file <- CLI --override flags."""
+    table = {k: validate_override_entry(k, v) for k, v in DEFAULT_OVERRIDES.items()}
+    if overrides_path is not None:
+        raw = json.loads(pathlib.Path(overrides_path).read_text(encoding='utf-8'))
+        if not isinstance(raw, dict):
+            raise ValueError(f'{overrides_path}: expected a JSON object mapping milestone -> {{max_diff, reason}}')
+        for k, v in raw.items():
+            table[k] = validate_override_entry(k, v)
+    for spec in cli_overrides:
+        k, v = parse_cli_override(spec)
+        table[k] = v
+    return table
 
 
 def run(exercise, switches, on, data, extra, owner):
@@ -91,17 +231,124 @@ def run(exercise, switches, on, data, extra, owner):
     for s in switches:
         cmd += ['--config', f'{s}={"true" if on else "false"}']
     cmd += extra
-    print('run', 'B (iced)' if on else 'A (toolkit)', ' '.join(cmd[9:]), flush=True)
-    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors='replace').stdout
+    if sys.platform.startswith('linux') and not os.environ.get('DISPLAY') and shutil.which('xvfb-run'):
+        cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + cmd
+    print('run', 'B (iced)' if on else 'A (toolkit)', ' '.join(cmd), flush=True)
+    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors='replace')
+    out = res.stdout + ('\n' + res.stderr if res.stderr else '')
     result = re.findall(r'^RESULT .*', out, re.M)
     evidence = re.findall(r'^EVIDENCE (.*)$', out, re.M)
     print('  ', result[-1] if result else 'no RESULT line', flush=True)
-    if not evidence:
-        sys.exit(f'no EVIDENCE line; the run said:\n{out[-3000:]}')
+    if res.returncode != 0 or not evidence or (result and not result[-1].startswith('RESULT PASS')):
+        sys.exit(f'run {"B (iced)" if on else "A (toolkit)"} failed (rc={res.returncode}); tail:\n{out[-3000:]}')
     return pathlib.Path(evidence[-1].strip())
 
 
-def main():
+def compare_runs(ev_a, ev_b, out, switches=(), tolerance=8, max_diff=2.0, overrides=None):
+    """Compare all shared BMP milestones in ev_a and ev_b, writing PNGs, report.json, and report.md -> report dict."""
+    overrides = dict(overrides or {})
+    ev_a, ev_b, out = pathlib.Path(ev_a), pathlib.Path(ev_b), pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    names = sorted({p.stem for p in ev_a.glob('*.bmp')} & {p.stem for p in ev_b.glob('*.bmp')})
+    if not names:
+        raise RuntimeError(f'no capture in both {ev_a} and {ev_b}')
+
+    sum_a = load_summary_milestones(ev_a)
+    sum_b = load_summary_milestones(ev_b)
+
+    report = dict(
+        a=str(ev_a),
+        b=str(ev_b),
+        switches=list(switches),
+        tolerance=tolerance,
+        max_diff=max_diff,
+        overrides=overrides,
+        passed=True,
+        failures=[],
+        milestones={},
+    )
+    lines = [
+        '# iced compare',
+        '',
+        f'- A (toolkit): `{ev_a}`',
+        f'- B (iced, {", ".join(switches) or "?"}): `{ev_b}`',
+        f'- tolerance {tolerance}; max diff {max_diff:.2f}%; images: A | B | difference',
+        '',
+        '| milestone | differing | limit | status | reason / notes | box (x0, y0, x1, y1) | image |',
+        '|---|---|---|---|---|---|---|',
+    ]
+
+    for name in names:
+        rows, w, h, stats = compare(read_bmp(ev_a / f'{name}.bmp'), read_bmp(ev_b / f'{name}.bmp'), tolerance)
+        write_png(out / f'{name}.png', w, h, rows)
+
+        ov = overrides.get(name)
+        limit_pct = ov['max_diff'] if ov else max_diff
+        override_reason = ov['reason'] if ov else None
+
+        state_a = milestone_state(ev_a, name, sum_a)
+        state_b = milestone_state(ev_b, name, sum_b)
+        gameplay = is_gameplay_milestone(state_a, state_b)
+        state_match, state_mismatch_reason = (check_gameplay_state(state_a, state_b) if gameplay else (None, None))
+
+        diff_pct = stats['share'] * 100.0
+        milestone_failures = []
+        if diff_pct > limit_pct:
+            milestone_failures.append(f'diff {diff_pct:.2f}% > limit {limit_pct:.2f}%')
+        if gameplay and not state_match:
+            milestone_failures.append(state_mismatch_reason)
+
+        status = 'FAIL' if milestone_failures else 'PASS'
+        if milestone_failures:
+            report['passed'] = False
+            report['failures'].append(f'{name}: {"; ".join(milestone_failures)}')
+
+        stats.update(
+            limit_pct=limit_pct,
+            override_reason=override_reason,
+            gameplay=gameplay,
+            state_a=state_a,
+            state_b=state_b,
+            state_match=state_match,
+            state_mismatch_reason=state_mismatch_reason,
+            status=status,
+        )
+        report['milestones'][name] = stats
+
+        notes = []
+        if override_reason:
+            notes.append(f'override: {override_reason}')
+        if gameplay:
+            if state_match:
+                notes.append(f'PT {state_a["pt"]}, sel {len(state_a["selection"])}')
+            else:
+                notes.append(state_mismatch_reason)
+        notes_text = '; '.join(notes) if notes else '-'
+        box = ', '.join(map(str, stats['box'])) if stats['box'] else '-'
+        lines.append(
+            f'| {name} | {diff_pct:.2f}% | {limit_pct:.2f}% | {status} | {notes_text} | {box} | [{name}.png]({name}.png) |'
+        )
+        print(f'{name:24} {diff_pct:6.2f}% / {limit_pct:5.2f}%  {status:4}  box {box}'
+              + (f'  [{notes_text}]' if notes_text != '-' else ''), flush=True)
+
+    if overrides:
+        lines += ['', '## Overrides', '', '| milestone | max_diff | reason |', '|---|---|---|']
+        for k, v in sorted(overrides.items()):
+            lines.append(f'| {k} | {v["max_diff"]:.2f}% | {v["reason"]} |')
+
+    if report['failures']:
+        lines += ['', '## Failures', ''] + [f'- {f}' for f in report['failures']]
+
+    lines += ['', f'**Gate: {"PASS" if report["passed"] else "FAIL"}**']
+
+    with open(out / 'report.json', 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write(json.dumps(report, indent=2) + '\n')
+    with open(out / 'report.md', 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write('\n'.join(lines) + '\n')
+    return report
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--switch', action='append', default=[], help='a ui_iced config key (block.key), e.g. ui_iced.main_menu')
     ap.add_argument('--exercise', default='tour')
@@ -110,33 +357,34 @@ def main():
     ap.add_argument('--b', type=pathlib.Path, help='evidence folder of an iced run (skips running B)')
     ap.add_argument('--out', type=pathlib.Path, help='default build/iced_compare/<time>')
     ap.add_argument('--tolerance', type=int, default=8, help='a channel difference counted as equal (default 8)')
+    ap.add_argument('--max-diff', type=float, default=2.0,
+                    help='maximum allowed percentage of differing pixels per milestone (default 2.0)')
+    ap.add_argument('--overrides', type=pathlib.Path,
+                    help='JSON file mapping milestone -> {"max_diff": float, "reason": str}')
+    ap.add_argument('--override', action='append', default=[], metavar='MILESTONE=MAX_DIFF:REASON',
+                    help='per-milestone threshold override with required reason (repeatable)')
     ap.add_argument('--owner', default='iced-compare', help='the harness slot owner')
     ap.add_argument('extra', nargs='*', help='after --: more fixture_game.py options')
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if (a.a is None or a.b is None) and not a.switch:
         ap.error('--switch is needed to run A or B')
+    if not math.isfinite(a.max_diff) or a.max_diff < 0.0:
+        ap.error('--max-diff must be a non-negative finite number')
+    try:
+        overrides = load_overrides(a.overrides, a.override)
+    except (OSError, ValueError) as e:
+        ap.error(str(e))
     out = a.out or ROOT / 'build' / 'iced_compare' / time.strftime('%Y%m%d-%H%M%S')
-    out.mkdir(parents=True, exist_ok=True)
     ev_a = a.a or run(a.exercise, a.switch, False, a.data, a.extra, a.owner)
     ev_b = a.b or run(a.exercise, a.switch, True, a.data, a.extra, a.owner)
-    names = sorted({p.stem for p in ev_a.glob('*.bmp')} & {p.stem for p in ev_b.glob('*.bmp')})
-    if not names:
-        sys.exit(f'no capture in both {ev_a} and {ev_b}')
-    report = dict(a=str(ev_a), b=str(ev_b), switches=a.switch, tolerance=a.tolerance, milestones={})
-    lines = ['# iced compare', '', f'- A (toolkit): `{ev_a}`', f'- B (iced, {", ".join(a.switch) or "?"}): `{ev_b}`',
-             f'- tolerance {a.tolerance}; images: A | B | difference', '',
-             '| milestone | differing | box (x0, y0, x1, y1) | image |', '|---|---|---|---|']
-    for name in names:
-        rows, w, h, stats = compare(read_bmp(ev_a / f'{name}.bmp'), read_bmp(ev_b / f'{name}.bmp'), a.tolerance)
-        write_png(out / f'{name}.png', w, h, rows)
-        report['milestones'][name] = stats
-        box = ', '.join(map(str, stats['box'])) if stats['box'] else '-'
-        lines.append(f'| {name} | {stats["share"]:.2%} | {box} | [{name}.png]({name}.png) |')
-        print(f'{name:24} {stats["share"]:7.2%}  box {box}', flush=True)
-    (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
-    (out / 'report.md').write_text('\n'.join(lines) + '\n')
-    print(f'COMPARE {out}')
+    try:
+        report = compare_runs(ev_a, ev_b, out, switches=a.switch, tolerance=a.tolerance,
+                              max_diff=a.max_diff, overrides=overrides)
+    except RuntimeError as e:
+        sys.exit(str(e))
+    print(f'COMPARE {out} {"PASS" if report["passed"] else "FAIL"}')
+    return 0 if report['passed'] else 1
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

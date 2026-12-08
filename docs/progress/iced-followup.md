@@ -34,18 +34,62 @@ itself; `tools/iced_compare.py` only reports. The iced HUD merged at 16% differe
 
 ## Work left, in order
 
-### 1. The parity gate (first; everything else is measured by it)
+### 1. The parity gate (DONE on `iced-parity-gate`; baseline measured with 3D world drawn)
 
-- `tools/iced_compare.py`: `--max-diff` (default 2.0%) and a per-milestone override table with a reason column;
-  exit non-zero when a milestone is over. Gameplay milestones also require both runs to show the same state (PT,
-  selection; the fixture's telemetry / `summary.json` has the data).
-- Coverage: the WIP branch `origin/iced-fix1-wip` has an untested `fixture_game.py --exercise iced` that visits the
-  single-player shells, campaign screens, load game, scenario picker, random map, the HUD, pause / chat log / chat
-  input / diplomacy / save over the HUD, resign to post game, game tools, civ builder and its name dialog, the
-  editor's tabs and the campaign editor. Run it, fix it (its event codes, the resign path, the editor tab keys are
-  unverified), add a milestone with a unit selected (command grid, portrait), and make every milestone comparable
-  under the gate. Splash and the lobbies are not covered.
-- Then measure every screen with its switch on, with the 3D world drawn, and list every screen that fails.
+- `tools/iced_compare.py` is now an enforcing parity gate (unit-tested in `tools/iced_compare_tests.py`):
+  - `--max-diff` (float percent, default `2.0`), per-milestone override table (`--overrides JSON` and repeatable
+    `--override MILESTONE=MAX_DIFF:REASON`, requiring a non-empty reason), printed in `report.md` and `report.json`.
+  - Exits non-zero whenever any milestone exceeds its threshold or any gameplay milestone (form 11 or an in-game dialog
+    stacked over form 11) has missing or mismatched state (`pt` / `selection`) between run A and run B.
+- `tools/harness/fixture_game.py --exercise iced` ported from `origin/iced-fix1-wip` and fixed live on `rust`:
+  - Adds `settings` (video/audio/interface), deterministic `EE_TEST_SEED=2` + `EE_SIM_CAPTURE=''` + `halt`/`freeze`,
+    and a unit-selected gameplay milestone (`hud-selected`, 5 units via `box_step` at PT 220 showing command grid &
+    portrait). Records `stack`, `pt`, and `selection` in `summary.json` / `milestones.json`.
+  - Stages `Data/Campaigns/IcedTourCustom.ssa` so `custom-campaign` opens without the "none found" modal; uses
+    `civ-save` (form 16) because `new_civ` is hidden when entering Civ Builder from Game Tools; opens `chat-log` via
+    `mg_prev` (`0xb26`, since Previous Messages is hidden in single-player) and closes it via iced `close`; fixes
+    stale iced-widget listings on form transitions in `iced_listing` and `menu_trigger`.
+  - **Two pre-existing runtime blockers** (not in harness/iced) prevent reaching 2 screens on `rust` (`375a0fa17`):
+    1. `campaign-scenario` / `civ-choice` (forms 33/35): clicking a campaign on form 8 panics in
+       `crates/ee_ui/src/bgobj.rs:246` (`a background tile out of its grid`).
+    2. `post-game` (form 25): exiting a random-map game via `go_exit_yes` (`0x1c13`) either panics in
+       `crates/ee_sim/src/astar/path_search.rs:688` (`live path search handle`) if the AI started exploring, or clears
+       the map (`map 0`) and hangs in `leave_map` before popping form 28.
+  - Splash and the WON/LAN lobbies remain outside `--exercise iced`.
+
+#### Baseline parity table (`375a0fa17`, 3D world drawn, tolerance 8, limit 2.00%)
+
+All 26 milestones measured with `tools/iced_compare.py --max-diff 2.0` (0 / 26 PASS; all 7 gameplay/dialog milestones
+matched on exact PT and selection):
+
+| Milestone | `ui_iced.*` switch | Differing | Gameplay state (A = B) | Gate (≤ 2.00%) |
+|---|---|---|---|---|
+| `game-tools` | `game_tools` | 2.04% | — | FAIL |
+| `scenario-picker` | `scenario_picker` | 2.12% | — | FAIL |
+| `load-game` | `load_save` | 2.20% | — | FAIL |
+| `main-menu` | `main_menu` | 3.26% | — | FAIL |
+| `single-player` | `single_player` | 3.48% | — | FAIL |
+| `random-map-setup` | `random_map` | 3.85% | — | FAIL |
+| `campaign-picker` | `campaign` | 4.01% | — | FAIL |
+| `civ-builder` | `civ_builder` | 4.15% | — | FAIL |
+| `settings-interface` | `settings` | 4.17% | — | FAIL |
+| `settings-audio` | `settings` | 4.37% | — | FAIL |
+| `settings-video` | `settings` | 4.93% | — | FAIL |
+| `save-game` | `save_game` | 8.51% | PT 220, sel 5 | FAIL |
+| `hud` | `hud` | 15.74% | PT 30, sel 0 | FAIL |
+| `hud-selected` | `hud` | 21.72% | PT 220, sel 5 | FAIL |
+| `diplomacy` | `diplomacy` | 24.53% | PT 220, sel 5 | FAIL |
+| `chat-input` | `chat_input` | 26.65% | PT 220, sel 5 | FAIL |
+| `pause-menu` | `pause_menu` | 44.86% | PT 220, sel 5 | FAIL |
+| `custom-campaign` | `custom_campaign` | 48.28% | — | FAIL |
+| `chat-log` | `chat_log` | 69.49% | PT 220, sel 5 | FAIL |
+| `campaign-editor` | `campaign_editor` | 86.63% | — | FAIL |
+| `civ-save` | `civ_builder` | 97.81% | — | FAIL |
+| `editor-players-tab` | `editor_subscreens` | 99.82% | — | FAIL |
+| `editor` | `scenario_editor` | 99.88% | — | FAIL |
+| `editor-map-tab` | `editor_subscreens` | 99.88% | — | FAIL |
+| `editor-terrain-tab` | `scenario_editor` | 99.91% | — | FAIL |
+| `editor-triggers-tab` | `editor_triggers` | 99.91% | — | FAIL |
 
 ### 2. The HUD: rebuild to near-exact parity
 
