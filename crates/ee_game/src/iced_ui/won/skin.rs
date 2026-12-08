@@ -1,7 +1,7 @@
-//! Pure safe Rust iced skin assets and widgets matching Empire Earth's WON Lobby (`ee_won_gui`) chrome.
+//! Pure safe Rust iced skin assets and widgets matching Empire Earth's WON Lobby look.
 //!
-//! Skin borders, palette colors, and screen/dialog geometry are parsed directly from the game's
-//! `Data/WONLobby Resources/*.cfg` files via [`super::cfg::WonCfgLayout`] (100% safe Rust, no `ee_won_gui` runtime).
+//! All skin borders, palette colors, and screen/dialog geometry live directly in [`super::layout::WonLayout`]
+//! (100% safe Rust — no runtime `.cfg` file parsing).
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ use iced_core::{
 };
 use iced_widget::{container, Stack};
 
-use super::cfg::{WonCfgLayout, WonImageSizes};
+use super::layout::WonLayout;
 use crate::iced_ui::theme;
 
 /// WON Lobby standard palette (`_LobbySkin.cfg`).
@@ -264,7 +264,7 @@ impl WonSimpleFrames {
 /// All artwork, 9-slice skins, and `.cfg`-parsed layout geometry for the WON Lobby screens.
 #[derive(Clone, Debug)]
 pub struct WonSkinAssets {
-    pub layout: WonCfgLayout,
+    pub layout: WonLayout,
     pub main_bg_tile: image::Handle,
     pub fleet_bg: image::Handle,
     pub game_logo: image::Handle,
@@ -424,7 +424,7 @@ impl WonSkinAssets {
             Rgba { width: 80, height: 20, pixels }
         };
         WonSkinAssets {
-            layout: WonCfgLayout::synthetic(),
+            layout: WonLayout::new(),
             main_bg_tile: solid_rgba(32, 32, [214, 204, 192, 255]).handle(),
             fleet_bg: solid_rgba(64, 48, [18, 24, 34, 255]).handle(),
             game_logo: framed_rgba(64, 36, [236, 228, 210, 255], [140, 120, 90, 255]).handle(),
@@ -460,7 +460,7 @@ impl WonSkinAssets {
         }
     }
 
-    /// Loads the real WON Lobby textures and `.cfg` layout geometry from `Data/WONLobby Resources/`.
+    /// Loads the real WON Lobby textures from `Data/WONLobby Resources/` with pure-Rust layout geometry.
     pub fn load() -> Result<Self, String> {
         let main_bg_tile = load_won_handle("Images/MainBackgroundTile.jpg")?;
         let fleet_bg = load_won_handle("Images/bkg_fleet.jpg")?;
@@ -468,12 +468,7 @@ impl WonSkinAssets {
         let sierra_logo_img = load_won_png("Images/SierraLogo.png")?;
         let default_banner_img = load_won_jpg("Images/DefaultBanner.jpg")?;
 
-        let img_sizes = WonImageSizes {
-            game_logo: [game_logo_img.width, game_logo_img.height],
-            sierra_logo: [sierra_logo_img.width, sierra_logo_img.height],
-            default_banner: [default_banner_img.width, default_banner_img.height],
-        };
-        let layout = WonCfgLayout::load_from_dir(Path::new("Data/WONLobby Resources"), img_sizes)?;
+        let layout = WonLayout::new();
         let sk = &layout.skin;
 
         let tab_border_img = load_won_png("Skin/TabBorder.png")?;

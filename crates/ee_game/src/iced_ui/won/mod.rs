@@ -4,7 +4,7 @@
 
 use super::ScreenId;
 
-pub(super) mod cfg;
+pub(super) mod layout;
 pub(super) mod skin;
 
 #[cfg(not(test))]
