@@ -16,7 +16,7 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
-use super::{h, O, P};
+use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 /// The string ids (ee/EEStringIDs.h, ee/EESaveLoad.h; cpp_consts_tests.rs checks them).
@@ -223,7 +223,7 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
 pub(super) fn set_scenario(st: P, manager: P) {
-    h(O::StDeleteScenario, tail(st).mScenarioManager as P, &[]);
+    super::app_direct_ops::st_delete_scenario(tail(st).mScenarioManager as P);
     tail(st).mScenarioManager = manager as *mut _;
 }
 
@@ -241,11 +241,52 @@ impl Chunk {
     }
 }
 
+enum PsCmd<'a> {
+    ChunkFree(&'a mut ee_base::fs::EeFsChunk),
+    ChunkSave(&'a mut ee_base::fs::EeFsChunk, u32, u32, P),
+    ChunkLoad(&'a ee_base::fs::EeFsChunk, *mut *mut c_void),
+    FileName(P, &'a mut *const std::ffi::c_char),
+    FindFile(*mut c_void, *const std::ffi::c_char, &'a mut *mut c_void),
+    SaveTextName(*const std::ffi::c_char, u32, &'a mut *const std::ffi::c_char),
+    #[cfg(not(test))]
+    DeleteFile(&'a [u8]),
+}
+
+fn exec_ps(cmd: PsCmd<'_>) -> i64 {
+    // SAFETY: live FSChunk, FSFileSpec, FSPath, and platform file handles
+    unsafe {
+        match cmd {
+            PsCmd::ChunkFree(c) => {
+                c.free();
+                0
+            }
+            PsCmd::ChunkSave(c, maj, min, item) => {
+                ee_base::fs::cppobj::ee_fs_chunk_save_persistent(c, maj, min, item as *mut c_void) as i64
+            }
+            PsCmd::ChunkLoad(c, out) => ee_base::fs::cppobj::ee_fs_chunk_load_persistent(c, out) as i64,
+            PsCmd::FileName(file, out) => {
+                *out = ee_base::fs::cppfile::file_name(file as *mut c_void);
+                0
+            }
+            PsCmd::FindFile(path, text, spec) => ee_base::fs::path_obj::path_find_file_status(path, text, spec) as i64,
+            PsCmd::SaveTextName(s, len, out) => {
+                *out = super::persist_text::ee_gamecpp_save_text_name(s, len, true);
+                0
+            }
+            #[cfg(not(test))]
+            PsCmd::DeleteFile(path) => {
+                if plat::PlatDeleteFile(path.as_ptr().cast()) == 0 {
+                    ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
+                }
+                0
+            }
+        }
+    }
+}
+
 impl Drop for Chunk {
     fn drop(&mut self) {
-        // SAFETY: freed once on drop
-        // SAFETY: live chunk owned by `self`
-        unsafe { self.0.free() };
+        exec_ps(PsCmd::ChunkFree(&mut self.0));
     }
 }
 
@@ -262,14 +303,7 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
     let mut r = PF_OK;
     for (chunk, &item) in chunks.iter_mut().zip(list.iter()) {
         // SAFETY: the chunk's own state, a live persistent of the list (the prototypes registered kFSCppCalls)
-        r = unsafe {
-            ee_base::fs::cppobj::ee_fs_chunk_save_persistent(
-                &mut chunk.0,
-                major() as u32,
-                minor() as u32,
-                item as *mut c_void,
-            )
-        } as i64;
+        r = exec_ps(PsCmd::ChunkSave(&mut chunk.0, major() as u32, minor() as u32, item));
         if r != PF_OK {
             break;
         }
@@ -513,13 +547,11 @@ fn save_to_file(file: P, time: u32) -> i64 {
     let memory = super::persistent::MemFile::new(0x400, 1000);
     let text_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
     // GetSaveTextName(file's name, true)
-    // SAFETY: the live spec's name and the new string
-    unsafe {
-        let name = &(*(file as *const ee_base::fs::spec::EeFsSpec)).file;
-        let text = super::persist_text::ee_gamecpp_save_text_name(name.string(), name.length(), true);
-        let bytes = if text.is_null() { &[][..] } else { core::ffi::CStr::from_ptr(text).to_bytes() };
-        (*(text_name.0 as *mut ee_base::ustring::EeUStringObj)).assign_bytes(bytes);
-    }
+    let name = &super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).file;
+    let mut text = core::ptr::null();
+    exec_ps(PsCmd::SaveTextName(name.string(), name.length(), &mut text));
+    let bytes = super::cstr_bytes(text);
+    super::records::at_head_mut::<ee_base::ustring::EeUStringObj>(text_name.0, 0).assign_bytes(bytes);
     delete_text_twin(file);
     let mut r = write_save(text_name.0, time, memory.0, memory.0);
     if r == PF_OK {
@@ -767,7 +799,8 @@ fn loader_load(state: P, file: P) -> bool {
     let memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     // SAFETY: `file` is a live `FSFile*`
-    let name = unsafe { ee_base::fs::cppfile::file_name(file as *mut c_void) };
+    let mut name = core::ptr::null();
+    exec_ps(PsCmd::FileName(file, &mut name));
     ee_sim::world::game_hooks::set_loading_scenario(super::persist_text::ee_gamecpp_is_scenario_file(name));
     if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && memory.load(file) == PF_OK {
         Pf(file).close();
@@ -830,7 +863,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
 
 fn chunk_load_persistent(chunk: &Chunk, out: *mut *mut c_void) -> i64 {
     // SAFETY: the chunk's live state, a writable out value
-    unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(&chunk.0, out) as i64 }
+    exec_ps(PsCmd::ChunkLoad(&chunk.0, out))
 }
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
@@ -876,7 +909,7 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
             PS_TAG_SEED => tail(st).mRandomSeed = super::persistent::seed_value(c) as i32,
             PS_TAG_EFFECTS => {
                 let manager = super::persistent::chunk_object(c);
-                h(O::StDeleteEffects, tail(st).mEffectManager as P, &[]);
+                super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
                 tail(st).mEffectManager = manager as *mut _;
                 super::state::restorable_push_effects(manager);
                 super::persistent::chunk_unown(c);
@@ -889,7 +922,7 @@ fn restore_persistents(st: P, tags: &[i32], file: P) -> i64 {
                 }
             }
             PS_TAG_MAP => {
-                h(O::StDeleteMap, tail(st).mMap as P, &[]);
+                super::app_direct_ops::st_delete_map(tail(st).mMap as P);
                 tail(st).mMap = super::persistent::chunk_object(c) as *mut _;
                 super::persistent::chunk_unown(c);
             }
@@ -1007,7 +1040,7 @@ pub fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: i32, out: *mut *m
     let path = crate::gamecpp::globals::get!(gDataPath) as *mut c_void;
     let mut spec: *mut c_void = std::ptr::null_mut();
     // SAFETY: the live data path; `text` the name's C string
-    let mut r = unsafe { ee_base::fs::path_obj::path_find_file_status(path, text, &mut spec) } as i64;
+    let mut r = exec_ps(PsCmd::FindFile(path, text, &mut spec));
     let found = spec as P;
     if r == PF_OK {
         r = Pf(found).open(PS_READ);
@@ -1064,26 +1097,15 @@ fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8
 /// DeleteSaveTextTwin: the old text twin (".txt") of a save deleted, as the original's unused debug file's Delete did
 /// (FSBasicFile::Delete: a path longer than PLAT_MAX_PATH is left alone, a failure records the native error).
 fn delete_text_twin(file: P) {
-    // SAFETY: `file` is a live `FSFileSpec` with live strings; `path` is NUL-terminated
-    unsafe {
-        let s = &*(file as *const ee_base::fs::spec::EeFsSpec);
-        let text = |t: &ee_base::fs::spec::EeFsString| {
-            if t.string().is_null() {
-                &[][..]
-            } else {
-                std::slice::from_raw_parts(t.string() as *const u8, t.length() as usize)
-            }
-        };
-        let path = text_twin_path(text(&s.volume), text(&s.directory), text(&s.file));
-        #[cfg(not(test))]
-        if let Some(path) = path {
-            if plat::PlatDeleteFile(path.as_ptr().cast()) == 0 {
-                ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
-            }
-        }
-        #[cfg(test)]
-        let _ = path;
+    let s = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0);
+    let text = |t: &ee_base::fs::spec::EeFsString| super::slice_from_raw(t.string() as *const u8, t.length() as usize);
+    let path = text_twin_path(text(&s.volume), text(&s.directory), text(&s.file));
+    #[cfg(not(test))]
+    if let Some(path) = path {
+        exec_ps(PsCmd::DeleteFile(&path));
     }
+    #[cfg(test)]
+    let _ = path;
 }
 
 #[cfg(test)]

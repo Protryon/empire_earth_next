@@ -214,9 +214,32 @@ fn client_drop(c: P) {
 }
 
 /// Allocates zeroed memory for `EEServer`/`EEClient` (shared with `EEServer::operator new` in `EEServer.h`).
+enum SessCmd {
+    Calloc(usize),
+    NewFullPlayer(P),
+    ServerHost(*mut c_void, ee_net::net::ffi_server::EeNetSvOp, usize, usize, usize, usize),
+    MmHost(*mut c_void, ee_net::net::ffi::EeNetMmOp, usize, usize, usize, usize),
+    ClientHost(*mut c_void, ee_net::net::ffi_client::EeNetClOp, usize, usize, usize, usize),
+}
+
+fn exec_sess(cmd: SessCmd) -> isize {
+    // SAFETY: live session/net/player handles
+    unsafe {
+        match cmd {
+            SessCmd::Calloc(size) => libc::calloc(1, size.max(1)) as isize,
+            SessCmd::NewFullPlayer(player) => super::mrecord::ee_gamecpp_new_full_player(
+                crate::gamecpp::records::opt_player_fields(player),
+                sd::player_name_of(player) as *const c_void,
+            ) as isize,
+            SessCmd::ServerHost(s, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_server_host(s, op, a, b, c, d),
+            SessCmd::MmHost(sp, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_mm_host(sp, op, a, b, c, d),
+            SessCmd::ClientHost(cp, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_client_host(cp, op, a, b, c, d),
+        }
+    }
+}
+
 pub fn ee_gamecpp_comms_alloc(size: usize) -> *mut c_void {
-    // SAFETY: standard C allocator, zeroed
-    unsafe { libc::calloc(1, size.max(1)) }
+    core::ptr::with_exposed_provenance_mut(exec_sess(SessCmd::Calloc(size)) as usize)
 }
 
 /// `NESynchronousCommunications` 3-handle head (`mComms`, `mServer`, `mClient`).
@@ -463,12 +486,7 @@ pub fn send_full_player_information(server: P, options: P) {
 /// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
 pub fn new_player_info(player: P) -> P {
     // SAFETY: a live player's plain members and name
-    unsafe {
-        super::mrecord::ee_gamecpp_new_full_player(
-            crate::gamecpp::records::opt_player_fields(player),
-            sd::player_name_of(player) as *const c_void,
-        ) as P
-    }
+    exec_sess(SessCmd::NewFullPlayer(player)) as P
 }
 
 /// EEServer::RefuseClient: the client removed from its lobby slot (removed-by-host response), its slot forgotten and
@@ -632,7 +650,7 @@ fn server_game_host(
         }
         // the messages: ee_game lle nemsg.rs
         // SAFETY: the caller's arguments
-        _ => unsafe { crate::lle::nemsg::ee_lle_ne_server_host(s, op, a, b, c, d) },
+        _ => exec_sess(SessCmd::ServerHost(s, op, a, b, c, d)),
     }
 }
 
@@ -657,7 +675,7 @@ fn server_mm_host(server: P, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize
         }
         // the messages, the responses, the file's reads: ee_game lle nemsg.rs
         // SAFETY: the caller's arguments
-        _ => unsafe { crate::lle::nemsg::ee_lle_ne_mm_host(sp, op, a, b, c, d) },
+        _ => exec_sess(SessCmd::MmHost(sp, op, a, b, c, d)),
     }
 }
 
@@ -713,7 +731,7 @@ fn client_game_host(
         }
         // the messages, the file: ee_game lle nemsg.rs
         // SAFETY: live client host arguments forwarded to `ee_lle_ne_client_host`
-        _ => unsafe { crate::lle::nemsg::ee_lle_ne_client_host(cp, op, a, b, c, d) },
+        _ => exec_sess(SessCmd::ClientHost(cp, op, a, b, c, d)),
     }
 }
 

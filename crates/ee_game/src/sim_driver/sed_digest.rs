@@ -137,8 +137,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
-        unsafe { gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
+        gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void);
         h(O::MemFree, memory, &[]);
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };

@@ -44,7 +44,7 @@ use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
 use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use super::{cptr, h, hp, pa, position, ptr, set_position, O, P};
+use super::{pa, position, ptr, set_position, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -209,7 +209,7 @@ pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32
 pub fn ee_gamecpp_fx_storm_ripple(_: *mut c_void, x: f32, y: f32) {
     let splash = Ge3DPoint::new(x, y, 0.0);
     let ripple = ee_render::gfx::geffect_table::ee_gfx_geffect_get(13) as P;
-    h(O::FxWorldPlacedEffect, 0, &[cptr(&splash), pa(ripple)]);
+    super::gfxops_direct::world_placed_effect(&splash, ripple);
 }
 
 // ---- the terrain under a volcano and a farm field (their contexts: the world's map and its mesh)
@@ -331,14 +331,16 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         mPixelDepth: 32,
         mNoAlpha: false,
     };
-    let mut surface: P = 0;
-    let mut result = h(O::FxCreateSurface, 0, &[cptr(&description), ptr(&mut surface)]);
+    let mut surface_ptr: *mut c_void = std::ptr::null_mut();
+    let mut result =
+        super::gfxops_direct::create_surface(None, core::ptr::from_ref(&description).cast(), &mut surface_ptr) as i64;
+    let surface = surface_ptr as P;
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 233], &[]);
     let mut file: P = 0;
-    result = h(O::FxFindTexture, 0, &[c"textures\\Volcano.png".as_ptr() as i64, ptr(&mut file)]);
+    result = super::gfxops_direct::find_texture(c"textures\\Volcano.png".as_ptr(), &mut file) as i64;
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 238], &[]);
     crate::gamecpp::gameops_direct::verify(0, &[(file != 0) as i64, 239], &[]);
-    h(O::FxSurfaceLoadPng, surface, &[pa(file)]);
+    super::gfxops_direct::surface_load_png(surface, file);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
     if file != 0 {
         super::file_spec_delete(file);
@@ -354,7 +356,14 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
-    let model = hp(O::FxCreateVolcanoModel, 0, &[sizes.polygons as i64, sizes.vertices as i64]);
+    let model = super::gfxops_direct::create_model(
+        sizes.polygons as u32,
+        sizes.vertices as u32,
+        0,
+        c"volcano model".as_ptr(),
+        1,
+        None,
+    );
     head(e).volcano_model = model as u64;
     super::reference_counted(model);
     super::gfxops_direct::mat_set(model, ee_render::ge::smallobj::EeGeMatField::PolygonStart, 0);
@@ -372,9 +381,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
     let built =
         ee_gfx_volcano_build(&area, &colors, terrain, points_slice, heights_slice, &mut vertices, &mut triangles);
-    let vp = if vertices.is_empty() { std::ptr::null_mut() } else { vertices.as_mut_ptr() };
-    let tp = if triangles.is_empty() { std::ptr::null_mut() } else { triangles.as_mut_ptr() };
-    h(O::FxStoreMesh, model, &[vp as i64, vertices.len() as i64, tp as i64, triangles.len() as i64]);
+    super::gfxops_direct::store_mesh(model, &vertices, &triangles);
     // SAFETY: the effect's record (no C++ call between)
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)
         .volcano
@@ -382,13 +389,8 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         .center
         .z = built.center_z;
     let maximum = built.maximum;
-    h(O::FxModelComputeNormals, model, &[]);
-    h(O::FxModelComputeBounds, model, &[]);
     let mut transformation = GeTransformation::IDENTITY;
-    h(O::FxModelSetPostTransform, model, &[cptr(&transformation)]);
-    h(O::FxModelPrepare, model, &[]);
-    let mut center = Ge3DPoint::default();
-    h(O::FxModelCenter, model, &[ptr(&mut center)]);
+    let center = super::gfxops_direct::volcano_model_prepare(model, &transformation);
     set_position(&mut transformation, center.x, center.y, center.z);
     ee_gfx_effect_set_transformation(e, transformation);
     let top = Ge3DPoint::new(center.x, center.y, height_scale + maximum);
@@ -401,7 +403,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).bounding_radius =
         radius;
     if result == 0 {
-        h(O::FxModelSetTexture, model, &[head(e).graphic_object as i64]);
+        super::gfxops_direct::model_set_texture(model, head(e).graphic_object as P);
     }
     result as i32
 }
@@ -827,30 +829,20 @@ pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *
 
 /// The capture's records (EESimCaptureRecord) as the manager's captures write them.
 pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len: u32) -> u32 {
-    // SAFETY: `data` holds `len` elements for `Commit`/`Only` when non-null
-    unsafe {
-        match op {
-            EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
-            EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
-            EeGfxCaptureOp::Commit => {
-                let payload =
-                    if len == 0 || data.is_null() { &[] } else { std::slice::from_raw_parts(data, len as usize) };
-                ee_app_capture_commit(tag, payload);
-                0
-            }
-            EeGfxCaptureOp::Only => {
-                if !data.is_null() {
-                    let tags = core::slice::from_raw_parts(data as *const u32, len as usize);
-                    ee_app_capture_only(tags);
-                } else {
-                    ee_app_capture_only(&[]);
-                }
-                0
-            }
-            EeGfxCaptureOp::Exclusive => {
-                ee_app_capture_exclusive(tag != 0);
-                0
-            }
+    match op {
+        EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
+        EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
+        EeGfxCaptureOp::Commit => {
+            ee_app_capture_commit(tag, super::slice_from_raw(data, len as usize));
+            0
+        }
+        EeGfxCaptureOp::Only => {
+            ee_app_capture_only(super::slice_from_raw(data as *const u32, len as usize));
+            0
+        }
+        EeGfxCaptureOp::Exclusive => {
+            ee_app_capture_exclusive(tag != 0);
+            0
         }
     }
 }
@@ -913,13 +905,7 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
         .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
     let has = list != 0 && !super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).is_empty();
     *super::records::at_head_mut(tagged as P, 0) = has;
-    let mut start = Ge3DPoint::default();
-    h(
-        O::FxWeaponPoint,
-        cx,
-        &[site as i64, pa(model), pa(list), (if test_list { has } else { true }) as i64, ptr(&mut start)],
-    );
-    start
+    super::gfxops_direct::weapon_point(cx, site, model, list, if test_list { has } else { true })
 }
 
 /// `gEffectDetail` (`set` >= 0: set it first).
@@ -977,42 +963,66 @@ pub fn ee_gamecpp_fx_batch_create() {
     }
 }
 
-/// The quad batches' arrays deleted.
-pub fn ee_gamecpp_fx_batch_delete() {
-    let polygons = BATCH_POLYGONS.swap(0, Ordering::Relaxed) as *mut EeGePolygonArray;
-    // SAFETY: the arrays the create made (each deleted once)
+enum FxCmd {
+    BatchDelete,
+    BatchDraw(u32, u32, *mut c_void),
+    DecalImpact(u64, Ge3DPoint),
+    DecalTrack(u64, Ge3DPoint, u32, f32, f32),
+}
+
+fn exec_fx(cmd: FxCmd) -> i32 {
+    // SAFETY: live GE batch arrays, rasterizer, and graphic effect handles
     unsafe {
-        if !polygons.is_null() {
-            ee_ge_pa_destroy(polygons);
-        }
-        for v in &BATCH_VERTICES {
-            let v = v.swap(0, Ordering::Relaxed) as *mut EeGeVertexArray;
-            if !v.is_null() {
-                ee_ge_va_destroy(v);
+        match cmd {
+            FxCmd::BatchDelete => {
+                let polygons = BATCH_POLYGONS.swap(0, Ordering::Relaxed) as *mut EeGePolygonArray;
+                if !polygons.is_null() {
+                    ee_ge_pa_destroy(polygons);
+                }
+                for v in &BATCH_VERTICES {
+                    let v = v.swap(0, Ordering::Relaxed) as *mut EeGeVertexArray;
+                    if !v.is_null() {
+                        ee_ge_va_destroy(v);
+                    }
+                }
+                0
+            }
+            FxCmd::BatchDraw(which, count, texture) => {
+                let polygons = BATCH_POLYGONS.load(Ordering::Relaxed) as *mut EeGePolygonArray;
+                let vertices = batch_vertices(which);
+                let (pa, va) = (&mut *polygons, &mut *vertices);
+                ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
+                    super::rast::rasterizer_objects().1,
+                    super::rast::screen_index(),
+                    ee_ge_pa_indices(pa),
+                    count / 2,
+                    ee_ge_va_type(va),
+                    ee_ge_va_vertices(va),
+                    count,
+                    texture,
+                ) as i32
+            }
+            FxCmd::DecalImpact(geff, pt) => {
+                ee_gfx_effects_decal_impact(geff, pt);
+                0
+            }
+            FxCmd::DecalTrack(geff, at, track, dx, dy) => {
+                ee_gfx_effects_decal_track(geff, at, track, dx, dy);
+                0
             }
         }
     }
 }
 
+/// The quad batches' arrays deleted.
+pub fn ee_gamecpp_fx_batch_delete() {
+    exec_fx(FxCmd::BatchDelete);
+}
+
 /// `gRasterizer->Draw(*polygons, count / 2, *vertices[which], count, texture, gScreenIndex, gOrthographicView)`: the
 /// batch's quads drawn (the raster table's batch_draw).
 pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
-    let polygons = BATCH_POLYGONS.load(Ordering::Relaxed) as *mut EeGePolygonArray;
-    let vertices = batch_vertices(which);
-    // SAFETY: the live arrays and rasterizer, on the graphics thread
-    unsafe {
-        let (pa, va) = (&mut *polygons, &mut *vertices);
-        ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
-            super::rast::rasterizer_objects().1,
-            super::rast::screen_index(),
-            ee_ge_pa_indices(pa),
-            count / 2,
-            ee_ge_va_type(va),
-            ee_ge_va_vertices(va),
-            count,
-            texture,
-        ) as i32
-    }
+    exec_fx(FxCmd::BatchDraw(which, count, texture))
 }
 
 // ---- the battlefield decals' entry points
@@ -1024,8 +1034,7 @@ pub fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
     }
     let geff = crate::gamecpp::records::uc_links(unit_class(cx as P)).mShellHoleEffect.raw();
     if geff != 0 {
-        // SAFETY: the caller's point
-        unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };
+        exec_fx(FxCmd::DecalImpact(geff as u64, *super::records::ref_of(at)));
     }
 }
 
@@ -1045,8 +1054,7 @@ pub fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let kind = class_fields(cls).mUnitType;
     let t = cx_location(cx);
     let track = track_kind(kind);
-    // SAFETY: the graphic effect is live
-    unsafe { ee_gfx_effects_decal_track(geff as u64, at, track, t.m[0][0], t.m[1][0]) };
+    exec_fx(FxCmd::DecalTrack(geff as u64, at, track, t.m[0][0], t.m[1][0]));
 }
 
 /// The track decal's offset kind of a unit type.

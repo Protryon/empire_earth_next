@@ -884,24 +884,25 @@ fn helper_calamity(helper: &EeContagionHelper) -> P {
 }
 
 fn helper_state(r: &mut Record, helper: &EeContagionHelper) {
-    // SAFETY: a live helper's calamity and units
-    unsafe {
-        let f = helper.fields;
-        let k = helper_calamity(helper);
-        r.i32(f.mHelperID as i32);
-        r.f32(f.mTimeSinceLastSpread);
-        r.f32(f.mTimeSinceLastUpdate);
-        let kf = if k != 0 { Some(*crate::gamecpp::records::cal_fields(k)) } else { None };
-        r.f32(kf.map_or(0.0, |f| f.mTimeElapsedSinceLastUpdate));
-        r.f32(kf.map_or(0.0, |f| f.mDiscreteUpdateTime));
-        r.u32(helper.units.len() as u32);
-        for &u in &helper.units {
-            let u = u as P;
-            r.u32(unit_id(u));
-            r.i32((*crate::gamecpp::records::un_fields(u)).mHitPoints as i32);
-            let cx = crate::gamecpp::records::complex_of(u);
-            r.u32(if cx != 0 { (*crate::gamecpp::records::cx_fields(cx)).mCalamityFlags as u32 } else { 0xffff_ffff });
-        }
+    let f = helper.fields;
+    let k = helper_calamity(helper);
+    r.i32(f.mHelperID as i32);
+    r.f32(f.mTimeSinceLastSpread);
+    r.f32(f.mTimeSinceLastUpdate);
+    let kf = if k != 0 {
+        Some(*crate::gamecpp::records::at_head_mut::<ee_sim::tech::calamity_record::EeCalamityFields>(k, 0))
+    } else {
+        None
+    };
+    r.f32(kf.map_or(0.0, |f| f.mTimeElapsedSinceLastUpdate));
+    r.f32(kf.map_or(0.0, |f| f.mDiscreteUpdateTime));
+    r.u32(helper.units.len() as u32);
+    for &u in &helper.units {
+        let u = u as P;
+        r.u32(unit_id(u));
+        r.i32(crate::gamecpp::records::un(u).mHitPoints as i32);
+        let cx = crate::gamecpp::records::complex_of(u);
+        r.u32(if cx != 0 { crate::gamecpp::records::cx(cx).mCalamityFlags as u32 } else { 0xffff_ffff });
     }
 }
 

@@ -17,7 +17,7 @@ use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX}
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
 
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{Owned, O, P};
+use crate::gamecpp::P;
 
 /// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
 const CIV_LEVEL_MASK: u32 = 0xffff;
@@ -140,7 +140,7 @@ pub fn ee_gamecpp_civ_load(civilization: *mut c_void, major: u32, minor: u32, fi
         // SAFETY: the live string/name and the load's live file
         unsafe {
             if major == 0 && minor < 0xd8 {
-                let old = Owned::new(O::UStrNew, O::UStrFree);
+                let old = crate::gamecpp::OwnedPtr::new(crate::gamecpp::ustr_new(), crate::gamecpp::ustr_free);
                 r = ee_base::ustring::ee_ustring_load_file(
                     crate::gamecpp::wstr::narrow::state(old.0),
                     f.0 as *mut c_void,

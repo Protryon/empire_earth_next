@@ -15,9 +15,7 @@ use ee_sim::tech::capture_rec::{capture_node, capture_tree};
 use ee_sim::tech::tech_ids::ee_tech_epoch_count;
 
 use super::P;
-use crate::tech_tree::load::{
-    data_of, ee_gamecpp_tech_sum_costs_captured, node_data, node_fields, tree_fields, TbRecord,
-};
+use crate::tech_tree::load::{data_of, node_data, node_fields, tree_fields, TbRecord};
 use crate::tech_tree::objects as ob;
 use ee_sim::tech::nodes::{EeTechNodeOp, EeTechTreeOp};
 
@@ -139,10 +137,7 @@ pub fn ee_gamecpp_tech_capture_sweep() {
             let mut visiting = BTreeSet::new();
             if sum_costs_safe(tree, id, &mut visiting) {
                 let mut costs: [i32; 7] = [0; 7];
-                // SAFETY: the tree and seven costs
-                unsafe {
-                    ee_gamecpp_tech_sum_costs_captured(tree as *mut c_void, id, class as i32, costs.as_mut_ptr())
-                };
+                super::tech_sum_costs_captured(tree, id, class as i32, costs.as_mut_ptr());
                 r.u32(1);
                 for c in costs {
                     r.i32(c as i32);

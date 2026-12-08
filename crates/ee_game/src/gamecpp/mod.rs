@@ -137,7 +137,6 @@ pub mod unit_media;
 // ---- round 11, lane B: the Empire Earth directory's managers, the camera, the app captures
 pub mod ambient_io;
 pub(crate) mod app_direct;
-#[cfg(not(test))]
 pub(crate) mod app_direct_ops;
 pub mod camera_io;
 pub mod music_io;
@@ -214,14 +213,11 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
-    // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
-    // players, the units, the managers and globals they call
-    // (external-caller variants retained for screens/, tech_tree/, civilization.rs, rts/, won_glue.rs, sim_driver/, physics.rs, fixture/)
+    // External-caller variants retained only for screens/ (and shared screens/ call sites).
     CampaignDelete = 1,
     CampaignNew,
     CampaignProgressDelete,
     CampaignProgressNew,
-    CampaignRestoreCivilization,
     CommDelete,
     CommDeleteDetached,
     DuDebugOut,
@@ -244,8 +240,6 @@ pub enum EeGameCpp {
     FxMemoryData,
     MemFileDelete,
     MemFileNew,
-    MiniMapDelete,
-    MouseSetPositionXY,
     OptPlayer,
     OptionsPlayerDelete,
     OptionsPlayerNew,
@@ -253,199 +247,6 @@ pub enum EeGameCpp {
     PlLoadButtons,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
-    SoundObjectLoad,
-    SoundObjectUnload,
-    // the player's C++ callees (player_hosts.rs; player/tech round 13)
-    StPlayerIsLocalName,
-    StrFree,
-    StrNew,
-    TechApplySaved,
-    UStrFree,
-    UStrNew,
-    WCreateInfluenceTable,
-    WCreateMiniMap,
-    WDeleteInfluence,
-    WDeleteScenario,
-    WSetEffectManager,
-    // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
-    // the contagion functors (Fn), the cast tests' host
-    // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
-    // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
-    // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
-    StDeleteMap,
-    StDeleteScenario,
-    StDeleteEffects,
-    StNewEnvironmentManager,
-    DataPathFindFile,
-    // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-
-    // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
-    MessageShowError,
-    NewUserInterface,
-    NewTextureManager,
-    NewModelManager,
-    WindowResize,
-    RastActivateScreen,
-    FontCreate,
-    DataArchivePresent,
-    FsPathAddArchive,
-    NewMusicManager,
-    NewGraphics,
-    NewDataPreLoading,
-    ScreenModeCount,
-    ScreenCurrentMode,
-    ScreenMode,
-    ScreenSetMode,
-    WindowClientOrigin,
-    ScreenReleaseWindow,
-    DeleteGameWindow,
-    DeleteTextureManager,
-    DeleteModelManager,
-    PreloadDelete,
-    MusicManagerDelete,
-    UserInterfaceDelete,
-    ScreenCapture,
-    MouseSetWindowBounds,
-    MousePointerPostSurface,
-    GeInitialize,
-    RasterizerIsPreferred,
-    PrefSetRasterizerName,
-    GameSizeFromPreferences,
-    ScreenDesktopRect,
-    DisplayLogicalSize,
-    CreateGameWindow,
-    ScreenCurrentModeIndex,
-    GfxEffectsSortMedia,
-    UiSetBorderColors,
-    // ---- the graphics thread object (graphics.rs)
-    //
-    // ---- round 9, lane A (EECore9OpA's cases)
-    // the render objects (render_object.rs; EERenderObject.cpp)
-    RoGeLineDelete,
-    RoGeLineDraw,
-    RoGeLineNew,
-    RoGeLineOpacity,
-    RoGobjFrameCount,
-    RoLoadTexture,
-    RoRastAddLight,
-    RoRastUpdateLight,
-    RoTextDelete,
-    RoTextNew,
-    RoTextSetCentred,
-    RoTextSetColor,
-    RoTextSetLocation,
-    RoTextSetText,
-    RoTextSetTransparent,
-    //
-    //
-    //
-    // ---- round 9, lane B (EECore9OpB's cases)
-    FxWorldPlacedEffect,
-    FxWeaponPoint,
-    FxCreateSurface,
-    FxFindTexture,
-    FxSurfaceLoadPng,
-    FxCreateVolcanoModel,
-    FxStoreMesh,
-    FxModelComputeNormals,
-    FxModelComputeBounds,
-    FxModelSetPostTransform,
-    FxModelPrepare,
-    FxModelCenter,
-    FxModelSetTexture,
-    //
-    //
-    //
-    // ---- round 9, lane C (EECore9OpC's cases: all Rust's since player/tech round 13, EESaveLoad.cpp gone)
-    //
-    //
-    //
-    // ---- round 9, lane D (EECore9OpD's cases)
-    // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
-    //
-    //
-    // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
-    // the tech tree's host (tech_tree host.rs; EETechTree.cpp's EECore9OpD6, EETechTreeNode.cpp's EECore9OpD7)
-    //
-    // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
-    // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
-    //
-    // ---- round 10, lane A (EECore10OpA's cases)
-    // EEGraphics.cpp (render_to.rs), EEROUnits.cpp (ro_units.rs), EERenderSnapshot.cpp and EEMouse.cpp (ro_views.rs)
-    RtCreateSurface,
-    RuBarDelete,
-    RuBarNew,
-    RuBarSetRect,
-    RuLineInitTexture,
-    RuLinesDelete,
-    RuLinesDraw,
-    RuLinesNew,
-    RuTextHeight,
-    RuTextNew,
-    // ---- round 10, lane B (EECore10OpB's cases)
-    //
-    // ---- round 10, lane C (EECore10OpC's cases)
-    // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)
-    // and the messages' records (mrecord.rs; EEMessageCapture.cpp)
-    //
-    // ---- round 10, lane D (EECore10OpD's cases)
-    // EEGameUtilities.cpp (utilities.rs)
-    // EEEMStorm.cpp (weather.rs)
-    // EEEnvironmentManager.cpp (weather.rs)
-    // EECheatCodes.cpp (cheats.rs)
-    // EECivilization.cpp (civilization.rs)
-    // EEVCWonder.cpp (civilization.rs)
-    // EECameraControl.cpp (camera_host.rs)
-    DkModelHeight,
-    //
-    // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
-    // the start screen (start_screen.rs; PrefFullScreen)
-    // update_saved_games (saved_games.rs; EECommandLine.cpp's EECommandLineOp)
-    // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
-    //
-    // ---- round 11, lane A (EECore11OpA's cases)
-    FwAreaEffect,
-    FwGlowRows,
-    RrModelDraw,
-    RrCreateModel,
-    RrCreateSubModel,
-    RrDrawSky,
-    RrBarDraw,
-    OvModelName,
-    //
-    // ---- round 11, lane B (EECore11OpB's cases)
-    // EEPreferences.cpp (preferences.rs)
-    // EEGameOptions.cpp (options.rs)
-    // EECameraControl.cpp (camera_io.rs; the cases in EECore10OpD7)
-    // EEAmbientSoundManager.cpp (ambient_io.rs)
-    // EEMusicManager.cpp (music_io.rs)
-    // EEGameLog.cpp (game_log.rs)
-    // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
-    // EEAppCaptureWorld.cpp (stats_capture.rs)
-    //
-    // ---- round 11, lane C (EECore11OpC's cases)
-    //
-    // ---- round 11, lane E (EECore11OpE's cases)
-    //
-    // ---- round 12, fork A (EECore11OpA's cases)
-    //
-    // ---- round 12, fork B (EECore11OpE's cases)
-    //
-    // ---- round 12, fork C (EECore11OpC's cases)
-    //
-    // ---- round 12, fork D (EECore11OpB's cases)
-    //
-    //
-    // ---- round 13, fork A (EEStartupOp's cases)
-    //
-    // ---- round 13, fork B (EECore11OpE's cases)
-    //
-    // ---- round 13, fork C (EECore9OpA's cases)
-    //
-    // ---- round 13, fork D (EECore11OpC2's cases)
-    //
-    // ---- round 14, fork B (EEStartupOp's cases)
-    // ---- round 14, fork C (EERoViewsOp's cases)
 }
 
 pub use EeGameCpp as O;
@@ -476,15 +277,6 @@ pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
     records::at_head_mut(ee_sim::cp::objects::objects_of(cp as u64) as P, 0)
 }
 
-fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
-    let mut ai = [0i64; 8];
-    ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 8];
-    fi[..f.len()].copy_from_slice(f);
-    (ai, fi)
-}
-
-/// An operation with integer arguments.
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(u: P) {
     // SAFETY: the callers hand live units
@@ -497,16 +289,418 @@ pub(crate) fn unit_dereference(u: P) {
     ee_sim::units::cu_fwd_view::unit_dereference(u as u64)
 }
 
+enum HostCmd<'a> {
+    ReleaseCounted(P),
+    ReferenceCounted(P),
+    MediaLoad(P, bool),
+    FwriteBytes(P, &'a [u8]),
+    UrandomGenerate(&'a mut ee_base::random::EeURandom, &'a mut f32),
+    TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
+    UckDispatch(usize, P, u64, i64, i64, *mut f32),
+    WonCall(*const std::ffi::c_void, ee_won_lobby::wonnet::EeWonNetCall, isize),
+    QuitPreloadThread(*mut std::ffi::c_void, *mut std::ffi::c_void),
+    EntryNewServer(u32),
+    CommDelete(*mut std::ffi::c_void),
+    #[cfg(not(test))]
+    CampaignNew,
+    #[cfg(not(test))]
+    CampaignDelete(P),
+    #[cfg(not(test))]
+    ScreenFlag(*mut ee_render::dx7::scrobj::EeDx7Screen, u32),
+    #[cfg(not(test))]
+    RastClear(usize, [f32; 4]),
+    PlUpgradeMedia(*mut ee_sim::world::UnitClassUpgrade, i32, i32, P),
+    #[cfg(not(test))]
+    WindowOsOp(usize, u8),
+    TsSectionFree(P),
+    #[cfg_attr(test, allow(dead_code))]
+    TsEventFree(P),
+    ModGet(usize, ee_render::ge::modobj::EeGeModVal),
+    ModPtr(usize, ee_render::ge::modobj::EeGeModPtr),
+    EffectQueuesDraw(u32),
+    UstringLoadFile(*mut ee_base::ustring::EeUString, P),
+    #[cfg(not(test))]
+    NewUiManager(u32, u32),
+    #[cfg(not(test))]
+    DeleteUiManager(*mut std::ffi::c_void),
+    #[cfg(not(test))]
+    UiEditorClearSelection,
+    GameLogChat(u32, *const std::ffi::c_char),
+    TsThreadPost(*mut std::ffi::c_void, u32, P, P),
+    PathFindFile(P, *const std::ffi::c_char, &'a mut *mut std::ffi::c_void),
+    PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
+    #[cfg(not(test))]
+    GfxResumePause(bool),
+    TexpackSet(*const std::ffi::c_char, u32, u32),
+    PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
+    CampaignLoad(P, P, P),
+    UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
+    TechSumCosts(P, i32, i32, *mut i32),
+    NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
+    OrbitalSpeed(usize, &'a mut f32),
+    TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, *const std::ffi::c_void, i32),
+    UwideFileIo(*mut std::ffi::c_void, P, bool),
+    #[cfg(not(test))]
+    UiPost(u32, usize),
+    #[cfg(not(test))]
+    CurrentThreadId,
+    CaptureCheatList(*const std::ffi::c_char),
+    #[cfg(not(test))]
+    CapturePlayerState(u64, u32, *const std::ffi::c_void, u32, *const std::ffi::c_void),
+    TagsScale(*mut ee_base::math::types::GeTransformation, f32),
+    TagPoint(
+        *const ee_render::gfx::tags::EeGfxTagPoint,
+        u32,
+        *const ee_base::math::types::GeTransformation,
+        *mut ee_base::math::types::Ge3DPoint,
+    ),
+    CppObjCounted(usize),
+    CppObjPlain(usize),
+}
+
+fn exec_host(cmd: HostCmd<'_>) -> isize {
+    // SAFETY: each arm operates on live engine/GE/DX7/sim handles owned by the game globals or caller
+    unsafe {
+        match cmd {
+            HostCmd::ReleaseCounted(p) => {
+                ee_render::ge::cppobj::release(p);
+                0
+            }
+            HostCmd::ReferenceCounted(p) => {
+                ee_base::util::refcount::reference(core::ptr::with_exposed_provenance_mut(p));
+                0
+            }
+            HostCmd::MediaLoad(p, load) => {
+                crate::preload_media::ee_media_load(core::ptr::with_exposed_provenance_mut(p), load) as isize
+            }
+            HostCmd::FwriteBytes(file, bytes) => {
+                libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
+                0
+            }
+            HostCmd::UrandomGenerate(rng, out) => {
+                *out = ee_base::random::ee_urandom_generate(rng);
+                0
+            }
+            HostCmd::TimeOfDay(t) => {
+                ee_base::time::ee_time_of_day(t);
+                0
+            }
+            HostCmd::UckDispatch(op, class, u, i0, i1, out) => {
+                ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    op,
+                    core::ptr::with_exposed_provenance_mut(class),
+                    core::ptr::null_mut(),
+                    u,
+                    i0,
+                    i1,
+                    out,
+                ) as isize
+            }
+            HostCmd::WonCall(won, call, a) => {
+                ee_won_lobby::wonnet::ee_won_wonnet_call(won as *const _, call, a, 0, 0);
+                0
+            }
+            HostCmd::QuitPreloadThread(thread, done) => {
+                startup::ee_gamecpp_startup_quit_thread(thread, done);
+                0
+            }
+            HostCmd::EntryNewServer(adapter) => {
+                globals::set!(gCommunications, session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true));
+                0
+            }
+            HostCmd::CommDelete(c) => {
+                session_objs::comms_delete(c);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::CampaignNew => crate::campaign_host::campaign_new() as isize,
+            #[cfg(not(test))]
+            HostCmd::CampaignDelete(p) => {
+                crate::campaign_host::campaign_delete(p);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::ScreenFlag(scr, flag) => ee_render::dx7::scrobj::ee_dx7sc_flag(scr, flag) as isize,
+            #[cfg(not(test))]
+            HostCmd::RastClear(surf, rect_arr) => {
+                let black = [0.0f32; 4];
+                ee_render::dx7::surfobj::ee_dx7sf_clear(
+                    ee_render::ge::cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
+                    rect_arr.as_ptr(),
+                    black.as_ptr(),
+                    1.0,
+                );
+                0
+            }
+            HostCmd::PlUpgradeMedia(upg, op, on_demand, pl) => {
+                unit_class_host::upgrade_media(
+                    upg,
+                    op,
+                    on_demand,
+                    core::ptr::with_exposed_provenance_mut(pl),
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::WindowOsOp(win, op) => {
+                let os = ee_render::ge::smallobj::ee_ge_win_os(ee_render::ge::cppobj::plain(win)).cast();
+                match op {
+                    0 => ee_base::plat_sdl::exports::PlatWindowShow(os, 0),
+                    1 => ee_base::plat_sdl::exports::PlatWindowRaise(os),
+                    2 => ee_base::plat_sdl::exports::PlatWindowSetFixedSize(os, 1),
+                    3 => ee_base::plat_sdl::exports::PlatTextInputStart(os, 0, 0, 0, 0),
+                    _ => {}
+                }
+                0
+            }
+            HostCmd::TsSectionFree(sec) => {
+                ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec));
+                0
+            }
+            HostCmd::TsEventFree(ev) => {
+                ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev));
+                0
+            }
+            HostCmd::ModGet(model, val) => ee_render::ge::modobj::ee_ge_mod_get(cppobj_counted(model), val),
+            HostCmd::ModPtr(model, kind) => ee_render::ge::modobj::ee_ge_mod_ptr(cppobj_counted(model), kind) as isize,
+            HostCmd::EffectQueuesDraw(kind) => {
+                ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
+                0
+            }
+            HostCmd::UstringLoadFile(us, file) => {
+                ee_base::ustring::ee_ustring_load_file(us, core::ptr::with_exposed_provenance_mut(file)) as isize
+            }
+            #[cfg(not(test))]
+            HostCmd::NewUiManager(mode, sid) => {
+                let mgr = crate::screens::ui_make::ui_manager_new(globals::get!(gRasterizer), mode, sid);
+                globals::set!(gUIManager, mgr);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::DeleteUiManager(mgr) => {
+                crate::screens::ui_make::ui_manager_delete(mgr);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::UiEditorClearSelection => {
+                let se = crate::screens::editor_form_ffi::editor_rust();
+                crate::screens::editor_form_ffi::ee_screens_sefm_call(
+                    se,
+                    crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
+                    0,
+                    core::ptr::null_mut(),
+                    core::ptr::null(),
+                );
+                0
+            }
+            HostCmd::GameLogChat(pid, text) => {
+                crate::game_log::ee_game_log_chat(pid, text);
+                0
+            }
+            HostCmd::TsThreadPost(thread, msg, p1, p2) => {
+                ee_base::ts::ee_ts_thread_post(
+                    thread.cast(),
+                    msg,
+                    p1 as *mut std::ffi::c_void,
+                    p2 as *mut std::ffi::c_void,
+                    true,
+                );
+                0
+            }
+            HostCmd::PathFindFile(path, name, spec) => {
+                ee_base::fs::path_obj::path_find_file_status(path as *mut std::ffi::c_void, name, spec) as isize
+            }
+            HostCmd::PlatMessageShow(title, text, flags) => {
+                ee_base::plat_core::message::PlatMessageShow(title, text, flags);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::GfxResumePause(resume) => {
+                if resume {
+                    crate::rts::graphics::ee_rts_graphics_post_resume(globals::get!(gGraphics));
+                } else {
+                    crate::rts::graphics::ee_rts_graphics_post_pause(globals::get!(gGraphics));
+                }
+                0
+            }
+            HostCmd::TexpackSet(dir, shift, drop) => {
+                ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
+                0
+            }
+            HostCmd::PlatConfigSetInt(sec, key, val) => {
+                ee_base::plat_core::config::PlatConfigSetInt(sec, key, val);
+                0
+            }
+            HostCmd::CampaignLoad(campaign, file_str, err) => {
+                let name = wstr::obj(file_str).string();
+                crate::campaign::ee_campaign_load(
+                    campaign as *mut std::ffi::c_void,
+                    name,
+                    err as *mut std::ffi::c_void,
+                    false,
+                ) as isize
+            }
+            HostCmd::UrandomInt(rng, lo, hi) => ee_base::random::ee_urandom_generate_int(rng, lo, hi) as isize,
+            HostCmd::TechSumCosts(tree, id, class, costs) => {
+                crate::tech_tree::load::ee_gamecpp_tech_sum_costs_captured(
+                    tree as *mut std::ffi::c_void,
+                    id,
+                    class,
+                    costs,
+                );
+                0
+            }
+            HostCmd::NewFullOptions(opts, map_type) => {
+                mrecord::ee_gamecpp_new_full_options(opts, map_type as *const std::ffi::c_void) as isize
+            }
+            HostCmd::OrbitalSpeed(name_ptr, out) => {
+                *out = ee_render::gfx::effect_orbit::ee_gfx_orbital_speed(
+                    ee_render::ge::cppobj::str_text(name_ptr) as *const std::ffi::c_char
+                );
+                0
+            }
+            HostCmd::TagsFind(tags, model, tag_type) => {
+                ee_render::gfx::tags::ee_gfx_tags_find(tags, model, tag_type) as isize
+            }
+            HostCmd::UwideFileIo(rec, file, save) => {
+                if save {
+                    ee_base::ustring::ee_uwstring_save_file(rec.cast(), core::ptr::with_exposed_provenance_mut(file))
+                        as isize
+                } else {
+                    ee_base::ustring::ee_uwstring_load_file(rec.cast(), core::ptr::with_exposed_provenance_mut(file))
+                        as isize
+                }
+            }
+            #[cfg(not(test))]
+            HostCmd::UiPost(msg, p1) => {
+                crate::screens::ui_objects_ffi::ee_screens_ui_post(
+                    globals::get!(gUserInterface).cast(),
+                    msg,
+                    p1 as *mut std::ffi::c_void,
+                    core::ptr::null_mut(),
+                );
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::PlatCurrentThreadId() as isize,
+            HostCmd::CaptureCheatList(line) => {
+                crate::app::world_capture::ee_app_capture_cheat_list(line);
+                0
+            }
+            #[cfg(not(test))]
+            HostCmd::CapturePlayerState(p, gt, stats, end, events) => {
+                ee_sim::app::player_capture::ee_app_capture_player_state(p, gt, stats.cast(), end, events.cast());
+                0
+            }
+            HostCmd::TagsScale(t, scale) => {
+                ee_render::gfx::tags::ee_gfx_tags_scale(&mut *t, scale);
+                0
+            }
+            HostCmd::TagPoint(pt, frame, m, out) => {
+                ee_render::gfx::tags::ee_gfx_tag_point(pt, frame, m, core::ptr::null(), out);
+                0
+            }
+            HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
+            HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
+        }
+    }
+}
+
+pub(crate) fn game_log_chat(pid: u32, text: *const std::ffi::c_char) {
+    exec_host(HostCmd::GameLogChat(pid, text));
+}
+pub(crate) fn ts_thread_post(thread: *mut std::ffi::c_void, msg: u32, p1: P, p2: P) {
+    exec_host(HostCmd::TsThreadPost(thread, msg, p1, p2));
+}
+pub(crate) fn path_find_file_status(path: P, name: *const std::ffi::c_char, spec: &mut *mut std::ffi::c_void) -> i64 {
+    exec_host(HostCmd::PathFindFile(path, name, spec)) as i64
+}
+pub(crate) fn plat_message_show(title: *const std::ffi::c_char, text: *const std::ffi::c_char, flags: u32) {
+    exec_host(HostCmd::PlatMessageShow(title, text, flags));
+}
+pub(crate) fn gfx_resume_pause(resume: bool) {
+    #[cfg(not(test))]
+    exec_host(HostCmd::GfxResumePause(resume));
+    #[cfg(test)]
+    let _ = resume;
+}
+pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
+    exec_host(HostCmd::TexpackSet(dir, shift as u32, drop as u32));
+}
+pub(crate) fn plat_config_set_int(sec: *const std::ffi::c_char, key: *const std::ffi::c_char, val: i32) {
+    exec_host(HostCmd::PlatConfigSetInt(sec, key, val));
+}
+pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
+    exec_host(HostCmd::CampaignLoad(campaign, file_str, err)) != 0
+}
+pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
+    exec_host(HostCmd::UrandomInt(rng, lo, hi)) as i32
+}
+pub(crate) fn tech_sum_costs_captured(tree: P, id: i32, class: i32, costs: *mut i32) {
+    exec_host(HostCmd::TechSumCosts(tree, id, class, costs));
+}
+pub(crate) fn new_full_options(opts: *const ee_sim::app::options_fields::EeAppOptionsFields, map_type: P) -> P {
+    exec_host(HostCmd::NewFullOptions(opts, map_type)) as P
+}
+pub(crate) fn orbital_speed_from_name(name_ptr: usize) -> f32 {
+    let mut out = 0.0;
+    exec_host(HostCmd::OrbitalSpeed(name_ptr, &mut out));
+    out
+}
+pub(crate) fn tags_find(
+    tags: *const ee_render::gfx::tags::EeGfxGraphicTags,
+    model: *const std::ffi::c_void,
+    tag_type: i32,
+) -> u64 {
+    exec_host(HostCmd::TagsFind(tags, model, tag_type)) as usize as u64
+}
+pub(crate) fn uwide_file_io(rec: *mut std::ffi::c_void, file: P, save: bool) -> i32 {
+    exec_host(HostCmd::UwideFileIo(rec, file, save)) as i32
+}
+pub(crate) fn ui_post(msg: u32, p1: usize) {
+    #[cfg(not(test))]
+    exec_host(HostCmd::UiPost(msg, p1));
+    #[cfg(test)]
+    let _ = (msg, p1);
+}
+#[cfg(not(test))]
+pub(crate) fn current_thread_id() -> u32 {
+    exec_host(HostCmd::CurrentThreadId) as u32
+}
+pub(crate) fn capture_cheat_list(line: *const std::ffi::c_char) {
+    exec_host(HostCmd::CaptureCheatList(line));
+}
+#[cfg(not(test))]
+pub(crate) fn capture_player_state(
+    p: u64,
+    gt: u32,
+    stats: *const std::ffi::c_void,
+    end: u32,
+    events: *const std::ffi::c_void,
+) {
+    exec_host(HostCmd::CapturePlayerState(p, gt, stats, end, events));
+}
+pub(crate) fn tags_scale(t: *mut ee_base::math::types::GeTransformation, scale: f32) {
+    exec_host(HostCmd::TagsScale(t, scale));
+}
+pub(crate) fn tag_point(
+    pt: *const ee_render::gfx::tags::EeGfxTagPoint,
+    frame: u32,
+    m: *const ee_base::math::types::GeTransformation,
+    out: *mut ee_base::math::types::Ge3DPoint,
+) {
+    exec_host(HostCmd::TagPoint(pt, frame, m, out));
+}
+
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
 pub(crate) fn release_counted(p: P) {
-    // SAFETY: live counted object owned by caller
-    unsafe { ee_render::ge::cppobj::release(p) }
+    exec_host(HostCmd::ReleaseCounted(p));
 }
 
 /// Increments a `UReferenceCounter`-backed object's reference count (`Reference()`).
 pub(crate) fn reference_counted(p: P) {
-    // SAFETY: live counted object owned by caller
-    unsafe { ee_base::util::refcount::reference(core::ptr::with_exposed_provenance_mut(p)) }
+    exec_host(HostCmd::ReferenceCounted(p));
 }
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
@@ -514,8 +708,7 @@ pub(crate) fn media_load(p: P, load: bool) -> i32 {
     if p == 0 {
         return 0;
     }
-    // SAFETY: live `EEMedia` handle
-    unsafe { crate::preload_media::ee_media_load(core::ptr::with_exposed_provenance_mut(p), load) }
+    exec_host(HostCmd::MediaLoad(p, load)) as i32
 }
 
 /// Loads or unloads a sound object by sound-table index.
@@ -640,8 +833,7 @@ pub(crate) fn gfx_effect_unload(index: u32) {
 /// Writes `bytes` to a C `FILE*` stream (`fwrite`).
 pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     if file != 0 && !bytes.is_empty() {
-        // SAFETY: live `FILE*`
-        unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE) };
+        exec_host(HostCmd::FwriteBytes(file, bytes));
     }
 }
 
@@ -653,7 +845,7 @@ pub(crate) struct PtrVec<T> {
     cap_end: *mut T,
 }
 
-impl<T: Copy> PtrVec<T> {
+impl<T> PtrVec<T> {
     pub(crate) fn new() -> Self {
         Self { begin: core::ptr::null_mut(), end: core::ptr::null_mut(), cap_end: core::ptr::null_mut() }
     }
@@ -687,14 +879,6 @@ impl<T: Copy> PtrVec<T> {
         self.with_vec(|v| v.clear());
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn assign(&mut self, src: &[T]) {
-        self.with_vec(|v| {
-            v.clear();
-            v.extend_from_slice(src);
-        });
-    }
-
     pub(crate) fn as_slice(&self) -> &[T] {
         if self.begin.is_null() || self.end <= self.begin {
             &[]
@@ -705,15 +889,23 @@ impl<T: Copy> PtrVec<T> {
     }
 }
 
+impl<T: Copy> PtrVec<T> {
+    #[cfg(not(test))]
+    pub(crate) fn assign(&mut self, src: &[T]) {
+        self.with_vec(|v| {
+            v.clear();
+            v.extend_from_slice(src);
+        });
+    }
+}
+
 impl<T> Drop for PtrVec<T> {
     fn drop(&mut self) {
         if !self.begin.is_null() {
-            // SAFETY: owned by `with_vec`
-            unsafe {
-                let len = self.end.offset_from(self.begin) as usize;
-                let cap = self.cap_end.offset_from(self.begin) as usize;
-                drop(Vec::from_raw_parts(self.begin, len, cap));
-            }
+            self.with_vec(|v| {
+                v.clear();
+                v.shrink_to_fit();
+            });
         }
     }
 }
@@ -725,8 +917,9 @@ pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
 
 /// Generates a uniform float in `[0, 1)` from a live `EeURandom`.
 pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
-    // SAFETY: live `EeURandom` reference
-    unsafe { ee_base::random::ee_urandom_generate(rng) }
+    let mut out = 0.0;
+    exec_host(HostCmd::UrandomGenerate(rng, &mut out));
+    out
 }
 
 /// `gPhysics->mRandom.Generate()` (were `C11CgRandom`): the physics' generator at the layout's offset.
@@ -738,25 +931,13 @@ pub(crate) fn physics_random() -> f32 {
 /// Current local time-of-day (`ee_time_of_day`).
 pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
     let mut t = ee_base::time::EeTimeOfDay { mMonth: 0, mDay: 0, mYear: 0, mHour: 0, mMinute: 0, mSecond: 0 };
-    // SAFETY: valid mutable `EeTimeOfDay`
-    unsafe { ee_base::time::ee_time_of_day(&mut t) };
+    exec_host(HostCmd::TimeOfDay(&mut t));
     t
 }
 
 /// Dispatches a unit-class body call (`ee_units_uck_dispatch`).
 pub(crate) fn uck_dispatch(op: usize, class: P, u: u64, i0: i64, i1: i64, out: *mut f32) -> i64 {
-    // SAFETY: live unit-class handle and optional output buffer
-    unsafe {
-        ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch(
-            op,
-            core::ptr::with_exposed_provenance_mut(class),
-            core::ptr::null_mut(),
-            u,
-            i0,
-            i1,
-            out,
-        )
-    }
+    exec_host(HostCmd::UckDispatch(op, class, u, i0, i1, out)) as i64
 }
 
 /// Saves or loads a calamity (`ee_gamecpp_calamity_io`).
@@ -770,47 +951,29 @@ pub(crate) fn calamity_io_call(calamity: P, file: P, loading: bool) -> i32 {
 
 /// Calls a WON lobby operation on `won`.
 pub(crate) fn won_call(won: *const std::ffi::c_void, call: ee_won_lobby::wonnet::EeWonNetCall, a: isize) {
-    // SAFETY: live WON front end
-    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_call(won as *const _, call, a, 0, 0) };
+    exec_host(HostCmd::WonCall(won, call, a));
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }
 
-/// An operation with integer and float arguments.
-pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
-    if let Some(v) = forward_external_op(op, p, a, f) {
-        return v;
-    }
-    let (ai, fi) = args(a, f);
-    if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
-        return v;
-    }
-    #[cfg(not(test))]
-    if let Some(v) = app_direct_ops::int(op, p, &ai, &fi) {
-        return v;
-    }
-    #[cfg(test)]
-    panic!("no C++ in the tests ({op:?})");
-    #[cfg(not(test))]
-    panic!("unhandled EeGameCpp op {op:?}")
-}
-
-/// Dispatches `EeGameCpp` ops still referenced by sibling modules outside `gamecpp/` to our typed helpers.
-fn forward_external_op(op: O, p: P, a: &[i64], f: &[f32]) -> Option<i64> {
+/// An operation with integer and float arguments (retained for external `screens/` callers).
+pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let a0 = a.first().copied().unwrap_or(0);
     let a1 = a.get(1).copied().unwrap_or(0);
     let a2 = a.get(2).copied().unwrap_or(0);
-    let f0 = f.first().copied().unwrap_or(0.0);
-    let f1 = f.get(1).copied().unwrap_or(0.0);
-    Some(match op {
+    match op {
         O::CampaignNew => campaign_new() as i64,
         O::CampaignDelete => {
             campaign_delete(p);
             0
         }
         O::CampaignProgressNew => campaign_progress_new() as i64,
+        O::CampaignProgressDelete => {
+            app_direct_ops::campaign_progress_delete(p);
+            0
+        }
         O::CommDelete | O::EntryDeleteCommunicationsKeep => {
             comm_delete(false);
             0
@@ -879,14 +1042,14 @@ fn forward_external_op(op: O, p: P, a: &[i64], f: &[f32]) -> Option<i64> {
             persistent::MemFile::free_handle(p);
             0
         }
-        O::MouseSetPositionXY => {
-            mouse_set_position_xy(f0, f1);
-            0
-        }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
         O::OptionsPlayerNew => options_player_new() as i64,
         O::OptionsPlayerDelete => {
             options_player_delete(p);
+            0
+        }
+        O::PlAddPendingUnits => {
+            app_direct_ops::pl_add_pending_units(p, a0 != 0, a1 != 0);
             0
         }
         O::PlLoadButtons => {
@@ -901,26 +1064,7 @@ fn forward_external_op(op: O, p: P, a: &[i64], f: &[f32]) -> Option<i64> {
             player_class_media(p, a0 as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
             0
         }
-        O::SoundObjectLoad => {
-            sound_object_load(a0 as i32, true);
-            0
-        }
-        O::SoundObjectUnload => {
-            sound_object_load(a0 as i32, false);
-            0
-        }
-        O::StrNew => str_new() as i64,
-        O::StrFree => {
-            str_free(p);
-            0
-        }
-        O::UStrNew => ustr_new() as i64,
-        O::UStrFree => {
-            ustr_free(p);
-            0
-        }
-        _ => return None,
-    })
+    }
 }
 
 /// An operation answering a pointer.
@@ -938,12 +1082,6 @@ pub fn player_name(pl: P) -> P {
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
     h(op, p, a) as P
-}
-
-/// An operation answering a float (a C++ float, widened).
-pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
-    let (ai, _) = args(a, f);
-    gfxops_direct::float(op, p, &ai).unwrap_or_else(|| panic!("unhandled float op {op:?}")) as f32
 }
 
 /// A pointer to a Rust value the C++ reads or writes for the call's duration (as an argument).
@@ -1078,8 +1216,7 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown() {
     let pre = records::at_head_mut::<crate::preload::EePreloadFields>(globals::get!(gDataPreLoading) as P, 0);
-    // SAFETY: live thread and event handles from `gDataPreLoading`
-    unsafe { startup::ee_gamecpp_startup_quit_thread(pre.mThread.cast(), pre.mThreadDone.cast()) };
+    exec_host(HostCmd::QuitPreloadThread(pre.mThread.cast(), pre.mThreadDone.cast()));
 }
 
 /// Sets music intensity and signals the music thread.
@@ -1156,7 +1293,7 @@ pub(crate) fn world_set_map(w: P, map: P) {
     let rts = records::world_rts(w);
     let old = rts.mMap as P;
     if old != 0 {
-        h(O::StDeleteMap, old, &[]);
+        app_direct_ops::st_delete_map(old);
     }
     rts.mMap = core::ptr::with_exposed_provenance_mut(map);
 }
@@ -1187,24 +1324,21 @@ pub(crate) fn entry_new_client() {
 /// Creates a new server communications object in `gCommunications`.
 pub(crate) fn entry_new_server() {
     let adapter = global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-    // SAFETY: allocates a new server communications handle
-    globals::set!(gCommunications, unsafe { session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true) });
+    exec_host(HostCmd::EntryNewServer(adapter));
 }
 
 /// Deletes `gCommunications` (clearing the global when `detach` is true).
 pub(crate) fn comm_delete(detach: bool) {
     let c =
         if detach { globals::swap!(gCommunications, core::ptr::null_mut()) } else { globals::get!(gCommunications) };
-    // SAFETY: live communications handle
-    unsafe { session_objs::comms_delete(c) };
+    exec_host(HostCmd::CommDelete(c));
 }
 
 /// Allocates a new `EECampaign` handle.
 pub(crate) fn campaign_new() -> P {
     #[cfg(not(test))]
     {
-        // SAFETY: allocates a new campaign handle
-        unsafe { crate::campaign_host::campaign_new() }
+        exec_host(HostCmd::CampaignNew) as P
     }
     #[cfg(test)]
     0
@@ -1213,10 +1347,9 @@ pub(crate) fn campaign_new() -> P {
 /// Frees an `EECampaign` handle.
 pub(crate) fn campaign_delete(p: P) {
     #[cfg(not(test))]
-    // SAFETY: live campaign handle
-    unsafe {
-        crate::campaign_host::campaign_delete(p)
-    };
+    {
+        exec_host(HostCmd::CampaignDelete(p));
+    }
     #[cfg(test)]
     let _ = p;
 }
@@ -1256,8 +1389,7 @@ pub(crate) fn screen_flag(flag: u32, use_pref_screen: bool) -> bool {
         };
         let rast = globals::get!(gRasterizer) as usize;
         let scr = crate::rts::ge_direct::screen_dx7(crate::rts::ge_direct::rs(rast, sid).screen as usize);
-        // SAFETY: live DX7 screen handle
-        unsafe { ee_render::dx7::scrobj::ee_dx7sc_flag(scr, flag) }
+        exec_host(HostCmd::ScreenFlag(scr, flag)) != 0
     }
     #[cfg(test)]
     {
@@ -1272,17 +1404,7 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() } as usize;
-        let rect_arr = [rect.bottom, rect.left, rect.right, rect.top];
-        let black = [0.0f32; 4];
-        // SAFETY: live DX7 surface handle
-        unsafe {
-            ee_render::dx7::surfobj::ee_dx7sf_clear(
-                ee_render::ge::cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
-                rect_arr.as_ptr(),
-                black.as_ptr(),
-                1.0,
-            );
-        }
+        exec_host(HostCmd::RastClear(surf, [rect.bottom, rect.left, rect.right, rect.top]));
     }
     #[cfg(test)]
     let _ = (secondary, screen, rect);
@@ -1297,16 +1419,7 @@ pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
         } else {
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
         };
-        // SAFETY: live upgrade and player handles
-        unsafe {
-            unit_class_host::upgrade_media(
-                upg,
-                op,
-                if load { on_demand } else { 0 },
-                core::ptr::with_exposed_provenance_mut(pl),
-                core::ptr::null_mut(),
-            );
-        }
+        exec_host(HostCmd::PlUpgradeMedia(upg, op, if load { on_demand } else { 0 }, pl));
     }
 }
 
@@ -1314,18 +1427,7 @@ pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
-        let win = globals::get!(gGameWindow) as usize;
-        // SAFETY: live `gGameWindow`
-        unsafe {
-            let os = ee_render::ge::smallobj::ee_ge_win_os(ee_render::ge::cppobj::plain(win)).cast();
-            match op {
-                0 => ee_base::plat_sdl::exports::PlatWindowShow(os, 0),
-                1 => ee_base::plat_sdl::exports::PlatWindowRaise(os),
-                2 => ee_base::plat_sdl::exports::PlatWindowSetFixedSize(os, 1),
-                3 => ee_base::plat_sdl::exports::PlatTextInputStart(os, 0, 0, 0, 0),
-                _ => {}
-            }
-        }
+        exec_host(HostCmd::WindowOsOp(globals::get!(gGameWindow) as usize, op));
     }
     #[cfg(test)]
     let _ = op;
@@ -1349,8 +1451,7 @@ pub(crate) fn ts_event<'a>(ev: P) -> &'a ee_base::ts::EeTsEvent {
 /// Frees a live `EeTsSection` handle (no-op if 0).
 pub(crate) fn ts_section_free(sec: P) {
     if sec != 0 {
-        // SAFETY: live section owned by caller
-        unsafe { ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec)) };
+        exec_host(HostCmd::TsSectionFree(sec));
     }
 }
 
@@ -1358,8 +1459,7 @@ pub(crate) fn ts_section_free(sec: P) {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ts_event_free(ev: P) {
     if ev != 0 {
-        // SAFETY: live event owned by caller
-        unsafe { ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev)) };
+        exec_host(HostCmd::TsEventFree(ev));
     }
 }
 
@@ -1417,15 +1517,13 @@ pub(crate) fn mem_zeroed<T>() -> T {
 
 /// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.
 pub(crate) fn cppobj_counted<T>(p: usize) -> *mut T {
-    // SAFETY: live counted `cppobj` handle
-    unsafe { ee_render::ge::cppobj::counted::<T>(p) }
+    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjCounted(p)) as usize)
 }
 
 /// Returns the inner Rust object of a plain `cppobj` handle.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn cppobj_plain<T>(p: usize) -> *mut T {
-    // SAFETY: live plain `cppobj` handle
-    unsafe { ee_render::ge::cppobj::plain::<T>(p) }
+    core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjPlain(p)) as usize)
 }
 
 /// Reclaims a leaked boxed slice `[T]` (no-op if null).
@@ -1438,26 +1536,22 @@ pub(crate) fn free_boxed_slice<T>(ptr: *mut T, len: usize) {
 
 /// Queries a scalar property of a live `GEModel` handle (`ee_ge_mod_get`).
 pub(crate) fn mod_get(model: usize, val: ee_render::ge::modobj::EeGeModVal) -> isize {
-    // SAFETY: live `GEModel` handle
-    unsafe { ee_render::ge::modobj::ee_ge_mod_get(cppobj_counted(model), val) }
+    exec_host(HostCmd::ModGet(model, val))
 }
 
 /// Queries a pointer property of a live `GEModel` handle (`ee_ge_mod_ptr`).
 pub(crate) fn mod_ptr(model: usize, ptr_kind: ee_render::ge::modobj::EeGeModPtr) -> *const std::ffi::c_void {
-    // SAFETY: live `GEModel` handle
-    unsafe { ee_render::ge::modobj::ee_ge_mod_ptr(cppobj_counted(model), ptr_kind) }
+    core::ptr::with_exposed_provenance(exec_host(HostCmd::ModPtr(model, ptr_kind)) as usize)
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).
 pub(crate) fn effect_queues_draw(kind: u32) {
-    // SAFETY: live effect render queues
-    unsafe { ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind) };
+    exec_host(HostCmd::EffectQueuesDraw(kind));
 }
 
 /// Loads a `UString` from an `FSFile` handle.
 pub(crate) fn ustring_load_file(us: *mut ee_base::ustring::EeUString, file: P) -> i32 {
-    // SAFETY: live `UString` and `FSFile`
-    unsafe { ee_base::ustring::ee_ustring_load_file(us, core::ptr::with_exposed_provenance_mut(file)) }
+    exec_host(HostCmd::UstringLoadFile(us, file)) as i32
 }
 
 /// Acquires or releases `gWorld.mLock` for reading.
@@ -1700,9 +1794,7 @@ pub(crate) fn new_ui_manager() {
     #[cfg(not(test))]
     {
         let (mode, sid) = global_objects::with_pref(|p| ((p.mScreenMode + 1) as u32, p.mScreenID as u32));
-        // SAFETY: live rasterizer global
-        let mgr = unsafe { crate::screens::ui_make::ui_manager_new(globals::get!(gRasterizer), mode, sid) };
-        globals::set!(gUIManager, mgr);
+        exec_host(HostCmd::NewUiManager(mode, sid));
     }
 }
 
@@ -1711,8 +1803,7 @@ pub(crate) fn delete_ui_manager() {
     #[cfg(not(test))]
     {
         let mgr = globals::gUIManager.swap(core::ptr::null_mut(), core::sync::atomic::Ordering::Relaxed);
-        // SAFETY: live UI manager owned by global
-        unsafe { crate::screens::ui_make::ui_manager_delete(mgr) };
+        exec_host(HostCmd::DeleteUiManager(mgr));
     }
 }
 
@@ -1726,17 +1817,7 @@ pub(crate) fn graphics_release_scene() {
 pub(crate) fn ui_editor_clear_selection() {
     #[cfg(not(test))]
     {
-        let se = crate::screens::editor_form_ffi::editor_rust();
-        // SAFETY: live scenario editor form
-        unsafe {
-            crate::screens::editor_form_ffi::ee_screens_sefm_call(
-                se,
-                crate::screens::editor_form::EE_SCREENS_SEFM_CLEAR_SELECTION,
-                0,
-                core::ptr::null_mut(),
-                core::ptr::null(),
-            );
-        }
+        exec_host(HostCmd::UiEditorClearSelection);
     }
 }
 
@@ -1816,10 +1897,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_arguments_pad_to_eight_and_the_positions_are_column_three() {
-        let (a, f) = args(&[1, 2], &[0.5]);
-        assert_eq!(a, [1, 2, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(f[0], 0.5);
+    fn the_positions_are_column_three() {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, 1.0, 2.0, 3.0);
         assert_eq!(position(&t), Ge3DPoint::new(1.0, 2.0, 3.0));

@@ -13,7 +13,7 @@ use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::{cptr, h, pa, O, P};
+use super::P;
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -106,27 +106,49 @@ fn record(g: *mut c_void) -> *mut crate::rts::graphics::EeRtsGraphicsFields {
     g.cast()
 }
 
+enum RtCmd {
+    Construct(*mut c_void),
+    Destruct(*mut c_void),
+    #[cfg(not(test))]
+    Post50a(*mut c_void),
+}
+
+fn exec_rt(cmd: RtCmd) -> i32 {
+    // SAFETY: live graphics object, event, and main viewport handles
+    unsafe {
+        match cmd {
+            RtCmd::Construct(g) => {
+                let f = record(g);
+                (*f).mLockMode = 0;
+                let created =
+                    ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0;
+                crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
+                ee_render::gfx::input_views::ee_gfx_main_viewport_set(
+                    super::global_objects::gViewport.as_mut_ptr().cast(),
+                );
+                0
+            }
+            RtCmd::Destruct(g) => {
+                ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut());
+                super::render_object::ee_gamecpp_ro_release_scene();
+                ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast());
+                0
+            }
+            #[cfg(not(test))]
+            RtCmd::Post50a(g) => crate::rts::graphics::post(g, 0x50a, 0, 0),
+        }
+    }
+}
+
 /// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
 /// main viewport registered for the Rust readers (ee_gfx input_views.rs).
 pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
-    let f = record(g);
-    // SAFETY: the object under construction's record, its event slot, and `gViewport`
-    unsafe {
-        (*f).mLockMode = 0;
-        let created = ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0;
-        crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
-        ee_render::gfx::input_views::ee_gfx_main_viewport_set(super::global_objects::gViewport.as_mut_ptr().cast());
-    }
+    exec_rt(RtCmd::Construct(g));
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
 pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
-    // SAFETY: a null viewport unregisters it; `mMessageQueueDone` was created by the constructor
-    unsafe {
-        ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut());
-        super::render_object::ee_gamecpp_ro_release_scene();
-        ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast());
-    }
+    exec_rt(RtCmd::Destruct(g));
 }
 
 /// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
@@ -136,8 +158,7 @@ pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
 pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
-        // SAFETY: live graphics object
-        let result = unsafe { crate::rts::graphics::post(g, 0x50a, 0, 0) };
+        let result = exec_rt(RtCmd::Post50a(g));
         if result == 0 {
             super::ts_event(super::records::ref_of(record(g)).mMessageQueueDone as usize)
                 .wait(&ee_base::ts::PlatHost, u32::MAX);
@@ -246,7 +267,11 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
         };
-        let result = h(O::RtCreateSurface, 0, &[cptr(&description), pa(surface_slot), screen]);
+        let result = super::gfxops_direct::create_surface(
+            Some(screen as u32),
+            core::ptr::from_ref(&description).cast(),
+            core::ptr::with_exposed_provenance_mut(surface_slot),
+        ) as i64;
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =

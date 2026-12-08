@@ -86,11 +86,8 @@ fn media(player: P, what: i32, id: i32, load: bool) {
             return;
         }
         EE_TECH_MEDIA_SOUND => {
-            if load {
-                O::SoundObjectLoad
-            } else {
-                O::SoundObjectUnload
-            }
+            crate::gamecpp::sound_object_load(id as i32, load);
+            return;
         }
         EE_TECH_MEDIA_CLASS => {
             if load {

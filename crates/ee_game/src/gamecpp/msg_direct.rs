@@ -200,7 +200,7 @@ pub(crate) fn fast_selection_lock(server: bool, enter: bool) {
 
 fn thread_post(thread: *mut EeTsThread, message: u32, p1: usize, p2: usize) {
     // SAFETY: a live thread of the game
-    unsafe { ee_base::ts::ee_ts_thread_post(thread, message, p1 as *mut c_void, p2 as *mut c_void, true) };
+    super::ts_thread_post(thread.cast(), message, p1 as P, p2 as P);
 }
 
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.

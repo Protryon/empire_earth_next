@@ -232,10 +232,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
                 }
             }
             // SAFETY: the id's bytes
-            if r == PF_OK
-                && ai != b"none"
-                && unsafe { crate::cp_engine::ee_cp_engine_by_id(ai.as_ptr(), ai.len()) }.is_null()
-            {
+            if r == PF_OK && ai != b"none" && exec_pp(PpCmd::CpEngine(ai.as_ptr(), ai.len())) == 0 {
                 // SAFETY: the loaded player's record
                 let id = super::records::pl_rts_mut(pl).mPlayerID;
                 crate::ai_host::engine_log(&format!(
@@ -450,7 +447,7 @@ pub fn ee_gamecpp_hdr_new() -> *mut c_void {
 ///
 /// # Safety
 /// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
-pub unsafe fn ee_gamecpp_hdr_delete(header: *mut c_void) {
+pub fn ee_gamecpp_hdr_delete(header: *mut c_void) {
     hdr_delete_usize(header as usize);
 }
 
@@ -521,15 +518,29 @@ fn hdr_string(s: &ee_base::ustring::EeUStringObj, file: Pf, save: bool) -> i64 {
     ustring_file_io(s.rec, file, save)
 }
 
-fn ustring_file_io(rec: *const ee_base::ustring::EeUString, file: Pf, save: bool) -> i64 {
-    // SAFETY: live string record and live file
+enum PpCmd {
+    CpEngine(*const u8, usize),
+    UStringIo(*const ee_base::ustring::EeUString, Pf, bool),
+}
+
+fn exec_pp(cmd: PpCmd) -> i64 {
+    // SAFETY: live AI name slice or UString/FSFile handles
     unsafe {
-        if save {
-            ee_base::ustring::ee_ustring_save_file(rec, file.0 as *mut c_void) as i64
-        } else {
-            ee_base::ustring::ee_ustring_load_file(rec.cast_mut(), file.0 as *mut c_void) as i64
+        match cmd {
+            PpCmd::CpEngine(p, len) => crate::cp_engine::ee_cp_engine_by_id(p, len) as usize as i64,
+            PpCmd::UStringIo(rec, file, save) => {
+                if save {
+                    ee_base::ustring::ee_ustring_save_file(rec, file.0 as *mut c_void) as i64
+                } else {
+                    ee_base::ustring::ee_ustring_load_file(rec.cast_mut(), file.0 as *mut c_void) as i64
+                }
+            }
         }
     }
+}
+
+fn ustring_file_io(rec: *const ee_base::ustring::EeUString, file: Pf, save: bool) -> i64 {
+    exec_pp(PpCmd::UStringIo(rec, file, save))
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252

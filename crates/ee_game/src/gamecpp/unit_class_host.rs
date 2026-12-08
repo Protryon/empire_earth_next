@@ -36,8 +36,6 @@ struct ImpCtx {
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
-    pub(crate) use ee_base::ustring::fileio::ee_uwstring_load_file;
-    pub(crate) use ee_base::ustring::fileio::ee_uwstring_save_file;
     pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::units::improve::ee_units_improve_change_level_records;
     pub(crate) use ee_sim::units::improvement::ee_units_improvement;
@@ -94,40 +92,35 @@ fn improvement_host(
     use ee_sim::units::improvement::{
         EE_UNITS_IMPROVEMENT_CHANGE_LEVEL, EE_UNITS_IMPROVEMENT_NAME_LOAD, EE_UNITS_IMPROVEMENT_NAME_SAVE,
     };
-    // SAFETY: live ImpCtx for this upgrade call
-    unsafe {
-        let c = &*(ctx.as_ptr::<ImpCtx>());
-        match op {
-            EE_UNITS_IMPROVEMENT_CHANGE_LEVEL => {
-                change_level(c.upgrade, index as i32, io.i as i32);
-                0
+    let c = rec::ref_of(ctx.as_ptr::<ImpCtx>());
+    match op {
+        EE_UNITS_IMPROVEMENT_CHANGE_LEVEL => {
+            change_level(c.upgrade, index as i32, io.i as i32);
+            0
+        }
+        EE_UNITS_IMPROVEMENT_NAME_LOAD => {
+            #[cfg(not(test))]
+            {
+                super::uwide_file_io(rec::ref_of(c.upgrade).name_rec().cast(), c.file as usize, false)
             }
-            EE_UNITS_IMPROVEMENT_NAME_LOAD => {
-                #[cfg(not(test))]
-                #[allow(clippy::unnecessary_cast)]
-                {
-                    sys::ee_uwstring_load_file((*c.upgrade).name_rec().cast(), c.file) as i32
-                }
-                #[cfg(test)]
-                0
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_IMPROVEMENT_NAME_SAVE => {
+            #[cfg(not(test))]
+            {
+                super::uwide_file_io(rec::ref_of(c.upgrade).name_rec().cast(), c.file as usize, true)
             }
-            EE_UNITS_IMPROVEMENT_NAME_SAVE => {
-                #[cfg(not(test))]
-                #[allow(clippy::unnecessary_cast)]
-                {
-                    sys::ee_uwstring_save_file((*c.upgrade).name_rec().cast(), c.file) as i32
-                }
-                #[cfg(test)]
-                0
+            #[cfg(test)]
+            0
+        }
+        _ => {
+            #[cfg(not(test))]
+            {
+                sys::ee_units_save_primitive(ee_sim::units::player_save::SaveCtx::from_ptr(c.file), op, io)
             }
-            _ => {
-                #[cfg(not(test))]
-                {
-                    sys::ee_units_save_primitive(ee_sim::units::player_save::SaveCtx::from_ptr(c.file), op, io)
-                }
-                #[cfg(test)]
-                0
-            }
+            #[cfg(test)]
+            0
         }
     }
 }

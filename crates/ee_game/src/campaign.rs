@@ -880,8 +880,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
                 media_failed = true;
             }
         }
-        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
-        unsafe { crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
+        crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void);
         h(O::SpecDelete, spec, &[]);
     }
     if !result {

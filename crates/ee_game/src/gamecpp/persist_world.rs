@@ -204,16 +204,34 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     main_form_io(file, major, minor, false)
 }
 
-#[cfg(not(test))]
-fn chat_log_io(file: Pf, save: bool) {
-    // SAFETY: the live file (the chat log's; the tests have no screens)
+enum PwCmd {
+    #[cfg(not(test))]
+    ChatLogIo(Pf, bool),
+    WorldRestore(P),
+}
+
+fn exec_pw(cmd: PwCmd) {
+    // SAFETY: live chat log file or world restore pending handle
     unsafe {
-        if save {
-            crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void);
-        } else {
-            crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void);
+        match cmd {
+            #[cfg(not(test))]
+            PwCmd::ChatLogIo(file, save) => {
+                if save {
+                    crate::screens::chat_log_ffi::ee_screens_chat_log_save(file.0 as *mut c_void);
+                } else {
+                    crate::screens::chat_log_ffi::ee_screens_chat_log_load(file.0 as *mut c_void);
+                }
+            }
+            PwCmd::WorldRestore(pending) => {
+                ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host);
+            }
         }
     }
+}
+
+#[cfg(not(test))]
+fn chat_log_io(file: Pf, save: bool) {
+    exec_pw(PwCmd::ChatLogIo(file, save));
 }
 
 #[cfg(test)]
@@ -492,7 +510,7 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
             let pending = io.a as usize;
             crate::physics::after_load_rust(Box::new(move || {
                 // SAFETY: the record world_save.rs handed over; the host takes no context at the first tick
-                unsafe { ee_units_world_restore(pending as *mut c_void, std::ptr::null_mut(), ee_gamecpp_pworld_host) };
+                exec_pw(PwCmd::WorldRestore(pending));
             }));
             0
         }
@@ -587,16 +605,14 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         }
         EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
             let map = map();
-            // SAFETY: live `Map` and its region table (or null)
-            let order = unsafe {
-                let table = if map != 0 { crate::rts::map::map_ref(map).unit_regions_handle() } else { 0 }
-                    as *mut EeCombatUnitRegions;
-                if op == EE_UNITS_WORLD_REGION_RESTORE {
-                    let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&x| x as u32).collect();
-                    return regions_restore(table.as_mut(), io.a as u32, &ids) as i64;
-                }
-                regions_order(table.as_ref())
-            };
+            let table = if map != 0 { super::map_more::map_ref(map).unit_regions_handle() as P } else { 0 };
+            if op == EE_UNITS_WORLD_REGION_RESTORE {
+                let ids: Vec<u32> = io_list(io, io.cap).iter().map(|&x| x as u32).collect();
+                let tbl = (table != 0).then(|| super::records::at_head_mut::<EeCombatUnitRegions>(table, 0));
+                return regions_restore(tbl, io.a as u32, &ids) as i64;
+            }
+            let tbl = (table != 0).then(|| &*super::records::at_head_mut::<EeCombatUnitRegions>(table, 0));
+            let order = regions_order(tbl);
             for (k, &v) in order.iter().enumerate() {
                 fill(io, k, v as u64);
             }

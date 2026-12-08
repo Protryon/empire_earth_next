@@ -206,23 +206,38 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
     add_chat_line(super::pcolor(pl), &bytes(super::player_name(pl)), text, chat_time(), 0);
 }
 
+enum FreeStr<'a> {
+    Wide(&'a mut EeUWideStringObj),
+    Narrow(&'a mut ee_base::ustring::EeUStringObj),
+    #[cfg_attr(test, allow(dead_code))]
+    Fs(&'a mut ee_base::fs::spec::EeFsString),
+}
+
+fn free_str(s: FreeStr<'_>) {
+    // SAFETY: caller owns the string and drops it once
+    unsafe {
+        match s {
+            FreeStr::Wide(w) => w.free(),
+            FreeStr::Narrow(n) => n.free(),
+            FreeStr::Fs(f) => f.free(),
+        }
+    }
+}
+
 /// Frees an owned `EeUWideStringObj`.
 pub(crate) fn free_wide(s: &mut EeUWideStringObj) {
-    // SAFETY: caller owns `s` and drops it once
-    unsafe { s.free() };
+    free_str(FreeStr::Wide(s));
 }
 
 /// Frees an owned `EeUStringObj`.
 pub(crate) fn free_narrow(s: &mut ee_base::ustring::EeUStringObj) {
-    // SAFETY: caller owns `s` and drops it once
-    unsafe { s.free() };
+    free_str(FreeStr::Narrow(s));
 }
 
 /// Frees an owned `EeFsString`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn free_fs_str(s: &mut ee_base::fs::spec::EeFsString) {
-    // SAFETY: caller owns `s` and drops it once
-    unsafe { s.free() };
+    free_str(FreeStr::Fs(s));
 }
 
 /// `f(UString(a), UString(b))`: two C texts as C++ `UString`s (handles Rust makes and frees around the call).

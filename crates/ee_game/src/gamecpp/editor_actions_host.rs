@@ -142,11 +142,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE => {
-            crate::gamecpp::h(
-                crate::gamecpp::O::WCreateInfluenceTable,
-                rec::g_world(),
-                &[rec::g_rts().mMap as usize as i64],
-            );
+            crate::gamecpp::app_direct_ops::w_create_influence_table(rec::g_world(), rec::g_rts().mMap as usize);
             0
         }
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA => {
@@ -255,7 +251,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             let old = wf.mScenarioManager as P;
             wf.mScenarioManager = (crate::gamecpp::new_scenario_manager() as *mut c_void).cast();
             if old != 0 {
-                crate::gamecpp::h(crate::gamecpp::O::StDeleteScenario, old, &[]);
+                crate::gamecpp::app_direct_ops::st_delete_scenario(old);
             }
             0
         }
@@ -263,7 +259,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             let wf = rec::g_fields();
             let old = wf.mEnvironmentManager as P;
             wf.mEnvironmentManager =
-                (crate::gamecpp::h(crate::gamecpp::O::StNewEnvironmentManager, 0, &[]) as usize as *mut c_void).cast();
+                (crate::gamecpp::app_direct_ops::st_new_environment_manager() as *mut c_void).cast();
             if old != 0 {
                 crate::gamecpp::delete_environment(old);
             }
@@ -463,7 +459,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
-            crate::gamecpp::h(crate::gamecpp::O::PlAddPendingUnits, p as usize, &[0, 1]);
+            crate::gamecpp::app_direct_ops::pl_add_pending_units(p as usize, false, true);
             0
         }
         EE_SCREENS_SEAX_COMPLEX_LOCATION => {

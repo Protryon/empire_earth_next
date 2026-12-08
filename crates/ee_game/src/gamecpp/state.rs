@@ -20,7 +20,7 @@ use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
 use super::global_objects as gobj;
 use super::wstr;
-use super::{h, hp, pa, ptr, O, P};
+use super::P;
 
 /// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
 /// vectors; game core round 16). One game state (gGameState), so one set.
@@ -215,11 +215,7 @@ fn campaign_file_name(dst: P, opt: P) {
 }
 
 fn campaign_load(l: &Locals, err: P) -> bool {
-    // SAFETY: live `EECampaign*`, `UWideString*`, error `UWideString*`
-    unsafe {
-        let name = (*(l.campaign_file.0 as *const ee_base::ustring::EeUWideStringObj)).string();
-        crate::campaign::ee_campaign_load(l.campaign.0 as *mut c_void, name, err as *mut c_void, false)
-    }
+    super::campaign_load_file(l.campaign.0, l.campaign_file.0, err)
 }
 
 fn set_player_name_from_slot(pl: P, slot: P) {
@@ -298,11 +294,11 @@ pub fn ee_gamecpp_state_reset(st: *mut c_void) {
 /// the state's defaults (Init) and Reset.
 pub fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteMap, tail(st).mMap as P, &[]);
+    super::app_direct_ops::st_delete_map(tail(st).mMap as P);
     tail(st).mMap = core::ptr::null_mut();
-    h(O::StDeleteScenario, tail(st).mScenarioManager as P, &[]);
+    super::app_direct_ops::st_delete_scenario(tail(st).mScenarioManager as P);
     tail(st).mScenarioManager = core::ptr::null_mut();
-    h(O::StDeleteEffects, tail(st).mEffectManager as P, &[]);
+    super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
     tail(st).mEffectManager = core::ptr::null_mut();
     super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
@@ -380,7 +376,7 @@ fn find_archived_scenario(opt: P, file: &mut P) {
     let path = super::OwnedPtr::new(super::str_new(), super::str_free);
     let map = wstr::bytes(opt + gobj::OPT_MAP_TYPE);
     wstr::assign(path.0, &[b"Scenarios\\".as_slice(), &map].concat());
-    h(O::DataPathFindFile, 0, &[pa(path.0), ptr(file)]);
+    super::app_direct_ops::data_path_find_file(path.0, file);
 }
 
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
@@ -395,18 +391,18 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     } else if opts(opt).mLoadType == 4 {
         super::file_spec_delete(*file);
         *file = 0;
-        let error = h(O::DataPathFindFile, 0, &[pa(map_type), ptr(file)]) as i32;
+        let error = super::app_direct_ops::data_path_find_file(map_type, file);
         if error != 0 {
             campaign_file_name(l.campaign_file.0, opt);
             if campaign_load(l, err) {
                 let mut archive_file: P = 0;
-                let error = h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(&mut archive_file)]) as i32;
+                let error = super::app_direct_ops::data_path_find_file(l.campaign_file.0, &mut archive_file);
                 if error == 0 {
                     add_archive(l.archive.0, archive_file);
                     super::file_spec_delete(archive_file);
                     super::file_spec_delete(*file);
                     *file = 0;
-                    h(O::DataPathFindFile, 0, &[pa(map_type), ptr(file)]);
+                    super::app_direct_ops::data_path_find_file(map_type, file);
                     if *file == 0 {
                         find_archived_scenario(opt, file);
                     }
@@ -446,7 +442,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             if campaign_load(l, err) {
                 super::file_spec_delete(*file);
                 *file = 0;
-                if h(O::DataPathFindFile, 0, &[pa(l.campaign_file.0), ptr(file)]) == 0 {
+                if super::app_direct_ops::data_path_find_file(l.campaign_file.0, file) == 0 {
                     add_archive(l.archive.0, *file);
                 } else {
                     result = false;
@@ -651,7 +647,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
     tail(st).mEffectManager = Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new())).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
-    tail(st).mEnvironmentManager = hp(O::StNewEnvironmentManager, 0, &[]) as *mut _;
+    tail(st).mEnvironmentManager = super::app_direct_ops::st_new_environment_manager() as *mut _;
     let mut i: u32 = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);
@@ -705,8 +701,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             increment: 0x269ec3,
         };
         // SAFETY: our own generator
-        opts(mine).mEpochStart =
-            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as i32) };
+        opts(mine).mEpochStart = super::urandom_int(&mut random, 0, opts(opt).mEpochEnd as i32);
     }
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;

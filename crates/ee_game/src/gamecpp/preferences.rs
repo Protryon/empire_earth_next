@@ -237,8 +237,7 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
 pub fn ee_gamecpp_prefs_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
     let directory = directory.map_or(std::ptr::null(), |d| d.as_ptr());
-    // SAFETY: NULL or a NUL-ended name
-    unsafe { ee_render::ge::manager_ffi::ee_ge_texpack_set(directory, shift, drop) };
+    super::texpack_set(directory, shift, drop);
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
@@ -265,14 +264,7 @@ pub fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> i32 {
     let d = *fields(defaults);
     if settings::after_load(fields(s), &d, korean) {
         let resolution = fields(s).mTextureResolution;
-        // SAFETY: NUL-ended strings
-        unsafe {
-            ee_base::plat_core::config::PlatConfigSetInt(
-                c"graphics".as_ptr(),
-                c"texture_resolution".as_ptr(),
-                resolution as i32,
-            )
-        };
+        super::plat_config_set_int(c"graphics".as_ptr(), c"texture_resolution".as_ptr(), resolution as i32);
     }
     let kept = [
         (gobj::SET_RASTERIZER_NAME, false),

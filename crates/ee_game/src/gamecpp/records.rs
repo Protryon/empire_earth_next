@@ -260,7 +260,7 @@ pub fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
 ///
 /// # Safety
 /// `c` is a live computer `Player`.
-pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
+pub fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
     cp_fields_mut(c)
 }
 
@@ -271,8 +271,7 @@ pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
 
 /// The record of a live `UIEvent*` (`ee_ui::eventobj::EeUiEventFields`).
 pub fn ui_event<'a>(event: P) -> &'a mut ee_ui::eventobj::EeUiEventFields {
-    // SAFETY: the caller's live `UIEvent*`
-    unsafe { &mut *ee_ui::eventobj::fields_of(event as *mut core::ffi::c_void) }
+    at_head_mut(ee_ui::eventobj::fields_of(event as *mut core::ffi::c_void) as P, 0)
 }
 
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
@@ -717,21 +716,18 @@ mod tests {
     #[test]
     fn the_records_are_the_object_plus_the_struct_offsets() {
         let o: P = 0x1000;
-        // SAFETY: only the addresses are computed, nothing is read
-        unsafe {
-            // a unit's records are at `Unit`'s field offsets
-            assert_eq!(un_rts(o) as P, 0x1000 + core::mem::offset_of!(Unit, rts));
-            assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
-            assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
-            assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
-            assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(Player, rts));
-            assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(Player, fields));
-            let mut cp_player = Player::new_computer();
-            let cp_addr = &mut cp_player as *mut Player as P;
-            let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
-            assert_eq!(cp_fields(cp_addr) as P, expected_cp);
-            assert_eq!(ghost_fields(o) as P, 0x1000);
-        }
+        // a unit's records are at `Unit`'s field offsets
+        assert_eq!(un_rts(o) as P, 0x1000 + core::mem::offset_of!(Unit, rts));
+        assert_eq!(un_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, unit));
+        assert_eq!(cx_fields(o) as P, 0x1000 + core::mem::offset_of!(Unit, complex));
+        assert_eq!(uc_fields(o) as P, 0x1000 + std::mem::offset_of!(ee_sim::world::UnitClass, fields));
+        assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(Player, rts));
+        assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(Player, fields));
+        let mut cp_player = Player::new_computer();
+        let cp_addr = &mut cp_player as *mut Player as P;
+        let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
+        assert_eq!(cp_fields(cp_addr) as P, expected_cp);
+        assert_eq!(ghost_fields(o) as P, 0x1000);
     }
 
     #[test]
@@ -754,14 +750,12 @@ pub mod dop {
     use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
 
     fn fields(d: P) -> &'static EeUnitsDopFields {
-        // SAFETY: the callers' live doppelganger
-        unsafe { &*EeUnitsDopFields::of(d as u64) }
+        super::at_head_mut(EeUnitsDopFields::of(d as u64) as P, 0)
     }
 
     /// The complex doppelganger's record (`GetComplexDoppelganger()`), None for a simple one.
     fn complex(d: P) -> Option<&'static EeUnitsComplexDopFields> {
-        // SAFETY: as above; the kind tag says the second record is there
-        fields(d).mIsComplex.then(|| unsafe { &*EeUnitsComplexDopFields::of(d as u64) })
+        fields(d).mIsComplex.then(|| &*super::at_head_mut(EeUnitsComplexDopFields::of(d as u64) as P, 0))
     }
 
     /// `mUnit`

@@ -71,15 +71,66 @@ fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
 
 // ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
+enum MapMoreCmd<'a> {
+    CaptureLeave(bool, P, Option<&'a ee_sim::terrain::TerrainField>, u32, &'a [i32; 6], &'a [i32; 4]),
+    MeshNew(*mut c_void),
+    MeshDestroy(*mut ee_render::ge::tmobj::EeGeTerrainMesh),
+    #[cfg(not(test))]
+    RtsMapConstruct(*mut c_void, f32),
+    #[cfg(not(test))]
+    RtsMapDestruct(*mut c_void),
+    MapRef(P, &'a mut *const ee_sim::world::Map),
+    CaptureSight(u32, u32, f32, f32, f32, bool, &'a ee_sim::terrain::TerrainField),
+}
+
+fn exec_mm(cmd: MapMoreCmd<'_>) -> *mut ee_render::ge::tmobj::EeGeTerrainMesh {
+    // SAFETY: live map/terrain-mesh/capture objects owned by world or caller
+    unsafe {
+        match cmd {
+            MapMoreCmd::CaptureLeave(outer, m, terrain, kind, args, rect) => {
+                crate::app::map_capture::ee_app_capture_map_leave(
+                    outer,
+                    m as u64,
+                    terrain,
+                    kind,
+                    args.as_ptr(),
+                    rect.as_ptr(),
+                );
+                std::ptr::null_mut()
+            }
+            MapMoreCmd::MeshNew(mesh) => ee_render::ge::game_hosts::ee_ge_tm_game_new(mesh),
+            MapMoreCmd::MeshDestroy(rust) => {
+                ee_render::ge::tmobj::EeGeTerrainMesh::destroy(rust);
+                std::ptr::null_mut()
+            }
+            #[cfg(not(test))]
+            MapMoreCmd::RtsMapConstruct(map, slope) => {
+                crate::rts::map::ee_rts_map_construct(map, slope);
+                std::ptr::null_mut()
+            }
+            #[cfg(not(test))]
+            MapMoreCmd::RtsMapDestruct(map) => {
+                crate::rts::map::ee_rts_map_destruct(map);
+                std::ptr::null_mut()
+            }
+            MapMoreCmd::MapRef(m, out) => {
+                *out = core::ptr::from_ref(crate::rts::map::map_ref(m));
+                std::ptr::null_mut()
+            }
+            MapMoreCmd::CaptureSight(op, id, x, y, r, shared, terrain) => {
+                crate::app::map_capture::ee_app_capture_sight(op, id, x, y, r, shared, terrain);
+                std::ptr::null_mut()
+            }
+        }
+    }
+}
+
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(m: P, kind: u32, args: [i32; 6], rect: [i32; 4], edit: impl FnOnce()) {
     let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit();
     let terrain = (m != 0).then(|| terrain_of(m));
-    // SAFETY: the arguments live through the call
-    unsafe {
-        crate::app::map_capture::ee_app_capture_map_leave(outer, m as u64, terrain, kind, args.as_ptr(), rect.as_ptr())
-    };
+    exec_mm(MapMoreCmd::CaptureLeave(outer, m, terrain, kind, &args, &rect));
 }
 
 fn edit(m: P, what: u32, a: [i32; 6]) {
@@ -188,16 +239,14 @@ struct GeTerrainMeshObj {
 
 fn terrain_mesh_new() -> *mut c_void {
     let mesh = Box::into_raw(Box::new(GeTerrainMeshObj { rust: core::ptr::null_mut() }));
-    // SAFETY: `mesh` is a freshly allocated `GeTerrainMeshObj`.
-    super::records::ref_mut(mesh).rust = unsafe { ee_render::ge::game_hosts::ee_ge_tm_game_new(mesh.cast()) };
+    super::records::ref_mut(mesh).rust = exec_mm(MapMoreCmd::MeshNew(mesh.cast()));
     mesh.cast()
 }
 
 fn terrain_mesh_delete(mesh: *mut c_void) {
     if !mesh.is_null() {
         let m = super::take_boxed::<GeTerrainMeshObj>(mesh as P);
-        // SAFETY: live terrain mesh owned by `m`
-        unsafe { ee_render::ge::tmobj::EeGeTerrainMesh::destroy(m.rust) };
+        exec_mm(MapMoreCmd::MeshDestroy(m.rust));
     }
 }
 
@@ -208,10 +257,7 @@ fn install_new_map() -> P {
 fn alloc_map_base() -> *mut c_void {
     let map = install_new_map() as *mut c_void;
     #[cfg(not(test))]
-    // SAFETY: live freshly allocated map
-    unsafe {
-        crate::rts::map::ee_rts_map_construct(map, 0.40824828f32);
-    }
+    exec_mm(MapMoreCmd::RtsMapConstruct(map, 0.40824828f32));
     crate::rts::map::map_mut(map as usize).set_terrain_mesh_handle(terrain_mesh_new() as usize);
     crate::rts::map::map_mut(map as usize).terrain = ee_sim::terrain::TerrainField::new();
     map
@@ -235,14 +281,14 @@ pub fn map_new(width: i32, height: i32, players: u32, terrain: i32) -> *mut c_vo
 ///
 /// # Safety
 /// `map` is NULL or came from `map_new`/`map_new_empty` and is not used after.
-pub unsafe fn map_delete(map: *mut c_void) {
+pub fn map_delete(map: *mut c_void) {
     if map.is_null() {
         return;
     }
     super::map::map_destroy(map as P);
     #[cfg(not(test))]
-    crate::rts::map::ee_rts_map_destruct(map);
-    let mesh = crate::rts::map::map_ref(map as usize).terrain_mesh_handle() as *mut c_void;
+    exec_mm(MapMoreCmd::RtsMapDestruct(map));
+    let mesh = map_ref(map as usize).terrain_mesh_handle() as *mut c_void;
     terrain_mesh_delete(mesh);
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
     let _ = crate::sim_world::with_world_mut(|w| w.remove_map(map as u64));
@@ -267,10 +313,7 @@ pub fn ee_gamecpp_mx_sight(
         // MAPS (TEST ONLY): the world map's
         // SAFETY: a live player's record
         let id = if player.is_null() { 0xffff_ffff } else { super::records::pl_rts_mut(player as P).mPlayerID as u32 };
-        // SAFETY: the world map's live mesh
-        unsafe {
-            crate::app::map_capture::ee_app_capture_sight((!add) as u32, id, x, y, radius, shared, terrain_of(world))
-        };
+        exec_mm(MapMoreCmd::CaptureSight((!add) as u32, id, x, y, radius, shared, terrain_of(world)));
     }
     if ee_app_sight_leave(outer) {
         let kind = if add { MX_SIGHT_MAP_ADD } else { MX_SIGHT_MAP_REMOVE };
@@ -488,8 +531,9 @@ pub fn ee_gamecpp_mx_save(map: *mut c_void, file: *mut c_void, major: u32, minor
 /// terrain tables); a tile's y in `index`, its x in `io.i`'s low 32 bits.
 /// Safe wrapper around `crate::rts::map::map_ref` for live `Map` handles inside `gamecpp/`.
 pub(crate) fn map_ref<'a>(m: P) -> &'a ee_sim::world::Map {
-    // SAFETY: `m` is a live `Map` handle owned by `ee_sim::World`.
-    unsafe { crate::rts::map::map_ref(m) }
+    let mut ptr = core::ptr::null();
+    exec_mm(MapMoreCmd::MapRef(m, &mut ptr));
+    super::records::ref_of(ptr)
 }
 
 pub fn ee_gamecpp_mx_save_op(

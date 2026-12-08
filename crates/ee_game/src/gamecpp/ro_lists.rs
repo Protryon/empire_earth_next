@@ -180,24 +180,9 @@ pub fn draw_lines() {
 /// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
 #[cfg(not(test))]
 pub fn draw_lines() {
-    use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
-    let rasterizer = super::globals::get!(gRasterizer) as usize;
-    // SAFETY: gScreenIndex's constant address in the live preferences
-    let screen = *super::records::at_head_mut::<u32>(super::global_objects::gScreenIndex.0 as usize, 0);
     with_pools(|p| {
         for line in &p.lines {
-            // SAFETY: the live rasterizer, the line's points
-            unsafe {
-                ee_dx7r_draw_3d_line(
-                    crate::rts::ge_direct::dx7r(rasterizer),
-                    screen,
-                    line.points.as_ptr(),
-                    line.points.len(),
-                    line.texture as *mut c_void,
-                    line.width,
-                    false,
-                )
-            };
+            super::gfxops_direct::draw_3d_line(&line.points, line.texture as *mut c_void, line.width);
         }
     });
 }

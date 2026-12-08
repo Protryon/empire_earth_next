@@ -61,27 +61,45 @@ mod runtime {
         ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, (u as *mut Unit).cast(), null_mut(), 0, 0);
     }
 
+    enum UoCmd<'a> {
+        DropComplex(&'a mut Unit),
+        GqFree(*mut ee_sim::units::goals::EeUnitsGoalQueue),
+        GqCopy(*mut ee_sim::units::goals::EeUnitsGoalQueue),
+    }
+
+    fn exec_uo(cmd: UoCmd<'_>) -> usize {
+        // SAFETY: live complex unit or goal queue owned by unit arena
+        unsafe {
+            match cmd {
+                UoCmd::DropComplex(u) => {
+                    ee_screens_ael_clear(addr_of_mut!(u.complex.mAffectingAreaEffects).cast());
+                    ee_screens_ael_clear(addr_of_mut!(u.complex.mAreaEffects).cast());
+                    ee_units_cu_arrays_free(&mut u.complex);
+                    u.waypoints = None;
+                    ee_ge_pm_set_model(addr_of_mut!(u.physical_model.model).cast(), null_mut());
+                    0
+                }
+                UoCmd::GqFree(q) => {
+                    ee_units_gq_free(q);
+                    0
+                }
+                UoCmd::GqCopy(proto) => ee_units_gq_copy(proto) as usize,
+            }
+        }
+    }
+
     /// In-place `EEComplexUnit::~EEComplexUnit`.
     fn drop_complex(u: &mut Unit) {
         let p = (u as *mut Unit).cast();
         ee_units_unit_call(EE_UNITS_VC_FREE_NODE, p, 0, 0, 0, 0);
-        // SAFETY: live complex unit's area effect lists and physical model
-        unsafe {
-            ee_screens_ael_clear(addr_of_mut!(u.complex.mAffectingAreaEffects).cast());
-            ee_screens_ael_clear(addr_of_mut!(u.complex.mAreaEffects).cast());
-            ee_units_cu_arrays_free(&mut u.complex);
-            u.waypoints = None;
-            // Reverse member destruction order: mPhysicalModel, mContacts, mGoalQueues, EEUnit.
-            ee_ge_pm_set_model(addr_of_mut!(u.physical_model.model).cast(), null_mut());
-        }
+        exec_uo(UoCmd::DropComplex(u));
         u.clear_contacts();
         clear_goal_queues(u);
         drop_unit(u);
     }
 
     fn gq_free(q: *mut ee_sim::units::goals::EeUnitsGoalQueue) {
-        // SAFETY: `q` is a live goal queue allocated by `ee_units_gq_new`/`ee_units_gq_copy`.
-        unsafe { ee_units_gq_free(q) };
+        exec_uo(UoCmd::GqFree(q));
     }
 
     fn clear_goal_queues(u: &mut Unit) {
@@ -101,8 +119,7 @@ mod runtime {
         } else if new_len > cur {
             let proto = ee_units_gq_new(u as *mut Unit as usize as u64);
             for _ in cur..new_len {
-                // SAFETY: `proto` is a live goal queue just created above.
-                u.push_goal_queue(unsafe { ee_units_gq_copy(proto) } as usize);
+                u.push_goal_queue(exec_uo(UoCmd::GqCopy(proto)));
             }
             gq_free(proto);
         }

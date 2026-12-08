@@ -43,7 +43,7 @@ use super::effect_host::{
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
 use super::persistent::Pf;
-use super::{h, hf, O, P};
+use super::P;
 
 // ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout): the C++ fills it (EEEffectHost.cpp's
 // EEGfxObjectLayoutRegister, every member's place as its compiler put it)
@@ -83,9 +83,41 @@ fn graphic_effect_count() -> u32 {
 fn model_reference(m: u64) {
     super::reference_counted(m as P);
 }
+enum FwCmd<'a> {
+    ModDeref(u64),
+    Init(&'a EeGfxObjectLayout),
+    ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
+    ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
+}
+
+fn exec_fw(cmd: FwCmd<'_>) -> i32 {
+    // SAFETY: live GE model and gfx effect manager handles
+    unsafe {
+        match cmd {
+            FwCmd::ModDeref(m) => {
+                ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(m as usize));
+                0
+            }
+            FwCmd::Init(layout) => {
+                ee_gfx_object_layout_set(layout);
+                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
+                ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
+                0
+            }
+            FwCmd::ManagerIo(m, f, major, minor, save) => {
+                if save {
+                    ee_gfx_manager_save(m, f, major, minor) as i32
+                } else {
+                    ee_gfx_manager_load(m, f, major, minor) as i32
+                }
+            }
+            FwCmd::ManagerCreate(m, a, handle) => ee_gfx_manager_create(m, a, handle) as i32,
+        }
+    }
+}
+
 fn model_release(m: u64) {
-    // SAFETY: live GEModel
-    unsafe { ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(m as usize)) }
+    exec_fw(FwCmd::ModDeref(m));
 }
 fn media_load(o: u64) -> i32 {
     super::media_load(o as P, true)
@@ -214,7 +246,7 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     super::map::tile_height(tile) < 0.0
 }
 fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u32) -> bool {
-    hf(O::FwAreaEffect, ask_complex(ask), &[kind as i64, player as i64], &[x, y]) != 0
+    super::gfxops_direct::area_effect(ask_complex(ask), kind, player, x, y)
 }
 fn area_effects(ask: *mut c_void) -> i32 {
     let unit = ask_effect_unit(ask as P);
@@ -225,7 +257,7 @@ fn area_effects(ask: *mut c_void) -> i32 {
     })
 }
 fn glow_rows(_: *mut c_void) -> u32 {
-    h(O::FwGlowRows, 0, &[]) as u32
+    super::gfxops_direct::glow_rows()
 }
 
 fn world() -> EeGfxEffectWorld {
@@ -415,12 +447,7 @@ pub(crate) fn register_gfx_layout() {
         geffect_num_loads: offset_of!(Ge, mNumLoads) as u64,
         stats_name: Up::NAME_REC_OFFSET as u64,
     };
-    // SAFETY: valid local layout; the worlds live for the rest of the program
-    unsafe {
-        ee_gfx_object_layout_set(&layout);
-        ee_gfx_effect_world_set(Box::leak(Box::new(world())));
-        ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
-    }
+    exec_fw(FwCmd::Init(&layout));
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
@@ -476,14 +503,7 @@ fn file(context: *mut c_void) -> EeGfxEffectFile {
 
 fn manager_io(m: *mut EeGfxEffectManager, file_: *mut c_void, major: u32, minor: u32, save: bool) -> i32 {
     let f = file(file_);
-    // SAFETY: a live manager and the file's view for the call
-    unsafe {
-        if save {
-            ee_gfx_manager_save(m, &f, major as u32, minor as u32) as i32
-        } else {
-            ee_gfx_manager_load(m, &f, major as u32, minor as u32) as i32
-        }
-    }
+    exec_fw(FwCmd::ManagerIo(m, &f, major, minor, save))
 }
 
 /// EEEffectManager::Load: the manager's effects from the file.
@@ -518,8 +538,7 @@ fn args(entry: EeGfxEffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
 }
 
 fn create(m: *mut EeGfxEffectManager, a: &EeGfxEffectArgs, handle: *mut u32) -> i32 {
-    // SAFETY: a live manager; the handle null or writable
-    unsafe { ee_gfx_manager_create(m, a, handle) as i32 }
+    exec_fw(FwCmd::ManagerCreate(m, a, handle))
 }
 
 fn point(at: *const Ge3DPoint) -> Ge3DPoint {

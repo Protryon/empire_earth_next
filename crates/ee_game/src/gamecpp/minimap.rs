@@ -344,47 +344,77 @@ pub fn ee_gamecpp_minimap_count_cell(mm: *mut c_void, x: i32, y: i32, on: bool) 
     call(mm as P, on as u32, None, x, y, 0, 0);
 }
 
+#[cfg(not(test))]
+enum MmSurfCmd {
+    BlitUnit(P),
+    LockUnit(P),
+    ClearUnit(P),
+    RedrawTerrain(P, i32, i32, i32, i32, GeVector),
+}
+
+#[cfg(not(test))]
+fn exec_mm_surf(cmd: MmSurfCmd) {
+    // SAFETY: live DX7 minimap surfaces and mini map's Rust half
+    unsafe {
+        match cmd {
+            MmSurfCmd::BlitUnit(m) => {
+                let r = GeRectangle { left: 0.0, right: 64.0, top: 0.0, bottom: 64.0 };
+                let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
+                let dst = tex_surface(mini(m).mWorldTexture.cast());
+                ee_dx7sf_unlock(unit_sf);
+                ee_dx7sf_copy_to(
+                    unit_sf,
+                    dst as *mut c_void,
+                    &r as *const GeRectangle as *const f32,
+                    &r as *const GeRectangle as *const f32,
+                    false,
+                );
+            }
+            MmSurfCmd::LockUnit(m) => {
+                let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
+                ee_dx7sf_lock(unit_sf);
+                let pixels = ee_dx7sf_memory(unit_sf) as *mut u16;
+                let per_row = (ee_dx7sf_bytes_per_row(unit_sf) as i32) >> 1;
+                mini(m).mPixels = pixels;
+                mini(m).mPixelsPerRow = per_row;
+                let r = rust(m);
+                r.pixels = pixels;
+                r.pitch = per_row;
+            }
+            MmSurfCmd::ClearUnit(m) => {
+                let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
+                let black = EeGfxColor { red: 0.0, green: 0.0, blue: 0.0 };
+                ee_dx7sf_unlock(unit_sf);
+                ee_dx7sf_clear(unit_sf, core::ptr::null(), &black as *const EeGfxColor as *const f32, 1.0);
+            }
+            MmSurfCmd::RedrawTerrain(m, left, right, bottom, top, light) => {
+                let sf = ge::sf(tex_surface(mini(m).mTerrainTexture.cast()));
+                let mut host = MiniMapIoHost::new();
+                ee_dx7sf_lock(sf);
+                let bits = ee_dx7sf_memory(sf) as *mut u16;
+                let pitch = (ee_dx7sf_bytes_per_row(sf) as u32) >> 1;
+                if top > bottom && right > left {
+                    let slice = std::slice::from_raw_parts_mut(bits, pitch as usize * top as usize);
+                    rust(m).redraw_pixels(&mut host, light, slice, pitch as usize, left, right, bottom, top);
+                }
+                ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch); // MMPX (TEST ONLY)
+                ee_dx7sf_unlock(sf);
+            }
+        }
+    }
+}
+
 /// UpdateWorldTexture: the 64 x 64 unit layer copied into the world texture and locked again.
 pub fn ee_gamecpp_minimap_update_world_texture(mm: *mut c_void) {
     #[cfg(not(test))]
-    {
-        let m = mm as P;
-        let r = GeRectangle { left: 0.0, right: 64.0, top: 0.0, bottom: 64.0 };
-        let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
-        let dst = tex_surface(mini(m).mWorldTexture.cast());
-        // SAFETY: live unit surface and world texture surface
-        unsafe {
-            ee_dx7sf_unlock(unit_sf);
-            ee_dx7sf_copy_to(
-                unit_sf,
-                dst as *mut c_void,
-                &r as *const GeRectangle as *const f32,
-                &r as *const GeRectangle as *const f32,
-                false,
-            );
-        }
-    }
+    exec_mm_surf(MmSurfCmd::BlitUnit(mm as P));
     ee_gamecpp_minimap_lock_unit_layer(mm);
 }
 
 /// LockUnitLayer: the unit layer locked, its pixels to the Rust half.
 pub fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
     #[cfg(not(test))]
-    {
-        let m = mm as P;
-        let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
-        // SAFETY: live unit surface and mini map's Rust half
-        unsafe {
-            ee_dx7sf_lock(unit_sf);
-            let pixels = ee_dx7sf_memory(unit_sf) as *mut u16;
-            let per_row = (ee_dx7sf_bytes_per_row(unit_sf) as i32) >> 1;
-            mini(m).mPixels = pixels;
-            mini(m).mPixelsPerRow = per_row;
-            let r = rust(m);
-            r.pixels = pixels;
-            r.pitch = per_row;
-        }
-    }
+    exec_mm_surf(MmSurfCmd::LockUnit(mm as P));
     #[cfg(test)]
     let _ = mm;
 }
@@ -422,15 +452,7 @@ pub fn ee_gamecpp_minimap_redraw(mm: *mut c_void) {
         return;
     }
     #[cfg(not(test))]
-    {
-        let black = EeGfxColor::default();
-        let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
-        // SAFETY: live unit surface
-        unsafe {
-            ee_dx7sf_unlock(unit_sf);
-            ee_dx7sf_clear(unit_sf, core::ptr::null(), &black as *const EeGfxColor as *const f32, 1.0);
-        }
-    }
+    exec_mm_surf(MmSurfCmd::ClearUnit(m));
     ee_gamecpp_minimap_lock_unit_layer(mm);
     let r = *super::map::rts(map);
     call(m, 3, None, r.mL195614, r.mL195610, 0, 0);
@@ -527,22 +549,9 @@ pub fn ee_gamecpp_minimap_redraw_pixels(mm: *mut c_void, left: i32, right: i32, 
     #[cfg(not(test))]
     {
         let m = mm as P;
-        let sf = ge::sf(tex_surface(mini(m).mTerrainTexture.cast()));
-        let mut host = MiniMapIoHost::new();
         let l = *LIGHT.lock().unwrap();
         let light = GeVector { x: l[0], y: l[1], z: l[2] };
-        // SAFETY: the locked terrain texture's pixels and the mini map's Rust half
-        unsafe {
-            ee_dx7sf_lock(sf);
-            let bits = ee_dx7sf_memory(sf) as *mut u16;
-            let pitch = (ee_dx7sf_bytes_per_row(sf) as u32) >> 1;
-            if top > bottom && right > left {
-                let slice = std::slice::from_raw_parts_mut(bits, pitch as usize * top as usize);
-                rust(m).redraw_pixels(&mut host, light, slice, pitch as usize, left, right, bottom, top);
-            }
-            ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch); // MMPX (TEST ONLY)
-            ee_dx7sf_unlock(sf);
-        }
+        exec_mm_surf(MmSurfCmd::RedrawTerrain(m, left, right, bottom, top, light));
     }
     #[cfg(test)]
     let _ = (mm, left, right, bottom, top);

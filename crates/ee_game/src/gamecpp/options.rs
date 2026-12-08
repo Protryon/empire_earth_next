@@ -10,8 +10,6 @@
 
 use std::ffi::c_void;
 
-use ee_base::ustring::{ee_uwstring_load_file, ee_uwstring_save_file};
-
 use ee_sim::units::player_save::{
     EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
     EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
@@ -313,39 +311,34 @@ struct OptionsFile {
 
 impl SaveHost for OptionsFile {
     fn call(&mut self, op: i32, index: u32, io: &mut EeAppSaveIo) -> i32 {
-        let file = self.file as *mut c_void;
-        // SAFETY (the loads and saves): a live string of the options and the save's live file
-        (unsafe {
-            match op {
-                EE_APP_OPTIONS_NAME_LOAD => {
-                    ee_uwstring_load_file(wstr::state(gobj::opt_slot_name(self.o, index)), file) as i64
-                }
-                EE_APP_OPTIONS_NAME_SAVE => {
-                    ee_uwstring_save_file(wstr::state(gobj::opt_slot_name(self.o, index)), file) as i64
-                }
-                EE_APP_OPTIONS_STRING_LOAD => {
-                    ee_uwstring_load_file(wstr::state(self.o + STRINGS[index as usize]), file) as i64
-                }
-                EE_APP_OPTIONS_STRING_SAVE => {
-                    ee_uwstring_save_file(wstr::state(self.o + STRINGS[index as usize]), file) as i64
-                }
-                // gGameVariants[index] != NULL
-                EE_APP_OPTIONS_VARIANT_KNOWN => i64::from(
-                    !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize)
-                        .is_null(),
-                ),
-                _ => {
-                    let mut sio = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: io.i, f: io.f, b: io.b };
-                    let r = ee_sim::units::save_prim::game::ee_units_save_primitive(
-                        ee_sim::units::player_save::SaveCtx(self.file),
-                        op,
-                        &mut sio,
-                    );
-                    io.i = sio.i;
-                    io.f = sio.f;
-                    io.b = sio.b;
-                    i64::from(r)
-                }
+        (match op {
+            EE_APP_OPTIONS_NAME_LOAD => {
+                super::uwide_file_io(wstr::state(gobj::opt_slot_name(self.o, index)).cast(), self.file, false) as i64
+            }
+            EE_APP_OPTIONS_NAME_SAVE => {
+                super::uwide_file_io(wstr::state(gobj::opt_slot_name(self.o, index)).cast(), self.file, true) as i64
+            }
+            EE_APP_OPTIONS_STRING_LOAD => {
+                super::uwide_file_io(wstr::state(self.o + STRINGS[index as usize]).cast(), self.file, false) as i64
+            }
+            EE_APP_OPTIONS_STRING_SAVE => {
+                super::uwide_file_io(wstr::state(self.o + STRINGS[index as usize]).cast(), self.file, true) as i64
+            }
+            // gGameVariants[index] != NULL
+            EE_APP_OPTIONS_VARIANT_KNOWN => i64::from(
+                !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null(),
+            ),
+            _ => {
+                let mut sio = ee_sim::units::player_save::EeUnitsPlayerSaveIo { i: io.i, f: io.f, b: io.b };
+                let r = ee_sim::units::save_prim::game::ee_units_save_primitive(
+                    ee_sim::units::player_save::SaveCtx(self.file),
+                    op,
+                    &mut sio,
+                );
+                io.i = sio.i;
+                io.f = sio.f;
+                io.b = sio.b;
+                i64::from(r)
             }
         }) as i32
     }

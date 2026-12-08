@@ -38,7 +38,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_texture_set, EeGeTerrainMesh};
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
-use super::{h, ptr, O, P};
+use super::P;
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
@@ -265,20 +265,67 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 
 // ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
 
-fn tex_op(texture: P, val: Option<EeGeTexVal>, set_frame_zero: bool) -> isize {
-    let t = tex(texture);
-    // SAFETY: a live texture of the manager
+enum DbGeCmd<'a> {
+    TexOp(P, Option<EeGeTexVal>, bool),
+    SurfaceSize(P, bool),
+    LoadTexture(*const c_char, &'a EeGeTextureDescription),
+    ReloadTexture(*const c_char, &'a EeGeTextureDescription),
+    SetTexture(P, u32, u32, P),
+    TerrainTextureSet(*const EeGeTerrainMesh, u32),
+    ButtonBitmap(P, P, u32, &'a EeDataButtonTexture, f32, f32, bool, &'a GeRectangle),
+}
+
+fn exec_ge(cmd: DbGeCmd<'_>) -> isize {
+    // SAFETY: live GE texture/surface/bitmap/terrain-mesh objects managed by the database media tables
     unsafe {
-        if let Some(v) = val {
-            ee_ge_tex_get(t, v)
-        } else if set_frame_zero {
-            ee_ge_tex_set_frame(t, 0);
-            0
-        } else {
-            ee_render::ge::texobj_tex::ee_ge_tex_dereference(t);
-            0
+        match cmd {
+            DbGeCmd::TexOp(texture, val, set_frame_zero) => {
+                let t = tex(texture);
+                if let Some(v) = val {
+                    ee_ge_tex_get(t, v)
+                } else if set_frame_zero {
+                    ee_ge_tex_set_frame(t, 0);
+                    0
+                } else {
+                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(t);
+                    0
+                }
+            }
+            DbGeCmd::SurfaceSize(surface, height) => surface_logical_size(surface, height) as isize,
+            DbGeCmd::LoadTexture(name, desc) => ee_ge_texman_load(texture_manager(), name, desc) as isize,
+            DbGeCmd::ReloadTexture(name, desc) => ee_ge_texman_reload(texture_manager(), name, desc) as isize,
+            DbGeCmd::SetTexture(set, x, y, texture) => {
+                ee_ge_tset_set(plain::<EeGeTextureSet>(set), x, y, texture as *mut c_void);
+                0
+            }
+            DbGeCmd::TerrainTextureSet(mesh, id) => ee_ge_tm_texture_set(mesh, id) as isize,
+            DbGeCmd::ButtonBitmap(bitmap, texture, screen, size, cell_u, cell_v, face, r) => {
+                let bmp = counted::<EeGeBitmap>(bitmap);
+                ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen);
+                let cell = ee_data_button_cell(size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top);
+                let corners: [[f32; 2]; 4] = [
+                    [cell.left, cell.top],
+                    [cell.right, cell.top],
+                    [cell.left, cell.bottom],
+                    [cell.right, cell.bottom],
+                ];
+                ee_ge_bmp_quad(
+                    bmp,
+                    EeGeBmpQuadCall::SetUvs,
+                    corners[0].as_ptr().cast(),
+                    corners[1].as_ptr().cast(),
+                    corners[2].as_ptr().cast(),
+                    corners[3].as_ptr().cast(),
+                );
+                ee_ge_bmp_set_xy_scale(bmp, cell.scale_x, cell.scale_y);
+                0
+            }
         }
     }
+}
+
+fn tex_op(texture: P, val: Option<EeGeTexVal>, set_frame_zero: bool) -> isize {
+    exec_ge(DbGeCmd::TexOp(texture, val, set_frame_zero))
 }
 
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
@@ -296,8 +343,7 @@ pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
 }
 
 fn surface_size(surface: P, height: bool) -> u32 {
-    // SAFETY: a live GESurface
-    unsafe { surface_logical_size(surface, height) }
+    exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
 }
 
 /// `texture->GetSurface()`.
@@ -317,8 +363,7 @@ fn texture_manager() -> *mut EeGeTextureManager {
 
 /// `gTextureManager->LoadTexture(name, description)`.
 fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription) -> P {
-    // SAFETY: the live manager; a C string; a description
-    unsafe { ee_ge_texman_load(texture_manager(), name, description) as P }
+    exec_ge(DbGeCmd::LoadTexture(name, description)) as P
 }
 
 /// What a texture of the manager was loaded as: its MIP levels to drop, whether it has a MIP chain, and with
@@ -594,8 +639,7 @@ pub fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
 
 /// `set->SetTexture(x, y, texture)` on a `GETextureSet*`.
 fn set_texture(set: P, x: i32, y: i32, texture: P) {
-    // SAFETY: a live texture set (its Rust object its one member)
-    unsafe { ee_ge_tset_set(plain::<EeGeTextureSet>(set), x as u32, y as u32, texture as *mut c_void) }
+    exec_ge(DbGeCmd::SetTexture(set, x as u32, y as u32, texture));
 }
 
 /// Sets the terrain's textures (columns mirrored) into a texture set.
@@ -619,8 +663,7 @@ pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load:
     let mesh = *super::records::at_head_mut::<*const EeGeTerrainMesh>(mesh as usize, 0);
     let lock = media_lock();
     let usage = &terrain_obj(t).usage;
-    // SAFETY: the live mesh
-    let texture_set = || unsafe { ee_ge_tm_texture_set(mesh, terrain_obj(t).members.mTextureSetID as u32) as P };
+    let texture_set = || exec_ge(DbGeCmd::TerrainTextureSet(mesh, terrain_obj(t).members.mTextureSetID as u32)) as P;
     if load {
         let mut load_step = || {
             ee_gamecpp_db_terrain_textures(t as *mut c_void);
@@ -985,25 +1028,16 @@ pub fn ee_gamecpp_db_button_bitmap(
     }
     let (cell_u, cell_v) = (button_obj(b).members.mCellU, button_obj(b).members.mCellV);
     let size = button_texture(texture, true);
-    // SAFETY: the live bitmap, texture, and caller's rectangle (GERectangle's mirror)
-    unsafe {
-        let bmp = counted::<EeGeBitmap>(bitmap as P);
-        ee_ge_bmp_set_texture(bmp, texture as *mut c_void, screen);
-        let r = *(rectangle as *const GeRectangle);
-        let cell = ee_data_button_cell(&size, cell_u, cell_v, face, r.right - r.left, r.bottom - r.top);
-        // the corners (GETextureCoordinate: u, v) in the order the C++ passed them
-        let corners: [[f32; 2]; 4] =
-            [[cell.left, cell.top], [cell.right, cell.top], [cell.left, cell.bottom], [cell.right, cell.bottom]];
-        ee_ge_bmp_quad(
-            bmp,
-            EeGeBmpQuadCall::SetUvs,
-            corners[0].as_ptr().cast(),
-            corners[1].as_ptr().cast(),
-            corners[2].as_ptr().cast(),
-            corners[3].as_ptr().cast(),
-        );
-        ee_ge_bmp_set_xy_scale(bmp, cell.scale_x, cell.scale_y);
-    }
+    exec_ge(DbGeCmd::ButtonBitmap(
+        bitmap as P,
+        texture,
+        screen,
+        &size,
+        cell_u,
+        cell_v,
+        face,
+        super::records::ref_of(rectangle as *const GeRectangle),
+    ));
 }
 
 /// EEButtonObject::Reload: every referenced button image's texture reloaded (as on its first load), under the lock;
@@ -1032,10 +1066,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
         let b = buttons().at(i) as P;
         if b != 0 && use_count(button_use(b)) > 0 {
             description.has_alpha = button_obj(b).fields.mID < 50;
-            // SAFETY: the live manager; the button's name; a description
-            result =
-                unsafe { ee_ge_texman_reload(texture_manager(), button_obj(b).members.mName.string(), &description) }
-                    as i64;
+            result = exec_ge(DbGeCmd::ReloadTexture(button_obj(b).members.mName.string(), &description)) as i64;
         }
         i += 1;
     }
@@ -1184,7 +1215,7 @@ fn verify(ok: bool, line: u32) {
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
 pub fn ee_gamecpp_db_colors_load() -> i32 {
-    let mut description = DbSurfaceDescription {
+    let description = DbSurfaceDescription {
         kind: DC_SYSTEM_MEMORY,
         pixel_format: DC_A8R8G8B8,
         volatility: 0,
@@ -1197,15 +1228,17 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
         transparency: false,
         no_alpha: false,
     };
-    let mut surface: P = 0;
-    let mut result = h(O::FxCreateSurface, 0, &[ptr(&mut description), ptr(&mut surface)]);
+    let mut surface: *mut c_void = std::ptr::null_mut();
+    let mut result =
+        super::gfxops_direct::create_surface(None, core::ptr::from_ref(&description).cast(), &mut surface) as i64;
+    let surface = surface as P;
     verify(result == DB_OK, 76);
     let mut file: P = 0;
     // the original's .tga as PNG (RUST_PLAN D9)
-    result = h(O::FxFindTexture, 0, &[DB_PALETTE.as_ptr() as usize as i64, ptr(&mut file)]);
+    result = super::gfxops_direct::find_texture(DB_PALETTE.as_ptr().cast(), &mut file) as i64;
     verify(result == DB_OK, 81);
     verify(file != 0, 82);
-    result = h(O::FxSurfaceLoadPng, surface, &[file as i64]);
+    result = super::gfxops_direct::surface_load_png(surface, file) as i64;
     verify(result == DB_OK, 84);
     if file != 0 {
         super::db_text::file_delete(file);

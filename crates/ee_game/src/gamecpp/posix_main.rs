@@ -9,6 +9,7 @@ use std::ffi::{CStr, CString};
 fn data_present() -> (bool, String) {
     let mut root = [0u8; 260];
     // SAFETY: a PLAT_MAX_PATH buffer and NUL-ended path
+    #[allow(unused_unsafe)]
     unsafe {
         if sys::PlatPathGetDataRoot(root.as_mut_ptr().cast(), root.len() as u32) == 0 {
             return (false, String::new());
@@ -25,7 +26,6 @@ fn data_present() -> (bool, String) {
 mod sys {
 
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
-    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
     pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
     pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
     pub(crate) use ee_base::plat_core::time::PlatSleep;
@@ -53,16 +53,15 @@ mod sys {
 mod sys {
     use std::ffi::{c_char, c_int};
 
-    pub unsafe fn PlatPathGetAttributes(_: *const c_char) -> u32 {
+    pub fn PlatPathGetAttributes(_: *const c_char) -> u32 {
         0xFFFF_FFFF
     }
-    pub unsafe fn PlatPathGetDataRoot(_: *mut c_char, _: u32) -> u32 {
+    pub fn PlatPathGetDataRoot(_: *mut c_char, _: u32) -> u32 {
         0
     }
     pub fn PlatPathEnterDataRoot() -> c_int {
         0
     }
-    pub unsafe fn PlatMessageShow(_: *const c_char, _: *const c_char, _: u32) {}
 }
 
 /// The message box's error text when the data root has no game data.
@@ -78,8 +77,7 @@ pub fn missing_data_text(root: &str) -> String {
 fn message(text: &str) {
     let title = c"Empire Earth";
     let text = CString::new(text.replace('\0', "")).unwrap_or_default();
-    // SAFETY: two NUL-ended texts; PLAT_MESSAGE_ERROR
-    unsafe { sys::PlatMessageShow(title.as_ptr(), text.as_ptr(), 0x10) };
+    super::plat_message_show(title.as_ptr(), text.as_ptr(), 0x10);
 }
 
 /// EE-SIM's arguments: the count to skip before EESimMain's (1 for `--sim`, 0 for an executable named `ee-sim*`),

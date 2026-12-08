@@ -276,17 +276,24 @@ pub fn execute(m: P, framing: u8) {
     )
 }
 
+fn export_slots(class: u32, slots: &[EeNetMsgSlot], n: usize, out: Option<(&mut *mut u8, &mut u32)>) -> u32 {
+    // SAFETY: the message's slots; when `out` is `Some`, the newly allocated `size`-byte block
+    unsafe {
+        let size = ee_netmsg_export_size(class, slots.as_ptr(), n);
+        if let Some((out_ptr, out_size)) = out {
+            let data = crate::lle::nemsg::bytes_new(size as usize);
+            *out_ptr = data;
+            *out_size = ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize);
+        }
+        size
+    }
+}
+
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
 pub fn export(m: P, out: &mut *mut u8, out_size: &mut u32) {
     let mut slots = empty_slots();
     let (class, n) = fill_slots(m, &mut slots);
-    // SAFETY: the message's slots; the block of `size` bytes
-    unsafe {
-        let size = ee_netmsg_export_size(class, slots.as_ptr(), n);
-        let data = crate::lle::nemsg::bytes_new(size as usize);
-        *out = data;
-        *out_size = ee_netmsg_export(class, slots.as_ptr(), n, data, size as usize);
-    }
+    export_slots(class, &slots, n, Some((out, out_size)));
 }
 
 /// EEMessage::ExportSize: the class's fixed size, else the codec's size of the members.
@@ -294,11 +301,10 @@ pub fn export_size(m: P) -> u32 {
     let mut slots = empty_slots();
     let (class, n) = fill_slots(m, &mut slots);
     let fixed = ee_netmsg_fixed_size(class);
-    // SAFETY: the message's slots
     if fixed != 0 {
         fixed
     } else {
-        unsafe { ee_netmsg_export_size(class, slots.as_ptr(), n) }
+        export_slots(class, &slots, n, None)
     }
 }
 

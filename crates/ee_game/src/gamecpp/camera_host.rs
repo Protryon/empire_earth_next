@@ -15,7 +15,7 @@ use ee_sim::app::capture_record::{self, Record};
 
 use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
-use super::{hd, ptr, O, P};
+use super::{ptr, P};
 
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
@@ -39,7 +39,11 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
         );
         offset.x = offset.x * scale;
         offset.y = offset.y * scale;
-        offset.z = hd(O::DkModelHeight, cx, &[], &[])
+        offset.z = super::records::at_head_mut::<ee_base::math::types::GeBoundingBox>(
+            super::mod_ptr(model, ee_render::ge::modobj::EeGeModPtr::BoundingBoxes) as P,
+            0,
+        )
+        .height
             * crate::gamecpp::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
                 .mCameraFocus
             * scale;
@@ -61,26 +65,28 @@ pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
 fn set_world_camera(view: &ee_base::math::types::GeTransformation) {
     let w = crate::gamecpp::records::g_rts();
     let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
-    // SAFETY: live scenario manager (if non-null) and global game viewport
-    unsafe {
-        if manager != 0 {
-            use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
-            use ee_sim::scenario::manager::EeScenarioManagerFields;
-            if (*(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, manager as _) as usize
-                as *const EeScenarioManagerFields))
-                .mIsMovingCamera
-            {
-                return;
-            }
+    if manager != 0 {
+        use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
+        use ee_sim::scenario::manager::EeScenarioManagerFields;
+        if super::records::at_head_mut::<EeScenarioManagerFields>(
+            element_record(EE_SCENARIO_EN_MANAGER_FIELDS, manager as _) as usize,
+            0,
+        )
+        .mIsMovingCamera
+        {
+            return;
         }
-        let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
-        w.mTransformation = *view;
-        w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-        w.mLine.direction = direction;
-        w.mCameraYaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
-        w.mCameraPitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera(&mut *super::rast::game_viewport(), view);
     }
+    let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
+    w.mTransformation = *view;
+    w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+    w.mLine.direction = direction;
+    w.mCameraYaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
+    w.mCameraPitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
+    ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera(
+        super::records::ref_mut(super::rast::game_viewport()),
+        view,
+    );
 }
 
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the

@@ -94,24 +94,174 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
     Rast { dx7, ge, screen }
 }
 
+enum RastCmd<'a> {
+    Screen(Rast, &'a mut *mut EeGeRastScreen),
+    ScreenSet(Rast, EeGeRastState, isize),
+    GetVal(Rast, EeGeRastVal),
+    RemoveAllLights(Rast),
+    WaterRipple(Rast, [f32; 3]),
+    ShowScene(Rast),
+    Activate(Rast),
+    Deactivate(Rast),
+    VideoMemory(Rast, &'a mut u32),
+    SetScreenId(Rast, u32),
+    LightTerrain(
+        Rast,
+        *const EeGeTerrainMesh,
+        &'a TerrainField,
+        &'a mut Option<ee_render::renderer::terrain::TerrainLights>,
+    ),
+    DrawMeshPass(Rast, *const EeGeTerrainMesh, &'a TerrainField, bool, u8),
+    DrawHighlight(Rast, *const EeGeTerrainMesh, &'a TerrainField, &'a [i32; 4], &'a [f32; 3], f32, bool),
+    DrawGridLines(Rast, *const EeGeTerrainMesh, &'a TerrainField, &'a [[i32; 4]], usize, f32, bool),
+    TransformToCamera(
+        Rast,
+        *const EeGeTerrainMesh,
+        &'a TerrainField,
+        *const GeViewport,
+        f32,
+        bool,
+        bool,
+        &'a mut (ee_render::renderer::terrain::Ripple, f32),
+    ),
+    AmbientColor(Rast, &'a mut [f32; 3]),
+    AmbientIntensity(Rast, &'a mut f32),
+    DrawModel(Rast, usize, f32, bool),
+    DrawBitmap(Rast, usize),
+    TexStage(usize, TexStage, u32),
+    TexMipBias(usize, f32),
+    MeshGet(*const EeGeTerrainMesh, EeGeTmVal),
+    MeshGetF(*const EeGeTerrainMesh, EeGeTmVal, &'a mut f32),
+    MeshVisibleRow(*const EeGeTerrainMesh, u32, &'a mut [i32; 3]),
+}
+
+fn exec(cmd: RastCmd<'_>) -> isize {
+    // SAFETY: live rasterizer/texture/terrain-mesh objects owned by the game globals
+    unsafe {
+        match cmd {
+            RastCmd::Screen(r, out) => {
+                *out = ee_ge_rast_screen(r.ge, r.screen);
+                0
+            }
+            RastCmd::ScreenSet(r, state, val) => {
+                ee_ge_rast_screen_set(r.ge, r.screen, state, val);
+                0
+            }
+            RastCmd::GetVal(r, val) => ee_ge_rast_get(r.ge, val),
+            RastCmd::RemoveAllLights(r) => {
+                ee_render::dx7::rastobj::EeDx7Rasterizer::remove_all_lights(r.dx7, r.screen);
+                0
+            }
+            RastCmd::WaterRipple(r, v) => {
+                ee_ge_rast_ripple_values(r.ge, v[0], v[1], v[2]);
+                0
+            }
+            RastCmd::ShowScene(r) => ee_dx7r_show_scene(r.dx7, r.screen) as isize,
+            RastCmd::Activate(r) => ee_render::ge::rastobj::EeGeRasterizer::activate(r.ge) as isize,
+            RastCmd::Deactivate(r) => ee_dx7r_deactivate(r.dx7) as isize,
+            RastCmd::VideoMemory(r, out) => ee_dx7r_video_memory(r.dx7, r.screen, true, out) as isize,
+            RastCmd::SetScreenId(r, id) => {
+                ee_ge_rast_set(r.ge, EeGeRastVal::ScreenId, id as isize);
+                0
+            }
+            RastCmd::LightTerrain(r, mesh, terrain, out) => {
+                *out = ee_dx7r_light_terrain(r.dx7, r.screen, mesh.cast_mut(), terrain);
+                0
+            }
+            RastCmd::DrawMeshPass(r, mesh, terrain, ortho, pass) => {
+                match pass {
+                    0 => ee_dx7r_draw_terrain(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
+                    1 => ee_dx7r_draw_water(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
+                    _ => ee_dx7r_draw_terrain_grid(r.dx7, r.screen, mesh.cast_mut(), terrain, ortho),
+                };
+                0
+            }
+            RastCmd::DrawHighlight(r, mesh, terrain, rect, color, opacity, ortho) => {
+                ee_dx7r_draw_terrain_highlight(
+                    r.dx7,
+                    r.screen,
+                    mesh.cast_mut(),
+                    terrain,
+                    rect.as_ptr(),
+                    color.as_ptr(),
+                    opacity,
+                    ortho,
+                );
+                0
+            }
+            RastCmd::DrawGridLines(r, mesh, terrain, runs, texture, width, ortho) => {
+                ee_dx7r_draw_grid_lines(
+                    r.dx7,
+                    r.screen,
+                    mesh.cast_mut(),
+                    terrain,
+                    runs.as_ptr(),
+                    runs.len(),
+                    texture as *mut c_void,
+                    width,
+                    ortho,
+                );
+                0
+            }
+            RastCmd::TransformToCamera(r, mesh, terrain, vp, scale, water_only, ortho, out) => {
+                *out =
+                    ee_dx7r_transform_to_camera(r.dx7, mesh.cast_mut(), terrain, vp.cast(), scale, water_only, ortho);
+                0
+            }
+            RastCmd::AmbientColor(r, out) => {
+                let c = &*ee_render::ge::rastobj::ee_ge_rast_color(r.ge, false);
+                *out = [c.red, c.green, c.blue];
+                0
+            }
+            RastCmd::AmbientIntensity(r, out) => {
+                *out = ee_render::ge::rastobj::ee_ge_rast_ambient_intensity(r.ge);
+                0
+            }
+            RastCmd::DrawModel(r, model, opacity, ortho) => {
+                ee_render::dx7::draw_ffi::ee_dx7r_draw_model(r.dx7, r.screen, model as _, opacity, ortho) as isize
+            }
+            RastCmd::DrawBitmap(r, bitmap) => {
+                ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(r.dx7, r.screen, cppobj::counted(bitmap)) as isize
+            }
+            RastCmd::TexStage(tex, field, mode) => {
+                ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(tex), field, mode);
+                0
+            }
+            RastCmd::TexMipBias(tex, bias) => {
+                ee_ge_tex_set_stage_bias(cppobj::counted::<EeGeTexture>(tex), bias);
+                0
+            }
+            RastCmd::MeshGet(mesh, val) => ee_ge_tm_get(mesh, val) as isize,
+            RastCmd::MeshGetF(mesh, what, out) => {
+                *out = ee_render::ge::tmobj::ee_ge_tm_get_f(mesh, what);
+                0
+            }
+            RastCmd::MeshVisibleRow(mesh, row, out) => {
+                let [y, first, last] = out;
+                ee_ge_tm_visible_row_parts(mesh, row, y, first, last);
+                0
+            }
+        }
+    }
+}
+
 impl Rast {
     fn dx7_mut<'a>(self) -> &'a mut EeDx7Rasterizer {
         super::records::at_head_mut(self.dx7 as usize, 0)
     }
     fn screen_state_mut<'a>(self) -> &'a mut EeGeRastScreen {
-        // SAFETY: the live rasterizer's screen record (read before the next state call)
-        unsafe { &mut *ee_ge_rast_screen(self.ge, self.screen) }
+        let mut p = std::ptr::null_mut();
+        exec(RastCmd::Screen(self, &mut p));
+        super::records::at_head_mut(p as usize, 0)
     }
     fn screen_state<'a>(self) -> &'a EeGeRastScreen {
         self.screen_state_mut()
     }
     fn set_screen_state(self, state: EeGeRastState, value: isize) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_screen_set(self.ge, self.screen, state, value) }
+        exec(RastCmd::ScreenSet(self, state, value));
     }
     fn get_val(self, val: EeGeRastVal) -> isize {
-        // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_get(self.ge, val) }
+        exec(RastCmd::GetVal(self, val))
     }
     /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
     pub(crate) fn primary_surface(self) -> *mut c_void {
@@ -166,8 +316,7 @@ impl Rast {
     }
     /// `RemoveAllLights`.
     pub(crate) fn remove_all_lights(self) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_render::dx7::rastobj::EeDx7Rasterizer::remove_all_lights(self.dx7, self.screen) };
+        exec(RastCmd::RemoveAllLights(self));
     }
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
@@ -207,23 +356,19 @@ impl Rast {
     }
     /// `SetWaterRippleEffect`.
     pub(crate) fn set_water_ripple(self, ripple: &[f32; 3]) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_ripple_values(self.ge, ripple[0], ripple[1], ripple[2]) }
+        exec(RastCmd::WaterRipple(self, *ripple));
     }
     /// `ShowScene`.
     pub(crate) fn show_scene(self) -> i32 {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_show_scene(self.dx7, self.screen) }
+        exec(RastCmd::ShowScene(self)) as i32
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
-        // SAFETY: the live rasterizer
-        unsafe { ee_render::ge::rastobj::EeGeRasterizer::activate(self.ge) as i64 }
+        exec(RastCmd::Activate(self)) as i64
     }
     /// `Deactivate`.
     pub(crate) fn deactivate(self) -> i32 {
-        // SAFETY: the live rasterizer
-        unsafe { ee_dx7r_deactivate(self.dx7) }
+        exec(RastCmd::Deactivate(self)) as i32
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -253,14 +398,12 @@ impl Rast {
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, u32) {
         let mut bytes: u32 = 0;
-        // SAFETY: the live rasterizer; our output
-        let r = unsafe { ee_dx7r_video_memory(self.dx7, self.screen, true, &mut bytes) };
+        let r = exec(RastCmd::VideoMemory(self, &mut bytes)) as i32;
         (r, bytes)
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
-        // SAFETY: the live rasterizer
-        unsafe { ee_ge_rast_set(self.ge, EeGeRastVal::ScreenId, id as isize) }
+        exec(RastCmd::SetScreenId(self, id));
     }
     /// `SetShadingColorSource`.
     pub(crate) fn set_shading_color_source(self, source: u32) {
@@ -301,18 +444,12 @@ impl Rast {
         mesh: *const EeGeTerrainMesh,
         terrain: &TerrainField,
     ) -> Option<ee_render::renderer::terrain::TerrainLights> {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe { ee_dx7r_light_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain) }
+        let mut out = None;
+        exec(RastCmd::LightTerrain(self, mesh, terrain, &mut out));
+        out
     }
     fn draw_mesh_pass(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool, pass: u8) {
-        // SAFETY: the live rasterizer and a live map's mesh
-        unsafe {
-            match pass {
-                0 => ee_dx7r_draw_terrain(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
-                1 => ee_dx7r_draw_water(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
-                _ => ee_dx7r_draw_terrain_grid(self.dx7, self.screen, mesh.cast_mut(), terrain, orthographic),
-            };
-        }
+        exec(RastCmd::DrawMeshPass(self, mesh, terrain, orthographic, pass));
     }
     /// `Draw(mesh, orthographic)`: the visible terrain.
     pub(crate) fn draw_terrain(self, mesh: *const EeGeTerrainMesh, terrain: &TerrainField, orthographic: bool) {
@@ -337,19 +474,7 @@ impl Rast {
         opacity: f32,
         orthographic: bool,
     ) {
-        // SAFETY: the live rasterizer, a live map's mesh; the rectangle and colour outlive the call
-        unsafe {
-            ee_dx7r_draw_terrain_highlight(
-                self.dx7,
-                self.screen,
-                mesh.cast_mut(),
-                terrain,
-                rectangle.as_ptr(),
-                color.as_ptr(),
-                opacity,
-                orthographic,
-            )
-        };
+        exec(RastCmd::DrawHighlight(self, mesh, terrain, rectangle, color, opacity, orthographic));
     }
     /// `DrawGridLines(mesh, runs, texture, width, orthographic)`: each run is four longs.
     pub(crate) fn draw_grid_lines(
@@ -361,20 +486,7 @@ impl Rast {
         width: f32,
         orthographic: bool,
     ) {
-        // SAFETY: the live rasterizer, a live map's mesh; the runs outlive the call
-        unsafe {
-            ee_dx7r_draw_grid_lines(
-                self.dx7,
-                self.screen,
-                mesh.cast_mut(),
-                terrain,
-                runs.as_ptr(),
-                runs.len(),
-                texture as *mut c_void,
-                width,
-                orthographic,
-            )
-        };
+        exec(RastCmd::DrawGridLines(self, mesh, terrain, runs, texture, width, orthographic));
     }
     /// `TransformToCamera(mesh, viewport, scale, water_only, orthographic)`.
     pub(crate) fn transform_to_camera(
@@ -386,18 +498,9 @@ impl Rast {
         water_only: bool,
         orthographic: bool,
     ) -> (ee_render::renderer::terrain::Ripple, f32) {
-        // SAFETY: the live rasterizer, a live map's mesh and viewport
-        unsafe {
-            ee_dx7r_transform_to_camera(
-                self.dx7,
-                mesh.cast_mut(),
-                terrain,
-                viewport.cast(),
-                scale,
-                water_only,
-                orthographic,
-            )
-        }
+        let mut out = (ee_render::renderer::terrain::Ripple::default(), 0.0);
+        exec(RastCmd::TransformToCamera(self, mesh, terrain, viewport, scale, water_only, orthographic, &mut out));
+        out
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
@@ -419,29 +522,26 @@ impl Rast {
     /// `GetAmbientColor()` (the set colour, not the computed one).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn ambient_color(self) -> [f32; 3] {
-        // SAFETY: the live rasterizer's colour
-        let c = unsafe { &*ee_render::ge::rastobj::ee_ge_rast_color(self.ge, false) };
-        [c.red, c.green, c.blue]
+        let mut out = [0.0; 3];
+        exec(RastCmd::AmbientColor(self, &mut out));
+        out
     }
     /// `GetAmbientIntensity()`.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn ambient_intensity(self) -> f32 {
-        // SAFETY: the live rasterizer
-        unsafe { ee_render::ge::rastobj::ee_ge_rast_ambient_intensity(self.ge) }
+        let mut out = 0.0;
+        exec(RastCmd::AmbientIntensity(self, &mut out));
+        out
     }
     /// `Draw(model, screen, opacity, orthographic)`.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn draw_model(self, model: usize, opacity: f32, orthographic: bool) -> i32 {
-        // SAFETY: the live rasterizer and model
-        unsafe {
-            ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
-        }
+        exec(RastCmd::DrawModel(self, model, opacity, orthographic)) as i32
     }
     /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn draw_bitmap(self, bitmap: usize) -> i32 {
-        // SAFETY: the live rasterizer; a live GEBitmap (or NULL)
-        unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(self.dx7, self.screen, cppobj::counted(bitmap)) }
+        exec(RastCmd::DrawBitmap(self, bitmap)) as i32
     }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {
@@ -501,14 +601,12 @@ pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
 
 /// `texture->SetStage<Field>Mode(mode, -1)`.
 pub(crate) fn tex_stage(texture: usize, field: TexStage, mode: i64) {
-    // SAFETY: a live GETexture (its Rust object after the reference count)
-    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(texture), field, mode as u32) }
+    exec(RastCmd::TexStage(texture, field, mode as u32));
 }
 
 /// `texture->SetStageMipMapBias(bias, -1)`.
 pub(crate) fn tex_mip_bias(texture: usize, bias: f32) {
-    // SAFETY: a live GETexture
-    unsafe { ee_ge_tex_set_stage_bias(cppobj::counted::<EeGeTexture>(texture), bias) }
+    exec(RastCmd::TexMipBias(texture, bias));
 }
 
 /// `texture->Reference()`.
@@ -547,8 +645,13 @@ pub(crate) fn world_terrain() -> &'static TerrainField {
 }
 
 pub(crate) fn mesh_get(mesh: *const EeGeTerrainMesh, val: EeGeTmVal) -> usize {
-    // SAFETY: a live map's mesh
-    unsafe { ee_ge_tm_get(mesh, val) as usize }
+    exec(RastCmd::MeshGet(mesh, val)) as usize
+}
+
+pub(crate) fn mesh_get_f(mesh: *const EeGeTerrainMesh, what: EeGeTmVal) -> f32 {
+    let mut out = 0.0;
+    exec(RastCmd::MeshGetF(mesh, what, &mut out));
+    out
 }
 
 /// `GetNumVisibleTileRows()`.
@@ -559,9 +662,7 @@ pub(crate) fn mesh_visible_rows(mesh: *const EeGeTerrainMesh) -> usize {
 /// `GetVisibleTileRow(row)`: its y, first and last x.
 pub(crate) fn mesh_visible_row(mesh: *const EeGeTerrainMesh, row: usize) -> [i32; 3] {
     let mut out: [i32; 3] = [0; 3];
-    let [y, first, last] = &mut out;
-    // SAFETY: a live map's mesh; row is below the count
-    unsafe { ee_ge_tm_visible_row_parts(mesh, row as u32, y, first, last) };
+    exec(RastCmd::MeshVisibleRow(mesh, row as u32, &mut out));
     out
 }
 

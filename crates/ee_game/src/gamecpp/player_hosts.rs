@@ -220,17 +220,14 @@ pub(crate) mod hosts {
     /// ONLY), then the Rust body (ee_units player_tick.rs).
     pub fn player_update(p: P, game_time: u32) {
         let pl = player_mut(p);
-        // SAFETY: the tick's live player and its members
-        unsafe {
-            ee_sim::app::player_capture::ee_app_capture_player_state(
-                p as u64,
-                game_time,
-                pl.statistics.mStats.as_ptr(),
-                pl.statistics.mEndTime,
-                pl.events.mList.as_ptr(),
-            );
-            ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
-        }
+        crate::gamecpp::capture_player_state(
+            p as u64,
+            game_time,
+            pl.statistics.mStats.as_ptr().cast(),
+            pl.statistics.mEndTime,
+            pl.events.mList.as_ptr().cast(),
+        );
+        ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
     }
 
     // ---- the share bonus

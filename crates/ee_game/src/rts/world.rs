@@ -47,7 +47,7 @@ mod rust {
     /// `delete (EEMap*)map`
     pub fn map_delete(map: usize) {
         if map != 0 {
-            crate::gamecpp::h(crate::gamecpp::EeGameCpp::StDeleteMap, map, &[]);
+            crate::gamecpp::app_direct_ops::st_delete_map(map);
         }
     }
     /// `ioChecksum->AddChecksum("RTSWorld", inPlayers)`

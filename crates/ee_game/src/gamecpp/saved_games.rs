@@ -39,14 +39,10 @@ pub fn saved_games_verdict(status: i64) -> &'static str {
 }
 
 fn puts(log: P, text: &[u8]) {
-    let text = CString::new(text.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).unwrap_or_default();
-    // SAFETY: live `FSFileSpec*` and its open `FILE*` stream
-    unsafe {
-        let fp = (*(log as *const EeFsSpec)).stream;
-        if !fp.is_null() {
-            libc::fputs(text.as_ptr(), fp.cast());
-            libc::fflush(fp.cast());
-        }
+    let fp = super::records::at_head_mut::<EeFsSpec>(log, 0).stream;
+    if !fp.is_null() {
+        let bytes: Vec<u8> = text.iter().copied().filter(|&b| b != 0).collect();
+        super::fwrite_bytes(fp as P, &bytes);
     }
 }
 
@@ -79,27 +75,24 @@ fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
 fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
     let mut names: Vec<CString> = Vec::new();
     at(search, directory);
-    // SAFETY: live `FSFileSpec*` objects and startup path globals
-    unsafe {
-        let first_ok = CppFile(search as *mut c_void).as_file_mut().first_file(
-            pattern,
-            &mut *(file as *mut EeFsSpec),
-            &*(ee_ustring_startup_path(false) as *const EeFsString),
-            &*(ee_ustring_startup_path(true) as *const EeFsString),
-        );
-        if first_ok == 0 {
-            loop {
-                let name = CStr::from_ptr((*(file as *const EeFsSpec)).file.string());
-                if saved_games_wanted(name.to_bytes()) {
-                    names.push(name.to_owned());
-                }
-                if ee_base::fs::CppFile(search as *mut std::ffi::c_void)
-                    .as_file_mut()
-                    .next_file(&mut *(file as *mut EeFsSpec))
-                    != 0
-                {
-                    break;
-                }
+    let first_ok = CppFile(search as *mut c_void).as_file_mut().first_file(
+        pattern,
+        super::records::at_head_mut::<EeFsSpec>(file, 0),
+        super::records::at_head_mut::<EeFsString>(ee_ustring_startup_path(false) as P, 0),
+        super::records::at_head_mut::<EeFsString>(ee_ustring_startup_path(true) as P, 0),
+    );
+    if first_ok == 0 {
+        loop {
+            let name_bytes = super::cstr_bytes(super::records::at_head_mut::<EeFsSpec>(file, 0).file.string());
+            if saved_games_wanted(name_bytes) {
+                names.push(CString::new(name_bytes).unwrap_or_default());
+            }
+            if ee_base::fs::CppFile(search as *mut std::ffi::c_void)
+                .as_file_mut()
+                .next_file(super::records::at_head_mut::<EeFsSpec>(file, 0))
+                != 0
+            {
+                break;
             }
         }
     }

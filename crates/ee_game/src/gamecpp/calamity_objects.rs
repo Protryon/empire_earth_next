@@ -853,15 +853,7 @@ pub(crate) fn create_unit(c: P, unit_class_index: i32, t: P, player: i32) -> P {
 #[cfg(not(test))]
 fn pick_unit_at_mouse() -> P {
     let position = super::records::g_mouse_rts().mPosition;
-    // SAFETY: the live picker and a readable point (two floats)
-    unsafe {
-        super::picker::ee_gamecpp_picker_pick(
-            super::picker::unit_picker() as *mut c_void,
-            core::ptr::addr_of!(position) as *const f32,
-            0,
-            true,
-        ) as P
-    }
+    super::picker::pick_default_at([position.x, position.y], 0, true)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
