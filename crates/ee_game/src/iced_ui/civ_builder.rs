@@ -1103,7 +1103,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_NAME_LABEL, size);
                 layers.push(theme::place(
                     placed(tk.label(
-                        &title,
+                        title,
                         r,
                         ControlFont::tahoma(14, false, FontScale::Control),
                         0.0,
@@ -1170,7 +1170,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_SAVE_TITLE, size);
                 layers.push(theme::place(
                     placed(tk.label(
-                        &title,
+                        title,
                         r,
                         ControlFont::tahoma(14, false, FontScale::Control),
                         0.0,
@@ -1187,7 +1187,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_SAVE_NAME_LABEL, size);
                 layers.push(theme::place(
                     placed(tk.label(
-                        &name_label,
+                        name_label,
                         r,
                         ControlFont::tahoma(14, false, FontScale::Control),
                         0.0,
@@ -1264,7 +1264,7 @@ impl CivBuilderScreen {
                 let r = control_rect(RECT_LOAD_TITLE, size);
                 layers.push(theme::place(
                     placed(tk.label(
-                        &title,
+                        title,
                         r,
                         ControlFont::tahoma(14, false, FontScale::Control),
                         0.0,
