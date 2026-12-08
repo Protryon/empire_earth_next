@@ -16,7 +16,8 @@ use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update}
 use super::calamity::{calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save, ee_ge_rect_load, ee_ge_rect_save};
+use ee_base::fs::CppFile;
+use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
 use super::P;
 
@@ -49,9 +50,9 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
                 EE_CALAMITY_IO_RECTANGLE => {
                     let r = &mut crate::gamecpp::records::cal_links(c).mRectangle;
                     if l {
-                        ee_ge_rect_load(r, file)
+                        rect_load(r, CppFile(file))
                     } else {
-                        ee_ge_rect_save(r, file)
+                        rect_save(r, CppFile(file))
                     }
                 }
                 EE_CALAMITY_IO_TARGET_LOCATION => {
@@ -93,9 +94,9 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx {
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
-        ee_ge_3d_point_load(p, file)
+        point_3d_load(p, CppFile(file))
     } else {
-        ee_ge_3d_point_save(p, file)
+        point_3d_save(p, CppFile(file))
     }
 }
 

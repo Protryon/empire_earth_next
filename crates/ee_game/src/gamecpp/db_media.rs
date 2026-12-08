@@ -1270,9 +1270,9 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
             let pixel = *super::records::at_head_mut::<u32>(pixels as P, idx * core::mem::size_of::<u32>());
             let color = Box::new(EeGameTerrainColor {
                 mColor: GeColor {
-                    red: ee_render::ge::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
-                    green: ee_render::ge::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
-                    blue: ee_render::ge::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
+                    red: ee_data::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
+                    green: ee_data::pixel::unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE,
+                    blue: ee_data::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
                 },
             });
             terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);

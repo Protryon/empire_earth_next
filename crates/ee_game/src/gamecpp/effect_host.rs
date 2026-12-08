@@ -225,14 +225,14 @@ fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool {
     crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
 }
 
-/// `gWorld.mMap->GetVertexColor(x, y, corner)`: the mesh's colour at the tile's corner (0 bottom-left, 1
+/// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left, 1
 /// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
 fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
-    let vx = (x as i32 + i32::from(corner == 1 || corner == 3)) as u32;
-    let vy = (y as i32 + i32::from(corner == 0 || corner == 1)) as u32;
+    let vx = (x + i32::from(corner == 1 || corner == 3)) as u32;
+    let vy = (y + i32::from(corner == 0 || corner == 1)) as u32;
+    let idx = u32::from(super::rast::world_terrain().point(vx, vy).color_table_index);
     let [red, green, blue] =
-        super::records::at_head_mut::<ee_render::ge::tmobj::EeGeTerrainMesh>(super::rast::world_mesh() as P, 0)
-            .vertex_color(super::rast::world_terrain(), vx, vy);
+        if super::db_media::terrain_color_exists(idx) { super::db_media::terrain_color_at(idx) } else { [1.0; 3] };
     EeGfxColor { red, green, blue }
 }
 
