@@ -257,6 +257,8 @@ pub struct EeGeModel {
     lod_count: u32,
     /// `mClipToPlane` (unset by the original's constructors: false here).
     clip: [bool; 6],
+    /// Generational handle in `World::collision` (NULL for procedural / unloaded models).
+    collision_id: ee_sim::geom::collision::CollisionModelId,
 }
 
 /// Every access to an object is one short statement: a host call may come back in and use it.
@@ -554,6 +556,7 @@ impl EeGeModel {
             tag_count: 0,
             lod_count: 1,
             clip: [false; 6],
+            collision_id: ee_sim::geom::collision::CollisionModelId::NULL,
         }
     }
 
@@ -602,11 +605,17 @@ impl EeGeModel {
     /// `p` is live; it is freed.
     pub unsafe fn destroy(p: *mut Self) {
         let mut m = Box::from_raw(p);
-        ee_sim::geom::collision::unregister_model(ee_sim::geom::collision::CollisionModelId(m.owner));
+        if !m.collision_id.is_null() {
+            let cid = m.collision_id;
+            ee_sim::world::game_hooks::with_world_mut(|w| {
+                w.collision_mut().remove(cid);
+            });
+            m.collision_id = ee_sim::geom::collision::CollisionModelId::NULL;
+        }
         #[cfg(not(test))]
         {
             let handle = m.owner as u64;
-            crate::gx::ffi::with_renderer(|r| {
+            crate::gx::ffi::with_active_renderer(|r| {
                 r.unregister_model_handle(handle);
             });
         }
@@ -895,20 +904,32 @@ impl EeGeModel {
             object.parent = self.owner;
             object.store_loaded(sub, shared);
         }
-        let sub_ids = self
-            .subs
-            .as_ref()
-            .map(|v| v.iter().copied().map(ee_sim::geom::collision::CollisionModelId).collect())
-            .unwrap_or_default();
+        let mut sub_ids = Vec::with_capacity(self.sub_count as usize);
+        if let Some(subs) = self.subs.as_ref() {
+            for &sub in subs {
+                let id = if sub != 0 {
+                    (*self.obj(sub)).collision_id
+                } else {
+                    ee_sim::geom::collision::CollisionModelId::NULL
+                };
+                sub_ids.push(id);
+            }
+        }
         if let Some(collision) =
             crate::openformats::find::cem_to_collision_model(model, shared, self.parent != 0, sub_ids)
         {
-            ee_sim::geom::collision::register_model(ee_sim::geom::collision::CollisionModelId(self.owner), collision);
+            let old = self.collision_id;
+            self.collision_id = ee_sim::world::game_hooks::with_world_mut(|w| {
+                if !old.is_null() {
+                    w.collision_mut().remove(old);
+                }
+                w.collision_mut().insert(collision)
+            });
         }
         #[cfg(not(test))]
         if self.parent == 0 {
             let handle = self.owner as u64;
-            crate::gx::ffi::with_renderer(|r| {
+            crate::gx::ffi::with_active_renderer(|r| {
                 r.register_cem_model(handle, model, shared);
             });
         }
@@ -1390,11 +1411,15 @@ pub unsafe fn ee_ge_mod_dereference(p: *mut EeGeModel) {
 }
 
 /// `GEPhysicalModel::SetModel` (and its constructor's, assignment's and destructor's model): the old model in
-/// `slot` released (`Dereference`), the new one stored and referenced; NULL for none.
+/// `slot` released (`Dereference`), the new one stored and referenced; NULL for none. Returns the new model's
+/// [`ee_sim::geom::collision::CollisionModelId`].
 ///
 /// # Safety
 /// `slot` is a placed model's model member; the models are NULL or live C++ `GEModel`s.
-pub unsafe fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void) {
+pub unsafe fn ee_ge_pm_set_model(
+    slot: *mut *mut c_void,
+    model: *mut c_void,
+) -> ee_sim::geom::collision::CollisionModelId {
     let old = *slot;
     if !old.is_null() {
         ee_ge_mod_dereference(crate::ge::cppobj::counted::<EeGeModel>(old as usize));
@@ -1402,6 +1427,9 @@ pub unsafe fn ee_ge_pm_set_model(slot: *mut *mut c_void, model: *mut c_void) {
     *slot = model;
     if !model.is_null() {
         crate::ge::cppobj::reference(model as usize);
+        (*crate::ge::cppobj::counted::<EeGeModel>(model as usize)).collision_id
+    } else {
+        ee_sim::geom::collision::CollisionModelId::NULL
     }
 }
 

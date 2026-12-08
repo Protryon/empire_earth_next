@@ -14,6 +14,7 @@ use iced_core::{
     Point, Rectangle, Shell, Size, Vector,
 };
 
+use crate::placed_text::PlacedText;
 use crate::probe::ProbeTag;
 use crate::skin::Rgba;
 
@@ -297,6 +298,7 @@ pub struct SkinnedToggle<'a, M> {
     skin: ToggleSkin,
     key: &'static str,
     label: String,
+    placed: Option<PlacedText>,
     checked: bool,
     on_press: Option<M>,
     on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
@@ -304,7 +306,14 @@ pub struct SkinnedToggle<'a, M> {
 
 impl<'a, M: Clone> SkinnedToggle<'a, M> {
     pub fn new(skin: ToggleSkin, key: &'static str, label: impl Into<String>, checked: bool) -> Self {
-        SkinnedToggle { skin, key, label: label.into(), checked, on_press: None, on_hover: None }
+        SkinnedToggle { skin, key, label: label.into(), placed: None, checked, on_press: None, on_hover: None }
+    }
+
+    /// The label laid out by the caller (glyphs relative to the control's top left; the toolkit's check box and
+    /// radio button label), drawn instead of the skin's text in the label's colour (the focus colour on hover).
+    pub fn placed_label(mut self, placed: impl Into<Option<PlacedText>>) -> Self {
+        self.placed = placed.into();
+        self
     }
 
     pub fn on_press(mut self, message: M) -> Self {
@@ -422,9 +431,12 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedT
         let picture = image::Image::new(icon.clone()).filter_method(image::FilterMethod::Linear).snap(false);
         renderer.draw_image(picture, icon_rect, *viewport);
 
-        if !self.label.is_empty() {
-            let color =
-                if state.hovered && self.on_press.is_some() { self.skin.focus_color } else { self.skin.text_color };
+        let hover = state.hovered && self.on_press.is_some();
+        if let Some(placed) = &self.placed {
+            let color = if hover { self.skin.focus_color } else { placed.color() };
+            placed.draw_at(renderer, Point::new(b.x.round(), b.y.round()), color, *viewport);
+        } else if !self.label.is_empty() {
+            let color = if hover { self.skin.focus_color } else { self.skin.text_color };
             let text_x = icon_rect.x + icon_rect.width + self.skin.gap;
             let text_w = (b.x + b.width - text_x).max(0.0);
             text::Renderer::fill_text(
@@ -574,6 +586,7 @@ pub struct FlatButton<'a, M> {
     skin: FlatButtonSkin,
     key: &'static str,
     label: String,
+    placed: Option<PlacedText>,
     focused: bool,
     on_press: Option<M>,
     on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
@@ -581,7 +594,14 @@ pub struct FlatButton<'a, M> {
 
 impl<'a, M: Clone> FlatButton<'a, M> {
     pub fn new(skin: FlatButtonSkin, key: &'static str, label: impl Into<String>) -> Self {
-        FlatButton { skin, key, label: label.into(), focused: false, on_press: None, on_hover: None }
+        FlatButton { skin, key, label: label.into(), placed: None, focused: false, on_press: None, on_hover: None }
+    }
+
+    /// The label laid out by the caller (glyphs relative to the button's top left; the toolkit's button text), drawn
+    /// instead of the skin's centred text (a pixel down and right while pressed, as the toolkit's).
+    pub fn placed_label(mut self, placed: impl Into<Option<PlacedText>>) -> Self {
+        self.placed = placed.into();
+        self
     }
 
     /// Highlights the button with a keyboard focus ring (`mFocusedLine*`) and enables Enter/Space activation.
@@ -721,6 +741,11 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FlatButt
             self.skin.text_color
         };
         let nudge = if pressed { 1.0 } else { 0.0 };
+        if let Some(placed) = &self.placed {
+            let color = if color == self.skin.text_color { placed.color() } else { color };
+            placed.draw_at(renderer, Point::new(b.x + nudge, b.y + nudge), color, *viewport);
+            return;
+        }
         text::Renderer::fill_text(
             renderer,
             text::Text {
@@ -963,6 +988,7 @@ pub struct SkinnedCombo<'a, M> {
     key: &'static str,
     options: Vec<String>,
     selected: usize,
+    placed: Option<PlacedText>,
     on_select: Box<dyn Fn(usize) -> M + 'a>,
     on_hover: Option<Box<dyn Fn(bool) -> M + 'a>>,
 }
@@ -975,7 +1001,14 @@ impl<'a, M> SkinnedCombo<'a, M> {
         selected: usize,
         on_select: impl Fn(usize) -> M + 'a,
     ) -> Self {
-        SkinnedCombo { skin, key, options, selected, on_select: Box::new(on_select), on_hover: None }
+        SkinnedCombo { skin, key, options, selected, placed: None, on_select: Box::new(on_select), on_hover: None }
+    }
+
+    /// The selected line laid out by the caller (glyphs relative to the combo box's top left; the toolkit's text
+    /// box label), drawn instead of the skin's text.
+    pub fn placed_label(mut self, placed: impl Into<Option<PlacedText>>) -> Self {
+        self.placed = placed.into();
+        self
     }
 
     pub fn on_hover(mut self, hover: impl Fn(bool) -> M + 'a) -> Self {
@@ -1080,23 +1113,28 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedCombo<'_
 
         let text_color = if state.hovered { self.skin.focus_color } else { self.skin.text_color };
         let pad_x = 4.0;
-        text::Renderer::fill_text(
-            renderer,
-            text::Text {
-                content: self.current_label().to_owned(),
-                bounds: Size::new((box_w - pad_x * 2.0).max(0.0), b.height),
-                size: Pixels(self.skin.text_size),
-                line_height: text::LineHeight::default(),
-                font: self.skin.font,
-                align_x: text::Alignment::Left,
-                align_y: alignment::Vertical::Center,
-                shaping: text::Shaping::Advanced,
-                wrapping: text::Wrapping::None,
-            },
-            Point::new(b.x + pad_x, b.center_y()),
-            text_color,
-            *viewport,
-        );
+        if let Some(placed) = &self.placed {
+            let color = if state.hovered { self.skin.focus_color } else { placed.color() };
+            placed.draw_at(renderer, b.position(), color, *viewport);
+        } else {
+            text::Renderer::fill_text(
+                renderer,
+                text::Text {
+                    content: self.current_label().to_owned(),
+                    bounds: Size::new((box_w - pad_x * 2.0).max(0.0), b.height),
+                    size: Pixels(self.skin.text_size),
+                    line_height: text::LineHeight::default(),
+                    font: self.skin.font,
+                    align_x: text::Alignment::Left,
+                    align_y: alignment::Vertical::Center,
+                    shaping: text::Shaping::Advanced,
+                    wrapping: text::Wrapping::None,
+                },
+                Point::new(b.x + pad_x, b.center_y()),
+                text_color,
+                *viewport,
+            );
+        }
 
         // Down arrow sprite on the right
         let arrow_rect = Rectangle { x: (b.x + box_w).round(), y: b.y.round(), width: arrow_dim, height: arrow_dim };

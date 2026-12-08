@@ -363,10 +363,12 @@ fn layout_scales_proportionally_with_viewport() {
     let base = control_rect(RECT_AVAILABLE_LIST, Size::new(1024.0, 768.0));
     let small = control_rect(RECT_AVAILABLE_LIST, Size::new(800.0, 600.0));
     let large = control_rect(RECT_AVAILABLE_LIST, Size::new(1600.0, 1200.0));
-    assert!((small.x / base.x - 800.0 / 1024.0).abs() < 0.001);
-    assert!((small.y / base.y - 600.0 / 768.0).abs() < 0.001);
-    assert!((large.width / small.width - 2.0).abs() < 0.001);
-    assert!((large.height / small.height - 2.0).abs() < 0.001);
+    // whole inclusive pixels, as the toolkit lays controls out: within a pixel of the proportional place
+    assert!((small.x - base.x * 800.0 / 1024.0).abs() <= 1.0);
+    assert!((small.y - base.y * 600.0 / 768.0).abs() <= 1.0);
+    assert!((large.width - small.width * 2.0).abs() <= 2.0);
+    assert!((large.height - small.height * 2.0).abs() <= 2.0);
+    assert!([base, small, large].iter().all(|r| r.x.fract() == 0.0 && r.width.fract() == 0.0));
 }
 
 // ---- Level 2: headless simulator interaction & probe ordering

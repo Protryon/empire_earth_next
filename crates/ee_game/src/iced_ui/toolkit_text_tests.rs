@@ -97,3 +97,84 @@ fn a_kept_scroll_strip_narrows_the_lines() {
     assert_eq!(plain, f.wrap(&text, 197.0).len() as f32 * 17.0);
     assert_eq!(kept, f.wrap(&text, 197.0 - SCROLL_BAR_SPAN).len() as f32 * 17.0);
 }
+
+fn plain14() -> ToolkitFont {
+    theme::load_test_fonts();
+    ToolkitFont::new(Face::Sans, 14, false).expect("the built-in faces")
+}
+
+/// The settings screen's "Model Detail" label: `[320, 465, 539, 488]` (inclusive), 220 x 24 pixels.
+const LABEL: Rectangle = Rectangle { x: 320.0, y: 465.0, width: 220.0, height: 24.0 };
+
+#[test]
+fn a_one_line_label_aligns_in_its_text_rectangle() {
+    let f = plain14();
+    let (w, h, a) = (f.measure("Model") as f32, f.line_height() as f32, f.ascent() as f32);
+    let top = ((23.0 - 2.0) * 0.5 + 1.0 - h * 0.5).floor();
+    // left: the text rectangle's left (the border and a pixel in)
+    let g = label_line(&f, "Model", LABEL, 0.0, Align::Left, false);
+    assert_eq!((g[0].x, g[0].baseline), (1.0, top + a));
+    assert_eq!(label_line(&f, "Model", LABEL, 2.0, Align::Left, false)[0].x, 3.0);
+    // right: ending at the text rectangle's right
+    let g = label_line(&f, "Model", LABEL, 0.0, Align::Right, false);
+    assert_eq!(g[0].x, (218.0 - w).floor());
+    // centred: the same place as the centred label
+    let g = label_line(&f, "Model", LABEL, 0.0, Align::Center, false);
+    assert_eq!(g, centered_label(&f, "Model", LABEL));
+    assert_eq!(g[0].x, ((219.0 - w) * 0.5).floor());
+    // fitted to the text: half the margin in from the left
+    let g = label_line(&f, "Model", LABEL, 0.0, Align::Left, true);
+    assert_eq!(g[0].x, 1.0 + 3.0);
+}
+
+#[test]
+fn a_button_centres_its_text_inside_the_border() {
+    let f = plain14();
+    let rect = Rectangle { x: 20.0, y: 730.0, width: 230.0, height: 31.0 };
+    let (w, h) = (f.measure("OK") as f32, f.line_height() as f32);
+    let g = button_line(&f, "OK", rect, 2.0);
+    assert_eq!(g[0].x, ((229.0 - 4.0) * 0.5 + 2.0 - w * 0.5).floor());
+    assert_eq!(g[0].baseline, ((30.0 - 4.0) * 0.5 + 2.0 - h * 0.5).floor() + f.ascent() as f32);
+    // wider than the button: from the text rectangle's left
+    let narrow = Rectangle { width: 10.0, ..rect };
+    assert_eq!(button_line(&f, "a long label", narrow, 2.0)[0].x, 2.0);
+}
+
+#[test]
+fn a_check_box_label_starts_past_the_bitmap_column() {
+    let f = plain14();
+    let rect = Rectangle { x: 590.0, y: 341.0, width: 210.0, height: 20.0 };
+    // past the 20 px column (measured on the settings screen: no inset pixel)
+    assert_eq!(toggle_line(&f, "Blood", rect, 0.0, false)[0].x, 20.0);
+    // a radio tab's bitmap scales to its height (25): the label at 25, its text a pixel in
+    let tab = Rectangle { x: 229.0, y: 20.0, width: 189.0, height: 26.0 };
+    assert_eq!(toggle_line(&f, "Video", tab, 0.0, true)[0].x, 26.0);
+    let g = toggle_line(&f, "Blood", rect, 0.0, false);
+    assert_eq!(g[0].baseline, label_line(&f, "Blood", rect, 0.0, Align::Left, false)[0].baseline);
+}
+
+#[test]
+fn control_fonts_are_sized_as_setup_font_sizes_them() {
+    theme::load_test_fonts();
+    let cache = FontCache::default();
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 220.0, height: 20.0 };
+    let px = |font, border| cache.control(font, rect, border, 768.0, 768.0).expect("font").size as u32;
+    // the table's size
+    assert_eq!(px(ControlFont::tahoma(16, true, FontScale::Table), 0.0), 16);
+    // the control's height (19) less the border: 19 * 72 / 96 + 1
+    assert_eq!(px(ControlFont::tahoma(16, true, FontScale::Control), 0.0), 15);
+    assert_eq!(px(ControlFont::tahoma(14, false, FontScale::Control), 2.0), 12);
+    assert_eq!(closest_px(34), 26);
+    // the window's: the table font's line height scaled to the window
+    let table = cache.get(Face::Sans, 16, false).expect("font");
+    let window = cache.control(ControlFont::tahoma(16, false, FontScale::Window), rect, 0.0, 600.0, 768.0);
+    assert_eq!(window.expect("font").size as u32, window_scaled_px(&table, 600.0, 768.0));
+}
+
+#[test]
+fn list_rows_stand_a_line_height_apart_inside_the_border() {
+    let f = plain14();
+    let (h, a) = (f.line_height() as f32, f.ascent() as f32);
+    assert_eq!(list_row(&f, "One", 1.0, 0)[0], PlacedGlyph { ch: 'O', x: 2.0, baseline: 2.0 + a });
+    assert_eq!(list_row(&f, "Two", 1.0, 2)[0].baseline, 2.0 + 2.0 * h + a);
+}

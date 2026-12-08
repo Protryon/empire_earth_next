@@ -210,7 +210,7 @@ fn the_directory_is_the_names_part_up_to_its_last_separator() {
 fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
     use crate::ge::model_store::{CemFrame, CemMaterial, CemPolygons, Counts};
     use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-    use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
+    use ee_sim::geom::collision::CollisionStore;
     use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 
     let cem = CemModel {
@@ -262,8 +262,7 @@ fn cem_to_collision_model_preserves_lods_shared_frames_and_walks() {
 
     let cm = cem_to_collision_model(&cem, &[(1, -1)], false, vec![]).expect("valid collision model");
     let mut store = CollisionStore::new();
-    let id = CollisionModelId(77);
-    store.register(id, cm);
+    let id = store.insert(cm);
 
     assert_eq!(store.lod_count(id), 2);
     assert_eq!(store.polygon_count(id, 0), 2);
