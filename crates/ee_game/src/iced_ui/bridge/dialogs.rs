@@ -10,7 +10,7 @@ use super::super::mailbox::{mailbox, ScreenAction};
 #[cfg(not(test))]
 use super::super::{
     campaign_scenario, chat_input, civ_choice, custom_campaign, diplomacy, file_picker, settings,
-    FORM_CAMPAIGN_SCENARIO, FORM_CIV_CHOICE, FORM_CUSTOM_CAMPAIGN,
+    FORM_CAMPAIGN_SCENARIO, FORM_CUSTOM_CAMPAIGN,
 };
 #[cfg(not(test))]
 use super::editor::{
@@ -154,12 +154,9 @@ pub(super) fn run_action(form: Cpp, action: ScreenAction) {
         },
         ScreenAction::CivChoice(act) => match act {
             civ_choice::Action::SelectCiv(line) => {
-                use crate::screens::civ_whole::{Cb, EE_SCREENS_CBW_L_SELECT};
-                let h = &mut crate::screens::civ_whole_ffi::Host;
-                let list =
-                    crate::screens::civ_whole::upgrade_list(h, FORM_CIV_CHOICE as i64, civ_choice::CTL_CIV_LIST as i64);
-                if list != 0 {
-                    h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
+                let ctl = direct::control(form, civ_choice::CTL_CIV_LIST);
+                if !ctl.is_null() {
+                    direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, 0);
                 }
                 let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
                 crate::screens::civ_choice_ffi::dispatch(&mut host, civ_choice::EVENT_SELECT);
