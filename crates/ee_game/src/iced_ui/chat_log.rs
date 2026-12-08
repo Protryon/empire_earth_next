@@ -3,10 +3,11 @@
 //! centered empty-state message), and Close button (`EE_SCREENS_CL_CLOSE`).
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
-use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
-use iced_widget::{column, container, scrollable, text, Space, Stack};
+use iced_core::{Border, Color, Length, Rectangle, Size};
+use iced_widget::{container, scrollable, Space, Stack};
 
 use super::theme::{self, DESIGN};
+use super::toolkit_text::{self, Align, ControlFont, Face, FontCache, FontScale, TextLayout};
 use crate::screens::chat::{
     ChatHost, EE_SCREENS_CL_CLOSE, EE_SCREENS_GAME_CL_COUNT, EE_SCREENS_TEXT_CL_NAME, EE_SCREENS_TEXT_CL_PLAYER,
     EE_SCREENS_TEXT_CL_TEXT,
@@ -93,6 +94,24 @@ impl Assets {
 pub struct ChatLogDialog {
     assets: Assets,
     texts: Texts,
+    /// The toolkit's fonts for the labels (`toolkit_text`).
+    fonts: FontCache,
+}
+
+/// The dialog's fonts (`dbuicontrols.csv` form 29): the title `tahoma_16_bold` and the close button
+/// `tahoma_12_bold` scaled to the control; the log `tahoma_12` at the table's size, a multi-line label with a
+/// 1 px border.
+const TITLE_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Control);
+const CLOSE_FONT: ControlFont = ControlFont::tahoma(12, true, FontScale::Control);
+const LOG_PX: u32 = 12;
+const LOG_BORDER: f32 = 1.0;
+
+/// A placed text as an element (nothing when there is no text).
+fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
+    match text {
+        Some(t) => t.into(),
+        None => Space::new().into(),
+    }
 }
 
 pub(crate) fn close_button_rect(size: Size) -> Rectangle {
@@ -101,7 +120,7 @@ pub(crate) fn close_button_rect(size: Size) -> Rectangle {
 
 impl ChatLogDialog {
     pub fn new(assets: Assets, texts: Texts) -> ChatLogDialog {
-        ChatLogDialog { assets, texts }
+        ChatLogDialog { assets, texts, fonts: FontCache::default() }
     }
 
     /// Refreshes title, labels and log lines when form 29 (re)opens.
@@ -118,7 +137,7 @@ impl ChatLogDialog {
 
     /// Lays out form 29 at `size` (`R`: `iced_wgpu` in game or `iced_tiny_skia` in unit tests).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
-        let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        let sy = size.height / DESIGN.height;
         // Form 29 is designed at 800x600 (`dbuiforms.csv`); `EEUIBGenericBackground` scales edges to 800x600.
         let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
@@ -138,48 +157,30 @@ impl ChatLogDialog {
 
         // Title label (`chat_log_text_label`, control 0: `tahoma_16_bold`)
         let tr = theme::scale_frac_rect(TITLE_RECT, size);
-        let title = container(
-            text(self.texts.title.clone())
-                .size(18.0 * sy)
-                .font(theme::sans(iced_core::font::Weight::Bold))
-                .color(Color::WHITE),
-        )
-        .center_x(Length::Fill)
-        .center_y(Length::Fill);
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: 600.0 };
+        let title = placed(tk.label(&self.texts.title, tr, TITLE_FONT, 0.0, Align::Center, false, Color::WHITE));
         layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
 
         // Scrollable message box (`chat_log_text_box`, control 1: `bgOp=0.4`, top-aligned empty state)
         let lr = theme::scale_frac_rect(LOG_BOX_RECT, size);
-        let log_content: Element<'_, Message, R> = if self.texts.lines.is_empty() {
-            container(
-                text(self.texts.empty_message.clone())
-                    .size(11.0 * sy)
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .color(Color::WHITE),
-            )
-            .padding([4.0 * sy, 0.0])
-            .align_x(alignment::Horizontal::Center)
-            .align_y(alignment::Vertical::Top)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        // the log's lines (or the empty message) as the multi-line label shows them, left aligned
+        let body = if self.texts.lines.is_empty() {
+            self.texts.empty_message.clone()
         } else {
-            let rows: Vec<Element<'_, Message, R>> = self
-                .texts
-                .lines
-                .iter()
-                .map(|line| {
-                    text(line.clone())
-                        .size(12.0 * sy)
-                        .font(theme::sans(iced_core::font::Weight::Normal))
-                        .color(Color::WHITE)
-                        .into()
-                })
-                .collect();
-            scrollable(column(rows).spacing(2.0 * sy).padding([4.0 * sy, 6.0 * sx]))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
+            self.texts.lines.join(
+                "
+",
+            )
+        };
+        let log_content: Element<'_, Message, R> = match self.fonts.get(Face::Sans, LOG_PX, false) {
+            Some(font) if !body.is_empty() => {
+                let (glyphs, height) = toolkit_text::multi_line_label(&font, &body, lr, LOG_BORDER, false);
+                scrollable(font.text(glyphs, Color::WHITE).width(Length::Fill).height(Length::Fixed(height)))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into()
+            }
+            _ => Space::new().into(),
         };
         let log_box = container(log_content).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
             background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.4).into()),
@@ -193,7 +194,9 @@ impl ChatLogDialog {
         let mut close_skin = theme::flat_button_skin(0.5, 14.0 * sy);
         close_skin.font = theme::sans(iced_core::font::Weight::Bold);
         close_skin.border_color = Color::from_rgba(0.5, 0.5, 0.5, 0.4);
-        let close_btn = FlatButton::new(close_skin, "close", self.texts.close_label.clone()).on_press(Message::Close);
+        let close_btn = FlatButton::new(close_skin, "close", self.texts.close_label.clone())
+            .placed_label(tk.button(&self.texts.close_label, cr, CLOSE_FONT, 1.0, Color::WHITE))
+            .on_press(Message::Close);
         layers.push(theme::place(close_btn, cr.x, cr.y, Length::Fixed(cr.width), Length::Fixed(cr.height)));
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
