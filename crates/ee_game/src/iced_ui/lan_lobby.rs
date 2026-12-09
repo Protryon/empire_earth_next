@@ -1391,6 +1391,7 @@ impl LanLobbyScreen {
         for (key, rect, label, enabled, msg) in nav_buttons {
             let btn: Element<'_, Message, R> =
                 WonButton::new(won.option_button.clone(), label.to_owned(), btn_px, sx, sy)
+                    .translucent(true)
                     .disabled(!enabled)
                     .on_press_maybe(enabled.then_some(msg))
                     .into();
@@ -1443,7 +1444,7 @@ impl LanLobbyScreen {
             .size(lbl_px)
             .font(normal())
             .padding([2.0 * sy, 4.0 * sx])
-            .style(input_style);
+            .style(black_input_style);
         layers.push(place_design(
             hl.find_input,
             size,
@@ -1468,6 +1469,7 @@ impl LanLobbyScreen {
 
         let next_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.find_next.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::HelpFindNext)
                 .into();
         layers.push(place_design(
@@ -1478,6 +1480,7 @@ impl LanLobbyScreen {
 
         let prev_btn: Element<'_, Message, R> =
             WonButton::new(won.option_button.clone(), t.find_prev.clone(), btn_px, sx, sy)
+                .translucent(true)
                 .on_press(Message::HelpFindPrev)
                 .into();
         layers.push(place_design(
@@ -2163,6 +2166,21 @@ fn options_group_style(_theme: &iced_core::Theme) -> container::Style {
         background: Some(skin::TRANSLUCENT_BG.into()),
         border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
         ..Default::default()
+    }
+}
+
+fn black_input_style(_theme: &iced_core::Theme, status: text_input::Status) -> text_input::Style {
+    let border = match status {
+        text_input::Status::Focused { .. } => skin::TEXT_ACTIVE,
+        _ => Color::WHITE,
+    };
+    text_input::Style {
+        background: Color::BLACK.into(),
+        border: Border { color: border, width: 1.0, radius: 0.0.into() },
+        icon: Color::WHITE,
+        placeholder: skin::TEXT_DISABLED,
+        value: Color::WHITE,
+        selection: ROW_SELECTED_BG,
     }
 }
 
