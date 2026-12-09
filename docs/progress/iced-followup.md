@@ -319,10 +319,18 @@ family.
   data: `push_dialog_rows`); the iced lobby message boxes and the LAN password prompt now stand over the lobby's
   screen in the lobby's own (measured) layout; the iced lobby chose the staging room from the start of a join
   (`lanview::in_staging`).
-- **Still excluded, not wired into the game:** the iced ConnectWait, LobbyFile, LanName / LanPort and
-  ChooseNetworkAdapter dialogs: the lobby runs its own dialogs for them (no lanview dialog kind is pushed, live.rs
-  maps none), so iced never draws them in the game. Wiring each needs its kind pushed at the lobby's call and its
-  action (the name, the port, the adapter, the file) carried into the lobby's dialog.
+- **Wired:** the lobby's LAN name and port dialogs (Options -> Add / Change) push LobbyDialogKind::LanName /
+  LanPort with their input, so iced WonDialogs stands in for them and its OK submits into the lobby's own input
+  (`submit_lan_name` / `submit_lan_port`); milestones `host-dialog-lan-name`, `host-dialog-lan-port`; both prompts
+  redrawn in the lobby's measured layout.
+- **Found in upstream's d2a70052a:** the fixture ran `pump_begin` on its own thread after each click; while iced
+  covers the WON lobby that read the lobby's dialog stack (a UI-thread local) as empty, dropped the covering stack
+  and cleared the click (an iced lobby dialog's Cancel never ran). The fixture now leaves the lobby's screens to the
+  lobby's own wait filter.
+- **Still excluded, not wired into the game:** the iced ConnectWait, LobbyFile and ChooseNetworkAdapter dialogs: the
+  lobby runs its own dialogs for them (no lanview dialog kind is pushed, live.rs maps none), so iced never draws them
+  in the game. Wiring each needs its kind pushed at the lobby's call and its action carried into the lobby's dialog,
+  as for the LAN name and port.
 - `tools/iced_view_coverage.py --check` now refuses transient / host-dependent / happy-path / open-item reasons, a
   milestone shared by two views and a stale `iced-views.md`.
 
