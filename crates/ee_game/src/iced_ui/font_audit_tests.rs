@@ -798,6 +798,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             in_progress: false,
             has_password: false,
             joinable: true,
+            ..Default::default()
         }],
         selected_game: Some(Default::default()),
         chat: vec![lan_lobby::ChatEntry {
@@ -806,10 +807,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             team: false,
             whisper: false,
         }],
-        staging_players: Vec::new(),
-        game_settings: lan_lobby::GameSettingsSummary::default(),
-        is_host: false,
-        is_ready: false,
+        ..Default::default()
     };
     let s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
     a.screen("lan_lobby", s.view::<AuditR>(SIZE), 8);
@@ -847,6 +845,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             sender: "Augustus".into(),
             text: "Pick your civ!".into(),
             is_system: false,
+            is_team: false,
         }],
         ..Default::default()
     };

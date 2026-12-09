@@ -36,7 +36,7 @@ pub use font_audit::{
 };
 pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
-    MinimapButton, MinimapEvent, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
+    MinimapButton, MinimapEvent, PortraitProgressOverlay, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
 };
 pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use placed_text::{LineMetrics, PlacedGlyph, PlacedText};
