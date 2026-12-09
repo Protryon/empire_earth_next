@@ -260,6 +260,19 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
 
+    fn slider_value(&mut self, control: u32) -> Option<i32> {
+        read_slider_value(self.0, control)
+    }
+
+    fn players_page(&mut self) -> usize {
+        for (i, &ctl_id) in editor_subscreens::CTL_PLAYERS_TABS.iter().enumerate() {
+            if read_is_checked(self.0, ctl_id) {
+                return i;
+            }
+        }
+        0
+    }
+
     fn active_tab_index(&mut self) -> usize {
         <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
     }
@@ -328,6 +341,11 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
                     0,
                     0,
                 );
+            } else if editor_subscreens::CTL_PLAYERS_TABS.contains(&control) {
+                let ctl = control_by_id(form, control);
+                if !ctl.is_null() {
+                    direct::button_call(ctl, ee_ui::buttonobj::EeUiButtonCall::RadioCheck, 0, 0);
+                }
             } else {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
