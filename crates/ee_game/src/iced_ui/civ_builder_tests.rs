@@ -75,7 +75,7 @@ fn sample_main() -> MainSnapshot {
 }
 
 fn sample_snapshot(dialog: DialogSnapshot) -> Snapshot {
-    Snapshot { main: sample_main(), dialog }
+    Snapshot { main: sample_main(), dialog, scroll: ScrollOffsets::default() }
 }
 
 fn screen_with(dialog: DialogSnapshot) -> CivBuilderScreen {
@@ -769,12 +769,224 @@ fn scrollbar_arrows_track_drag_and_wheel_work_in_simulator() {
             s.update(m);
         }
     }
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
 
     // refresh_snapshot on same form preserves scroll offset; set_snapshot resets it.
     let snap2 = s.snap.clone();
     s.refresh_snapshot(snap2.clone());
-    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(6));
+    assert_eq!(s.scroll_offset(ScrollList::Available), after_drag.saturating_sub(2));
     s.set_snapshot(snap2);
     assert_eq!(s.scroll_offset(ScrollList::Available), 0);
+}
+
+#[test]
+fn modal_covering_rect_matches_each_active_modal_form() {
+    let main = screen_with(DialogSnapshot::None);
+    assert_eq!(main.modal_covering_rect(SIZE), None);
+
+    // Form 15 (Name dialog) uses RECT_NAME_BG (y 0.334..0.666), NOT RECT_DIALOG_BG (y 0.25..0.75).
+    let name = screen_with(DialogSnapshot::Name {
+        title: "Civ Name".into(),
+        name: "My Civ".into(),
+        ok_label: "OK".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_NAME_BG, SIZE)));
+    assert_ne!(name.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+
+    // Form 16 (Save) and Form 17 (Load) use RECT_DIALOG_BG.
+    let save = screen_with(DialogSnapshot::Save {
+        title: "Save".into(),
+        name_label: "Name:".into(),
+        name: "My Civ".into(),
+        files: vec![],
+        selected: None,
+        delete_label: "Delete".into(),
+        save_label: "Save".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(save.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+
+    let load = screen_with(DialogSnapshot::Load {
+        title: "Load".into(),
+        files: vec![],
+        selected: None,
+        delete_label: "Delete".into(),
+        load_label: "Load".into(),
+        cancel_label: "Cancel".into(),
+    });
+    assert_eq!(load.modal_covering_rect(SIZE), Some(control_rect(RECT_DIALOG_BG, SIZE)));
+}
+
+#[test]
+fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
+    theme::load_test_fonts();
+    // Build a screen with Form 15 (Name) open and a selected upgrade row inside the band
+    // y=0.25..0.334 (above RECT_NAME_BG, inside RECT_DIALOG_BG) AND a selected row overlapping RECT_NAME_BG.
+    let mut snap = sample_snapshot(DialogSnapshot::Name {
+        title: "Civ Name".into(),
+        name: "My Civ".into(),
+        ok_label: "OK".into(),
+        cancel_label: "Cancel".into(),
+    });
+    snap.main.available = (0..25)
+        .map(|i| UpgradeRow::Upgrade {
+            line: i,
+            upgrade_id: i,
+            label: format!("Visible Band Bonus {i:02}"),
+            points: "20".into(),
+            selected: i == 2 || i == 8,
+        })
+        .collect();
+    let s_with_text = CivBuilderScreen::new(Assets::synthetic(), snap.clone());
+
+    // Compare against empty labels in the same upper band (y=0.25..0.334): if Form 15 wrongly used
+    // RECT_DIALOG_BG, rows 1..4 in x=0.50..0.75 would have their text hidden and pixels would be identical.
+    let mut snap_blank_band = snap.clone();
+    for row in &mut snap_blank_band.main.available {
+        if let UpgradeRow::Upgrade { label, points, .. } = row {
+            label.clear();
+            points.clear();
+        }
+    }
+    let s_blank = CivBuilderScreen::new(Assets::synthetic(), snap_blank_band);
+
+    fn render_rgba(s: &CivBuilderScreen) -> Vec<u8> {
+        use iced_core::renderer::Headless;
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let mut elem = s.view::<Cpu>(SIZE);
+        let mut tree = iced_core::widget::Tree::new(&elem);
+        let node = elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, SIZE));
+        let viewport = Rectangle::with_size(SIZE);
+        elem.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &Theme::Dark,
+            &iced_core::renderer::Style { text_color: Color::WHITE },
+            iced_core::Layout::new(&node),
+            iced_core::mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        renderer.screenshot(
+            iced_core::Size::new(SIZE.width as u32, SIZE.height as u32),
+            1.0,
+            Color::BLACK,
+        )
+    }
+
+    let px_text = render_rgba(&s_with_text);
+    let px_blank = render_rgba(&s_blank);
+
+    // Sample the band inside RECT_DIALOG_BG (y=192..255) but above RECT_NAME_BG (y=256), inside available list (x=520..740).
+    let w = SIZE.width as usize;
+    let mut band_diffs = 0usize;
+    for y in 200..250usize {
+        for x in 520..740usize {
+            let i = (y * w + x) * 4;
+            if px_text[i..i + 3] != px_blank[i..i + 3] {
+                band_diffs += 1;
+            }
+        }
+    }
+    assert!(band_diffs > 50, "Form 15 must NOT clip list text in the y=0.25..0.334 band (diffs={band_diffs})");
+
+    // Verify highlight quads are NOT clipped by ClippedText: with row 8 selected vs unselected,
+    // the visible portion of row 8 to the right of RECT_NAME_BG (x=775..845, y=315..340) must show UPGRADE_SELECTED_BG.
+    let mut snap_unsel = snap;
+    for row in &mut snap_unsel.main.available {
+        if let UpgradeRow::Upgrade { selected, .. } = row {
+            *selected = false;
+        }
+    }
+    let s_unsel = CivBuilderScreen::new(Assets::synthetic(), snap_unsel);
+    let px_unsel = render_rgba(&s_unsel);
+    let mut hl_diffs = 0usize;
+    for y in 305..345usize {
+        for x in 775..845usize {
+            let i = (y * w + x) * 4;
+            if px_text[i..i + 3] != px_unsel[i..i + 3] {
+                hl_diffs += 1;
+            }
+        }
+    }
+    assert!(hl_diffs > 50, "Selected row highlight quad must remain drawn (diffs={hl_diffs})");
+}
+
+#[test]
+fn scroll_offset_syncs_from_toolkit_host_and_emits_scroll_sync_on_scroll_set() {
+    struct ScrollHost;
+    impl CivUiHost for ScrollHost {
+        fn string(&mut self, _id: u32) -> String {
+            String::new()
+        }
+        fn label_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
+            String::new()
+        }
+        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
+            true
+        }
+        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
+            (Vec::new(), None, false)
+        }
+        fn is_power_level(&mut self, _level: u32) -> bool {
+            false
+        }
+        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
+            (Vec::new(), None)
+        }
+        fn is_locked(&mut self) -> bool {
+            false
+        }
+        fn list_scroll_offset(&mut self, form: u32, control: u32) -> usize {
+            match (form, control) {
+                (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST) => 7,
+                (FORM_CIV_BUILDER, CTL_PURCHASED_LIST) => 3,
+                (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST) => 4,
+                (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST) => 2,
+                _ => 0,
+            }
+        }
+    }
+
+    let snap = Snapshot::read(&mut ScrollHost, FORM_CIV_SAVE);
+    assert_eq!(snap.scroll.available, 7);
+    assert_eq!(snap.scroll.purchased, 3);
+    assert_eq!(snap.scroll.save_files, 4);
+    assert_eq!(snap.scroll.load_files, 0);
+
+    theme::load_test_fonts();
+    let mut screen = CivBuilderScreen::new(Assets::synthetic(), snap);
+    assert_eq!(screen.scroll_offset(ScrollList::Available), 7);
+    assert_eq!(screen.scroll_offset(ScrollList::Purchased), 3);
+    assert_eq!(screen.scroll_offset(ScrollList::SaveFiles), 4);
+
+    // Scrolling in iced updates local state and queues ScrollSync targeting the toolkit list control.
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::Available, offset: 11 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::Purchased, offset: 5 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::SaveFiles, offset: 2 }).is_empty());
+    assert!(screen.update(Message::ScrollSet { list: ScrollList::LoadFiles, offset: 1 }).is_empty());
+    assert_eq!(
+        screen.take_pending_scroll_syncs(),
+        vec![
+            ScrollSync { form: FORM_CIV_BUILDER, control: CTL_AVAILABLE_LIST, offset: 11 },
+            ScrollSync { form: FORM_CIV_BUILDER, control: CTL_PURCHASED_LIST, offset: 5 },
+            ScrollSync { form: FORM_CIV_SAVE, control: CTL_SAVE_FILE_LIST, offset: 2 },
+            ScrollSync { form: FORM_CIV_LOAD, control: CTL_LOAD_FILE_LIST, offset: 1 },
+        ]
+    );
+    assert!(screen.take_pending_scroll_syncs().is_empty());
+}
+
+#[test]
+fn wheel_delta_rows_matches_toolkit_one_row_per_notch() {
+    use iced_core::mouse::ScrollDelta;
+    assert_eq!(WHEEL_STEP_ROWS, 1.0);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 0.0 }, 15.0), 0);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 1.0 }, 15.0), -1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -1.0 }, 15.0), 1);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: 2.0 }, 15.0), -2);
+    assert_eq!(wheel_delta_rows(ScrollDelta::Lines { x: 0.0, y: -3.0 }, 15.0), 3);
 }

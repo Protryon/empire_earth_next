@@ -171,13 +171,33 @@ pub enum ScrollList {
     LoadFiles,
 }
 
-/// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine`).
+impl ScrollList {
+    /// Toolkit `(form_id, control_id)` owning this list's scrollbar (`EeUiListCall::DisplayLine` / `SetScrollValue`).
+    pub const fn toolkit_target(self) -> (u32, u32) {
+        match self {
+            ScrollList::Available => (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
+            ScrollList::Purchased => (FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
+            ScrollList::SaveFiles => (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST),
+            ScrollList::LoadFiles => (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST),
+        }
+    }
+}
+
+/// Pending toolkit scrollbar sync (`EeUiListCall::SetScrollValue` -> `Op::BarSetValue`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollSync {
+    pub form: u32,
+    pub control: u32,
+    pub offset: usize,
+}
+
+/// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine` / `EeUiListCall::DisplayLine`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ScrollOffsets {
-    available: usize,
-    purchased: usize,
-    save_files: usize,
-    load_files: usize,
+pub struct ScrollOffsets {
+    pub available: usize,
+    pub purchased: usize,
+    pub save_files: usize,
+    pub load_files: usize,
 }
 
 impl ScrollOffsets {
@@ -197,15 +217,6 @@ impl ScrollOffsets {
             ScrollList::SaveFiles => self.save_files = offset,
             ScrollList::LoadFiles => self.load_files = offset,
         }
-    }
-
-    fn reset_all(&mut self) {
-        *self = Self::default();
-    }
-
-    fn reset_dialog(&mut self) {
-        self.save_files = 0;
-        self.load_files = 0;
     }
 }
 
@@ -303,13 +314,17 @@ impl ScrollGeometry {
     }
 }
 
-fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
+/// Toolkit wheel step per notch (`ee_ui::manager::wheel_scroll_amount` -> `listobj.rs:1193` `BarIncrementBy`):
+/// 1 row per wheel notch.
+pub(crate) const WHEEL_STEP_ROWS: f32 = 1.0;
+
+pub(crate) fn wheel_delta_rows(delta: mouse::ScrollDelta, row_height: f32) -> i32 {
     match delta {
         mouse::ScrollDelta::Lines { y, .. } => {
             if y == 0.0 {
                 0
             } else {
-                let d = (-y * 3.0).round() as i32;
+                let d = (-y * WHEEL_STEP_ROWS).round() as i32;
                 if d == 0 {
                     if y > 0.0 {
                         -1
@@ -557,8 +572,6 @@ struct ScrollListViewport<'a, R: UiRenderer> {
     scroll_offset: usize,
     row_height: f32,
     interactive: bool,
-    /// Optional covering modal dialog rectangle clipped out of this list (matching toolkit `DrawClippedText`).
-    covering_rect: Option<Rectangle>,
     child: Element<'a, Message, R>,
 }
 
@@ -674,33 +687,17 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
         };
         if let Some(child_layout) = layout.children().next() {
             let child_cursor = if cursor.is_over(bounds) { cursor } else { mouse::Cursor::Unavailable };
-            if let Some(cover) = self.covering_rect {
-                for strip in ee_iced::hud_widgets::subtract_rects(clip, &[cover]) {
-                    renderer.with_layer(strip, |renderer| {
-                        self.child.as_widget().draw(
-                            &tree.children[0],
-                            renderer,
-                            theme,
-                            style,
-                            child_layout,
-                            child_cursor,
-                            &strip,
-                        );
-                    });
-                }
-            } else {
-                renderer.with_layer(clip, |renderer| {
-                    self.child.as_widget().draw(
-                        &tree.children[0],
-                        renderer,
-                        theme,
-                        style,
-                        child_layout,
-                        child_cursor,
-                        &clip,
-                    );
-                });
-            }
+            renderer.with_layer(clip, |renderer| {
+                self.child.as_widget().draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    style,
+                    child_layout,
+                    child_cursor,
+                    &clip,
+                );
+            });
         }
     }
 }
@@ -708,6 +705,85 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
 impl<'a, R: UiRenderer + 'static> From<ScrollListViewport<'a, R>> for Element<'a, Message, R> {
     fn from(w: ScrollListViewport<'a, R>) -> Self {
         Element::new(w)
+    }
+}
+
+/// Draws a text child clipped out of `covering_rect` (matching toolkit `DrawClippedText`),
+/// while leaving surrounding row highlight quads unclipped.
+struct ClippedText<'a, R: UiRenderer> {
+    covering_rect: Option<Rectangle>,
+    child: Element<'a, Message, R>,
+}
+
+impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ClippedText<'a, R> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.child));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.child.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &R, limits: &layout::Limits) -> layout::Node {
+        let child_node = self.child.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        let size = child_node.size();
+        layout::Node::with_children(size, vec![child_node])
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &R, operation: &mut dyn Operation) {
+        if let Some(child_layout) = layout.children().next() {
+            self.child.as_widget_mut().operate(&mut tree.children[0], child_layout, renderer, operation);
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut R,
+        theme: &iced_core::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let Some(child_layout) = layout.children().next() else {
+            return;
+        };
+        if let Some(cover) = self.covering_rect {
+            let Some(clip) = layout.bounds().intersection(viewport) else {
+                return;
+            };
+            for strip in ee_iced::hud_widgets::subtract_rects(clip, &[cover]) {
+                renderer.with_layer(strip, |renderer| {
+                    self.child.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        child_layout,
+                        cursor,
+                        &strip,
+                    );
+                });
+            }
+        } else {
+            self.child.as_widget().draw(&tree.children[0], renderer, theme, style, child_layout, cursor, viewport);
+        }
+    }
+}
+
+fn clip_text<'a, R: UiRenderer + 'static>(
+    covering_rect: Option<Rectangle>,
+    child: Element<'a, Message, R>,
+) -> Element<'a, Message, R> {
+    if covering_rect.is_some() {
+        Element::new(ClippedText { covering_rect, child })
+    } else {
+        child
     }
 }
 
@@ -822,6 +898,10 @@ pub trait CivUiHost {
     /// Returns `(file_names, selected_index)` for a file list box (forms 16 / 17).
     fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>);
     fn is_locked(&mut self) -> bool;
+    /// Current toolkit scroll offset (`EeUiListCall::DisplayLine` / `Op::BarValue`) for a list box.
+    fn list_scroll_offset(&mut self, _form: u32, _control: u32) -> usize {
+        0
+    }
 }
 
 /// One parsed row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
@@ -1019,11 +1099,29 @@ impl DialogSnapshot {
 pub struct Snapshot {
     pub main: MainSnapshot,
     pub dialog: DialogSnapshot,
+    /// Current toolkit scrollbar offsets (`EeUiListCall::DisplayLine`) for the four lists.
+    pub scroll: ScrollOffsets,
 }
 
 impl Snapshot {
     pub fn read(host: &mut impl CivUiHost, active_form: u32) -> Self {
-        Snapshot { main: MainSnapshot::read(host), dialog: DialogSnapshot::read(host, active_form) }
+        let main = MainSnapshot::read(host);
+        let dialog = DialogSnapshot::read(host, active_form);
+        let scroll = ScrollOffsets {
+            available: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
+            purchased: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
+            save_files: if active_form == FORM_CIV_SAVE {
+                host.list_scroll_offset(FORM_CIV_SAVE, CTL_SAVE_FILE_LIST)
+            } else {
+                0
+            },
+            load_files: if active_form == FORM_CIV_LOAD {
+                host.list_scroll_offset(FORM_CIV_LOAD, CTL_LOAD_FILE_LIST)
+            } else {
+                0
+            },
+        };
+        Snapshot { main, dialog, scroll }
     }
 }
 
@@ -1166,6 +1264,7 @@ pub struct CivBuilderScreen {
     snap: Snapshot,
     help: Option<HelpTarget>,
     scroll: ScrollOffsets,
+    pending_scrolls: Vec<ScrollSync>,
     /// The toolkit's fonts for the labels (`toolkit_text`; every civ builder text control scales to its rectangle).
     fonts: FontCache,
 }
@@ -1198,7 +1297,20 @@ impl CivBuilderScreen {
     }
 
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
-        CivBuilderScreen { assets, snap, help: None, scroll: ScrollOffsets::default(), fonts: FontCache::default() }
+        let scroll = snap.scroll;
+        CivBuilderScreen {
+            assets,
+            snap,
+            help: None,
+            scroll,
+            pending_scrolls: Vec::new(),
+            fonts: FontCache::default(),
+        }
+    }
+
+    /// Drains any pending toolkit scrollbar syncs produced by `Message::ScrollSet`.
+    pub fn take_pending_scroll_syncs(&mut self) -> Vec<ScrollSync> {
+        std::mem::take(&mut self.pending_scrolls)
     }
 
     /// Current scroll offset (first visible row index) for `list`.
@@ -1212,18 +1324,42 @@ impl CivBuilderScreen {
         self.snap.dialog.form_id()
     }
 
+    /// Rectangle of the covering modal form (Form 15 uses `RECT_NAME_BG`, Forms 16/17 use `RECT_DIALOG_BG`),
+    /// matching toolkit `ResetClippedForms` (`ee_ui/manager.rs:226-235`).
+    pub(crate) fn modal_covering_rect(&self, size: Size) -> Option<Rectangle> {
+        match self.snap.dialog {
+            DialogSnapshot::None => None,
+            DialogSnapshot::Name { .. } => Some(control_rect(RECT_NAME_BG, size)),
+            DialogSnapshot::Save { .. } | DialogSnapshot::Load { .. } => Some(control_rect(RECT_DIALOG_BG, size)),
+        }
+    }
+
     /// Replaces the snapshot when a form (re)opens.
     pub fn set_snapshot(&mut self, snap: Snapshot) {
+        self.scroll = snap.scroll;
         self.snap = snap;
         self.help = None;
-        self.scroll.reset_all();
+        self.pending_scrolls.clear();
     }
 
     /// Refreshes the snapshot on live state changes (e.g. after buying/returning an upgrade).
     pub fn refresh_snapshot(&mut self, snap: Snapshot) {
         if self.snap.dialog.form_id() != snap.dialog.form_id() {
             self.help = None;
-            self.scroll.reset_dialog();
+            self.scroll.save_files = snap.scroll.save_files;
+            self.scroll.load_files = snap.scroll.load_files;
+        }
+        if snap.scroll.available != self.snap.scroll.available {
+            self.scroll.available = snap.scroll.available;
+        }
+        if snap.scroll.purchased != self.snap.scroll.purchased {
+            self.scroll.purchased = snap.scroll.purchased;
+        }
+        if snap.scroll.save_files != self.snap.scroll.save_files {
+            self.scroll.save_files = snap.scroll.save_files;
+        }
+        if snap.scroll.load_files != self.snap.scroll.load_files {
+            self.scroll.load_files = snap.scroll.load_files;
         }
         self.snap = snap;
     }
@@ -1297,6 +1433,8 @@ impl CivBuilderScreen {
             }
             Message::ScrollSet { list, offset } => {
                 self.scroll.set(list, offset);
+                let (form, control) = list.toolkit_target();
+                self.pending_scrolls.push(ScrollSync { form, control, offset });
                 Vec::new()
             }
         }
@@ -1375,7 +1513,10 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             font.place(category, 2.0, font.ascent() as f32, &mut glyphs);
-                            font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into()
+                            clip_text(
+                                covering_rect,
+                                font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into(),
+                            )
                         }
                         None => Space::new().height(Length::Fixed(row_h)).into(),
                     };
@@ -1387,13 +1528,15 @@ impl CivBuilderScreen {
                             let mut glyphs = Vec::new();
                             let base_y = font.ascent() as f32;
                             font.place(label, 14.0 * sx, base_y, &mut glyphs);
-                            let name_el: Element<'_, Message, R> = font.text(glyphs, Color::BLACK).into();
+                            let name_el: Element<'_, Message, R> =
+                                clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
                                 let pw = font.measure(points) as f32;
                                 let px = (text_w - pw - 6.0 * sx).max(0.0).floor();
                                 font.place(points, px, base_y, &mut pt_glyphs);
-                                let pt_el: Element<'_, Message, R> = font.text(pt_glyphs, DARK_BLUE_TEXT).into();
+                                let pt_el: Element<'_, Message, R> =
+                                    clip_text(covering_rect, font.text(pt_glyphs, DARK_BLUE_TEXT).into());
                                 Stack::with_children(vec![name_el, pt_el])
                                     .width(Length::Fill)
                                     .height(Length::Fixed(row_h))
@@ -1435,7 +1578,6 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive,
-            covering_rect,
             child: col.into(),
         }
         .into();
@@ -1606,9 +1748,10 @@ impl CivBuilderScreen {
             Length::Fixed(r.height),
         ));
 
-        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `DrawClippedText`
-        // clips underlying `EECBUIListBox` text out of the modal's rectangle.
-        let covering_rect = (!interactive).then(|| control_rect(RECT_DIALOG_BG, size));
+        // When a modal sub-dialog (Form 15/16/17) is open above Form 7, toolkit `ResetClippedForms`
+        // (`ee_ui/manager.rs:226-235`) + `DrawClippedText` (`ee_ui/draw.rs:106`) clips underlying
+        // `EECBUIListBox` text out of each covering form's own rectangle (leaving highlight quads unclipped).
+        let covering_rect = self.modal_covering_rect(size);
 
         // Control 7 (203): Available Bonuses List Box (right column)
         let r = control_rect(RECT_AVAILABLE_LIST, size);
@@ -1836,7 +1979,6 @@ impl CivBuilderScreen {
             scroll_offset,
             row_height: row_h,
             interactive: true,
-            covering_rect: None,
             child: col.into(),
         }
         .into();

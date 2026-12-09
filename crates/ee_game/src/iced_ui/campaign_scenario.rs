@@ -212,6 +212,12 @@ fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Ele
     }
 }
 
+/// Inner rectangle passed to `toolkit_text::multi_line_label(..., 0.0, true)` so its wrap width
+/// matches `EeUiLabel::new`'s `text_rect.width() = (r.right - r.left) - border - 22 = ir.width - 25`.
+pub(crate) fn intro_inner_rect(ir: Rectangle) -> Rectangle {
+    Rectangle { width: ir.width - BOX_BORDER + 1.0, height: ir.height - 2.0 * BOX_BORDER, ..ir }
+}
+
 #[cfg(test)]
 pub(crate) fn start_button_rect(size: Size) -> iced_core::Rectangle {
     theme::scale_frac_rect(RECT_BTN_START, size)
@@ -329,7 +335,7 @@ impl CampaignScenarioScreen {
                 let (row_text, row_h): (Element<'_, Message, R>, f32) = match &box_font {
                     Some(font) => {
                         let mut glyphs = Vec::new();
-                        font.place(name, 1.0, font.ascent() as f32, &mut glyphs);
+                        font.place(name, 0.0, font.ascent() as f32, &mut glyphs);
                         (font.text(glyphs, Color::WHITE).into(), font.line_height() as f32)
                     }
                     None => (Space::new().into(), 0.0),
@@ -393,10 +399,13 @@ impl CampaignScenarioScreen {
         } else {
             &self.snapshot.description
         };
-        // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) always sets
+        // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) sets
         // `text_rect.left = r.left + border + 1`, `text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`
-        // (reserving the 20 px scrollbar strip even when no scrollbar is shown).
-        let intro_inner = Rectangle { width: ir.width - BOX_BORDER, height: ir.height - 2.0 * BOX_BORDER, ..ir };
+        // (reserving the 20 px scrollbar strip even when no scrollbar is shown, with no right-side border
+        // deduction), so `text_rect.width() = (r.right - r.left) - border - 22 = ir.width - border - 23`.
+        // `multi_line_label(..., 0.0, true)` wraps to `rect.width - 1 - 2 - 21 = rect.width - 24`, so
+        // passing `ir.width - BOX_BORDER + 1.0` gives the exact `EeUiLabel::new` wrap width (`ir.width - 25`).
+        let intro_inner = intro_inner_rect(ir);
         let intro_text: Element<'_, Message, R> = match &box_font {
             Some(font) => {
                 let (glyphs, height) = toolkit_text::multi_line_label(font, intro_body, intro_inner, 0.0, true);
