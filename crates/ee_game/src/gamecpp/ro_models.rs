@@ -339,137 +339,142 @@ mod live {
 
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
         let (state, model_id, mut draw, root_materials) = unsafe {
-            let root = &*cppobj::counted::<EeGeModel>(model.addr());
-            let existing_id = root.render_model_id();
-            // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key`
-            // or `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached
-            // `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a
-            // `MeshTable` cache miss.
-            let static_id = if target != RecordTarget::Effects {
-                existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
-            } else {
-                None
-            };
-            let need_procedural = static_id.is_none();
             let (state, _) = ge_model_state(dx7, screen, 0);
+            let (existing_id, is_static_loaded, existing_dyn, static_id, draw, root_materials) = {
+                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+                let existing_id = root.render_model_id();
+                let is_static_loaded = root.is_static_loaded();
+                let existing_dyn = root.dynamic_render_model_id();
+                // Static glTF models registered in `ModelStore` walk directly with preloaded `MeshId`s (no `ge_mesh_key`
+                // or `ge_mesh_data`); procedural/dynamic models and UV-scrolled effect models reuse their cached
+                // `LoadedModel` whenever their `MeshKey`s are unchanged, and only extract vertex data lazily on a
+                // `MeshTable` cache miss.
+                let static_id = if target != RecordTarget::Effects {
+                    existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
+                } else {
+                    None
+                };
+                let need_procedural = static_id.is_none();
 
-            let read_mats = |m: &EeGeModel| -> Vec<RawMaterialDraw> {
-                let mat_handles = m.material_handles();
-                let mut materials = Vec::with_capacity(mat_handles.len());
-                for &mh in mat_handles {
-                    if mh == 0 {
+                let read_mats = |m: &EeGeModel| -> Vec<RawMaterialDraw> {
+                    let mat_handles = m.material_handles();
+                    let mut materials = Vec::with_capacity(mat_handles.len());
+                    for &mh in mat_handles {
+                        if mh == 0 {
+                            materials.push(RawMaterialDraw {
+                                texture: 0,
+                                color: [1.0; 3],
+                                opacity: 1.0,
+                                mip_map_bias: 0.0,
+                                address_mode: AddressMode::Wrap,
+                                color_mode: StageOp::Modulate,
+                                alpha_mode: StageOp::Modulate,
+                            });
+                            continue;
+                        }
+                        let mat: *mut EeGeMat = cppobj::counted(mh);
+                        let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
+                        let tex_ptr = ee_ge_mat_texture(mat, screen);
+                        let tex_addr = tex_ptr.addr();
+                        let (mip_map_bias, address_mode, color_mode, alpha_mode) = if tex_addr == 0 {
+                            (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
+                        } else {
+                            let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(tex_addr));
+                            (
+                                st.mip_map_bias.clamp(-16.0, 15.99),
+                                AddressMode::from_ge(st.texture_addressing_mode),
+                                StageOp::from_ge(st.color_mode),
+                                StageOp::from_ge(st.alpha_mode),
+                            )
+                        };
                         materials.push(RawMaterialDraw {
-                            texture: 0,
-                            color: [1.0; 3],
-                            opacity: 1.0,
-                            mip_map_bias: 0.0,
-                            address_mode: AddressMode::Wrap,
-                            color_mode: StageOp::Modulate,
-                            alpha_mode: StageOp::Modulate,
-                        });
-                        continue;
-                    }
-                    let mat: *mut EeGeMat = cppobj::counted(mh);
-                    let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
-                    let tex_ptr = ee_ge_mat_texture(mat, screen);
-                    let tex_addr = tex_ptr.addr();
-                    let (mip_map_bias, address_mode, color_mode, alpha_mode) = if tex_addr == 0 {
-                        (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
-                    } else {
-                        let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(tex_addr));
-                        (
-                            st.mip_map_bias.clamp(-16.0, 15.99),
-                            AddressMode::from_ge(st.texture_addressing_mode),
-                            StageOp::from_ge(st.color_mode),
-                            StageOp::from_ge(st.alpha_mode),
-                        )
-                    };
-                    materials.push(RawMaterialDraw {
-                        texture: tex_addr,
-                        color: [c[0], c[1], c[2]],
-                        opacity: ee_ge_mat_opacity(mat),
-                        mip_map_bias,
-                        address_mode,
-                        color_mode,
-                        alpha_mode,
-                    });
-                }
-                materials
-            };
-
-            let pre = root.pre_transform();
-            let post = root.post_transform();
-            let draw = ModelDrawState {
-                world_transform: (post != IDENTITY_TRANSFORM).then_some(post),
-                pre_transform: (pre != IDENTITY_TRANSFORM).then_some(pre),
-                root_transform: need_procedural.then(|| root.graphics_transform()),
-                scale: root.graphics_scale(),
-                opacity: root.opacity(),
-                current_frame: root.current_frame(),
-                next_frame: root.next_frame(),
-                fraction: root.fractional(),
-                materials: Vec::new(),
-                node_overrides: Vec::new(),
-            };
-            let root_materials = read_mats(root);
-
-            if need_procedural {
-                proc_keys.push(ge_mesh_key(model, &[]));
-                proc_nodes.push((model, None));
-            }
-
-            // Static models without sub-models skip the hierarchy walk entirely. Models with sub-models only collect
-            // sparse per-submodel overrides (turret/wheel pre-transforms, gate post-offsets, sub-model materials) and
-            // procedural mesh keys when dynamic.
-            let root_subs = root.sub_model_handles();
-            if !root_subs.is_empty() {
-                let mut queue = Vec::with_capacity(root_subs.len());
-                for (sub_i, sub_ptr) in root.sub_model_ptrs() {
-                    queue.push((sub_ptr, 0, vec![sub_i as u32]));
-                }
-                let mut qi = 0;
-                while qi < queue.len() {
-                    let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
-                    let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
-                    let mats = read_mats(m);
-                    let sub_pre = m.pre_transform();
-                    let sub_post = m.post_transform();
-                    let sub_scale = m.graphics_scale();
-                    let pre_opt = (sub_pre != IDENTITY_TRANSFORM).then_some(sub_pre);
-                    let post_opt = (sub_post != IDENTITY_TRANSFORM).then_some(sub_post);
-                    let scale_opt = (sub_scale != 1.0).then_some(sub_scale);
-                    let xf_opt = need_procedural.then(|| m.graphics_transform());
-                    if pre_opt.is_some()
-                        || post_opt.is_some()
-                        || scale_opt.is_some()
-                        || xf_opt.is_some()
-                        || !mats.is_empty()
-                    {
-                        raw_overrides.push(RawNodeOverride {
-                            path: path.clone(),
-                            pre_transform: pre_opt,
-                            post_transform: post_opt,
-                            transform: xf_opt,
-                            scale: scale_opt,
-                            materials: mats,
+                            texture: tex_addr,
+                            color: [c[0], c[1], c[2]],
+                            opacity: ee_ge_mat_opacity(mat),
+                            mip_map_bias,
+                            address_mode,
+                            color_mode,
+                            alpha_mode,
                         });
                     }
-                    let this_proc_idx = if need_procedural {
-                        let idx = proc_nodes.len();
-                        proc_keys.push(ge_mesh_key(sub_ptr, &path));
-                        proc_nodes.push((sub_ptr, Some(parent_idx)));
-                        idx
-                    } else {
-                        0
-                    };
-                    for (sub_i, child_ptr) in m.sub_model_ptrs() {
-                        let mut sub_path = path.clone();
-                        sub_path.push(sub_i as u32);
-                        queue.push((child_ptr, this_proc_idx, sub_path));
-                    }
-                    qi += 1;
+                    materials
+                };
+
+                let pre = root.pre_transform();
+                let post = root.post_transform();
+                let draw = ModelDrawState {
+                    world_transform: (post != IDENTITY_TRANSFORM).then_some(post),
+                    pre_transform: (pre != IDENTITY_TRANSFORM).then_some(pre),
+                    root_transform: need_procedural.then(|| root.graphics_transform()),
+                    scale: root.graphics_scale(),
+                    opacity: root.opacity(),
+                    current_frame: root.current_frame(),
+                    next_frame: root.next_frame(),
+                    fraction: root.fractional(),
+                    materials: Vec::new(),
+                    node_overrides: Vec::new(),
+                };
+                let root_materials = read_mats(root);
+
+                if need_procedural {
+                    proc_keys.push(ge_mesh_key(model, &[]));
+                    proc_nodes.push((model, None));
                 }
-            }
+
+                // Static models without sub-models skip the hierarchy walk entirely. Models with sub-models only collect
+                // sparse per-submodel overrides (turret/wheel pre-transforms, gate post-offsets, sub-model materials) and
+                // procedural mesh keys when dynamic.
+                let root_subs = root.sub_model_handles();
+                if !root_subs.is_empty() {
+                    let mut queue = Vec::with_capacity(root_subs.len());
+                    for (sub_i, sub_ptr) in root.sub_model_ptrs() {
+                        queue.push((sub_ptr, 0, vec![sub_i as u32]));
+                    }
+                    let mut qi = 0;
+                    while qi < queue.len() {
+                        let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
+                        let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+                        let mats = read_mats(m);
+                        let sub_pre = m.pre_transform();
+                        let sub_post = m.post_transform();
+                        let sub_scale = m.graphics_scale();
+                        let pre_opt = (sub_pre != IDENTITY_TRANSFORM).then_some(sub_pre);
+                        let post_opt = (sub_post != IDENTITY_TRANSFORM).then_some(sub_post);
+                        let scale_opt = (sub_scale != 1.0).then_some(sub_scale);
+                        let xf_opt = need_procedural.then(|| m.graphics_transform());
+                        if pre_opt.is_some()
+                            || post_opt.is_some()
+                            || scale_opt.is_some()
+                            || xf_opt.is_some()
+                            || !mats.is_empty()
+                        {
+                            raw_overrides.push(RawNodeOverride {
+                                path: path.clone(),
+                                pre_transform: pre_opt,
+                                post_transform: post_opt,
+                                transform: xf_opt,
+                                scale: scale_opt,
+                                materials: mats,
+                            });
+                        }
+                        let this_proc_idx = if need_procedural {
+                            let idx = proc_nodes.len();
+                            proc_keys.push(ge_mesh_key(sub_ptr, &path));
+                            proc_nodes.push((sub_ptr, Some(parent_idx)));
+                            idx
+                        } else {
+                            0
+                        };
+                        for (sub_i, child_ptr) in m.sub_model_ptrs() {
+                            let mut sub_path = path.clone();
+                            sub_path.push(sub_i as u32);
+                            queue.push((child_ptr, this_proc_idx, sub_path));
+                        }
+                        qi += 1;
+                    }
+                }
+                (existing_id, is_static_loaded, existing_dyn, static_id, draw, root_materials)
+            };
 
             let model_id = if let Some(id) = static_id {
                 Some(id)
@@ -544,14 +549,13 @@ mod live {
                     root.sub_models.reverse();
                     Some(LoadedModel { root })
                 };
-                if target != RecordTarget::Effects && root.is_static_loaded() && existing_id.is_none() {
+                if target != RecordTarget::Effects && is_static_loaded && existing_id.is_none() {
                     let registered = with_renderer(|r| r.register_static_loaded(build_loaded));
                     if registered.is_some() {
                         (*cppobj::counted::<EeGeModel>(model.addr())).set_render_model_id(registered);
                     }
                     registered
                 } else {
-                    let existing_dyn = root.dynamic_render_model_id();
                     let synced = with_renderer(|r| r.sync_dynamic_model(existing_dyn, &proc_keys, build_loaded));
                     if synced != existing_dyn {
                         (*cppobj::counted::<EeGeModel>(model.addr())).set_dynamic_render_model_id(synced);
@@ -617,18 +621,21 @@ mod live {
         // SAFETY: live rasterizer, screen, optional texture, and model handle (only used for procedural mesh sync).
         let (state, stage, model_id) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
-            let root = &*cppobj::counted::<EeGeModel>(model.addr());
-            let existing_id = root.render_model_id();
+            let (existing_id, existing_dyn) = {
+                let root = &*cppobj::counted::<EeGeModel>(model.addr());
+                (root.render_model_id(), root.dynamic_render_model_id())
+            };
             let model_id = if let Some(id) = existing_id.filter(|&id| with_renderer(|r| r.model_store().is_static(id)))
             {
                 Some(id)
             } else {
                 let key = ge_mesh_key(model, &[]);
                 let build_root = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
+                    let m = &*cppobj::counted::<EeGeModel>(model.addr());
                     let mesh = meshes.id(key.clone(), || ge_mesh_data(model));
                     let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
-                    let lod_count = root.lod_count();
-                    let mat_handles = root.material_handles();
+                    let lod_count = m.lod_count();
+                    let mat_handles = m.material_handles();
                     let mut proc_materials = Vec::with_capacity(mat_handles.len());
                     for &mh in mat_handles {
                         if mh == 0 {
@@ -650,7 +657,7 @@ mod live {
                             ..LoadedMaterial::default()
                         });
                     }
-                    let frame_boxes = root
+                    let frame_boxes = m
                         .frame_boxes()
                         .iter()
                         .map(|b| ModelBounds {
@@ -658,20 +665,20 @@ mod live {
                             max: [b.top_right_back.x, b.top_right_back.y, b.top_right_back.z],
                         })
                         .collect();
-                    let internal_transforms = root.internal_transforms().iter().map(|t| t.m).collect();
+                    let internal_transforms = m.internal_transforms().iter().map(|t| t.m).collect();
                     Some(LoadedModel {
                         root: LoadedNode {
                             mesh,
                             name: key.name.clone(),
                             key: key.clone(),
-                            center: root.center(),
-                            frame_radii: root.frame_radii().to_vec(),
+                            center: m.center(),
+                            frame_radii: m.frame_radii().to_vec(),
                             frame_boxes,
                             internal_transforms,
                             lods,
                             materials: proc_materials,
-                            frame_count: root.frame_count(),
-                            vertex_count: root.vertex_count(),
+                            frame_count: m.frame_count(),
+                            vertex_count: m.vertex_count(),
                             sub_models: Vec::new(),
                         },
                     })
@@ -679,7 +686,6 @@ mod live {
                 // `draw_model_with_state` only builds a root-only `LoadedModel` (`sub_models: Vec::new()`), so never
                 // register it as static here; otherwise a multi-node model preloaded before DirectDraw existed would
                 // get locked to a root-only static `ModelStore` entry.
-                let existing_dyn = root.dynamic_render_model_id();
                 let synced =
                     with_renderer(|r| r.sync_dynamic_model(existing_dyn, std::slice::from_ref(&key), build_root));
                 if synced != existing_dyn {

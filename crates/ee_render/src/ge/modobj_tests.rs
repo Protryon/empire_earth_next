@@ -1306,3 +1306,134 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
         EeGeModel::destroy(root_ptr);
     }
 }
+
+thread_local! {
+    static TEST_RENDERER: RefCell<Option<(crate::renderer::Renderer, bool)>> = const { RefCell::new(None) };
+}
+
+pub(super) fn with_initialized_test_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    TEST_RENDERER.with(|cell| cell.borrow_mut().as_mut().map(|(r, _)| f(r)))
+}
+
+pub(super) fn with_active_test_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    TEST_RENDERER.with(|cell| cell.borrow_mut().as_mut().filter(|(_, active)| *active).map(|(r, _)| f(r)))
+}
+
+#[test]
+fn store_loaded_and_destroy_unregister_static_and_dynamic_models() {
+    use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds};
+    use crate::renderer::models::MeshKey;
+    use crate::renderer::shadows::static_shadow_mesh;
+    use crate::renderer::Renderer;
+
+    struct ResetTestRenderer;
+    impl Drop for ResetTestRenderer {
+        fn drop(&mut self) {
+            TEST_RENDERER.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+    let _reset = ResetTestRenderer;
+    TEST_RENDERER.with(|cell| *cell.borrow_mut() = Some((Renderer::new(), true)));
+
+    let with_test_ren = |f: &dyn Fn(&mut Renderer)| {
+        TEST_RENDERER.with(|cell| f(&mut cell.borrow_mut().as_mut().unwrap().0));
+    };
+
+    let cem = CemModel {
+        result: 0,
+        counts: Some(Counts { polygon: 1, vertex: 3, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 1 }),
+        name: b"teardown_test".to_vec(),
+        center: vec![0.0, 0.0, 0.0],
+        lods: vec![CemPolygons { created: None, indices: vec![0, 1, 2] }],
+        materials: vec![CemMaterial {
+            name: b"mat0".to_vec(),
+            values: vec![0, 0, 1, 0, 3],
+            texture_filename: Vec::new(),
+        }],
+        tag_point_names: Vec::new(),
+        frames: vec![CemFrame {
+            radius: Some(1.0),
+            target: 0,
+            points: vec![Ge3DPoint::new(0.0, 0.0, 0.0), Ge3DPoint::new(1.0, 0.0, 0.0), Ge3DPoint::new(0.0, 1.0, 0.0)],
+            normals: vec![GeVector::new(0.0, 0.0, 1.0); 3],
+            uvs: vec![[0.0, 0.0]; 3],
+            tag_points: Vec::new(),
+            transform: vec![1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            bbox: vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0],
+        }],
+        sub_models: Vec::new(),
+    };
+
+    let make_dyn_id = |tag: u64| {
+        let key = MeshKey {
+            name: b"teardown_dyn".to_vec(),
+            vertices: 4,
+            frames: 1,
+            polygons: 2,
+            content_hash: tag,
+            ..MeshKey::default()
+        };
+        TEST_RENDERER.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let (r, _) = slot.as_mut().unwrap();
+            r.sync_dynamic_model(None, std::slice::from_ref(&key), |meshes| {
+                let mesh = meshes.id(key.clone(), static_shadow_mesh);
+                let lods = meshes.get(mesh).unwrap().lods.clone();
+                Some(LoadedModel {
+                    root: LoadedNode {
+                        mesh,
+                        key: key.clone(),
+                        name: b"teardown_dyn".to_vec(),
+                        center: [0.0; 3],
+                        frame_radii: vec![1.0],
+                        frame_boxes: vec![ModelBounds::UNIT],
+                        internal_transforms: vec![crate::renderer::gltf_mesh::IDENTITY_TRANSFORM],
+                        lods,
+                        materials: vec![LoadedMaterial { lod_ranges: vec![(0, 2)], ..Default::default() }],
+                        frame_count: 1,
+                        vertex_count: 4,
+                        sub_models: vec![],
+                    },
+                })
+            })
+            .expect("dynamic model registered")
+        })
+    };
+
+    // SAFETY: real_array_host backs all GE arrays and materials for the duration of this test.
+    unsafe {
+        // 1. Initial `store_loaded` with active renderer registers a static ModelId immediately.
+        let (_h, p) = load_real_ge_model(&cem, &[]);
+        let initial_static = (*p).render_model_id().expect("store_loaded registers static ModelId when active");
+        let old_dyn = make_dyn_id(0x1111);
+        (*p).set_dynamic_render_model_id(Some(old_dyn));
+        with_test_ren(&|r| {
+            assert!(r.model_store().is_static(initial_static));
+            assert!(r.model_store().is_dynamic(old_dyn));
+        });
+
+        // 2. Reloading via `store_loaded` unregisters BOTH the old static slot and the stale dynamic slot,
+        //    clears `dynamic_render_model_id`, and registers a fresh static slot.
+        assert_eq!((*p).store_loaded(&cem, &[]), 0);
+        let reloaded_static = (*p).render_model_id().expect("reloaded static ModelId");
+        assert_ne!(reloaded_static, initial_static);
+        assert_eq!((*p).dynamic_render_model_id(), None, "store_loaded clears stale dynamic handle");
+        with_test_ren(&|r| {
+            assert!(r.model_store().get(initial_static).is_none(), "store_loaded unregistered old static slot");
+            assert!(r.model_store().get(old_dyn).is_none(), "store_loaded unregistered stale dynamic slot");
+            assert!(r.model_store().is_static(reloaded_static), "new static slot is registered");
+        });
+
+        // 3. Simulate DirectDraw teardown (initialized renderer, active = false): `EeGeModel::destroy` must still
+        //    unregister both its static and dynamic ModelIds via `with_initialized_renderer`.
+        let destroy_dyn = make_dyn_id(0x2222);
+        (*p).set_dynamic_render_model_id(Some(destroy_dyn));
+        TEST_RENDERER.with(|cell| cell.borrow_mut().as_mut().unwrap().1 = false);
+
+        EeGeModel::destroy(p);
+        with_test_ren(&|r| {
+            assert!(r.model_store().get(reloaded_static).is_none(), "destroy unregistered static slot");
+            assert!(r.model_store().get(destroy_dyn).is_none(), "destroy unregistered dynamic slot");
+        });
+    }
+}

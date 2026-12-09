@@ -628,12 +628,11 @@ impl EeGeModel {
         // `with_active_renderer` so destroying a model after DirectDraw teardown (mode switch / shutdown) still removes
         // its `ModelId` from `ModelStore` without leaking, while headless `ee-sim` (where GX is never initialized)
         // remains a no-op.
-        #[cfg(not(test))]
         {
             let static_id = m.render_model_id.take();
             let dyn_id = m.dynamic_render_model_id.take();
             if static_id.is_some() || dyn_id.is_some() {
-                crate::gx::ffi::with_initialized_renderer(|r| {
+                with_initialized_renderer(|r| {
                     if let Some(id) = static_id {
                         r.unregister_model(id);
                     }
@@ -952,15 +951,20 @@ impl EeGeModel {
         if self.parent == 0 {
             self.static_loaded = true;
         }
-        #[cfg(not(test))]
         if self.parent == 0 {
-            let old = self.render_model_id.take();
-            if let Some(id) = old {
-                crate::gx::ffi::with_initialized_renderer(|r| {
-                    r.unregister_model(id);
+            let old_static = self.render_model_id.take();
+            let old_dyn = self.dynamic_render_model_id.take();
+            if old_static.is_some() || old_dyn.is_some() {
+                with_initialized_renderer(|r| {
+                    if let Some(id) = old_static {
+                        r.unregister_model(id);
+                    }
+                    if let Some(id) = old_dyn {
+                        r.unregister_model(id);
+                    }
                 });
             }
-            crate::gx::ffi::with_active_renderer(|r| {
+            with_active_renderer(|r| {
                 self.render_model_id = r.register_cem_model(model, shared);
             });
         }
@@ -1878,6 +1882,28 @@ pub unsafe fn ge_mesh_data(model: *mut c_void) -> crate::renderer::models::MeshD
         data.lods.push(start..data.indices.len() as u32);
     }
     data
+}
+
+fn with_initialized_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    #[cfg(not(test))]
+    {
+        crate::gx::ffi::with_initialized_renderer(f)
+    }
+    #[cfg(test)]
+    {
+        tests::with_initialized_test_renderer(f)
+    }
+}
+
+fn with_active_renderer<R>(f: impl FnOnce(&mut crate::renderer::Renderer) -> R) -> Option<R> {
+    #[cfg(not(test))]
+    {
+        crate::gx::ffi::with_active_renderer(f)
+    }
+    #[cfg(test)]
+    {
+        tests::with_active_test_renderer(f)
+    }
 }
 
 #[cfg(test)]
