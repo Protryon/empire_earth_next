@@ -46654,3 +46654,23 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
 - **A texture is not a value.** Animated textures change frame after a material takes them (`texture_frame`), so a
   material's texture cannot become a `TextureId` when it is set: the texture identity has to move with GE's texture
   objects (step 5).
+
+## R4.5b step 2: animated textures, the material textures in the draw state (r45c-textures, 2026-12-09)
+
+- **A texture a material holds is an animated texture, and the draw picks its frame.** `AnimatedTextures`
+  (renderer, typed ids) keeps a texture's frames (`<name>`, `<name>@<k>` as `TextureId`s), the frame it shows and its
+  stage; a material holds a `MaterialTexture` (the texture, a fixed frame or the one it shows when drawn). GE's
+  `SetFrame` and stage setters give the frame and stage to it, so a frame set after the material took the texture is
+  what the record sees. The setters (`model_texture`, `model_own_texture`, `frame_textures`) write the draw state.
+- **The new renderer drew frame 0 of every animated effect texture.** A material held the named `GETexture`; its
+  renderer texture was looked up by the manager's name for it, which is the file of frame 0 (`<name>.png`), whatever
+  frame `texture_frame` had set (the classic drew `GetFrameTexture`, the current frame's surface). Fires
+  (`sfx_fire1`: 16 frames), sparks, smoke trails, muzzle flashes and the click confirmation showed one frame.
+- **A GE texture's stage lives on its frames.** `SetStage*` on a format-0 texture sets every frame's stage (frame 0 is
+  the texture itself), so the texture's stage is the frames' stage: one `TextureStage` per animated texture.
+- **Loader materials once, not per draw.** `read_mats` read every material's texture, stage and colour per draw
+  (a sub-model walk per model with sub-models). GE material colours and textures are written only by the loader now,
+  so they are taken once per `ModelId` at its first draw (the loader sets the textures after registering the model,
+  so not at registration); a dynamic model rebuilt is taken again.
+- **A dead write is a cheap unsafe block to drop.** The command arrow's `cu_material_texture` set a GE material the
+  renderer never read (the arrow's draw passes its texture): removed to keep the ee_game ratchet.
