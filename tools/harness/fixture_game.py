@@ -215,9 +215,11 @@ def gx_errors(g):
     return found
 
 
-def milestone(g, results, name, form, check=None, minimap=False, differ=None):
+def milestone(g, results, name, form, check=None, minimap=False, differ=None, view=None):
     """A milestone: the form on top, its frame captured (and checked: session_exercise.check_rendering). differ: the
-    name of an earlier capture this one must differ from (a window that shows no new frame keeps its last picture)."""
+    name of an earlier capture this one must differ from (a window that shows no new frame keeps its last picture).
+    view: a function of the ui-state text naming the view this run shows (its identity, `view` in the milestone's row,
+    which tools/iced_compare.py checks against the milestone's expected view on both runs)."""
     st = g.wait(lambda s: s['form'] == form, f'form {form} for {name}', 60)
     time.sleep(0.5)
     pixels = fixture_driver.capture_frame(g, name)
@@ -254,6 +256,8 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
         row['pt'] = post_tel['ticks']
     if post_box.get('selection') is not None:
         row['selection'] = post_box['selection']
+    if view is not None:
+        row['view'] = view(raw)
     if check:
         from session_exercise import check_rendering
         row['rendering'] = check_rendering(pixels, name, minimap)
@@ -1154,6 +1158,108 @@ def editor_toggle_hide_ui(g, a, coverage, form, what):
     g.note(f'UI {what}: the toolkit view {view}; the iced screen follows')
 
 
+# The views a forced or opened state shows, from the ui-state text (milestone(view=...)): the toolkit's own state
+# line, and, when an iced screen draws (its probed widgets listed), the iced widgets that view draws, so a run whose
+# iced screen shows another view names that one instead.
+MODAL_DIALOG_KEYS = {'message': {'ok'}, 'question': {'ok', 'no'}, 'yes_no_cancel': {'ok', 'no', 'cancel'},
+                     'password': {'input', 'ok'}, 'cancel': {'cancel'}}
+# The forced message boxes (the fixture's `dialog <form> <kind>`, fixture/force.rs): milestone, kind, mode, the
+# button that closes it, that button's centre at 1024 x 768 (screens/dialog.rs open's layout)
+FORCED_DIALOGS = (('modal-message', 0, 'message', 'ok', (512, 478)),
+                  ('modal-yes-no-cancel', 2, 'yes_no_cancel', 'cancel', (638, 478)),
+                  ('modal-password', 3, 'password', 'ok', (512, 478)),
+                  ('modal-cancel', 4, 'cancel', 'cancel', (512, 478)))
+RANDOM_MAP_COMBO = ('map_size', (644.5 / 1024, 170 / 768))   # the Map Size combo box: its iced key, its box's centre
+
+
+def iced_keys(raw):
+    return {line.split()[2] for line in raw.splitlines() if line.split()[:1] == ['iced'] and len(line.split()) >= 3}
+
+
+def modal_dialog_view(raw):
+    """'modal_dialog:<mode>' (the toolkit box's mode line), '...:iced=<keys>' when the iced box draws other buttons."""
+    modes = [line.split()[2] for line in raw.splitlines() if line.split()[:2] == ['modal_dialog', 'mode']]
+    if not modes:
+        return 'none'
+    view = f'modal_dialog:{modes[-1]}'
+    keys = iced_keys(raw)
+    if keys and keys != MODAL_DIALOG_KEYS.get(modes[-1]):
+        view += ':iced=' + ','.join(sorted(keys))
+    return view
+
+
+def combo_open_view(raw):
+    """'combo_open' when the run's drawn random map shows an open drop-down (the iced popup, or with no iced screen
+    the toolkit combo box's open list), else 'combo_closed'."""
+    keys = iced_keys(raw)
+    if keys:
+        return 'combo_open' if 'combo_popup' in keys else 'combo_closed'
+    return 'combo_open' if any(line.split()[:1] == ['comboopen'] for line in raw.splitlines()) else 'combo_closed'
+
+
+def forced_dialogs(g, a, cov, results):
+    """Each message box mode the game shows, forced over the main menu (fixture `dialog`), captured, then closed by
+    its own button (the iced one when the iced box draws)."""
+    wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
+    for name, kind, mode, close_key, (cx, cy) in FORCED_DIALOGS:
+        g.wait(lambda s: s['form'] == MAIN, f'the main menu for {name}', 60)
+        seq = g.command(f'dialog {MAIN} {kind}')
+        g.wait(lambda s: s['command'] >= seq and s['form'] == MESSAGE_BOX, f'{name}: the message box', 60)
+        end = time.monotonic() + 5
+        while g.verdict(seq) is None and time.monotonic() < end:
+            time.sleep(0.1)
+        if g.verdict(seq) != 'dialog-shown':
+            raise RuntimeError(f'{name}: the fixture says {g.verdict(seq)!r} for dialog {MAIN} {kind}')
+        listing = iced_listing(g, MESSAGE_BOX, wanted, keys=(close_key,))
+        if wanted and not listing:
+            raise RuntimeError(f'{name}: form {MESSAGE_BOX} (modal_dialog on) lists no iced widget')
+        time.sleep(1)
+        milestone(g, results, name, MESSAGE_BOX, view=modal_dialog_view)
+        if results[-1]['view'] != f'modal_dialog:{mode}':
+            raise RuntimeError(f'{name}: the run shows {results[-1]["view"]!r}, not modal_dialog:{mode}')
+        listing = iced_listing(g, MESSAGE_BOX, wanted, keys=(close_key,))
+        match = [i for i, w in listing.items() if w['key'] == close_key]
+        seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(listing),
+                                                     keys=sorted({w['key'] for w in listing.values()}), clicked=[]))
+        if match:
+            seq = g.command(f'iclick {MESSAGE_BOX} {match[0]}')
+            seen['clicked'].append(close_key)
+        else:
+            win_w, win_h = g.state().get('window') or (1024, 768)
+            seq = g.command(f'lclick {MESSAGE_BOX} {int(win_w * cx / 1024)} {int(win_h * cy / 768)}')
+        g.wait(lambda s: s['command'] >= seq and s['form'] == MAIN, f'{name} closed by {close_key}', 60)
+        g.note(f'UI {name}: closed by {close_key}')
+
+
+def random_map_combo(g, a, cov, results):
+    """The random map's Map Size combo box opened (its iced box, else a click on the toolkit's), captured, closed."""
+    key, (fx, fy) = RANDOM_MAP_COMBO
+    wanted = ICED_SWITCH.get(LOBBY) in iced_switches(a)
+
+    def toggle(open_):
+        listing = iced_listing(g, LOBBY, wanted, keys=(key,))
+        match = [i for i, w in listing.items() if w['key'] == key]
+        if match:
+            seq = g.command(f'iclick {LOBBY} {match[0]}')
+            cov.setdefault(str(LOBBY), dict(switch=ICED_SWITCH.get(LOBBY), iced=True, keys=[], clicked=[]))[
+                'clicked'].append(key)
+        else:
+            win_w, win_h = g.state().get('window') or (1024, 768)
+            seq = g.command(f'lclick {LOBBY} {int(win_w * fx)} {int(win_h * fy)}')
+        want = 'combo_open' if open_ else 'combo_closed'
+        end = time.monotonic() + 15
+        while combo_open_view(g.raw()) != want or g.state()['command'] < seq:
+            if time.monotonic() > end:
+                raise RuntimeError(f'random-map-combo-open: the combo box is not {want} ({combo_open_view(g.raw())})')
+            time.sleep(0.2)
+        time.sleep(0.5)
+
+    toggle(True)
+    milestone(g, results, 'random-map-combo-open', LOBBY, differ='random-map-setup', view=combo_open_view)
+    toggle(False)
+    g.note('UI random-map-combo-open: opened and closed')
+
+
 def iced_tour(g, a, summary):
     """--exercise iced: settings, the single-player shells (campaign picker, custom campaign, scenario select / civ
     choice, load game, scenario picker, random map), a deterministic random map game's HUD (unselected and with a unit
@@ -1175,6 +1281,7 @@ def iced_tour(g, a, summary):
     menu_trigger(g, 3, SETTINGS, 'interface tab', form=SETTINGS, iced_key='interface_tab')
     ms('settings-interface', SETTINGS)
     menu_trigger(g, 19, MAIN, 'settings closed', form=SETTINGS, iced_key='cancel')
+    forced_dialogs(g, a, cov, results)
 
     # the game tools: the civilization builder, the scenario editor and its tabs, the campaign editor
     press(g, a, cov, MAIN, 'game_tools', EV['editors_open'], (EDITORS,), 'game tools')
@@ -1291,6 +1398,7 @@ def iced_tour(g, a, summary):
     press(g, a, cov, SINGLE, 'random_map', EV['sp_random'], (LOBBY,), 'random map setup')
     ms('random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
+    random_map_combo(g, a, cov, results)
     # disable Allow Custom Civilizations (control 216) so clicking hud_civ_builder in-game opens form 35 (civ-choice)
     if g.state()['checks'].get(216) != 0:
         seq_cc = g.command(f'check {LOBBY} 216 0')
@@ -1502,7 +1610,7 @@ def iced_tour(g, a, summary):
         press(g, a, cov, GAME, 'hud_options', EV['mg_options'], (PAUSE,), 'pause menu for confirm dialog')
     press(g, a, cov, PAUSE, 'resign', EV['go_resign'], (MESSAGE_BOX,), 'confirm dialog')
     time.sleep(1)
-    ms('confirm-dialog', MESSAGE_BOX)
+    ms('confirm-dialog', MESSAGE_BOX, view=modal_dialog_view)
     md_wanted = ICED_SWITCH.get(MESSAGE_BOX) in iced_switches(a)
     md_listing = iced_listing(g, MESSAGE_BOX, md_wanted, keys=('no',))
     md_seen = cov.setdefault(str(MESSAGE_BOX), dict(switch=ICED_SWITCH.get(MESSAGE_BOX), iced=bool(md_listing),
