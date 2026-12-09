@@ -237,10 +237,18 @@ def milestone(g, results, name, form, check=None, minimap=False, differ=None):
         row['editor_tab'] = post_st['editor_tab']
     if post_st.get('editor_trigger_sub') is not None:
         row['editor_trigger_sub'] = post_st['editor_trigger_sub']
+    if post_st.get('editor_players_page') is not None:
+        row['editor_players_page'] = post_st['editor_players_page']
+    if post_st.get('editor_ui_hidden') is not None:
+        row['editor_ui_hidden'] = post_st['editor_ui_hidden']
     if post_st.get('iced_editor_tab') is not None:
         row['iced_editor_tab'] = post_st['iced_editor_tab']
     if post_st.get('iced_trigger_sub') is not None:
         row['iced_trigger_sub'] = post_st['iced_trigger_sub']
+    if post_st.get('iced_players_page') is not None:
+        row['iced_players_page'] = post_st['iced_players_page']
+    if post_st.get('iced_ui_hidden') is not None:
+        row['iced_ui_hidden'] = post_st['iced_ui_hidden']
     if post_tel.get('ticks') is not None:
         row['pt'] = post_tel['ticks']
     if post_box.get('selection') is not None:
@@ -1039,7 +1047,7 @@ def editor_trigger_sub(g, a, coverage, form, sub_idx, key, what):
 
 
 def editor_trigger_new_entry(g, a, coverage, form, what):
-    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/areas) renders."""
+    """Create a live entry on the active trigger sub-tab so the detail workbench (conditions/effects/objects/areas) renders."""
     wanted = bool(iced_switches(a) & {'editor_triggers'})
     listing = iced_listing(g, form, wanted, keys=('et_btn_new',))
     seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
@@ -1056,6 +1064,48 @@ def editor_trigger_new_entry(g, a, coverage, form, what):
     else:
         editor_step(g, form, 'newentry')
     time.sleep(1.0)
+
+
+def editor_players_page(g, a, coverage, form, page_idx, key, what):
+    """Switch to one of the 5 Players sub-pages (0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options/Diplomacy)."""
+    wanted = bool(iced_switches(a) & {'editor_subscreens'})
+    listing = iced_listing(g, form, wanted, keys=(key,))
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] == key]
+    if match:
+        seq = g.command(f'iclick {form} {match[0][0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
+    else:
+        # Top 5 EESETab buttons: x = 0, 151, 302, 453, 604; w = 150, h = 25 (screens/editor_players.rs:678-688).
+        lclick(g, form, 75 + page_idx * 151, 12, what, settle=0.5)
+    time.sleep(1.5)
+
+
+def editor_toggle_hide_ui(g, a, coverage, form, what):
+    """Toggle the Scenario Editor Hide UI checkbox (849, 718, 20x20) on the Triggers tab."""
+    wanted = bool(iced_switches(a) & {'editor_triggers', 'scenario_editor'})
+    listing = iced_listing(g, form, wanted, keys=('et_chk_hide_ui', 'se_chk_hide_ui'))
+    seen = coverage.setdefault('editor', dict(switch='scenario_editor/editor_subscreens/editor_triggers', keys=[],
+                                              clicked=[]))
+    seen['keys'] = sorted(set(seen['keys']) | {w['key'] for w in listing.values()})
+    match = [(i, w['key']) for i, w in listing.items() if w['key'] in ('et_chk_hide_ui', 'se_chk_hide_ui')]
+    if match:
+        seq = g.command(f'iclick {form} {match[0][0]}')
+        g.wait(lambda s: s['command'] >= seq, what, 30)
+        if g.verdict(seq) not in (None, 'iced-clicked'):
+            raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r} for iclick {match[0][1]}')
+        seen['clicked'].append(match[0][1])
+        g.note(f'UI {what}: iclick {match[0][1]}')
+    else:
+        # Click left side of Hide UI checkbox (849..869, 718..738) strictly left of the minimap (x >= 854.16).
+        lclick(g, form, 851, 728, what, settle=0.5)
+    time.sleep(1.5)
 
 
 def iced_tour(g, a, summary):
@@ -1107,18 +1157,36 @@ def iced_tour(g, a, summary):
     ms('editor', form)
     editor_tab(g, a, cov, form, 5, ('se_tab_players', 'esub_tab_players'), 'editor-players-tab')
     ms('editor-players-tab', form, differ='editor')
+    prev_pl = 'editor-players-tab'
+    for name, page_idx, key in (('editor-players-page2', 1, 'esub_players_diplomacy'),
+                                ('editor-players-ai', 2, 'esub_players_ai'),
+                                ('editor-tech-tab', 3, 'esub_tab_tech'),
+                                ('editor-players-options', 4, 'esub_players_options')):
+        editor_players_page(g, a, cov, form, page_idx, key, name)
+        ms(name, form, differ=prev_pl)
+        prev_pl = name
+    editor_tab(g, a, cov, form, 6, ('se_tab_instructions', 'esub_tab_instructions'), 'editor-instructions-tab')
+    ms('editor-instructions-tab', form, differ=prev_pl)
     editor_tab(g, a, cov, form, 4, ('se_tab_triggers', 'et_tab_triggers'), 'editor-triggers-tab')
-    ms('editor-triggers-tab', form, differ='editor-players-tab')
+    ms('editor-triggers-tab', form, differ='editor-instructions-tab')
     prev_trig = 'editor-triggers-tab'
     for name, sub_idx, key in (('editor-triggers-conditions', 1, 'et_tab_conditions'),
                                ('editor-triggers-effects', 2, 'et_tab_effects'),
+                               ('editor-triggers-objects', 3, 'et_tab_objects'),
                                ('editor-triggers-areas', 4, 'et_tab_areas')):
         editor_trigger_sub(g, a, cov, form, sub_idx, key, name)
         editor_trigger_new_entry(g, a, cov, form, f'{name} new entry')
         ms(name, form, differ=prev_trig)
         prev_trig = name
+    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui on')
+    ms('editor-hidden-ui', form, differ=prev_trig)
+    editor_toggle_hide_ui(g, a, cov, form, 'editor-hidden-ui off')
     editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
+    editor_tab(g, a, cov, form, 1, ('se_tab_elevation',), 'editor-elevation-tab')
+    ms('editor-elevation-tab', form, differ='editor-terrain-tab')
+    editor_tab(g, a, cov, form, 3, ('se_tab_units',), 'editor-units-tab')
+    ms('editor-units-tab', form, differ='editor-elevation-tab')
     editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
     editor_step(g, form, 'blank 40 40 3')
     time.sleep(1.5)

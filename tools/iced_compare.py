@@ -36,24 +36,57 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GAME_FORM = 11
 EDITOR_FORM = 4294967295
 
-# Expected editor tab (0=Map, 2=Terrain, 4=Triggers, 5=Players) and trigger sub-screen
-# (0=Triggers, 1=Conditions, 2=Effects, 3=Objects, 4=Areas) for each editor milestone.
+# Expected editor tab (0=Map, 1=Elevation, 2=Terrain, 3=Units, 4=Triggers, 5=Players, 6=Instructions),
+# trigger sub-screen (0=Triggers, 1=Conditions, 2=Effects, 3=Objects, 4=Areas),
+# players sub-page (0=Page1, 1=Page2, 2=AI, 3=Tech, 4=Options), and ui_hidden (0/1) for each editor milestone.
 EXPECTED_EDITOR_STATE = {
     'editor': dict(editor_tab=0),
     'editor-map-tab': dict(editor_tab=0),
-    'editor-players-tab': dict(editor_tab=5),
+    'editor-elevation-tab': dict(editor_tab=1),
     'editor-terrain-tab': dict(editor_tab=2),
+    'editor-units-tab': dict(editor_tab=3),
     'editor-triggers-tab': dict(editor_tab=4, editor_trigger_sub=0),
     'editor-triggers-conditions': dict(editor_tab=4, editor_trigger_sub=1),
     'editor-triggers-effects': dict(editor_tab=4, editor_trigger_sub=2),
+    'editor-triggers-objects': dict(editor_tab=4, editor_trigger_sub=3),
     'editor-triggers-areas': dict(editor_tab=4, editor_trigger_sub=4),
+    'editor-hidden-ui': dict(editor_tab=4, editor_ui_hidden=1),
+    'editor-players-tab': dict(editor_tab=5, editor_players_page=0),
+    'editor-players-page2': dict(editor_tab=5, editor_players_page=1),
+    'editor-players-ai': dict(editor_tab=5, editor_players_page=2),
+    'editor-tech-tab': dict(editor_tab=5, editor_players_page=3),
+    'editor-players-options': dict(editor_tab=5, editor_players_page=4),
+    'editor-instructions-tab': dict(editor_tab=6),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
 # to each other on either A (toolkit) or B (iced).
 DISTINCT_MILESTONE_GROUPS = (
-    ('editor', 'editor-map-tab', 'editor-players-tab', 'editor-terrain-tab', 'editor-triggers-tab'),
-    ('editor-triggers-tab', 'editor-triggers-conditions', 'editor-triggers-effects', 'editor-triggers-areas'),
+    (
+        'editor',
+        'editor-map-tab',
+        'editor-elevation-tab',
+        'editor-terrain-tab',
+        'editor-units-tab',
+        'editor-triggers-tab',
+        'editor-players-tab',
+        'editor-instructions-tab',
+        'editor-hidden-ui',
+    ),
+    (
+        'editor-players-tab',
+        'editor-players-page2',
+        'editor-players-ai',
+        'editor-tech-tab',
+        'editor-players-options',
+    ),
+    (
+        'editor-triggers-tab',
+        'editor-triggers-conditions',
+        'editor-triggers-effects',
+        'editor-triggers-objects',
+        'editor-triggers-areas',
+    ),
     ('settings-video', 'settings-audio', 'settings-interface'),
     ('post-game', 'post-game-timeline', 'post-game-military', 'post-game-economy',
      'post-game-epoch', 'post-game-society', 'post-game-misc'),
@@ -66,6 +99,7 @@ DISTINCT_MILESTONE_GROUPS = (
 TRIGGER_WORKBENCH_MILESTONES = (
     'editor-triggers-conditions',
     'editor-triggers-effects',
+    'editor-triggers-objects',
     'editor-triggers-areas',
 )
 
@@ -174,13 +208,22 @@ EXPECTED_MILESTONES = {
         'custom-campaign',
         'diplomacy',
         'editor',
+        'editor-elevation-tab',
+        'editor-hidden-ui',
+        'editor-instructions-tab',
         'editor-map-tab',
+        'editor-players-ai',
+        'editor-players-options',
+        'editor-players-page2',
         'editor-players-tab',
+        'editor-tech-tab',
         'editor-terrain-tab',
         'editor-triggers-areas',
         'editor-triggers-conditions',
         'editor-triggers-effects',
+        'editor-triggers-objects',
         'editor-triggers-tab',
+        'editor-units-tab',
         'game-tools',
         'hud',
         'hud-building',
@@ -397,7 +440,7 @@ def _parse_ids(count_str, ids_str):
 
 
 def parse_ui_state(text):
-    """Extract form, stack, PT (ticks), selection, editor tab/trigger_sub, and iced probed editor state."""
+    """Extract form, stack, PT (ticks), selection, editor tab/trigger_sub/players_page/ui_hidden, and iced probed state."""
     info = dict(
         form=None,
         stack=None,
@@ -405,8 +448,12 @@ def parse_ui_state(text):
         selection=None,
         editor_tab=None,
         editor_trigger_sub=None,
+        editor_players_page=None,
+        editor_ui_hidden=None,
         iced_editor_tab=None,
         iced_trigger_sub=None,
+        iced_players_page=None,
+        iced_ui_hidden=None,
     )
     for line in text.splitlines():
         p = line.split()
@@ -422,9 +469,15 @@ def parse_ui_state(text):
             elif p[:1] == ['editor'] and len(p) >= 5 and p[1] == 'tab' and p[3] == 'trigger_sub':
                 info['editor_tab'] = int(p[2])
                 info['editor_trigger_sub'] = int(p[4])
+                if len(p) >= 9 and p[5] == 'players_page' and p[7] == 'ui_hidden':
+                    info['editor_players_page'] = int(p[6])
+                    info['editor_ui_hidden'] = int(p[8])
             elif p[:1] == ['iced_editor_tab'] and len(p) >= 4 and p[2] == 'iced_trigger_sub':
                 info['iced_editor_tab'] = int(p[1])
                 info['iced_trigger_sub'] = int(p[3])
+                if len(p) >= 8 and p[4] == 'iced_players_page' and p[6] == 'iced_ui_hidden':
+                    info['iced_players_page'] = int(p[5])
+                    info['iced_ui_hidden'] = int(p[7])
         except (IndexError, ValueError):
             pass
     return info
@@ -507,8 +560,12 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
         selection=None,
         editor_tab=None,
         editor_trigger_sub=None,
+        editor_players_page=None,
+        editor_ui_hidden=None,
         iced_editor_tab=None,
         iced_trigger_sub=None,
+        iced_players_page=None,
+        iced_ui_hidden=None,
     )
     txt = bmp_path.with_suffix('.txt') if bmp_path is not None else (ev_dir / f'{name}.txt')
     if txt.is_file():
@@ -527,10 +584,18 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['editor_tab'] = int(row['editor_tab'])
         if row.get('editor_trigger_sub') is not None:
             state['editor_trigger_sub'] = int(row['editor_trigger_sub'])
+        if row.get('editor_players_page') is not None:
+            state['editor_players_page'] = int(row['editor_players_page'])
+        if row.get('editor_ui_hidden') is not None:
+            state['editor_ui_hidden'] = int(row['editor_ui_hidden'])
         if row.get('iced_editor_tab') is not None:
             state['iced_editor_tab'] = int(row['iced_editor_tab'])
         if row.get('iced_trigger_sub') is not None:
             state['iced_trigger_sub'] = int(row['iced_trigger_sub'])
+        if row.get('iced_players_page') is not None:
+            state['iced_players_page'] = int(row['iced_players_page'])
+        if row.get('iced_ui_hidden') is not None:
+            state['iced_ui_hidden'] = int(row['iced_ui_hidden'])
     return state
 
 
@@ -598,6 +663,22 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
             iced_sub_b = state_b.get('iced_trigger_sub')
             if iced_sub_b != exp_sub:
                 issues.append(f'iced probe trigger sub-tab mismatch: expected {exp_sub} (B_iced={iced_sub_b})')
+        if 'editor_players_page' in exp_ed:
+            exp_pp = exp_ed['editor_players_page']
+            pp_a, pp_b = state_a.get('editor_players_page'), state_b.get('editor_players_page')
+            if (pp_a is not None or pp_b is not None) and (pp_a != exp_pp or pp_b != exp_pp):
+                issues.append(f'players sub-page mismatch: expected {exp_pp} (A={pp_a}, B={pp_b})')
+            iced_pp_b = state_b.get('iced_players_page')
+            if iced_pp_b is not None and iced_pp_b != exp_pp:
+                issues.append(f'iced probe players sub-page mismatch: expected {exp_pp} (B_iced={iced_pp_b})')
+        if 'editor_ui_hidden' in exp_ed:
+            exp_h = exp_ed['editor_ui_hidden']
+            h_a, h_b = state_a.get('editor_ui_hidden'), state_b.get('editor_ui_hidden')
+            if h_a != exp_h or h_b != exp_h:
+                issues.append(f'editor ui_hidden mismatch: expected {exp_h} (A={h_a}, B={h_b})')
+            iced_h_b = state_b.get('iced_ui_hidden')
+            if iced_h_b != exp_h:
+                issues.append(f'iced probe ui_hidden mismatch: expected {exp_h} (B_iced={iced_h_b})')
 
     if gameplay:
         gp_ok, gp_reason = check_gameplay_state(state_a, state_b)
