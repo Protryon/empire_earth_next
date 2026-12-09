@@ -784,6 +784,18 @@ fn pixels_800x600_golden_hashes() {
         let mut ui = sim(&s);
         check_golden(&mut ui, "won_dialog_lobby_options")
     };
+    let lobby_options_chat = {
+        let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
+        s.update(Message::OptionsSelectTab(OptionsTab::Chat));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "won_dialog_lobby_options_chat")
+    };
+    let lobby_options_friends = {
+        let mut s = screen(WonDialog::LobbyOptions(sample_lobby_options()));
+        s.update(Message::OptionsSelectTab(OptionsTab::Friends));
+        let mut ui = sim(&s);
+        check_golden(&mut ui, "won_dialog_lobby_options_friends")
+    };
     let lobby_file = {
         let s = screen(WonDialog::LobbyFile(sample_lobby_file()));
         let mut ui = sim(&s);
@@ -796,6 +808,9 @@ fn pixels_800x600_golden_hashes() {
     assert_ne!(connect_wait, lobby_options);
     assert_ne!(connect_wait, lobby_file);
     assert_ne!(lobby_options, lobby_file);
+    assert_ne!(lobby_options, lobby_options_chat);
+    assert_ne!(lobby_options, lobby_options_friends);
+    assert_ne!(lobby_options_chat, lobby_options_friends);
 }
 
 #[test]

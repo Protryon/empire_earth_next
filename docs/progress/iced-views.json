@@ -899,13 +899,37 @@
       "id": "won_dialog_lobby_options",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Lobby Options (General / Chat / Friends Tabs)",
+      "view": "WON Lobby Options — LAN Common & Network Options / General Tab",
       "fixture_reach": "lan_game.py --lobby-only: click Options tab from LAN lobby",
       "milestone": "host-lobby-options",
       "exercise": "won",
       "golden": "won_dialog_lobby_options",
       "simulator_test": "won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes",
       "exclusion_reason": null
+    },
+    {
+      "id": "won_dialog_lobby_options_chat",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — Lobby Options (Chat / Advanced Tab)",
+      "fixture_reach": "Click Advanced/Chat tab inside standalone won_dialogs::LobbyOptionsDialog (not opened in LAN LobbyOptionsCtrl(true) mode)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_dialog_lobby_options_chat",
+      "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
+      "exclusion_reason": "Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Chat tab verified via Simulator golden"
+    },
+    {
+      "id": "won_dialog_lobby_options_friends",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — Lobby Options (Friends / Ignore Tab)",
+      "fixture_reach": "Click Friends tab inside standalone won_dialogs::LobbyOptionsDialog (not opened in LAN LobbyOptionsCtrl(true) mode)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_dialog_lobby_options_friends",
+      "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
+      "exclusion_reason": "Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Friends tab verified via Simulator golden"
     },
     {
       "id": "won_dialog_lobby_help",

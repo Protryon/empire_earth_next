@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 85
+- **Total reachable iced views**: 87
 - **Covered by live parity milestone**: 60
-- **Explicitly excluded (with reason)**: 25
-- **Backed by snapshot golden**: 79/85
+- **Explicitly excluded (with reason)**: 27
+- **Backed by snapshot golden**: 81/87
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -84,7 +84,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | — | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` | Deferred: password-protected LAN room join not yet scripted in lan_game.py |
 | `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | `won:host-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
-| `won_dialog_lobby_options` | `won_dialogs` | — | WON Dialog — Lobby Options (General / Chat / Friends Tabs) | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
+| `won_dialog_lobby_options` | `won_dialogs` | — | WON Lobby Options — LAN Common & Network Options / General Tab | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
+| `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Chat tab verified via Simulator golden |
+| `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | Live LAN Options tab (host-lobby-options, LobbyOptionsCtrl(true)) is a single-page Common + Network Options panel with no Chat/Friends sub-tabs; standalone won_dialogs::LobbyOptionsDialog Friends tab verified via Simulator golden |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
 | `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | — | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` | Transient network handshake modal during LAN join |
 | `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only |
