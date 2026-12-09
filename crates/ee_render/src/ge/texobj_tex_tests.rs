@@ -797,3 +797,86 @@ fn a_texture_pack_texture_keeps_mip_filtering_only_with_mip_levels() {
         assert_eq!((*ee_ge_tex_stage(tex(t))).mip_filter_mode, texture::MIP_FILTER_POINT);
     }
 }
+
+#[test]
+fn cached_render_texture_hits_in_steady_frames_and_invalidates_on_reload_or_clear() {
+    use crate::renderer::textures::{Image, TextureLoad, Textures};
+
+    quiet_world();
+    let d = EeGeSurfaceDescription { kind: 5, width: 4, height: 4, pixel_depth: 32, ..Default::default() };
+    let s1 = new_surface(d, 1, 1);
+    let s2 = new_surface(d, 1, 1);
+    let t = new_texture(MANAGER_BASE + 1);
+
+    let mut textures = Textures::default();
+    let gen1 = textures.generation();
+    assert_ne!(gen1, 0);
+    let mut name_lookups = 0usize;
+
+    let resolve = |tex_obj: &mut EeGeTexture, table: &mut Textures, lookups: &mut usize| {
+        let g = table.generation();
+        if let Some(cached) = tex_obj.cached_render_texture(g) {
+            return cached;
+        }
+        *lookups += 1;
+        let id = Some(table.insert(Image { width: 1, height: 1, rgba: vec![255; 4] }, TextureLoad::default()));
+        tex_obj.set_cached_render_texture(g, id);
+        id
+    };
+
+    // SAFETY: live mock texture and surfaces.
+    unsafe {
+        let p = tex(t);
+        EeGeTexture::construct_on_surface(p, s1);
+        assert_eq!((*p).cached_render_texture(gen1), None, "fresh texture is uncached");
+
+        // First draw resolves and caches; subsequent steady frames hit with zero string lookups.
+        let id1 = resolve(&mut *p, &mut textures, &mut name_lookups);
+        assert!(id1.is_some());
+        assert_eq!(name_lookups, 1);
+        for _ in 0..10 {
+            assert_eq!(resolve(&mut *p, &mut textures, &mut name_lookups), id1);
+        }
+        assert_eq!(name_lookups, 1, "steady frames must perform zero name lookups");
+
+        // Changing backing surface invalidates the cache.
+        assert_eq!(EeGeTexture::set_surface(p, s2), OK);
+        assert_eq!((*p).cached_render_texture(gen1), None, "set_surface invalidates cached TextureId");
+        let id2 = resolve(&mut *p, &mut textures, &mut name_lookups);
+        assert_eq!(name_lookups, 2);
+        assert_ne!(id2, id1);
+
+        // Recreating the surface invalidates the cache.
+        assert_eq!(ee_ge_tex_recreate(p, 1 as *mut c_void), OK);
+        assert_eq!((*p).cached_render_texture(gen1), None, "recreate invalidates cached TextureId");
+        let _ = resolve(&mut *p, &mut textures, &mut name_lookups);
+        assert_eq!(name_lookups, 3);
+
+        // Changing NumMipLevelsToDrop invalidates the cache; setting the same value keeps it warm.
+        EeGeTexture::set(p, EeGeTexVal::NumMipLevelsToDrop, 0);
+        assert!((*p).cached_render_texture(gen1).is_some(), "unchanged NumMipLevelsToDrop keeps cache");
+        EeGeTexture::set(p, EeGeTexVal::NumMipLevelsToDrop, 1);
+        assert_eq!((*p).cached_render_texture(gen1), None, "changed NumMipLevelsToDrop invalidates cache");
+        let _ = resolve(&mut *p, &mut textures, &mut name_lookups);
+        assert_eq!(name_lookups, 4);
+
+        // Clearing `Textures` advances its generation so stale cached `TextureId`s miss automatically.
+        textures.clear();
+        let gen2 = textures.generation();
+        assert_ne!(gen2, gen1);
+        assert_eq!((*p).cached_render_texture(gen2), None, "Textures::clear invalidates cached TextureId");
+        let id3 = resolve(&mut *p, &mut textures, &mut name_lookups);
+        assert_eq!(name_lookups, 5);
+        assert_eq!(resolve(&mut *p, &mut textures, &mut name_lookups), id3);
+        assert_eq!(name_lookups, 5);
+
+        // A freshly created `Textures` (e.g. renderer re-init) has a distinct generation and misses cleanly.
+        let fresh_textures = Textures::default();
+        assert_ne!(fresh_textures.generation(), gen2);
+        assert_eq!(
+            (*p).cached_render_texture(fresh_textures.generation()),
+            None,
+            "fresh Textures instance invalidates prior cache"
+        );
+    }
+}

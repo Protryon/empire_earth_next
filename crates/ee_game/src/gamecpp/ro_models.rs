@@ -242,14 +242,32 @@ mod live {
         vertices: &[ee_render::geval::vertarr::Dx7StdColorVertex],
         texture: usize,
     ) {
-        if with_renderer(|r| r.recording()) != RecordTarget::Effects || vertices.len() < 4 {
+        let (recording, tex_gen) = with_renderer(|r| (r.recording(), r.textures_mut().generation()));
+        if recording != RecordTarget::Effects || vertices.len() < 4 {
             return;
         }
         let (_, dx7) = rast::rasterizer_objects();
         let screen = rast::screen_index();
         // SAFETY: the live rasterizer, its screen, and optional live GETexture handle
-        let (state, (lod_bias, address_mode, color_mode, alpha_mode)) = unsafe { ge_model_state(dx7, screen, texture) };
-        let named = ro_views::te_texture_named(texture);
+        let (state, (lod_bias, address_mode, color_mode, alpha_mode), tex_id) = unsafe {
+            let (state, stage) = ge_model_state(dx7, screen, texture);
+            let tex_id = if texture == 0 {
+                None
+            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
+                cached
+            } else {
+                let named = ro_views::te_texture_named(texture);
+                let (resolved_gen, id) = with_renderer(|r| {
+                    let textures = r.textures_mut();
+                    let id =
+                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
+                    (textures.generation(), id)
+                });
+                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
+                id
+            };
+            (state, stage, tex_id)
+        };
         let verts: Vec<ee_render::renderer::effects::EffectVertex> = vertices
             .iter()
             .map(|v| ee_render::renderer::effects::EffectVertex {
@@ -259,10 +277,8 @@ mod live {
             })
             .collect();
         with_renderer(|r| {
-            let (_, textures, frame) = r.models_parts();
+            let (_, _, frame) = r.models_parts();
             let Some(frame) = frame else { return };
-            let tex_id =
-                named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
             frame.effects.push_quad_batch(batch, &verts, tex_id, state, lod_bias, address_mode, color_mode, alpha_mode);
         });
     }
@@ -282,8 +298,13 @@ mod live {
         found
     }
 
+    enum MaterialTex {
+        Resolved(Option<ee_render::renderer::textures::TextureId>),
+        Unresolved(usize),
+    }
+
     struct RawMaterialDraw {
-        texture: usize,
+        texture: MaterialTex,
         color: [f32; 3],
         opacity: f32,
         mip_map_bias: f32,
@@ -301,31 +322,6 @@ mod live {
         materials: Vec<RawMaterialDraw>,
     }
 
-    fn resolve_materials(
-        raw: Vec<RawMaterialDraw>,
-        names: Vec<Option<(String, ee_render::renderer::textures::TextureLoad)>>,
-        textures: &mut ee_render::renderer::textures::Textures,
-    ) -> Vec<MaterialDrawOverride> {
-        raw.into_iter()
-            .zip(names)
-            .map(|(m, named)| {
-                let texture =
-                    named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
-                MaterialDrawOverride {
-                    texture: Some(texture),
-                    diffuse: Some(m.color),
-                    opacity: Some(m.opacity),
-                    specular: Some([0.0; 3]),
-                    specular_power: Some(0.0),
-                    mip_map_bias: Some(m.mip_map_bias),
-                    address_mode: Some(m.address_mode),
-                    color_mode: Some(m.color_mode),
-                    alpha_mode: Some(m.alpha_mode),
-                }
-            })
-            .collect()
-    }
-
     fn record_for(model: EeGfxModel, detail: f32, screen: u32, orthographic: bool, target: RecordTarget) -> bool {
         if model.is_null() || target == RecordTarget::None {
             return false;
@@ -333,14 +329,15 @@ mod live {
         let viewport = *rast::frame_viewport_mut();
         let view = ModelView::from_viewport(&viewport, orthographic);
         let (_, dx7) = rast::rasterizer_objects();
+        let tex_gen = with_renderer(|r| r.textures_mut().generation());
         let mut raw_overrides: Vec<RawNodeOverride> = Vec::new();
         let mut proc_nodes = Vec::new();
         let mut proc_keys: Vec<MeshKey> = Vec::new();
 
         // SAFETY: the live rasterizer, its screen, and the scene's live model hierarchy
-        let (state, model_id, mut draw, root_materials) = unsafe {
+        let (state, model_id, draw) = unsafe {
             let (state, _) = ge_model_state(dx7, screen, 0);
-            let (existing_id, is_static_loaded, existing_dyn, static_id, draw, root_materials) = {
+            let (existing_id, is_static_loaded, existing_dyn, static_id, mut draw, root_materials) = {
                 let root = &*cppobj::counted::<EeGeModel>(model.addr());
                 let existing_id = root.render_model_id();
                 let is_static_loaded = root.is_static_loaded();
@@ -362,7 +359,7 @@ mod live {
                     for &mh in mat_handles {
                         if mh == 0 {
                             materials.push(RawMaterialDraw {
-                                texture: 0,
+                                texture: MaterialTex::Resolved(None),
                                 color: [1.0; 3],
                                 opacity: 1.0,
                                 mip_map_bias: 0.0,
@@ -376,11 +373,17 @@ mod live {
                         let c = core::slice::from_raw_parts(ee_ge_mat_color(mat), 3);
                         let tex_ptr = ee_ge_mat_texture(mat, screen);
                         let tex_addr = tex_ptr.addr();
-                        let (mip_map_bias, address_mode, color_mode, alpha_mode) = if tex_addr == 0 {
-                            (0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
+                        let (texture, mip_map_bias, address_mode, color_mode, alpha_mode) = if tex_addr == 0 {
+                            (MaterialTex::Resolved(None), 0.0, AddressMode::Wrap, StageOp::Modulate, StageOp::Modulate)
                         } else {
-                            let st = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(tex_addr));
+                            let tex_obj = cppobj::counted::<EeGeTexture>(tex_addr);
+                            let st = &*ee_ge_tex_stage(tex_obj);
+                            let texture = match (*tex_obj).cached_render_texture(tex_gen) {
+                                Some(id) => MaterialTex::Resolved(id),
+                                None => MaterialTex::Unresolved(tex_addr),
+                            };
                             (
+                                texture,
                                 st.mip_map_bias.clamp(-16.0, 15.99),
                                 AddressMode::from_ge(st.texture_addressing_mode),
                                 StageOp::from_ge(st.color_mode),
@@ -388,7 +391,7 @@ mod live {
                             )
                         };
                         materials.push(RawMaterialDraw {
-                            texture: tex_addr,
+                            texture,
                             color: [c[0], c[1], c[2]],
                             opacity: ee_ge_mat_opacity(mat),
                             mip_map_bias,
@@ -563,39 +566,68 @@ mod live {
                     synced
                 }
             };
-            (state, model_id, draw, root_materials)
+            if model_id.is_some() {
+                let mut resolve_mat = |m: RawMaterialDraw| -> MaterialDrawOverride {
+                    let texture = match m.texture {
+                        MaterialTex::Resolved(id) => id,
+                        MaterialTex::Unresolved(tex_addr) => {
+                            if let Some(cached) =
+                                (*cppobj::counted::<EeGeTexture>(tex_addr)).cached_render_texture(tex_gen)
+                            {
+                                cached
+                            } else {
+                                // Resolve texture name outside the renderer lock (preserving lock order).
+                                let named = ro_views::te_texture_named(tex_addr);
+                                let (resolved_gen, tex_id) = with_renderer(|r| {
+                                    let textures = r.textures_mut();
+                                    let id = named.as_ref().and_then(|(name, load)| {
+                                        textures.named(name, *load, || model_texture_png(name))
+                                    });
+                                    (textures.generation(), id)
+                                });
+                                (*cppobj::counted::<EeGeTexture>(tex_addr))
+                                    .set_cached_render_texture(resolved_gen, tex_id);
+                                tex_id
+                            }
+                        }
+                    };
+                    MaterialDrawOverride {
+                        texture: Some(texture),
+                        diffuse: Some(m.color),
+                        opacity: Some(m.opacity),
+                        specular: Some([0.0; 3]),
+                        specular_power: Some(0.0),
+                        mip_map_bias: Some(m.mip_map_bias),
+                        address_mode: Some(m.address_mode),
+                        color_mode: Some(m.color_mode),
+                        alpha_mode: Some(m.alpha_mode),
+                    }
+                };
+                draw.materials = root_materials.into_iter().map(&mut resolve_mat).collect();
+                draw.node_overrides = raw_overrides
+                    .into_iter()
+                    .map(|o| NodeOverride {
+                        path: o.path,
+                        pre_transform: o.pre_transform,
+                        post_transform: o.post_transform,
+                        transform: o.transform,
+                        scale: o.scale,
+                        opacity: None,
+                        current_frame: None,
+                        next_frame: None,
+                        fraction: None,
+                        materials: o.materials.into_iter().map(&mut resolve_mat).collect(),
+                    })
+                    .collect();
+            }
+            (state, model_id, draw)
         };
 
         let Some(model_id) = model_id else {
             return true;
         };
 
-        // Resolve texture names outside the renderer lock (preserving lock order).
-        let root_names: Vec<_> = root_materials.iter().map(|m| ro_views::te_texture_named(m.texture)).collect();
-        let override_names: Vec<Vec<_>> = raw_overrides
-            .iter()
-            .map(|o| o.materials.iter().map(|m| ro_views::te_texture_named(m.texture)).collect())
-            .collect();
-
         with_renderer(|r| {
-            draw.materials = resolve_materials(root_materials, root_names, r.textures_mut());
-            draw.node_overrides = raw_overrides
-                .into_iter()
-                .zip(override_names)
-                .map(|(o, names)| NodeOverride {
-                    path: o.path,
-                    pre_transform: o.pre_transform,
-                    post_transform: o.post_transform,
-                    transform: o.transform,
-                    scale: o.scale,
-                    opacity: None,
-                    current_frame: None,
-                    next_frame: None,
-                    fraction: None,
-                    materials: resolve_materials(o.materials, names, r.textures_mut()),
-                })
-                .collect();
-
             r.record_model_for(target, model_id, &draw, &view, detail, state);
         });
         true
@@ -616,11 +648,26 @@ mod live {
         let view = ModelView::from_viewport(&viewport, orthographic);
         let sampler = current_sampler();
         let (_, dx7) = rast::rasterizer_objects();
-        let named = ro_views::te_texture_named(texture);
+        let tex_gen = with_renderer(|r| r.textures_mut().generation());
 
         // SAFETY: live rasterizer, screen, optional texture, and model handle (only used for procedural mesh sync).
-        let (state, stage, model_id) = unsafe {
+        let (state, stage, model_id, resolved_tex) = unsafe {
             let (state, stage) = ge_model_state(dx7, screen, texture);
+            let resolved_tex = if !draw.materials.is_empty() || texture == 0 {
+                None
+            } else if let Some(cached) = (*cppobj::counted::<EeGeTexture>(texture)).cached_render_texture(tex_gen) {
+                cached
+            } else {
+                let named = ro_views::te_texture_named(texture);
+                let (resolved_gen, id) = with_renderer(|r| {
+                    let textures = r.textures_mut();
+                    let id =
+                        named.as_ref().and_then(|(name, load)| textures.named(name, *load, || model_texture_png(name)));
+                    (textures.generation(), id)
+                });
+                (*cppobj::counted::<EeGeTexture>(texture)).set_cached_render_texture(resolved_gen, id);
+                id
+            };
             let (existing_id, existing_dyn) = {
                 let root = &*cppobj::counted::<EeGeModel>(model.addr());
                 (root.render_model_id(), root.dynamic_render_model_id())
@@ -693,7 +740,7 @@ mod live {
                 }
                 synced
             };
-            (state, stage, model_id)
+            (state, stage, model_id, resolved_tex)
         };
 
         let Some(model_id) = model_id else {
@@ -708,12 +755,9 @@ mod live {
                 f.model_sampler = sampler;
             }
             if draw.materials.is_empty() && texture != 0 {
-                let tex_id = named
-                    .as_ref()
-                    .and_then(|(name, load)| r.textures_mut().named(name, *load, || model_texture_png(name)));
                 let (lod_bias, address_mode, color_mode, alpha_mode) = stage;
                 draw.materials.push(MaterialDrawOverride {
-                    texture: Some(tex_id),
+                    texture: Some(resolved_tex),
                     mip_map_bias: Some(lod_bias),
                     address_mode: Some(address_mode),
                     color_mode: Some(color_mode),
