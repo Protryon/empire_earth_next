@@ -3,8 +3,8 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 80
-- **Covered by live parity milestone**: 46
-- **Explicitly excluded (with reason)**: 34
+- **Covered by live parity milestone**: 49
+- **Explicitly excluded (with reason)**: 31
 - **Backed by snapshot golden**: 73/80
 - **`dbuiforms.csv` forms audited**: 38/38
 
@@ -47,10 +47,10 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `civ_builder_save_dialog` | `civ_builder` | 16 | CivBuilder Save Civilization Dialog | `iced:civ-save` | `civ_builder_save` | `civ_builder_tests::snapshot_save_dialog` |  |
 | `civ_builder_load_dialog` | `civ_builder` | 17 | CivBuilder Load Civilization Dialog | — | `civ_builder_load` | `civ_builder_tests::snapshot_load_dialog` | Deferred: tracked for next coverage wave |
 | `hud_no_selection` | `hud` | 11 | In-Game HUD — No Selection (Idle) | `iced:hud` (+ `tour:gameplay`) | `hud_idle` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
-| `hud_one_unit` | `hud` | 11 | In-Game HUD — One Unit Selected | — | `hud_selected` | `hud_tests::pixels_idle_selected_and_topbar_states` | Planned for Part 3c (HUD selection-state milestones) |
+| `hud_one_unit` | `hud` | 11 | In-Game HUD — One Unit Selected | `iced:hud-one-unit` | `hud_selected` | `hud_tests::pixels_idle_selected_and_topbar_states` |  |
 | `hud_several_units` | `hud` | 11 | In-Game HUD — Several Units Selected | `iced:hud-selected` | `hud_selected` | `hud_tests::simulator_unit_icon_bar_clicks_reach_toolkit_action` |  |
-| `hud_building` | `hud` | 11 | In-Game HUD — Building Selected (Capitol / Town Center) | — | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` | Planned for Part 3c (HUD selection-state milestones) |
-| `hud_training_queue` | `hud` | 11 | In-Game HUD — Building With Active Training Queue | — | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` | Planned for Part 3c (HUD selection-state milestones) |
+| `hud_building` | `hud` | 11 | In-Game HUD — Building Selected (Capitol / Town Center) | `iced:hud-building` | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` |  |
+| `hud_training_queue` | `hud` | 11 | In-Game HUD — Building With Active Training Queue | `iced:hud-training-queue` | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` |  |
 | `editor_default` | `scenario_editor` | — | Scenario Editor — Default Entry Shell | `iced:editor` | `editor_subscreens_map` | `scenario_editor_tests::simulator_clicks_tabs_toolbar_brushes_and_probes_widgets` |  |
 | `editor_map_tab` | `editor_subscreens` | — | Scenario Editor — Map Tab | `iced:editor-map-tab` | `editor_subscreens_map` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
 | `editor_units_tab` | `scenario_editor` | — | Scenario Editor — Units Tab | — | `scenario_editor_units` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` | Deferred: tracked for next coverage wave; verified via Simulator golden |

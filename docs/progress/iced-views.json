@@ -450,12 +450,12 @@
       "screen": "hud",
       "form_id": 11,
       "view": "In-Game HUD — One Unit Selected",
-      "fixture_reach": "fixture_game.py --exercise iced: select a single citizen",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: click idle citizen button to select 1 citizen",
+      "milestone": "hud-one-unit",
+      "exercise": "iced",
       "golden": "hud_selected",
       "simulator_test": "hud_tests::pixels_idle_selected_and_topbar_states",
-      "exclusion_reason": "Planned for Part 3c (HUD selection-state milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "hud_several_units",
@@ -474,24 +474,24 @@
       "screen": "hud",
       "form_id": 11,
       "view": "In-Game HUD — Building Selected (Capitol / Town Center)",
-      "fixture_reach": "fixture_game.py --exercise iced: select Capitol / Town Center",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: press H to select Capitol / Town Center",
+      "milestone": "hud-building",
+      "exercise": "iced",
       "golden": "hud_selected",
       "simulator_test": "hud_tests::simulator_clicks_command_card_cancel_and_control_groups",
-      "exclusion_reason": "Planned for Part 3c (HUD selection-state milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "hud_training_queue",
       "screen": "hud",
       "form_id": 11,
       "view": "In-Game HUD — Building With Active Training Queue",
-      "fixture_reach": "fixture_game.py --exercise iced: select Capitol / Town Center and queue a citizen",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: click Train Citizen (cmd 1) on Capitol / Town Center",
+      "milestone": "hud-training-queue",
+      "exercise": "iced",
       "golden": "hud_selected",
       "simulator_test": "hud_tests::simulator_clicks_command_card_cancel_and_control_groups",
-      "exclusion_reason": "Planned for Part 3c (HUD selection-state milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "editor_default",
