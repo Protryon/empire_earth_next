@@ -120,13 +120,6 @@ impl Renderer {
         Renderer::default()
     }
 
-    /// Drops every cached CPU and GPU mesh and model description (full reset).
-    pub fn clear_meshes(&mut self) {
-        self.meshes.clear();
-        self.model_store.clear();
-        self.models.clear_meshes();
-    }
-
     /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent
     /// static (glTF/CEM) models and their preloaded meshes intact across games in the same session.
     pub fn clear_dynamic_meshes(&mut self) {

@@ -353,8 +353,9 @@ pub struct ModelStore {
     models: Table<LoadedModel>,
     /// Per-slot metadata `(live_id, is_dynamic)` indexed by `ModelId::index()`.
     /// Static (`false`) entries come from glTF/CEM load; dynamic (`true`) entries are procedural models whose geometry
-    /// may change between draws (e.g. selection rings, farms). Keeping the live `ModelId` also lets [`Self::clear`]
-    /// remove every slot via [`Table::remove`] so generations advance and stale ids never alias new models.
+    /// may change between draws (e.g. selection rings, farms). Keeping the live `ModelId` lets
+    /// [`Self::clear_dynamic`] remove dynamic slots via [`Table::remove`] so generations advance and stale ids never
+    /// alias new models.
     slots: Vec<Option<(ModelId, bool)>>,
 }
 
@@ -454,16 +455,6 @@ impl ModelStore {
 
     pub fn is_empty(&self) -> bool {
         self.models.is_empty()
-    }
-
-    /// Clears all stored models (e.g. when [`MeshTable::clear`] drops cached meshes), advancing slot
-    /// generations so previously issued [`ModelId`]s become stale.
-    pub fn clear(&mut self) {
-        for entry in &mut self.slots {
-            if let Some((id, _)) = entry.take() {
-                self.models.remove(id);
-            }
-        }
     }
 
     /// Clears only dynamic/procedural models (e.g. on map teardown), advancing their slot generations while retaining

@@ -1277,8 +1277,8 @@ fn model_store_material_overrides_specular_and_handle_lifecycle() {
     assert!(store.get(id).is_none());
     assert!(store.remove(id).is_none());
 
-    // After clear(), previously issued ModelIds stay stale even when slots are reused
-    store.clear();
+    // After clear_dynamic(), previously issued dynamic ModelIds stay stale even when slots are reused
+    store.clear_dynamic();
     assert!(store.get(dyn_id).is_none());
     assert!(!store.is_dynamic(dyn_id));
     let fresh_id = store.insert(LoadedModel { root });
