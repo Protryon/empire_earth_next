@@ -513,3 +513,30 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let st = LanLobbyScreen::new(Assets::synthetic(), staging(true, true));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("lan_lobby_staging", |size| st.view::<Cpu>(size));
 }
+
+#[test]
+fn team_chat_simulator_toggles_and_sends_team_message() {
+    theme::load_test_fonts();
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), staging(false, false));
+    assert!(!s.team_chat());
+
+    // Click the Team Chat checkbox through Simulator and apply the emitted ToggleTeamChat message.
+    {
+        let mut ui = simulator(&s);
+        ui.click("Team Chat").expect("Team Chat checkbox");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(msgs, vec![Message::ToggleTeamChat]);
+    }
+    assert!(s.update(Message::ToggleTeamChat).is_empty());
+    assert!(s.team_chat());
+
+    // Type a team message and click Send through Simulator; verify Action::SendChat { team: true }.
+    s.update(Message::ChatInputChanged("Attack at dawn".into()));
+    {
+        let mut ui = simulator(&s);
+        ui.click("Send").expect("Send button");
+        let msgs: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(msgs, vec![Message::SendChat]);
+    }
+    assert_eq!(s.update(Message::SendChat), vec![Action::SendChat { text: "Attack at dawn".into(), team: true }]);
+}

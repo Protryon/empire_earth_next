@@ -175,7 +175,10 @@ EXPECTED_MILESTONES = {
         'editor-triggers-tab',
         'game-tools',
         'hud',
+        'hud-building',
+        'hud-one-unit',
         'hud-selected',
+        'hud-training-queue',
         'load-game',
         'main-menu',
         'pause-menu',
@@ -192,14 +195,19 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
+        'host-direct-connect',
         'host-lan-screen',
+        'host-lobby-help',
         'host-lobby-open',
+        'host-lobby-options',
         'host-staging-host',
         'host-staging-ready',
+        'host-staging-team-chat',
         'joiner-lan-list',
         'joiner-lan-screen',
         'joiner-lobby-open',
         'joiner-staging-joiner',
+        'joiner-staging-team-chat',
     ),
 }
 
@@ -1134,6 +1142,13 @@ def main(argv=None):
                                       blank=True)
         ev_b_blank = a.b_blank or run(exercise, switches, True, a.data, a.extra, a.owner, size=expected_size,
                                       blank=True)
+    _tools_dir = str(pathlib.Path(__file__).resolve().parent)
+    if _tools_dir not in sys.path:
+        sys.path.insert(0, _tools_dir)
+    import iced_view_coverage
+    cov_errors = iced_view_coverage.check_coverage(expected_milestones=EXPECTED_MILESTONES)
+    if cov_errors:
+        sys.exit('iced view coverage check failed:\n  ' + '\n  '.join(cov_errors))
     try:
         report = compare_runs(ev_a, ev_b, out, switches=switches, tolerance=a.tolerance,
                               max_diff=a.max_diff, overrides=overrides, exercise=exercise,
