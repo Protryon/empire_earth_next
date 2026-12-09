@@ -1021,6 +1021,7 @@ fn gltf_differential_collision_multi_node_multi_lod_multi_material() {
 /// Differential collision verification on real decoded retail glTF models:
 /// 1. `gltf_to_model` -> `cem_to_collision_model` -> `CollisionStore` vs `CemReferenceModels`
 /// 2. `EeGeModel::store_loaded` -> `World::collision` (`CollisionStore`) vs `EeGeModel` GE arrays
+///
 /// Emits `RETAIL_GLTF_DIFF: PASS (3 models)` or `RETAIL_GLTF_DIFF: SKIP (no data root)`.
 #[test]
 fn gltf_differential_collision_retail_models_when_data_root_present() {

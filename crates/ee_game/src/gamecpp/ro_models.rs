@@ -136,7 +136,7 @@ pub fn record_selection_box(segments: &[[f32; 4]; 8]) -> bool {
 
 #[cfg(not(test))]
 mod live {
-    use ee_render::dx7::draw_ffi::{ge_mesh_data, ge_mesh_key, ge_model_state};
+    use ee_render::dx7::draw_ffi::ge_model_state;
     use ee_render::ge::cppobj;
     use ee_render::ge::modobj::EeGeModel;
     use ee_render::ge::smallobj::{
@@ -420,7 +420,7 @@ mod live {
                 let root_materials = read_mats(root);
 
                 if need_procedural {
-                    proc_keys.push(ge_mesh_key(model, &[]));
+                    proc_keys.push(root.mesh_key(&[]));
                     proc_nodes.push((model, None));
                 }
 
@@ -462,7 +462,7 @@ mod live {
                         }
                         let this_proc_idx = if need_procedural {
                             let idx = proc_nodes.len();
-                            proc_keys.push(ge_mesh_key(sub_ptr, &path));
+                            proc_keys.push(m.mesh_key(&path));
                             proc_nodes.push((sub_ptr, Some(parent_idx)));
                             idx
                         } else {
@@ -487,9 +487,9 @@ mod live {
                         .iter()
                         .zip(proc_keys.iter())
                         .map(|(&(raw_handle, _), key)| {
-                            let mesh = meshes.id(key.clone(), || ge_mesh_data(raw_handle));
-                            let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                             let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
+                            let mesh = meshes.id(key.clone(), || m.mesh_data());
+                            let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                             let lod_count = m.lod_count();
                             let mat_handles = m.material_handles();
                             let mut proc_materials = Vec::with_capacity(mat_handles.len());
@@ -676,10 +676,10 @@ mod live {
             {
                 Some(id)
             } else {
-                let key = ge_mesh_key(model, &[]);
+                let key = (*cppobj::counted::<EeGeModel>(model.addr())).mesh_key(&[]);
                 let build_root = |meshes: &mut ee_render::renderer::models::MeshTable| -> Option<LoadedModel> {
                     let m = &*cppobj::counted::<EeGeModel>(model.addr());
-                    let mesh = meshes.id(key.clone(), || ge_mesh_data(model));
+                    let mesh = meshes.id(key.clone(), || m.mesh_data());
                     let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                     let lod_count = m.lod_count();
                     let mat_handles = m.material_handles();

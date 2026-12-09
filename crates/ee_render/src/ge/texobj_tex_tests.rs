@@ -847,7 +847,7 @@ fn cached_render_texture_hits_in_steady_frames_and_invalidates_on_reload_or_clea
         assert_ne!(id2, id1);
 
         // Recreating the surface invalidates the cache.
-        assert_eq!(ee_ge_tex_recreate(p, 1 as *mut c_void), OK);
+        assert_eq!(ee_ge_tex_recreate(p, std::ptr::dangling_mut::<c_void>()), OK);
         assert_eq!((*p).cached_render_texture(gen1), None, "recreate invalidates cached TextureId");
         let _ = resolve(&mut *p, &mut textures, &mut name_lookups);
         assert_eq!(name_lookups, 3);

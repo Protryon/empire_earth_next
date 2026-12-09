@@ -460,8 +460,6 @@ pub(crate) unsafe fn ee_dx7r_draw_text_clipped(text: Handle, ge_rect: *const [f3
 
 // ---- the new renderer's reads of dynamic models and GE screen state
 
-pub use crate::ge::modobj::{ge_mesh_data, ge_mesh_key};
-
 /// The units' scene's state now (what the classic model draw would draw in): GE's screen state (lighting, colour
 /// source, fog, blending, depth, alpha test), the device's ambient (its bytes) and lights in use, the culling and the
 /// viewport's depth range. When `texture` is non-zero, also returns that texture's stage settings

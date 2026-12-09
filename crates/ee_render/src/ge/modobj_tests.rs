@@ -1168,7 +1168,7 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
 
         // BFS matching ro_models.rs's lazy static hierarchy builder.
         let mut proc_nodes: Vec<(*mut c_void, Option<usize>)> = vec![(root_handle as *mut c_void, None)];
-        let mut proc_keys = vec![ge_mesh_key(root_handle as *mut c_void, &[])];
+        let mut proc_keys = vec![(*root_ptr).mesh_key(&[])];
         let mut queue: Vec<(*mut c_void, usize, Vec<u32>)> = Vec::new();
         for (sub_i, sub_ptr) in (*root_ptr).sub_model_ptrs() {
             queue.push((sub_ptr, 0, vec![sub_i as u32]));
@@ -1177,9 +1177,9 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
         while qi < queue.len() {
             let (sub_ptr, parent_idx, path) = (queue[qi].0, queue[qi].1, queue[qi].2.clone());
             let idx = proc_nodes.len();
-            proc_keys.push(ge_mesh_key(sub_ptr, &path));
-            proc_nodes.push((sub_ptr, Some(parent_idx)));
             let m = &*cppobj::counted::<EeGeModel>(sub_ptr.addr());
+            proc_keys.push(m.mesh_key(&path));
+            proc_nodes.push((sub_ptr, Some(parent_idx)));
             for (sub_i, child_ptr) in m.sub_model_ptrs() {
                 let mut sub_path = path.clone();
                 sub_path.push(sub_i as u32);
@@ -1194,9 +1194,9 @@ fn lazy_static_from_ge_model_matches_eager_register_cem_model() {
                     .iter()
                     .zip(proc_keys.iter())
                     .map(|(&(raw_handle, _), key)| {
-                        let mesh = meshes.id(key.clone(), || ge_mesh_data(raw_handle));
-                        let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                         let m = &*cppobj::counted::<EeGeModel>(raw_handle.addr());
+                        let mesh = meshes.id(key.clone(), || m.mesh_data());
+                        let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
                         let lod_count = m.lod_count();
                         let mat_handles = m.material_handles();
                         let mut proc_materials = Vec::with_capacity(mat_handles.len());
