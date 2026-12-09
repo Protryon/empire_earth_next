@@ -178,3 +178,38 @@ fn list_rows_stand_a_line_height_apart_inside_the_border() {
     assert_eq!(list_row(&f, "One", 1.0, 0)[0], PlacedGlyph { ch: 'O', x: 2.0, baseline: 2.0 + a });
     assert_eq!(list_row(&f, "Two", 1.0, 2)[0].baseline, 2.0 + 2.0 * h + a);
 }
+
+#[test]
+fn shadow_color_matches_toolkit_rule() {
+    assert_eq!(shadow_color(Color::WHITE), Color::BLACK);
+    assert_eq!(shadow_color(Color::from_rgb(0.5, 0.0, 0.0)), Color::BLACK);
+    assert_eq!(shadow_color(Color::BLACK), Color::WHITE);
+    assert_eq!(shadow_color(Color::from_rgb(0.03, 0.03, 0.03)), Color::WHITE);
+}
+
+#[test]
+fn shadowed_control_font_applies_toolkit_shadow_to_placed_text() {
+    theme::load_test_fonts();
+    let cache = FontCache::default();
+    let tk = TextLayout { fonts: &cache, window_height: 768.0, designed_height: 768.0 };
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 200.0, height: 32.0 };
+    let plain_font = ControlFont::tahoma(16, true, FontScale::Table);
+    let shadow_font = plain_font.with_shadow();
+
+    let plain = tk.label("Scenarios", rect, plain_font, 0.0, Align::Center, false, Color::WHITE).expect("plain");
+    assert_eq!(plain.shadow_spec(), None);
+
+    let light_shadowed =
+        tk.label("Scenarios", rect, shadow_font, 0.0, Align::Center, false, Color::WHITE).expect("shadowed");
+    assert_eq!(light_shadowed.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
+
+    let dark_shadowed =
+        tk.label("Scenarios", rect, shadow_font, 0.0, Align::Center, false, Color::BLACK).expect("dark shadowed");
+    assert_eq!(dark_shadowed.shadow_spec(), Some((Color::WHITE, SHADOW_OFFSET)));
+
+    let btn = tk.button("OK", rect, shadow_font, 2.0, Color::WHITE).expect("shadowed button");
+    assert_eq!(btn.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
+
+    let toggle = tk.toggle("Private", rect, shadow_font, 0.0, false, Color::WHITE).expect("shadowed toggle");
+    assert_eq!(toggle.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
+}
