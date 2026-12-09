@@ -406,7 +406,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 pub(crate) fn mm_form_ui_state_clear(map: usize) {
     let form = crate::screens::uit_direct::sh_control_form(map);
-    main_form_ffi::set_ui_state_of(form as *mut c_void, 0)
+    main_form_ffi::set_ui_state_of(form, 0)
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic() {
@@ -828,7 +828,7 @@ fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -> R) -> R {
 }
 /// `SBRF(rec)`: the call's button's form.
 fn button_form(rec: usize) -> *mut c_void {
-    crate::screens::uit_direct::sh_control_form(fc(rec).o.mButton as usize) as *mut c_void
+    crate::screens::uit_direct::sh_control_form(fc(rec).o.mButton as usize)
 }
 fn start_mode(rec: usize, mode: u32, technology: i64) {
     with_form_call(button_form(rec), |call| main_form_ffi::ee_screens_main_form_start(call, mode, technology))
@@ -1209,7 +1209,7 @@ pub(crate) fn md_calamity_check(rec: usize, x: f32, y: f32) -> i64 {
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: usize) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec) as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec));
     gaf::ee_screens_ga_cast(ga(objects(form(rec)).mCalamity), x, y)
 }
 /// `mScroll->Update(gMouse->mPosition)`.

@@ -2167,7 +2167,7 @@ pub(crate) fn cinematic_ending() -> bool {
 
 pub(crate) fn mf_start_selection(call: usize) {
     let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameSelectUnits as u32);
     let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
     // SAFETY: live `EEUICSelectUnits` control and its record
@@ -2184,7 +2184,7 @@ pub(crate) fn mf_start_selection(call: usize) {
 
 pub(crate) fn mf_start_command(call: usize) {
     let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let ctl = direct::control(form, crate::screens::ui_ids::EEMainGameControl::kMainGameCommandUnits as u32);
     let fields = direct::with_fields(ctl, |f| f.mKindRecord).unwrap_or(core::ptr::null_mut());
     // SAFETY: live `EEUICCommandUnits` control and its record
@@ -2212,7 +2212,7 @@ pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
 
 pub(crate) fn mf_wall_update(call: usize) {
     let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields = &mut mf_objects(form).mBuildWall;
     with_form_call(
         r::ui_manager().mMainGameForm,
@@ -2226,7 +2226,7 @@ pub(crate) fn mf_wall_update(call: usize) {
 
 pub(crate) fn mf_gate_update(call: usize) {
     let form = fc(call).o.mForm;
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields = &mut mf_objects(form).mBuildGate;
     with_form_call(
         r::ui_manager().mMainGameForm,
@@ -2638,7 +2638,7 @@ pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
 }
 
 pub(crate) fn md_preview(call: usize) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(fc(call).o.mForm as usize);
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(fc(call).o.mForm);
     let p = Ge2DPoint { x, y };
     sys::ee_units_ghost_body(
         ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
@@ -3113,7 +3113,7 @@ pub(crate) fn sbt_object_face_icon(call: usize) {
 }
 
 pub(crate) fn sbt_draw_count(button: usize) {
-    let form = crate::screens::uit_direct::sh_control_form(button) as Cpp;
+    let form = crate::screens::uit_direct::sh_control_form(button);
     let r = direct::with_fields(button as Cpp, |f| f.mRectangle).unwrap_or_default();
     let queue = with_rec!(button, StatusButtonObjects, crate::screens::hud_fields::EeScreensStatusButtonObjects, |f| f
         .mBuildQueue);

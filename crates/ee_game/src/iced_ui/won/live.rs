@@ -32,10 +32,7 @@ pub fn install_lobby_filter() {
 
 /// The lobby's window manager has a modal dialog up (UI thread).
 fn lobby_modal_open() -> bool {
-    use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmField};
-    let manager = ee_won_gui::gamewin::ee_won_wm_default() as isize;
-    ee_won_gui::gamewin::made::wm_obj(manager)
-        .is_some_and(|wm| wm.call(EeWonWmCall::GetField, EeWonWmField::ModalComponent as isize, 0, 0, 0) != 0)
+    ee_won_gui::gamewin::modal_open()
 }
 
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
