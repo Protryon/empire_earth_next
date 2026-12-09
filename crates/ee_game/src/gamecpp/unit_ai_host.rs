@@ -167,10 +167,9 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
                 let node = crate::tech_tree::objects::live(a as usize);
                 let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
-                let ev = ee_sim::scenario::event::ee_scenario_ev_event(ev_id);
-                let eff_idx = *(*ev).mEffects;
-                let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as u32);
-                (*eff).mNewUnitClass as i64
+                let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
+                let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
+                eff.mNewUnitClass as i64
             }
             EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
             EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {

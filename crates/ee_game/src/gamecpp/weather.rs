@@ -648,7 +648,7 @@ pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
 /// a weather step every 5 s, at most three storms at a time.
 pub fn ee_gamecpp_env_init(manager: *mut c_void) {
     let m = manager as P;
-    ee_sim::scenario::world_views::register_environment(|m| ef(m as P) as *const _);
+    ee_sim::scenario::world_views::register_environment(|m| ef(m as P).mIsEnabled);
     ef(m).mState = 0;
     ef(m).mWind = 1.25e-06f32;
     ef(m).mWindTarget = 1.25e-06f32;

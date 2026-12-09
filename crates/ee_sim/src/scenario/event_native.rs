@@ -350,12 +350,6 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 let mut name = [0u8; 100];
                 read(a[0], &mut name)
             }
-            EE_SCENARIO_EV_READ_EFFECTS => {
-                let e = &*core::ptr::with_exposed_provenance::<EeScenarioEvent>(a[1] as usize);
-                let out =
-                    core::slice::from_raw_parts_mut(e.mEffects.cast::<u8>(), e.mNumEffects.wrapping_mul(4) as usize);
-                read(a[0], out)
-            }
             _ => return None,
         })
     }
