@@ -37,16 +37,13 @@ mod game {
         player.names.mHumanName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
         player.civilization.mName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
         crate::civilization::ee_gamecpp_civ_init(std::ptr::from_mut(&mut player.civilization).cast());
-        player.statistics.mStats =
-            ee_sim::units::player_stats::PlayerStatsHandle::from_ptr(ee_sim::units::player_stats::ee_units_stats_new());
         player.statistics.mName = UWideStringHandle::from_ptr(EeUWideStringObj::new().rec);
         ee_sim::units::player_events::ee_units_events_init(
             &mut player.events,
             crate::gamecpp::player_hosts::ee_plcpp_events_host,
         );
-        let raw = Box::into_raw(player);
-        let p = raw as P;
-        let pv = raw.cast::<c_void>();
+        let pv = std::ptr::from_mut(&mut *player).cast::<c_void>();
+        let p = crate::sim_world::with_world_mut(|w| w.register_unplaced_player(player)) as P;
         // the constructor's body
         ee_sim::units::player::ee_units_player_set_host(crate::gamecpp::player_hosts::ee_plcpp_host);
         crate::rts::units::ffi::ee_rts_player_reset(pv);
@@ -69,7 +66,7 @@ mod game {
                 let pl = player_mut(p);
                 pl.kind.mKind = EeUnitsPlayerKindTag::Human;
                 pl.names.mHumanName.as_obj().assign_str("");
-                pl.objects.mHumanPlayer = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(raw.cast());
+                pl.objects.mHumanPlayer = ee_sim::units::player_objects::HumanPlayerHandle::from_ptr(pv.cast());
             }
             NewKind::Computer => ee_sim::cp::player_game::ee_cp_pl_construct(player_mut(p)),
         }
@@ -104,18 +101,13 @@ mod game {
                 crate::gamecpp::player_hosts::ee_plcpp_events_host,
             );
             pl.statistics.mName.as_obj().free();
-            ee_sim::units::player_stats::ee_units_stats_free(pl.statistics.mStats.as_ptr());
             pl.civilization.mName.as_obj().free();
             ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
             pl.names.mHumanName.as_obj().free();
             pl.names.mCivilizationFile.as_obj().free();
             pl.names.mName.as_obj().free();
-            // If installed in `World::players`, take ownership out of `World` and drop it; otherwise drop directly.
-            let owned = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
-            match owned {
-                Some(boxed) => drop(boxed),
-                None => drop(Box::from_raw(p as *mut Player)),
-            }
+            // Take ownership out of `World` (whether placed in `players` or still in `unplaced_players`) and drop it.
+            let _ = crate::sim_world::with_world_mut(|w| w.take_player_by_addr(p));
         }
     }
 }

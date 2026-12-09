@@ -30,6 +30,9 @@ pub struct World {
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
+    /// Live players allocated by `player_alloc::new` before `set_player` moves them into `players[id]`.
+    #[allow(clippy::vec_box)] // each player's heap address is its stable transitional handle
+    unplaced_players: Vec<Box<Player>>,
     /// Non-owning addresses of players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [usize; PlayerId::MAX_SLOTS],
@@ -65,6 +68,7 @@ impl Default for World {
         Self {
             unit_classes: UnitClassTable::default(),
             players: std::array::from_fn(|_| None),
+            unplaced_players: Vec::new(),
             staging_players: [0; PlayerId::MAX_SLOTS],
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
@@ -155,6 +159,53 @@ impl World {
         self.players[id.index()].replace(player)
     }
 
+    /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
+    /// stable transitional handle address.
+    pub fn register_unplaced_player(&mut self, player: Box<Player>) -> u64 {
+        let handle = player.as_handle();
+        self.unplaced_players.push(player);
+        handle
+    }
+
+    /// Moves a registered unplaced [`Player`] (matching `handle`) into slot `id`, returning any previously stored
+    /// player in that slot. If `handle` is already in slot `id`, returns `None`.
+    pub fn install_player_from_handle(&mut self, id: PlayerId, handle: u64) -> Option<Box<Player>> {
+        if self.players[id.index()].as_deref().is_some_and(|p| p.as_handle() == handle) {
+            self.staging_players[id.index()] = 0;
+            return None;
+        }
+        if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
+            let player = self.unplaced_players.swap_remove(pos);
+            return self.set_player(id, player);
+        }
+        None
+    }
+
+    /// Shared access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle(&self, handle: u64) -> Option<&Player> {
+        if handle == 0 {
+            return None;
+        }
+        self.players
+            .iter()
+            .filter_map(|slot| slot.as_deref())
+            .find(|p| p.as_handle() == handle)
+            .or_else(|| self.unplaced_players.iter().map(|p| &**p).find(|p| p.as_handle() == handle))
+    }
+
+    /// Mutable access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle_mut(&mut self, handle: u64) -> Option<&mut Player> {
+        if handle == 0 {
+            return None;
+        }
+        if let Some(pl) =
+            self.players.iter_mut().filter_map(|slot| slot.as_deref_mut()).find(|p| p.as_handle() == handle)
+        {
+            return Some(pl);
+        }
+        self.unplaced_players.iter_mut().map(|p| &mut **p).find(|p| p.as_handle() == handle)
+    }
+
     /// Records the transitional address of a player staged in `EEGameState` before ownership moves to [`World`].
     pub fn stage_player(&mut self, id: PlayerId, addr: usize) {
         if self.players[id.index()].is_none() {
@@ -181,6 +232,9 @@ impl World {
                 self.staging_players[i] = 0;
                 return slot.take();
             }
+        }
+        if let Some(pos) = self.unplaced_players.iter().position(|p| (std::ptr::from_ref(&**p) as usize) == addr) {
+            return Some(self.unplaced_players.swap_remove(pos));
         }
         None
     }
