@@ -138,6 +138,10 @@ const IDS_AREA_NAME: u32 = 30307;
 const IDS_CENTER_CAMERA_ON_AREA: u32 = 30325;
 const IDS_SELECT_RECT_AREA: u32 = 30700;
 const IDS_SELECT_TOWN_TILE: u32 = 30702;
+const IDS_UP: u32 = 7091;
+const IDS_DOWN: u32 = 7092;
+const IDS_SORT: u32 = 20541;
+const IDS_CPU: u32 = 30455;
 
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
@@ -368,6 +372,7 @@ pub struct Snapshot {
     pub area_mode: AreaMode,
     pub area_mode_labels: [String; 2],
     pub area_list_labels: [String; 3],
+    pub area_sort_labels: [String; 3],
     pub area_center_label: String,
     pub areas_tree: Vec<TreeNode>,
     pub selected_area: Option<u32>,
@@ -526,11 +531,12 @@ impl Snapshot {
             player_rows.push(PlayerRowSnapshot { title, color_rgb, resources, start_epoch, end_epoch });
         }
 
+        let cpu_str = tr(host, IDS_CPU);
         let players: Vec<PaletteItem> = host
             .list_lines(CTL_PLAYER_COMBO)
             .into_iter()
             .enumerate()
-            .map(|(i, name)| PaletteItem::new(i as u32, if i == 0 { human_str.clone() } else { "CPU".into() }, name))
+            .map(|(i, name)| PaletteItem::new(i as u32, if i == 0 { human_str.clone() } else { cpu_str.clone() }, name))
             .collect();
         let selected_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0) as u32;
 
@@ -561,6 +567,7 @@ impl Snapshot {
                 .unwrap_or_else(|| tr(host, AreaMode::TownTile.string_id())),
         ];
         let area_list_labels = [tr(host, IDS_AREA_NEW), tr(host, IDS_AREA_DUPLICATE), tr(host, IDS_AREA_DELETE)];
+        let area_sort_labels = [tr(host, IDS_UP), tr(host, IDS_DOWN), tr(host, IDS_SORT)];
         let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BTN, IDS_CENTER_CAMERA_ON_AREA);
         let areas_tree: Vec<TreeNode> = host
             .list_lines(CTL_AREA_ENTRY_LIST)
@@ -708,6 +715,7 @@ impl Snapshot {
             area_mode,
             area_mode_labels,
             area_list_labels,
+            area_sort_labels,
             area_center_label,
             areas_tree,
             selected_area,
@@ -1397,25 +1405,25 @@ impl EditorSubscreensScreen {
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_up",
-                "^",
+                self.snapshot.area_sort_labels[0].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_INC_PRIORITY),
-                Length::Fixed(28.0),
+                Length::Fixed(34.0),
                 Length::Fixed(26.0),
             ),
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_down",
-                "v",
+                self.snapshot.area_sort_labels[1].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_DEC_PRIORITY),
-                Length::Fixed(28.0),
+                Length::Fixed(44.0),
                 Length::Fixed(26.0),
             ),
             flat_btn::<R>(
                 self.flat_skin(false),
                 "esub_area_sort",
-                "A-Z",
+                self.snapshot.area_sort_labels[2].as_str(),
                 Message::AreaListEvent(EE_SCREENS_SE_ALPHA_SORT),
-                Length::Fixed(36.0),
+                Length::Fixed(40.0),
                 Length::Fixed(26.0),
             ),
         ]

@@ -1133,9 +1133,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 }
 
 /// Scans `src` (with `#[cfg(test)]` and `//` comments stripped) for hardcoded alphabetic string literals passed
-/// directly to user-facing UI widget constructors (`text("...")`, `FlatButton::new(..., "...")`,
-/// `SkinnedButton::new(..., "...")`, `SkinnedCheckbox::new(..., "...")`, `label("...")`, `tk.button("...")`,
-/// `tk.combo("...")`, `text_input("...", ...)`, `checkbox("...", ...)`).
+/// directly — or via `format!("...")`, `.into()`, `.to_string()`, `String::from("...")`, or `if/else` expressions —
+/// to user-facing UI widget constructors (`text(...)`, `text_input(...)`, `checkbox(...)`, `label(...)`,
+/// `make_label(...)`, `tk.button(...)`, `tk.combo(...)`, `flat_btn(...)`, `FlatButton::new(...)`,
+/// `SkinnedButton::new(...)`, `SkinnedCheckbox::new(...)`, `PaletteItem::new(...)`).
 fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
     let code = match src.find("#[cfg(test)]") {
         Some(idx) => &src[..idx],
@@ -1180,8 +1181,26 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         }
         None
     };
-    // Skips one top-level comma-separated argument inside `(...)`, stopping just after the `,`.
-    let skip_arg = |mut i: usize| -> Option<usize> {
+    // Skips an optional turbofish `::<...>` before `(`.
+    let skip_turbofish = |i: usize| -> usize {
+        let i = skip_ws(i);
+        if i + 3 <= bytes.len() && &bytes[i..i + 3] == b"::<" {
+            let mut j = i + 3;
+            let mut depth = 1i32;
+            while j < bytes.len() && depth > 0 {
+                match bytes[j] {
+                    b'<' => depth += 1,
+                    b'>' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            return skip_ws(j);
+        }
+        i
+    };
+    // Returns `(arg_end, next_after_comma_if_any)` for one top-level comma-separated argument inside `(...)`.
+    let scan_arg = |mut i: usize| -> Option<(usize, Option<usize>)> {
         let mut depth = 0i32;
         while i < bytes.len() {
             match bytes[i] {
@@ -1195,12 +1214,12 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
                 }
                 b')' | b']' | b'}' => {
                     if depth == 0 {
-                        return None;
+                        return Some((i, None));
                     }
                     depth -= 1;
                     i += 1;
                 }
-                b',' if depth == 0 => return Some(i + 1),
+                b',' if depth == 0 => return Some((i, Some(i + 1))),
                 _ => i += 1,
             }
         }
@@ -1219,6 +1238,88 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         }
         false
     };
+    // Extracts hardcoded user-facing literals from a caption argument slice `clean[start..end]`:
+    // direct `"..."`, `"..." .into()` / `.to_string()`, `String::from("...")`, `format!("...", ...)`,
+    // and branches inside `if ... { ... } else { ... }`.
+    fn collect_caption_literals(
+        clean: &str,
+        start: usize,
+        end: usize,
+        read_str: &dyn Fn(usize) -> Option<(String, usize)>,
+        out: &mut Vec<(usize, String)>,
+    ) {
+        let bytes = clean.as_bytes();
+        let mut i = start;
+        while i < end && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= end {
+            return;
+        }
+        // Direct string literal (including `"foo".into()`, `"foo".to_string()`, etc.)
+        if bytes[i] == b'"' {
+            if let Some((lit, _)) = read_str(i) {
+                out.push((i, lit));
+            }
+            return;
+        }
+        let rest = &clean[i..end];
+        // `format!("...", ...)` or `String::from("...")`
+        for prefix in ["format!", "String::from", "Cow::Borrowed"] {
+            if let Some(after_prefix) = rest.strip_prefix(prefix) {
+                let mut p = i + prefix.len();
+                let _ = after_prefix;
+                while p < end && bytes[p].is_ascii_whitespace() {
+                    p += 1;
+                }
+                if p < end && bytes[p] == b'(' {
+                    p += 1;
+                    while p < end && bytes[p].is_ascii_whitespace() {
+                        p += 1;
+                    }
+                    if let Some((lit, _)) = read_str(p) {
+                        out.push((p, lit));
+                    }
+                }
+                return;
+            }
+        }
+        // `if <cond> { <branch> } else { <branch> }` — inspect each `{ ... }` branch.
+        if rest.starts_with("if ") || rest.starts_with("if(") {
+            let mut j = i;
+            while j < end {
+                if bytes[j] == b'"' {
+                    if let Some((_, next)) = read_str(j) {
+                        j = next;
+                        continue;
+                    }
+                }
+                if bytes[j] == b'{' {
+                    let b_start = j + 1;
+                    let mut depth = 1i32;
+                    j += 1;
+                    while j < end && depth > 0 {
+                        match bytes[j] {
+                            b'"' => {
+                                if let Some((_, next)) = read_str(j) {
+                                    j = next;
+                                    continue;
+                                }
+                            }
+                            b'{' => depth += 1,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    let b_end = j.saturating_sub(1);
+                    collect_caption_literals(clean, b_start, b_end, read_str, out);
+                    continue;
+                }
+                j += 1;
+            }
+        }
+    }
 
     // (callee_suffix, 0-based argument index that carries the user-facing caption)
     const CALLS: &[(&str, usize)] = &[
@@ -1229,9 +1330,12 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         ("make_label", 0),
         ("tk.button", 0),
         ("tk.combo", 0),
+        ("flat_btn", 2),
         ("FlatButton::new", 2),
         ("SkinnedButton::new", 2),
         ("SkinnedCheckbox::new", 2),
+        ("PaletteItem::new", 1),
+        ("PaletteItem::new", 2),
     ];
 
     let mut findings = Vec::new();
@@ -1240,13 +1344,14 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         for &(callee, arg_idx) in CALLS {
             if clean[i..].starts_with(callee) {
                 let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
+                let is_string_lookup = callee == "text" && clean[..i].ends_with("lobbystrings::");
                 let after = i + callee.len();
-                let open_pos = skip_ws(after);
-                if boundary_before && open_pos < bytes.len() && bytes[open_pos] == b'(' {
+                let open_pos = skip_turbofish(after);
+                if boundary_before && !is_string_lookup && open_pos < bytes.len() && bytes[open_pos] == b'(' {
                     let mut pos = skip_ws(open_pos + 1);
                     let mut ok = true;
                     for _ in 0..arg_idx {
-                        if let Some(next) = skip_arg(pos) {
+                        if let Some((_, Some(next))) = scan_arg(pos) {
                             pos = skip_ws(next);
                         } else {
                             ok = false;
@@ -1254,10 +1359,14 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
                         }
                     }
                     if ok {
-                        if let Some((lit, _)) = read_str(pos) {
-                            if has_words(&lit) {
-                                let line_no = clean[..pos].bytes().filter(|&b| b == b'\n').count() + 1;
-                                findings.push((line_no, format!("{callee}(..., {lit:?})")));
+                        if let Some((arg_end, _)) = scan_arg(pos) {
+                            let mut lits = Vec::new();
+                            collect_caption_literals(&clean, pos, arg_end, &read_str, &mut lits);
+                            for (lit_pos, lit) in lits {
+                                if has_words(&lit) {
+                                    let line_no = clean[..lit_pos].bytes().filter(|&b| b == b'\n').count() + 1;
+                                    findings.push((line_no, format!("{callee}(..., {lit:?})")));
+                                }
                             }
                         }
                     }
@@ -1271,24 +1380,31 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
 
 #[test]
 fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
-    // Self-check: verify the scanner catches real user-facing literals and ignores comments/symbols/variables.
+    // Self-check: verify the scanner catches direct literals, flat_btn turbofish, format!, .into(), and if/else
+    // captions while ignoring comments, pure symbols, and variable captions.
     let sample_bad = r#"
         let a = text("Hello World");
         let b = FlatButton::new(skin, "btn_save", "Save");
         let c = tk.label("Campaign Name", rect, font, 0.0, align, false, Color::BLACK);
+        let d = flat_btn::<R>(skin, "esub_area_sort", "A-Z", msg, w, h);
+        let e = text(format!("Items: {}", n));
+        let f = PaletteItem::new(0, if i == 0 { human } else { "CPU".into() }, name);
+        let g = text("Direct".into());
         // let ignored = text("Commented out");
         let ok1 = text(">>");
         let ok2 = FlatButton::new(skin, "btn_save", label_var);
+        let ok3 = text(format!("{}: {}", k, v));
     "#;
     let self_hits = find_hardcoded_ui_literals(sample_bad);
-    assert_eq!(self_hits.len(), 3, "scanner self-test expected 3 hits, got {self_hits:?}");
+    assert_eq!(self_hits.len(), 7, "scanner self-test expected 7 hits, got {self_hits:?}");
 
-    let iced_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/iced_ui");
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let iced_dir = manifest_dir.join("src/iced_ui");
     const NON_SCREEN_FILES: &[&str] =
         &["mod.rs", "runtime.rs", "mailbox.rs", "theme.rs", "toolkit_text.rs", "golden.rs"];
 
-    let mut scanned = 0usize;
-    let mut violations = Vec::new();
+    let mut files_to_scan: Vec<(String, std::path::PathBuf)> = Vec::new();
+    // 1. Top-level iced_ui screen modules
     let mut entries: Vec<_> = std::fs::read_dir(&iced_dir).expect("read src/iced_ui").filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -1297,18 +1413,42 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         if !name.ends_with(".rs") || name.ends_with("_tests.rs") || NON_SCREEN_FILES.contains(&name) {
             continue;
         }
-        scanned += 1;
-        let src = std::fs::read_to_string(&path).expect("read screen source");
+        files_to_scan.push((name.to_string(), path));
+    }
+    // 2. won/ and bridge/ subdirectories
+    for sub in ["won", "bridge"] {
+        let sub_dir = iced_dir.join(sub);
+        let mut sub_entries: Vec<_> =
+            std::fs::read_dir(&sub_dir).expect("read iced_ui subdir").filter_map(Result::ok).collect();
+        sub_entries.sort_by_key(|e| e.file_name());
+        for entry in sub_entries {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+                continue;
+            }
+            files_to_scan.push((format!("{sub}/{name}"), path));
+        }
+    }
+    // 3. Shared editor widgets in crates/ee_iced/src/editor.rs
+    let ee_iced_editor = manifest_dir.join("../ee_iced/src/editor.rs");
+    assert!(ee_iced_editor.is_file(), "missing {}", ee_iced_editor.display());
+    files_to_scan.push(("ee_iced/src/editor.rs".to_string(), ee_iced_editor));
+
+    let mut violations = Vec::new();
+    for (label, path) in &files_to_scan {
+        let src = std::fs::read_to_string(path).expect("read screen source");
         for (line_no, desc) in find_hardcoded_ui_literals(&src) {
-            violations.push(format!("{name}:{line_no}: {desc}"));
+            violations.push(format!("{label}:{line_no}: {desc}"));
         }
     }
 
-    assert!(scanned >= 25, "expected to scan >= 25 iced_ui screen files, scanned {scanned}");
+    let scanned = files_to_scan.len();
+    assert!(scanned >= 38, "expected to scan >= 38 iced_ui + won/bridge/editor files, scanned {scanned}");
     assert!(
         violations.is_empty(),
-        "found hardcoded user-facing literals in iced_ui screen sources (route through string table IDs instead):\n{}",
+        "found hardcoded user-facing literals in iced UI sources (route through string table IDs instead):\n{}",
         violations.join("\n")
     );
-    eprintln!("OK: audited {scanned} iced_ui screen source files with 0 hardcoded user-facing literals");
+    eprintln!("OK: audited {scanned} iced UI source files (screens + won/ + bridge/ + ee_iced/editor.rs) with 0 hardcoded user-facing literals");
 }
