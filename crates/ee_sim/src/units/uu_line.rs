@@ -82,6 +82,16 @@ pub(crate) const TAG_CBTL: u32 = u32::from_le_bytes(*b"CBTL");
 pub trait LfHost {
     /// one statement (`EE_UNITS_LF_*`)
     fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64;
+    /// complex unit `complex`'s `mPhysicalModel.GetLocation()` flattened to 16 floats
+    fn location_matrix(&mut self, complex: u64) -> [f32; 16];
+    /// `FindTurretPart(model, list, index)`: `(status, part_index)` (`status == 0` when found)
+    fn find_turret(&mut self, model: u64, list: u64, index: u32) -> (i32, u32);
+    /// model's bounding box top at `frame`
+    fn box_top(&mut self, model: u64, complex: u64, frame: u32) -> [f32; 3];
+    /// tag point's local position at `frame`
+    fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3];
+    /// model part's internal transform at `frame`, flattened to 16 floats
+    fn internal_transform(&mut self, link: u64, frame: u32) -> [f32; 16];
     /// `EEIsTileTopAbove(x, y, height, &wall, bare)` (uu_world.rs, noted): above, the wall found
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64);
     /// `EESimCaptureRecord::Active()`
@@ -133,7 +143,7 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
     let complex = op(h, EE_UNITS_LF_COMPLEX, unit) as u64;
     let mut i = EeCombatWeaponIn::default();
     let mut chain: Vec<[f32; 16]> = Vec::new();
-    h.lf(EE_UNITS_LF_LOCATION, complex, 0, i.location.as_mut_ptr() as i64, 0, &mut [0.0; 4]);
+    i.location = h.location_matrix(complex);
     if bare {
         i.kind = EE_COMBAT_WEAPON_KIND_BARE;
     } else {
@@ -146,10 +156,8 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
         let mut point = 0u64;
         if op(h, EE_UNITS_LF_NUM_PARTS, model) as u32 > 0 {
             i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
-            let mut part: u32 = 0;
-            let found =
-                h.lf(EE_UNITS_LF_FIND_TURRET, model, list, index as i64, &mut part as *mut u32 as i64, &mut [0.0; 4]);
-            if found as i32 == 0 {
+            let (found, part) = h.find_turret(model, list, index);
+            if found == 0 {
                 i.turret = 1;
                 i.yaw = opf(h, EE_UNITS_LF_TURRET_ANGLE, complex, part as i64);
             }
@@ -159,14 +167,13 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, unit: u64, bare: bool) -> f32 {
             point = h.lf(EE_UNITS_LF_LIST_TAG_POINT, list, 0, index as i64, 0, &mut [0.0; 4]) as u64;
         } else {
             i.kind = EE_COMBAT_WEAPON_KIND_BOX;
-            h.lf(EE_UNITS_LF_BOX_TOP, model, complex, frame as i64, i.top.as_mut_ptr() as i64, &mut [0.0; 4]);
+            i.top = h.box_top(model, complex, frame);
         }
         if point != 0 {
-            h.lf(EE_UNITS_LF_POINT_LOCAL, point, 0, frame as i64, i.point.as_mut_ptr() as i64, &mut [0.0; 4]);
+            i.point = h.point_local(point, frame);
             let mut link = op(h, EE_UNITS_LF_POINT_MODEL, point) as u64;
             while link != 0 {
-                let mut step = [0.0f32; 16];
-                h.lf(EE_UNITS_LF_INTERNAL_TRANSFORM, link, 0, frame as i64, step.as_mut_ptr() as i64, &mut [0.0; 4]);
+                let step = h.internal_transform(link, frame);
                 chain.push(step);
                 i.chain += 1;
                 link = op(h, EE_UNITS_LF_PARENT, link) as u64;
@@ -209,8 +216,7 @@ fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
     let frame = op(h, EE_UNITS_LF_FRAME, complex) as u32;
     t.present = 1;
     let model = op(h, EE_UNITS_LF_MODEL, target) as u64;
-    let mut top = [0.0f32; 3];
-    h.lf(EE_UNITS_LF_BOX_TOP, model, complex, frame as i64, top.as_mut_ptr() as i64, &mut [0.0; 4]);
+    let top = h.box_top(model, complex, frame);
     t.box_top = top[2];
     t.scale = opf(h, EE_UNITS_LF_STATS_SCALE, target, 0);
     t.built = i32::from(op(h, EE_UNITS_LF_BUILT, complex) != 0);
@@ -322,6 +328,36 @@ pub(crate) mod game {
                     0
                 }
             }
+        }
+        fn location_matrix(&mut self, complex: u64) -> [f32; 16] {
+            let m = crate::units::host_fwd::unit_transform(complex);
+            [
+                m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2],
+                m[2][3], m[3][0], m[3][1], m[3][2], m[3][3],
+            ]
+        }
+        fn find_turret(&mut self, model: u64, list: u64, index: u32) -> (i32, u32) {
+            let tag = (crate::host::game().ee_units_tag_op)(1, list, index as usize).0;
+            let (tag_model, _) = (crate::host::game().ee_units_tag_op)(2, tag, 0);
+            let mut part = 0u32;
+            let status = (crate::host::game().ee_preload_find_turret_part)(model, tag_model, &mut part);
+            (status, part)
+        }
+        fn box_top(&mut self, model: u64, complex: u64, frame: u32) -> [f32; 3] {
+            let anim = crate::units::rec::with_unit(complex, |u| u.complex.mAnimation as usize).unwrap_or(0);
+            let gm = (crate::host::game().ee_units_gobj_model)(model, anim);
+            (crate::host::game().ee_units_gemod_box_top)(gm, frame)
+        }
+        fn point_local(&mut self, point: u64, frame: u32) -> [f32; 3] {
+            let (tag_model, tag_index) = (crate::host::game().ee_units_tag_op)(2, point, 0);
+            (crate::host::game().ee_units_gemod_tag_point)(tag_model, [tag_index as u32, frame])
+        }
+        fn internal_transform(&mut self, link: u64, frame: u32) -> [f32; 16] {
+            let m = (crate::host::game().ee_units_gemod_internal_transform)(link, frame);
+            [
+                m[0][0], m[0][1], m[0][2], m[0][3], m[1][0], m[1][1], m[1][2], m[1][3], m[2][0], m[2][1], m[2][2],
+                m[2][3], m[3][0], m[3][1], m[3][2], m[3][3],
+            ]
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             crate::units::uu_ffi::tile_top_above(x, y, height, bare)
