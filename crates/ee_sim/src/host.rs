@@ -217,7 +217,7 @@ pub struct GameHost {
     pub ee_units_pm_host_ground_point: fn(f32, f32, f32) -> [f32; 3],
     pub ee_units_pm_host_terrain_tilt: fn(&[f32; 16], u8) -> f32,
     pub ee_units_pm_host_carrier: fn(i32, u64, i32, Option<&mut [f32; 16]>, Option<&mut [f32; 3]>) -> u64,
-    pub ee_units_pm_host_edge_plane: fn(i32) -> *const f32,
+    pub ee_units_pm_host_edge_plane: fn(i32) -> ee_base::math::types::Ge3DPlane,
     pub ee_units_pm_host_mesh: fn(i32, f32, f32) -> f32,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
     pub ee_gamecpp_map_place_on_ground: fn(*mut c_void),
