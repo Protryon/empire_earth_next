@@ -294,13 +294,11 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         // the effect's objects (the effect screen's only: its record's list)
         EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => {
             // SAFETY: p1 is the live effect
-            ee_sim::scenario::elements::of_handle::<EESMEffect>(p[1]).mObjects.mCount as i32
+            ee_sim::scenario::elements::of_handle::<EESMEffect>(p[1]).mObjects.items.len() as i32
         }
         EE_SCREENS_SEET_OP_OBJECT if !condition => {
-            // SAFETY: p1 is the live effect; i2 indexes its objects
-            unsafe {
-                *ee_sim::scenario::elements::of_handle::<EESMEffect>(p[1]).mObjects.mData.add(i[2] as usize) as i32
-            }
+            // p1 is the live effect; i2 indexes its objects
+            ee_sim::scenario::elements::of_handle::<EESMEffect>(p[1]).mObjects.items[i[2] as usize] as i32
         }
         EE_SCREENS_SEET_OP_DISPLAY => {
             direct::control_virtual(at(), EeUiOp::SetDisplayMode, i[2] as u32 as isize, 0, &mut [0.0; 4]);

@@ -316,7 +316,9 @@ pub fn behavior_ptr(id: Option<BehaviorId>) -> *const ee_data::tables::EeDataUni
 pub fn behavior_fields(id: Option<BehaviorId>) -> Option<&'static ee_data::tables::EeDataUnitBehaviorFields> {
     let p = behavior_ptr(id);
     (!p.is_null()).then(|| {
-        crate::world::view::Record::<ee_data::tables::EeDataUnitBehaviorFields>::at_offset(p as usize, 0).get()
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::view::Record::<ee_data::tables::EeDataUnitBehaviorFields>::at_offset(p as usize, 0) }
+            .get()
     })
 }
 

@@ -86,7 +86,9 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_SOUND_FRAME => {
                 let model = crate::units::host_fwd::unit_model(unit);
-                crate::units::rec::with_graphic(model, |g| g.mSound1Frames[b as usize] as i32 as i64).unwrap_or(0)
+                // SAFETY: a live graphic object handle (host contract, unverified: census-laundering.md)
+                unsafe { crate::units::rec::with_graphic(model, |g| g.mSound1Frames[b as usize] as i32 as i64) }
+                    .unwrap_or(0)
             }
             EE_UNITS_CG_FACES_POINT => {
                 let class = u()?.class()?.handle();
@@ -105,7 +107,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_SET_TRANSFORMATION => {
                 // SetTransformation(t, true): the transformation's x and y (its last column)
-                let m = crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(b as usize, 0).get();
+                // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+                let m = unsafe { crate::world::view::Record::<[[f32; 4]; 4]>::at_offset(b as usize, 0) }.get();
                 let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
                 crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0);
                 0
@@ -172,7 +175,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             }
             EE_UNITS_CG_LOCATION => {
                 let rows = u()?.transform();
-                *crate::world::unit_arrays::mut_at::<[[f32; 4]; 4]>(b as usize) = rows;
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                *unsafe { crate::world::unit_arrays::mut_at::<[[f32; 4]; 4]>(b as usize) } = rows;
                 0
             }
             // the goals' accessors and the unit's timers, each inline over a Rust entry point or a record member
@@ -185,7 +189,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             EE_UNITS_CG_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(a) as i64,
             EE_UNITS_CG_GROUND_TARGET => {
                 let point = crate::combat::goal_objects::ee_combat_ground_target_point(a);
-                *crate::world::unit_arrays::mut_at::<ee_base::math::types::Ge3DPoint>(b as usize) = point;
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                *unsafe { crate::world::unit_arrays::mut_at::<ee_base::math::types::Ge3DPoint>(b as usize) } = point;
                 0
             }
             EE_UNITS_CG_PATH_ATTEMPTS => {
@@ -265,7 +270,8 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
                 1,
             ) != 0,
         ),
-        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
+        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+        crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => unsafe { crate::units::waypoints::list(object) }.len() as u32,
         crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => crate::units::goal_obj::goal_path_attempts(goal) as u32,
         EE_COMBAT_Q_TARGETABLE => {
             let class = crate::units::rec::unit_class_handle(object);
@@ -386,9 +392,12 @@ pub(crate) fn world_context(
             }
             crate::combat::damage::EE_COMBAT_W_TAKE_HIT => {
                 let owner = crate::units::cu_fwd_view::owner(other);
-                let id = crate::world::unit_arrays::ref_at::<crate::world::player_fields::EeUnitsRtsPlayerFields>(
-                    crate::world::player_fields::rts_of(owner) as usize,
-                )
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                let id = unsafe {
+                    crate::world::unit_arrays::ref_at::<crate::world::player_fields::EeUnitsRtsPlayerFields>(
+                        crate::world::player_fields::rts_of(owner) as usize,
+                    )
+                }
                 .mPlayerID as u32;
                 crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as i32 as i64, id, 1);
                 0
@@ -433,9 +442,12 @@ pub(crate) fn world_context(
                 crate::units::uu_line::game::ee_units_lf_line_blocked(
                     object,
                     other,
-                    crate::world::unit_arrays::mut_at(a[0] as usize),
-                    crate::world::unit_arrays::mut_at(a[1] as usize),
-                    crate::world::unit_arrays::mut_at(a[2] as usize),
+                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                    unsafe { crate::world::unit_arrays::mut_at(a[0] as usize) },
+                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                    unsafe { crate::world::unit_arrays::mut_at(a[1] as usize) },
+                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                    unsafe { crate::world::unit_arrays::mut_at(a[2] as usize) },
                 ) != 0,
             ),
             EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
@@ -505,7 +517,8 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             // target (units round 14)
             EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
                 let node = read_unit(object, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode))?;
-                let (next, prev) = crate::units::rec::tile_node_links(node as u64);
+                // SAFETY: a live tile node (host contract, unverified: census-laundering.md)
+                let (next, prev) = unsafe { crate::units::rec::tile_node_links(node as u64) };
                 if code == EE_COMBAT_H_TILE_NEXT {
                     next
                 } else {

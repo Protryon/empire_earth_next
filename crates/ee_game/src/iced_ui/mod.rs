@@ -46,6 +46,7 @@ pub mod single_player;
 pub mod splash;
 pub mod theme;
 pub mod toolkit_text;
+pub mod ui_db;
 mod won;
 #[cfg(not(test))]
 pub use won::install_lobby_filter;

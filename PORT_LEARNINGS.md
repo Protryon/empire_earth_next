@@ -46616,3 +46616,23 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `gx/shaders.rs` Blinn-Phong specular (`min(rgb + clamp(sacc, 0, 1), 1)` before fog) without a separate view matrix.
 - **Readback targets in `renderer::test_gpu` are `Bgra8Unorm`.** Pixel assertions in GPU unit tests read `[B, G, R, A]`
   order, not RGBA.
+
+## R4 step 2: the GE terrain mesh object retired (r4-step2-tmobj, 2026-12-09)
+
+- **A per-map render state the simulation cannot name lives in a typed slot on the map.** `ee_sim::world::Map`
+  held the renderer's mesh as a `usize` address to a C++-shaped box holding the Rust object's pointer. It now has a
+  `MapRenderSlot` (`Option<Box<dyn Any + Send>>`, downcast to `ee_render::renderer::terrain_state::TerrainRender`
+  in `ee_game`'s `rast::render_terrain_of[_mut]`): no address, no global, dropped with the map. `Map` sits in the
+  world's `Mutex`, so the value must be `Send`: the GE textures are kept as addresses (`usize`, opaque keys whose
+  order the classic draws by) rather than raw pointers.
+- **A host-op enum whose operations are all Rust becomes typed calls.** `EeGeTmOp` (clock, texture-set reads, texture
+  references, set delete) went to: the clock passed in (`update_water_animation(now)`), the texture sets owned as
+  values (`TerrainTextureSet`, its `Drop` the set delete), and the references through `TextureRefs` (two safe `fn`
+  pointers; GE's in `ge::game_hosts::GE_TEXTURE_REFS`, a logging pair in the tests). The `unsafe` stays where a
+  texture enters (`TerrainTextureSet::set`, `TerrainRender::set_space_cliff_textures`): after that the safe callbacks
+  see only textures the state holds a reference to.
+- **Values the frame already has need no copies.** The mesh copied the plan's rows, window and visible-point flags into
+  fixed arrays (and its tests read them back through `EeGeTmVal`); the state reads the plan, and a texture set's grid is
+  already the plan's `GeTextureSetView` (index `x * height + y`), so a frame no longer copies every set's textures.
+- **Python on Windows rewrites LF as CRLF.** `open(p).read()` / `open(p, 'w').write()` turned whole files into CRLF
+  (a 5,000-line diff for a few lines); read and write with `newline=''`.

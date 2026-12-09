@@ -214,12 +214,15 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_PATH_START_AT => {
             // `GetPathStart(a[0], a[1])`: the point and the length out, each if asked
-            if let Some((point, length)) = crate::units::waypoints::list(object).path_start() {
+            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
+            if let Some((point, length)) = unsafe { crate::units::waypoints::list(object) }.path_start() {
                 if a[0] != 0 {
-                    *mut_at::<[f32; 3]>(a[0] as usize) = point;
+                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                    *unsafe { mut_at::<[f32; 3]>(a[0] as usize) } = point;
                 }
                 if a[1] != 0 {
-                    *mut_at::<f32>(a[1] as usize) = length;
+                    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                    *unsafe { mut_at::<f32>(a[1] as usize) } = length;
                 }
             }
             0
@@ -240,7 +243,8 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
                 EE_UNITS_GOAL_LOCATION,
                 ptr_of(goal),
                 0,
-                mut_at::<[f32; 3]>(a[0] as usize),
+                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+                unsafe { mut_at::<[f32; 3]>(a[0] as usize) },
                 true,
             );
             0
@@ -267,7 +271,8 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
         }
         EE_COMBAT_W_HC_UPGRADE => {
-            let unit_type = ref_at::<crate::world::UnitClass>(a[0] as usize).fields.mUnitType as usize;
+            // SAFETY: a live record (host contract, unverified: census-laundering.md)
+            let unit_type = unsafe { ref_at::<crate::world::UnitClass>(a[0] as usize) }.fields.mUnitType as usize;
             let player = crate::units::rec::unit_player_handle(object);
             crate::units::player_upgrades::at(player, unit_type)
         }
@@ -277,7 +282,8 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         }
         EE_COMBAT_W_DM_DEFAULT_POINT => {
             let model = crate::units::host_fwd::unit_model(object);
-            *mut_at::<[f32; 3]>(a[0] as usize) = (crate::host::game().ee_units_gobj_point)(model, false);
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            *unsafe { mut_at::<[f32; 3]>(a[0] as usize) } = (crate::host::game().ee_units_gobj_point)(model, false);
             0
         }
         _ => 0,
@@ -326,8 +332,11 @@ pub(crate) fn with_context(unit: u64, goal: u64, class: u64, body: &mut dyn FnMu
         scale: f32,
     ) -> i32 {
         let me = ctx.map_or(0, |c| c.borrow().unit);
-        let a = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0).get();
-        let b = crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0).get();
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let a = unsafe { crate::world::view::Record::<crate::world::unit::Unit>::at_offset(me as usize, 0) }.get();
+        // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
+        let b =
+            unsafe { crate::world::view::Record::<crate::world::unit::Unit>::at_offset(candidate as usize, 0) }.get();
         i32::from(crate::world::game_hooks::with_world(|w| {
             crate::geom::collision::units_scaled_walk(w.collision(), a, b, line, lod, scale)
         }))

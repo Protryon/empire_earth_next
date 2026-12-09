@@ -180,7 +180,8 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
                 return None;
             }
             let points: Vec<EePoint> =
-                crate::world::unit_arrays::slice_at::<EeHullPoint>(io.h[1] as usize, io.i[0] as usize)
+                // SAFETY: a live record (host contract, unverified: census-laundering.md)
+                unsafe { crate::world::unit_arrays::slice_at::<EeHullPoint>(io.h[1] as usize, io.i[0] as usize) }
                     .iter()
                     .map(|q| EePoint { x: q.x as i32, y: q.y as i32 })
                     .collect();

@@ -12,7 +12,8 @@ use iced_core::{
 use iced_widget::{container, image, mouse_area, text, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{self, Face};
+use super::toolkit_text;
+use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::scenario_screens::{
     ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_GAME_SI_OPEN_MAP, EE_SCREENS_GAME_SI_OPEN_SOUND,
     EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
@@ -48,11 +49,14 @@ const RECT_UPPER_PANEL: [f32; 4] = [0.0, 0.0, 1.0, 0.79632723];
 const RECT_LOWER_PANEL: [f32; 4] = [0.0, 0.79799664, 1.0, 1.0];
 const RECT_HELP_PANEL: [f32; 4] = [0.37421778, 0.7462437, 0.62578225, 0.79632723];
 
-/// The title's and the body's fonts (`dbuifonts.csv` `tahoma_24`, `tahoma_16_bold`) and the form's designed height
-/// (`dbuiforms.csv`: 800 x 600), which the body's font scales by.
-const TITLE_PX: u32 = 24;
-const BODY_TABLE_PX: u32 = 16;
-const FORM_DESIGNED_HEIGHT: f32 = 600.0;
+/// The page's title (`si_title`) and body (`si_text_label`): their fonts are their `dbuicontrols` records'.
+const CTL_BODY: u32 = 7;
+const CTL_TITLE: u32 = 8;
+
+/// The fonts of the title and the body, from their `dbuicontrols` records.
+fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
+    db.screen_fonts(&[(FORM_SCENARIO_INTRO, &[CTL_BODY, CTL_TITLE])])
+}
 
 /// Content rectangles (`dbuicontrols.csv`).
 const RECT_TITLE: [f32; 4] = [0.018773466, 0.011686143, 0.94242805, 0.061769616];
@@ -185,6 +189,8 @@ pub struct Assets {
     scroll_up: iced_core::image::Handle,
     scroll_down: iced_core::image::Handle,
     scroll_thumb: iced_core::image::Handle,
+    /// The controls' fonts (their `dbuicontrols` records).
+    fonts: ScreenFonts,
 }
 
 impl Assets {
@@ -204,10 +210,11 @@ impl Assets {
             scroll_up: icon(150),
             scroll_down: icon(140),
             scroll_thumb: icon(180),
+            fonts: fonts(&UiDb::repo()).expect("form 19's fonts"),
         }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_cyber_ninja", 4, 3)?;
         let panel = theme::load_panel_skin()?;
         let cut = |tex: &ee_iced::Rgba, top_half: bool| {
@@ -240,6 +247,7 @@ impl Assets {
             scroll_up: cell(40, 60, 20, 40),
             scroll_down: cell(100, 120, 20, 40),
             scroll_thumb: cell(80, 100, 40, 60),
+            fonts: fonts(db)?,
         })
     }
 }
@@ -260,6 +268,12 @@ pub(crate) fn button_rect(index: usize, size: Size) -> iced_core::Rectangle {
 }
 
 impl ScenarioIntroDialog {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     /// The screen's pictures to upload before its first frame ([`Assets::preload_images`] plus any dynamic backdrop).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
         let mut images = self.assets.preload_images();
@@ -411,8 +425,12 @@ impl ScenarioIntroDialog {
 
         // Active page title (`si_title`, control 8: `tahoma_24`, the table's size, centred, white)
         let title_str = self.active_title();
-        if let (false, Some(font)) = (title_str.is_empty(), self.fonts.get(Face::Sans, TITLE_PX, false)) {
-            let tr = theme::scale_frac_rect(RECT_TITLE, size);
+        let fonts = &self.assets.fonts;
+        let designed_height = fonts.designed_height(FORM_SCENARIO_INTRO);
+        let tr = theme::scale_frac_rect(RECT_TITLE, size);
+        let title_font =
+            self.fonts.control(fonts.of(FORM_SCENARIO_INTRO, CTL_TITLE), tr, 0.0, size.height, designed_height);
+        if let (false, Some(font)) = (title_str.is_empty(), title_font) {
             let title = font.text(toolkit_text::centered_label(&font, title_str, tr), Color::WHITE);
             layers.push(theme::place(title, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
         }
@@ -425,12 +443,10 @@ impl ScenarioIntroDialog {
         // - `visible_lines = floor((br.height - 1.0) / line_height).max(1)` (toolkit never draws partial bottom lines).
         // - When `lines.len() > visible_lines`, a toolkit `UIScrollBar` is rendered on the right strip.
         let body_str = self.active_body();
-        let body_font = self.fonts.get(Face::Sans, BODY_TABLE_PX, true).and_then(|table| {
-            let px = toolkit_text::window_scaled_px(&table, size.height, FORM_DESIGNED_HEIGHT);
-            self.fonts.get(Face::Sans, px, true)
-        });
+        let br = theme::scale_frac_rect(RECT_TEXT, size);
+        let body_font =
+            self.fonts.control(fonts.of(FORM_SCENARIO_INTRO, CTL_BODY), br, 0.0, size.height, designed_height);
         if let (false, Some(font)) = (body_str.is_empty(), body_font) {
-            let br = theme::scale_frac_rect(RECT_TEXT, size);
             let line_h = font.line_height().max(1) as f32;
             let wrap_w = (br.width - 1.0 - 22.0).max(1.0);
             let lines = font.wrap(body_str, wrap_w);

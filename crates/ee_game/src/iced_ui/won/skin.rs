@@ -377,6 +377,19 @@ fn framed_rgba(w: u32, h: u32, fill: [u8; 4], border: [u8; 4]) -> Rgba {
 }
 
 impl WonSkinAssets {
+    /// The lobby's big pictures (the backdrops, the logos, the banner), uploaded before a lobby screen's first frame
+    /// (`Overlay::preload`): iced_wgpu draws nothing for a picture until its upload is done.
+    pub fn preload_images(&self) -> Vec<image::Handle> {
+        vec![
+            self.main_bg.clone(),
+            self.main_bg_tile.clone(),
+            self.fleet_bg.clone(),
+            self.game_logo.clone(),
+            self.sierra_logo.clone(),
+            self.default_banner.clone(),
+        ]
+    }
+
     /// Deterministic synthetic assets for headless unit tests.
     #[cfg(test)]
     pub fn synthetic() -> Self {

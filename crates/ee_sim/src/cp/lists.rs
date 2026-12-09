@@ -68,7 +68,8 @@ pub struct EeCpLists {
 
 /// Runs `f` on the live centre identified by handle `c`.
 pub(crate) fn with_center<R>(c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
-    f(crate::world::unit_arrays::mut_at::<CpCenter>(c as usize))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    f(unsafe { crate::world::unit_arrays::mut_at::<CpCenter>(c as usize) })
 }
 
 pub fn center_addr(c: &CpCenter) -> u64 {

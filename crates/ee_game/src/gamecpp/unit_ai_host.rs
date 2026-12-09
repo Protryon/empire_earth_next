@@ -172,8 +172,8 @@ pub fn goal_host_op(
                 ee_sim::astar::cm_query::random_continent(cm, 0, rnd) as i64
             }
             EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
-                let data = (*ee_sim::tech::tree_objects::node(a as usize)).mData;
-                let ev_id = (*data).mResearchedEvent;
+                let node = crate::tech_tree::objects::live(a as usize);
+                let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
                 let ev = ee_sim::scenario::event::ee_scenario_ev_event(ev_id);
                 let eff_idx = *(*ev).mEffects;
                 let eff = ee_sim::scenario::event::ee_scenario_ev_effect_at(eff_idx as u32);
@@ -929,7 +929,8 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             {
                 let unit_type = rec::uc(a as usize).mUnitType;
                 let obj = Box::into_raw(Box::new(EeGhostUnitObj {
-                    fields: super::mem_zeroed(),
+                    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
+                    fields: unsafe { super::mem_zeroed() },
                     m_transformation: ee_base::math::types::GeTransformation::IDENTITY,
                 }));
                 ee_sim::units::ghost_more::ee_units_ghost_more(

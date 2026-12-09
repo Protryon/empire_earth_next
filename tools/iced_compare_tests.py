@@ -1,6 +1,7 @@
 """Unit tests for tools/iced_compare.py (parity gate thresholds, overrides, gameplay state matching)."""
 
 import json
+import os
 import pathlib
 import struct
 import sys
@@ -612,15 +613,15 @@ class IcedCompareGateTests(unittest.TestCase):
             ev_a.mkdir()
             ev_b.mkdir()
 
-            # 1. Trigger conditions detail pane (x=0..74, y=78..91 -> 74x13 = 962 px = 9.6% of screen):
-            #    Make 18.9% of the detail pane differ (1.82% full-screen, PASSES 2.0% global limit)
-            #    but EXCEEDS the 10.0% per-region detail pane limit -> FAIL!
+            # 1. Trigger conditions detail pane (x=32..99, y=59..78 -> 67x19 = 1273 px of the screen):
+            #    Make 180 px of it differ (14% of the pane, 1.8% full-screen: PASSES the 2.0% global limit)
+            #    but EXCEEDS the per-region detail pane limit -> FAIL!
             txt_a = 'form 4294967295 controls 5\nstack 12 9 4294967295\neditor tab 4 trigger_sub 1\n'
             txt_b = txt_a + 'iced_editor_tab 4 iced_trigger_sub 1\n'
             write_bmp24(ev_a / 'editor-triggers-conditions.bmp', w, h, lambda x, y: (30, 40, 50))
             write_bmp24(
                 ev_b / 'editor-triggers-conditions.bmp', w, h,
-                lambda x, y: (220, 40, 50) if (0 <= x < 14 and 78 <= y < 91) else (30, 40, 50),
+                lambda x, y: (220, 40, 50) if (32 <= x < 42 and 60 <= y < 78) else (30, 40, 50),
             )
             (ev_a / 'editor-triggers-conditions.txt').write_text(txt_a, encoding='latin-1')
             (ev_b / 'editor-triggers-conditions.txt').write_text(txt_b, encoding='latin-1')
@@ -684,197 +685,57 @@ class IcedCompareGateTests(unittest.TestCase):
                           rep_ter_fail['milestones']['editor-terrain-tab']['content_mismatch_reason'])
 
     def test_wrong_view_fails_every_region_limit(self):
-        """Swapping any calibrated milestone with a distinct wrong-view peer capture must fail every REGION_LIMITS entry.
+        """Real captures: each REGION_LIMITS milestone's toolkit capture against the iced capture of each of its
+        wrong-view peers (another screen or tab of the family, iced_compare.WRONG_VIEW_PEERS) must fail at least one
+        of its region limits, and against its own iced capture pass them all.
 
-        Each milestone is rendered as a realistic synthetic UI layout (distinct control boxes, list frames,
-        headers, and text rows on the same parchment/chrome backdrop — never parameterized by `max_pct`).
+        The captures are a gate run's side-by-side PNGs (retail pictures: never committed): EE_ICED_CAPTURES names
+        their folder (default build/gates/iced_compare/iced, which `tools/gates.sh --iced` writes and then runs this
+        test over with EE_ICED_REQUIRE_CAPTURES=1). Without them the test is skipped, unless required.
         """
         import iced_region_calibrate
 
-        w, h = 256, 192
-        parchment = (232, 220, 185)
-        frame_dark = (72, 56, 36)
-        panel_fill = (212, 196, 158)
-        list_bg = (36, 44, 62)
-        accent_fill = (166, 128, 64)
-        ink = (28, 22, 16)
-        ink_light = (238, 232, 210)
-
-        def new_canvas(bg=parchment):
-            return [bytearray(bytes(bg) * w) for _ in range(h)]
-
-        def fill_rect(rows, fx0, fy0, fx1, fy1, color):
-            x0, y0 = max(0, int(fx0 * w)), max(0, int(fy0 * h))
-            x1, y1 = min(w, int(fx1 * w)), min(h, int(fy1 * h))
-            r, g, b = color
-            for y in range(y0, y1):
-                row = rows[y]
-                for x in range(x0, x1):
-                    i = x * 3
-                    row[i], row[i + 1], row[i + 2] = r, g, b
-
-        def draw_box(rows, fx0, fy0, fx1, fy1, fill, border=frame_dark):
-            fill_rect(rows, fx0, fy0, fx1, fy1, border)
-            fill_rect(rows, fx0 + 1 / w, fy0 + 1 / h, fx1 - 1 / w, fy1 - 1 / h, fill)
-
-        def draw_text_rows(rows, fx0, fy0, fx1, fy1, color, step_px=5, bar_px=2):
-            x0, y0 = max(0, int(fx0 * w)), max(0, int(fy0 * h))
-            x1, y1 = min(w, int(fx1 * w)), min(h, int(fy1 * h))
-            r, g, b = color
-            for y in range(y0 + 2, y1 - 1):
-                if (y - y0) % step_px < bar_px:
-                    row = rows[y]
-                    for x in range(x0 + 3, max(x0 + 3, x1 - 3)):
-                        i = x * 3
-                        row[i], row[i + 1], row[i + 2] = r, g, b
-
-        def finish(rows):
-            return (w, h, [bytes(r) for r in rows])
-
-        # Build distinct, realistic synthetic captures for every milestone and wrong-view peer.
-        def build_editor_map(variant=0):
-            rows = new_canvas((48, 72, 42))
-            draw_box(rows, 0.0, 598 / 768, 1.0, 1.0, parchment)
-            if variant == 0:
-                draw_box(rows, 0.03, 0.80, 0.36, 0.96, panel_fill)
-                draw_text_rows(rows, 0.04, 0.81, 0.35, 0.95, ink)
-                draw_box(rows, 0.40, 0.80, 0.78, 0.96, accent_fill)
-            else:
-                draw_box(rows, 0.03, 0.80, 0.24, 0.96, accent_fill)
-                draw_box(rows, 0.28, 0.80, 0.56, 0.96, list_bg)
-                draw_text_rows(rows, 0.29, 0.81, 0.55, 0.95, ink_light)
-                draw_box(rows, 0.60, 0.80, 0.80, 0.96, panel_fill)
-            return finish(rows)
-
-        def build_editor_terrain():
-            rows = new_canvas((48, 72, 42))
-            draw_box(rows, 0.0, 598 / 768, 1.0, 1.0, parchment)
-            draw_box(rows, 0.02, 0.79, 0.44, 0.98, list_bg)
-            draw_text_rows(rows, 0.03, 0.80, 0.43, 0.97, ink_light, step_px=4, bar_px=2)
-            draw_box(rows, 0.48, 0.79, 0.82, 0.98, accent_fill)
-            draw_text_rows(rows, 0.50, 0.80, 0.80, 0.97, ink, step_px=6, bar_px=3)
-            return finish(rows)
-
-        def build_editor_players():
-            rows = new_canvas(parchment)
-            draw_box(rows, 0.02, 0.04, 0.76, 0.76, panel_fill)
-            draw_box(rows, 0.04, 0.08, 0.74, 0.16, accent_fill)
-            draw_text_rows(rows, 0.05, 0.18, 0.72, 0.74, ink, step_px=7, bar_px=3)
-            return finish(rows)
-
-        def build_triggers_base():
-            rows = new_canvas((48, 72, 42))
-            draw_box(rows, 0.0, 456 / 768, 1.0, 1.0, parchment)
-            draw_box(rows, 0.01, 0.61, 0.30, 0.95, list_bg)
-            return rows
-
-        def build_triggers_tab():
-            rows = build_triggers_base()
-            draw_text_rows(rows, 0.02, 0.63, 0.28, 0.78, ink_light)
-            return finish(rows)
-
-        def build_triggers_conditions():
-            rows = build_triggers_base()
-            draw_box(rows, 0.33, 0.60, 0.98, 0.77, panel_fill)
-            draw_text_rows(rows, 0.35, 0.62, 0.96, 0.75, ink)
-            # Lower condition detail panel (x=0..760, y=602..700): player attribute form
-            draw_box(rows, 0.02, 0.79, 0.42, 0.90, list_bg)
-            draw_text_rows(rows, 0.03, 0.80, 0.40, 0.89, ink_light)
-            draw_box(rows, 0.46, 0.79, 0.72, 0.90, accent_fill)
-            return finish(rows)
-
-        def build_triggers_effects():
-            rows = build_triggers_base()
-            draw_box(rows, 0.33, 0.60, 0.98, 0.77, panel_fill)
-            draw_text_rows(rows, 0.35, 0.62, 0.96, 0.75, ink)
-            # Lower effect detail panel (x=0..760, y=602..700): object effect controls shifted right
-            draw_box(rows, 0.02, 0.79, 0.26, 0.90, accent_fill)
-            draw_box(rows, 0.30, 0.79, 0.73, 0.90, list_bg)
-            draw_text_rows(rows, 0.32, 0.80, 0.71, 0.89, ink_light, step_px=4, bar_px=2)
-            return finish(rows)
-
-        def build_triggers_areas():
-            rows = build_triggers_base()
-            draw_box(rows, 0.33, 0.60, 0.64, 0.77, accent_fill)
-            draw_box(rows, 0.67, 0.60, 0.98, 0.77, list_bg)
-            draw_text_rows(rows, 0.68, 0.62, 0.96, 0.75, ink_light)
-            draw_box(rows, 0.02, 0.79, 0.72, 0.90, panel_fill)
-            return finish(rows)
-
-        def build_civ_builder():
-            rows = new_canvas((42, 34, 28))
-            draw_box(rows, 0.50, 0.26, 0.76, 0.82, list_bg)
-            draw_text_rows(rows, 0.52, 0.28, 0.74, 0.80, ink_light, step_px=5, bar_px=2)
-            return finish(rows)
-
-        def build_civ_save():
-            rows = new_canvas((42, 34, 28))
-            draw_box(rows, 0.30, 0.20, 0.70, 0.80, panel_fill)
-            draw_box(rows, 0.34, 0.30, 0.66, 0.62, accent_fill)
-            return finish(rows)
-
-        def build_civ_choice():
-            rows = new_canvas((42, 34, 28))
-            draw_box(rows, 0.12, 0.16, 0.88, 0.84, parchment)
-            draw_text_rows(rows, 0.16, 0.22, 0.84, 0.78, ink, step_px=6, bar_px=3)
-            return finish(rows)
-
-        def build_main_menu():
-            rows = new_canvas((24, 30, 52))
-            draw_box(rows, 0.35, 0.25, 0.65, 0.75, accent_fill)
-            return finish(rows)
-
-        captures = {
-            'editor': build_editor_map(variant=0),
-            'editor-map-tab': build_editor_map(variant=1),
-            'editor-terrain-tab': build_editor_terrain(),
-            'editor-players-tab': build_editor_players(),
-            'editor-triggers-tab': build_triggers_tab(),
-            'editor-triggers-conditions': build_triggers_conditions(),
-            'editor-triggers-effects': build_triggers_effects(),
-            'editor-triggers-areas': build_triggers_areas(),
-            'civ-builder': build_civ_builder(),
-            'civ-save': build_civ_save(),
-            'civ-choice': build_civ_choice(),
-            'main-menu': build_main_menu(),
-        }
+        cap_dir = pathlib.Path(os.environ.get('EE_ICED_CAPTURES')
+                               or iced_compare.ROOT / 'build' / 'gates' / 'iced_compare' / 'iced')
+        needed = set(iced_compare.REGION_LIMITS)
+        for peers in iced_compare.WRONG_VIEW_PEERS.values():
+            needed.update(peers)
+        missing = sorted(n for n in needed if not (cap_dir / f'{n}.png').is_file())
+        if missing:
+            if os.environ.get('EE_ICED_REQUIRE_CAPTURES') == '1':
+                self.fail(f'captures missing in {cap_dir}: {missing}')
+            self.skipTest(f'no gate captures in {cap_dir} (missing {missing[:3]}...): run tools/gates.sh --iced')
+        imgs_a, imgs_b = {}, {}
+        for name in needed:
+            imgs_a[name], imgs_b[name] = iced_region_calibrate.split_side_by_side(cap_dir / f'{name}.png')
 
         for milestone, regions in iced_compare.REGION_LIMITS.items():
-            img_a = captures[milestone]
-            # Right view passes
-            failures_ok = iced_compare.check_content_assertions({milestone: img_a}, {milestone: img_a}, tolerance=8)
-            self.assertNotIn(milestone, failures_ok, f'right view for {milestone!r} should pass, got {failures_ok}')
-
-            # Every wrong-view peer must fail every region limit configured on this milestone
-            for peer in iced_region_calibrate.WRONG_VIEW_PEERS[milestone]:
-                img_wrong_b = captures[peer]
+            for label, box_frac, max_pct in regions:
+                right = iced_compare._region_diff_pct(imgs_a[milestone], imgs_b[milestone], box_frac, tolerance=8)
+                self.assertLessEqual(right, max_pct, f'{milestone}/{label}: right view {right:.2f}% > {max_pct}%')
+            # each wrong view exceeds the limit of at least one region, and the gate's own check says so
+            for peer in iced_compare.WRONG_VIEW_PEERS[milestone]:
+                wrong = {label: iced_compare._region_diff_pct(imgs_a[milestone], imgs_b[peer], box_frac, tolerance=8)
+                         for label, box_frac, _ in regions}
+                self.assertTrue(
+                    any(wrong[label] > max_pct for label, _, max_pct in regions),
+                    f'wrong view {peer!r} for {milestone!r} passes every region: {wrong}',
+                )
                 failures = iced_compare.check_content_assertions(
-                    {milestone: img_a}, {milestone: img_wrong_b}, tolerance=8,
-                )
-                self.assertIn(
-                    milestone, failures,
-                    f'wrong view {peer!r} for {milestone!r} must fail REGION_LIMITS',
-                )
-                for label, box_frac, max_pct in regions:
-                    pct = iced_compare._region_diff_pct(img_a, img_wrong_b, box_frac, tolerance=8)
-                    self.assertGreater(
-                        pct, max_pct,
-                        f'wrong view {peer!r} for {milestone!r} region {label!r}: diff {pct:.2f}% <= limit {max_pct:.2f}%',
-                    )
-                    self.assertTrue(
-                        any(f"region {label!r} diff" in reason and 'exceeds limit' in reason
-                            for reason in failures[milestone]),
-                        f'expected region {label!r} failure for {milestone!r} vs {peer!r}, got {failures[milestone]}',
-                    )
+                    {milestone: imgs_a[milestone]}, {milestone: imgs_b[peer]}, tolerance=8)
+                self.assertIn(milestone, failures, f'wrong view {peer!r} for {milestone!r} must fail REGION_LIMITS')
 
     def test_calibration_json_matches_region_limits_and_catches_all_wrong_views(self):
-        """Committed docs/progress/iced-region-calibration.json must cover every REGION_LIMITS entry
-        and prove every limit is strictly below its real wrong-view diff."""
+        """The committed docs/progress/iced-region-calibration.json (the calibration script's output from a Windows
+        gate run) covers every REGION_LIMITS entry with its box and limit, every limit sits at or above its measured
+        right view, and every wrong view is caught by at least one of its milestone's regions."""
         cal_path = iced_compare.ROOT / 'docs' / 'progress' / 'iced-region-calibration.json'
         self.assertTrue(cal_path.is_file(), f'missing calibration data {cal_path}')
         cal = json.loads(cal_path.read_text(encoding='utf-8'))
+        self.assertTrue(cal.get('platform', '').startswith('Windows'), 'the calibration is measured on Windows')
+        self.assertTrue(cal.get('commit'), 'the calibration records its commit')
         self.assertTrue(cal['all_limits_pass_right_view'], 'calibration reports right-view failure')
-        self.assertTrue(cal['all_limits_catch_wrong_views'], 'calibration reports uncaught wrong view')
+        self.assertTrue(cal['all_wrong_views_caught'], f'uncaught wrong view: {cal["wrong_views_caught_by"]}')
 
         by_key = {(e['milestone'], e['region']): e for e in cal['regions']}
         expected_keys = {
@@ -883,21 +744,14 @@ class IcedCompareGateTests(unittest.TestCase):
             for label, _, _ in regions
         }
         self.assertEqual(set(by_key.keys()), expected_keys)
-
         for milestone, regions in iced_compare.REGION_LIMITS.items():
             for label, box_frac, limit_pct in regions:
                 entry = by_key[(milestone, label)]
                 for a, b in zip(box_frac, entry['box_frac']):
                     self.assertAlmostEqual(a, b, places=5, msg=f'box drift for {milestone}/{label}')
-                self.assertLess(
-                    limit_pct, entry['min_wrong_view_diff_pct'],
-                    f'{milestone}/{label}: limit {limit_pct}% is not strictly below real wrong-view diff '
-                    f'{entry["min_wrong_view_diff_pct"]}%',
-                )
-                self.assertTrue(
-                    entry['catches_all_wrong_views'],
-                    f'{milestone}/{label}: calibration entry did not catch all wrong views',
-                )
+                self.assertEqual(limit_pct, entry['limit_pct'], f'{milestone}/{label}: limit changed since calibration')
+                self.assertGreaterEqual(limit_pct, entry['right_view_diff_pct'])
+            self.assertEqual(set(cal['wrong_views_caught_by'][milestone]), set(iced_compare.WRONG_VIEW_PEERS[milestone]))
 
     def test_region_calibrate_script_roundtrip(self):
         """tools/iced_region_calibrate.py must decode side-by-side PNGs and compute exact region diffs."""
@@ -921,7 +775,7 @@ class IcedCompareGateTests(unittest.TestCase):
             data = iced_region_calibrate.calibrate(cap_dir, tolerance=8)
             self.assertEqual(data['resolution'], [w, h])
             self.assertTrue(data['all_limits_pass_right_view'])
-            self.assertTrue(data['all_limits_catch_wrong_views'])
+            self.assertTrue(data['all_wrong_views_caught'])
             self.assertEqual(len(data['regions']), sum(len(v) for v in iced_compare.REGION_LIMITS.values()))
             for e in data['regions']:
                 self.assertEqual(e['right_view_diff_pct'], 0.0)

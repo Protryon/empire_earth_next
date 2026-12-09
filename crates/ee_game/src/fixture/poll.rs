@@ -497,6 +497,9 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "order" && on_form {
         hold_release();
         result = super::orders::start(seq, b);
+    } else if op == "pickselect" && five && on_form && b <= 0xffff {
+        hold_release();
+        result = super::orders::pick_select(b);
     } else if op == "halt" && five && on_form {
         super::scene::halt(c);
         result = "halted";

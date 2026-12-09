@@ -133,7 +133,7 @@ fn with_node_view<R>(node: u64, f: impl FnOnce(NodeView<'_>) -> R) -> Option<R> 
 }
 
 fn node_data_unit_class(n: NodeView<'_>) -> i64 {
-    n.data().map_or(0, |d| d.get().mUnitClass as i64)
+    n.data().map_or(0, |d| d.mUnitClass as i64)
 }
 
 fn ptr_mut<T>(h: u64) -> *mut T {
@@ -272,14 +272,17 @@ impl Cp {
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
 pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let p = crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize);
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    let p = unsafe { crate::world::unit_arrays::mut_at::<crate::world::player::Player>(player as usize) };
     let player_id = p.raw_id();
     let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
     let placement = cp_state.objects.mPlacement.cast::<super::placement::EeCpPlacementObj>();
     let (town, rust) = if placement.is_null() {
         (std::ptr::null_mut(), std::ptr::null_mut())
     } else {
-        let obj = crate::world::unit_arrays::mut_at::<super::placement::EeCpPlacementObj>(placement as usize);
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        let obj =
+            unsafe { crate::world::unit_arrays::mut_at::<super::placement::EeCpPlacementObj>(placement as usize) };
         (obj.town.as_mut_ptr(), std::ptr::from_mut(&mut *obj.rust))
     };
     EeCpPlaceCtx {
@@ -1744,7 +1747,7 @@ pub(crate) fn favorite_screen(ctx: &EeCpPlaceCtx, class: u64, domain_kind: i32, 
         let (scen, first) = cp
             .with_view(|p| {
                 let n = p.tech_tree()?.node(id)?;
-                let scen = n.fields().get().mScenEditorObsoleted;
+                let scen = n.fields().mScenEditorObsoleted;
                 Some((scen, n.unit_class(0)))
             })
             .flatten()?;

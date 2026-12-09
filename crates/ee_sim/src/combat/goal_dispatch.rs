@@ -121,7 +121,8 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
         if p == 0 {
             return String::new();
         }
-        String::from_utf8_lossy(&crate::world::unit_arrays::cstr_bytes_at(p)).into_owned()
+        // SAFETY: a live C string (host contract, unverified: census-laundering.md)
+        String::from_utf8_lossy(&unsafe { crate::world::unit_arrays::cstr_bytes_at(p) }).into_owned()
     }
     fn tile(&mut self, unit: u64) -> (i32, i32) {
         let mut a = [0i64; 8];

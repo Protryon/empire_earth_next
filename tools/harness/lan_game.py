@@ -258,9 +258,13 @@ def capture_lobby_tabs(g):
     g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab restored', 30)
 
 
-def capture_staging_team_chat(host, joiner):
-    """Switch both host and joiner to the staging Team Chat tab and capture both views."""
+def capture_staging_team_chat(host, joiner, staging_iced=False):
+    """Switch both host and joiner to the staging Team Chat tab and capture both views: the iced room's tab
+    (ws_tab_team_chat) when ui_iced.won_staging is on, else the lobby's own Team_Chat control."""
     for g in (host, joiner):
+        if staging_iced:
+            g.iclick('ws_tab_team_chat', 'Team Chat tab')
+            continue
         tc = find_wonctl_by_text(g, 'Team_Chat')
         g.wonclickat(tc['x'] + tc['w'] // 2, tc['y'] + tc['h'] // 2, 'Team Chat tab')
     time.sleep(1)
@@ -528,7 +532,7 @@ def run(a):
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
         host.capture('staging-ready')
-        capture_staging_team_chat(host, joiner)
+        capture_staging_team_chat(host, joiner, staging_iced)
         if getattr(a, 'lobby_only', False):
             summary['result'] = 'PASS'
         else:

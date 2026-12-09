@@ -1139,6 +1139,11 @@ pub struct WonInternetLobbyView<'a> {
 }
 
 impl WonRootScreen {
+    /// The lobby's pictures to upload before the first frame ([`WonSkinAssets::preload_images`]).
+    pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
+        self.assets.won.preload_images()
+    }
+
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
         let login_form = LoginForm { username: snapshot.username.clone(), ..LoginForm::default() };
         WonRootScreen {

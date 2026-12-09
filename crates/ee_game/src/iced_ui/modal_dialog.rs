@@ -16,6 +16,7 @@ use iced_widget::{container, scrollable, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
+use super::ui_db::UiDb;
 
 /// Synthetic toolkit form ID assigned to `EEUIFError` shell forms (`screens/dialog_inputs_ffi.rs`).
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
@@ -50,8 +51,15 @@ const BUTTON_FOCUS_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 const EDIT_BG_COLOR: Color = Color::WHITE;
 const EDIT_SELECTION_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 
-/// Scaled Tahoma 16 font used by `EEUIFError` (`EE_SCREENS_DLG_FONT` scales `tahoma_16` to `window_height / 768`).
-const DIALOG_FONT: ControlFont = ControlFont::tahoma(16, false, FontScale::Window);
+/// The `dbuifonts` row `EEUIFError` draws with (`EE_SCREENS_DLG_FONT`: `UIFontTable::CreateClosestFont(0x1c, ...)`,
+/// `tahoma_16`), scaled to the window's height over 768.
+const DIALOG_FONT_ROW: u32 = 0x1c;
+
+/// The dialog's font: its `dbuifonts` record, scaled to the window.
+fn dialog_font(db: &UiDb) -> Result<ControlFont, String> {
+    let spec = db.font_row(DIALOG_FONT_ROW).ok_or_else(|| format!("dbuifonts: no row {DIALOG_FONT_ROW}"))?;
+    Ok(ControlFont { face: spec.face, px: spec.px, bold: spec.bold, scale: FontScale::Window, shadow: spec.shadow })
+}
 const BUTTON_BORDER: f32 = 1.0;
 
 /// Scales an `EEUIFError` button rectangle (`EE_SCREENS_DLG_CALC`: fractional sides of `size.width`/`size.height`
@@ -187,17 +195,19 @@ pub enum Action {
 #[derive(Clone)]
 pub struct Assets {
     panel: PanelSkin,
+    /// The dialog's font (its `dbuifonts` record).
+    font: ControlFont,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { panel: theme::synthetic_panel_skin() }
+        Assets { panel: theme::synthetic_panel_skin(), font: dialog_font(&UiDb::repo()).expect("the dialog's font") }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let panel = theme::load_gold_panel_skin()?;
-        Ok(Assets { panel })
+        Ok(Assets { panel, font: dialog_font(db)? })
     }
 }
 
@@ -209,6 +219,12 @@ pub struct ModalDialogScreen {
 }
 
 impl ModalDialogScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         ModalDialogScreen { assets, snapshot, fonts: FontCache::default() }
     }
@@ -343,7 +359,7 @@ impl ModalDialogScreen {
 
         let mut push_btn = |key: &'static str, label: &str, frac: [f32; 4], msg: Message| {
             let r = dlg_button_rect(frac, size);
-            let placed = tk.button(label, r, DIALOG_FONT, BUTTON_BORDER, TEXT_COLOR);
+            let placed = tk.button(label, r, self.assets.font, BUTTON_BORDER, TEXT_COLOR);
             let btn = FlatButton::new(btn_skin.clone(), key, label)
                 .border_width(BUTTON_BORDER)
                 .placed_label(placed)
@@ -382,7 +398,7 @@ impl ModalDialogScreen {
         if self.snapshot.message.is_empty() {
             return Space::new().into();
         }
-        let Some(font) = tk.font(DIALOG_FONT, rect, 0.0) else {
+        let Some(font) = tk.font(self.assets.font, rect, 0.0) else {
             return Space::new().into();
         };
         let inset = 1.0;

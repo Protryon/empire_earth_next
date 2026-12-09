@@ -71,11 +71,9 @@ pub(crate) mod game {
             return -1;
         };
         use crate::tech::tree_objects as to;
-        let node = to::tree_get(to::player_tree(player as usize), technology as i32) as usize;
-        if node == 0 {
-            -1
-        } else {
-            to::with_node_data(node, |d| d.mKind as i64).unwrap_or(-1)
+        match to::tree_get(to::player_tree(player as usize), technology as i32) {
+            None => -1,
+            Some(node) => to::with_node_data(node, |d| d.fields.mKind as i64).unwrap_or(-1),
         }
     }
 

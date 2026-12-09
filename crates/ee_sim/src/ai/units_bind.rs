@@ -149,7 +149,8 @@ fn host_out_abc(op: i32, player: CpHandle, args: [i64; 3], out: *mut c_void) -> 
         }
         more::EE_AI_UNITS_HOST_AREA_INFO => {
             let h = a as u64;
-            let r = crate::world::unit_arrays::mut_at::<more::EeAiUnitsArea>(out as usize);
+            // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+            let r = unsafe { crate::world::unit_arrays::mut_at::<more::EeAiUnitsArea>(out as usize) };
             if let Some((id, category)) = crate::astar::objects::with_continent(h, |c| (c.id, c.category)) {
                 r.id = id as i32;
                 r.category = category as i32;
@@ -236,7 +237,8 @@ impl StateRef {
 
     #[allow(clippy::mut_from_ref)]
     fn get_mut(&self) -> &mut UnitsState {
-        crate::world::unit_arrays::mut_at(self.0 as usize)
+        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+        unsafe { crate::world::unit_arrays::mut_at(self.0 as usize) }
     }
 }
 
@@ -676,7 +678,8 @@ fn with_units_state_mut<R>(me: CpHandle, f: impl FnOnce(&mut UnitsState) -> R) -
     if s.is_null() {
         return None;
     }
-    Some(f(crate::world::unit_arrays::mut_at(s as usize)))
+    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
+    Some(f(unsafe { crate::world::unit_arrays::mut_at(s as usize) }))
 }
 
 /// Frees `me`'s per-unit state if present.
