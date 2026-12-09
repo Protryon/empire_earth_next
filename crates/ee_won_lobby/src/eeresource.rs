@@ -175,6 +175,11 @@ pub(crate) fn string_data(index: usize) -> *mut ee_won_gui::guistrobj::EeWonGstr
     slot.get()
 }
 
+/// The text of a global's name (its characters, read).
+pub(crate) fn named_text(name: &CStr) -> String {
+    crate::lanview::text(string_data(index(name, STRINGS.len())) as isize)
+}
+
 /// The string of a global's name (`EELobbyResource_Named`); the program stops for a name the table lacks.
 pub fn named(name: &CStr) -> *mut c_void {
     ee_won_eeresource_string(index(name, STRINGS.len()))
