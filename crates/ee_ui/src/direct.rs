@@ -576,6 +576,11 @@ pub fn combo_list(control: Cpp) -> Cpp {
     get_ref::<EeUiCombo>(Kind::Combo, control).map_or(core::ptr::null_mut(), |c| c.list_cpp() as Cpp)
 }
 
+/// Whether the combo box `control`'s drop-down list is open (false when `control` is not a combo box).
+pub fn combo_list_open(control: Cpp) -> bool {
+    get_ref::<EeUiCombo>(Kind::Combo, control).is_some_and(|c| c.is_list_open())
+}
+
 /// The graph `control` (a `UIGraph`) handed to `f`; `None` when `control` is not a graph.
 pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R> {
     let g = get_ref::<EeUiGraph>(Kind::Graph, control)?;

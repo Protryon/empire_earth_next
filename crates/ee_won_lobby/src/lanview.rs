@@ -481,6 +481,12 @@ pub fn in_game() -> bool {
     my_game() != 0
 }
 
+/// This player is in the game's staging room, as the lobby shows it: the lobby switches to its staging screen when
+/// the game is entered (hosted, or the join completed), not while a join still asks for its password or connects.
+pub fn in_staging() -> bool {
+    is_open() && crate::lobbyprv::staging().is_some_and(|s| s.in_staging())
+}
+
 fn my_game() -> isize {
     if !is_open() {
         return 0;
@@ -1010,6 +1016,10 @@ pub enum LobbyDialogKind {
     AddFriend,
     /// `PasswordDialog` (`RoutingLogic` / `LanLogic`).
     Password,
+    /// `LANNameDialog` (`LanLogic` control 1: Options -> Add).
+    LanName,
+    /// `LANPortDialog` (`LanLogic` control 2: Options -> Change).
+    LanPort,
 }
 
 /// Description of the lobby's active modal dialog, readable by an external UI (`iced_ui::won_dialogs`).
@@ -1071,6 +1081,16 @@ pub(crate) fn push_dialog_with_input(
     DialogGuard { _private: () }
 }
 
+/// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call, its title and details the lobby's
+/// resource strings `title_row` and `details_row` (`resource::string_slot`'s rows: the slot is a `GUIString`, not its
+/// data, so the texts are read by row).
+pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
+    let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
+    let dialog = LobbyDialog { kind, title: read(title_row), details: read(details_row) };
+    DIALOG_STACK.with(|s| s.borrow_mut().push(DialogEntry { dialog, input: None }));
+    DialogGuard { _private: () }
+}
+
 /// The lobby's active modal dialog (UI thread; `None` when no `lobbyops.rs` dialog is running).
 pub fn active_dialog() -> Option<LobbyDialog> {
     DIALOG_STACK.with(|s| s.borrow().last().map(|e| e.dialog.clone()))
@@ -1112,6 +1132,24 @@ fn submit_dialog_text(expected: LobbyDialogKind, value: &str) -> bool {
 /// Returns `false` if no `AddFriendDialog` is active.
 pub fn submit_add_friend(name: &str) -> bool {
     submit_dialog_text(LobbyDialogKind::AddFriend, name)
+}
+
+/// Submits the entered LAN player name to the active `LANNameDialog` (its input, then `DIALOG_OK`: the lobby saves
+/// it as its own OK does). Returns `false` if no `LANNameDialog` is active.
+pub fn submit_lan_name(name: &str) -> bool {
+    submit_dialog_text(LobbyDialogKind::LanName, name)
+}
+
+/// Submits the entered LAN broadcast port to the active `LANPortDialog` (its input, then `DIALOG_OK`). Returns
+/// `false` if no `LANPortDialog` is active.
+pub fn submit_lan_port(port: u16) -> bool {
+    submit_dialog_text(LobbyDialogKind::LanPort, &port.to_string())
+}
+
+/// The LAN port dialog's ports: the LAN broadcast port it edits and the game's port it must differ from.
+pub fn lan_port_dialog_ports() -> (u16, u16) {
+    let game = crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16;
+    (lobby_options().lan_broadcast_port, game)
 }
 
 /// Submits the entered password to the active `PasswordDialog` and ends the modal loop with `DIALOG_OK`.
@@ -1221,6 +1259,35 @@ mod tests {
             );
         }
         assert_eq!(active_dialog(), None);
+    }
+
+    #[test]
+    fn submit_lan_name_and_port_require_their_own_active_dialog() {
+        let _ = take_last_submitted_dialog_text();
+        assert!(!submit_lan_name("lanhost"));
+        assert!(!submit_lan_port(8600));
+        {
+            let _g = push_dialog_with_input(
+                LobbyDialogKind::LanName,
+                0,
+                0,
+                DialogInputTarget { logic: 0, slot: 1, member: 0 },
+            );
+            assert!(!submit_lan_port(8600));
+            assert!(submit_lan_name("lanhost"));
+            assert_eq!(take_last_submitted_dialog_text(), Some((LobbyDialogKind::LanName, "lanhost".into())));
+        }
+        {
+            let _g = push_dialog_with_input(
+                LobbyDialogKind::LanPort,
+                0,
+                0,
+                DialogInputTarget { logic: 0, slot: 2, member: 0 },
+            );
+            assert!(!submit_lan_name("wrong-dialog"));
+            assert!(submit_lan_port(8600));
+            assert_eq!(take_last_submitted_dialog_text(), Some((LobbyDialogKind::LanPort, "8600".into())));
+        }
     }
 
     #[test]

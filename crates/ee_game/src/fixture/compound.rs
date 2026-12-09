@@ -172,6 +172,9 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                         c.i[2] = selection(S::ComboSelection, combo);
                         let box_ = sim_go(S::ComboList, combo, &[]) as u64;
                         c.i[3] = if box_ != 0 { sim_go(S::ListLineCount, box_, &[]) } else { 0 };
+                        c.i[4] = i64::from(ee_ui::direct::combo_list_open(core::ptr::with_exposed_provenance_mut(
+                            combo as usize,
+                        )));
                         lines(box_, sink);
                         1
                     } else if check != 0 {

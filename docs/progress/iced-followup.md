@@ -302,6 +302,38 @@ family.
   not a font matter.
 
 
+#### 5c. The excluded views (`iced6-views`, 2026-12-09)
+
+- **Forced and opened states, the same in both runs.** The fixture's `dialog <form> <kind>` (fixture/force.rs, TEST
+  ONLY) shows the game's message box of each kind through gUIManager's own call: `modal-message`,
+  `modal-yes-no-cancel`, `modal-password`, `modal-cancel` (over the main menu, closed by their own buttons).
+  `random-map-combo-open` opens Map Size (the iced box, else a click on the toolkit's) and closes it. The won
+  exercise (`lan_game.py --password-join`) hosts a protected game: `joiner-lan-password` (the lobby's PasswordDialog
+  or the iced LAN prompt), `joiner-dialog-error` (a wrong password: the lobby's MessageBox, drawn by the lobby or
+  iced WonDialogs), `host-dialog-confirm` (Leave: the dissolve question, answered No).
+- **Identity, not "modal == 1".** Each new milestone's row names the view the run shows (`view`), from the toolkit's
+  own state (`modal_dialog mode <m>`, `comboopen <i>`, `lobbydialog <kind>`) and, when iced draws, the iced widgets
+  that view draws; `iced_compare.EXPECTED_VIEWS` requires the expected view on both runs. The views join
+  DISTINCT_MILESTONE_GROUPS.
+- **Fixed on the way:** the lobby's message box / status texts reached iced as garbage (a GUIString slot read as its
+  data: `push_dialog_rows`); the iced lobby message boxes and the LAN password prompt now stand over the lobby's
+  screen in the lobby's own (measured) layout; the iced lobby chose the staging room from the start of a join
+  (`lanview::in_staging`).
+- **Wired:** the lobby's LAN name and port dialogs (Options -> Add / Change) push LobbyDialogKind::LanName /
+  LanPort with their input, so iced WonDialogs stands in for them and its OK submits into the lobby's own input
+  (`submit_lan_name` / `submit_lan_port`); milestones `host-dialog-lan-name`, `host-dialog-lan-port`; both prompts
+  redrawn in the lobby's measured layout.
+- **Found in upstream's d2a70052a:** the fixture ran `pump_begin` on its own thread after each click; while iced
+  covers the WON lobby that read the lobby's dialog stack (a UI-thread local) as empty, dropped the covering stack
+  and cleared the click (an iced lobby dialog's Cancel never ran). The fixture now leaves the lobby's screens to the
+  lobby's own wait filter.
+- **Still excluded, not wired into the game:** the iced ConnectWait, LobbyFile and ChooseNetworkAdapter dialogs: the
+  lobby runs its own dialogs for them (no lanview dialog kind is pushed, live.rs maps none), so iced never draws them
+  in the game. Wiring each needs its kind pushed at the lobby's call and its action carried into the lobby's dialog,
+  as for the LAN name and port.
+- `tools/iced_view_coverage.py --check` now refuses transient / host-dependent / happy-path / open-item reasons, a
+  milestone shared by two views and a stale `iced-views.md`.
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then

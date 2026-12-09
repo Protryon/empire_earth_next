@@ -98,6 +98,7 @@ class End(fixture_game.Game):
 
     def __init__(self, a, out, label):
         self.label = label
+        self.rows = []   # the milestones' rows with their views (summary.json "milestones")
         # its own single-instance mutex (EECreateInstanceMutex, TEST ONLY: EE_TEST_INSTANCE <label> or s<K>-<label>)
         super().__init__(a, pathlib.Path(out) / label, label)
 
@@ -211,14 +212,20 @@ class End(fixture_game.Game):
         self.note(f'ICED {what}: typed {text!r}')
         time.sleep(0.5)
 
-    def capture(self, name):
+    def capture(self, name, view=None):
+        """The frame `<label>-<name>`; with `view` (a function of the ui-state text) its row names the view this run
+        shows (tools/iced_compare.py EXPECTED_VIEWS checks it on both runs)."""
+        raw = self.raw() if view is not None else None
         try:
             pixels = fixture_driver.capture_frame(self, f'{self.label}-{name}')
             (self.out / f'{self.label}-{name}.txt').write_text(self.raw(), encoding='latin-1')
-            return pixels
         except RuntimeError as error:   # evidence only
             self.note(f'CAPTURE {name} skipped: {error}')
             return None
+        if view is not None:
+            self.rows.append(dict(milestone=f'{self.label}-{name}', view=view(raw)))
+            self.note(f'VIEW {name}: {self.rows[-1]["view"]}')
+        return pixels
 
 
 def find_wonctl_by_text(g, text_needle, timeout=30):
@@ -236,6 +243,52 @@ def find_wonctl_by_text(g, text_needle, timeout=30):
         time.sleep(0.2)
 
 
+def iced_keys(raw):
+    return {line.split()[2] for line in raw.splitlines() if line.split()[:1] == ['iced'] and len(line.split()) >= 3}
+
+
+def lobby_dialog(raw):
+    """The lobby's active lobbyops / logicshell dialog kind (the fixture's "wonstate ... dialog <kind>"), or None."""
+    kind = parse_lobby(raw).get('won_dialog')
+    return None if kind in (None, 'none') else kind
+
+
+# A view and the iced widgets it draws when iced stands in for the lobby (its probe keys)
+LOBBY_VIEW_KEYS = {'lan_password_prompt': {'lan_join_password', 'lan_join_confirm', 'lan_join_cancel'},
+                   'message_box': {'won_error_back'},
+                   'yes_no': {'won_confirm_ok', 'won_confirm_cancel'},
+                   'lan_name': {'won_lan_name_input', 'won_lan_name_ok', 'won_lan_name_cancel'},
+                   'lan_port': {'won_lan_port_input', 'won_lan_port_ok', 'won_lan_port_cancel'}}
+
+
+def lobby_view(raw):
+    """The lobby's view in this run, from the lobby's own state and, when an iced screen draws, its widgets:
+    'message_box' (the lobby's OK box: lobbyops MessageBox), 'lan_password_prompt' (asked for a protected game's
+    password: the lobby's own PasswordDialog, a modal of the lobby's with the OK button, or the iced LAN screen's
+    prompt), 'modal' (another modal of the lobby's) or 'none'; '...:iced=<keys>' when the iced widgets drawn are not
+    that view's."""
+    st = parse_lobby(raw)
+    keys = iced_keys(raw)
+    kind = lobby_dialog(raw)
+    if kind == 'password' and st.get('won_subview') == 'lan':
+        view = 'lan_password_prompt'   # the LAN logic's PasswordDialog (logicshell LanPasswordDialog)
+    elif kind is not None:
+        view = kind
+    elif keys & LOBBY_VIEW_KEYS['lan_password_prompt']:
+        view = 'lan_password_prompt'
+    elif st['lobby'] is not None and st['lobby']['modal'] == 1 and ID_OK in st['ctls'] and 'Password' in ' '.join(
+            st.get('texts', [])):
+        view = 'lan_password_prompt'
+    elif st['lobby'] is not None and st['lobby']['modal'] == 1:
+        view = 'modal'
+    else:
+        view = 'none'
+    want = LOBBY_VIEW_KEYS.get(view)
+    if keys and want is not None and not want <= keys:
+        view += ':iced=' + ','.join(sorted(keys))
+    return view
+
+
 def capture_lobby_tabs(g):
     """From the LAN screen, visit Direct Connect, Options, and Help tabs, capturing each, then return to LAN."""
     dc = find_wonctl_by_text(g, 'Direct_Connect')
@@ -247,6 +300,7 @@ def capture_lobby_tabs(g):
     g.wonclickat(opt['x'] + opt['w'] // 2, opt['y'] + opt['h'] // 2, 'Options tab')
     time.sleep(1)
     g.capture('lobby-options')
+    capture_lan_name_port(g)
 
     hlp = find_wonctl_by_text(g, 'Help')
     g.wonclickat(hlp['x'] + hlp['w'] // 2, hlp['y'] + hlp['h'] // 2, 'Help tab')
@@ -256,6 +310,33 @@ def capture_lobby_tabs(g):
     # Return to the LAN tab (sits directly left of Direct_Connect).
     g.wonclickat(dc['x'] - dc['w'] // 2, dc['y'] + dc['h'] // 2, 'the LAN tab')
     g.wait_lobby(lambda s: s['ctls'].get(ID_HOST, {}).get('enabled') == 1, 'the LAN tab restored', 30)
+
+
+def close_lobby_dialog(g, kind, cancel_key):
+    """Cancels the lobby's dialog `kind`: its iced Cancel when iced draws it, else the lobby's own Cancel."""
+    if cancel_key in iced_keys(g.raw()):
+        g.iclick(cancel_key, f'Cancel ({kind})')
+    else:
+        g.wonclick(ID_CANCEL, f'Cancel ({kind})')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'none' and s['lobby'] is not None and s['lobby']['modal'] == 0,
+                 f'the {kind} dialog closed', 30)
+
+
+def capture_lan_name_port(g):
+    """On the LAN screen's Options tab: Add (the lobby's LAN name dialog) and Change (its LAN port dialog), each
+    captured with its identity (the lobby's wonstate dialog, the iced dialog's widgets when iced draws it) and
+    cancelled."""
+    g.wonclick(ID_ADD_LAN_NAME, 'Add (LAN name)')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_name', 'the LAN name dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-lan-name', view=lobby_view)
+    close_lobby_dialog(g, 'lan_name', 'won_lan_name_cancel')
+    change = find_wonctl_by_text(g, 'Change')
+    g.wonclickat(change['x'] + change['w'] // 2, change['y'] + change['h'] // 2, 'Change (LAN port)')
+    g.wait_lobby(lambda s: s.get('won_dialog') == 'lan_port', 'the LAN port dialog', 30)
+    time.sleep(1)
+    g.capture('dialog-lan-port', view=lobby_view)
+    close_lobby_dialog(g, 'lan_port', 'won_lan_port_cancel')
 
 
 def capture_staging_team_chat(host, joiner, staging_iced=False):
@@ -270,6 +351,26 @@ def capture_staging_team_chat(host, joiner, staging_iced=False):
     time.sleep(1)
     host.capture('staging-team-chat')
     joiner.capture('staging-team-chat')
+
+
+def capture_leave_confirm(g, iced):
+    """The host's Leave in the staging room: the lobby asks to dissolve the game (stagingobj leave_game: lobbyops
+    YesNo, drawn by the lobby or by iced WonDialogs' Confirm); captured, answered No (the game stays)."""
+    if iced:
+        g.iclick('ws_leave', 'Leave')
+    else:
+        g.wonclick(ID_LEAVE, 'Leave')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the dissolve question', 60)
+    if iced:
+        g.iced_index('won_confirm_cancel', 'the iced question')
+    time.sleep(1)
+    g.capture('dialog-confirm', view=lobby_view)
+    if iced:
+        g.iclick('won_confirm_cancel', 'No (stay)')
+    else:
+        g.wonclick(ID_CANCEL, 'No (stay)')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 1,
+                 'the question answered, still in the game', 60)
 
 
 def capture_internet_screens(g):
@@ -385,10 +486,23 @@ def set_lan_name_iced(g, name):
     g.note(f'LOBBY LAN name set to {name!r}')
 
 
-def host_game_iced(g, name, launch_key='lan_launch'):
+GAME_PASSWORD, WRONG_PASSWORD = 'pw1', 'bad'
+# the toolkit's Create Game dialog at 1024 x 768 (measured from its captures): the Password radio and the password
+# input below it, shown once the radio is chosen (neither has a control id the fixture lists)
+CREATE_PASSWORD_RADIO, CREATE_PASSWORD_INPUT = (392, 406), (560, 440)
+
+
+def scaled(g, at):
+    w, h = g.state().get('window') or (1024, 768)
+    return int(at[0] * w / 1024), int(at[1] * h / 768)
+
+
+def host_game_iced(g, name, launch_key='lan_launch', password=None):
     g.iclick('lan_host', 'Host Game')
     g.capture('create-dialog')
     g.itype('lan_create_name', name, 'the game name')
+    if password:
+        g.itype('lan_create_password', password, 'the game password')
     g.iclick('lan_create_confirm', 'Create Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
     g.note(f'LOBBY hosting {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
@@ -397,7 +511,49 @@ def host_game_iced(g, name, launch_key='lan_launch'):
     g.capture('staging-host')
 
 
-def join_game_iced(g, name, timeout, ready_key='lan_ready'):
+def join_password_iced(g):
+    """The protected game's join through the iced LAN screen: its password prompt captured, a wrong password (the
+    lobby's message box, drawn by iced, captured and closed: the join ends), then the right one."""
+    g.iclick('lan_join', 'Join Game')
+    g.iced_index('lan_join_password', 'the password prompt')
+    time.sleep(1)
+    g.capture('lan-password', view=lobby_view)
+    g.itype('lan_join_password', WRONG_PASSWORD, 'a wrong password')
+    g.iclick('lan_join_confirm', 'OK (wrong password)')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'message_box', 'the wrong password message', 90)
+    g.iced_index('won_error_back', 'the iced message box')
+    time.sleep(1)
+    g.capture('dialog-error', view=lobby_view)
+    g.iclick('won_error_back', 'OK (the message)')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 0,
+                 'the join ended', 60)
+    g.iclick('lan_game_row_0', 'the first LAN game again')
+    g.iclick('lan_join', 'Join Game again')
+    g.itype('lan_join_password', GAME_PASSWORD, 'the password')
+    g.iclick('lan_join_confirm', 'OK (the password)')
+
+
+def join_password(g):
+    """The protected game's join through the lobby's own windows: its password dialog captured, a wrong password (the
+    lobby's message box, captured and closed: the dialog asks again), then the right one."""
+    st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and ID_OK in s['ctls'],
+                      'the password dialog', 60)
+    g.note(f'LOBBY password dialog: texts {st.get("texts")}')
+    time.sleep(1)
+    g.capture('lan-password', view=lobby_view)
+    g.wontype(WRONG_PASSWORD, 'a wrong password')
+    g.wonclick(ID_OK, 'OK (wrong password)')
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'message_box', 'the wrong password message', 90)
+    time.sleep(1)
+    g.capture('dialog-error', view=lobby_view)
+    g.wonclick(ID_CANCEL, 'OK (the message)')   # the lobby's message box: its one button carries the Cancel id
+    g.wait_lobby(lambda s: lobby_dialog(g.raw()) in (None, 'password') and s['lobby'] is not None
+                 and s['lobby']['modal'] == 1 and ID_OK in s['ctls'], 'the password dialog again', 60)
+    g.wontype(GAME_PASSWORD, 'the password')
+    g.wonclick(ID_OK, 'OK (the password)')
+
+
+def join_game_iced(g, name, timeout, ready_key='lan_ready', password=False):
     """Waits for the iced LAN list to show a game (Refresh every 20 s), selects the first and joins it."""
     end = time.monotonic() + timeout
     last_refresh = time.monotonic()
@@ -411,7 +567,10 @@ def join_game_iced(g, name, timeout, ready_key='lan_ready'):
         time.sleep(1)
     g.capture('lan-list')
     g.iclick('lan_game_row_0', 'the first LAN game')
-    g.iclick('lan_join', 'Join Game')
+    if password:
+        join_password_iced(g)
+    else:
+        g.iclick('lan_join', 'Join Game')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
     if name and st['lobby']['name'] != name:
         raise RuntimeError(f'[{g.label}] joined {st["lobby"]["name"]!r}, not {name!r}')
@@ -421,11 +580,15 @@ def join_game_iced(g, name, timeout, ready_key='lan_ready'):
     g.capture('staging-joiner')
 
 
-def host_game(g, name):
+def host_game(g, name, password=None):
     g.wonclick(ID_HOST, 'Host Game')
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and ID_OK in s['ctls'], 'the Create Game dialog', 30)
     g.capture('create-dialog')
     g.wontype(name, 'the game name')
+    if password:
+        g.wonclickat(*scaled(g, CREATE_PASSWORD_RADIO), 'the Password radio')
+        g.wonclickat(*scaled(g, CREATE_PASSWORD_INPUT), 'the password input')
+        g.wontype(password, 'the game password')
     g.wonclick(ID_OK, 'Create')
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1 and s['lobby']['host'] == 1, 'the hosted game', 60)
     g.note(f'LOBBY hosting {st["lobby"]["name"]!r}: clients {st["lobby"]["clients"]}')
@@ -433,7 +596,7 @@ def host_game(g, name):
     g.capture('staging-host')
 
 
-def join_game(g, name, timeout):
+def join_game(g, name, timeout, password=False):
     """Waits for the LAN list to show a game (refreshing every 20 s), selects it and joins."""
     end = time.monotonic() + timeout
     last_refresh = time.monotonic()
@@ -454,6 +617,8 @@ def join_game(g, name, timeout):
     g.capture('lan-list')
     g.wonselect(index, 0, 'the first LAN game')
     g.wonclick(ID_JOIN, 'Join Game')
+    if password:
+        join_password(g)
     st = g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['game'] == 1, 'the joined game', 90)
     if name and st['lobby']['name'] != name:
         raise RuntimeError(f'[{g.label}] joined {st["lobby"]["name"]!r}, not {name!r}')
@@ -512,16 +677,18 @@ def run(a):
         ready_key = 'ws_ready' if staging_iced else 'lan_ready'
         summary['iced'] = iced
         summary['won_staging'] = staging_iced
+        password = GAME_PASSWORD if getattr(a, 'password_join', False) else None
+        summary['password_join'] = bool(password)
         if iced:
             set_lan_name_iced(host, 'lanhost')
             set_lan_name_iced(joiner, 'lanjoiner')
-            host_game_iced(host, a.game_name, launch_key=launch_key)
-            join_game_iced(joiner, a.game_name, a.discovery_timeout, ready_key=ready_key)
+            host_game_iced(host, a.game_name, launch_key=launch_key, password=password)
+            join_game_iced(joiner, a.game_name, a.discovery_timeout, ready_key=ready_key, password=bool(password))
         else:
             set_lan_name(host, 'lanhost')
             set_lan_name(joiner, 'lanjoiner')
-            host_game(host, a.game_name)
-            join_game(joiner, a.game_name, a.discovery_timeout)
+            host_game(host, a.game_name, password=password)
+            join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password))
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
         summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
@@ -534,6 +701,7 @@ def run(a):
         host.capture('staging-ready')
         capture_staging_team_chat(host, joiner, staging_iced)
         if getattr(a, 'lobby_only', False):
+            capture_leave_confirm(host, staging_iced)
             summary['result'] = 'PASS'
         else:
             if iced or staging_iced:
@@ -601,6 +769,7 @@ def run(a):
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])
+        summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
         (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     line = f'RESULT {summary["result"]} lan-game'
@@ -625,6 +794,9 @@ def main():
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
     ap.add_argument('--lobby-only', action='store_true',
                     help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
+    ap.add_argument('--password-join', action='store_true',
+                    help='host the game with a password; the joiner is asked for it, gives a wrong one first (the '
+                         'lobby\'s message box), then the right one (iced_compare --exercise won captures both)')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')

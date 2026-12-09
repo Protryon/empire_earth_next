@@ -47,7 +47,8 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
             modal: lobby_modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
             internet_dialog,
-            in_game: ee_won_lobby::lanview::in_game(),
+            // the staging screen once the lobby shows its own (the game entered), not during a join's prompts
+            in_game: ee_won_lobby::lanview::in_staging(),
             internet: ee_won_lobby::gameprv::ee_won_lobby_on_login_screen()
                 || ee_won_lobby::lanview::on_internet_screen(),
             lan: ee_won_lobby::lanview::on_lan_screen(),
@@ -221,7 +222,8 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
                 won_dialogs::WonDialog::Error(won_dialogs::ErrorScreen::new(d.title, d.details, false))
             }
             ee_won_lobby::lanview::LobbyDialogKind::YesNo => {
-                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::yes_no(d.title, d.details))
+                // the lobby's question (lobbyops YesNo) is its OkCancelDialog: OK and Cancel
+                won_dialogs::WonDialog::Confirm(won_dialogs::ConfirmDialog::ok_cancel(d.title, d.details))
             }
             ee_won_lobby::lanview::LobbyDialogKind::StatusWait { cancelable } => {
                 won_dialogs::WonDialog::Status(won_dialogs::StatusDialog::new(d.title, d.details, cancelable))
@@ -231,6 +233,14 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
             }
             ee_won_lobby::lanview::LobbyDialogKind::Password => {
                 won_dialogs::WonDialog::Password(won_dialogs::PasswordDialog::new(d.details))
+            }
+            // the lobby's LAN name and port dialogs (Options -> Add, Change): the name starts empty, as the lobby's
+            ee_won_lobby::lanview::LobbyDialogKind::LanName => {
+                won_dialogs::WonDialog::LanName(won_dialogs::LanNameDialog::new(String::new()))
+            }
+            ee_won_lobby::lanview::LobbyDialogKind::LanPort => {
+                let (lan, game) = ee_won_lobby::lanview::lan_port_dialog_ports();
+                won_dialogs::WonDialog::LanPort(won_dialogs::LanPortDialog::new(lan, game))
             }
             ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse | ee_won_lobby::lanview::LobbyDialogKind::Credits => {
                 return None;
@@ -282,7 +292,15 @@ pub(in super::super) fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snaps
 
 pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
     match action {
-        won_dialogs::Action::SetLanName(name) => ee_won_lobby::gameprv::lan_set_player_name(&name),
+        // the lobby's LAN name dialog takes it (its OK saves it); without one, the name is set directly
+        won_dialogs::Action::SetLanName(name) => {
+            if !ee_won_lobby::lanview::submit_lan_name(&name) {
+                ee_won_lobby::gameprv::lan_set_player_name(&name);
+            }
+        }
+        won_dialogs::Action::SetLanPort(port) => {
+            ee_won_lobby::lanview::submit_lan_port(port);
+        }
         won_dialogs::Action::LeaveGame => ee_won_lobby::gameprv::lan_leave_game(),
         won_dialogs::Action::ConfirmAccepted => ee_won_lobby::lanview::end_dialog(true),
         won_dialogs::Action::CancelStatus | won_dialogs::Action::DismissDialog => {
@@ -296,7 +314,6 @@ pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action)
         }
         won_dialogs::Action::DirectConnect { .. }
         | won_dialogs::Action::DirectConnectSaveHistory(_)
-        | won_dialogs::Action::SetLanPort(_)
         | won_dialogs::Action::SelectNetworkAdapter(_)
         | won_dialogs::Action::SaveLobbyOptions(_)
         | won_dialogs::Action::AbortLaunch
