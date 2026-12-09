@@ -998,7 +998,7 @@ impl EeUiForm {
         0
     }
 
-    pub(crate) fn control_by_id_ptr(&self, id: u32) -> *mut c_void {
+    pub(crate) fn control_by_id_ptr(&self, id: u32) -> crate::direct::Cpp {
         core::ptr::with_exposed_provenance_mut(self.control_by_id(id) as usize)
     }
 
@@ -1039,7 +1039,7 @@ impl EeUiForm {
         0
     }
 
-    pub(crate) fn background_by_id_ptr(&self, id: u32) -> *mut c_void {
+    pub(crate) fn background_by_id_ptr(&self, id: u32) -> crate::direct::Cpp {
         core::ptr::with_exposed_provenance_mut(self.background_by_id(id) as usize)
     }
 

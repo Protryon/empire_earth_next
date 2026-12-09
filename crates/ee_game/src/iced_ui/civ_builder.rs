@@ -228,8 +228,17 @@ pub(crate) struct ScrollGeometry {
     pub thumb_y: f32,
 }
 
+/// Row counts and current scroll offset for a scrollable list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScrollRange {
+    pub total_rows: usize,
+    pub visible_rows: usize,
+    pub scroll_offset: usize,
+}
+
 impl ScrollGeometry {
-    pub(crate) fn compute(bar_height: f32, total_rows: usize, visible_rows: usize, scroll_offset: usize) -> Self {
+    pub(crate) fn compute(bar_height: f32, range: ScrollRange) -> Self {
+        let ScrollRange { total_rows, visible_rows, scroll_offset } = range;
         let visible = visible_rows.max(1);
         let max_scroll = total_rows.saturating_sub(visible);
         let offset = scroll_offset.min(max_scroll);
@@ -385,7 +394,14 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for ToolkitScrollbar {
         }
         let state = tree.state.downcast_mut::<ScrollbarState>();
         let bounds = layout.bounds();
-        let geom = ScrollGeometry::compute(bounds.height, self.total_rows, self.visible_rows, self.scroll_offset);
+        let geom = ScrollGeometry::compute(
+            bounds.height,
+            ScrollRange {
+                total_rows: self.total_rows,
+                visible_rows: self.visible_rows,
+                scroll_offset: self.scroll_offset,
+            },
+        );
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(pos) = cursor.position_in(bounds) {
@@ -479,7 +495,14 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for ToolkitScrollbar {
         let Some(clip) = bounds.intersection(viewport) else {
             return;
         };
-        let geom = ScrollGeometry::compute(bounds.height, self.total_rows, self.visible_rows, self.scroll_offset);
+        let geom = ScrollGeometry::compute(
+            bounds.height,
+            ScrollRange {
+                total_rows: self.total_rows,
+                visible_rows: self.visible_rows,
+                scroll_offset: self.scroll_offset,
+            },
+        );
         let bar_w = bounds.width;
         let btn_h = SCROLL_BUTTON_SIZE.min(bounds.height * 0.5);
 
@@ -596,9 +619,11 @@ impl<'a, R: UiRenderer> Widget<Message, iced_core::Theme, R> for ScrollListViewp
                 if cursor.is_over(bounds) {
                     let geom = ScrollGeometry::compute(
                         bounds.height,
-                        self.total_rows,
-                        self.visible_rows,
-                        self.scroll_offset,
+                        ScrollRange {
+                            total_rows: self.total_rows,
+                            visible_rows: self.visible_rows,
+                            scroll_offset: self.scroll_offset,
+                        },
                     );
                     let d = wheel_delta_rows(*delta, self.row_height);
                     if d != 0 && geom.max_scroll > 0 {
@@ -1295,9 +1320,7 @@ impl CivBuilderScreen {
         probe_key: &'static str,
         track_bg: Color,
         track_border: Option<Color>,
-        total_rows: usize,
-        visible_rows: usize,
-        scroll_offset: usize,
+        range: ScrollRange,
         row_height: f32,
         interactive: bool,
     ) -> Element<'a, Message, R> {
@@ -1309,9 +1332,9 @@ impl CivBuilderScreen {
             thumb_icon: self.assets.scroll_thumb.clone(),
             track_bg,
             track_border,
-            total_rows,
-            visible_rows,
-            scroll_offset,
+            total_rows: range.total_rows,
+            visible_rows: range.visible_rows,
+            scroll_offset: range.scroll_offset,
             row_height,
             interactive,
         }
@@ -1423,9 +1446,7 @@ impl CivBuilderScreen {
                 probe_key,
                 UPGRADE_SCROLL_BG,
                 None,
-                rows.len(),
-                visible_rows,
-                scroll_offset,
+                ScrollRange { total_rows: rows.len(), visible_rows, scroll_offset },
                 row_h,
                 interactive,
             );
@@ -1830,9 +1851,7 @@ impl CivBuilderScreen {
                 scrollbar_key,
                 Color::TRANSPARENT,
                 None,
-                files.len(),
-                visible_rows,
-                scroll_offset,
+                ScrollRange { total_rows: files.len(), visible_rows, scroll_offset },
                 row_h,
                 true,
             );

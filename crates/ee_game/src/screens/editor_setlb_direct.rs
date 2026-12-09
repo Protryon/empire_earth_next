@@ -49,12 +49,12 @@ struct TypeParts {
     entries: Vec<(String, String)>,
 }
 
-fn read_parts<R>(ctl: usize, get: impl FnOnce(&TypeParts) -> R) -> R {
-    list(ctl).and_then(|l| l.with_user_data::<TypeParts, _>(get)).expect("a terrain type list")
+fn read_parts<R>(ctl: Option<ee_ui::listobj::ListRef>, get: impl FnOnce(&TypeParts) -> R) -> R {
+    ctl.and_then(|l| l.with_user_data::<TypeParts, _>(get)).expect("a terrain type list")
 }
 
-fn with_parts(ctl: usize, set: impl FnOnce(&mut TypeParts)) {
-    if let Some(l) = list(ctl) {
+fn with_parts(ctl: Option<ee_ui::listobj::ListRef>, set: impl FnOnce(&mut TypeParts)) {
+    if let Some(l) = ctl {
         l.with_user_data_mut::<TypeParts, _>(set);
     }
 }
@@ -191,10 +191,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         // ---- the lists
         EE_SCREENS_SETNX_TYPE_TEXT_TRANSPARENT => {
             // SAFETY: the list's live text
-            unsafe { t::ee_ge_text_set_transparent(text(read_parts(o, |p| p.text)), true) }
+            unsafe { t::ee_ge_text_set_transparent(text(read_parts(list(o), |p| p.text)), true) }
         }
         EE_SCREENS_SETNX_TYPE_TEXT_YELLOW => {
-            crate::screens::editor_sefmx_direct::text_fg(read_parts(o, |p| p.text), [f[0], f[1], f[2]])
+            crate::screens::editor_sefmx_direct::text_fg(read_parts(list(o), |p| p.text), [f[0], f[1], f[2]])
         }
         EE_SCREENS_SETNX_TYPE_SELECTED_CLEAR | EE_SCREENS_SETNX_COLOR_SELECTED_CLEAR => {
             clear(call(o, L::SelectedBackground, 0, z))
@@ -279,10 +279,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             // SAFETY: the type list's copied line
             slot(unsafe { (*line::<EeScreensSeTerrainLine>(o, ListBuf::Copy, i[0])).texture })
         }
-        EE_SCREENS_SETNX_T_BITMAP_RELEASE => obj_direct::ref_release(read_parts(o, |p| p.bitmap)),
+        EE_SCREENS_SETNX_T_BITMAP_RELEASE => obj_direct::ref_release(read_parts(list(o), |p| p.bitmap)),
         EE_SCREENS_SETNX_T_TEXT_DELETE => {
             // SAFETY: the list's text, not used again
-            unsafe { cppobj::made::ee_ge_text_free(read_parts(o, |p| p.text) as *mut c_void) }
+            unsafe { cppobj::made::ee_ge_text_free(read_parts(list(o), |p| p.text) as *mut c_void) }
         }
         EE_SCREENS_SETNX_T_COPY_TEXT_DELETE => {
             // the last of the list's parts (editor_setnx.rs type_free): detach per-instance data
@@ -292,7 +292,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             }
         }
         EE_SCREENS_SETNX_T_COPY_TEXT => {
-            let (copy_text, txt) = read_parts(o, |p| (p.copy_text, p.text));
+            let (copy_text, txt) = read_parts(list(o), |p| (p.copy_text, p.text));
             // SAFETY: the list's two live texts
             unsafe { t::ee_ge_text_assign(text(copy_text), text(txt)) }
         }
@@ -300,8 +300,8 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SETNX_T_FOCUS_OFF => {
             call(o, L::SetCopiedHasFocus, 0, z);
         }
-        EE_SCREENS_SETNX_T_SET_FRAMED => with_parts(o, |q| q.framed = i[0] != 0),
-        EE_SCREENS_SETNX_T_FRAMED => return Some(read_parts(o, |p| p.framed) as i32),
+        EE_SCREENS_SETNX_T_SET_FRAMED => with_parts(list(o), |q| q.framed = i[0] != 0),
+        EE_SCREENS_SETNX_T_FRAMED => return Some(read_parts(list(o), |p| p.framed) as i32),
         EE_SCREENS_SETNX_T_FOCUS_COLOR => {
             let mut c = [0.0f32; 4];
             call(o, L::FocusedRectColor, 0, &mut c);
@@ -326,21 +326,21 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             slot(Box::into_raw(Box::new(l)) as usize)
         }
         EE_SCREENS_SETNX_T_BITMAP_TEXTURE => {
-            obj_direct::bitmap_set_texture(read_parts(o, |p| p.bitmap), p[2], screen(o) as u32)
+            obj_direct::bitmap_set_texture(read_parts(list(o), |p| p.bitmap), p[2], screen(o) as u32)
         }
         EE_SCREENS_SETNX_T_BITMAP => {
             // SAFETY: the list's live bitmap
-            slot(unsafe { cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(o, |p| p.bitmap)) } as usize)
+            slot(unsafe { cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(list(o), |p| p.bitmap)) } as usize)
         }
         EE_SCREENS_SETNX_T_BITMAP_AT => {
             // SAFETY: p2 the rectangle
             let r = unsafe { *(p[2] as *const GeRectangle) };
-            obj_direct::gb_bitmap_at(read_parts(o, |p| p.bitmap), r.left, r.top)
+            obj_direct::gb_bitmap_at(read_parts(list(o), |p| p.bitmap), r.left, r.top)
         }
         EE_SCREENS_SETNX_T_DRAW_BITMAP => {
             // SAFETY: the list's live rasterizer and bitmap
             return Some(unsafe {
-                let b = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(o, |p| p.bitmap));
+                let b = cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(read_parts(list(o), |p| p.bitmap));
                 ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(dx7(o), screen(o), b as *mut c_void) as i32
             });
         }
@@ -380,20 +380,20 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SETNX_T_DRAW_COUNT => return Some(call(o, L::DrawCount, 0, z) as u32 as i32),
         EE_SCREENS_SETNX_T_TEXT_AT => {
             // SAFETY: the list's live copied text
-            unsafe { *t::ee_ge_text_location(text(read_parts(o, |p| p.copy_text))) = Ge2DPoint { x: f[0], y: f[1] } }
+            unsafe { *t::ee_ge_text_location(text(read_parts(list(o), |p| p.copy_text))) = Ge2DPoint { x: f[0], y: f[1] } }
         }
         EE_SCREENS_SETNX_T_TEXT_NAME => {
             // SAFETY: the list's live copied text; the copied line's name (a UWideString)
             unsafe {
                 let name = &(*line::<EeScreensSeTerrainLine>(o, ListBuf::Copy, i[0])).name as *const EeUWideStringObj;
-                t::ee_ge_text_set_text(text(read_parts(o, |p| p.copy_text)), name as *const c_void)
+                t::ee_ge_text_set_text(text(read_parts(list(o), |p| p.copy_text)), name as *const c_void)
             }
         }
         EE_SCREENS_SETNX_T_DRAW_TEXT => {
             // `GetForm()->DrawClippedText(EESERect(f), mCopyText, this)`: the rectangle as UIF4 passes it
             let form = direct::with_fields(o as Cpp, |r| r.mForm).unwrap_or(core::ptr::null_mut());
             let mut r = [f[3], f[0], f[2], f[1]];
-            let copy = read_parts(o, |p| p.copy_text) as isize;
+            let copy = read_parts(list(o), |p| p.copy_text) as isize;
             let call = ee_ui::formobj::EeUiFormCall::DrawClippedText;
             return Some(direct::form_call_f(form, call, copy, o as isize, &mut r) as i32 as i32);
         }

@@ -630,7 +630,7 @@ fn scrollbar_appears_only_when_upgrade_or_file_list_overflows() {
 #[test]
 fn scroll_geometry_computes_thumb_position_and_clamping() {
     // 400px tall bar -> 360px track, 20px thumb -> 340px thumb travel.
-    let g0 = ScrollGeometry::compute(400.0, 50, 20, 0);
+    let g0 = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 0 });
     assert_eq!(g0.max_scroll, 30);
     assert_eq!(g0.page_size, 19);
     assert_eq!(g0.track_top, 20.0);
@@ -643,7 +643,7 @@ fn scroll_geometry_computes_thumb_position_and_clamping() {
     assert_eq!(g0.page_down(), 19);
 
     // Midpoint scroll offset -> thumb halfway down travel.
-    let g_mid = ScrollGeometry::compute(400.0, 50, 20, 15);
+    let g_mid = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 15 });
     assert_eq!(g_mid.thumb_y, 170.0);
     assert_eq!(g_mid.offset_for_thumb_y(170.0), 15);
     assert_eq!(g_mid.step_up(), 14);
@@ -652,7 +652,7 @@ fn scroll_geometry_computes_thumb_position_and_clamping() {
     assert_eq!(g_mid.page_down(), 30);
 
     // End of list (and beyond) clamps to max_scroll and bottom of travel.
-    let g_end = ScrollGeometry::compute(400.0, 50, 20, 999);
+    let g_end = ScrollGeometry::compute(400.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 999 });
     assert_eq!(g_end.scroll_offset, 30);
     assert_eq!(g_end.thumb_y, 340.0);
     assert_eq!(g_end.step_down(), 30);
@@ -667,7 +667,7 @@ fn scroll_geometry_computes_thumb_position_and_clamping() {
     assert_eq!(g_mid.step_by(-3), 12);
 
     // Short bar clamps thumb_height to track_height.
-    let g_tiny = ScrollGeometry::compute(50.0, 50, 20, 10);
+    let g_tiny = ScrollGeometry::compute(50.0, ScrollRange { total_rows: 50, visible_rows: 20, scroll_offset: 10 });
     assert_eq!(g_tiny.track_height, 10.0);
     assert_eq!(g_tiny.thumb_height, 10.0);
     assert_eq!(g_tiny.thumb_y, 0.0);
