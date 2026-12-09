@@ -1202,7 +1202,7 @@ impl CivBuilderScreen {
         available: bool,
         interactive: bool,
         list_rect: Rectangle,
-        sx: f32,
+        _sx: f32,
         sy: f32,
     ) -> Element<'a, Message, R> {
         let list_id = if available { ScrollList::Available } else { ScrollList::Purchased };
@@ -1210,21 +1210,22 @@ impl CivBuilderScreen {
         let row_px = 14;
         let norm_font = self.fonts.get(Face::Sans, row_px, false);
         let bold_font = self.fonts.get(Face::Sans, row_px, true);
-        let row_h = norm_font.as_deref().map(|f| f.line_height() as f32).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
+        let row_h =
+            norm_font.as_deref().map(|f| f.line_height() as f32 + 1.0).unwrap_or(UPGRADE_ROW_HEIGHT * sy);
         let visible_rows = visible_row_count(list_height, row_h).max(1);
         let needs_sb = list_needs_scrollbar(rows.len(), list_height, row_h);
         let max_scroll = rows.len().saturating_sub(visible_rows);
         let scroll_offset = self.scroll.get(list_id).min(max_scroll);
         let text_w = (list_rect.width - if needs_sb { SCROLL_BAR_WIDTH } else { 0.0 }).max(1.0);
         let mut col = column![].spacing(0.0).width(Length::Fill);
-        for row_item in rows.iter().skip(scroll_offset).take(visible_rows + 1) {
+        for row_item in rows.iter().skip(scroll_offset).take(visible_rows) {
             match row_item {
                 UpgradeRow::Header { category, is_special } => {
                     let f = if *is_special { &bold_font } else { &norm_font };
                     let elem: Element<'_, Message, R> = match f {
                         Some(font) => {
                             let mut glyphs = Vec::new();
-                            font.place(category, 2.0, font.ascent() as f32, &mut glyphs);
+                            font.place(category, 1.0, font.ascent() as f32, &mut glyphs);
                             font.text(glyphs, Color::BLACK).width(Length::Fill).height(Length::Fixed(row_h)).into()
                         }
                         None => Space::new().height(Length::Fixed(row_h)).into(),
@@ -1236,12 +1237,15 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             let base_y = font.ascent() as f32;
-                            font.place(label, 14.0 * sx, base_y, &mut glyphs);
+                            // `civ_list::INDENT` (7 spaces) from `text_rect.left` (`1.0`).
+                            let indent_x = 1.0 + font.measure("       ") as f32;
+                            font.place(label, indent_x, base_y, &mut glyphs);
                             let name_el: Element<'_, Message, R> = font.text(glyphs, Color::BLACK).into();
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
-                                let pw = font.measure(points) as f32;
-                                let px = (text_w - pw - 6.0 * sx).max(0.0).floor();
+                                // `civ_list::SPACER` (2 trailing spaces), right-aligned inside `text_w`.
+                                let pw = font.measure(&format!("{points}  ")) as f32;
+                                let px = (text_w - pw).max(0.0).floor();
                                 font.place(points, px, base_y, &mut pt_glyphs);
                                 let pt_el: Element<'_, Message, R> = font.text(pt_glyphs, DARK_BLUE_TEXT).into();
                                 Stack::with_children(vec![name_el, pt_el])
@@ -1625,14 +1629,14 @@ impl CivBuilderScreen {
         sy: f32,
     ) -> Element<'a, Message, R> {
         let file_font = self.fonts.get(Face::Sans, 14, false);
-        let row_h = file_font.as_deref().map(|f| f.line_height() as f32).unwrap_or(FILE_ROW_HEIGHT * sy);
+        let row_h = file_font.as_deref().map(|f| f.line_height() as f32 + 1.0).unwrap_or(FILE_ROW_HEIGHT * sy);
         let inner_h = (list_height - 4.0).max(0.0);
         let visible_rows = visible_row_count(inner_h, row_h).max(1);
         let needs_sb = list_needs_scrollbar(files.len(), inner_h, row_h);
         let max_scroll = files.len().saturating_sub(visible_rows);
         let scroll_offset = self.scroll.get(list_id).min(max_scroll);
         let mut col = column![].spacing(0.0).width(Length::Fill);
-        for (idx, file) in files.iter().enumerate().skip(scroll_offset).take(visible_rows + 1) {
+        for (idx, file) in files.iter().enumerate().skip(scroll_offset).take(visible_rows) {
             let is_sel = selected == Some(idx);
             let fg = if is_sel { theme::BUTTON_FOCUS_COLOR } else { Color::WHITE };
             let row_text: Element<'_, Message, R> = match &file_font {
@@ -1998,7 +2002,19 @@ impl CivBuilderScreen {
         let mut layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(28);
         let main_interactive = matches!(self.snap.dialog, DialogSnapshot::None);
         self.push_main_layers::<R>(&mut layers, size, main_interactive);
-        self.push_dialog_layers::<R>(&mut layers, size);
+        if !main_interactive {
+            // Render modal sub-dialog in its own clipped layer so its panel and buttons draw strictly above
+            // Form 7's text (otherwise iced_wgpu batches all text in one layer above all quads).
+            let mut dialog_layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(12);
+            self.push_dialog_layers::<R>(&mut dialog_layers, size);
+            layers.push(
+                container(Stack::with_children(dialog_layers).width(Length::Fill).height(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .clip(true)
+                    .into(),
+            );
+        }
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 }
