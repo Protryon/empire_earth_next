@@ -751,3 +751,66 @@ terrain's render state and the passes); the texture sets become a renderer type 
 references through typed callbacks, not the C++ double box); the object becomes `renderer::terrain_state::TerrainRender`
 owned by its map (a typed render slot on `ee_sim::world::Map`, no address), with typed accessors in place of
 `EeGeTmVal` and the `ee_ge_tm_*` forwarders, the clock passed in, and its tests moved onto the new type.
+
+### R4 Step 2 Completion: `EeGeTerrainMesh` retired (2026-12-09, branch `r4-step2-tmobj`)
+
+What moved where:
+
+- `ge/terrain_visible.rs`, `ge/terrain_water.rs`, `ge/terrain_volume.rs` -> `renderer/` (unchanged code; `ge/golden_visible.rs`
+  still pins the plan).
+- `ge/tmobj.rs` (`EeGeTerrainMesh`, `EeGeTmOp`, `EeGeTmVal`, the `ee_ge_tm_*` forwarders, `MeshPoints`) and
+  `ge/texset.rs` (`EeGeTextureSet` behind a C++-shaped double box) -> `renderer/terrain_state.rs`:
+  `TerrainRender` (texture sets, colour table, water animation, last visible plan, fog of war point visibility,
+  material map) with typed methods; `TerrainTextureSet` (owned values, `Drop` releases); `TextureSetId`;
+  `TextureRefs` (the GE texture reference counts as two safe fn pointers, `ge::game_hosts::GE_TEXTURE_REFS`;
+  `unsafe` only where a texture enters: `TerrainTextureSet::set`, `TerrainRender::set_space_cliff_textures`);
+  `RenderPoints` (the new renderer's `TerrainPoints`). The water clock is passed in (`update_water_animation(now)`).
+  The visible rows/window/flags are read from the plan instead of being copied into fixed arrays.
+- Ownership: `ee_sim::world::Map::render` (`MapRenderSlot`, an opaque `Box<dyn Any + Send>` the simulation never
+  reads) replaces `terrain_mesh: usize`; `ee_game::gamecpp::rast::{attach_render_terrain, render_terrain_of[_mut],
+  world_render_terrain[_mut]}` downcast it. The map drops it in `map_delete` (sets first, then the frame's
+  textures, as `~GETerrainMesh`). `EeCxxTerrainMesh`, `GeTerrainMeshObj`, `tset_make`, `tm_game_host`,
+  `ee_ge_tm_game_new` are gone.
+- Callers: `map.rs` (registration, water state, colour table, water set id), `map_more.rs` (create/destroy, save
+  load validity, terrain load), `db_media.rs` (attach/detach a terrain's textures to `&mut TerrainTextureSet`),
+  `editor_selt_ffi.rs`, `render_object.rs` (visible frame, cliffs, rows, restart), `rts/render_objects.rs` (water
+  step), `ro_views.rs` (fog, terrain and water frames; the snapshot keeps the map only), `minimap.rs` (colour
+  table), `gfxops_direct.rs` (window, rows), `rast.rs` + `dx7/draw_ffi.rs` (light/ripple take the counts they read).
+- Tests: the seven `tmobj_tests.rs` mock-host tests moved onto `TerrainRender` (`terrain_state_tests.rs`, eight
+  tests: reference/release order, water state and steps, restart, frame references, fog, colours, cliffs). No
+  C++-captured golden was left on the object.
+
+Remaining GE ties: the textures are still GE texture addresses (`usize`) until GE's texture objects retire (R4.5b
+step 5); `terrain_visible.rs` still uses `ge::texture::texture_set_slot` and `ge::viewport::GeViewport`.
+
+#### Census (`origin/rust` 59bdf152c -> `r4-step2-tmobj`)
+
+| Scope | `unsafe_blocks` | `unsafe_fn` | `unsafe_total` | `repr_c` | `test_unsafe` | `untyped_fns` | `int_dispatch` | `raw_ptr_fns` | `c_named_fns` | `ptr_casts` | `c_types` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ee_render` | 0 | -24 | -23 | 0 | -7 | -3 | -1 | -23 | -15 | -9 | -26 |
+| `ee_game` | -1 | 0 | -1 | -1 | 0 | 0 | 0 | -9 | 0 | -9 | -12 |
+| `ee_sim` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Lines: `crates/` +949 / -1,459 (the moved files counted once each side).
+
+#### Verification
+
+- `tools/build_game.py` and `--test-profile`: both PASS. `cargo clippy --workspace --all-targets -D warnings`,
+  `cargo fmt --check`: PASS. Tests: every crate passes (`ee_render` 914, `ee_game` 1,572 + 6, `ee_sim` 2,672, ...);
+  two timing tests failed once under load and passed alone (`ee_net` `udp_lan_query_collect_datagrams_real_time_window`,
+  `ee_render` `gx::gpu::tests::device_dropped_bind_groups_stay_bounded_when_the_gpu_lags`).
+- `unsafe_census.py --ratchet origin/rust`: PASS.
+- `oracle` seed 2: `sim capture: PASS (106 digests equal to golden_cpp.txt)`.
+- `render_compare` against an `origin/rust` (57df47d6e) build of the same test profile, same data: every core shot
+  0.0000% (`editor-*`, `map-*` incl. coast/water/island/sky, `stone-*` incl. fog/unexplored, `nano-*`,
+  `industrial-home-far` 0.0001%, `map-overview` 0.0001%) except `middle-home-near` 0.0237% (a unit's animation,
+  box 219,573-268,614) and the volcano shots, whose run-to-run modes are the base's own (two base runs: 0.0000% and
+  1.4337% between themselves; the branch matches the second at 0.0000%). Extended: `world2d-labels`,
+  `editor-grid-mid/far`, `space-home-mid/far`, `space-stars-farthest`, `ortho-home-mid/far`,
+  `trilinear-home-near/far` 0.0000%. `ui-world2d` fails its PT 1000 halt on the base build too (the machine's load).
+  Under load (other lanes' games on the software adapter) both builds sometimes capture a stale frame after a zoom
+  (`GX: read-back ... timed out`); those shots were played again alone.
+- `fixture_game.py --exercise editor`: PASS (base: PASS).
+- `bash tools/gates.sh`: `GATES PASS` (`tour`; `ai-game` PT 10306, units [5, 30, 29], `classic_lua` x2; `lan-game`
+  PT host=3290 joiner=3289). A first run concurrent with scene runs failed the tour's "no new frame presented"; the
+  base build fails the same way under that load.
