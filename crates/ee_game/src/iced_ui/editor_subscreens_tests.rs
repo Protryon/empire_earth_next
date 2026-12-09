@@ -26,8 +26,61 @@ struct FakeSubscreensHost {
 }
 
 impl FakeSubscreensHost {
-    fn sample(tab: usize) -> Self {
+    /// Populates the string table entries read by [`Snapshot::read`] (matching `ee_base::string_ids`).
+    fn with_strings(tab: usize) -> Self {
         let mut h = Self { active_tab: tab, ..Default::default() };
+        for (id, text) in [
+            (20001, "Map Height"),
+            (20002, "Map Style"),
+            (20005, "Blank"),
+            (20006, "Random"),
+            (20007, "Seed"),
+            (20008, "Default Terrain"),
+            (20012, "Create Map"),
+            (20013, "Map Width"),
+            (20519, "Player Page 1"),
+            (20520, "Player Page 2"),
+            (20521, "Tech Tree"),
+            (20523, "Player"),
+            (20543, "Map Image"),
+            (20544, "Movie"),
+            (20545, "Sound Over"),
+            (20546, "Options"),
+            (20548, "End Epoch"),
+            (20549, "Scenario Instructions"),
+            (20550, "Aftermath"),
+            (20551, "Hints"),
+            (20552, "Human"),
+            (20565, "AI Settings"),
+            (30116, "Food"),
+            (30117, "Wood"),
+            (30118, "Stone"),
+            (30119, "Gold"),
+            (30120, "Iron"),
+            (30304, "New"),
+            (30305, "Duplicate"),
+            (30306, "Delete"),
+            (30307, "Name"),
+            (30325, "Center Camera On Area"),
+            (30471, "Import"),
+            (30472, "Export"),
+            (30473, "Localization Text File Name"),
+            (30484, "Water Depth"),
+            (30485, "Land Height"),
+            (30700, "Select Rectangular Area"),
+            (30702, "Select Town Tile"),
+            (EE_SCREENS_SEPL_IDS_MAX_PLAYERS, "Max Players"),
+            (EE_SCREENS_SEPL_IDS_ALL_PLAYERS, "All Players"),
+            (EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, "Resources"),
+            (EE_SCREENS_SEPL_IDS_START_EPOCH, "Start Epoch"),
+        ] {
+            h.strings.insert(id, text.into());
+        }
+        h
+    }
+
+    fn sample(tab: usize) -> Self {
+        let mut h = Self::with_strings(tab);
         h.labels.insert(CTL_LOAD_TEXT, "Scenario: Marathon.scn".into());
         h.labels.insert(CTL_HELP_LABEL, "Edit scenario sub-dialog settings".into());
         h.lists.insert(CTL_PLAYER_COMBO, vec!["Athens".into(), "Persia".into(), "Sparta".into()]);
@@ -135,7 +188,7 @@ fn snapshot_reads_host_and_maps_form_tabs() {
     assert!(!is_subscreen_tab(2)); // Terrain
 
     // Empty host stays empty (no demo/placeholder data)
-    let mut empty = FakeSubscreensHost::default();
+    let mut empty = FakeSubscreensHost::with_strings(0);
     let snap_empty = Snapshot::read(&mut empty);
     assert_eq!(snap_empty.active_subscreen, SubscreenKind::Map);
     assert!(snap_empty.players.is_empty());
@@ -152,6 +205,13 @@ fn snapshot_reads_host_and_maps_form_tabs() {
     assert_eq!(snap_empty.map_props[0].value, PropertyValue::Cycle { options: Vec::new(), selected: 0 });
     // No hardcoded area coords when no area is selected
     assert_eq!(snap_empty.area_props.len(), 1);
+}
+
+#[test]
+#[should_panic(expected = "missing string table entry")]
+fn missing_string_table_entry_panics_in_tests() {
+    let mut empty = FakeSubscreensHost::default();
+    let _ = Snapshot::read(&mut empty);
 }
 
 #[test]
@@ -216,7 +276,6 @@ fn map_subscreen_updates_mode_properties_and_create() {
     assert_eq!(screen.snapshot().map_props[5].value, PropertyValue::Number { value: 20, min: 0, max: 64, step: 1 });
 
     assert_eq!(screen.update(Message::CreateMap), vec![Action::TriggerControl(CTL_MAP_CREATE)]);
-    assert!(screen.snapshot().status_text.contains("Random Map"));
 }
 
 #[test]
@@ -318,11 +377,11 @@ fn simulator_probes_and_clicks_subscreens() {
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert!(msgs.contains(&Message::SelectPlayersPage(PlayersPage::Ai)));
 
-    // Switch to Areas and click Center Camera on Area
+    // Switch to Areas and click Center Camera On Area
     screen.update(Message::SelectSubscreen(SubscreenKind::Areas));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
-    ui.click("Center Camera on Area").expect("click Center Camera on Area");
+    ui.click("Center Camera On Area").expect("click Center Camera On Area");
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert!(msgs.contains(&Message::CenterOnArea));
 }

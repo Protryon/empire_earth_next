@@ -68,6 +68,10 @@ pub const CTL_TEXT_EDIT: u32 = 0x963;
 pub const CTL_LOAD_TEXT: u32 = 9;
 
 // Trigger sub-screen controls (`editor_trigger.rs`, group 9)
+pub const CTL_TRIGGER_IF_LABEL: u32 = 0x9c4;
+pub const CTL_TRIGGER_THEN_LABEL: u32 = 0x9c5;
+pub const CTL_TRIGGER_STATEMENT_LABEL: u32 = 0x9c6;
+pub const CTL_TRIGGER_NOT_LABEL: u32 = 0x9c9;
 pub const CTL_TRIGGER_COND_NOT: [u32; 2] = [0x9cc, 0x9cd];
 pub const CTL_TRIGGER_COND_COMBO: [u32; 2] = [0x9ce, 0x9cf];
 pub const CTL_TRIGGER_COND_OP: [u32; 2] =
@@ -87,6 +91,7 @@ pub const CTL_TRIGGER_EFF_PREV: u32 = 0x9de;
 pub const CTL_TRIGGER_EFF_NEXT: u32 = 0x9df;
 
 // Condition & Effect type combo boxes and parameter controls (`editor_subscreens.rs`, `editor_controls.rs`, groups 12 & 13)
+pub const CTL_CONDITION_TITLE_LABEL: u32 = 0x8fc;
 pub const CTL_CONDITION_TYPE_COMBO: u32 = 0x8fd;
 pub const CTL_CONDITION_HOUR_LABEL: u32 = 0x909;
 pub const CTL_CONDITION_NUM_EDIT: u32 = 0x910;
@@ -103,6 +108,7 @@ pub const CTL_CONDITION_COMBO_0: u32 = 0x933;
 pub const CTL_CONDITION_COMBO_1: u32 = 0x934;
 pub const CTL_CONDITION_SCEN_COMBO: u32 = 0x936;
 pub const CTL_CONDITION_HOUR_SLIDER: u32 = 0x942;
+pub const CTL_EFFECT_TITLE_LABEL: u32 = 0x960;
 pub const CTL_EFFECT_TYPE_COMBO: u32 = 0x961;
 pub const CTL_EFFECT_NUM_EDIT: u32 = 0x979;
 pub const CTL_EFFECT_TEXT_EDIT: u32 = 0x983;
@@ -127,6 +133,8 @@ pub const CTL_AREA_CENTER_BUTTON: u32 = 0x89a;
 pub const CTL_AREA_NO_SELECTION_LABEL: u32 = 0x89b;
 
 // String table IDs (`ee/EEStringIDs.h` via `editor_effects_ids.rs`, `editor_tscreen.rs`, `editor_trigger.rs`).
+const IDS_TRIGGER_CONDITION_TYPE_FIRST: u32 = 29300;
+const IDS_TRIGGER_EFFECT_TYPE_FIRST: u32 = 29321;
 const IDS_TAB_TRIGGER: u32 = 30299;
 const IDS_TAB_CONDITION: u32 = 30300;
 const IDS_TAB_EFFECT: u32 = 30301;
@@ -139,6 +147,8 @@ const IDS_OBJECT_SPEC: u32 = 30309;
 const IDS_OWNER: u32 = 30310;
 const IDS_MIN: u32 = 30313;
 const IDS_MAX: u32 = 30314;
+const IDS_OBJECT_DETAILS: u32 = 30321;
+const IDS_SELECT_AREA_TYPE: u32 = 30323;
 const IDS_CENTER_CAMERA: u32 = 30325;
 const IDS_TARGET_TRIGGER: u32 = 30328;
 const IDS_IS_ON: u32 = 30329;
@@ -146,10 +156,12 @@ const IDS_HAS_FIRED: u32 = 30330;
 const IDS_ATTRIBUTE: u32 = 30332;
 const IDS_AMOUNT: u32 = 30335;
 const IDS_USE_AMOUNT: u32 = 30337;
+const IDS_TYPE_OF_CONDITION: u32 = 30338;
 const IDS_TECHNOLOGY: u32 = 30341;
 const IDS_TOWARDS: u32 = 30343;
 const IDS_DIFFICULTY_LEVEL_AT: u32 = 30346;
 const IDS_ELAPSED_TIME_IS: u32 = 30347;
+const IDS_TYPE_OF_EFFECT: u32 = 30352;
 const IDS_USE_PERCENT: u32 = 30361;
 const IDS_DIPLOMACY: u32 = 30365;
 const IDS_MESSAGE: u32 = 30368;
@@ -159,9 +171,17 @@ const IDS_DESCRIPTION: u32 = 30376;
 const IDS_SECONDS: u32 = 30379;
 const IDS_USE_AREA: u32 = 30382;
 const IDS_STATE: u32 = 30384;
+const IDS_IF: u32 = 30386;
+const IDS_THEN: u32 = 30387;
+const IDS_NOT: u32 = 30388;
+const IDS_AND: u32 = 30390;
+const IDS_OR: u32 = 30391;
+const IDS_TRIGGER_STATEMENT: u32 = 30392;
 const IDS_TRIGGER_IS_ON: u32 = 30393;
 const IDS_CONDITIONS_TRUE_FOR: u32 = 30394;
 const IDS_LOOPING: u32 = 30395;
+const IDS_TRIGGER_EDITOR_END: u32 = 30397;
+const IDS_DEL: u32 = 30398;
 const IDS_HOUR_AT_LEAST: u32 = 30399;
 const IDS_GAME_CHAT: u32 = 30406;
 const IDS_AI_TOGGLE: u32 = 30460;
@@ -197,16 +217,6 @@ impl TriggerSubScreen {
         TriggerSubScreen::Objects,
         TriggerSubScreen::Areas,
     ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            TriggerSubScreen::Triggers => "Triggers",
-            TriggerSubScreen::Conditions => "Conditions",
-            TriggerSubScreen::Effects => "Effects & Actions",
-            TriggerSubScreen::Objects => "Objects",
-            TriggerSubScreen::Areas => "Areas",
-        }
-    }
 
     pub const fn probe_key(self) -> &'static str {
         match self {
@@ -250,16 +260,6 @@ impl TriggerSubScreen {
         }
     }
 
-    pub const fn short_fallback(self) -> &'static str {
-        match self {
-            TriggerSubScreen::Triggers => "Trigger",
-            TriggerSubScreen::Conditions => "Condition",
-            TriggerSubScreen::Effects => "Effect",
-            TriggerSubScreen::Objects => "Object",
-            TriggerSubScreen::Areas => "Area",
-        }
-    }
-
     pub const fn from_screen_index(idx: usize) -> Option<Self> {
         match idx {
             0 => Some(TriggerSubScreen::Triggers),
@@ -292,11 +292,21 @@ pub enum LogicalOp {
 }
 
 impl LogicalOp {
-    pub const fn label(self) -> &'static str {
+    pub const ALL: [LogicalOp; 3] = [LogicalOp::End, LogicalOp::And, LogicalOp::Or];
+
+    pub const fn index(self) -> usize {
         match self {
-            LogicalOp::End => "End",
-            LogicalOp::And => "AND",
-            LogicalOp::Or => "OR",
+            LogicalOp::End => 0,
+            LogicalOp::And => 1,
+            LogicalOp::Or => 2,
+        }
+    }
+
+    pub const fn string_id(self) -> u32 {
+        match self {
+            LogicalOp::End => IDS_TRIGGER_EDITOR_END,
+            LogicalOp::And => IDS_AND,
+            LogicalOp::Or => IDS_OR,
         }
     }
 
@@ -339,9 +349,8 @@ pub enum ConditionType {
 }
 
 impl ConditionType {
-    pub const ALL: [ConditionType; 8] = [
-        ConditionType::AlwaysTrue,
-        ConditionType::Object,
+    /// The six condition types populated in `CTL_CONDITION_TYPE_COMBO` (`IDS_TRIGGER_CONDITION_TYPE_FIRST..+6`).
+    pub const COMBO_TYPES: [ConditionType; 6] = [
         ConditionType::PlayerAttribute,
         ConditionType::PlayerTechnology,
         ConditionType::TriggerAttribute,
@@ -349,19 +358,6 @@ impl ConditionType {
         ConditionType::GameAttribute,
         ConditionType::ChatMessage,
     ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            ConditionType::AlwaysTrue => "Always True",
-            ConditionType::Object => "Object",
-            ConditionType::PlayerAttribute => "Player Attribute",
-            ConditionType::PlayerTechnology => "Player Technology",
-            ConditionType::TriggerAttribute => "Trigger Attribute",
-            ConditionType::PlayerDiplomacy => "Player Diplomacy",
-            ConditionType::GameAttribute => "Game Attribute",
-            ConditionType::ChatMessage => "Chat Message",
-        }
-    }
 
     pub const fn probe_key(self) -> &'static str {
         match self {
@@ -413,34 +409,24 @@ pub enum EffectType {
 }
 
 impl EffectType {
+    /// Order matches `CTL_EFFECT_TYPE_COMBO` (`IDS_TRIGGER_EFFECT_TYPE_FIRST..+6`: Object, Player, Trigger, Media, Game, AI).
     pub const ALL: [EffectType; 6] = [
         EffectType::Object,
         EffectType::Player,
+        EffectType::Trigger,
         EffectType::Media,
         EffectType::Game,
         EffectType::Ai,
-        EffectType::Trigger,
     ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            EffectType::Object => "Object",
-            EffectType::Player => "Player",
-            EffectType::Media => "Media",
-            EffectType::Game => "Game",
-            EffectType::Ai => "AI",
-            EffectType::Trigger => "Trigger",
-        }
-    }
 
     pub const fn probe_key(self) -> &'static str {
         match self {
             EffectType::Object => "et_eff_type_object",
             EffectType::Player => "et_eff_type_player",
+            EffectType::Trigger => "et_eff_type_trigger",
             EffectType::Media => "et_eff_type_media",
             EffectType::Game => "et_eff_type_game",
             EffectType::Ai => "et_eff_type_ai",
-            EffectType::Trigger => "et_eff_type_trigger",
         }
     }
 
@@ -448,10 +434,10 @@ impl EffectType {
         match self {
             EffectType::Object => 0,
             EffectType::Player => 1,
-            EffectType::Media => 2,
-            EffectType::Game => 3,
-            EffectType::Ai => 4,
-            EffectType::Trigger => 5,
+            EffectType::Trigger => 2,
+            EffectType::Media => 3,
+            EffectType::Game => 4,
+            EffectType::Ai => 5,
         }
     }
 
@@ -459,10 +445,10 @@ impl EffectType {
         match idx {
             0 => EffectType::Object,
             1 => EffectType::Player,
-            2 => EffectType::Media,
-            3 => EffectType::Game,
-            4 => EffectType::Ai,
-            5 => EffectType::Trigger,
+            2 => EffectType::Trigger,
+            3 => EffectType::Media,
+            4 => EffectType::Game,
+            5 => EffectType::Ai,
             _ => EffectType::Object,
         }
     }
@@ -490,18 +476,6 @@ impl EntryToolbarOp {
         EntryToolbarOp::PriorityDown,
         EntryToolbarOp::ShowDebugIds,
     ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            EntryToolbarOp::New => "New",
-            EntryToolbarOp::Duplicate => "Dup",
-            EntryToolbarOp::Delete => "Del",
-            EntryToolbarOp::AlphaSort => "A-Z",
-            EntryToolbarOp::PriorityUp => "Up",
-            EntryToolbarOp::PriorityDown => "Dn",
-            EntryToolbarOp::ShowDebugIds => "IDs",
-        }
-    }
 
     pub const fn probe_key(self) -> &'static str {
         match self {
@@ -556,7 +530,19 @@ pub struct Snapshot {
     pub active_sub: TriggerSubScreen,
     pub tab_labels: [String; 5],
     pub new_label: String,
+    pub statement_label: String,
+    pub if_label: String,
+    pub then_label: String,
+    pub not_label: String,
+    pub remove_label: String,
+    pub operator_labels: [String; 3],
+    pub condition_title: String,
+    pub condition_type_labels: [String; 6],
+    pub effect_title: String,
+    pub effect_type_labels: [String; 6],
+    pub object_details_label: String,
     pub object_mode_labels: [String; 2],
+    pub area_title_label: String,
     pub area_mode_labels: [String; 2],
     pub area_center_label: String,
     pub ui_hidden: bool,
@@ -591,51 +577,92 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
 }
 
-fn tr(host: &mut impl EditorTriggersHost, id: u32, fallback: &str) -> String {
+fn tr(host: &mut impl EditorTriggersHost, id: u32) -> String {
     let s = host.string(id);
     if s.is_empty() {
-        fallback.to_string()
+        #[cfg(test)]
+        panic!("missing string table entry for IDS {id}");
+        #[cfg(not(test))]
+        format!("<missing:{id}>")
     } else {
         s
     }
 }
 
-fn ctl_or_str(host: &mut impl EditorTriggersHost, control: u32, id: u32, fallback: &str) -> String {
+fn ctl_or_str(host: &mut impl EditorTriggersHost, control: u32, id: u32) -> String {
     let s = host.label_text(control);
     if !s.is_empty() {
         s
     } else {
-        tr(host, id, fallback)
+        tr(host, id)
     }
 }
 
 impl Snapshot {
+    pub fn operator_label(&self, op: LogicalOp) -> &str {
+        self.operator_labels[op.index()].as_str()
+    }
+
     /// Reads the live trigger workbench state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl EditorTriggersHost) -> Self {
         let active_sub = detect_active_sub(host);
         let tab_labels = core::array::from_fn(|i| {
             let sub = TriggerSubScreen::ALL[i];
-            ctl_or_str(host, sub.tab_control_id(), sub.string_id(), sub.short_fallback())
+            ctl_or_str(host, sub.tab_control_id(), sub.string_id())
         });
-        let new_label = ctl_or_str(host, CTL_NEW_BUTTON, IDS_NEW, "New");
+        let new_label = ctl_or_str(host, CTL_NEW_BUTTON, IDS_NEW);
+        let statement_label = ctl_or_str(host, CTL_TRIGGER_STATEMENT_LABEL, IDS_TRIGGER_STATEMENT);
+        let if_label = ctl_or_str(host, CTL_TRIGGER_IF_LABEL, IDS_IF);
+        let then_label = ctl_or_str(host, CTL_TRIGGER_THEN_LABEL, IDS_THEN);
+        let not_label = ctl_or_str(host, CTL_TRIGGER_NOT_LABEL, IDS_NOT);
+        let remove_label = tr(host, IDS_DEL);
+        let op_lines = host.list_lines(CTL_TRIGGER_COND_OP[0]);
+        let operator_labels = core::array::from_fn(|i| {
+            let op = LogicalOp::ALL[i];
+            if i == 0 {
+                tr(host, op.string_id())
+            } else {
+                op_lines.get(i - 1).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| tr(host, op.string_id()))
+            }
+        });
+        let condition_title = ctl_or_str(host, CTL_CONDITION_TITLE_LABEL, IDS_TYPE_OF_CONDITION);
+        let cond_type_lines = host.list_lines(CTL_CONDITION_TYPE_COMBO);
+        let condition_type_labels = core::array::from_fn(|i| {
+            cond_type_lines
+                .get(i)
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| tr(host, IDS_TRIGGER_CONDITION_TYPE_FIRST + i as u32))
+        });
+        let effect_title = ctl_or_str(host, CTL_EFFECT_TITLE_LABEL, IDS_TYPE_OF_EFFECT);
+        let effect_type_lines = host.list_lines(CTL_EFFECT_TYPE_COMBO);
+        let effect_type_labels = core::array::from_fn(|i| {
+            effect_type_lines
+                .get(i)
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| tr(host, IDS_TRIGGER_EFFECT_TYPE_FIRST + i as u32))
+        });
+        let object_details_label = tr(host, IDS_OBJECT_DETAILS);
         let object_mode_labels = [
-            ctl_or_str(host, CTL_OBJECT_UNITS_RADIO, IDS_SELECT_ON_MAP, "Select on Map"),
-            ctl_or_str(host, CTL_OBJECT_SPEC_RADIO, IDS_OBJECT_SPEC, "Object Specification"),
+            ctl_or_str(host, CTL_OBJECT_UNITS_RADIO, IDS_SELECT_ON_MAP),
+            ctl_or_str(host, CTL_OBJECT_SPEC_RADIO, IDS_OBJECT_SPEC),
         ];
+        let area_title_label = tr(host, IDS_SELECT_AREA_TYPE);
         let area_modes = host.list_lines(CTL_AREA_MODE_COMBO);
         let area_mode_labels = [
             area_modes
                 .first()
                 .filter(|s| !s.is_empty())
                 .cloned()
-                .unwrap_or_else(|| tr(host, IDS_SELECT_RECT_AREA, "Rectangular Area")),
+                .unwrap_or_else(|| tr(host, IDS_SELECT_RECT_AREA)),
             area_modes
                 .get(1)
                 .filter(|s| !s.is_empty())
                 .cloned()
-                .unwrap_or_else(|| tr(host, IDS_SELECT_TOWN_TILE, "Town Tile Anchor")),
+                .unwrap_or_else(|| tr(host, IDS_SELECT_TOWN_TILE)),
         ];
-        let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BUTTON, IDS_CENTER_CAMERA, "Center Camera");
+        let area_center_label = ctl_or_str(host, CTL_AREA_CENTER_BUTTON, IDS_CENTER_CAMERA);
 
         let ui_hidden = host.is_visible(CTL_HIDE_UI_CHECKBOX) && !host.is_checked(CTL_HIDE_UI_CHECKBOX);
         let show_debug_ids = host.is_checked(CTL_SHOW_DEBUG_IDS);
@@ -664,12 +691,7 @@ impl Snapshot {
 
         let effect_type =
             host.list_selection(CTL_EFFECT_TYPE_COMBO).map(EffectType::from_combo_index).unwrap_or(EffectType::Object);
-        let effect_type_names = host.list_lines(CTL_EFFECT_TYPE_COMBO);
-        let effect_category = effect_type_names
-            .get(effect_type.combo_index() as usize)
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .unwrap_or_else(|| effect_type.label().to_string());
+        let effect_category = effect_type_labels[effect_type.combo_index() as usize].clone();
         let action_palette: Vec<PaletteItem> = host
             .list_lines(CTL_EFFECT_ACTION_COMBO)
             .into_iter()
@@ -709,7 +731,19 @@ impl Snapshot {
             active_sub,
             tab_labels,
             new_label,
+            statement_label,
+            if_label,
+            then_label,
+            not_label,
+            remove_label,
+            operator_labels,
+            condition_title,
+            condition_type_labels,
+            effect_title,
+            effect_type_labels,
+            object_details_label,
             object_mode_labels,
+            area_title_label,
             area_mode_labels,
             area_center_label,
             ui_hidden,
@@ -758,9 +792,9 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
     }
 }
 
-fn read_combo_row(host: &mut impl EditorTriggersHost, ids: (u32, u32, u32), fallback: &str) -> PropertyRow {
+fn read_combo_row(host: &mut impl EditorTriggersHost, ids: (u32, u32, u32)) -> PropertyRow {
     let (id, label_id, control) = ids;
-    let label = tr(host, label_id, fallback);
+    let label = tr(host, label_id);
     let options = host.list_lines(control);
     let selected = host.list_selection(control).filter(|&i| i < options.len()).unwrap_or(0);
     PropertyRow { id, label, value: PropertyValue::Cycle { options, selected } }
@@ -774,27 +808,27 @@ fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str
     vec![
         PropertyRow {
             id: 1,
-            label: ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME, "Name"),
+            label: ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME),
             value: PropertyValue::Text(name.into()),
         },
         PropertyRow {
             id: 2,
-            label: ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION, "Description"),
+            label: ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION),
             value: PropertyValue::Text(desc.into()),
         },
         PropertyRow {
             id: 3,
-            label: ctl_or_str(host, CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON, "Trigger Is On"),
+            label: ctl_or_str(host, CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON),
             value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_IS_ON)),
         },
         PropertyRow {
             id: 4,
-            label: ctl_or_str(host, CTL_TRIGGER_TIMER, IDS_CONDITIONS_TRUE_FOR, "Conditions True For"),
+            label: ctl_or_str(host, CTL_TRIGGER_TIMER, IDS_CONDITIONS_TRUE_FOR),
             value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_TIMER)),
         },
         PropertyRow {
             id: 5,
-            label: tr(host, IDS_SECONDS, "Duration (sec)"),
+            label: tr(host, IDS_SECONDS),
             value: PropertyValue::Number {
                 value: read_number_edit(host, CTL_TRIGGER_DURATION),
                 min: 0,
@@ -804,12 +838,12 @@ fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str
         },
         PropertyRow {
             id: 6,
-            label: ctl_or_str(host, CTL_TRIGGER_LOOPING, IDS_LOOPING, "Looping"),
+            label: ctl_or_str(host, CTL_TRIGGER_LOOPING, IDS_LOOPING),
             value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_LOOPING)),
         },
         PropertyRow {
             id: 7,
-            label: ctl_or_str(host, CTL_TRIGGER_CINEMATIC, IDS_INCLUDE_IN_CINEMATIC, "Include in Cinematic"),
+            label: ctl_or_str(host, CTL_TRIGGER_CINEMATIC, IDS_INCLUDE_IN_CINEMATIC),
             value: PropertyValue::Toggle(host.is_checked(CTL_TRIGGER_CINEMATIC)),
         },
     ]
@@ -862,10 +896,10 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
     match ty {
         ConditionType::AlwaysTrue => Vec::new(),
         ConditionType::Object => vec![
-            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_CONDITION_SCEN_COMBO), "Object"),
+            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_CONDITION_SCEN_COMBO)),
             PropertyRow {
                 id: 2,
-                label: tr(host, IDS_MIN, "Min"),
+                label: tr(host, IDS_MIN),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
                     min: 0,
@@ -875,17 +909,17 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
             },
         ],
         ConditionType::PlayerAttribute => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO), "Player"),
-            read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_CONDITION_COMBO_0), "Attribute"),
-            read_combo_row(host, (3, IDS_STATE, CTL_CONDITION_COMBO_1), "Comparison"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
+            read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_CONDITION_COMBO_0)),
+            read_combo_row(host, (3, IDS_STATE, CTL_CONDITION_COMBO_1)),
             PropertyRow {
                 id: 4,
-                label: ctl_or_str(host, CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, "Use Amount"),
+                label: ctl_or_str(host, CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT),
                 value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_USE_AMOUNT)),
             },
             PropertyRow {
                 id: 5,
-                label: tr(host, IDS_AMOUNT, "Amount"),
+                label: tr(host, IDS_AMOUNT),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
                     min: 0,
@@ -895,26 +929,26 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
             },
         ],
         ConditionType::PlayerTechnology => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO), "Player"),
-            read_combo_row(host, (2, IDS_TECHNOLOGY, CTL_CONDITION_COMBO_0), "Technology"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
+            read_combo_row(host, (2, IDS_TECHNOLOGY, CTL_CONDITION_COMBO_0)),
         ],
         ConditionType::TriggerAttribute => vec![
-            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_CONDITION_SCEN_COMBO), "Trigger"),
+            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_CONDITION_SCEN_COMBO)),
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_IS_ON, "Is On"),
+                label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_IS_ON),
                 value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
             },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_HAS_FIRED, "Has Fired"),
+                label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_HAS_FIRED),
                 value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
             },
         ],
         ConditionType::PlayerDiplomacy => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO), "Player"),
-            read_combo_row(host, (2, IDS_TOWARDS, CTL_CONDITION_PLAYER2_COMBO), "Towards"),
-            read_combo_row(host, (3, IDS_DIPLOMACY, CTL_CONDITION_COMBO_0), "Diplomacy"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
+            read_combo_row(host, (2, IDS_TOWARDS, CTL_CONDITION_PLAYER2_COMBO)),
+            read_combo_row(host, (3, IDS_DIPLOMACY, CTL_CONDITION_COMBO_0)),
         ],
         ConditionType::GameAttribute => {
             let hour = host
@@ -923,18 +957,18 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
             vec![
                 PropertyRow {
                     id: 1,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_DIFFICULTY_LEVEL_AT, "Difficulty"),
+                    label: ctl_or_str(host, CTL_CONDITION_CHECK_0, IDS_DIFFICULTY_LEVEL_AT),
                     value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_0)),
                 },
-                read_combo_row(host, (2, IDS_DIFFICULTY_LEVEL_AT, CTL_CONDITION_COMBO_0), "Difficulty"),
+                read_combo_row(host, (2, IDS_DIFFICULTY_LEVEL_AT, CTL_CONDITION_COMBO_0)),
                 PropertyRow {
                     id: 3,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_ELAPSED_TIME_IS, "Elapsed Time"),
+                    label: ctl_or_str(host, CTL_CONDITION_CHECK_1, IDS_ELAPSED_TIME_IS),
                     value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_1)),
                 },
                 PropertyRow {
                     id: 4,
-                    label: tr(host, IDS_MIN, "Min"),
+                    label: tr(host, IDS_MIN),
                     value: PropertyValue::Number {
                         value: read_number_edit(host, CTL_CONDITION_NUM_EDIT),
                         min: 0,
@@ -944,7 +978,7 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
                 },
                 PropertyRow {
                     id: 5,
-                    label: tr(host, IDS_MAX, "Max"),
+                    label: tr(host, IDS_MAX),
                     value: PropertyValue::Number {
                         value: read_number_edit(host, CTL_CONDITION_NUM_EDIT_1),
                         min: 0,
@@ -954,19 +988,19 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
                 },
                 PropertyRow {
                     id: 6,
-                    label: ctl_or_str(host, CTL_CONDITION_CHECK_2, IDS_HOUR_AT_LEAST, "Hour At Least"),
+                    label: ctl_or_str(host, CTL_CONDITION_CHECK_2, IDS_HOUR_AT_LEAST),
                     value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_CHECK_2)),
                 },
                 PropertyRow {
                     id: 7,
-                    label: tr(host, IDS_HOUR_AT_LEAST, "Hour At Least"),
+                    label: tr(host, IDS_HOUR_AT_LEAST),
                     value: PropertyValue::Number { value: hour.clamp(0, 23), min: 0, max: 23, step: 1 },
                 },
             ]
         }
         ConditionType::ChatMessage => vec![PropertyRow {
             id: 1,
-            label: tr(host, IDS_GAME_CHAT, "Chat"),
+            label: tr(host, IDS_GAME_CHAT),
             value: PropertyValue::Text(host.label_text(CTL_CONDITION_CHAT_EDIT)),
         }],
     }
@@ -975,20 +1009,20 @@ fn read_condition_props(host: &mut impl EditorTriggersHost, ty: ConditionType) -
 fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<PropertyRow> {
     match ty {
         EffectType::Object => vec![
-            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO), "Object"),
+            read_combo_row(host, (1, IDS_TAB_OBJECT, CTL_EFFECT_SCEN_COMBO)),
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_USE_AREA, "Use Area"),
+                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_USE_AREA),
                 value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
             },
             PropertyRow {
                 id: 3,
-                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_USE_PERCENT, "Use Percent"),
+                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_USE_PERCENT),
                 value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
             },
             PropertyRow {
                 id: 4,
-                label: tr(host, IDS_AMOUNT, "Amount"),
+                label: tr(host, IDS_AMOUNT),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
                     min: -10000,
@@ -998,11 +1032,11 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             },
         ],
         EffectType::Player => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO), "Player"),
-            read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_EFFECT_COMBO_1), "Attribute"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
+            read_combo_row(host, (2, IDS_ATTRIBUTE, CTL_EFFECT_COMBO_1)),
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_AMOUNT, "Amount"),
+                label: tr(host, IDS_AMOUNT),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
                     min: -50000,
@@ -1014,17 +1048,17 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
         EffectType::Media => vec![
             PropertyRow {
                 id: 1,
-                label: tr(host, IDS_MESSAGE, "Message"),
+                label: tr(host, IDS_MESSAGE),
                 value: PropertyValue::Text(host.label_text(CTL_EFFECT_TEXT_EDIT)),
             },
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_CLEAR, "Clear"),
+                label: ctl_or_str(host, CTL_EFFECT_AREA_RADIO, IDS_CLEAR),
                 value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_AREA_RADIO)),
             },
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_DURATION_SECS, "Duration"),
+                label: tr(host, IDS_DURATION_SECS),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
                     min: 0,
@@ -1034,11 +1068,11 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             },
         ],
         EffectType::Game => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO), "Player"),
-            read_combo_row(host, (2, IDS_WEATHER, CTL_EFFECT_COMBO_1), "Weather"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
+            read_combo_row(host, (2, IDS_WEATHER, CTL_EFFECT_COMBO_1)),
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_GAME_SPEED, "Game Speed"),
+                label: tr(host, IDS_GAME_SPEED),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
                     min: 0,
@@ -1048,15 +1082,15 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             },
         ],
         EffectType::Ai => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO), "Player"),
+            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_EFFECT_PLAYER_COMBO)),
             PropertyRow {
                 id: 2,
-                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_AI_TOGGLE, "AI Active"),
+                label: ctl_or_str(host, CTL_EFFECT_CHECK_0, IDS_AI_TOGGLE),
                 value: PropertyValue::Toggle(host.is_checked(CTL_EFFECT_CHECK_0)),
             },
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_SET_INT_VALUE_1, "Value"),
+                label: tr(host, IDS_SET_INT_VALUE_1),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_EFFECT_NUM_EDIT),
                     min: 0,
@@ -1066,18 +1100,18 @@ fn read_effect_props(host: &mut impl EditorTriggersHost, ty: EffectType) -> Vec<
             },
         ],
         EffectType::Trigger => vec![
-            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_EFFECT_SCEN_COMBO), "Trigger"),
-            read_combo_row(host, (2, IDS_STATE, CTL_EFFECT_COMBO_1), "State"),
+            read_combo_row(host, (1, IDS_TARGET_TRIGGER, CTL_EFFECT_SCEN_COMBO)),
+            read_combo_row(host, (2, IDS_STATE, CTL_EFFECT_COMBO_1)),
         ],
     }
 }
 
 fn read_object_props(host: &mut impl EditorTriggersHost) -> Vec<PropertyRow> {
     vec![
-        read_combo_row(host, (1, IDS_OWNER, CTL_OBJECT_OWNER_COMBO), "Owner"),
+        read_combo_row(host, (1, IDS_OWNER, CTL_OBJECT_OWNER_COMBO)),
         PropertyRow {
             id: 3,
-            label: tr(host, IDS_MIN, "Min"),
+            label: tr(host, IDS_MIN),
             value: PropertyValue::Number {
                 value: read_number_edit(host, CTL_OBJECT_MIN_EDIT),
                 min: 0,
@@ -1087,12 +1121,12 @@ fn read_object_props(host: &mut impl EditorTriggersHost) -> Vec<PropertyRow> {
         },
         PropertyRow {
             id: 4,
-            label: ctl_or_str(host, CTL_OBJECT_AREA_CHECK, IDS_TAB_AREA, "Area"),
+            label: ctl_or_str(host, CTL_OBJECT_AREA_CHECK, IDS_TAB_AREA),
             value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_AREA_CHECK)),
         },
         PropertyRow {
             id: 5,
-            label: ctl_or_str(host, CTL_OBJECT_ATTR_CHECK, IDS_ATTRIBUTE, "Attribute"),
+            label: ctl_or_str(host, CTL_OBJECT_ATTR_CHECK, IDS_ATTRIBUTE),
             value: PropertyValue::Toggle(host.is_checked(CTL_OBJECT_ATTR_CHECK)),
         },
     ]
@@ -1269,7 +1303,19 @@ impl EditorTriggersScreen {
         self.snapshot.active_sub = snapshot.active_sub;
         self.snapshot.tab_labels = snapshot.tab_labels;
         self.snapshot.new_label = snapshot.new_label;
+        self.snapshot.statement_label = snapshot.statement_label;
+        self.snapshot.if_label = snapshot.if_label;
+        self.snapshot.then_label = snapshot.then_label;
+        self.snapshot.not_label = snapshot.not_label;
+        self.snapshot.remove_label = snapshot.remove_label;
+        self.snapshot.operator_labels = snapshot.operator_labels;
+        self.snapshot.condition_title = snapshot.condition_title;
+        self.snapshot.condition_type_labels = snapshot.condition_type_labels;
+        self.snapshot.effect_title = snapshot.effect_title;
+        self.snapshot.effect_type_labels = snapshot.effect_type_labels;
+        self.snapshot.object_details_label = snapshot.object_details_label;
         self.snapshot.object_mode_labels = snapshot.object_mode_labels;
+        self.snapshot.area_title_label = snapshot.area_title_label;
         self.snapshot.area_mode_labels = snapshot.area_mode_labels;
         self.snapshot.area_center_label = snapshot.area_center_label;
         self.snapshot.ui_hidden = snapshot.ui_hidden;
@@ -1417,7 +1463,7 @@ impl EditorTriggersScreen {
             }
             Message::SelectEffectType(ty) => {
                 self.snapshot.effect_type = ty;
-                self.action_category = Some(ty.label().into());
+                self.action_category = Some(self.snapshot.effect_type_labels[ty.combo_index() as usize].clone());
                 vec![Action::SelectListLine {
                     control: CTL_EFFECT_TYPE_COMBO,
                     line: ty.combo_index(),
@@ -1427,7 +1473,7 @@ impl EditorTriggersScreen {
             Message::SelectAction(id) => {
                 self.snapshot.selected_action = Some(id);
                 if let Some(item) = self.snapshot.action_palette.iter().find(|a| a.id == id) {
-                    self.snapshot.status_text = format!("Action: {}", item.label);
+                    self.snapshot.status_text = item.label.clone();
                 }
                 vec![Action::ScenarioEvent(EE_SCREENS_SE_CHANGE_EFFECT_ACTION)]
             }
@@ -1533,7 +1579,7 @@ impl EditorTriggersScreen {
 
         if self.snapshot.ui_hidden {
             let show_rect = scale_rect(RECT_SHOW_UI_BTN, size);
-            let btn = FlatButton::new(flat_btn_skin(sy, true), "et_btn_show_ui", "Show Triggers")
+            let btn = FlatButton::new(flat_btn_skin(sy, true), "et_btn_show_ui", self.snapshot.tab_labels[0].as_str())
                 .on_press(Message::ToggleHideUi);
             return Stack::new().width(Length::Fill).height(Length::Fill).push(place_rect(show_rect, btn)).into();
         }
@@ -1748,7 +1794,7 @@ impl EditorTriggersScreen {
 
         // IF Conditions statement strip (2 visible slots + Prev/Next)
         let cond_header = row![
-            section_heading("IF (Conditions)", sy),
+            section_heading(self.snapshot.if_label.as_str(), sy),
             Space::new().width(Length::Fill),
             container(
                 FlatButton::new(flat_btn_skin(sy, false), "et_cond_prev", "<").on_press(Message::StepConditions(-1)),
@@ -1776,7 +1822,7 @@ impl EditorTriggersScreen {
                         FlatButton::new(
                             flat_btn_skin(sy, clause.negated),
                             not_key,
-                            if clause.negated { "NOT" } else { "   " },
+                            if clause.negated { self.snapshot.not_label.as_str() } else { "   " },
                         )
                         .on_press(Message::ToggleConditionNot(slot)),
                     )
@@ -1792,16 +1838,24 @@ impl EditorTriggersScreen {
                     .padding([3.0, 6.0])
                     .style(|_| box_style()),
                     container(
-                        FlatButton::new(flat_btn_skin(sy, false), op_key, clause.operator.label())
-                            .on_press(Message::CycleConditionOperator(slot)),
+                        FlatButton::new(
+                            flat_btn_skin(sy, false),
+                            op_key,
+                            self.snapshot.operator_label(clause.operator),
+                        )
+                        .on_press(Message::CycleConditionOperator(slot)),
                     )
                     .width(Length::Fixed(46.0 * sx))
                     .height(Length::Fixed(22.0 * sy)),
                     container(
-                        FlatButton::new(flat_btn_skin(sy, false), rem_key, "X")
-                            .on_press(Message::RemoveConditionClause(slot)),
+                        FlatButton::new(
+                            flat_btn_skin(sy, false),
+                            rem_key,
+                            self.snapshot.remove_label.as_str(),
+                        )
+                        .on_press(Message::RemoveConditionClause(slot)),
                     )
-                    .width(Length::Fixed(24.0 * sx))
+                    .width(Length::Fixed(32.0 * sx))
                     .height(Length::Fixed(22.0 * sy)),
                 ]
                 .spacing(4.0 * sx)
@@ -1809,19 +1863,10 @@ impl EditorTriggersScreen {
                 cond_slots.push(line.into());
             }
         }
-        if cond_slots.is_empty() {
-            cond_slots.push(
-                text("(No conditions attached)")
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .size((11.0 * sy).clamp(9.0, 15.0))
-                    .color(Color::from_rgb8(175, 185, 195))
-                    .into(),
-            );
-        }
 
         // THEN Effects statement strip (2 visible slots + Prev/Next)
         let eff_header = row![
-            section_heading("THEN (Effects)", sy),
+            section_heading(self.snapshot.then_label.as_str(), sy),
             Space::new().width(Length::Fill),
             container(
                 FlatButton::new(flat_btn_skin(sy, false), "et_eff_prev", "<").on_press(Message::StepEffects(-1)),
@@ -1862,31 +1907,30 @@ impl EditorTriggersScreen {
                     .padding([3.0, 6.0])
                     .style(|_| box_style()),
                     container(
-                        FlatButton::new(flat_btn_skin(sy, false), op_key, clause.operator.label())
-                            .on_press(Message::CycleEffectOperator(slot)),
+                        FlatButton::new(
+                            flat_btn_skin(sy, false),
+                            op_key,
+                            self.snapshot.operator_label(clause.operator),
+                        )
+                        .on_press(Message::CycleEffectOperator(slot)),
                     )
                     .width(Length::Fixed(46.0 * sx))
                     .height(Length::Fixed(22.0 * sy)),
                     container(
-                        FlatButton::new(flat_btn_skin(sy, false), rem_key, "X")
-                            .on_press(Message::RemoveEffectClause(slot)),
+                        FlatButton::new(
+                            flat_btn_skin(sy, false),
+                            rem_key,
+                            self.snapshot.remove_label.as_str(),
+                        )
+                        .on_press(Message::RemoveEffectClause(slot)),
                     )
-                    .width(Length::Fixed(24.0 * sx))
+                    .width(Length::Fixed(32.0 * sx))
                     .height(Length::Fixed(22.0 * sy)),
                 ]
                 .spacing(4.0 * sx)
                 .align_y(alignment::Vertical::Center);
                 eff_slots.push(line.into());
             }
-        }
-        if eff_slots.is_empty() {
-            eff_slots.push(
-                text("(No effects attached)")
-                    .font(theme::sans(iced_core::font::Weight::Normal))
-                    .size((11.0 * sy).clamp(9.0, 15.0))
-                    .color(Color::from_rgb8(175, 185, 195))
-                    .into(),
-            );
         }
 
         let statement = container(
@@ -1908,9 +1952,9 @@ impl EditorTriggersScreen {
         .style(|_| box_style());
 
         column![
-            section_heading("Trigger Properties & Statement", sy),
+            section_heading(self.snapshot.statement_label.as_str(), sy),
             props,
-            ProbeWrap::new("et_trigger_statement", "Trigger Statement", statement),
+            ProbeWrap::new("et_trigger_statement", self.snapshot.statement_label.as_str(), statement),
         ]
         .spacing(5.0 * sy)
         .width(Length::FillPortion(7))
@@ -1924,26 +1968,34 @@ impl EditorTriggersScreen {
         sy: f32,
         skin: &EditorWidgetSkin,
     ) -> Element<'_, Message, R> {
-        let row1: Vec<Element<'_, Message, R>> = ConditionType::ALL[..4]
+        let row1: Vec<Element<'_, Message, R>> = ConditionType::COMBO_TYPES[..3]
             .iter()
-            .copied()
-            .map(|ty| {
+            .enumerate()
+            .map(|(i, &ty)| {
                 container(
-                    FlatButton::new(flat_btn_skin(sy, self.snapshot.condition_type == ty), ty.probe_key(), ty.label())
-                        .on_press(Message::SelectConditionType(ty)),
+                    FlatButton::new(
+                        flat_btn_skin(sy, self.snapshot.condition_type == ty),
+                        ty.probe_key(),
+                        self.snapshot.condition_type_labels[i].as_str(),
+                    )
+                    .on_press(Message::SelectConditionType(ty)),
                 )
                 .width(Length::Fill)
                 .height(Length::Fixed(22.0 * sy))
                 .into()
             })
             .collect();
-        let row2: Vec<Element<'_, Message, R>> = ConditionType::ALL[4..]
+        let row2: Vec<Element<'_, Message, R>> = ConditionType::COMBO_TYPES[3..]
             .iter()
-            .copied()
-            .map(|ty| {
+            .enumerate()
+            .map(|(i, &ty)| {
                 container(
-                    FlatButton::new(flat_btn_skin(sy, self.snapshot.condition_type == ty), ty.probe_key(), ty.label())
-                        .on_press(Message::SelectConditionType(ty)),
+                    FlatButton::new(
+                        flat_btn_skin(sy, self.snapshot.condition_type == ty),
+                        ty.probe_key(),
+                        self.snapshot.condition_type_labels[i + 3].as_str(),
+                    )
+                    .on_press(Message::SelectConditionType(ty)),
                 )
                 .width(Length::Fill)
                 .height(Length::Fixed(22.0 * sy))
@@ -1962,7 +2014,7 @@ impl EditorTriggersScreen {
         .view::<R>();
 
         column![
-            section_heading(&format!("Condition Type — {}", self.snapshot.condition_type.label()), sy),
+            section_heading(self.snapshot.condition_title.as_str(), sy),
             row(row1).spacing(4.0 * sx).width(Length::Fill),
             row(row2).spacing(4.0 * sx).width(Length::Fill),
             props,
@@ -1981,11 +2033,15 @@ impl EditorTriggersScreen {
     ) -> Element<'_, Message, R> {
         let type_btns: Vec<Element<'_, Message, R>> = EffectType::ALL
             .iter()
-            .copied()
-            .map(|ty| {
+            .enumerate()
+            .map(|(i, &ty)| {
                 container(
-                    FlatButton::new(flat_btn_skin(sy, self.snapshot.effect_type == ty), ty.probe_key(), ty.label())
-                        .on_press(Message::SelectEffectType(ty)),
+                    FlatButton::new(
+                        flat_btn_skin(sy, self.snapshot.effect_type == ty),
+                        ty.probe_key(),
+                        self.snapshot.effect_type_labels[i].as_str(),
+                    )
+                    .on_press(Message::SelectEffectType(ty)),
                 )
                 .width(Length::Fill)
                 .height(Length::Fixed(22.0 * sy))
@@ -2015,7 +2071,7 @@ impl EditorTriggersScreen {
                 .view::<R>();
 
         column![
-            section_heading(&format!("Effect Type & Actions — {}", self.snapshot.effect_type.label()), sy),
+            section_heading(self.snapshot.effect_title.as_str(), sy),
             row(type_btns).spacing(4.0 * sx).width(Length::Fill),
             row![palette, props].spacing(6.0 * sx).height(Length::Fill),
         ]
@@ -2096,7 +2152,7 @@ impl EditorTriggersScreen {
         );
 
         column![
-            section_heading("Scenario Object Definition", sy),
+            section_heading(self.snapshot.object_details_label.as_str(), sy),
             mode_row,
             row![props, unit_list].spacing(6.0 * sx).height(Length::Fill),
         ]
@@ -2154,7 +2210,7 @@ impl EditorTriggersScreen {
                 .height(Length::Fill)
                 .view::<R>();
 
-        column![section_heading("Trigger Area Bounds & Camera", sy), mode_row, props]
+        column![section_heading(self.snapshot.area_title_label.as_str(), sy), mode_row, props]
             .spacing(5.0 * sy)
             .width(Length::FillPortion(7))
             .height(Length::Fill)

@@ -67,6 +67,7 @@ const IDS_BLANK: u32 = 20005;
 const IDS_RANDOM: u32 = 20006;
 const IDS_SEED: u32 = 20007;
 const IDS_DEFAULT_TERRAIN: u32 = 20008;
+const IDS_CREATE_MAP: u32 = 20012;
 const IDS_MAP_WIDTH: u32 = 20013;
 const IDS_BRUSH_SIZE: u32 = 20500;
 const IDS_SE_TINY: u32 = 20501;
@@ -74,6 +75,9 @@ const IDS_SE_TERRAIN: u32 = 20508;
 const IDS_BULLDOZER: u32 = 20510;
 const IDS_TERRAIN_TYPE: u32 = 20511;
 const IDS_TERRAIN_COLOR: u32 = 20542;
+const IDS_PAINT_HILLS: u32 = 30465;
+const IDS_PAINT_CLIFFS: u32 = 30466;
+const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
 const IDS_ELEVATION_FILE: u32 = 30482;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
@@ -94,8 +98,8 @@ pub const RECT_BOTTOM_PANEL: [f32; 4] = [0.0, 606.0 / 768.0, 1.0, 1.0];
 pub const RECT_MINIMAP: [f32; 4] = [(1024.0 - 169.84) / 1024.0, (768.0 - 169.84) / 768.0, 1.0, 1.0];
 pub const RECT_SHOW_UI_BTN: [f32; 4] = [0.90, 0.0, 1.0, 0.044];
 
-/// Brush size presets (`editor_brush.rs`, ids 2..=6).
-pub const BRUSH_SIZES: [&str; 5] = ["Tiny", "Small", "Medium", "Large", "Huge"];
+/// Number of brush size presets (`editor_brush.rs`, ids 2..=6).
+pub const BRUSH_SIZE_COUNT: usize = 5;
 
 /// Elevation sculpting tools (`editor_elevation.rs`, ids 0x96, 0x97, 0xa0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,11 +112,11 @@ pub enum ElevationTool {
 impl ElevationTool {
     pub const ALL: [ElevationTool; 3] = [ElevationTool::Hills, ElevationTool::Cliffs, ElevationTool::CliffPaths];
 
-    pub const fn label(self) -> &'static str {
+    pub const fn string_id(self) -> u32 {
         match self {
-            ElevationTool::Hills => "Hills",
-            ElevationTool::Cliffs => "Cliffs",
-            ElevationTool::CliffPaths => "Cliff Paths",
+            ElevationTool::Hills => IDS_PAINT_HILLS,
+            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
+            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
         }
     }
 
@@ -264,18 +268,6 @@ pub enum ToolbarAction {
 }
 
 impl ToolbarAction {
-    pub const fn label(self) -> &'static str {
-        match self {
-            ToolbarAction::HomeCamera => "Cam",
-            ToolbarAction::QuickLoad => "QLoad",
-            ToolbarAction::QuickSave => "QSave",
-            ToolbarAction::Load => "Load",
-            ToolbarAction::Save => "Save",
-            ToolbarAction::Test => "Test",
-            ToolbarAction::MenuExit => "Menu",
-        }
-    }
-
     pub const fn probe_key(self) -> &'static str {
         match self {
             ToolbarAction::HomeCamera => "se_btn_home_cam",
@@ -348,6 +340,7 @@ pub struct Snapshot {
     pub terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     pub selected_terrain_color: Option<usize>,
     pub elevation_tool: ElevationTool,
+    pub elevation_tool_labels: [String; 3],
     pub elevation_props: Vec<PropertyRow>,
     pub unit_palette: Vec<PaletteItem>,
     pub selected_unit: Option<u32>,
@@ -363,21 +356,24 @@ pub struct Snapshot {
     pub minimap: MinimapSnapshot,
 }
 
-fn tr(host: &mut impl ScenarioEditorHost, id: u32, fallback: &str) -> String {
+fn tr(host: &mut impl ScenarioEditorHost, id: u32) -> String {
     let s = host.string(id);
     if s.is_empty() {
-        fallback.to_string()
+        #[cfg(test)]
+        panic!("missing string table entry for IDS {id}");
+        #[cfg(not(test))]
+        format!("<missing:{id}>")
     } else {
         s
     }
 }
 
-fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32, fallback: &str) -> String {
+fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32) -> String {
     let s = host.label_text(control);
     if !s.is_empty() {
         s
     } else {
-        tr(host, id, fallback)
+        tr(host, id)
     }
 }
 
@@ -404,11 +400,10 @@ impl Snapshot {
 
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
-        let brush_size = (0..BRUSH_SIZES.len()).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
-        let brush_size_header = tr(host, IDS_BRUSH_SIZE, "Brush Size");
-        let brush_size_labels = core::array::from_fn(|i| {
-            ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32, BRUSH_SIZES[i])
-        });
+        let brush_size = (0..BRUSH_SIZE_COUNT).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
+        let brush_size_header = tr(host, IDS_BRUSH_SIZE);
+        let brush_size_labels =
+            core::array::from_fn(|i| ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32));
 
         let map_mode_index = if host.is_checked(CTL_MAP_RANDOM_RADIO) {
             1
@@ -418,23 +413,15 @@ impl Snapshot {
             0
         };
         let map_mode_labels = [
-            ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK, "Blank"),
-            ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM, "Random"),
-            ctl_or_str(host, CTL_MAP_SEED_RADIO, IDS_SEED, "Seed"),
+            ctl_or_str(host, CTL_MAP_BLANK_RADIO, IDS_BLANK),
+            ctl_or_str(host, CTL_MAP_RANDOM_RADIO, IDS_RANDOM),
+            ctl_or_str(host, CTL_MAP_SEED_RADIO, IDS_SEED),
         ];
-        let map_width_label = ctl_or_str(host, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, "Map Width");
-        let map_height_label = ctl_or_str(host, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, "Map Height");
-        let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN, "Default Terrain");
-        let map_elevation_file_label =
-            ctl_or_str(host, CTL_MAP_ELEVATION_FILE_LABEL, IDS_ELEVATION_FILE, "Elevation File");
-        let map_create_label = {
-            let live = host.label_text(CTL_MAP_CREATE);
-            if live.is_empty() {
-                "Create Map".into()
-            } else {
-                live
-            }
-        };
+        let map_width_label = ctl_or_str(host, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH);
+        let map_height_label = ctl_or_str(host, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT);
+        let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN);
+        let map_elevation_file_label = ctl_or_str(host, CTL_MAP_ELEVATION_FILE_LABEL, IDS_ELEVATION_FILE);
+        let map_create_label = ctl_or_str(host, CTL_MAP_CREATE, IDS_CREATE_MAP);
         let map_width_text = selected_list_text(host, CTL_MAP_WIDTH);
         let map_height_text = selected_list_text(host, CTL_MAP_HEIGHT);
         let map_default_terrain_text = selected_list_text(host, CTL_MAP_DEFAULT_TERRAIN);
@@ -446,11 +433,11 @@ impl Snapshot {
             TerrainPaintMode::Terrain
         };
         let terrain_mode_labels = [
-            ctl_or_str(host, CTL_TERRAIN_PAINT, IDS_SE_TERRAIN, "Terrain"),
-            ctl_or_str(host, CTL_TERRAIN_BULLDOZER, IDS_BULLDOZER, "Bulldozer"),
+            ctl_or_str(host, CTL_TERRAIN_PAINT, IDS_SE_TERRAIN),
+            ctl_or_str(host, CTL_TERRAIN_BULLDOZER, IDS_BULLDOZER),
         ];
-        let terrain_type_header = ctl_or_str(host, CTL_TERRAIN_TYPE_LABEL, IDS_TERRAIN_TYPE, "Terrain Type");
-        let terrain_color_header = ctl_or_str(host, CTL_TERRAIN_COLOR_LABEL, IDS_TERRAIN_COLOR, "Terrain Color");
+        let terrain_type_header = ctl_or_str(host, CTL_TERRAIN_TYPE_LABEL, IDS_TERRAIN_TYPE);
+        let terrain_color_header = ctl_or_str(host, CTL_TERRAIN_COLOR_LABEL, IDS_TERRAIN_COLOR);
         let terrain_palette: Vec<PaletteItem> = host
             .terrain_entries()
             .into_iter()
@@ -473,6 +460,10 @@ impl Snapshot {
         } else {
             ElevationTool::Hills
         };
+        let elevation_tool_labels = core::array::from_fn(|i| {
+            let tool = ElevationTool::ALL[i];
+            ctl_or_str(host, tool.control_id(), tool.string_id())
+        });
 
         let unit_palette: Vec<PaletteItem> = host
             .list_lines(CTL_UNIT_LIST)
@@ -521,6 +512,7 @@ impl Snapshot {
             terrain_color_ramps,
             selected_terrain_color,
             elevation_tool,
+            elevation_tool_labels,
             elevation_props: Vec::new(),
             unit_palette,
             selected_unit,
@@ -694,7 +686,7 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
         .on_press(on_toolbar(act));
-        out.push(place_rect(rect, ProbeWrap::new(act.probe_key(), act.label(), btn)));
+        out.push(place_rect(rect, ProbeWrap::new(act.probe_key(), act.probe_key(), btn)));
     }
     out
 }
@@ -868,6 +860,7 @@ impl ScenarioEditorScreen {
         self.snapshot.terrain_color_ramps = snapshot.terrain_color_ramps;
         self.snapshot.selected_terrain_color = snapshot.selected_terrain_color;
         self.snapshot.elevation_tool = snapshot.elevation_tool;
+        self.snapshot.elevation_tool_labels = snapshot.elevation_tool_labels;
         self.snapshot.unit_palette = snapshot.unit_palette;
         self.snapshot.selected_unit = snapshot.selected_unit;
         self.snapshot.trigger_tree = snapshot.trigger_tree;
@@ -930,7 +923,7 @@ impl ScenarioEditorScreen {
                 }
             }
             Message::SelectBrushSize(size_idx) => {
-                let clamped = size_idx.min(BRUSH_SIZES.len() - 1);
+                let clamped = size_idx.min(BRUSH_SIZE_COUNT - 1);
                 self.snapshot.brush_size = clamped;
                 vec![Action::TriggerControl(CTL_BRUSH_BASE + clamped as u32)]
             }
@@ -1522,12 +1515,16 @@ impl ScenarioEditorScreen {
             EditorTab::Elevation => {
                 self.push_brush_group::<R>(layers, sx, sy, font, text_sz);
                 let mut tool_btns: Vec<Element<'_, Message, R>> = Vec::with_capacity(ElevationTool::ALL.len());
-                for tool in ElevationTool::ALL {
+                for (i, tool) in ElevationTool::ALL.into_iter().enumerate() {
                     let active = self.snapshot.elevation_tool == tool;
                     tool_btns.push(
                         container(
-                            FlatButton::new(self.flat_skin(sy, active), tool.probe_key(), tool.label())
-                                .on_press(Message::SelectElevationTool(tool)),
+                            FlatButton::new(
+                                self.flat_skin(sy, active),
+                                tool.probe_key(),
+                                self.snapshot.elevation_tool_labels[i].as_str(),
+                            )
+                            .on_press(Message::SelectElevationTool(tool)),
                         )
                         .width(Length::Fill)
                         .height(Length::Fixed(22.0 * sy))

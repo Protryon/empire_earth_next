@@ -26,8 +26,39 @@ struct FakeEditorHost {
 }
 
 impl FakeEditorHost {
+    /// Populates the string table entries read by [`Snapshot::read`] (matching `ee_base::string_ids`).
+    fn with_strings(active_tab: usize) -> Self {
+        let mut h = Self { active_tab, ui_hidden: false, ..Default::default() };
+        for (id, text) in [
+            (20001, "Map Height"),
+            (20005, "Blank"),
+            (20006, "Random"),
+            (20007, "Seed"),
+            (20008, "Default Terrain"),
+            (20012, "Create Map"),
+            (20013, "Map Width"),
+            (20500, "Brush Size"),
+            (20501, "Tiny"),
+            (20502, "Small"),
+            (20503, "Medium"),
+            (20504, "Large"),
+            (20505, "Huge"),
+            (20508, "Terrain"),
+            (20510, "Bulldozer"),
+            (20511, "Terrain Type"),
+            (20542, "Terrain Color"),
+            (30465, "Paint Hills"),
+            (30466, "Paint Cliffs"),
+            (30467, "Paint Cliff Paths"),
+            (30482, "Elevation File"),
+        ] {
+            h.strings.insert(id, text.into());
+        }
+        h
+    }
+
     fn sample() -> Self {
-        let mut h = Self { active_tab: 2, ui_hidden: false, ..Default::default() };
+        let mut h = Self::with_strings(2);
         h.labels.insert(CTL_LOAD_TEXT, "Scenario: Troy.scn".into());
         h.labels.insert(CTL_HELP_LABEL, "Paint terrain on the 3D map".into());
         h.strings.insert(EDITOR_TABS[0].help, "Map Settings".into());
@@ -125,9 +156,10 @@ fn snapshot_reads_host_and_data_driven_terrains() {
     assert_eq!(snap.selected_terrain_color, Some(0));
 
     // Empty host stays empty (no demo/placeholder data)
-    let mut empty = FakeEditorHost::default();
+    let mut empty = FakeEditorHost::with_strings(0);
     let snap_empty = Snapshot::read(&mut empty);
     assert_eq!(snap_empty.active_tab, EditorTab::Map);
+    assert_eq!(snap_empty.elevation_tool_labels, ["Paint Hills", "Paint Cliffs", "Paint Cliff Paths"]);
     assert!(snap_empty.terrain_palette.is_empty());
     assert_eq!(snap_empty.selected_terrain, None);
     assert!(snap_empty.terrain_color_ramps.is_empty());
@@ -138,6 +170,13 @@ fn snapshot_reads_host_and_data_driven_terrains() {
     assert!(snap_empty.trigger_tree.is_empty());
     assert_eq!(snap_empty.selected_tree_node, None);
     assert!(snap_empty.status_text.is_empty());
+}
+
+#[test]
+#[should_panic(expected = "missing string table entry")]
+fn missing_string_table_entry_panics_in_tests() {
+    let mut empty = FakeEditorHost::default();
+    let _ = Snapshot::read(&mut empty);
 }
 
 #[test]
