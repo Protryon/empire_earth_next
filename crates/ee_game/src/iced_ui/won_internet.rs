@@ -2898,14 +2898,14 @@ impl<'a> WonInternetLobbyView<'a> {
                 .translucent(true)
                 .single_line(true)
                 .into();
-        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 436.0], tab_bg, size, friends_tab));
+        layers.push(place_in_tab_bg([848.0, 412.0, 929.0, 435.0], tab_bg, size, friends_tab));
         layers.push(place_in_tab_bg(
-            [768.0, 435.0, 1014.0, 687.0],
+            [768.0, 434.0, 1015.0, 687.0],
             tab_bg,
             size,
             NineSlicePanel::new(won.tab_border.clone(), sx, sy),
         ));
-        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 436.0], tab_bg, size, users_tab));
+        layers.push(place_in_tab_bg([768.0, 410.0, 847.0, 435.0], tab_bg, size, users_tab));
 
         layers.push(place_in_tab_bg(
             [773.0, 439.0, 1009.0, 648.0],
@@ -3009,6 +3009,7 @@ impl<'a> WonInternetLobbyView<'a> {
             col_cell(t.map_type.as_str(), Length::Fixed(150.0 * sx), true),
             col_cell(t.players.as_str(), Length::Fixed(lan.col_players_w * sx), true),
             col_cell(t.ping.as_str(), Length::Fixed(lan.col_ping_w * sx), true),
+            Space::new().width(Length::Fixed(4.0 * sx)),
         ]
         .width(Length::Fill)
         .height(Length::Fill);
