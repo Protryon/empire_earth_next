@@ -68,24 +68,9 @@ TRIGGER_WORKBENCH_MILESTONES = (
 # Per-region diff limits against A for the key regions each milestone is about:
 # {milestone: ((region_label, (x0_frac, y0_frac, x1_frac, y1_frac), max_region_diff_pct), ...)}
 #
-# Measured calibration table at 1024x768 (tolerance=8, commit 539745581 A vs B captures):
-#   milestone                   | region         | right A/B | min wrong-view A vs other-B                        | limit
-#   ----------------------------|----------------|-----------|----------------------------------------------------|------
-#   editor                      | tab body       |    4.44%  |  8.91% (map), 23.75% (triggers), 36.88% (terrain)  |  6.0%
-#   editor-map-tab              | tab body       |    4.44%  |  8.91% (editor), 23.75% (triggers), 41.36% (terr.) |  6.0%
-#   editor-terrain-tab          | tab body       |    7.88%  | 37.45% (editor), 40.26% (triggers), 41.93% (map)   |  9.0%
-#   editor-players-tab          | players panel  |    2.31%  | 97.83% (triggers), 99.94% (editor/map/terrain)     |  3.5%
-#   editor-triggers-tab         | workbench      |    1.29%  | 16.51% (areas), 21.72% (conds), 22.45% (effects)   |  2.5%
-#   editor-triggers-tab         | detail pane    |    0.16%  | 38.63% (conds/effects), 40.79% (areas)             |  1.5%
-#   editor-triggers-conditions  | workbench      |    4.31%  |  8.73% (effects), 11.79% (areas), 22.04% (tab)     |  5.5%
-#   editor-triggers-conditions  | detail pane    |    3.15%  | 12.58% (areas), 38.61% (tab) [effects caught by wb]|  4.5%
-#   editor-triggers-effects     | workbench      |    3.42%  |  8.42% (conds), 12.44% (areas), 22.81% (tab)       |  4.5%
-#   editor-triggers-effects     | detail pane    |    2.17%  | 12.23% (areas), 38.61% (tab) [conds caught by wb]  |  3.5%
-#   editor-triggers-areas       | workbench      |    2.78%  | 11.29% (conds), 11.90% (effects), 16.42% (tab)     |  4.0%
-#   editor-triggers-areas       | detail pane    |    3.92%  | 11.68% (effects), 12.01% (conds), 40.53% (tab)     |  5.0%
-#   civ-builder                 | bonuses list   |   26.53%  | 86.74% (civ-save), 93.07% (blank), 99.05% (choice) | 28.0%
-#
-# Each limit is set +1.08% to +1.56% above the measured right-view A/B diff and well below wrong-view diffs.
+# Calibrated from real A/B and cross-milestone wrong-view captures by `tools/iced_region_calibrate.py`
+# and recorded in `docs/progress/iced-region-calibration.json` (every limit sits above the measured
+# right-view A/B diff and strictly below every cross-milestone wrong-view diff).
 REGION_LIMITS = {
     'editor': (
         ('tab body', (0.0, 598.0 / 768.0, 850.0 / 1024.0, 1.0), 6.0),
@@ -105,11 +90,11 @@ REGION_LIMITS = {
     ),
     'editor-triggers-conditions': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 5.5),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 4.5),
+        ('detail pane', (0.0, 602.0 / 768.0, 760.0 / 1024.0, 700.0 / 768.0), 10.0),
     ),
     'editor-triggers-effects': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.5),
-        ('detail pane', (328.0 / 1024.0, 454.0 / 768.0, 1016.0 / 1024.0, 602.0 / 768.0), 3.5),
+        ('detail pane', (0.0, 602.0 / 768.0, 760.0 / 1024.0, 700.0 / 768.0), 8.0),
     ),
     'editor-triggers-areas': (
         ('workbench', (0.0, 456.0 / 768.0, 1.0, 1.0), 4.0),
