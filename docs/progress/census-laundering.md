@@ -451,3 +451,23 @@ through a safe helper one level down (then it is part of the list above). They n
 
 A ratchet that only counts `unsafe` rewards all of these. Possible guards: count `not_unsafe_ptr_arg_deref` allows
 and `# Safety` docs on safe fns as crust forms, and deny the lint workspace-wide once the lists above are empty.
+
+## Burndown progress
+
+### Wave 1 (2026-12-09, base `3c5f1b664`)
+
+Five disjoint `ee_sim` families converted to owned Rust storage + typed ids (`Arc` / generational `Arena`), zero laundering, zero new `unsafe impl`:
+
+1. **Scenario elements (`scenario/store.rs`, `elements.rs`, `entry.rs`)**: `ScenarioStore` (`LazyLock<RwLock<ScenarioStore>>`) owns `ScenarioManager`, `ScenarioElement` (`EESMTrigger`, `EESMCondition`, `EESMArea`, `EESMObject`, `EESMEffect`), trigger wrappers, and `EESMDialogMessage` in generational arenas (`ScenarioManagerId`, `ScenarioElementId`, `ScenarioCondEntryId`, `ScenarioEffEntryId`, `ScenarioMessageId`), using `UWideStringHandle` for `Send` safety. Deleted `elements::{of_handle, new, free, name, id}`, `entry::{with_element, with_two_elements, manager_lists, data_of, messages_of, manager_media, manager_fields, with_message_ptr, EeScenarioListContext}`, `ScenarioHostCtx`, `#[allow(clippy::not_unsafe_ptr_arg_deref)]` on `scenario::entry::game`, and `ee_scenariocpp_host_object`. (`ee_sim` -165, `ee_game` -22)
+2. **Tech trees & area effects (`tech/`)**: Owned `Vec` for `EeAreaEffectList` & `EeAreaEffectTemplateList`; typed `CalamityIo` (deleted `buf_io` / `aes_io_call` `extern "C"` fns); owned `EeTechCivFileReply`; generational `TechTreeId` in `TechStore` (deleted `gTechTree`, `with_tree_mut`, `TechTreeView::fields`). (`ee_sim` -23, `ee_game` -25)
+3. **WorldView & UnitView (`world/`, `ee_render`, `ee_game`)**: Fixed `ee_render::gfx::effect_reads` tests to register units in `World::units()`; deleted `UnitView::of`'s raw-address fallback (`unit_kind_at`); replaced all 18 `WorldRead::begin()` sites in `ee_render`, `render_object.rs`, and `world::check` with safe `&World` borrows (`*View::from_world*`, `goal_in`, `active_goal_in`, `GameFill(&World)`). (`ee_sim` -2)
+4. **Combat (`combat/`)**: Typed `CgHost`, `WorldHost`, `ShotStatements`, `GoalHost::class_name`, `CaptureBytes`, `damage_table_row`, `World::units()` lookup in `intersects()`. (`ee_sim` -25, `test_unsafe` -10)
+5. **AStar, CP & AI (`astar/`, `cp/`, `ai/`)**: `AreaTable::herds`, `TownTable` (`LazyLock<Mutex<TownTable>>`, `HumanPlayerHandle`, `Option<PatrolGroupId>`), `Option<Arc<EeAStarFlood>>`, `Option<Arc<EeCpPlacementObj>>`, typed `HerdHost` / `PlaceHost`, `Rc<RefCell<Host>>` for `LuaHost`, longjmp-safe `Host::sort_scratch`. (`ee_sim` -50)
+
+| crate | base (`3c5f1b664`) | after Wave 1 | delta |
+|---|---:|---:|---:|
+| `ee_sim` | 740 (`blocks` 642, `fn` 83, `test` 50) | 475 (`blocks` 391, `fn` 70, `test` 37) | **-265 (-35.8%)** |
+| `ee_game` | 2498 (`extern_c` 71) | 2451 (`extern_c` 69) | **-47** |
+| Workspace TOTAL | 8709 | 8397 | **-312** |
+
+Verified: `unsafe_census.py --ratchet 3c5f1b664` PASS; `extern_c_classify.py --strict` PASS (168/168); anti-laundering diff check CLEAN; `cargo fmt` + workspace `clippy -D warnings` PASS; `ee_sim` 2,674 passed; both Linux release builds PASS; oracle (`sim_capture.py --profile oracle --seeds 2`) PASS (106 digests equal to `golden_cpp.txt`); `tools/gates.sh` GATES PASS (`tour`, `ai-game`, `lan-game`). Remaining `ee_sim` focus for Wave 2: `units/` (~347 `unsafe`).
