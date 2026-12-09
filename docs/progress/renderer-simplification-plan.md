@@ -875,3 +875,23 @@ Still on GE (the rest of steps 2 and 3):
   `ee_ge_modman_create*` over GE vertex/polygon arrays, synced into `ModelStore` by mesh key. Building them directly
   needs a non-GE model handle in the `Raster` trait (today `EeGfxModel` is a `GEModel*`): a typed procedural model
   id the table's `create_model`/`store_mesh` return and the draws take.
+
+#### Census (merged base `373ddebc0` -> `r45b-drawstate`)
+
+`ee_render`: `unsafe_blocks` -8, `unsafe_fn` -1 (+1 `EeGeModel::with_root_draw`, honest: it follows raw `parent`
+links; -2 the retired GE setters), `unsafe_total` -9, `raw_ptr_fns` -1, `c_named_fns` -2, `test_unsafe` +1.
+`ee_game`: `int_dispatch` -5, `raw_ptr_fns` -3, `c_named_fns` -3, `ptr_casts` -3, `c_types` -3. Ratchet: PASS.
+
+#### Verification (Windows, merged tip)
+
+- `tools/build_game.py` and `--test-profile`: both PASS. `tools/rust_build.py gate`: PASS, no failure (`ee_render`
+  920, `ee_game` 1,603, `ee_sim` 2,673, ...).
+- `oracle` seed 2: `sim capture: PASS (106 digests equal to golden_cpp.txt, 4 without a golden)`.
+- `bash tools/gates.sh`: `GATES PASS` (tour; `ai-game` PT 10316, units [5, 30, 29], `alive_computers [2, 3]`,
+  `classic_lua` x2; `lan-game` PT host=3081 joiner=3085).
+- `core` vs `20261208-022505-A`: every shot as on `r4-crater-fix` (`<= 0.0072%`), `stone-volcano-later` `0.0005%`
+  (crater `0%` PASS), `industrial-home-near` `0.0237%` (unsteady in both runs), `stone-volcano` `1.4385%` (the
+  frame-count jitter mode; a step-1-only run read `0.0044%`, the other mode). `extended` vs `20261208-024233-A`: all
+  `<= 0.0100%` but `world2d-placement` `0.4640%` (the iced HUD's placement text). Same numbers as the crater fix's
+  merge, so no A/B against an `origin/rust` build was needed.
+- `two-games`: PASS (static share 0.5 in both games). `fixture_game.py --exercise editor`: PASS.
