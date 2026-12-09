@@ -255,7 +255,8 @@ fn snapshots_read_the_browser_and_the_game_room() {
     let b = browser();
     assert_eq!(b.mode, ViewMode::Browser);
     assert_eq!(b.games.len(), 3);
-    assert_eq!(b.selected_game, Some(key(10)));
+    // no game selected until one is clicked (the lobby's list shows none)
+    assert_eq!(b.selected_game, None);
     let s = staging(true, false);
     assert_eq!(s.mode, ViewMode::Staging);
     assert!(s.is_host);
@@ -281,7 +282,9 @@ fn the_browser_asks_the_lobby() {
     assert_eq!(s.snapshot().player_name, "");
     assert_eq!(s.update(Message::RefreshGames), vec![Action::RefreshGames]);
     assert_eq!(s.update(Message::Back), vec![Action::ExitLobby]);
-    // an open game joins at once
+    // nothing selected: Join does nothing; an open game joins at once
+    assert!(s.update(Message::JoinSelectedGame).is_empty());
+    s.update(Message::SelectGame(key(10)));
     assert_eq!(s.update(Message::JoinSelectedGame), vec![Action::JoinGame { key: key(10), password: String::new() }]);
     // a game in progress does not
     assert!(s.update(Message::SelectGame(key(12))).is_empty());
@@ -381,7 +384,8 @@ fn the_room_chat_sends_lines_and_team_lines() {
 #[test]
 fn the_browser_widgets_send_their_messages() {
     theme::load_test_fonts();
-    let s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    let mut s = LanLobbyScreen::new(Assets::synthetic(), browser());
+    s.update(Message::SelectGame(key(10)));
     let mut ui = simulator(&s);
     ui.find("Games: 3 (3)").expect("the list summary");
     ui.find("The game is already in progress.").expect("a status");
