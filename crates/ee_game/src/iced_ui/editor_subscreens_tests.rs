@@ -30,6 +30,8 @@ impl FakeSubscreensHost {
     fn with_strings(tab: usize) -> Self {
         let mut h = Self { active_tab: tab, ..Default::default() };
         for (id, text) in [
+            (7091, "Up"),
+            (7092, "Down"),
             (20001, "Map Height"),
             (20002, "Map Style"),
             (20005, "Blank"),
@@ -50,6 +52,7 @@ impl FakeSubscreensHost {
             (20532, "Buildings"),
             (20533, "Technologies"),
             (20534, "Wonders"),
+            (20541, "Sort"),
             (20543, "Map Image"),
             (20544, "Movie"),
             (20545, "Sound Over"),
@@ -71,6 +74,7 @@ impl FakeSubscreensHost {
             (30306, "Delete"),
             (30307, "Name"),
             (30325, "Center Camera On Area"),
+            (30455, "CPU"),
             (30471, "Import"),
             (30472, "Export"),
             (30473, "Localization Text File Name"),

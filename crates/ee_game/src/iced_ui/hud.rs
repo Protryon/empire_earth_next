@@ -317,28 +317,20 @@ pub struct Form11Db {
 }
 
 fn font_spec(font_name: &str) -> (f32, bool, bool) {
-    let lower = font_name.trim().to_ascii_lowercase();
-    let shadow = lower.contains("shadow");
-    // `tahoma_12_shadow` has `mBold = 1, mStyle10 = 1` in `dbuifonts.csv`.
-    let bold = lower.contains("bold") || lower == "tahoma_12_shadow";
-    let size = if lower.contains("24") {
-        17.0
-    } else if lower.contains("22") {
-        16.0
-    } else if lower.contains("18") {
-        14.0
-    } else if lower.contains("16") {
-        13.5
-    } else if lower.contains("14") {
-        13.0
-    } else if lower.contains("12") && bold {
-        14.0
-    } else if lower.contains("12") {
-        12.5
-    } else {
-        12.0
+    let Some(spec) = super::toolkit_text::dbuifont_spec(font_name) else {
+        return (12.0, false, false);
     };
-    (size, bold, shadow)
+    let size = match spec.px {
+        24.. => 17.0,
+        22 => 16.0,
+        18..=21 => 14.0,
+        16..=17 => 13.5,
+        14..=15 => 13.0,
+        12..=13 if spec.bold => 14.0,
+        12..=13 => 12.5,
+        _ => 12.0,
+    };
+    (size, spec.bold, spec.shadow)
 }
 
 fn control_role_for_type(index: u32, control_type: u32) -> Option<ControlRole> {

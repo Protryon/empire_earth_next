@@ -151,8 +151,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn ui_hidden(&mut self) -> bool {
-        let ctl = scenario_editor::CTL_HIDE_UI_CHECKBOX;
-        self.is_visible(ctl) && !self.is_checked(ctl)
+        let ctl = control_by_id(self.0, scenario_editor::CTL_HIDE_UI_CHECKBOX);
+        !ctl.is_null() && !self.is_checked(scenario_editor::CTL_HIDE_UI_CHECKBOX)
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {

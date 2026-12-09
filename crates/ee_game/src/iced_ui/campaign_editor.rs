@@ -15,7 +15,7 @@ use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
 
 use super::theme;
-use super::toolkit_text::{Align, ControlFont, Face, FontCache, FontScale, TextLayout};
+use super::toolkit_text::{self, Align, ControlFont, Face, FontCache, FontScale, TextLayout};
 use crate::screens::campaign_editor::{
     EE_SCREENS_CE_ADD_SCENARIO, EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN,
     EE_SCREENS_CE_MOVE_DOWN, EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW,
@@ -266,9 +266,15 @@ pub struct CampaignEditorScreen {
     fonts: FontCache,
 }
 
-/// Fonts (`dbuicontrols.csv` form 24, `mScaleToControl = 0`, designed at 1024 x 768).
-const LABEL_FONT: ControlFont = ControlFont::tahoma(16, true, FontScale::Table);
-const BODY_FONT: ControlFont = ControlFont::tahoma(14, false, FontScale::Table);
+/// Fonts (`dbuicontrols.csv` form 24, designed at 1024 x 768):
+/// - Static labels have `mScaleToControl = 1` (`FontScale::Control`, `tahoma_16_bold`).
+/// - Flat buttons, lists, combo, and description box have `mScaleToControl = 0` (`FontScale::Table`, `tahoma_14`).
+fn label_font() -> ControlFont {
+    ControlFont::from_dbuifont("tahoma_16_bold", FontScale::Control)
+}
+fn body_font() -> ControlFont {
+    ControlFont::from_dbuifont("tahoma_14", FontScale::Table)
+}
 const BOX_PX: u32 = 14;
 
 fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
@@ -423,11 +429,13 @@ impl CampaignEditorScreen {
     pub fn view<'a, R: UiRenderer + 'static>(&'a self, size: Size) -> Element<'a, Message, R> {
         let sx = size.width / theme::DESIGN.width;
         let sy = size.height / theme::DESIGN.height;
-        let body_font = theme::sans(iced_core::font::Weight::Normal);
-        let body_size = (13.0 * sy).clamp(9.0, 22.0);
+        let input_font = theme::sans(iced_core::font::Weight::Normal);
+        let desc_size = (14.0 * sy).clamp(10.0, 24.0);
         let flat = self.flat_skin(sy);
         let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height: theme::DESIGN.height };
         let list_font = self.fonts.get(Face::Sans, BOX_PX, false);
+        let lbl_ctl_font = label_font();
+        let body_ctl_font = body_font();
 
         let place = |frac: [f32; 4], content: Element<'a, Message, R>| -> Element<'a, Message, R> {
             place_rect(theme::scale_frac_rect(frac, size), content)
@@ -444,7 +452,7 @@ impl CampaignEditorScreen {
                 .into(),
         );
 
-        // Static black labels (`dbuicontrols.csv`, `tahoma_16_bold`, RGB 0,0,0)
+        // Static black labels (`dbuicontrols.csv`, `tahoma_16_bold`, `mScaleToControl = 1`, RGB 0,0,0)
         for (idx, (frac, align)) in [
             ([0.011730205, 0.01303781, 0.2228739, 0.037809648], Align::Left),
             ([0.23167156, 0.01303781, 0.45454547, 0.037809648], Align::Left),
@@ -463,28 +471,42 @@ impl CampaignEditorScreen {
         {
             let r = theme::scale_frac_rect(frac, size);
             let caption = self.snapshot.labels[idx].as_str();
-            layers.push(place_rect(r, placed(tk.label(caption, r, LABEL_FONT, 0.0, align, false, Color::BLACK))));
+            layers.push(place_rect(r, placed(tk.label(caption, r, lbl_ctl_font, 0.0, align, false, Color::BLACK))));
         }
 
-        // Solid black edit boxes (`alpha = 1.0`, white text)
+        // Solid black edit boxes (`alpha = 1.0`, white text, `mScaleToControl = 1`, `bdr = 2`)
+        let edit_size_for = |frac: [f32; 4]| -> f32 {
+            let r = theme::scale_frac_rect(frac, size);
+            (toolkit_text::closest_px((r.height - 1.0 - 4.0).floor() as i64) as f32).clamp(10.0, 26.0)
+        };
+        let name_frac = [0.011730205, 0.03911343, 0.2228739, 0.07040417];
         layers.push(place(
-            [0.011730205, 0.03911343, 0.2228739, 0.07040417],
-            black_input("ce_input_name", &self.snapshot.name, body_size, Message::NameChanged),
+            name_frac,
+            black_input("ce_input_name", &self.snapshot.name, edit_size_for(name_frac), Message::NameChanged),
         ));
+        let civ_frac = [0.23167156, 0.03911343, 0.44183773, 0.07040417];
         layers.push(place(
-            [0.23167156, 0.03911343, 0.44183773, 0.07040417],
-            black_input("ce_input_civ", &self.snapshot.civilization, body_size, Message::CivilizationChanged),
+            civ_frac,
+            black_input(
+                "ce_input_civ",
+                &self.snapshot.civilization,
+                edit_size_for(civ_frac),
+                Message::CivilizationChanged,
+            ),
         ));
+        let author_frac = [0.5591398, 0.03911343, 0.7683284, 0.07040417];
         layers.push(place(
-            [0.5591398, 0.03911343, 0.7683284, 0.07040417],
-            black_input("ce_input_author", &self.snapshot.author, body_size, Message::AuthorChanged),
+            author_frac,
+            black_input("ce_input_author", &self.snapshot.author, edit_size_for(author_frac), Message::AuthorChanged),
         ));
+        let email_frac = [0.7790811, 0.03911343, 0.9892473, 0.07040417];
         layers.push(place(
-            [0.7790811, 0.03911343, 0.9892473, 0.07040417],
-            black_input("ce_input_email", &self.snapshot.email, body_size, Message::EmailChanged),
+            email_frac,
+            black_input("ce_input_email", &self.snapshot.email, edit_size_for(email_frac), Message::EmailChanged),
         ));
+        let pw_frac = [0.7790811, 0.10430248, 0.9178886, 0.13559322];
         layers.push(place(
-            [0.7790811, 0.10430248, 0.9178886, 0.13559322],
+            pw_frac,
             theme::bevel_frame(
                 container(ProbeWrap::new(
                     "ce_input_password",
@@ -492,8 +514,8 @@ impl CampaignEditorScreen {
                     text_input("", &self.snapshot.password)
                         .on_input(Message::PasswordChanged)
                         .on_submit(Message::SubmitPassword)
-                        .font(body_font)
-                        .size(body_size)
+                        .font(input_font)
+                        .size(edit_size_for(pw_frac))
                         .padding([1.0 * sy, 3.0 * sx])
                         .style(black_input_style_borderless),
                 ))
@@ -520,8 +542,8 @@ impl CampaignEditorScreen {
                     &self.snapshot.description,
                     text_input("", &self.snapshot.description)
                         .on_input(Message::DescriptionChanged)
-                        .font(body_font)
-                        .size(body_size)
+                        .font(input_font)
+                        .size(desc_size)
                         .padding([2.0 * sy, 3.0 * sx])
                         .style(black_input_style_borderless),
                 ))
@@ -547,13 +569,13 @@ impl CampaignEditorScreen {
             .unwrap_or(self.snapshot.none_label.as_str());
         let mut combo_skin = self.assets.controls.combo.clone();
         combo_skin.background = Color::from_rgba(0.0, 0.0, 0.0, 0.5);
-        combo_skin.text_size = body_size;
+        combo_skin.text_size = desc_size;
         let cur_bg = self.snapshot.selected_background;
         let bg_combo =
             SkinnedCombo::new(combo_skin, "ce_bg_next", self.snapshot.backgrounds.clone(), cur_bg, move |idx| {
                 Message::CycleBackground(idx as isize - cur_bg as isize)
             })
-            .placed_label(tk.combo(bg_name, bg_rect, BODY_FONT, 2.0, Color::WHITE));
+            .placed_label(tk.combo(bg_name, bg_rect, body_ctl_font, 2.0, Color::WHITE));
         layers.push(place_rect(bg_rect, bg_combo.into()));
 
         // Flat action buttons (`alpha = 0.5`, `tahoma_14`)
@@ -573,7 +595,7 @@ impl CampaignEditorScreen {
             let r = theme::scale_frac_rect(frac, size);
             let label = self.snapshot.action_labels[idx].as_str();
             let btn = FlatButton::new(flat.clone(), key, label)
-                .placed_label(tk.button(label, r, BODY_FONT, 2.0, Color::WHITE))
+                .placed_label(tk.button(label, r, body_ctl_font, 2.0, Color::WHITE))
                 .on_press(msg);
             layers.push(place_rect(r, btn.into()));
         }

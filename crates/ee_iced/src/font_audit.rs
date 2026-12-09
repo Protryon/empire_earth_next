@@ -102,18 +102,24 @@ impl<E: text::Editor<Font = Font>> text::Editor for AuditEditor<E> {
 pub struct FontAuditRenderer<R> {
     inner: R,
     requested: Vec<Font>,
+    draw_calls: usize,
 }
 
 impl<R> FontAuditRenderer<R> {
     pub fn new(inner: R) -> Self {
-        Self { inner, requested: Vec::new() }
+        Self { inner, requested: Vec::new(), draw_calls: 0 }
     }
 
     pub fn requested_fonts(&self) -> &[Font] {
         &self.requested
     }
 
+    pub fn text_draw_calls(&self) -> usize {
+        self.draw_calls
+    }
+
     fn record(&mut self, font: Font) {
+        self.draw_calls += 1;
         if !self.requested.contains(&font) {
             self.requested.push(font);
         }
@@ -213,19 +219,21 @@ impl<R: text::Renderer<Font = Font>> text::Renderer for FontAuditRenderer<R> {
 /// Lays out and draws `element` at `size` using `FontAuditRenderer<R>`, then validates every [`Font`] actually
 /// requested during rendering against [`crate::check_builtin_font`].
 ///
-/// Returns `Ok(requested_fonts)` when every rendered text item resolved to a compiled-in face (with no host/system
-/// fonts loaded), or `Err(errors)` listing every unknown/unregistered family or host-font violation.
-pub fn audit_rendered_fonts<M, R: UiRenderer>(
+/// Returns `Ok((requested_fonts, text_draw_calls))` when every rendered text item resolved to a compiled-in face
+/// (with no host/system fonts loaded), or `Err(errors)` listing every unknown/unregistered family or host-font
+/// violation.
+pub fn audit_rendered_fonts_with_count<M, R: UiRenderer>(
     element: Element<'_, M, Theme, FontAuditRenderer<R>>,
     size: Size,
     inner: R,
-) -> Result<Vec<Font>, Vec<String>> {
+) -> Result<(Vec<Font>, usize), Vec<String>> {
     let mut renderer = FontAuditRenderer::new(inner);
     let cache = iced_runtime::user_interface::Cache::default();
     let mut ui = iced_runtime::UserInterface::build(element, size, cache, &mut renderer);
     ui.draw(&mut renderer, &Theme::Dark, &renderer::Style::default(), mouse::Cursor::Unavailable);
 
     let requested = renderer.requested_fonts().to_vec();
+    let draw_calls = renderer.text_draw_calls();
     let mut errors = Vec::new();
     for &font in &requested {
         if let Err(err) = crate::check_builtin_font(font) {
@@ -233,10 +241,23 @@ pub fn audit_rendered_fonts<M, R: UiRenderer>(
         }
     }
     if errors.is_empty() {
-        Ok(requested)
+        Ok((requested, draw_calls))
     } else {
         Err(errors)
     }
+}
+
+/// Lays out and draws `element` at `size` using `FontAuditRenderer<R>`, then validates every [`Font`] actually
+/// requested during rendering against [`crate::check_builtin_font`].
+///
+/// Returns `Ok(requested_fonts)` when every rendered text item resolved to a compiled-in face (with no host/system
+/// fonts loaded), or `Err(errors)` listing every unknown/unregistered family or host-font violation.
+pub fn audit_rendered_fonts<M, R: UiRenderer>(
+    element: Element<'_, M, Theme, FontAuditRenderer<R>>,
+    size: Size,
+    inner: R,
+) -> Result<Vec<Font>, Vec<String>> {
+    audit_rendered_fonts_with_count(element, size, inner).map(|(fonts, _)| fonts)
 }
 
 #[cfg(test)]
