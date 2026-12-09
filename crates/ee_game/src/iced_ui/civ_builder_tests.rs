@@ -867,11 +867,7 @@ fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
             iced_core::mouse::Cursor::Unavailable,
             &viewport,
         );
-        renderer.screenshot(
-            iced_core::Size::new(SIZE.width as u32, SIZE.height as u32),
-            1.0,
-            Color::BLACK,
-        )
+        renderer.screenshot(iced_core::Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK)
     }
 
     let px_text = render_rgba(&s_with_text);

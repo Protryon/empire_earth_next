@@ -523,7 +523,8 @@ impl<R: UiRenderer> Widget<Message, iced_core::Theme, R> for ToolkitScrollbar {
 
         // Track background + optional border
         if geom.track_height > 0.0 {
-            let track_rect = Rectangle { x: bounds.x, y: bounds.y + geom.track_top, width: bar_w, height: geom.track_height };
+            let track_rect =
+                Rectangle { x: bounds.x, y: bounds.y + geom.track_top, width: bar_w, height: geom.track_height };
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: track_rect,
@@ -1298,14 +1299,7 @@ impl CivBuilderScreen {
 
     pub fn new(assets: Assets, snap: Snapshot) -> Self {
         let scroll = snap.scroll;
-        CivBuilderScreen {
-            assets,
-            snap,
-            help: None,
-            scroll,
-            pending_scrolls: Vec::new(),
-            fonts: FontCache::default(),
-        }
+        CivBuilderScreen { assets, snap, help: None, scroll, pending_scrolls: Vec::new(), fonts: FontCache::default() }
     }
 
     /// Drains any pending toolkit scrollbar syncs produced by `Message::ScrollSet`.
@@ -2314,8 +2308,10 @@ impl CivBuilderScreen {
             let mut dialog_layers: Vec<Element<'_, Message, R>> = Vec::with_capacity(12);
             self.push_dialog_layers::<R>(&mut dialog_layers, size);
             layers.push(
-                ModalLayer { child: Stack::with_children(dialog_layers).width(Length::Fill).height(Length::Fill).into() }
-                    .into(),
+                ModalLayer {
+                    child: Stack::with_children(dialog_layers).width(Length::Fill).height(Length::Fill).into(),
+                }
+                .into(),
             );
         }
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

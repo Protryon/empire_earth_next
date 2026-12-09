@@ -256,8 +256,7 @@ impl CustomCampaignDialog {
         let box_font = self.fonts.get(Face::Sans, BOX_PX, false);
         // `UITextLabel` with `label_type == 1` (`ee_ui::labelobj::EeUiLabel::new`) always reserves
         // the 20 px scrollbar strip on the right (`text_rect.right = r.right - SCROLL_BAR_WIDTH - 1`).
-        let inner =
-            iced_core::Rectangle { width: dr.width - BOX_BORDER, height: dr.height - 2.0 * BOX_BORDER, ..dr };
+        let inner = iced_core::Rectangle { width: dr.width - BOX_BORDER, height: dr.height - 2.0 * BOX_BORDER, ..dr };
         let desc_text: Element<'_, Message, R> = match &box_font {
             Some(font) => {
                 let (glyphs, height) =

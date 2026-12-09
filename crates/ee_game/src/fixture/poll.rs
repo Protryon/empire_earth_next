@@ -296,12 +296,18 @@ fn poll(dir: &str, last: &mut u64) {
                     crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_CURRENT_SCREEN,
                     0,
                 );
-                if idx < 5 { idx as i32 } else { -1 }
+                if idx < 5 {
+                    idx as i32
+                } else {
+                    -1
+                }
             } else {
                 -1
             };
-            out.push_str(&format!("editor tab {tab} trigger_sub {sub}
-"));
+            out.push_str(&format!(
+                "editor tab {tab} trigger_sub {sub}
+"
+            ));
         }
         out.push_str(&crate::iced_ui::fixture_lines());
         telemetry(&mut out);
