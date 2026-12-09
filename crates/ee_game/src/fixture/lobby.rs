@@ -262,6 +262,8 @@ fn won_dialog_kind_name(kind: Option<ee_won_lobby::lanview::LobbyDialogKind>) ->
         Some(K::Credits) => "credits",
         Some(K::AddFriend) => "add_friend",
         Some(K::Password) => "password",
+        Some(K::LanName) => "lan_name",
+        Some(K::LanPort) => "lan_port",
     }
 }
 

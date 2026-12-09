@@ -447,6 +447,34 @@ class IcedCompareGateTests(unittest.TestCase):
             self.assertIn('trigger sub-tab mismatch',
                           rep_ed['milestones']['editor-triggers-conditions']['state_mismatch_reason'])
 
+    def test_expected_view_must_be_shown_on_both_runs(self):
+        """A forced or opened view (EXPECTED_VIEWS) passes only when both runs' rows name it: a missing view, the
+        other view, or an iced screen drawing other widgets fails even at 0% pixel difference."""
+        def summary(ev, view):
+            row = dict(milestone='modal-yes-no-cancel', form=4294967294)
+            if view is not None:
+                row['view'] = view
+            (ev / 'summary.json').write_text(json.dumps(dict(milestones=[row])), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            cases = (('modal_dialog:yes_no_cancel', 'modal_dialog:yes_no_cancel', True),
+                     ('modal_dialog:yes_no_cancel', 'modal_dialog:question', False),
+                     ('modal_dialog:yes_no_cancel', 'modal_dialog:yes_no_cancel:iced=ok', False),
+                     ('modal_dialog:yes_no_cancel', None, False))
+            for k, (view_a, view_b, passes) in enumerate(cases):
+                ev_a, ev_b = make_pair(base / f'v{k}', 'modal-yes-no-cancel', diff_pixels=0)
+                summary(ev_a, view_a)
+                summary(ev_b, view_b)
+                rep = iced_compare.compare_runs(ev_a, ev_b, base / f'out{k}', expected_size=(10, 10),
+                                                expected_milestones=('modal-yes-no-cancel',))
+                self.assertEqual(rep['passed'], passes, (view_a, view_b, rep['failures']))
+                if not passes:
+                    self.assertIn('view mismatch', rep['milestones']['modal-yes-no-cancel']['state_mismatch_reason'])
+        for name, view in iced_compare.EXPECTED_VIEWS.items():
+            self.assertTrue(any(name in names for names in iced_compare.EXPECTED_MILESTONES.values()), name)
+            self.assertTrue(view)
+
     def test_hollow_editor_and_trigger_milestones_fail_content_check(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)

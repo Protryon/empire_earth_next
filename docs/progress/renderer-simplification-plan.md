@@ -825,3 +825,73 @@ Lines: `crates/` +949 / -1,459 (the moved files counted once each side).
 - `bash tools/gates.sh`: `GATES PASS` (`tour`; `ai-game` PT 10306, units [5, 30, 29], `classic_lua` x2; `lan-game`
   PT host=3290 joiner=3289). A first run concurrent with scene runs failed the tour's "no new frame presented"; the
   base build fails the same way under that load.
+
+### R4.5b Steps 1–3 (2026-12-09, branch `r45b-drawstate`)
+
+What moved:
+
+- **Step 1, the draws' per-frame state** (`a14a3ae97`): the raster table's setters (`gfx/raster_direct.rs`:
+  `model_transform`, `model_transform_scaled`, `model_pre_transform`, `model_scale`, `model_opacity`, `model_frame`,
+  `model_tween`, the tracer beam's `stretch`/`unstretch`, the gate's `sub_model_offset`) and `GfxCmd::VolcanoPrepare`
+  write the drawn model's root `ModelDrawState` (`EeGeModel::with_root_draw`: the setter's model's sub-model path
+  up its `parent` links) instead of the GE model's `pre`/`post`/`graphics`, scale, opacity and frames. Every drawer
+  (`gfx/ro_units.rs`, `shadows.rs`, `effect_*.rs`, `ro_terrain.rs`) goes through those setters, so none mutates GE
+  draw fields any more. The state keeps the original's semantics, unit tested
+  (`draw_state_setters_keep_the_originals_semantics_through_the_walk`): a value stays until set again (models are
+  shared by every unit of a type: the original relied on it, e.g. `effect_shot` resets the opacity it set); the
+  identity is stored as `None`; opacity, frames and fraction set on a node reach its own sub-models (the walk now
+  inherits them from the parent node, not the root) and drop what was set below; the beam's stretch is a frame-0
+  internal-transform override (`NodeOverride::internal_frame0`). `model_prepare` is a no-op: the walk composes every
+  transform (`compose_graphics_transform`), for procedural models too (their explicit GE graphics transforms are no
+  longer read). `ro_models::record_for` clones the root's state: no per-sub-model transform or scale reads.
+- **Step 2, the colours** (`1a7ef71af`): `model_color`, `model_material_opacity` and the graphic objects' player
+  colour (`EeGfxGraphicTags::set_color` -> `TagModels::set_material_color`) set `MaterialDrawOverride`s in the same
+  state (`set_material_color`/`set_material_opacity`, at the material's sub-model path); `ro_models` lays them over
+  the GE materials field by field (`lay_materials`). The GE material colours are written only at load.
+- **Step 3, the effect quad batches** (`238afe2f1`, `fb420048d`, `40561fb7a`): `gfx/effect_batch.rs` keeps both
+  batches' vertices as `EffectVertex` (packed as `StdColorVertexArray::set_vertex` packed them; unit tested against
+  it), typed by `EffectBatchKind`; the raster table's `batch_draw` hands them to `ro_models::record_batch`.
+  `effect_host.rs`'s GE coloured vertex arrays (`BATCH_VERTICES`, addresses in `AtomicUsize`), its
+  `ee_gamecpp_fx_batch_quad/create/delete` and the table's `batch_quad` entry are gone.
+
+Retired: `raster_direct::prepare`, `ee_ge_mod_prepare_transforms`, `ee_ge_mod_set_current_frame`, the GE model's
+draw-state getters (`pre_transform`, `post_transform`, `graphics_transform`, `graphics_scale`, `opacity`,
+`current_frame`, `next_frame`, `fractional`), the GE material colour/opacity writes of `raster_direct` and of
+`tags::CppModels::set_material_color`, the effect batches' GE arrays.
+
+Still on GE (the rest of steps 2 and 3):
+
+- **Material textures and stages.** `model_texture`, `model_own_texture`, `frame_textures`, `texture_frame`,
+  `texture_wrap`, `GfxCmd::ModelSetTexture` and `cu_direct`'s arrow texture still set GE material textures, and
+  `ro_models::read_mats` still reads every material's texture, stage and loaded colour per draw (a sub-model walk for
+  models with sub-models). A texture cannot be a `TextureId` fixed at set time: animated textures change frame after
+  they are set (`texture_frame` on the GE texture; `cached_render_texture` is dropped then), so textures need a
+  renderer-side animated texture (a `TextureId` per frame plus the current frame) first: with step 5 (`texobj`).
+  The player colour's material indices still come from the GE material names at load (`collect`).
+- **Procedural meshes.** Selection and area rings (`ro_units::load_media`, `draw_rings`' `store_mesh` per unit),
+  the placement ghost (a unit model), the plane models (`effect_batch::create_planes`), shadows' quad, farm meshes
+  (`effect_farm`: `create_sub_model`, `copy_vertices`, `set_vertex_point` sway), the command-target arrow
+  (`cu_direct`: `vertex_set`, `ee_ge_pa_set_index`) and `ui15a_direct`'s unit direction model are GE models made by
+  `ee_ge_modman_create*` over GE vertex/polygon arrays, synced into `ModelStore` by mesh key. Building them directly
+  needs a non-GE model handle in the `Raster` trait (today `EeGfxModel` is a `GEModel*`): a typed procedural model
+  id the table's `create_model`/`store_mesh` return and the draws take.
+
+#### Census (merged base `373ddebc0` -> `r45b-drawstate`)
+
+`ee_render`: `unsafe_blocks` -8, `unsafe_fn` -1 (+1 `EeGeModel::with_root_draw`, honest: it follows raw `parent`
+links; -2 the retired GE setters), `unsafe_total` -9, `raw_ptr_fns` -1, `c_named_fns` -2, `test_unsafe` +1.
+`ee_game`: `int_dispatch` -5, `raw_ptr_fns` -3, `c_named_fns` -3, `ptr_casts` -3, `c_types` -3. Ratchet: PASS.
+
+#### Verification (Windows, merged tip)
+
+- `tools/build_game.py` and `--test-profile`: both PASS. `tools/rust_build.py gate`: PASS, no failure (`ee_render`
+  920, `ee_game` 1,603, `ee_sim` 2,673, ...).
+- `oracle` seed 2: `sim capture: PASS (106 digests equal to golden_cpp.txt, 4 without a golden)`.
+- `bash tools/gates.sh`: `GATES PASS` (tour; `ai-game` PT 10316, units [5, 30, 29], `alive_computers [2, 3]`,
+  `classic_lua` x2; `lan-game` PT host=3081 joiner=3085).
+- `core` vs `20261208-022505-A`: every shot as on `r4-crater-fix` (`<= 0.0072%`), `stone-volcano-later` `0.0005%`
+  (crater `0%` PASS), `industrial-home-near` `0.0237%` (unsteady in both runs), `stone-volcano` `1.4385%` (the
+  frame-count jitter mode; a step-1-only run read `0.0044%`, the other mode). `extended` vs `20261208-024233-A`: all
+  `<= 0.0100%` but `world2d-placement` `0.4640%` (the iced HUD's placement text). Same numbers as the crater fix's
+  merge, so no A/B against an `origin/rust` build was needed.
+- `two-games`: PASS (static share 0.5 in both games). `fixture_game.py --exercise editor`: PASS.

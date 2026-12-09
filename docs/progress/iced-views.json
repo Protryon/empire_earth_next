@@ -27,7 +27,7 @@
       "exercise": null,
       "golden": "splash_multiplayer",
       "simulator_test": "splash_tests::pixels_single_player_and_multiplayer",
-      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "exclusion_reason": "needs a launched LAN game: the won exercise stops in the staging room (lan_game.py --lobby-only) and lan_game.py's launch path has no hold that puts both runs at the same loading frame (the multiplayer splash is shown while both ends load)",
       "code": [
         "screen:Splash"
       ]
@@ -184,12 +184,12 @@
       "screen": "random_map",
       "form_id": 26,
       "view": "Random Map Setup — Dropdown Open",
-      "fixture_reach": "Transient dropdown popup on Random Map Setup",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: random map setup -> the Map Size combo box opened (the iced box, else a click on the toolkit's), then closed",
+      "milestone": "random-map-combo-open",
+      "exercise": "iced",
       "golden": "random_map_combo_open",
       "simulator_test": "random_map_tests::pixels_plain_and_combo_open",
-      "exclusion_reason": "not a view of its own: a combo's open list is the toolkit's drop-down drawn over random-map-setup; reachable by a click, not yet driven by the iced exercise (open item)",
+      "exclusion_reason": null,
       "code": [
         "screen:RandomMap"
       ]
@@ -508,7 +508,7 @@
       "exercise": null,
       "golden": "pause_menu_multiplayer",
       "simulator_test": "pause_menu_tests::pixels_plain_hovered_and_multiplayer",
-      "exclusion_reason": "needs a LAN game in progress: the won exercise stops in the staging room (iced_compare.run passes lan_game.py --lobby-only) and the iced exercise is a single-player game",
+      "exclusion_reason": "needs a launched LAN game: lan_game.py's launch path (outside --lobby-only) has no halt / freeze at a shared PT for a multiplayer session, so the in-game capture behind the menu cannot be made the same in runs A and B (the gameplay state check requires equal PT)",
       "code": [
         "screen:PauseMenu"
       ]
@@ -1047,8 +1047,8 @@
       "id": "won_internet_root",
       "screen": "won_internet",
       "form_id": 31,
-      "view": "WON Root / Multiplayer Entry Screen",
-      "fixture_reach": "lan_game.py --lobby-only: Main Menu -> Multiplayer",
+      "view": "WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable)",
+      "fixture_reach": "lan_game.py --lobby-only: Main Menu -> Multiplayer (the WON master server unreachable: InitFailedCtrl)",
       "milestone": "host-lobby-open",
       "exercise": "won",
       "extra_milestones": [
@@ -1064,21 +1064,6 @@
         "screen:WonInternet",
         "won_sub_view:Root",
         "won_root_tab:Internet"
-      ]
-    },
-    {
-      "id": "won_internet_init_failed",
-      "screen": "won_internet",
-      "form_id": 31,
-      "view": "WON Internet — Init Failed State",
-      "fixture_reach": "lan_game.py --lobby-only: Main Menu -> Multiplayer (WON master server unreachable -> InitFailedCtrl)",
-      "milestone": "host-lobby-open",
-      "exercise": "won",
-      "golden": "won_internet_init_failed_1024x768",
-      "simulator_test": "won_internet_tests::init_failed_state_and_retry_init_dispatch",
-      "exclusion_reason": null,
-      "code": [
-        "won_sub_view:Root"
       ]
     },
     {
@@ -1214,12 +1199,12 @@
       "screen": "lan_lobby",
       "form_id": 30,
       "view": "LAN Lobby — Password Prompt Modal",
-      "fixture_reach": "Join a password-protected LAN room",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only --password-join: the host creates the game with a password; the joiner joins and is asked for it (the lobby's PasswordDialog, or the iced LAN screen's prompt)",
+      "milestone": "joiner-lan-password",
+      "exercise": "won",
       "golden": "lan_lobby_password",
       "simulator_test": "lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room",
-      "exclusion_reason": "reachable (a game hosted with a password, then joined): lan_game.py hosts without one; open item for the won exercise",
+      "exclusion_reason": null,
       "code": [
         "lan_view:PasswordPrompt"
       ]
@@ -1267,7 +1252,7 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_chat",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "exclusion_reason": "the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game",
       "code": [
         "lobby_options_tab:Chat"
       ]
@@ -1282,7 +1267,7 @@
       "exercise": null,
       "golden": "won_dialog_lobby_options_friends",
       "simulator_test": "won_dialogs_tests::pixels_800x600_golden_hashes",
-      "exclusion_reason": "the live LAN Options tab (LobbyOptionsCtrl(true)) is one Common + Network Options panel without Chat / Friends tabs: those are the Internet lobby's (a WON server)",
+      "exclusion_reason": "the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game",
       "code": [
         "lobby_options_tab:Friends"
       ]
@@ -1313,7 +1298,7 @@
       "exercise": null,
       "golden": "won_dialog_connect_wait",
       "simulator_test": "won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
-      "exclusion_reason": "Transient network handshake modal during LAN join",
+      "exclusion_reason": "not wired into the game: no lobby dialog maps to WonDialog::ConnectWait (iced_ui/won/live.rs active_dialog maps only lobbyops MessageBox / YesNo / RunOpWithStatus*, AddFriend and the routing Password), so the lobby's own connect dialog (after the host's Start) is drawn by the lobby with every switch on; the iced view is drawn only by its tests",
       "code": [
         "won_dialog:ConnectWait"
       ]
@@ -1328,25 +1313,38 @@
       "exercise": null,
       "golden": "won_dialog_lobby_file",
       "simulator_test": "won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes",
-      "exclusion_reason": "reachable (staging: Saved Game or Scenario mode -> Browse): lan_game.py plays a random map; open item for the won exercise",
+      "exclusion_reason": "not wired into the game: the staging room's Load / Browse runs the lobby's own LobbyFileDialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::LobbyFile, so the lobby draws it with every switch on; the iced view is drawn only by its tests",
       "code": [
         "won_dialog:LobbyFile"
       ]
     },
     {
-      "id": "won_dialog_lan_name_port",
+      "id": "won_dialog_lan_name",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — LAN Name / LAN Port Prompts",
-      "fixture_reach": "Transient input modals for changing LAN player name or port",
-      "milestone": null,
-      "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Small input modals verified via Simulator probe tests",
-      "simulator_test": "won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes",
-      "exclusion_reason": "Transient input modals set inline during LAN setup",
+      "view": "WON Dialog — LAN Name Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Add: the lobby's LANNameDialog (LanLogic control 1), drawn by the lobby or by iced WonDialogs (LanName, its name submitted into the lobby's input); cancelled",
+      "milestone": "host-dialog-lan-name",
+      "exercise": "won",
+      "golden": "won_dialog_lan_name",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": null,
       "code": [
-        "won_dialog:LanName",
+        "won_dialog:LanName"
+      ]
+    },
+    {
+      "id": "won_dialog_lan_port",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — LAN Port Prompt",
+      "fixture_reach": "lan_game.py --lobby-only: the host's LAN screen -> Options -> Change: the lobby's LANPortDialog (LanLogic control 2), drawn by the lobby or by iced WonDialogs (LanPort, its port submitted into the lobby's input); cancelled",
+      "milestone": "host-dialog-lan-port",
+      "exercise": "won",
+      "golden": "won_dialog_lan_port",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": null,
+      "code": [
         "won_dialog:LanPort"
       ]
     },
@@ -1361,7 +1359,7 @@
       "golden": null,
       "golden_exclusion_reason": "Multi-NIC picker verified via Simulator probe tests",
       "simulator_test": "won_dialogs_tests::simulator_choose_network_adapter_and_probes",
-      "exclusion_reason": "Host-dependent multi-NIC adapter picker",
+      "exclusion_reason": "not wired into the game: Options -> Choose Network Adapter (InitLogic control 3) runs the lobby's own dialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::ChooseNetworkAdapter, so the lobby draws it with every switch on; the iced view is drawn only by its tests",
       "code": [
         "won_dialog:ChooseNetworkAdapter"
       ]
@@ -1383,20 +1381,33 @@
       ]
     },
     {
-      "id": "won_dialog_message_box",
+      "id": "won_dialog_error",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Status / Confirm / Error Message Boxes",
-      "fixture_reach": "Transient error/confirm popups",
-      "milestone": null,
-      "exercise": null,
-      "golden": null,
-      "golden_exclusion_reason": "Message box modals verified via Simulator probe tests",
-      "simulator_test": "won_dialogs_tests::simulator_status_confirm_and_error_and_probes",
-      "exclusion_reason": "Transient error/confirm popups not triggered on happy-path LAN flow",
+      "view": "WON Dialog — Error / Message Box (OK)",
+      "fixture_reach": "lan_game.py --lobby-only --password-join: the joiner gives a wrong password first: the lobby's message box (lobbyops MessageBox: WrongPassword), drawn by the lobby or by iced WonDialogs (Error)",
+      "milestone": "joiner-dialog-error",
+      "exercise": "won",
+      "golden": "won_dialog_error",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": null,
       "code": [
-        "won_dialog:Confirm",
         "won_dialog:Error"
+      ]
+    },
+    {
+      "id": "won_dialog_confirm",
+      "screen": "won_dialogs",
+      "form_id": null,
+      "view": "WON Dialog — Confirm (Yes / No)",
+      "fixture_reach": "lan_game.py --lobby-only: the host presses Leave in the staging room with a client in the game: the lobby asks to dissolve it (stagingobj leave_game: lobbyops YesNo, DissolveGame), drawn by the lobby or by iced WonDialogs (Confirm); answered No",
+      "milestone": "host-dialog-confirm",
+      "exercise": "won",
+      "golden": "won_dialog_confirm",
+      "simulator_test": "won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes",
+      "exclusion_reason": null,
+      "code": [
+        "won_dialog:Confirm"
       ]
     },
     {
@@ -1513,12 +1524,12 @@
       "screen": "modal_dialog",
       "form_id": null,
       "view": "Generic Modal Dialog (Message OK)",
-      "fixture_reach": "EEUIManager::DisplayMessage (e.g. Save Game with empty name)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: the fixture's dialog command (fixture/force.rs) shows the game's message box (OK) over the main menu; closed by OK",
+      "milestone": "modal-message",
+      "exercise": "iced",
       "golden": "modal_dialog_message",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "reachable (e.g. Custom Campaign with no campaign: the harness stages one to pass the screen); not yet driven by the iced exercise (open item)",
+      "exclusion_reason": null,
       "code": [
         "dialog_mode:Message"
       ]
@@ -1528,12 +1539,12 @@
       "screen": "modal_dialog",
       "form_id": null,
       "view": "Generic Modal Dialog (Yes/No/Cancel)",
-      "fixture_reach": "EEUIManager::DisplayYesNoCancel (e.g. Scenario Editor unsaved exit)",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: the fixture's dialog command shows the Yes/No/Cancel box (as the editor's unsaved changes do) over the main menu; closed by Cancel",
+      "milestone": "modal-yes-no-cancel",
+      "exercise": "iced",
       "golden": "modal_dialog_yes_no_cancel",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "reachable where the game asks Yes / No / Cancel (the campaign editor's unsaved changes); not yet driven by the iced exercise (open item)",
+      "exclusion_reason": null,
       "code": [
         "dialog_mode:YesNoCancel"
       ]
@@ -1543,12 +1554,12 @@
       "screen": "modal_dialog",
       "form_id": null,
       "view": "Generic Modal Dialog (Password / Text Prompt)",
-      "fixture_reach": "EEUIManager::DisplayPasswordPrompt",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: the fixture's dialog command shows the password prompt (as a protected saved multiplayer game does) over the main menu; closed by OK",
+      "milestone": "modal-password",
+      "exercise": "iced",
       "golden": "modal_dialog_password",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "asked for a password-protected saved multiplayer game: needs a LAN game (see splash_multiplayer)",
+      "exclusion_reason": null,
       "code": [
         "dialog_mode:Password"
       ]
@@ -1558,12 +1569,12 @@
       "screen": "modal_dialog",
       "form_id": null,
       "view": "Generic Modal Dialog (Cancel Only)",
-      "fixture_reach": "EEUIManager::DisplayCancel",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "fixture_game.py --exercise iced: the fixture's dialog command shows the Cancel-only box (as a lobby network wait does) over the main menu; closed by Cancel",
+      "milestone": "modal-cancel",
+      "exercise": "iced",
       "golden": "modal_dialog_cancel",
       "simulator_test": "modal_dialog_tests::pixels_modal_dialog_modes",
-      "exclusion_reason": "shown while a cancelable operation runs (a network wait in the lobby): transient on loopback",
+      "exclusion_reason": null,
       "code": [
         "dialog_mode:Cancel"
       ]
@@ -1609,43 +1620,6 @@
       "form_id": 39,
       "id": "demo_outro_form",
       "reason": "Retail demo-only outro screen; unreachable in full game"
-    }
-  ],
-  "known_action_gaps": [
-    {
-      "screen": "won_dialogs",
-      "action": "DirectConnect / DirectConnectSaveHistory",
-      "reason": "Direct Connect modal submission and IP history persistence are not yet bridged from iced won_dialogs to LanLogic (LAN tab Direct Connect is exercised via the toolkit tab in host-direct-connect)."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "SetLanPort",
-      "reason": "LAN port prompt modal is not yet pushed onto lanview::DIALOG_STACK or bridged to LanLogic::LanPortDialog."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "SelectNetworkAdapter",
-      "reason": "Multi-NIC adapter picker (InitLogic::INIT_ADAPTER) is host-dependent and not yet bridged to iced won_dialogs."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "SaveLobbyOptions",
-      "reason": "Standalone LobbyOptionsDialog save action is not yet bridged; live LAN Options tab runs inside the toolkit LobbyOptionsCtrl."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "AbortLaunch",
-      "reason": "Connect-wait launch abort is not yet bridged to StagingLogic."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "LoadSavedGame / DeleteSavedGame",
-      "reason": "Lobby saved-game/scenario file browser actions are not yet bridged to StagingLogic."
-    },
-    {
-      "screen": "won_dialogs",
-      "action": "RetryLobby",
-      "reason": "Fatal lobby-error retry is not yet bridged to InitLogic."
     }
   ]
 }

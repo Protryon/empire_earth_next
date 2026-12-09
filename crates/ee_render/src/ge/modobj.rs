@@ -282,6 +282,10 @@ pub struct EeGeModel {
     /// Cached `MeshKey` tagged with the frame-0 vertex array and LOD-0 polygon array write revisions so steady
     /// dynamic/Effects/`draw_model_with_state` frames reuse the key in O(1) without re-hashing every vertex.
     cached_mesh_key: Option<CachedMeshKey>,
+    /// What the draws set on this model as a root (R4.5b step 1): the per-frame transforms, scale, opacity, frames
+    /// and fraction of it and of its sub-models (sparse `NodeOverride`s), kept until set again as the original's
+    /// fields were. The raster table's setters write it ([`Self::with_root_draw`]); the draw reads it whole.
+    draw: crate::renderer::model_store::ModelDrawState,
     #[cfg(test)]
     mesh_key_computes: u32,
 }
@@ -586,6 +590,7 @@ impl EeGeModel {
             dynamic_render_model_id: None,
             static_loaded: false,
             cached_mesh_key: None,
+            draw: crate::renderer::model_store::ModelDrawState::default(),
             #[cfg(test)]
             mesh_key_computes: 0,
         }
@@ -1539,22 +1544,6 @@ pub unsafe fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, or
     )
 }
 
-/// `PrepareTransforms`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
-    (*p).prepare_transforms();
-}
-
-/// `SetGraphicsCurrentFrame`.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_mod_set_current_frame(p: *mut EeGeModel, frame: u32) {
-    (*p).set_current_frame(frame);
-}
-
 /// `SetSubModel(model, index)`.
 ///
 /// # Safety
@@ -1742,30 +1731,6 @@ impl EeGeModel {
         arr.rust.cast::<crate::geval::vertarr::EeGePolygonArray>().as_ref()
     }
 
-    pub fn pre_transform(&self) -> [[f32; 4]; 4] {
-        self.pre.m
-    }
-    pub fn post_transform(&self) -> [[f32; 4]; 4] {
-        self.post.m
-    }
-    pub fn graphics_transform(&self) -> [[f32; 4]; 4] {
-        self.graphics.m
-    }
-    pub fn graphics_scale(&self) -> f32 {
-        self.graphics_scale
-    }
-    pub fn opacity(&self) -> f32 {
-        self.opacity
-    }
-    pub fn current_frame(&self) -> u32 {
-        self.current_frame
-    }
-    pub fn next_frame(&self) -> u32 {
-        self.next_frame
-    }
-    pub fn fractional(&self) -> f32 {
-        self.fractional
-    }
     pub fn sub_model_handles(&self) -> &[usize] {
         self.subs.as_deref().unwrap_or(&[])
     }
@@ -1803,6 +1768,35 @@ impl EeGeModel {
     }
     pub fn is_static_loaded(&self) -> bool {
         self.static_loaded
+    }
+
+    /// The draw state the draws set on this model as a root ([`Self::with_root_draw`]).
+    pub fn draw_state(&self) -> &crate::renderer::model_store::ModelDrawState {
+        &self.draw
+    }
+
+    /// `f` on the draw state a setter on model `p` writes: its root's (up the `parent` links), with `p`'s sub-model
+    /// path from that root (empty for a root). A parent that does not list `p` ends the walk there.
+    ///
+    /// # Safety
+    /// `p` is live, and so is every parent up its `parent` links.
+    pub unsafe fn with_root_draw<R>(
+        p: *mut Self,
+        f: impl FnOnce(&mut crate::renderer::model_store::ModelDrawState, &[u32]) -> R,
+    ) -> R {
+        let mut path = Vec::new();
+        let mut node = p;
+        while (*node).parent != 0 {
+            let parent: *mut Self = cppobj::counted((*node).parent);
+            let me = (*node).owner;
+            let Some(index) = (*parent).sub_model_handles().iter().position(|&h| h == me) else {
+                break;
+            };
+            path.push(index as u32);
+            node = parent;
+        }
+        path.reverse();
+        f(&mut (*node).draw, &path)
     }
     #[cfg(test)]
     pub fn has_parent(&self) -> bool {

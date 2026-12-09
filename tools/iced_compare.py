@@ -71,6 +71,24 @@ EXPECTED_EDITOR_STATE = {
     'editor-instructions-tab': dict(editor_tab=6),
 }
 
+# The view each milestone of a forced or opened state must show on both runs (the milestone row's `view`, which the
+# drivers derive from the toolkit's own state and, when iced draws, from the iced widgets that view draws:
+# fixture_game.py modal_dialog_view / combo_open_view, lan_game.py lobby_view). A missing or other view is a state
+# mismatch: the right view was not shown.
+EXPECTED_VIEWS = {
+    'confirm-dialog': 'modal_dialog:question',
+    'modal-message': 'modal_dialog:message',
+    'modal-yes-no-cancel': 'modal_dialog:yes_no_cancel',
+    'modal-password': 'modal_dialog:password',
+    'modal-cancel': 'modal_dialog:cancel',
+    'random-map-combo-open': 'combo_open',
+    'joiner-lan-password': 'lan_password_prompt',
+    'joiner-dialog-error': 'message_box',
+    'host-dialog-confirm': 'yes_no',
+    'host-dialog-lan-name': 'lan_name',
+    'host-dialog-lan-port': 'lan_port',
+}
+
 # Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
 EXPECTED_WON_INTERNET_STATE = {
     'host-internet-login': dict(won_subview='login', won_dialog='none'),
@@ -79,6 +97,12 @@ EXPECTED_WON_INTERNET_STATE = {
     'host-internet-credits': dict(won_dialog='credits'),
     'host-internet-lobby': dict(won_subview='internet_lobby', won_dialog='none'),
     'host-dialog-add-friend': dict(won_subview='internet_lobby', won_dialog='add_friend'),
+    # the LAN gate's lobby dialogs (lan_game.py --password-join): the lobby's own state line on both runs
+    'joiner-lan-password': dict(won_subview='lan'),
+    'joiner-dialog-error': dict(won_subview='lan', won_dialog='message_box'),
+    'host-dialog-confirm': dict(won_dialog='yes_no'),
+    'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),
+    'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
@@ -123,6 +147,11 @@ DISTINCT_MILESTONE_GROUPS = (
         'host-internet-lobby',
         'host-dialog-add-friend',
     ),
+    ('confirm-dialog', 'modal-message', 'modal-yes-no-cancel', 'modal-password', 'modal-cancel'),
+    ('random-map-setup', 'random-map-combo-open'),
+    ('joiner-lan-list', 'joiner-lan-password', 'joiner-dialog-error'),
+    ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
+    ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -295,6 +324,10 @@ EXPECTED_MILESTONES = {
         'in-game-load',
         'load-game',
         'main-menu',
+        'modal-cancel',
+        'modal-message',
+        'modal-password',
+        'modal-yes-no-cancel',
         'pause-menu',
         'post-game',
         'post-game-economy',
@@ -303,6 +336,7 @@ EXPECTED_MILESTONES = {
         'post-game-misc',
         'post-game-society',
         'post-game-timeline',
+        'random-map-combo-open',
         'random-map-setup',
         'save-game',
         'scenario-intro',
@@ -320,6 +354,9 @@ EXPECTED_MILESTONES = {
     'won': (
         'host-create-dialog',
         'host-dialog-add-friend',
+        'host-dialog-confirm',
+        'host-dialog-lan-name',
+        'host-dialog-lan-port',
         'host-direct-connect',
         'host-internet-create-account',
         'host-internet-credits',
@@ -333,7 +370,9 @@ EXPECTED_MILESTONES = {
         'host-staging-host',
         'host-staging-ready',
         'host-staging-team-chat',
+        'joiner-dialog-error',
         'joiner-lan-list',
+        'joiner-lan-password',
         'joiner-lan-screen',
         'joiner-lobby-open',
         'joiner-staging-joiner',
@@ -644,6 +683,7 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
         iced_trigger_sub=None,
         iced_players_page=None,
         iced_ui_hidden=None,
+        view=None,
         won_subview=None,
         won_dialog=None,
     )
@@ -678,6 +718,8 @@ def milestone_state(ev_dir, name, summary_map, bmp_path=None):
             state['iced_players_page'] = int(row['iced_players_page'])
         if row.get('iced_ui_hidden') is not None:
             state['iced_ui_hidden'] = int(row['iced_ui_hidden'])
+        if row.get('view') is not None:
+            state['view'] = str(row['view'])
         if row.get('won_subview') is not None:
             state['won_subview'] = str(row['won_subview'])
         if row.get('won_dialog') is not None:
@@ -773,6 +815,12 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
             iced_h_b = state_b.get('iced_ui_hidden')
             if iced_h_b != exp_h:
                 issues.append(f'iced probe ui_hidden mismatch: expected {exp_h} (B_iced={iced_h_b})')
+
+    exp_view = EXPECTED_VIEWS.get(name)
+    if exp_view is not None:
+        view_a, view_b = state_a.get('view'), state_b.get('view')
+        if view_a != exp_view or view_b != exp_view:
+            issues.append(f'view mismatch: expected {exp_view} (A={view_a}, B={view_b})')
 
     exp_won = EXPECTED_WON_INTERNET_STATE.get(name)
     if exp_won is not None:
@@ -985,7 +1033,8 @@ def parse_size(spec):
 
 def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
-        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--timeout', '900']
+        driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
+                      '--timeout', '900']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
         if exercise == 'tour' and '--seed' not in extra:

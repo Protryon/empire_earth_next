@@ -143,8 +143,7 @@ mod imp {
     };
     use ee_render::ge::manobj::{ee_ge_modman_create, ee_ge_modman_create_sub};
     use ee_render::ge::modobj::{
-        ee_ge_mod_compute_bounding_volumes, ee_ge_mod_get, ee_ge_mod_prepare_transforms, ee_ge_mod_ptr,
-        ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
+        ee_ge_mod_compute_bounding_volumes, ee_ge_mod_get, ee_ge_mod_ptr, EeGeModPtr, EeGeModVal, EeGeModel,
     };
     use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
     use ee_render::ge::smallobj::{ee_ge_mat_set, ee_ge_mat_set_texture, ee_ge_win_size, EeGeMat, EeGeMatField};
@@ -515,8 +514,8 @@ mod imp {
                     let mm = model(m);
                     ee_render::ge::modobj::EeGeModel::compute_normals(mm);
                     ee_ge_mod_compute_bounding_volumes(mm);
-                    ee_ge_mod_set_transform(mm, EeGeModXf::Post, 0, xf);
-                    ee_ge_mod_prepare_transforms(mm);
+                    let post = xf.m;
+                    EeGeModel::with_root_draw(mm, |d, path| d.set_post(path, post));
                     *out_center = *(ee_ge_mod_ptr(mm, EeGeModPtr::Center) as *const Ge3DPoint);
                     0
                 }
