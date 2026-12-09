@@ -3,7 +3,6 @@
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
@@ -142,9 +141,6 @@ pub(crate) unsafe fn upgrade_media(
     }
 }
 
-thread_local! {
-    static UC_CHAIN: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
-}
 
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
@@ -385,7 +381,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                 0
             }
             EE_UNITS_UC_CHAIN_RESET => {
-                UC_CHAIN.with(|ch| ch.borrow_mut().clear());
+                ee_sim::units::uc_create::chain_clear();
                 0
             }
             EE_UNITS_UC_TAG_CHAIN => {
@@ -402,25 +398,20 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                     crate::gamecpp::unit_gfx::ee_units_gemod_tag_point(tp.mModel as usize as u64, [tp.mIndex, frame]);
                 launch_in.point = local;
                 let mut link = tp.mModel as usize;
-                UC_CHAIN.with(|ch| {
-                    let mut chain = ch.borrow_mut();
-                    while link != 0 {
-                        let r = cppobj::counted::<EeGeModel>(link);
-                        let mats = ee_ge_mod_ptr(r, EeGeModPtr::InternalTransforms) as *const GeTransformation;
-                        let step = *mats.add(frame as usize);
-                        for row in step.m {
-                            chain.extend_from_slice(&row);
-                        }
-                        launch_in.chain += 1;
-                        link = ee_ge_mod_get(r, EeGeModVal::Parent) as usize;
+                while link != 0 {
+                    let r = cppobj::counted::<EeGeModel>(link);
+                    let mats = ee_ge_mod_ptr(r, EeGeModPtr::InternalTransforms) as *const GeTransformation;
+                    let step = *mats.add(frame as usize);
+                    for row in step.m {
+                        ee_sim::units::uc_create::chain_push_row(&row);
                     }
-                });
+                    launch_in.chain += 1;
+                    link = ee_ge_mod_get(r, EeGeModVal::Parent) as usize;
+                }
                 0
             }
-            EE_UNITS_UC_CHAIN_DATA => UC_CHAIN.with(|ch| ch.borrow().as_ptr() as usize as i64),
             EE_UNITS_UC_CHAIN_CAPTURE => {
-                UC_CHAIN.with(|ch| {
-                    let chain = ch.borrow();
+                ee_sim::units::uc_create::chain_with(|chain| {
                     let inp = core::slice::from_raw_parts(
                         core::ptr::with_exposed_provenance::<u8>(b as usize),
                         core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchIn>(),
@@ -429,7 +420,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                         core::ptr::with_exposed_provenance::<u8>(c as usize),
                         core::mem::size_of::<ee_sim::combat::launch::EeCombatLaunchOut>(),
                     );
-                    ee_sim::combat::captured::chain_capture(a as u32, inp, &chain, out);
+                    ee_sim::combat::captured::chain_capture(a as u32, inp, chain, out);
                 });
                 0
             }

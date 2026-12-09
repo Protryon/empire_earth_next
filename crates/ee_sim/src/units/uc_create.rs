@@ -1039,6 +1039,26 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
         .unwrap_or(0)
 }
 
+thread_local! {
+    /// Launch tag-point transform chain (`EE_UNITS_UC_TAG_CHAIN` -> `chain()` -> `EE_UNITS_UC_CHAIN_CAPTURE`).
+    static UC_CHAIN: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Clears the thread-local launch transform chain.
+pub fn chain_clear() {
+    UC_CHAIN.with(|ch| ch.borrow_mut().clear());
+}
+
+/// Appends one 4-float row of a launch chain matrix.
+pub fn chain_push_row(row: &[f32; 4]) {
+    UC_CHAIN.with(|ch| ch.borrow_mut().extend_from_slice(row));
+}
+
+/// Borrows the current launch transform chain floats.
+pub fn chain_with<R>(f: impl FnOnce(&[f32]) -> R) -> R {
+    UC_CHAIN.with(|ch| f(&ch.borrow()))
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -1053,14 +1073,13 @@ pub mod game {
             let mut point = [0.0f32; 2];
             crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
         }
-        fn chain(&mut self, class: u64, unit: u64, count: i32) -> Vec<[f32; 16]> {
+        fn chain(&mut self, _class: u64, _unit: u64, count: i32) -> Vec<[f32; 16]> {
             if count <= 0 {
                 return Vec::new();
             }
-            let data =
-                self.uc(EE_UNITS_UC_CHAIN_DATA, class, unit, 0, 0, 0, &mut [0.0; 4]) as usize as *const [f32; 16];
-            // SAFETY: a live record (host contract, unverified: census-laundering.md)
-            unsafe { crate::world::unit_arrays::slice_at(data as usize, count as usize) }.to_vec()
+            chain_with(|floats| {
+                floats.chunks_exact(16).take(count as usize).map(|c| c.try_into().unwrap()).collect()
+            })
         }
     }
 
