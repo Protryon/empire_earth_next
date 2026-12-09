@@ -87,6 +87,11 @@ EXPECTED_VIEWS = {
     'host-dialog-confirm': 'yes_no',
     'host-dialog-lan-name': 'lan_name',
     'host-dialog-lan-port': 'lan_port',
+    # the launched LAN game (lan_game.py --launch-holds): both ends' load held at the same frame, then both halted at
+    # one tick with the host's pause menu open
+    'host-splash-mp': 'splash_multiplayer',
+    'joiner-splash-mp': 'splash_multiplayer',
+    'host-pause-menu-mp': 'pause_menu_multiplayer',
 }
 
 # Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
@@ -367,6 +372,8 @@ EXPECTED_MILESTONES = {
         'host-lobby-help',
         'host-lobby-open',
         'host-lobby-options',
+        'host-pause-menu-mp',
+        'host-splash-mp',
         'host-staging-host',
         'host-staging-ready',
         'host-staging-team-chat',
@@ -375,6 +382,7 @@ EXPECTED_MILESTONES = {
         'joiner-lan-password',
         'joiner-lan-screen',
         'joiner-lobby-open',
+        'joiner-splash-mp',
         'joiner-staging-joiner',
         'joiner-staging-team-chat',
     ),
@@ -1034,7 +1042,7 @@ def parse_size(spec):
 def run(exercise, switches, on, data, extra, owner, size=DEFAULT_SIZE, blank=False):
     if exercise == 'won':
         driver_cmd = [sys.executable, '-I', 'tools/harness/lan_game.py', '--lobby-only', '--password-join',
-                      '--timeout', '900']
+                      '--launch-holds', '--timeout', '1200']
     else:
         driver_cmd = [sys.executable, '-I', 'tools/harness/fixture_game.py', '--exercise', exercise, '--timeout', '900']
         if exercise == 'tour' and '--seed' not in extra:

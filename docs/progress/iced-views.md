@@ -3,8 +3,8 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 99
-- **Covered by live parity milestone**: 88
-- **Explicitly excluded (with reason)**: 11
+- **Covered by live parity milestone**: 90
+- **Explicitly excluded (with reason)**: 9
 - **Backed by snapshot golden**: 97/99
 - **`dbuiforms.csv` forms audited**: 38/38
 
@@ -13,7 +13,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | id | screen | form | view | milestone | golden | simulator_test | exclusion / notes |
 |---|---|---|---|---|---|---|---|
 | `splash_single_player` | `splash` | 23 | Splash / Loading Screen (Single Player) | `iced:splash` | `splash_single_player` | `splash_tests::pixels_single_player_and_multiplayer` |  |
-| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | — | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` | needs a launched LAN game: the won exercise stops in the staging room (lan_game.py --lobby-only) and lan_game.py's launch path has no hold that puts both runs at the same loading frame (the multiplayer splash is shown while both ends load) |
+| `splash_multiplayer` | `splash` | 23 | Splash / Loading Screen (Multiplayer) | `won:host-splash-mp` (+ `won:joiner-splash-mp`) | `splash_multiplayer` | `splash_tests::pixels_single_player_and_multiplayer` |  |
 | `main_menu_default` | `main_menu` | 12 | Main Menu | `iced:main-menu` (+ `tour:main-menu`, `tour:settings-closed`) | `main_menu_plain` | `main_menu_tests::pixels_plain_and_hovered` |  |
 | `single_player_default` | `single_player` | 6 | Single Player Menu | `iced:single-player` (+ `tour:single-player`) | `single_player_plain` | `single_player_tests::pixels_plain_and_hovered` |  |
 | `settings_video` | `settings` | 5 | Game Settings — Video Tab | `iced:settings-video` (+ `tour:settings-video`) | `settings_video` | `settings_tests::pixels_all_three_tabs` |  |
@@ -42,7 +42,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `post_game_society` | `post_game` | 25 | Post-Game Summary — Society Tab | `iced:post-game-society` | `post_game_society` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `post_game_misc` | `post_game` | 25 | Post-Game Summary — Misc Tab | `iced:post-game-misc` | `post_game_misc` | `post_game_tests::pixels_victory_timeline_military_and_defeat` |  |
 | `pause_menu_sp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Single Player) | `iced:pause-menu` | `pause_menu_plain` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
-| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | — | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` | needs a launched LAN game: lan_game.py's launch path (outside --lobby-only) has no halt / freeze at a shared PT for a multiplayer session, so the in-game capture behind the menu cannot be made the same in runs A and B (the gameplay state check requires equal PT) |
+| `pause_menu_mp` | `pause_menu` | 28 | In-Game Pause / Options Menu (Multiplayer) | `won:host-pause-menu-mp` | `pause_menu_multiplayer` | `pause_menu_tests::pixels_plain_hovered_and_multiplayer` |  |
 | `chat_input_player` | `chat_input` | 18 | In-Game Chat Input Popup (Player) | `iced:chat-input` | `chat_input_player` | `chat_input_tests::pixels_player_and_observer_modes` |  |
 | `chat_input_observer` | `chat_input` | 18 | In-Game Chat Input Popup (Observer) | — | `chat_input_observer` | `chat_input_tests::pixels_player_and_observer_modes` | no observer can be made: the LAN staging room has no observer slots (won/staging.rs observers() is empty, as the lobby's) |
 | `chat_log_dialog` | `chat_log` | 29 | In-Game Chat Log Dialog | `iced:chat-log` | `chat_log_populated` | `chat_log_tests::pixels_populated_and_empty` |  |

@@ -8,7 +8,12 @@
 //! - `camera <form> <x> <y>`: the camera's focus moved at once to world point (x / 100, y / 100), on the terrain, and
 //!   the camera updated until it settled (the halted simulation runs no camera update).
 //!
-//! The verdicts: `halted`, `frozen`, `camera-moved` (poll.rs).
+//! - `loadhold <form> 0 <on>` (test profile): the game's load (preload.rs `load_game`) stops once it has loaded and
+//!   reported 100 percent, before it tells the server so (`kMessageStartLoadingResponse`): in a multiplayer game
+//!   every end stands on the loading screen, its bars full and "Waiting for players", until `on` 0 lets it go on.
+//!   The ui-state line `loadhold <set> <reached>`.
+//!
+//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held` (poll.rs).
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
@@ -31,6 +36,39 @@ pub fn holds(ticks_done: u64) -> bool {
 #[cfg(not(test))]
 pub fn physics_held() -> bool {
     HALT_AT.load(Ordering::SeqCst) != u64::MAX && crate::physics::ticks_done().is_some_and(holds)
+}
+
+/// `loadhold`: the load is to stop before it reports itself loaded.
+static LOAD_HOLD: AtomicBool = AtomicBool::new(false);
+/// The load stands at the hold (set by the loading thread, cleared when it goes on).
+static LOAD_HELD: AtomicBool = AtomicBool::new(false);
+
+/// `loadhold`: the load stops (`true`) before it reports itself loaded, or goes on (`false`).
+pub fn load_hold(on: bool) {
+    LOAD_HOLD.store(on, Ordering::SeqCst);
+}
+
+/// On the loading thread, once the game is loaded: waits while the load hold is set (the frames go on drawing).
+#[cfg_attr(not(any(test, feature = "test_profile")), allow(dead_code))]
+pub fn wait_load_hold() {
+    if !LOAD_HOLD.load(Ordering::SeqCst) {
+        return;
+    }
+    LOAD_HELD.store(true, Ordering::SeqCst);
+    while LOAD_HOLD.load(Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    LOAD_HELD.store(false, Ordering::SeqCst);
+}
+
+/// The ui-state line: `loadhold <set> <reached>`.
+pub fn load_hold_line() -> String {
+    format!(
+        "loadhold {} {}
+",
+        i32::from(LOAD_HOLD.load(Ordering::SeqCst)),
+        i32::from(LOAD_HELD.load(Ordering::SeqCst))
+    )
 }
 
 /// A freeze not yet seen by the graphics thread: its frame clocks are to restart.
@@ -94,6 +132,33 @@ mod tests {
         assert!(holds(101));
         halt(0);
         assert!(!holds(u64::MAX - 1));
+    }
+
+    #[test]
+    fn a_load_hold_waits_until_released() {
+        assert_eq!(
+            load_hold_line(),
+            "loadhold 0 0
+"
+        );
+        wait_load_hold(); // no hold: returns at once
+        load_hold(true);
+        let loader = std::thread::spawn(wait_load_hold);
+        while !LOAD_HELD.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(
+            load_hold_line(),
+            "loadhold 1 1
+"
+        );
+        load_hold(false);
+        loader.join().unwrap();
+        assert_eq!(
+            load_hold_line(),
+            "loadhold 0 0
+"
+        );
     }
 
     #[test]

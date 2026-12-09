@@ -373,6 +373,118 @@ def capture_leave_confirm(g, iced):
                  'the question answered, still in the game', 60)
 
 
+SPLASH = 23                  # the loading screen (form 23)
+PAUSE = 28                   # the pause menu (form 28)
+MP_HALT_PT = 60              # the tick both ends stand at for the multiplayer pause menu (the same in runs A and B)
+MP_FROZEN_MS = 10000         # their graphics clock, pinned (fixture_game.py ICED_FROZEN_MS)
+MP_SEED = 2                  # EE_TEST_SEED of both ends with --launch-holds: the same map in runs A and B
+
+
+def splash_line(raw):
+    """The fixture's loading screen line -> dict(load=(cur, max), players=n, rows=[(name, cur, max)]) or None."""
+    for line in raw.splitlines():
+        p = line.split()
+        if p[:2] == ['splash', 'load'] and len(p) >= 7 and p[3] == 'players' and p[5] == 'rows':
+            cur, mx = (int(v) for v in p[2].split('/'))
+            rows = []
+            if p[6] != '-':
+                for r in p[6].split(','):
+                    name, bar = r.rsplit(':', 1)
+                    rc, rm = (int(v) for v in bar.split('/'))
+                    rows.append((name, rc, rm))
+            return dict(load=(cur, mx), players=int(p[4]), rows=rows)
+    return None
+
+
+def load_held(raw):
+    """The fixture's load hold has been reached ("loadhold 1 1")."""
+    return any(line.split() == ['loadhold', '1', '1'] for line in raw.splitlines())
+
+
+def splash_view(raw):
+    """The loading screen's view in this run: 'splash_multiplayer' when the toolkit's form 23 shows a full main bar
+    and a full row for each of the two players (the hold's frame), with the iced splash's bar drawn when iced draws;
+    else what it shows."""
+    st = fixture_driver.parse_state(raw)
+    sp = splash_line(raw)
+    if st.get('form') != SPLASH or sp is None:
+        return f'form {st.get("form")}'
+    full = sp['load'][0] == sp['load'][1] and sp['players'] == 2 and all(c == m for _, c, m in sp['rows'])
+    view = 'splash_multiplayer' if full else f'splash load {sp["load"]} rows {sp["rows"]}'
+    keys = iced_keys(raw)
+    if keys and 'load_progress' not in keys:
+        view += ':iced=' + ','.join(sorted(keys))
+    return view
+
+
+def pause_view(raw):
+    """The pause menu's view: 'pause_menu_multiplayer' (form 28 in a multiplayer session; its iced Return to Game when
+    iced draws)."""
+    st = fixture_driver.parse_state(raw)
+    multiplayer = fixture_driver.parse_telemetry(raw).get('multiplayer')
+    if st.get('form') != PAUSE:
+        return f'form {st.get("form")}'
+    view = 'pause_menu_multiplayer' if multiplayer else 'pause_menu_single'
+    keys = iced_keys(raw)
+    if keys and 'return_to_game' not in keys:
+        view += ':iced=' + ','.join(sorted(keys))
+    return view
+
+
+def fixture_cmd(g, line, want, what, timeout=15):
+    """A fixture command and its verdict."""
+    seq = g.command(line)
+    end = time.monotonic() + timeout
+    while g.verdict(seq) is None and time.monotonic() < end:
+        time.sleep(0.1)
+    if g.verdict(seq) != want:
+        raise RuntimeError(f'[{g.label}] {what}: the fixture says {g.verdict(seq)!r} for {line!r}')
+    g.note(f'FIXTURE {what}: {line}')
+
+
+def launch_holds(host, joiner, a, launch, summary):
+    """--launch-holds: the staged game started with both ends' load held (the test profile's loadhold), the loading
+    screens captured at the same frame (bars full, waiting for the players), then both ends halted at MP_HALT_PT and
+    the host's pause menu captured over the same world in both runs."""
+    ends = (host, joiner)
+    for g in ends:   # set before the start (any top form): the load must not report itself loaded before the hold
+        fixture_cmd(g, 'loadhold 0 0 1', 'load-held', 'the load hold')
+    launch()
+    for g in ends:
+        g.wait(lambda s: s['form'] == SPLASH, 'the loading screen', 180)
+    for g in ends:
+        g.wait(lambda s, g=g: load_held(g.raw()), 'the load held', 240)
+    # the players' 100 percent reaches the other end as a message; then both screens stand still
+    for g in ends:
+        g.wait(lambda s, g=g: splash_view(g.raw()).startswith('splash_multiplayer'), 'both players loaded', 60)
+    for g in ends:   # the pointer at one place in both runs (an iced Start click moved it)
+        fixture_driver.pointer(g, SPLASH, *fixture_driver.PARK)
+    time.sleep(1)
+    for g in ends:
+        g.capture('splash-mp', view=splash_view)
+        fixture_cmd(g, f'halt {SPLASH} 0 {MP_HALT_PT}', 'halted', 'the halt')
+        fixture_cmd(g, f'freeze {SPLASH} 1 {MP_FROZEN_MS}', 'frozen', 'the frozen clock')
+    for g in ends:
+        fixture_cmd(g, 'loadhold 0 0 0', 'load-held', 'the load released')
+    for g in ends:
+        g.wait(lambda s: s['form'] == GAME and s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= MP_HALT_PT,
+               f'PT {MP_HALT_PT}', 240)
+    time.sleep(1)
+    for g in ends:
+        ticks = g.state()['telemetry'].get('ticks')
+        if ticks != MP_HALT_PT:
+            raise RuntimeError(f'[{g.label}] the halt at PT {MP_HALT_PT} landed on PT {ticks}')
+        fixture_driver.dismiss(g, g.state())
+    summary['halt_pt'] = MP_HALT_PT
+    fixture_game.press(host, a, {}, GAME, 'hud_options', fixture_game.EV['mg_options'], (PAUSE,), 'the pause menu')
+    # the halted multiplayer game presents few frames: an iced menu took some seconds to reach one (the same wait in
+    # both runs)
+    time.sleep(5)
+    fixture_driver.pointer(host, PAUSE, *fixture_driver.PARK)   # off the menu, at one place in both runs
+    host.capture('pause-menu-mp', view=pause_view)
+    fixture_game.press(host, a, {}, PAUSE, 'return_to_game', fixture_game.EV['go_return'], (GAME,), 'the pause menu closed')
+
+
 def capture_internet_screens(g):
     """From LoginScreen, exercise Login, Create Account, TOU, Credits, Internet Lobby, and Add Friend."""
     # 1. Simulate online init complete -> LoginCtrl enabled on LoginScreen
@@ -702,6 +814,13 @@ def run(a):
         capture_staging_team_chat(host, joiner, staging_iced)
         if getattr(a, 'lobby_only', False):
             capture_leave_confirm(host, staging_iced)
+            if getattr(a, 'launch_holds', False):
+                def launch():
+                    if iced or staging_iced:
+                        host.iclick(launch_key, 'Start Game')
+                    else:
+                        host.wonclick(ID_START, 'Start Game')
+                launch_holds(host, joiner, a, launch, summary)
             summary['result'] = 'PASS'
         else:
             if iced or staging_iced:
@@ -797,16 +916,22 @@ def main():
     ap.add_argument('--password-join', action='store_true',
                     help='host the game with a password; the joiner is asked for it, gives a wrong one first (the '
                          'lobby\'s message box), then the right one (iced_compare --exercise won captures both)')
+    ap.add_argument('--launch-holds', action='store_true',
+                    help='with --lobby-only: then start the game with both ends\' load held (the loading screens '
+                         'captured at the same frame), halt both at a fixed tick and capture the host\'s pause menu '
+                         '(iced_compare --exercise won: splash-mp, pause-menu-mp); seeds both ends')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
     a = ap.parse_args()
     a.time_factor = None
-    a.seed = None
+    a.seed = MP_SEED if a.launch_holds else None
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
+    if a.launch_holds and not a.lobby_only:
+        ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():
         ap.error(f'{a.exe} does not exist: python -I tools/build_game.py --test-profile')
     a.out_kind = 'lan_game'
