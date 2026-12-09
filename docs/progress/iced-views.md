@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 99
-- **Covered by live parity milestone**: 88
-- **Explicitly excluded (with reason)**: 11
-- **Backed by snapshot golden**: 97/99
+- **Total reachable iced views**: 100
+- **Covered by live parity milestone**: 91
+- **Explicitly excluded (with reason)**: 9
+- **Backed by snapshot golden**: 98/100
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -87,13 +87,14 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | `won:joiner-lan-password` | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
-| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | `won:host-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
+| `won_direct_connect_tab` | `lan_lobby` | 30 | WON LAN Screen — Direct Connect Tab | `won:host-direct-connect` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
+| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect (Name / Address) | `won:host-dialog-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
 | `won_dialog_lobby_options` | `won_dialogs` | — | WON Lobby Options — LAN Common & Network Options / General Tab | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
 | `won_dialog_lobby_options_chat` | `won_dialogs` | — | WON Dialog — Lobby Options (Chat / Advanced Tab) | — | `won_dialog_lobby_options_chat` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game |
 | `won_dialog_lobby_options_friends` | `won_dialogs` | — | WON Dialog — Lobby Options (Friends / Ignore Tab) | — | `won_dialog_lobby_options_friends` | `won_dialogs_tests::pixels_800x600_golden_hashes` | the toolkit draws Chat / Friends only on the Internet lobby's Options (LobbyOptionsCtrl(false), a WON server's); the LAN Options tab (LobbyOptionsCtrl(true)) has neither, and the iced Internet screen's Options is not wired (won/live.rs ignores won_internet Action::OpenOptions), so no run can show the iced tab in the game |
 | `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
-| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | — | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` | not wired into the game: no lobby dialog maps to WonDialog::ConnectWait (iced_ui/won/live.rs active_dialog maps only lobbyops MessageBox / YesNo / RunOpWithStatus*, AddFriend and the routing Password), so the lobby's own connect dialog (after the host's Start) is drawn by the lobby with every switch on; the iced view is drawn only by its tests |
-| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | not wired into the game: the staging room's Load / Browse runs the lobby's own LobbyFileDialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::LobbyFile, so the lobby draws it with every switch on; the iced view is drawn only by its tests |
+| `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | `won:host-dialog-connect` (+ `won:joiner-dialog-connect`) | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` |  |
+| `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | `won:host-dialog-saved-games` | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_select_load_delete_cancel_and_probes` |  |
 | `won_dialog_lan_name` | `won_dialogs` | — | WON Dialog — LAN Name Prompt | `won:host-dialog-lan-name` | `won_dialog_lan_name` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_lan_port` | `won_dialogs` | — | WON Dialog — LAN Port Prompt | `won:host-dialog-lan-port` | `won_dialog_lan_port` | `won_dialogs_tests::pixels_message_boxes_and_prompts_golden_hashes` |  |
 | `won_dialog_adapter_select` | `won_dialogs` | — | WON Dialog — Choose Network Adapter | — | — | `won_dialogs_tests::simulator_choose_network_adapter_and_probes` | not wired into the game: Options -> Choose Network Adapter (InitLogic control 3) runs the lobby's own dialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::ChooseNetworkAdapter, so the lobby draws it with every switch on; the iced view is drawn only by its tests |

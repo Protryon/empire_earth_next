@@ -1210,20 +1210,34 @@
       ]
     },
     {
+      "id": "won_direct_connect_tab",
+      "screen": "lan_lobby",
+      "form_id": 30,
+      "view": "WON LAN Screen — Direct Connect Tab",
+      "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
+      "milestone": "host-direct-connect",
+      "exercise": "won",
+      "golden": "lan_lobby_browser",
+      "simulator_test": "lan_lobby_tests::the_browser_widgets_send_their_messages",
+      "exclusion_reason": null,
+      "code": [
+        "won_root_tab:DirectConnect"
+      ]
+    },
+    {
       "id": "won_dialog_direct_connect",
       "screen": "won_dialogs",
       "form_id": null,
-      "view": "WON Dialog — Direct Connect",
-      "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
-      "milestone": "host-direct-connect",
+      "view": "WON Dialog — Direct Connect (Name / Address)",
+      "fixture_reach": "lan_game.py --lobby-only: the host's Direct Connect tab -> Add: the lobby's DirectConnectDialog (LanLogic's), drawn by the lobby or by iced WonDialogs (DirectConnect, its name and address submitted into the lobby's inputs); cancelled. The joiner's Add with the loopback address lists the game on its Direct Connect tab (both runs)",
+      "milestone": "host-dialog-direct-connect",
       "exercise": "won",
       "golden": "won_dialog_direct_connect",
       "simulator_test": "won_dialogs_tests::simulator_direct_connect_and_probes",
       "exclusion_reason": null,
       "code": [
         "screen:WonDialogs",
-        "won_dialog:DirectConnect",
-        "won_root_tab:DirectConnect"
+        "won_dialog:DirectConnect"
       ]
     },
     {
@@ -1293,12 +1307,18 @@
       "screen": "won_dialogs",
       "form_id": null,
       "view": "WON Dialog — Connect Wait Modal",
-      "fixture_reach": "Transient network handshake modal while joining a LAN room",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: the joiner's connect status held (fixture wonhold 1), the host's Start: both ends' EELobbyConnectDialog (lanview Connect), drawn by the lobby or by iced WonDialogs (ConnectWait); the host's Abort Launch returns both to the game room",
+      "milestone": "host-dialog-connect",
+      "exercise": "won",
+      "extra_milestones": [
+        {
+          "exercise": "won",
+          "milestone": "joiner-dialog-connect"
+        }
+      ],
       "golden": "won_dialog_connect_wait",
       "simulator_test": "won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes",
-      "exclusion_reason": "not wired into the game: no lobby dialog maps to WonDialog::ConnectWait (iced_ui/won/live.rs active_dialog maps only lobbyops MessageBox / YesNo / RunOpWithStatus*, AddFriend and the routing Password), so the lobby's own connect dialog (after the host's Start) is drawn by the lobby with every switch on; the iced view is drawn only by its tests",
+      "exclusion_reason": null,
       "code": [
         "won_dialog:ConnectWait"
       ]
@@ -1308,12 +1328,12 @@
       "screen": "won_dialogs",
       "form_id": null,
       "view": "WON Dialog — Lobby File Picker",
-      "fixture_reach": "Staging -> Saved Game / Scenario mode -> Browse",
-      "milestone": null,
-      "exercise": null,
+      "fixture_reach": "lan_game.py --lobby-only: the host's Game Type -> Saved Game (fixture wongametype 1, the game room's combo's choice): the lobby's EELobbyFileDialog (lanview SavedGames) over a staged save, drawn by the lobby or by iced WonDialogs (LobbyFile); Load (refused: not a real save), Delete (the lobby's Yes / No) and Cancel through it",
+      "milestone": "host-dialog-saved-games",
+      "exercise": "won",
       "golden": "won_dialog_lobby_file",
-      "simulator_test": "won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes",
-      "exclusion_reason": "not wired into the game: the staging room's Load / Browse runs the lobby's own LobbyFileDialog, which pushes no lanview dialog kind, and live.rs maps none to WonDialog::LobbyFile, so the lobby draws it with every switch on; the iced view is drawn only by its tests",
+      "simulator_test": "won_dialogs_tests::simulator_lobby_file_select_load_delete_cancel_and_probes",
+      "exclusion_reason": null,
       "code": [
         "won_dialog:LobbyFile"
       ]

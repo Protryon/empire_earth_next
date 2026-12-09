@@ -482,6 +482,11 @@ fn glue(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize) -> isize {
 /// `EELobbySendConnectStatus` (the user event the lobby posts): the glue's SendConnectStatus.
 #[cfg(not(test))]
 unsafe extern "C" fn send_connect_status(connected: i32) {
+    // TEST ONLY: the fixture's `wonhold` keeps the status back (a joiner slower than the host)
+    #[cfg(feature = "test_profile")]
+    if crate::fixture::lobby::connect_status_held() {
+        return;
+    }
     glue(ee_won_lobby::eeglue::EeWonEeGlueCall::SendConnectStatus, connected as isize);
 }
 

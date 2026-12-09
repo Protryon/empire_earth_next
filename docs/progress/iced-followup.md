@@ -334,6 +334,38 @@ family.
 - `tools/iced_view_coverage.py --check` now refuses transient / host-dependent / happy-path / open-item reasons, a
   milestone shared by two views and a stale `iced-views.md`.
 
+#### 5d. The WON dialogs' actions (`iced8-actions`, 2026-12-09)
+
+- **Wired to the lobby's own handlers** (each dialog pushes its lanview kind where the lobby runs it; the iced
+  button presses the lobby's own button through the dialog's Rust object, `lanview`):
+  - Direct Connect -> Add (`LanDirectDo`, kind `DirectConnect`): the iced dialog is the lobby's DirectConnectDialog
+    (Name, Address, Add, Cancel); Add puts both into the lobby's inputs and ends it with OK, and the lobby resolves
+    the address and lists the game. The invented saved-hosts list, port input and Connect are gone
+    (`DirectConnectSaveHistory` removed: the saved list is the Direct Connect tab's, its Add / Remove already wired).
+  - EELobbyConnectDialog (`connect_run`, kind `Connect { host }`): its rows (ready / searching / failed image) and
+    one button, Abort Launch (host) or Leave Game (player) = the dialog's Cancel (`cancel_connect`); the lobby then
+    cancels the launch or leaves. The invented progress bar, ping column and second button are gone.
+  - EELobbyFileDialog (`ChooseSavedGame`, kind `SavedGames`): its entries; Load and Delete select the entry and run
+    the dialog's own LoadSelectedFile / delete (the lobby asks with its own Yes / No box, new kind `Question`, drawn
+    by iced Confirm Yes / No). The invented nested question and the map / players / date columns are gone. The game
+    room's Game Type -> Saved Game now goes through the lobby's combo choice (`lanview::set_game_type`, the file
+    dialog), not a bare option set; the staging room's invented Load button (`BrowseGameFile`) is gone.
+  - The EE glue's boxes (`gluesplit::message_box`: the saved game's read error, a player not in it, a dissolved
+    game) push kind `MessageBox` with their texts, so iced draws them as the lobbyops boxes.
+  - `RetryLobby` = InitFailedCtrl's Retry (`internet_retry_init`); no lobby dialog builds a retryable ErrorScreen.
+  - `SaveLobbyOptions`: each changed check box through LobbyOptionsCtrl::HandleButton (`apply_lobby_option`: saved
+    and applied, the tab's check box set); the friends / ignore lists are the Internet lobby's (not applied). The
+    iced LAN Options tab's `SetOptionFlag` now goes through the same handler (it only set the preference: the music
+    and click sound were not stopped, the games list not told).
+- **Live** (`lan_game.py --lobby-only`, both runs): the joiner's Direct Connect -> Add of the loopback address lists
+  it; the host's saved-game dialog over a staged file: Load refused (the lobby's box), Delete asks, deletes the file;
+  the joiner's connect status held (fixture `wonhold`), the host's Start then Abort Launch returns both ends to the
+  game room. New milestones: host-dialog-direct-connect, host-dialog-saved-games, host-dialog-connect,
+  joiner-dialog-connect; layouts measured from the lobby's frames.
+- **Not reachable / not wired:** the iced LobbyOptions dialog is never shown (the original's options are tabs; the
+  Internet screen's Options is not wired); `SelectNetworkAdapter` is the iced7 lane's; won_internet's server
+  actions (login, rooms, chat, friends, admin) need WON servers; won_staging's `SetObserverKind` (no observer slots).
+
 ### 6. Then: default on, and Phase 3
 
 A screen's switch defaults on only after it passes the gate, its tests, a tour and a macOS menu run. Phase 3 then

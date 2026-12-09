@@ -87,6 +87,10 @@ EXPECTED_VIEWS = {
     'host-dialog-confirm': 'yes_no',
     'host-dialog-lan-name': 'lan_name',
     'host-dialog-lan-port': 'lan_port',
+    'host-dialog-direct-connect': 'direct_connect',
+    'host-dialog-saved-games': 'saved_games',
+    'host-dialog-connect': 'connect',
+    'joiner-dialog-connect': 'connect',
 }
 
 # Expected WON Internet sub-view and active modal dialog kind for each WON Internet milestone.
@@ -103,6 +107,10 @@ EXPECTED_WON_INTERNET_STATE = {
     'host-dialog-confirm': dict(won_dialog='yes_no'),
     'host-dialog-lan-name': dict(won_subview='lan', won_dialog='lan_name'),
     'host-dialog-lan-port': dict(won_subview='lan', won_dialog='lan_port'),
+    'host-dialog-direct-connect': dict(won_subview='lan', won_dialog='direct_connect'),
+    'host-dialog-saved-games': dict(won_dialog='saved_games'),
+    'host-dialog-connect': dict(won_dialog='connect'),
+    'joiner-dialog-connect': dict(won_dialog='connect'),
 }
 
 # Groups of milestones representing distinct screens/tabs/sub-tabs that MUST NOT be pixel-identical
@@ -152,6 +160,9 @@ DISTINCT_MILESTONE_GROUPS = (
     ('joiner-lan-list', 'joiner-lan-password', 'joiner-dialog-error'),
     ('host-staging-ready', 'host-staging-team-chat', 'host-dialog-confirm'),
     ('host-lobby-options', 'host-dialog-lan-name', 'host-dialog-lan-port'),
+    ('host-direct-connect', 'host-dialog-direct-connect'),
+    ('host-staging-ready', 'host-dialog-saved-games', 'host-dialog-connect'),
+    ('joiner-staging-joiner', 'joiner-dialog-connect'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -355,8 +366,11 @@ EXPECTED_MILESTONES = {
         'host-create-dialog',
         'host-dialog-add-friend',
         'host-dialog-confirm',
+        'host-dialog-connect',
+        'host-dialog-direct-connect',
         'host-dialog-lan-name',
         'host-dialog-lan-port',
+        'host-dialog-saved-games',
         'host-direct-connect',
         'host-internet-create-account',
         'host-internet-credits',
@@ -370,6 +384,7 @@ EXPECTED_MILESTONES = {
         'host-staging-host',
         'host-staging-ready',
         'host-staging-team-chat',
+        'joiner-dialog-connect',
         'joiner-dialog-error',
         'joiner-lan-list',
         'joiner-lan-password',
