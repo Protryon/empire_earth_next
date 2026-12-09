@@ -34,7 +34,6 @@ mod sys {
     pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
     pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
     pub(crate) use ee_sim::units::cu_body::game::ee_units_cu_body;
-    pub(crate) use ee_sim::units::player_lists::ee_units_lists_len;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_cloak_chain;
     pub(crate) use ee_sim::units::ucb_gate::game::ee_units_ucb_gate;
     pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
@@ -239,10 +238,10 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (ee_sim::units::player_kind::kind_of(p as u64)
                     == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human) as isize
             }
-            EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => {
-                let lists = (*ee_sim::world::player_fields::objects_of(p as u64)).mLists;
-                sys::ee_units_lists_len(&*lists.as_ptr(), EE_UNITS_LISTS_PENDING) as u32 as isize
-            }
+            EE_SCREENS_SEAX_PLAYER_PENDING_COUNT => ee_sim::units::player_lists::with_player_lists(p as u64, |l| {
+                ee_sim::units::player_lists::ee_units_lists_len(l, EE_UNITS_LISTS_PENDING)
+            })
+            .unwrap_or(0) as u32 as isize,
             EE_SCREENS_SEAX_PENDING => crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32) as isize,
             EE_SCREENS_SEAX_ADD_UNIT_ENTRY => {
                 let unit = crate::rts::units::ffi::ee_rts_player_pending_unit(pv, i(0) as u32);
