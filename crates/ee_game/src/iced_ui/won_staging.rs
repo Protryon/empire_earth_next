@@ -19,6 +19,7 @@ use iced_widget::{button, column, container, scrollable, text, text_input, Space
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Face, FontCache};
+use super::won::fonts::{LobbyFontId, LobbyFonts};
 use super::won::skin::{
     self, place_design, NineSlicePanel, SunkenFrame3D, WonButton, WonCheck, WonCombo, WonSkinAssets,
 };
@@ -1003,16 +1004,18 @@ pub enum Action {
 #[derive(Clone)]
 pub struct Assets {
     won: WonSkinAssets,
+    /// The lobby's fonts (the installed translation's `_LobbyResource.cfg` fonts, `won::fonts`).
+    fonts: LobbyFonts,
 }
 
 impl Assets {
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { won: WonSkinAssets::synthetic() }
+        Assets { won: WonSkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { won: WonSkinAssets::load()? })
+        Ok(Assets { won: WonSkinAssets::load()?, fonts: LobbyFonts::installed() })
     }
 }
 
@@ -1026,6 +1029,12 @@ pub struct WonStagingScreen {
 }
 
 impl WonStagingScreen {
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
+    }
+
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         WonStagingScreen {
             assets,
@@ -1462,11 +1471,13 @@ impl WonStagingScreen {
     fn won_label<'a, R: UiRenderer + 'static>(
         &self,
         content: &str,
-        px: u32,
-        bold: bool,
+        font: LobbyFontId,
+        scale: f32,
         color: Color,
     ) -> Element<'a, Message, R> {
-        if let Some(font) = self.fonts.get(Face::Sans, px.max(8), bold) {
+        let lobby = self.assets.fonts.get(font);
+        let (px, bold) = (lobby.px(scale), lobby.bold);
+        if let Some(font) = self.fonts.get(Face::Sans, px, bold) {
             let mut glyphs = Vec::new();
             font.place(content, 0.0, font.ascent() as f32, &mut glyphs);
             font.text(glyphs, color).into()
@@ -1483,10 +1494,12 @@ impl WonStagingScreen {
         let font_norm = theme::sans(iced_core::font::Weight::Normal);
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
-        let lbl_px = (13.0 * sy).max(8.0);
-        let btn_px = (13.5 * sy).max(9.0);
-        let tab_px = (14.0 * sy).max(9.0);
-        let tk_px = lbl_px.round() as u32;
+        // the lobby's fonts at the surface's scale (the lobby's surface is 1024 x 768): the text `DefaultFont`, the
+        // push and option buttons and the option tabs `MediumFont` (`_LobbySkin.cfg`)
+        let fonts = &self.assets.fonts;
+        let lbl_px = fonts.get(LobbyFontId::Default).px(sy) as f32;
+        let btn_px = fonts.get(LobbyFontId::Medium).px(sy) as f32;
+        let tab_px = btn_px;
 
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
@@ -1494,7 +1507,11 @@ impl WonStagingScreen {
 
         // 1. GameLabel (`Game: <name>`, bold via toolkit_text metrics)
         let game_title = format!("{}: {}", t.game_prefix, self.snapshot.settings.game_name);
-        layers.push(place_design(st.game_label, size, self.won_label::<R>(&game_title, tk_px, true, Color::WHITE)));
+        layers.push(place_design(
+            st.game_label,
+            size,
+            self.won_label::<R>(&game_title, LobbyFontId::Bold, sy, Color::WHITE),
+        ));
 
         // 2. Top-left GameChat (`GameStagingCtrl.cfg`)
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
@@ -1504,7 +1521,7 @@ impl WonStagingScreen {
             } else {
                 (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
             };
-            let line = self.won_label::<R>(&line_str, tk_px, false, color);
+            let line = self.won_label::<R>(&line_str, LobbyFontId::Default, sy, color);
             lines = lines.push(line);
         }
         layers.push(place_design(
@@ -1586,7 +1603,7 @@ impl WonStagingScreen {
                 if !*is_host && kick_target.is_none() {
                     kick_target = Some(*player_id);
                 }
-                users = users.push(self.won_label::<R>(name, tk_px, false, Color::WHITE));
+                users = users.push(self.won_label::<R>(name, LobbyFontId::Default, sy, Color::WHITE));
             }
         }
         layers.push(place_design(
@@ -1679,15 +1696,15 @@ impl WonStagingScreen {
     ) {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
-        let lbl_px = (13.0 * sy).max(8.0);
-        let btn_px = (13.5 * sy).max(9.0);
-        let tk_px = lbl_px.round() as u32;
+        // the team chat's text `DefaultFont`, its Send button `MediumFont` (the lobby's fonts, `won::fonts`)
+        let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
+        let btn_px = self.assets.fonts.get(LobbyFontId::Medium).px(sy) as f32;
 
         let mut lines = column![].spacing(1.0 * sy).width(Length::Fill);
         if !self.snapshot.settings.game_name.is_empty() && !t.entering_room.is_empty() {
             let filled = ee_won_lobby::lobbystrings::fill(&t.entering_room, &[&self.snapshot.settings.game_name]);
             let entering = chat_text(&filled, "");
-            lines = lines.push(self.won_label::<R>(&entering, tk_px, false, ENTERING_CHAT_COLOR));
+            lines = lines.push(self.won_label::<R>(&entering, LobbyFontId::Default, sy, ENTERING_CHAT_COLOR));
         }
         for entry in self.snapshot.chat.iter().filter(|e| e.is_team) {
             let (line_str, color) = if entry.is_system {
@@ -1695,7 +1712,7 @@ impl WonStagingScreen {
             } else {
                 (format!("{}: {}", entry.sender, entry.text), Color::WHITE)
             };
-            lines = lines.push(self.won_label::<R>(&line_str, tk_px, false, color));
+            lines = lines.push(self.won_label::<R>(&line_str, LobbyFontId::Default, sy, color));
         }
         layers.push(place_design(TEAM_CHAT_LOG, size, SunkenFrame3D { thickness: 2.0, fill: None }));
         layers.push(place_design(
@@ -1742,9 +1759,9 @@ impl WonStagingScreen {
         let t = &self.snapshot.texts;
         let won = &self.assets.won;
         let is_host = self.snapshot.is_host;
-        let lbl_px = (13.0 * sy).max(8.0);
-        let val_px = (13.5 * sy).max(8.0);
-        let tk_px = lbl_px.round() as u32;
+        // `GameOptionsCtrl.cfg`: the headings `BoldFont`, the values `DefaultFont`
+        let lbl_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
+        let val_px = lbl_px;
 
         let mut push_combo = |x0: f32,
                               y0: f32,
@@ -1756,7 +1773,7 @@ impl WonStagingScreen {
             layers.push(place_design(
                 [x0, y0 + 2.0, x0 + 150.0, y0 + 16.0],
                 size,
-                self.won_label::<R>(label, tk_px, true, Color::WHITE),
+                self.won_label::<R>(label, LobbyFontId::Bold, sy, Color::WHITE),
             ));
             let current = options.get(selected).cloned().unwrap_or_default();
             let next_msg =
@@ -1940,9 +1957,8 @@ impl WonStagingScreen {
         let st = &won.layout.staging;
         let is_host = self.snapshot.is_host;
         let is_random_map = self.snapshot.settings.game_mode == GameMode::RandomMap;
-        let hdr_px = (13.0 * sy).max(8.0);
-        let row_px = (13.5 * sy).max(8.0);
-        let tk_px = hdr_px.round() as u32;
+        // `PlayerOptionsCtrl.cfg`: the headings `BoldFont`, the rows `DefaultFont`
+        let row_px = self.assets.fonts.get(LobbyFontId::Default).px(sy) as f32;
         let hy = st.player_header_y;
         let name_x0 = 605.0;
         let name_x1 = name_x0 + st.player_name_w;
@@ -1951,22 +1967,22 @@ impl WonStagingScreen {
         layers.push(place_design(
             [name_x0, hy + 1.0, name_x1, hy + 18.0],
             size,
-            self.won_label::<R>(&t.players_heading, tk_px, true, Color::WHITE),
+            self.won_label::<R>(&t.players_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [name_x1 + 10.0, hy + 1.0, name_x1 + 49.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.team_heading, tk_px, true, Color::WHITE),
+            self.won_label::<R>(&t.team_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [845.0, hy + 1.0, 905.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.citizens_heading, tk_px, true, Color::WHITE),
+            self.won_label::<R>(&t.citizens_heading, LobbyFontId::Bold, sy, Color::WHITE),
         ));
         layers.push(place_design(
             [908.0, hy + 1.0, 984.0, hy + 18.0],
             size,
-            self.won_label::<R>(&t.observe, tk_px, true, Color::WHITE),
+            self.won_label::<R>(&t.observe, LobbyFontId::Bold, sy, Color::WHITE),
         ));
 
         // 8 player slot rows (`PlayerOptionsCtrl.cfg`)

@@ -8,10 +8,12 @@
 //! `screens::save_load` (and form 4's Cancel triggers its toolkit control 2 `EEUIECancel` event).
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
-use iced_core::{alignment, Color, Length, Size};
-use iced_widget::{button, column, container, scrollable, text, Stack};
+use iced_core::{Color, Length, Size};
+use iced_widget::{button, column, scrollable, Space, Stack};
 
-use super::theme::{self, DESIGN};
+use super::theme;
+use super::toolkit_text::{Align, FontCache, TextLayout};
+use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::custom_campaign::{
     EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_OP_FORM_LIST_SELECT, EE_SCREENS_TEXT_FORM_LIST_DATA,
 };
@@ -62,6 +64,14 @@ impl FilePickerKind {
         match self {
             FilePickerKind::LoadGame | FilePickerKind::InGameLoad => 7005,
             FilePickerKind::Scenario => 7081,
+        }
+    }
+
+    /// The form's text controls (`mFormIndex`): the title, the list's label, the list, Load, Cancel, Delete.
+    pub const fn text_controls(self) -> [u32; 6] {
+        match self {
+            FilePickerKind::LoadGame | FilePickerKind::InGameLoad => [6, 5, 4, 1, 2, 3],
+            FilePickerKind::Scenario => [5, 4, 3, 0, 1, 2],
         }
     }
 
@@ -195,6 +205,8 @@ impl Snapshot {
 pub struct Assets {
     background: iced_core::image::Handle,
     panel: PanelSkin,
+    /// The controls' fonts (their `dbuicontrols` records).
+    fonts: ScreenFonts,
 }
 
 impl Assets {
@@ -206,13 +218,17 @@ impl Assets {
 
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        Assets { background: theme::synthetic_background(90), panel: theme::synthetic_panel_skin() }
+        Assets {
+            background: theme::synthetic_background(90),
+            panel: theme::synthetic_panel_skin(),
+            fonts: fonts(&UiDb::repo()).expect("forms 4, 13 and 20's fonts"),
+        }
     }
 
-    pub fn load() -> Result<Assets, String> {
+    pub fn load(db: &UiDb) -> Result<Assets, String> {
         let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
         let panel = theme::load_panel_skin()?;
-        Ok(Assets { background, panel })
+        Ok(Assets { background, panel, fonts: fonts(db)? })
     }
 }
 
@@ -221,6 +237,15 @@ pub struct FilePicker {
     kind: FilePickerKind,
     assets: Assets,
     snapshot: Snapshot,
+    /// The toolkit's fonts for the texts (`toolkit_text`).
+    fonts: FontCache,
+}
+
+/// The fonts of the three forms' text controls, from their `dbuicontrols` records.
+fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
+    let kinds = [FilePickerKind::LoadGame, FilePickerKind::InGameLoad, FilePickerKind::Scenario];
+    let controls = kinds.map(|k| (k.form_id(), k.text_controls()));
+    db.screen_fonts(&controls.iter().map(|(form, c)| (*form, &c[..])).collect::<Vec<_>>())
 }
 
 impl FilePicker {
@@ -230,7 +255,13 @@ impl FilePicker {
     }
 
     pub fn new(kind: FilePickerKind, assets: Assets, snapshot: Snapshot) -> Self {
-        FilePicker { kind, assets, snapshot }
+        FilePicker { kind, assets, snapshot, fonts: FontCache::default() }
+    }
+
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.fonts.set_render_scale(scale);
     }
 
     /// Refreshes the full snapshot when the screen (re)opens or when the toolkit file list updates.
@@ -289,8 +320,12 @@ impl FilePicker {
 
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
-        let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let sy800 = size.height / 600.0;
+        let form = self.kind.form_id();
+        let [ctl_title, ctl_label, ctl_list, ctl_load, ctl_cancel, ctl_delete] = self.kind.text_controls();
+        let font = |control: u32| self.assets.fonts.of(form, control);
+        let designed_height = self.assets.fonts.designed_height(form);
+        let tk = TextLayout { fonts: &self.fonts, window_height: size.height, designed_height };
         let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(self.assets.background.clone())
             .width(Length::Fill)
             .height(Length::Fill)
@@ -309,28 +344,27 @@ impl FilePicker {
 
         // Title (`sp_load_screen_title` / `sl_load_screen_title`, `times_new_roman36_bold`)
         let title_rect = theme::scale_frac_rect(RECT_TITLE, size);
-        let title = container(
-            text(self.snapshot.title.clone())
-                .size(41.2 * sy)
-                .font(theme::serif(iced_core::font::Weight::Bold))
-                .color(TITLE_COLOR),
-        )
-        .center_x(Length::Fill)
-        .center_y(Length::Fill);
+        let title =
+            placed(tk.label(&self.snapshot.title, title_rect, font(ctl_title), 0.0, Align::Center, false, TITLE_COLOR));
         layers.push(theme::place(
             title,
             title_rect.x,
-            title_rect.y + 2.0 * sy,
+            title_rect.y,
             Length::Fixed(title_rect.width),
             Length::Fixed(title_rect.height),
         ));
 
         // List label (`sp_load_file_list_label` / `sl_load_file_label`, `tahoma_16_bold` scaled from 800 x 600)
         let label_rect = theme::scale_frac_rect(RECT_LIST_LABEL, size);
-        let list_label = text(self.snapshot.list_label.clone())
-            .size(16.0 * sy800)
-            .font(theme::sans(iced_core::font::Weight::Bold))
-            .color(Color::BLACK);
+        let list_label = placed(tk.label(
+            &self.snapshot.list_label,
+            label_rect,
+            font(ctl_label),
+            0.0,
+            Align::Left,
+            false,
+            Color::BLACK,
+        ));
         layers.push(theme::place(
             list_label,
             label_rect.x,
@@ -343,25 +377,26 @@ impl FilePicker {
         let mut btn_skin = theme::flat_button_skin(self.kind.button_opacity(), 14.0 * sy800);
         btn_skin.focus_color = BUTTON_FOCUS_YELLOW;
 
-        let buttons: [(&'static str, &str, Message, [f32; 4], bool); 3] = [
-            ("load", &self.snapshot.load_label, Message::Load, RECT_BTN_LOAD, true),
-            ("cancel", &self.snapshot.cancel_label, Message::Cancel, RECT_BTN_CANCEL, false),
-            ("delete", &self.snapshot.delete_label, Message::Delete, RECT_BTN_DELETE, false),
+        let buttons: [ButtonRow<'_>; 3] = [
+            ("load", &self.snapshot.load_label, Message::Load, RECT_BTN_LOAD, true, ctl_load),
+            ("cancel", &self.snapshot.cancel_label, Message::Cancel, RECT_BTN_CANCEL, false, ctl_cancel),
+            ("delete", &self.snapshot.delete_label, Message::Delete, RECT_BTN_DELETE, false, ctl_delete),
         ];
-        for (key, label, msg, rect, focused) in buttons {
+        for (key, label, msg, rect, focused, control) in buttons {
             let r = theme::scale_frac_rect(rect, size);
             let mut skin = btn_skin.clone();
             if focused {
                 skin.text_color = BUTTON_FOCUS_YELLOW;
             }
-            let btn = FlatButton::new(skin, key, label).on_press(msg);
+            let placed_label = tk.button(label, r, font(control), BUTTON_BORDER, skin.text_color);
+            let btn = FlatButton::new(skin, key, label).placed_label(placed_label).on_press(msg);
             layers.push(theme::place(btn, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
         // Scrollable file list box (`sp_load_file_list_box` / `sl_load_file_list`), probed in control order after buttons
         let list_rect = theme::scale_frac_rect(RECT_LIST_BOX, size);
-        let font = theme::sans(iced_core::font::Weight::Normal);
-        let row_size = 14.0 * sy800;
+        // the list's rows: its record's font (a file list scales it to the window), a line height each (`UILBString`)
+        let list_font = self.fonts.control(font(ctl_list), list_rect, 0.0, size.height, designed_height);
         let rows: Vec<Element<'_, Message, R>> = self
             .snapshot
             .files
@@ -369,14 +404,18 @@ impl FilePicker {
             .enumerate()
             .map(|(i, name)| {
                 let is_selected = self.snapshot.selected == Some(i);
-                let label = text(name.clone())
-                    .size(row_size)
-                    .font(font)
-                    .color(Color::WHITE)
-                    .align_y(alignment::Vertical::Center);
+                let (label, row_h): (Element<'_, Message, R>, f32) = match &list_font {
+                    Some(f) => {
+                        let mut glyphs = Vec::new();
+                        f.place(name, 1.0, f.ascent() as f32, &mut glyphs);
+                        (f.text(glyphs, Color::WHITE).into(), f.line_height() as f32)
+                    }
+                    None => (Space::new().into(), 0.0),
+                };
                 button(label)
                     .width(Length::Fill)
-                    .padding([3.0 * sy, 6.0 * sx])
+                    .height(Length::Fixed(row_h))
+                    .padding(0)
                     .on_press(Message::SelectFile(i))
                     .style(move |_theme, status| {
                         let bg = if is_selected {
@@ -408,6 +447,20 @@ impl FilePicker {
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 }
+
+/// A placed text as an element (nothing when there is no text).
+fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Element<'a, Message, R> {
+    match text {
+        Some(t) => t.into(),
+        None => Space::new().into(),
+    }
+}
+
+/// A bottom button: its probe key, label, message, rectangle, whether it has the focus colour, its control.
+type ButtonRow<'a> = (&'static str, &'a str, Message, [f32; 4], bool, u32);
+
+/// The buttons' border (`dbuicontrols`: 2).
+const BUTTON_BORDER: f32 = 2.0;
 
 /// Explicit re-export of the list selection op used by `iced_ui/mod.rs` when dispatching `Action::SelectLine`.
 pub const OP_FORM_LIST_SELECT: u32 = EE_SCREENS_OP_FORM_LIST_SELECT;
