@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 83
-- **Covered by live parity milestone**: 55
-- **Explicitly excluded (with reason)**: 28
-- **Backed by snapshot golden**: 76/83
+- **Total reachable iced views**: 85
+- **Covered by live parity milestone**: 58
+- **Explicitly excluded (with reason)**: 27
+- **Backed by snapshot golden**: 78/85
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -25,7 +25,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `campaign_scenario_default` | `campaign_scenario` | 33 | Campaign Scenario Select | `iced:campaign-scenario` | `campaign_scenario_default` | `campaign_scenario_tests::pixels_default_and_hard_difficulty` |  |
 | `custom_campaign_default` | `custom_campaign` | 34 | Choose Custom Campaign Dialog | `iced:custom-campaign` | `custom_campaign_first` | `custom_campaign_tests::pixels_first_and_second_selected` |  |
 | `scenario_intro_briefing` | `scenario_intro` | 19 | Scenario Intro — Briefing Page | `iced:scenario-intro` | `scenario_intro_briefing` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
-| `scenario_intro_hints` | `scenario_intro` | 19 | Scenario Intro — Hints / History / Map Pages | — | `scenario_intro_hints` | `scenario_intro_tests::pixels_briefing_and_hints_pages` | Deferred: secondary scenario intro pages verified via Simulator golden |
+| `scenario_intro_hints` | `scenario_intro` | 19 | Scenario Intro — Hints Page | `iced:scenario-intro-hints` | `scenario_intro_hints` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
+| `scenario_intro_history` | `scenario_intro` | 19 | Scenario Intro — History Page | `iced:scenario-intro-history` | `scenario_intro_hints` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
+| `scenario_intro_map` | `scenario_intro` | 19 | Scenario Intro — Map Page | `iced:scenario-intro-map` | `scenario_intro_briefing` | `scenario_intro_tests::pixels_briefing_and_hints_pages` |  |
 | `file_picker_load_game` | `file_picker` | 13 | Load Saved Game Screen | `iced:load-game` | `load_game_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
 | `file_picker_scenario_picker` | `file_picker` | 20 | Play Scenario Picker Screen | `iced:scenario-picker` | `scenario_picker_plain` | `file_picker_tests::pixels_load_game_and_scenario_picker` |  |
 | `save_game_dialog` | `save_game` | 3 | In-Game Save Game Dialog | `iced:save-game` | `save_game_populated` | `save_game_tests::pixels_populated_and_empty` |  |

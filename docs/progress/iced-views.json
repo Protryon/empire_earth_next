@@ -181,13 +181,37 @@
       "id": "scenario_intro_hints",
       "screen": "scenario_intro",
       "form_id": 19,
-      "view": "Scenario Intro — Hints / History / Map Pages",
-      "fixture_reach": "Click Hints/History/Map tab inside Scenario Intro",
-      "milestone": null,
-      "exercise": null,
+      "view": "Scenario Intro — Hints Page",
+      "fixture_reach": "fixture_game.py --exercise iced: click Hints button inside Scenario Intro",
+      "milestone": "scenario-intro-hints",
+      "exercise": "iced",
       "golden": "scenario_intro_hints",
       "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
-      "exclusion_reason": "Deferred: secondary scenario intro pages verified via Simulator golden"
+      "exclusion_reason": null
+    },
+    {
+      "id": "scenario_intro_history",
+      "screen": "scenario_intro",
+      "form_id": 19,
+      "view": "Scenario Intro — History Page",
+      "fixture_reach": "fixture_game.py --exercise iced: click History button inside Scenario Intro",
+      "milestone": "scenario-intro-history",
+      "exercise": "iced",
+      "golden": "scenario_intro_hints",
+      "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
+      "exclusion_reason": null
+    },
+    {
+      "id": "scenario_intro_map",
+      "screen": "scenario_intro",
+      "form_id": 19,
+      "view": "Scenario Intro — Map Page",
+      "fixture_reach": "fixture_game.py --exercise iced: click Map button inside Scenario Intro",
+      "milestone": "scenario-intro-map",
+      "exercise": "iced",
+      "golden": "scenario_intro_briefing",
+      "simulator_test": "scenario_intro_tests::pixels_briefing_and_hints_pages",
+      "exclusion_reason": null
     },
     {
       "id": "file_picker_load_game",

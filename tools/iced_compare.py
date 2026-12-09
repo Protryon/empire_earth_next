@@ -57,6 +57,7 @@ DISTINCT_MILESTONE_GROUPS = (
     ('settings-video', 'settings-audio', 'settings-interface'),
     ('post-game', 'post-game-timeline', 'post-game-military', 'post-game-economy',
      'post-game-epoch', 'post-game-society', 'post-game-misc'),
+    ('scenario-intro', 'scenario-intro-hints', 'scenario-intro-history', 'scenario-intro-map'),
 )
 
 # Trigger sub-tab milestones whose right-hand detail workbench (x=328..1016, y=454..602 at 1024x768)
@@ -194,6 +195,9 @@ EXPECTED_MILESTONES = {
         'random-map-setup',
         'save-game',
         'scenario-intro',
+        'scenario-intro-hints',
+        'scenario-intro-history',
+        'scenario-intro-map',
         'scenario-picker',
         'settings-audio',
         'settings-interface',
