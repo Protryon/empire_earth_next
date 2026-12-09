@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 80
-- **Covered by live parity milestone**: 49
-- **Explicitly excluded (with reason)**: 31
-- **Backed by snapshot golden**: 73/80
+- **Total reachable iced views**: 83
+- **Covered by live parity milestone**: 58
+- **Explicitly excluded (with reason)**: 25
+- **Backed by snapshot golden**: 76/83
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -53,20 +53,23 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `hud_training_queue` | `hud` | 11 | In-Game HUD — Building With Active Training Queue | `iced:hud-training-queue` | `hud_selected` | `hud_tests::simulator_clicks_command_card_cancel_and_control_groups` |  |
 | `editor_default` | `scenario_editor` | — | Scenario Editor — Default Entry Shell | `iced:editor` | `editor_subscreens_map` | `scenario_editor_tests::simulator_clicks_tabs_toolbar_brushes_and_probes_widgets` |  |
 | `editor_map_tab` | `editor_subscreens` | — | Scenario Editor — Map Tab | `iced:editor-map-tab` | `editor_subscreens_map` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
-| `editor_units_tab` | `scenario_editor` | — | Scenario Editor — Units Tab | — | `scenario_editor_units` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` | Deferred: tracked for next coverage wave; verified via Simulator golden |
+| `editor_units_tab` | `scenario_editor` | — | Scenario Editor — Units Tab | `iced:editor-units-tab` | `scenario_editor_units` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `editor_terrain_tab` | `scenario_editor` | — | Scenario Editor — Terrain Tab | `iced:editor-terrain-tab` | `scenario_editor_terrain` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
-| `editor_elevation_tab` | `scenario_editor` | — | Scenario Editor — Elevation Tab | — | `scenario_editor_elevation` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` | Deferred: tracked for next coverage wave; verified via Simulator golden |
+| `editor_elevation_tab` | `scenario_editor` | — | Scenario Editor — Elevation Tab | `iced:editor-elevation-tab` | `scenario_editor_elevation` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `editor_triggers_tab` | `editor_triggers` | — | Scenario Editor — Triggers Tab (Triggers Sub-Tab) | `iced:editor-triggers-tab` | `editor_triggers_triggers` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_triggers_conditions` | `editor_triggers` | — | Scenario Editor — Triggers > Conditions Sub-Tab | `iced:editor-triggers-conditions` | `editor_triggers_conditions` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_triggers_effects` | `editor_triggers` | — | Scenario Editor — Triggers > Effects Sub-Tab | `iced:editor-triggers-effects` | `editor_triggers_effects` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
-| `editor_triggers_objects` | `editor_triggers` | — | Scenario Editor — Triggers > Objects Sub-Tab | — | `editor_triggers_objects` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` | Deferred: tracked for next coverage wave; verified via Simulator golden |
+| `editor_triggers_objects` | `editor_triggers` | — | Scenario Editor — Triggers > Objects Sub-Tab | `iced:editor-triggers-objects` | `editor_triggers_objects` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
 | `editor_triggers_areas` | `editor_triggers` | — | Scenario Editor — Triggers > Areas Sub-Tab | `iced:editor-triggers-areas` | `editor_triggers_areas` | `editor_triggers_tests::golden_snapshots_for_trigger_condition_effect_object_and_area_sub_dialogs` |  |
-| `editor_players_tab` | `editor_subscreens` | — | Scenario Editor — Players Tab (General / Diplomacy / AI / Game Options) | `iced:editor-players-tab` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
-| `editor_areas_tab` | `editor_subscreens` | — | Scenario Editor — Areas Tab | — | `editor_subscreens_areas` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | Deferred: tracked for next coverage wave; verified via Simulator golden |
-| `editor_instructions_tab` | `editor_subscreens` | — | Scenario Editor — Instructions Tab | — | `editor_subscreens_instructions` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | Deferred: tracked for next coverage wave; verified via Simulator golden |
-| `editor_groups_tab` | `editor_subscreens` | — | Scenario Editor — Groups Tab | — | `editor_subscreens_groups` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | Deferred: tracked for next coverage wave; verified via Simulator golden |
-| `editor_tech_tab` | `editor_subscreens` | — | Scenario Editor — Tech Tab | — | `editor_subscreens_tech` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | Deferred: tracked for next coverage wave; verified via Simulator golden |
-| `editor_hidden_ui` | `scenario_editor` | — | Scenario Editor — Hide UI State | — | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` | Deferred: tracked for next coverage wave; verified via Simulator golden |
+| `editor_players_tab` | `editor_subscreens` | — | Scenario Editor — Players Tab (Page 1: Resources & Epochs) | `iced:editor-players-tab` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_page2` | `editor_subscreens` | — | Scenario Editor — Players > Page 2 (Names, Civilizations, CPU/LOS, AI Engine) | `iced:editor-players-page2` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_ai` | `editor_subscreens` | — | Scenario Editor — Players > AI Settings Sub-Page | `iced:editor-players-ai` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_players_options` | `editor_subscreens` | — | Scenario Editor — Players > Game Options & Mutual Diplomacy Sub-Page | `iced:editor-players-options` | `editor_subscreens_players` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_areas_tab` | `editor_subscreens` | — | Scenario Editor — Areas Sub-Dialog (Standalone) | — | `editor_subscreens_areas` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | No separate top-level toolkit tab; live Areas UI is covered by editor-triggers-areas |
+| `editor_instructions_tab` | `editor_subscreens` | — | Scenario Editor — Instructions Tab | `iced:editor-instructions-tab` | `editor_subscreens_instructions` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_groups_tab` | `editor_subscreens` | — | Scenario Editor — Groups Sub-Dialog (Standalone) | — | `editor_subscreens_groups` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` | No separate top-level toolkit tab; live Units UI is covered by editor-units-tab |
+| `editor_tech_tab` | `editor_subscreens` | — | Scenario Editor — Players > Tech Tree Sub-Page | `iced:editor-tech-tab` | `editor_subscreens_tech` | `editor_subscreens_tests::golden_snapshots_for_editor_subscreens` |  |
+| `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_init_failed` | `won_internet` | 31 | WON Internet — Init Failed State | — | — | `won_internet_tests::init_failed_state_and_retry_init_dispatch` | Requires simulated WON initialization failure |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | — | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` | Requires live Sierra/WON internet server |
