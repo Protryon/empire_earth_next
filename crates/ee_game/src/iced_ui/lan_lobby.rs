@@ -164,6 +164,9 @@ pub struct Texts {
     pub game_options: String,
     pub lobby_chat: String,
     pub team_chat: String,
+    /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>"), `.TeamChat` ("<c8>(Team) <c1><l1>: <s1>"): a chat line, a team line
+    pub normal_chat_line: String,
+    pub team_chat_line: String,
     /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`
     pub players_heading: String,
     pub team_heading: String,
@@ -225,6 +228,8 @@ impl Texts {
             game_options: get("GameStagingCtrl", "GameOptions"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             team_chat: get("GameStagingCtrl", "TeamChat"),
+            normal_chat_line: get("ChatCtrl", "NormalChat"),
+            team_chat_line: get("ChatCtrl", "TeamChat"),
             players_heading: get("PlayerOptionsCtrl", "PlayersHeading"),
             team_heading: get("PlayerOptionsCtrl", "TeamHeading"),
             teams,
@@ -1191,8 +1196,10 @@ impl LanLobbyScreen {
             } else {
                 Color::WHITE
             };
-            lines =
-                lines.push(text(format!("{}: {}", entry.sender, entry.text)).size(lbl_px).font(normal()).color(color));
+            // the lobby's own line templates: a team line's "(Team)" comes from ChatCtrl.TeamChat
+            let template = if entry.team { &t.team_chat_line } else { &t.normal_chat_line };
+            let line = super::won_staging::chat_text_with(template, &entry.sender, Some(&entry.text));
+            lines = lines.push(text(line).size(lbl_px).font(normal()).color(color));
         }
         layers.push(place_design(
             st.chat_log,
