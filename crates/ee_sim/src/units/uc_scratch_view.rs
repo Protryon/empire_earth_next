@@ -229,7 +229,16 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             0
         }
         EE_UNITS_UC_HEAL_BETWEEN | EE_UNITS_UC_HEAL_ON_TARGET => {
-            host(x, op, x.a, b, HANDLE.with(|h| h.as_ptr() as usize as i64), f)
+            let target = crate::combat::goal_heal::ee_combat_heal_target(b as u64);
+            let created = if op == EE_UNITS_UC_HEAL_BETWEEN {
+                crate::units::uc_host_fwd::create_between_units(x.unit, target, x.a)
+            } else {
+                crate::units::uc_host_fwd::create_unit_effect(target, x.a, false)
+            };
+            if !created.handle.is_none() {
+                HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
+            }
+            i64::from(created.result != 0)
         }
         EE_UNITS_UC_HANDLE => i64::from(HANDLE.get().mValue),
         // the closest tile of the point f (from b, c) into the cell (its address in a), then its x and y
