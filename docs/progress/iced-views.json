@@ -830,11 +830,11 @@
       "form_id": null,
       "view": "WON Dialog — Direct Connect",
       "fixture_reach": "lan_game.py --lobby-only: click Direct Connect tab from LAN lobby",
-      "milestone": null,
-      "exercise": null,
+      "milestone": "host-direct-connect",
+      "exercise": "won",
       "golden": "won_dialog_direct_connect",
       "simulator_test": "won_dialogs_tests::simulator_direct_connect_and_probes",
-      "exclusion_reason": "Planned for Part 3b (lobby dialog milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "won_dialog_lobby_options",
@@ -842,11 +842,11 @@
       "form_id": null,
       "view": "WON Dialog — Lobby Options (General / Chat / Friends Tabs)",
       "fixture_reach": "lan_game.py --lobby-only: click Options tab from LAN lobby",
-      "milestone": null,
-      "exercise": null,
+      "milestone": "host-lobby-options",
+      "exercise": "won",
       "golden": "won_dialog_lobby_options",
       "simulator_test": "won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes",
-      "exclusion_reason": "Planned for Part 3b (lobby dialog milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "won_dialog_lobby_help",
@@ -854,12 +854,12 @@
       "form_id": null,
       "view": "WON Dialog — Lobby Help",
       "fixture_reach": "lan_game.py --lobby-only: click Help tab from LAN lobby",
-      "milestone": null,
-      "exercise": null,
+      "milestone": "host-lobby-help",
+      "exercise": "won",
       "golden": null,
       "golden_exclusion_reason": "Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes",
       "simulator_test": "won_dialogs_tests::simulator_status_confirm_and_error_and_probes",
-      "exclusion_reason": "Planned for Part 3b (lobby dialog milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "won_dialog_connect_wait",
@@ -967,11 +967,11 @@
       "form_id": null,
       "view": "WON Staging — Host Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Host switches to Team Chat tab",
-      "milestone": null,
-      "exercise": null,
+      "milestone": "host-staging-team-chat",
+      "exercise": "won",
       "golden": "won_staging_team_chat",
       "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
-      "exclusion_reason": "Planned for Part 3b (Team Chat live milestones)"
+      "exclusion_reason": null
     },
     {
       "id": "won_staging_joiner_options",
@@ -991,11 +991,11 @@
       "form_id": null,
       "view": "WON Staging — Joiner Team Chat Tab",
       "fixture_reach": "lan_game.py --lobby-only: Joiner switches to Team Chat tab",
-      "milestone": null,
-      "exercise": null,
+      "milestone": "joiner-staging-team-chat",
+      "exercise": "won",
       "golden": "won_staging_team_chat",
       "simulator_test": "won_staging_tests::team_chat_simulator_and_golden",
-      "exclusion_reason": "Planned for Part 3b (Team Chat live milestones)"
+      "exclusion_reason": null
     }
   ],
   "non_iced_dbuiforms": [

@@ -3,8 +3,8 @@
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
 - **Total reachable iced views**: 80
-- **Covered by live parity milestone**: 41
-- **Explicitly excluded (with reason)**: 39
+- **Covered by live parity milestone**: 46
+- **Explicitly excluded (with reason)**: 34
 - **Backed by snapshot golden**: 73/80
 - **`dbuiforms.csv` forms audited**: 38/38
 
@@ -78,9 +78,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `lan_lobby_browser_listed` | `lan_lobby` | 30 | LAN Lobby Browser (Joiner View With Hosted Game) | `won:joiner-lan-list` | `lan_lobby_browser` | `lan_lobby_tests::the_browser_widgets_send_their_messages` |  |
 | `lan_lobby_create_modal` | `lan_lobby` | 30 | LAN Lobby — Create Game Modal | `won:host-create-dialog` | `lan_lobby_create_modal` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` |  |
 | `lan_lobby_password_prompt` | `lan_lobby` | 30 | LAN Lobby — Password Prompt Modal | — | `lan_lobby_password` | `lan_lobby_tests::pixels_of_the_browser_the_forms_and_the_game_room` | Deferred: password-protected LAN room join not yet scripted in lan_game.py |
-| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | — | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` | Planned for Part 3b (lobby dialog milestones) |
-| `won_dialog_lobby_options` | `won_dialogs` | — | WON Dialog — Lobby Options (General / Chat / Friends Tabs) | — | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` | Planned for Part 3b (lobby dialog milestones) |
-| `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | — | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Planned for Part 3b (lobby dialog milestones) |
+| `won_dialog_direct_connect` | `won_dialogs` | — | WON Dialog — Direct Connect | `won:host-direct-connect` | `won_dialog_direct_connect` | `won_dialogs_tests::simulator_direct_connect_and_probes` |  |
+| `won_dialog_lobby_options` | `won_dialogs` | — | WON Dialog — Lobby Options (General / Chat / Friends Tabs) | `won:host-lobby-options` | `won_dialog_lobby_options` | `won_dialogs_tests::simulator_lobby_options_all_tabs_and_probes` |  |
+| `won_dialog_lobby_help` | `won_dialogs` | — | WON Dialog — Lobby Help | `won:host-lobby-help` | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Help tab opens lobby help / status surface; verified via won_dialogs status/confirm probes |
 | `won_dialog_connect_wait` | `won_dialogs` | — | WON Dialog — Connect Wait Modal | — | `won_dialog_connect_wait` | `won_dialogs_tests::simulator_connect_wait_host_and_client_and_probes` | Transient network handshake modal during LAN join |
 | `won_dialog_lobby_file` | `won_dialogs` | — | WON Dialog — Lobby File Picker | — | `won_dialog_lobby_file` | `won_dialogs_tests::simulator_lobby_file_and_nested_delete_confirm_and_probes` | Deferred: saved-game/scenario lobby file browser not scripted in --lobby-only |
 | `won_dialog_lan_name_port` | `won_dialogs` | — | WON Dialog — LAN Name / LAN Port Prompts | — | — | `won_dialogs_tests::simulator_lan_name_and_lan_port_and_probes` | Transient input modals set inline during LAN setup |
@@ -89,9 +89,9 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `won_dialog_message_box` | `won_dialogs` | — | WON Dialog — Status / Confirm / Error Message Boxes | — | — | `won_dialogs_tests::simulator_status_confirm_and_error_and_probes` | Transient error/confirm popups not triggered on happy-path LAN flow |
 | `won_staging_host_options` | `won_staging` | — | WON Staging — Host Game Options | `won:host-staging-host` | `won_staging_host_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
 | `won_staging_host_ready` | `won_staging` | — | WON Staging — Host Ready (Launch Enabled) | `won:host-staging-ready` | `won_staging_host_1024x768` | `won_staging_tests::host_launch_and_kick_interactive_simulator` |  |
-| `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | — | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` | Planned for Part 3b (Team Chat live milestones) |
+| `won_staging_host_team_chat` | `won_staging` | — | WON Staging — Host Team Chat Tab | `won:host-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |
 | `won_staging_joiner_options` | `won_staging` | — | WON Staging — Joiner Game Options | `won:joiner-staging-joiner` | `won_staging_client_1024x768` | `won_staging_tests::pixels_host_and_client_at_800x600_and_1024x768` |  |
-| `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | — | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` | Planned for Part 3b (Team Chat live milestones) |
+| `won_staging_joiner_team_chat` | `won_staging` | — | WON Staging — Joiner Team Chat Tab | `won:joiner-staging-team-chat` | `won_staging_team_chat` | `won_staging_tests::team_chat_simulator_and_golden` |  |
 
 ## Non-Iced `dbuiforms.csv` Forms
 

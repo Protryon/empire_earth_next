@@ -207,14 +207,19 @@ EXPECTED_MILESTONES = {
     ),
     'won': (
         'host-create-dialog',
+        'host-direct-connect',
         'host-lan-screen',
+        'host-lobby-help',
         'host-lobby-open',
+        'host-lobby-options',
         'host-staging-host',
         'host-staging-ready',
+        'host-staging-team-chat',
         'joiner-lan-list',
         'joiner-lan-screen',
         'joiner-lobby-open',
         'joiner-staging-joiner',
+        'joiner-staging-team-chat',
     ),
 }
 
