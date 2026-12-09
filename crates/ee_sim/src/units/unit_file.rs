@@ -123,10 +123,8 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             0
         }
         EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION => {
-            let loc = with_unit(unit, |u| {
-                u.waypoints.as_deref().map_or([0.0; 3], |ws| ws[index as usize].location)
-            })
-            .unwrap_or([0.0; 3]);
+            let loc = with_unit(unit, |u| u.waypoints.as_deref().map_or([0.0; 3], |ws| ws[index as usize].location))
+                .unwrap_or([0.0; 3]);
             let pt = ee_base::math::types::Ge3DPoint { x: loc[0], y: loc[1], z: loc[2] };
             ee_data::value_codecs::point_3d_save(&pt, CppFile(file))
         }

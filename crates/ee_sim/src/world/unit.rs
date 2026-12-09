@@ -99,8 +99,8 @@ pub struct Unit {
     pub pending_load_refs: Option<Box<PendingComplexUnitRefs>>,
     /// Transitional goal-queue pointers kept in sync with `owned_goal_queues` for legacy readers.
     goal_queues_buf: Vec<usize>,
-    /// Owned goal queues for complex units.
-    owned_goal_queues: Vec<Box<crate::units::goals::EeUnitsGoalQueue>>,
+    /// Owned goal queues for complex units (heap-pinned so `goal_queues_buf` addresses stay stable across pushes).
+    owned_goal_queues: Vec<std::pin::Pin<Box<crate::units::goals::EeUnitsGoalQueue>>>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
     contacts: Vec<u64>,
     /// Whether this unit was constructed as an `EEComplexUnit` (vs a simple `EEUnit`).
@@ -179,32 +179,33 @@ impl Unit {
     /// Borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue(&self, index: usize) -> Option<&crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get(index).map(Box::as_ref)
+        self.owned_goal_queues.get(index).map(|q| q.as_ref().get_ref())
     }
 
     /// Mutably borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue_mut(&mut self, index: usize) -> Option<&mut crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get_mut(index).map(Box::as_mut)
+        self.owned_goal_queues.get_mut(index).map(|q| q.as_mut().get_mut())
     }
 
     /// Pushes an owned goal queue and mirrors its stable box address in `goal_queues_buf`.
     pub fn push_owned_goal_queue(&mut self, queue: Box<crate::units::goals::EeUnitsGoalQueue>) {
-        let addr = core::ptr::from_ref(queue.as_ref()).addr();
+        let pinned = std::pin::Pin::new(queue);
+        let addr = core::ptr::from_ref(pinned.as_ref().get_ref()).addr();
         self.goal_queues_buf.push(addr);
-        self.owned_goal_queues.push(queue);
+        self.owned_goal_queues.push(pinned);
     }
 
     /// Pops and returns the last owned goal queue.
     pub fn pop_owned_goal_queue(&mut self) -> Option<Box<crate::units::goals::EeUnitsGoalQueue>> {
         self.goal_queues_buf.pop();
-        self.owned_goal_queues.pop()
+        self.owned_goal_queues.pop().map(std::pin::Pin::into_inner)
     }
 
     /// Drains and returns all owned goal queues in index order.
     pub fn drain_owned_goal_queues(&mut self) -> Vec<Box<crate::units::goals::EeUnitsGoalQueue>> {
         self.goal_queues_buf.clear();
-        core::mem::take(&mut self.owned_goal_queues)
+        core::mem::take(&mut self.owned_goal_queues).into_iter().map(std::pin::Pin::into_inner).collect()
     }
 
     // ---- Contacts (H5 prepend order, replacing EeUtilList + NODE_POOL) ----
