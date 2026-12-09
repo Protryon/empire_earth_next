@@ -490,7 +490,7 @@ pub unsafe fn fill_unit_fields<H: FillHost>(
         }
         if frame.music_follows_battle
             && c.hit_points() != 0
-            && c.active_goal().is_some_and(|(kind, _)| {
+            && c.active_goal_in(world).is_some_and(|(kind, _)| {
                 kind == EE_GFX_FILL_GOAL_ATTACK_UNIT
                     || kind == EE_GFX_FILL_GOAL_ATTACK_GROUND
                     || kind == EE_GFX_FILL_GOAL_CAST_CALAMITY
