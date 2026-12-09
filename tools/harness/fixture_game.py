@@ -1097,7 +1097,7 @@ def iced_tour(g, a, summary):
     editor_tab(g, a, cov, form, 2, ('se_tab_terrain',), 'editor-terrain-tab')
     ms('editor-terrain-tab', form, differ=prev_trig)
     editor_tab(g, a, cov, form, 0, ('se_tab_map', 'esub_tab_map'), 'editor-map-tab')
-    editor_step(g, form, 'blank 50 50 0')
+    editor_step(g, form, 'blank 40 40 3')
     time.sleep(1.5)
     ms('editor-map-tab', form, differ='editor')
     seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
